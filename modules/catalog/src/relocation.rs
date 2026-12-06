@@ -3,7 +3,7 @@
 //! danh mục, thuộc tính và quy tắc làm tròn là cấu hình cả khách, chép sang khách mới khi tách
 //! (cùng thuộc tính, quy tắc hàng cấm của danh mục).
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

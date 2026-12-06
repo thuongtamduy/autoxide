@@ -9,7 +9,8 @@ async fn dang_ky_event_can_quyen_xem_event() {
     TestDatabase::run(async |test| {
         let setup = setup(test, false).await;
         let service = &setup.service;
-        let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT);
+        let root =
+            autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
         let person = |permissions: &[&str]| {
             autoxide_kernel::access::Principal::with_grants(
                 Uuid::from_u128(7),
@@ -191,7 +192,7 @@ fn than_cu_duoc_them_co_sandbox() {
 #[tokio::test]
 async fn module_tat_van_don_lich_su_gui_theo_han() {
     use autoxide_kernel::job::JobStatus;
-    use autoxide_kernel::module::Modules;
+    use autoxide_kernel::unstable::module::Modules;
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)

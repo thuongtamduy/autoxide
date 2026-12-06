@@ -225,7 +225,7 @@ mod database_tests {
         TestDatabase::run(async |test| {
             let database = database(test).await;
             let event = Delivered::new(
-                autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant(),
                 "mail",
                 "mail.delivery_failed".to_owned(),
@@ -250,7 +250,7 @@ mod database_tests {
             let recorder = recorder(&database);
             let user = Uuid::now_v7();
             let event = Delivered::new(
-                autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant(),
                 "notes",
                 "notes.note_renamed".to_owned(),
@@ -289,7 +289,7 @@ mod database_tests {
             let subject = Some(format!("auth.user:{user}"));
             let happened = |name: &str, subject: Option<String>, payload| {
                 Delivered::new(
-                    autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                    autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                         .default_tenant(),
                     "auth",
                     name.to_owned(),

@@ -9,7 +9,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
-use autoxide_kernel::tenancy::{TenantContext, TenantFilter, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::TenantFilter;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -58,7 +59,7 @@ impl NotificationsService {
         input: NewPlatformNotice,
     ) -> Result<Uuid, Error> {
         principal.require(&PLATFORM_NOTICES_SEND)?;
-        autoxide_kernel::tenancy::require_platform(principal)?;
+        autoxide_kernel::unstable::tenancy::require_platform(principal)?;
         let mut problems = Vec::new();
         if !["security", "transactional"].contains(&input.category.as_str()) {
             problems.push(FieldError::new(

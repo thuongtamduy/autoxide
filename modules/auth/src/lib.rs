@@ -101,11 +101,11 @@ mod web_tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::access::RequestAuthenticator;
@@ -188,7 +188,7 @@ impl Module for AuthModule {
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
         // Service không giữ database: mỗi hàm nhận khách của request (bước 33).
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
         let entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle =
@@ -245,7 +245,7 @@ impl Module for AuthModule {
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `auth.link.*` (kernel kiểm host); cũng đọc
         // RP ID passkey theo khách (`auth.passkey_rp_id`, tên miền đã xác minh của khách).
         let links = context
-            .require::<autoxide_kernel::tenancy::SiteLinks>()
+            .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
             .map(|links| (*links).clone())
             .unwrap_or_default();
         let passkeys = Arc::new(
@@ -288,7 +288,7 @@ impl Module for AuthModule {
             api_keys = api_keys.with_settings(settings);
         }
         // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn" (bước 54 P4).
-        if let Ok(shares) = context.require::<autoxide_kernel::access::Shares>() {
+        if let Ok(shares) = context.require::<autoxide_kernel::unstable::access::Shares>() {
             api_keys = api_keys.with_shares(shares);
         }
         let api_keys = Arc::new(api_keys);
@@ -345,9 +345,9 @@ impl Module for AuthModule {
         .map(Arc::new);
         let oauth_issuer = oauth.as_ref().map(|oauth| oauth.issuer.clone());
         if let Some(oauth) = &oauth {
-            context.provide::<dyn autoxide_kernel::access::AuthorizationServer>(Arc::new(
-                oauth::Metadata(oauth.clone()),
-            ))?;
+            context.provide::<dyn autoxide_kernel::unstable::access::AuthorizationServer>(
+                Arc::new(oauth::Metadata(oauth.clone())),
+            )?;
         }
         // Xem như người dùng, chỉ đọc (bước 54 P13).
         let view_as = Arc::new(view_as::ViewAsService {
@@ -603,7 +603,7 @@ impl AuthModule {
             Arc::new(sandbox::RoleCopy { roles: state.roles.clone() }),
         )?;
         // Rào quyền chép sang khách mới ngay trong bước mở nó.
-        context.contribute::<dyn autoxide_kernel::tenancy::SwitchHook>(Arc::new(
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::SwitchHook>(Arc::new(
             guardrail::GuardrailSwitch(state.guardrails.clone()),
         ))?;
         // Passkey và tự đăng ký là cấu hình theo khách: request xác định được khách thì lấy của khách.
@@ -643,8 +643,8 @@ impl AuthModule {
 }
 
 // Menu của giao diện quản trị.
-fn navigation() -> autoxide_kernel::module::navigation::Navigation {
-    use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
+    use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
     Navigation::default()
         .group(NavGroup::new("organization", "Organization", "sitemap", 90))
         .group(NavGroup::new("customers", "Customers", "users", 60))
@@ -659,7 +659,7 @@ fn navigation() -> autoxide_kernel::module::navigation::Navigation {
         )
         .item(
             NavItem::new("settings.api_keys", "settings", "API keys", 20)
-                .mobile(autoxide_kernel::module::navigation::MobilePlacement::Hidden, 20),
+                .mobile(autoxide_kernel::unstable::module::navigation::MobilePlacement::Hidden, 20),
         )
 }
 

@@ -28,7 +28,8 @@ mod transfers;
 mod variant_attributes;
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 use serde_json::{Value, json};

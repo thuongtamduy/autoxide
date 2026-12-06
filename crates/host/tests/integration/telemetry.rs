@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_host::logging;
 use autoxide_host::telemetry::{self, OtlpExport};
-use autoxide_kernel::config::{LogConfig, LogFormat, LogLevel, TraceConfig};
+use autoxide_kernel::host::config::{LogConfig, LogFormat, LogLevel, TraceConfig};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;

@@ -354,12 +354,12 @@ impl KernelModule {
         (jobs, exports_at)
     }
 
-    fn client_config(&self) -> Result<Option<crate::module::ClientSection>, Error> {
+    fn client_config(&self) -> Result<Option<crate::ops::client_config::ClientSection>, Error> {
         let section = crate::ops::client_config::KernelClientConfig {
             public_url: self.public_url.base().ok().map(str::to_owned),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         };
-        crate::module::ClientSection::new(&section).map(Some)
+        crate::ops::client_config::ClientSection::new(&section).map(Some)
     }
 
     fn subscriptions(&self) -> Vec<crate::event::Subscription> {

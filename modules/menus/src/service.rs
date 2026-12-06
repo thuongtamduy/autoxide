@@ -337,7 +337,7 @@ impl MenuService {
             .all()
             .await?;
         let root = root_of(tenant.id()).as_uuid();
-        let nearest = autoxide_kernel::tenancy::nearest(
+        let nearest = autoxide_kernel::unstable::tenancy::nearest(
             site.lineage(),
             found.into_iter().map(|menu| (OrgId::from_uuid(menu.org_id.unwrap_or(root)), menu)),
         );

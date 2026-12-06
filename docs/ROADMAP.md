@@ -796,9 +796,11 @@ Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surfa
       `.env.example` và DEPLOY (EN + VI) — xong 05/12 (3b660290): 60 ổn định / 301 advanced, gate `setting-tier`
 - [x] B. Mục `pub` không ai ngoài kernel dùng → `pub(crate)` — xong 06/12 (4110bbd6): baseline 500 → 363; ~430 không đạt vì
       phần còn lại nằm trong chữ ký công khai hay module dùng thật (thuộc C/D/E)
-- [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
+- [x] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách) — xong 06/12 (eb683a38):
+      baseline 299 → 175; vá cờ read-only của `TenantContext` làm tiếp ở vòng 2
 - [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)
-- [ ] E. http + access + mcp (kiểm độc lập: phân quyền)
+- [x] E. http + access + mcp (kiểm độc lập: phân quyền) — xong 06/12 (a9fdfb1d): baseline 363 → 299; macro
+      `unstable_pub` cho phương thức của kiểu ổn định lộ kiểu thử nghiệm
 - [x] F. ~30 đường nhỏ chuyển nguyên đường sang `unstable::` — xong 06/12 (32e27499): 27 đường; baseline 737 → 500
 - [ ] H. Tài liệu module + `examples/external-module` sau C–F
 - [ ] Giảm thời gian build (bản rà soát core: 14,5 phút, 641 crate) — đo lại sau C–F, cắt feature / phụ thuộc thừa

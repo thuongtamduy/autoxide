@@ -8,8 +8,8 @@ use autoxide_address::api::AdministrativeUnits;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::Translations;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::reasons::ReasonCodes;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_ledger::api::Ledger;
 use autoxide_media::api::Media;
 use autoxide_organizations::api::OrgDirectory;
@@ -40,7 +40,7 @@ pub(crate) struct Parts {
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     pub invoices: Option<Arc<dyn autoxide_invoices::api::Invoices>>,
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
-    pub posting: autoxide_kernel::access::PostingVerification,
+    pub posting: autoxide_kernel::unstable::access::PostingVerification,
     pub text_model: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     pub custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     pub moderation: Option<Arc<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>>,
@@ -72,7 +72,7 @@ pub(crate) struct OrdersService {
     /// Thư xác nhận, cập nhật trạng thái (chưa cài `notifications`: không gửi).
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     /// Tài khoản đã xác thực để đăng nội dung chưa (NĐ 147/2024) — đánh giá.
-    pub posting: autoxide_kernel::access::PostingVerification,
+    pub posting: autoxide_kernel::unstable::access::PostingVerification,
     /// Bản nháp tóm tắt đánh giá (chưa cài `ai`: không tóm tắt).
     pub text_model: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// Ô người mua nhập lúc đặt hàng (trường tự định nghĩa).

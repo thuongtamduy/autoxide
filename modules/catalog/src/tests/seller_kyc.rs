@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use autoxide_compliance::api::{Activity, KycGate, KycSession, KycStatus, Subject};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::identity::PartyType;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

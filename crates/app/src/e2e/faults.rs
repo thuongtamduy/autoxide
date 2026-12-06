@@ -7,8 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 
 use crate::commands::backup::{run_backup, run_restore};

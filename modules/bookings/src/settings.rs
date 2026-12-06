@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::TimeZone;
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use autoxide_organizations::api::OrgDirectory;
 use serde_json::Value;
 

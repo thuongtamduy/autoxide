@@ -10,16 +10,18 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Decision, OrgTarget, Principal, Realm};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::{OrgTarget, Principal, Realm};
 use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
@@ -143,7 +145,7 @@ pub(crate) struct Invitations {
     pub outbox: Outbox,
     pub databases: DatabaseRegistry,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.

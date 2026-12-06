@@ -207,7 +207,8 @@ fn customer_not_found(id: Uuid) -> Error {
 mod tests {
     use autoxide_kernel::access::Realm;
     use autoxide_kernel::event::Actor;
-    use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+    use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
     use autoxide_testkit::TestDatabase;
     use autoxide_testkit::http::StatusCode;
     use serde_json::json;

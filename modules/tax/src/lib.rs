@@ -55,8 +55,8 @@ impl JobHandler for ImportBundled {
 // những gì cần service (route, tool MCP, job, lệnh `autoxide task`, kiểm `autoxide doctor`, trait cho module khác).
 impl Module for TaxModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::Relocation;
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::tenancy::Relocation;
         let navigation =
             Navigation::default().group(NavGroup::new("finance", "Finance", "wallet", 80)).item(
                 NavItem::new("finance.tax", "finance", "Tax", 30)

@@ -23,13 +23,15 @@ mod tokens;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{PermissionCatalog, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::http::Reply;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde_json::{Map, Value, json};
 
 pub(crate) use self::clients::{
@@ -87,7 +89,7 @@ impl OAuthService {
         outbox: Outbox,
     ) -> Result<Option<Self>, Error> {
         let (Some(config), Some(public_url)) = (config, public_url) else { return Ok(None) };
-        let Some(issuer) = autoxide_kernel::access::canonical_resource(public_url) else {
+        let Some(issuer) = autoxide_kernel::unstable::access::canonical_resource(public_url) else {
             return Ok(None);
         };
         if issuer.split_once("://").is_some_and(|(_, rest)| rest.contains('/')) {
@@ -109,7 +111,7 @@ impl OAuthService {
 
     /// Khách của issuer (nền tảng): nơi lưu client đăng ký động và yêu cầu uỷ quyền đang chờ.
     pub(crate) async fn platform(&self) -> Result<TenantContext, Error> {
-        self.databases.tenant(autoxide_kernel::tenancy::DEFAULT_TENANT).await
+        self.databases.tenant(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT).await
     }
 
     /// `POST /oauth/register` (RFC 7591): hạn mức theo địa chỉ, rồi lưu client.
@@ -141,7 +143,7 @@ impl OAuthService {
     pub(crate) fn resource_of(&self, raw: Option<&str>) -> Option<String> {
         let mcp = format!("{}/mcp", self.issuer);
         let Some(raw) = raw.filter(|raw| !raw.trim().is_empty()) else { return Some(mcp) };
-        let resource = autoxide_kernel::access::canonical_resource(raw)?;
+        let resource = autoxide_kernel::unstable::access::canonical_resource(raw)?;
         let rest = resource.strip_prefix(&mcp);
         let module = rest.and_then(|rest| rest.strip_prefix('/'));
         let valid = rest == Some("")
@@ -215,7 +217,7 @@ impl OAuthService {
 /// Bộ xác thực công bố cho kernel (metadata của máy chủ uỷ quyền).
 pub(crate) struct Metadata(pub Arc<OAuthService>);
 
-impl autoxide_kernel::access::AuthorizationServer for Metadata {
+impl autoxide_kernel::unstable::access::AuthorizationServer for Metadata {
     fn metadata(&self, issuer: &str) -> Map<String, Value> {
         self.0.metadata(issuer)
     }

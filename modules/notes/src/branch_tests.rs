@@ -4,7 +4,8 @@
 
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check};
 use serde_json::{Value, json};
@@ -217,7 +218,7 @@ async fn ghi_chu_gan_don_vi_ngoai_cay_bao_cao_va_gan_lai() {
         assert_eq!(status, StatusCode::NOT_FOUND, "nhưng không mở được");
 
         let relocations =
-            app.modules().api::<autoxide_kernel::tenancy::TenantRelocations>().unwrap();
+            app.modules().api::<autoxide_kernel::unstable::tenancy::TenantRelocations>().unwrap();
         let found = relocations.stray_units(DEFAULT_TENANT).await.unwrap();
         let found: Vec<_> =
             found.iter().map(|unit| (unit.table.as_str(), unit.org_id, unit.rows)).collect();

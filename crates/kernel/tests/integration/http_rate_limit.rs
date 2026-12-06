@@ -8,8 +8,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use autoxide_kernel::http;
-
 use super::http::*;
 
 /// Request GET `path` đến từ địa chỉ `client` (như khi đi qua socket thật).
@@ -54,7 +52,10 @@ async fn qua_gioi_han_thi_429_kem_retry_after() {
     assert!(limited.headers().contains_key("x-request-id"));
     // Header bảo mật có cả trên 429 (lớp đặt ngoài rate limiting).
     assert_eq!(limited.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(limited.headers()[header::CONTENT_SECURITY_POLICY], http::API_CSP);
+    assert_eq!(
+        limited.headers()[header::CONTENT_SECURITY_POLICY],
+        autoxide_kernel::unstable::http::API_CSP
+    );
     problem(limited, 429, "rate_limited").await;
     // Client khác vẫn được phục vụ; health check không bị đếm.
     let other = app.clone().into_axum().oneshot(from_client("/api/v1/notes", [192, 0, 2, 2])).await;
@@ -98,12 +99,12 @@ async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
 async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {
     let mut config = default_config();
     config.client_ip_header = Some("x-forwarded-for".to_owned());
-    let source = autoxide_kernel::config::ConfigSource::from_pairs([
+    let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([
         ("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For"),
         ("AUTOXIDE_HTTP_TRUSTED_PROXIES", "10.0.0.0/24, 192.0.2.200"),
     ]);
     let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-    let read = autoxide_kernel::config::HttpConfig::read(&mut reader);
+    let read = autoxide_kernel::unstable::config::HttpConfig::read(&mut reader);
     config.trusted_proxies = reader.finish(read).unwrap().0.trusted_proxies;
     let app = api_with(&config).router;
     let call = |connection: [u8; 4], list: &str| {

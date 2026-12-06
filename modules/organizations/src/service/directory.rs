@@ -90,7 +90,7 @@ impl OrgDirectory for OrgService {
 /// Phần hẹp kernel cần về cây tổ chức (`OrgNodes`): vd gắn tên miền với một cửa hàng. Nút lưu trữ
 /// không còn dùng được.
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::tenancy::OrgNodes for OrgService {
+impl autoxide_kernel::unstable::tenancy::OrgNodes for OrgService {
     async fn has_node(&self, tenant: &TenantContext, org: OrgId) -> Result<bool, Error> {
         let found = tenant
             .db()

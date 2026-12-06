@@ -44,7 +44,7 @@ async fn dated_shop(test: &TestDatabase) -> (TestApp, Tree, String, String) {
         .member(
             "boss",
             1,
-            autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT),
+            autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT),
             &staff,
         )
         .provide::<dyn AdministrativeUnits>(Arc::new(FakeAdministrativeUnits::sample()))

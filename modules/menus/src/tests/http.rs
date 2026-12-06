@@ -358,7 +358,8 @@ async fn hai_khach_cung_menu_khong_ro_ri() {
 #[tokio::test]
 async fn menu_theo_website_va_nhanh() {
     use autoxide_kernel::access::Scope;
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
     TestDatabase::run(async |test| {
         let org = || OrgId::from_uuid(uuid::Uuid::now_v7());

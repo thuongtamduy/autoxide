@@ -11,8 +11,9 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, OrgTree, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::decimal::{Decimal, from_column, to_column};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -285,7 +286,7 @@ impl TaxService {
             .filter(Profile::ORG_ID.is_in(lineage.iter().map(|id| id.as_uuid())))
             .all()
             .await?;
-        Ok(autoxide_kernel::tenancy::nearest(
+        Ok(autoxide_kernel::unstable::tenancy::nearest(
             &lineage,
             found.into_iter().map(|row| (OrgId::from_uuid(row.org_id), row)),
         )

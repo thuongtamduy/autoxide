@@ -12,10 +12,11 @@ use std::sync::Mutex;
 
 use autoxide_kernel::db::{AllTenantsTx, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{
-    RelocateTable, RelocationContext, RelocationKind, TableReport, TenantId,
-};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
+use autoxide_kernel::unstable::tenancy::{
+    RelocateTable, RelocationContext, RelocationKind, TableReport,
+};
 use uuid::Uuid;
 
 use crate::chain;
@@ -38,8 +39,8 @@ impl KeySlot {
 
 /// Chính sách tách / gộp của các bảng của `audit`. `keys`: khoá chuỗi của mọi khách (bước 71 G16) — dòng ghi lại ký
 /// bằng khoá của khách nhận.
-pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::tenancy::Relocation {
-    autoxide_kernel::tenancy::Relocation::new()
+pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::Relocation {
+    autoxide_kernel::unstable::tenancy::Relocation::new()
         .custom(
             "audit_entry",
             std::sync::Arc::new(AuditRelocation {

@@ -146,7 +146,8 @@ mod song_song {
     #[tokio::test]
     async fn kiem_quyen_khong_tang_theo_so_nguon() {
         use autoxide_kernel::access::Scope;
-        use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+        use autoxide_kernel::tenancy::{OrgId, OrgTree};
+        use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         TestDatabase::run(async |test| {
             let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
             let shop = OrgId::from_uuid(uuid::Uuid::now_v7());

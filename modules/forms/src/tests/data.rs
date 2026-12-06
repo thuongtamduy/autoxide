@@ -154,7 +154,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
                     autoxide_testkit::all_tenants(&database),
                     now
@@ -165,7 +165,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         );
         let later = service
             .cleanup(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                 &database,
                 autoxide_testkit::all_tenants(&database),
                 now + Duration::from_hours(24 * 31),
@@ -175,7 +175,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         assert_eq!((later.spam, later.expired, later.fingerprints), (1, 0, 0));
         let much_later = service
             .cleanup(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                 &database,
                 autoxide_testkit::all_tenants(&database),
                 now + Duration::from_hours(24 * 91),
@@ -186,7 +186,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
                     autoxide_testkit::all_tenants(&database),
                     now + Duration::from_hours(24 * 91)
@@ -320,7 +320,7 @@ async fn don_dep_xoa_bai_mo_coi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
                     autoxide_testkit::all_tenants(&database),
                     now
@@ -333,7 +333,7 @@ async fn don_dep_xoa_bai_mo_coi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
                     autoxide_testkit::all_tenants(&database),
                     now

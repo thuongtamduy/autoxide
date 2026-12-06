@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_notifications::api::Notifier;
 use autoxide_support::api::{AutoResponder, InboundQuestion, ReplyDecision};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -180,7 +181,7 @@ pub(crate) fn service_of() -> Arc<crate::service::ConversationsService> {
         outbox: autoxide_kernel::event::Outbox::standalone("conversations", crate::events::all()),
         jobs: autoxide_kernel::job::JobQueue::new("conversations"),
         settings: crate::settings::Settings::default(),
-        verification: autoxide_kernel::access::PostingVerification::default(),
+        verification: autoxide_kernel::unstable::access::PostingVerification::default(),
         notifier: None,
         media: None,
         intake: None,

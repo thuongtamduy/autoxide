@@ -20,8 +20,9 @@ use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Event, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::events;
@@ -98,7 +99,7 @@ pub(crate) struct SupportService {
     /// `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`.
     pub max_hours: u32,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
-    pub catalog: autoxide_kernel::access::PermissionCatalog,
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
     /// Hàng job của `auth`: mở yêu cầu duyệt ở khách (bước 54 P12).
     pub jobs: autoxide_kernel::job::JobQueue,
 }

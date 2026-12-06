@@ -32,10 +32,12 @@ use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::module::navigation::{
+    MobilePlacement, NavGroup, NavItem, Navigation,
+};
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::WebhooksConfig;
 use crate::delivery::{CLEANUP_KIND, Cleanup, SEND_KIND, Sender};
@@ -123,7 +125,7 @@ impl Module for WebhooksModule {
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
         });
         let owners = scope::Owners::new(
-            context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
             context.permissions().clone(),
             context.events(),
         );

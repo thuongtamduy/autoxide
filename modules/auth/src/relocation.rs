@@ -6,7 +6,7 @@
 //!   nhập lại ở khách mới.
 //! - Role là cấu hình của khách: khách mới bắt đầu bằng bản sao; gộp thì role cùng ID bỏ qua.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

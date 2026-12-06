@@ -3,7 +3,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::module::ClientSection;
+use autoxide_kernel::unstable::module::ClientSection;
 use serde::Serialize;
 
 use crate::config::AuthConfig;
@@ -55,7 +55,7 @@ pub(crate) struct TenantSignIn {
 }
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::module::TenantClientSection for TenantSignIn {
+impl autoxide_kernel::unstable::module::TenantClientSection for TenantSignIn {
     async fn overrides(
         &self,
         tenant: &autoxide_kernel::tenancy::TenantContext,

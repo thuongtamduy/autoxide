@@ -15,8 +15,9 @@ use std::sync::Arc;
 use autoxide_kernel::db::{AllTenants, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{TenantContext, TenantId, ensure_serving};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::tenancy::ensure_serving;
 
 use crate::entity::{DailyRow, DimensionRow, FactRow, LocalFactRow};
 use crate::service::Reporting;

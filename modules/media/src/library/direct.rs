@@ -14,8 +14,9 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::storage::{PresignedUpload, Storage as _, UploadConstraints};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::upload::{
     DirectUpload, NewDirectUpload, UploadStatus, parse_sha256,
 };

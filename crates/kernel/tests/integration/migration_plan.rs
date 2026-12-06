@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, DatabaseConfig};
+use autoxide_kernel::config::{ConfigReader, DatabaseBackend};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{MigrationDb, Queries as _, all_tenants_for_tests};
 use autoxide_kernel::error::Error;
@@ -11,6 +11,7 @@ use autoxide_kernel::migration::{
     Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Migrator, ModuleMigrations,
     Plan, Table, schema,
 };
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

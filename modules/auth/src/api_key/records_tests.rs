@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{
-    Decision, OrgTarget, Permission, ShareKind, ShareRelation, ShareTarget, Shares,
-};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::{OrgTarget, Permission};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
+use autoxide_kernel::unstable::access::{ShareKind, ShareRelation, ShareTarget, Shares};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::json;

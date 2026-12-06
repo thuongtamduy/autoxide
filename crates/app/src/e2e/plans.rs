@@ -325,7 +325,7 @@ async fn huy_thue_bao_tu_xin_xuat_du_lieu() {
         let uri = format!("/api/v1/plans/tenants/{acme}/subscription/cancel");
         let (status, body) = call(&app, Method::POST, &uri, "ops", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let exports = app.api::<autoxide_kernel::tenancy::TenantExports>().unwrap();
+        let exports = app.api::<autoxide_kernel::unstable::tenancy::TenantExports>().unwrap();
         let listed = exports.list(acme).await.unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].reason, "subscription_canceled");
@@ -547,9 +547,9 @@ async fn cap_phat_khach_moi_voi_module_that() {
 }
 
 // Khách chịu hạn mức của một người gọi đã đăng nhập vào `tenant` (hạn mức chỉ nhận khách của người đã xác thực).
-fn signed_in(tenant: TenantId) -> autoxide_kernel::tenancy::SignedInTenant {
+fn signed_in(tenant: TenantId) -> autoxide_kernel::unstable::tenancy::SignedInTenant {
     let principal =
         autoxide_kernel::access::Principal::new(uuid::Uuid::nil(), Vec::<String>::new())
             .in_tenant(tenant);
-    autoxide_kernel::tenancy::SignedInTenant::of(&principal).expect("a member counts")
+    autoxide_kernel::unstable::tenancy::SignedInTenant::of(&principal).expect("a member counts")
 }

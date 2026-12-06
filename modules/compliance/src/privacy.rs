@@ -21,8 +21,9 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{TenantContext, TenantId, require_platform};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::tenancy::require_platform;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -203,7 +204,8 @@ fn check_purpose(input: &PurposeInput, creating: bool, problems: &mut Vec<FieldE
                 item.name.trim().is_empty()
                     || item.name.len() > 200
                     || item.country.as_deref().is_some_and(|country| {
-                        autoxide_kernel::tenancy::parse_country(country, "country").is_err()
+                        autoxide_kernel::unstable::tenancy::parse_country(country, "country")
+                            .is_err()
                     })
             }))
     {
@@ -277,8 +279,8 @@ pub(crate) struct ResidencyView {
     pub compliant: bool,
 }
 
-impl From<autoxide_kernel::tenancy::Residency> for ResidencyView {
-    fn from(found: autoxide_kernel::tenancy::Residency) -> Self {
+impl From<autoxide_kernel::unstable::tenancy::Residency> for ResidencyView {
+    fn from(found: autoxide_kernel::unstable::tenancy::Residency) -> Self {
         let compliant = found.compliant();
         ResidencyView {
             tenant_id: found.tenant.as_uuid(),

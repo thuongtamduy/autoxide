@@ -19,7 +19,7 @@ pub(crate) struct Checked {
 }
 
 pub(crate) struct ChainProbe {
-    pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    pub databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     /// Handle control-plane của `audit`: mở handle quét mọi khách trên từng database (đếm theo module).
     pub control: ControlPlane,
     /// Khoá chuỗi của mọi khách.
@@ -35,7 +35,7 @@ impl ChainProbe {
     /// khi `every_checkpoint`: (số dòng đã kiểm, số checkpoint đã so, chỗ hỏng đầu tiên nếu có).
     async fn check(
         &self,
-        placement: autoxide_kernel::tenancy::PlacementId,
+        placement: autoxide_kernel::unstable::tenancy::PlacementId,
         database: &autoxide_kernel::database::Database,
         every_checkpoint: bool,
     ) -> Result<Checked, Error> {
@@ -44,7 +44,7 @@ impl ChainProbe {
         // họ; khách tra lỗi thì coi như đang phục vụ ở đây (đóng khi lỗi).
         let mut registry: std::collections::HashMap<
             Uuid,
-            (autoxide_kernel::tenancy::PlacementId, TenantStatus),
+            (autoxide_kernel::unstable::tenancy::PlacementId, TenantStatus),
         > = std::collections::HashMap::new();
         // Checkpoint mới nhất của từng khách, cũng đọc TRƯỚC snapshot: job ký có thể gửi checkpoint mới trong lúc snapshot
         // mở, ở số thứ tự snapshot chưa thấy — so nó sẽ báo nhầm "chuỗi bị cắt". Chỉ so checkpoint đã có trước snapshot
@@ -317,8 +317,8 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
             }
             let erased = matches!(
                 self.probe.databases.tenant(id).await.map(|tenant| tenant.status()),
-                Ok(autoxide_kernel::tenancy::TenantStatus::Deleted
-                    | autoxide_kernel::tenancy::TenantStatus::Merged)
+                Ok(autoxide_kernel::unstable::tenancy::TenantStatus::Deleted
+                    | autoxide_kernel::unstable::tenancy::TenantStatus::Merged)
             );
             if !erased {
                 return Err(Error::internal(format!(

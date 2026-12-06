@@ -13,8 +13,9 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{ColumnDef, Expr, ExprTrait as _, Index, Order, Query, Table};

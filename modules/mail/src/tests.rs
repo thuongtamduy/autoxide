@@ -4,11 +4,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -37,7 +38,11 @@ async fn setup(
     pairs: &[(&str, &str)],
 ) -> (Arc<dyn Mailer>, autoxide_kernel::job::Worker, TenantContext) {
     let (mailer, worker, database) = setup_with_database(test, pairs).await;
-    (mailer, worker, autoxide_kernel::tenancy::DatabaseRegistry::single(database).default_tenant())
+    (
+        mailer,
+        worker,
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database).default_tenant(),
+    )
 }
 
 pub(crate) async fn setup_with_database(
@@ -240,7 +245,7 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
         mail.dedupe_key = Some("delivery-9".to_owned());
         mailer
             .send(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant(),
                 mail,
             )
@@ -269,7 +274,7 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
             setup_with_database(test, &[("AUTOXIDE_MAIL_SMTP_URL", url.as_str())]).await;
         mailer
             .send(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant(),
                 welcome("ada@example.com"),
             )

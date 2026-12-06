@@ -3,11 +3,13 @@
 //! làm khoá dữ liệu bọc bằng nó không mở được, xoay khoá của bản cài bọc lại mà không đổi khoá. Chạy trên cả
 //! SQLite và Postgres.
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::security::{DataKeys, KeyKind, TenantKeyState};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 

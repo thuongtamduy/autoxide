@@ -2,7 +2,8 @@
 //! Postgres: role, lời mời qua thư, chỗ làm việc, đăng nhập bằng link, báo đổi email lạ, API key,
 //! nhà cung cấp đăng nhập, SCIM, tài khoản khách và nhật ký audit.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 

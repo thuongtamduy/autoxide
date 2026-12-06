@@ -148,7 +148,7 @@ pub(crate) async fn checkout(
     headers: Headers,
     ValidJson(input): ValidJson<CheckoutRequest>,
 ) -> Result<
-    autoxide_kernel::http::Replayed<autoxide_kernel::response::Saved<CheckoutResponse>>,
+    autoxide_kernel::unstable::http::Replayed<autoxide_kernel::response::Saved<CheckoutResponse>>,
     Error,
 > {
     let key = headers

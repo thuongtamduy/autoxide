@@ -9,12 +9,11 @@ use autoxide_kernel::db::{Queries as _, count, max, min, sum};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::decimal::Rounding;
 use autoxide_kernel::unstable::report::{FactKind, FactSource};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_ledger::api::Ledger;
 use autoxide_organizations::api::{OrgDirectory, OrgGroups};
 use uuid::Uuid;

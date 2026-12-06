@@ -13,8 +13,9 @@
 
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{OrgSetting, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use uuid::Uuid;
 
 use crate::entity::{lot, serial};

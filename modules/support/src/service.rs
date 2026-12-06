@@ -42,7 +42,7 @@ pub(crate) struct Parts {
     /// Số điện thoại đã xác thực của tài khoản (gộp phiếu vãng lai); `None` khi không cài.
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được phiếu.
-    pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
+    pub authenticator: Option<Arc<dyn autoxide_kernel::unstable::access::Authenticator>>,
     /// Sổ đối tượng: kiểm bản ghi được gắn vào phiếu; `None` trong test dựng tay.
     pub resources: Option<autoxide_kernel::unstable::resource::ResourceDirectory>,
     /// Chuyển phiếu thành khiếu nại người tiêu dùng; `None` khi không cài `compliance`.
@@ -54,7 +54,7 @@ pub(crate) struct Parts {
     /// Hàng đợi job (trả lời tự động).
     pub jobs: autoxide_kernel::job::JobQueue,
     /// Link trong thư theo khách (`kernel.public_url`, `support.link.guest_ticket`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Sổ đơn vị tổ chức: múi giờ của nút (`organizations.timezone`); `None` khi không cài `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
 }

@@ -11,10 +11,9 @@ use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::events;
@@ -56,7 +55,7 @@ pub(crate) struct DelegationService {
     pub databases: DatabaseRegistry,
     pub outbox: Outbox,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
-    pub catalog: autoxide_kernel::access::PermissionCatalog,
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
 fn now() -> Timestamp {

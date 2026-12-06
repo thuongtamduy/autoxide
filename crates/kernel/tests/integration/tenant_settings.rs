@@ -8,16 +8,18 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
-use autoxide_kernel::tenancy::{
-    CONNECTION_GROUP, MAIN_PLACEMENT, TenantContext, TenantHint, TenantId, TenantSetting,
-    TenantSettings, TenantStatus,
+use autoxide_kernel::module::Module;
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting, TenantSettings};
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    CONNECTION_GROUP, MAIN_PLACEMENT, TenantHint, TenantStatus,
 };
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
@@ -99,14 +101,17 @@ async fn start_with(test: &TestDatabase, module: Box<dyn Module>) -> (Database, 
     let db = Database::connect(&database).await.unwrap();
     modules.migrator().unwrap().up(&db).await.unwrap();
     modules.start(&db).unwrap();
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .translations(modules.translations().clone())
         .tenancy(modules.tenancy().unwrap());
-    let router = http::build(
+    let router = autoxide_kernel::unstable::http::build(
         &http_config,
-        http::health_routes(db.clone(), http::Draining::default()),
+        autoxide_kernel::host::http::health_routes(
+            db.clone(),
+            autoxide_kernel::host::http::Draining::default(),
+        ),
         modules.routes(),
         extras,
     )
@@ -622,8 +627,8 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
 /// thường thì không. URL webhook đầy đủ ghép từ URL công khai.
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
-    use autoxide_kernel::access::StepUp;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::access::StepUp;
     use autoxide_kernel::unstable::provider::ProviderAccounts;
 
     TestDatabase::run(async |test| {

@@ -17,10 +17,11 @@ use autoxide_auth::api::{TenantAdmins, User, Users};
 use autoxide_compliance::api::{ComplianceRules, ConsentKey, ConsentLedger, ConsentSubject, Rule};
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::all_tenants;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{
@@ -892,8 +893,9 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
 
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(fx.app.database().clone())
-            .default_tenant();
+        let tenant =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(fx.app.database().clone())
+                .default_tenant();
         let outbox = autoxide_kernel::event::Outbox::standalone("kernel", []);
         let alice = Uuid::from_u128(2);
         let transaction = tenant.db().begin_write().await.unwrap();

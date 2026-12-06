@@ -4,30 +4,20 @@
 # `cargo xtask stable-signatures --update-baseline` để hạ số. Chỉ giảm: mục `pub` mới thì đừng thêm vào đây — làm nó
 # `pub(crate)`, hay thêm vào danh sách ổn định có chủ ý. Định dạng `<luật> <số mục tối đa> <file khai>`; file do lệnh
 # trên sinh, không sửa tay.
-stable-surface 22 crates/kernel/src/config/mod.rs
 stable-surface 11 crates/kernel/src/contracts/privacy.rs
 stable-surface 6 crates/kernel/src/data/database.rs
 stable-surface 33 crates/kernel/src/data/db.rs
 stable-surface 6 crates/kernel/src/data/migration.rs
 stable-surface 7 crates/kernel/src/data/pagination.rs
-stable-surface 64 crates/kernel/src/data/tenancy.rs
-stable-surface 2 crates/kernel/src/data/tenancy/errors.rs
-stable-surface 3 crates/kernel/src/data/tenancy/migration.rs
-stable-surface 20 crates/kernel/src/data/tenancy/relocate.rs
 stable-surface 1 crates/kernel/src/data/version.rs
 stable-surface 7 crates/kernel/src/event/mod.rs
 stable-surface 2 crates/kernel/src/graphql.rs
-stable-surface 33 crates/kernel/src/http/mod.rs
 stable-surface 5 crates/kernel/src/job/backlog.rs
 stable-surface 10 crates/kernel/src/job/mod.rs
 stable-surface 1 crates/kernel/src/job/runs.rs
-stable-surface 6 crates/kernel/src/mcp.rs
-stable-surface 7 crates/kernel/src/module.rs
-stable-surface 6 crates/kernel/src/module/navigation.rs
 stable-surface 2 crates/kernel/src/ops/setup.rs
 stable-surface 3 crates/kernel/src/ops/telemetry.rs
 stable-surface 5 crates/kernel/src/response.rs
-stable-surface 25 crates/kernel/src/security/access/mod.rs
 stable-surface 2 crates/kernel/src/security/secret.rs
 stable-surface 1 crates/kernel/src/security/tls.rs
 stable-surface 4 crates/kernel/src/values/time.rs

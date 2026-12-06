@@ -18,7 +18,7 @@ pub(crate) struct BookingsService {
     pub outbox: Outbox,
     pub settings: Settings,
     pub jobs: autoxide_kernel::job::JobQueue,
-    pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    pub databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     pub ledger: Option<std::sync::Arc<dyn autoxide_ledger::api::Ledger>>,
     pub notifier: Option<std::sync::Arc<dyn autoxide_notifications::api::Notifier>>,
     pub sms: Option<std::sync::Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,

@@ -6,8 +6,9 @@ use std::io::BufRead;
 use std::process::ExitCode;
 
 use autoxide_host::transfer::copy_modules;
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::settings::{self, Settings};

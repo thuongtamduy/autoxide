@@ -75,6 +75,7 @@ impl DormantContext<'_> {
     }
 
     /// The database registry: a tenant's database through `tenancy().tenant(id)`.
+    #[autoxide_macros::unstable_pub]
     pub fn tenancy(&self) -> DatabaseRegistry {
         self.tenancy.clone()
     }
@@ -175,6 +176,7 @@ impl DormantContext<'_> {
     /// Registers what the module does before a tenant is erased for good (the same
     /// [`BeforeTenantErased`](crate::tenancy::BeforeTenantErased) it contributes in `start`), e.g. deleting call
     /// recordings still held by a provider. Called only for tenants whose database has the module's tables.
+    #[autoxide_macros::unstable_pub]
     pub fn before_tenant_erased(
         &mut self,
         hook: Arc<dyn crate::tenancy::BeforeTenantErased>,

@@ -8,7 +8,7 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::module::Modules;
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::security::{DataKeys, TenantKeyState};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
@@ -132,7 +132,7 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
 // Database của khách lấy qua sổ khách (`placement_database`): `TenantContext::database()` là nội bộ kernel. Kho khoá
 // làm việc trên bảng của kernel ở database của khách, không qua handle lọc khách của module.
 async fn database_of(
-    registry: &autoxide_kernel::tenancy::DatabaseRegistry,
+    registry: &autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     tenant: &autoxide_kernel::tenancy::TenantContext,
 ) -> Result<autoxide_kernel::database::Database, String> {
     registry.placement_database(tenant.placement()).await.map_err(|error| error.message())

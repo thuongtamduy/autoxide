@@ -4,9 +4,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::access::{DualControl, Permission, PermissionConflict, Principal};
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::money::Currency;
+use autoxide_kernel::unstable::access::{DualControl, PermissionConflict};
 use autoxide_kernel::unstable::approvals::{SecondPerson, SecondPersonCheck, second_person};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};

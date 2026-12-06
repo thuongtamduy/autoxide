@@ -1,7 +1,7 @@
 //! Cài đặt kế thừa theo nút của `promotions` (bước 34): đặt ở chuỗi, cửa hàng ghi đè. Đọc qua
 //! `dyn OrgDirectory` của `organizations`; chưa cài module đó thì dùng mặc định.
 
-use autoxide_kernel::tenancy::OrgSetting;
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use serde_json::Value;
 
 /// Cách chọn khi nhiều chương trình cùng áp.

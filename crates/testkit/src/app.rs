@@ -49,8 +49,10 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::OpenApiDocument;
-use autoxide_kernel::module::{Module, Modules, StartContext};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use axum::Router;
 use serde_json::Value;
 
@@ -88,7 +90,7 @@ fn fail(step: &str, error: impl fmt::Display) -> TestAppError {
 pub struct TestApp {
     router: Router,
     /// The tasks requests left running (see [`TestApp::detached`]).
-    detached: autoxide_kernel::http::DetachedTasks,
+    detached: autoxide_kernel::unstable::http::DetachedTasks,
     openapi: OpenApiDocument,
     /// `openapi` as JSON, for the contract-based response checker.
     contract: Value,
@@ -177,6 +179,7 @@ impl TestApp {
     }
 
     /// The app's database registry (mode, placement, tenant lookup).
+    #[cfg(feature = "unstable")]
     pub fn registry(&self) -> &DatabaseRegistry {
         &self.registry
     }
@@ -224,7 +227,7 @@ impl TestApp {
     /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`.
     pub fn skip_relocation_wait(&self) -> Result<(), TestAppError> {
         let relocations = self
-            .api::<autoxide_kernel::tenancy::TenantRelocations>()
+            .api::<autoxide_kernel::unstable::tenancy::TenantRelocations>()
             .ok_or_else(|| fail("skip_relocation_wait", "the kernel has no relocation service"))?;
         relocations.skip_settle();
         Ok(())
@@ -267,13 +270,16 @@ impl TestApp {
     }
 
     /// The full router (every HTTP layer of the kernel), for sending requests yourself when the helpers are not enough.
-    pub fn router(&self) -> autoxide_kernel::http::AppRouter {
-        autoxide_kernel::http::AppRouter::from_axum(self.router.clone())
+    /// Experimental tier: feature `unstable` of the test kit.
+    #[cfg(feature = "unstable")]
+    pub fn router(&self) -> autoxide_kernel::unstable::http::AppRouter {
+        autoxide_kernel::unstable::http::AppRouter::from_axum(self.router.clone())
     }
 
     /// The tasks requests left running after they returned (an idempotent command whose client disconnected), which
-    /// the server waits for on shutdown.
-    pub fn detached(&self) -> &autoxide_kernel::http::DetachedTasks {
+    /// the server waits for on shutdown. Experimental tier: feature `unstable` of the test kit.
+    #[cfg(feature = "unstable")]
+    pub fn detached(&self) -> &autoxide_kernel::unstable::http::DetachedTasks {
         &self.detached
     }
 
@@ -282,7 +288,26 @@ impl TestApp {
         &self.openapi
     }
 
+    /// Names of the app's modules, for [`schema_ownership_violations`](crate::schema_ownership_violations).
+    pub fn module_names(&self) -> Vec<&'static str> {
+        self.modules.names()
+    }
+
+    /// Tables the app's modules keep in the control database only, for
+    /// [`schema_tenancy_violations`](crate::schema_tenancy_violations).
+    pub fn control_plane_tables(&self) -> Vec<&'static str> {
+        self.modules.control_plane_tables()
+    }
+
+    /// Runs the due jobs once with one worker, as the server's worker does on each round (scheduled jobs are
+    /// queued first); returns how many ran.
+    pub async fn run_jobs(&self) -> Result<usize, Error> {
+        let worker = self.modules.worker(1).map_err(|error| Error::internal(error.to_string()))?;
+        worker.run_once().await
+    }
+
     /// The started modules (fetch published traits, workers, dispatchers…).
+    #[cfg(feature = "unstable")]
     pub fn modules(&self) -> &Modules {
         &self.modules
     }
@@ -330,7 +355,7 @@ impl TestApp {
 
     /// An MCP client connected to the app's `/mcp`, authenticated with `token` (like [`TestRequest::token`]).
     /// Speaks the new spec version (`2026-07-28`); for the old one (`initialize`) use [`McpClient::legacy`]
-    /// with [`TestApp::router`].
+    /// with `TestApp::router` (feature `unstable`).
     pub async fn mcp(&self, token: &str) -> Result<McpClient, TestAppError> {
         self.mcp_at(token, "/mcp").await
     }
@@ -341,7 +366,8 @@ impl TestApp {
     /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
     /// reach the endpoint (wrong token, locked tenant…) fails right here.
     pub async fn mcp_at(&self, token: &str, path: &str) -> Result<McpClient, TestAppError> {
-        let client = McpClient::new(self.router(), path, Some(token));
+        let router = autoxide_kernel::unstable::http::AppRouter::from_axum(self.router.clone());
+        let client = McpClient::new(router, path, Some(token));
         client.discover().await.map_err(|e| fail("mcp", e))?;
         Ok(client)
     }

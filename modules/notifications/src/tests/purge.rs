@@ -111,7 +111,7 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
 #[tokio::test]
 async fn module_tat_van_don_theo_han() {
     use autoxide_kernel::job::JobStatus;
-    use autoxide_kernel::module::Modules;
+    use autoxide_kernel::unstable::module::Modules;
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)

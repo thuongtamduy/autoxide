@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::unstable::payment::PaymentGateway;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{FakePaymentGateway, FakeProviderServer, TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;

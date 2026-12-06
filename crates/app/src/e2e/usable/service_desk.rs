@@ -3,8 +3,9 @@
 //! khách vãng lai (chuyển người, chấm điểm), tool của phiếu; hội thoại (gõ, thu hồi, báo xấu, gọi lại,
 //! đóng); dịch vụ và người làm, ngày nghỉ, lịch tải về; luật tự động có bước rủi ro chờ duyệt.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;

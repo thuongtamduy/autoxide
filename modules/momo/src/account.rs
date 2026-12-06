@@ -3,8 +3,9 @@
 
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::error::FieldError;
-use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantSetting};
+use autoxide_kernel::tenancy::TenantSetting;
 use autoxide_kernel::unstable::provider::Environment;
+use autoxide_kernel::unstable::tenancy::CONNECTION_GROUP;
 
 /// Kết nối mà mọi trường bên dưới thuộc về.
 pub(crate) const CONNECTION: &str = "momo.connection.account";

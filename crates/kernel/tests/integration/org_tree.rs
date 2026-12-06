@@ -13,9 +13,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, OrgTree, TenantContext, TenantStatus, nearest, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus, nearest};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 

@@ -17,11 +17,12 @@ use autoxide_kernel::db::{Handle, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::module::Later;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::security::{
     AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyKind,
 };
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 use crate::chain::{self, HEAD};
 use crate::entity::{AuditEntry, ChainHead};
@@ -254,9 +255,9 @@ impl JobHandler for AnchorJob {
                 // Khách đang dời / chưa xong khởi tạo: để lượt sau (khoá ký đầu tiên không được tạo trên bản
                 // sắp bỏ). Khách đã xoá / gộp: không còn chuỗi để neo.
                 Ok(tenant) => match tenant.status() {
-                    autoxide_kernel::tenancy::TenantStatus::Active
-                    | autoxide_kernel::tenancy::TenantStatus::Suspended
-                    | autoxide_kernel::tenancy::TenantStatus::Maintenance => tenant,
+                    autoxide_kernel::unstable::tenancy::TenantStatus::Active
+                    | autoxide_kernel::unstable::tenancy::TenantStatus::Suspended
+                    | autoxide_kernel::unstable::tenancy::TenantStatus::Maintenance => tenant,
                     _ => continue,
                 },
                 Err(error) => {

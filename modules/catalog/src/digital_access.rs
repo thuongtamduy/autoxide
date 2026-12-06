@@ -111,7 +111,7 @@ impl CatalogService {
             self.link_signature(tenant, current.id, expires_at.as_unix_seconds()).await?;
         let url = format!(
             "{}/catalog/public/downloads/{}/file?exp={}&sig={signature}",
-            autoxide_kernel::http::API_PREFIX,
+            autoxide_kernel::unstable::http::API_PREFIX,
             current.id,
             expires_at.as_unix_seconds(),
         );

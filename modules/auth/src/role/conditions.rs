@@ -9,9 +9,9 @@
 
 use std::net::IpAddr;
 
-use autoxide_kernel::config::IpRange;
 use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::unstable::config::IpRange;
 use uuid::Uuid;
 
 use super::entity::UserRoleRow;

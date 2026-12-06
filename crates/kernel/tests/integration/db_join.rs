@@ -2,12 +2,14 @@
 //! của bảng nối nằm trong `ON` (dòng của khách khác không bao giờ khớp), chọn cột của bảng nối (`joined()` /
 //! `left_joined()`), đọc cả dòng kèm cột thêm (`with`), và `ends_with_verbatim` — giống nhau trên SQLite và Postgres.
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
     Expr, Queries as _, Record, TenantKey, all_tenants_for_tests, register_tenant_tables_for_tests,
 };
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

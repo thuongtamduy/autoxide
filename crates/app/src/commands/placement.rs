@@ -9,10 +9,10 @@ use std::io::BufRead;
 use std::process::ExitCode;
 
 use autoxide_host::tenancy::{NewPlacement, PlacementCheck, Placements};
-use autoxide_kernel::config::DatabaseUrl;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::tenancy::{Placement, PlacementKind};
+use autoxide_kernel::unstable::config::DatabaseUrl;
 use autoxide_kernel::unstable::storage::{S3Location, StorageLocation};
+use autoxide_kernel::unstable::tenancy::{Placement, PlacementKind};
 
 use super::{
     EXIT_FAILURE, describe_error, report_failure, report_invalid_configuration,
@@ -267,8 +267,8 @@ fn check_line(check: &PlacementCheck) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
-    use autoxide_kernel::tenancy::{TenancyConfig, TenancyMode};
+    use autoxide_kernel::unstable::config::ConfigSource;
+    use autoxide_kernel::unstable::tenancy::{TenancyConfig, TenancyMode};
     use autoxide_testkit::TestDatabase;
 
     /// Dòng lệnh như người vận hành gõ (`autoxide placement …`).

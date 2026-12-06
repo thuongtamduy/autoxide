@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{SampleData, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::SampleData;
 
 use crate::items::ItemInput;
 use crate::service::{MenuService, NewMenu};

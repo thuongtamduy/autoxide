@@ -9,8 +9,8 @@ use autoxide_kernel::time::Timestamp;
 use std::future::Future;
 use std::process::ExitCode;
 
-use autoxide_kernel::http::{self, Shutdown};
-use autoxide_kernel::tenancy::TenancyMode;
+use autoxide_host::http::Shutdown;
+use autoxide_kernel::unstable::tenancy::TenancyMode;
 use tokio::net::TcpListener;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
@@ -41,7 +41,7 @@ pub fn run() -> ExitCode {
         for (old, new, warning) in settings::rename_warnings(&settings.values) {
             tracing::warn!(variable = old, renamed_to = new, "{warning}");
         }
-        serve(settings, http::shutdown_signal()).await
+        serve(settings, autoxide_host::http::shutdown_signal()).await
     };
     match run_with_observability(&config, task) {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,14 +52,14 @@ pub fn run() -> ExitCode {
 /// Tệp SQLite (và các thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
 /// `serve` rồi từ chối chạy (còn migration chưa áp dụng, cổng bận…), để lại tệp 4 KB không có bảng nào.
 struct CreatedByThisRun {
-    config: autoxide_kernel::config::DatabaseConfig,
+    config: autoxide_kernel::unstable::config::DatabaseConfig,
     file: Option<std::path::PathBuf>,
     /// Thư mục chưa có lúc bắt đầu, từ sâu nhất lên (xoá theo thứ tự này, thư mục nào còn gì thì dừng).
     directories: Vec<std::path::PathBuf>,
 }
 
 impl CreatedByThisRun {
-    fn watch(config: &autoxide_kernel::config::DatabaseConfig) -> Self {
+    fn watch(config: &autoxide_kernel::unstable::config::DatabaseConfig) -> Self {
         let Some(file) = config.url.sqlite_path().filter(|path| !path.exists()) else {
             return Self { config: config.clone(), file: None, directories: Vec::new() };
         };
@@ -243,9 +243,9 @@ where
             let stop = async move {
                 let _ = stopped.wait_for(|stop| *stop).await;
             };
-            if let Err(error) = http::serve(
+            if let Err(error) = autoxide_host::http::serve(
                 listener,
-                autoxide_kernel::http::AppRouter::from_axum(router),
+                autoxide_kernel::unstable::http::AppRouter::from_axum(router),
                 stop,
                 grace,
             )
@@ -327,7 +327,7 @@ where
 
     // Tín hiệu dừng tới thì chưa ngừng nhận kết nối ngay: bật cờ để `/health/ready` trả 503, vẫn
     // phục vụ thêm `drain` để bộ cân bằng tải kịp chuyển request sang tiến trình khác. Hết khoảng
-    // đó future này mới xong, và `http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
+    // đó future này mới xong, và `autoxide_host::http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
     open_files::warn_if_over_open_files(config.http.max_connections);
     let drain = config.http.drain;
     // Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
@@ -347,7 +347,7 @@ where
         }
         let _ = closing_tx.send(tokio::time::Instant::now());
     };
-    let outcome = http::serve_with_limit(
+    let outcome = autoxide_host::http::serve_with_limit(
         listener,
         router,
         shutdown,
@@ -398,16 +398,18 @@ where
 mod tests {
     use super::CreatedByThisRun;
 
-    fn config_for(path: &std::path::Path) -> autoxide_kernel::config::DatabaseConfig {
+    fn config_for(path: &std::path::Path) -> autoxide_kernel::unstable::config::DatabaseConfig {
         let url = format!("sqlite://{}", path.display());
-        let source =
-            autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([(
+            "DATABASE_URL",
+            url.as_str(),
+        )]);
         crate::settings::read_with(&source, Vec::new()).unwrap().config.database
     }
 
     fn sqlite_settings(file: &std::path::Path, address: &str) -> crate::settings::Settings {
         let url = format!("sqlite://{}", file.display());
-        let source = autoxide_kernel::config::ConfigSource::from_pairs([
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([
             ("DATABASE_URL", url.as_str()),
             ("AUTOXIDE_HTTP_ADDRESS", address),
         ]);
@@ -523,10 +525,10 @@ mod tests {
     use autoxide_kernel::module::Manifest;
     use std::io::{Read, Write};
 
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::module::Module;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     struct CreateNote;

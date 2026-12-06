@@ -4,9 +4,9 @@
 use serde::{Serialize, Serializer};
 use utoipa::openapi::OpenApi;
 
-/// An OpenAPI 3.2 document: the whole program's ([`Api::openapi`](crate::http::Api::openapi)) or a test app's. Read it
-/// as JSON (`serde_json::to_value(&document)`, the same text `autoxide openapi` writes) and check it with
-/// [`lint`](crate::http::lint).
+/// An OpenAPI 3.2 document: the whole program's (`unstable::http::Api::openapi`) or a test app's. Read it as JSON
+/// (`serde_json::to_value(&document)`, the same text `autoxide openapi` writes) and check it with
+/// `unstable::http::lint`.
 #[derive(Clone, Default, PartialEq)]
 pub struct OpenApiDocument(pub(crate) OpenApi);
 

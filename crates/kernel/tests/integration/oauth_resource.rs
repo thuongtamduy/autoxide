@@ -6,18 +6,21 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{
-    Authenticator, AuthorizationServer, OAuthAccess, Permission, PermissionCatalog, Principal,
-};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http;
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::module::Module;
 use autoxide_kernel::response::Data;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::{
+    Authenticator, AuthorizationServer, OAuthAccess, PermissionCatalog,
+};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
@@ -110,7 +113,7 @@ impl Authenticator for FakeAuthenticator {
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         match authorization {
             Some("Bearer mcp") => Ok(granted(&["notes.*"], &format!("{PUBLIC}/mcp"))),
@@ -135,7 +138,7 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
     let database = Database::connect(&database).await.unwrap();
     let mut modules = Modules::new(vec![Box::new(Notes)]).unwrap();
     modules.start(&database).unwrap();
-    let mut extras = http::Extras::default()
+    let mut extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
@@ -145,7 +148,7 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
             .authorization_server(Some(Arc::new(FakeServer)));
     }
     let notes = OpenApiRouter::new().routes(routes!(write_note));
-    let api = http::build(
+    let api = autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
         vec![("notes", notes.into())],
@@ -184,7 +187,7 @@ async fn send(router: axum::Router, request: Request<Body>) -> Answer {
 
 #[test]
 fn token_oauth_khong_phai_phien_dang_nhap() {
-    use autoxide_kernel::access::Credential;
+    use autoxide_kernel::unstable::access::Credential;
     let oauth = granted(&["notes.*"], &format!("{PUBLIC}/mcp"));
     assert!(!oauth.is_session());
     assert!(matches!(oauth.credential(), Credential::OAuthGrant(_)));

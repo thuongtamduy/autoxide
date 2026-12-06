@@ -7,7 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -338,7 +339,7 @@ async fn tai_lieu_openapi_du_mo_ta() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
 
-        assert_eq!(autoxide_kernel::http::lint(app.openapi()), Vec::<String>::new());
+        assert_eq!(autoxide_kernel::unstable::http::lint(app.openapi()), Vec::<String>::new());
         assert!(app.openapi().has_path("/api/v1/notes/{id}"));
     })
     .await
@@ -512,7 +513,7 @@ struct NoteStrictOrg {
 #[tokio::test]
 async fn record_lech_schema_thi_khong_khoi_dong() {
     use autoxide_kernel::db::RecordInfo;
-    use autoxide_kernel::module::Modules;
+    use autoxide_kernel::unstable::module::Modules;
     TestDatabase::run(async |test| {
         // `TestApp` đã chạy chính bước này cho record thật của `notes` (`Manifest::records`).
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
@@ -541,7 +542,7 @@ async fn record_lech_schema_thi_khong_khoi_dong() {
 #[tokio::test]
 async fn khai_bang_control_plane_khong_lach_duoc_chot_global() {
     use autoxide_kernel::db::RecordInfo;
-    use autoxide_kernel::module::Modules;
+    use autoxide_kernel::unstable::module::Modules;
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let foreign = Modules::new(vec![Box::new(Declares(Vec::new(), vec!["kernel_tenants"]))]);

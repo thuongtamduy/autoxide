@@ -11,8 +11,9 @@ use autoxide_kernel::db::{
 };
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{TimeUnit, TimeZone, Timestamp};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use std::sync::Arc;

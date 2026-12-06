@@ -3,8 +3,9 @@
 //! nối bằng AND: bộ lọc chỉ thu hẹp, không bao giờ mở ra dữ liệu ngoài phạm vi.
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

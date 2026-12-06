@@ -119,7 +119,7 @@ impl CommentsService {
     }
 
     /// Link theo khách (`kernel.public_url`, `comments.link.*`).
-    fn site_links(&self) -> &autoxide_kernel::tenancy::SiteLinks {
+    fn site_links(&self) -> &autoxide_kernel::unstable::tenancy::SiteLinks {
         &self.links
     }
 

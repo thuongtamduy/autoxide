@@ -85,9 +85,9 @@ Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`
 
 | Đóng góp `dyn …` |
 | --- |
-| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
-| `tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
-| `privacy::PersonalData`, `access::PostingVerifier` |
+| `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
+| `unstable::tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
+| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
 | `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
 | `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
@@ -301,7 +301,7 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
   trị này vào bảng của mình.
 - **Dữ liệu riêng mà nút ghi đè** (giá do chuỗi đặt, một cửa hàng đổi): giữ một dòng cho mỗi nút có
   đặt, đọc chuỗi tổ tiên của nút bằng `OrgTree::ancestors` (gần nhất trước) và lấy giá trị gần nhất
-  bằng `tenancy::nearest` — một câu đọc chuỗi, một câu đọc các dòng.
+  bằng `unstable::tenancy::nearest` — một câu đọc chuỗi, một câu đọc các dòng.
 - **Bài rò rỉ giữa hai nhánh.** Cho hai người độ sâu `subtree` ở hai nút anh em bằng
   `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])`, dựng cây bằng
   `OrgTree`, ghi dữ liệu ở một nhánh, và kiểm nhánh kia không thấy gì:
@@ -317,13 +317,13 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 
 Nhân sự nền tảng tách được một nhánh của khách thành khách riêng, hoặc gộp khách
 (`autoxide tenant split|merge`, [DEPLOY.vi.md](DEPLOY.vi.md#tách-một-nhánh-thành-khách-riêng-và-gộp-khách)).
-Khai cách từng bảng cấp khách của module đi theo trong `Manifest::relocation`; bảng quên khai được
+Khai cách từng bảng cấp khách của module đi theo trong `Manifest::relocation` (hạng thử nghiệm: crate bật feature `unstable` của kernel); bảng quên khai được
 suy từ cột (có `org_id`: theo nút; không thì ở lại) và test đầu-cuối của binary hỏng cho tới khi
 bạn khai.
 
 ```rust
-fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-    autoxide_kernel::tenancy::Relocation::new()
+fn relocation(&self) -> autoxide_kernel::unstable::tenancy::Relocation {
+    autoxide_kernel::unstable::tenancy::Relocation::new()
         .by_org(&["shop_orders"])                          // đi theo nút ở `org_id`
         .follow("shop_order_lines", "order_id", "shop_orders") // đi theo dòng cha
         .copy_on_split(&["shop_settings"])                 // cấu hình: khách mới nhận bản sao
@@ -531,7 +531,7 @@ module), các loại số liệu nó sinh (`FactKind::new("notes.created_count",
 hay ID người dùng.
 
 **Gửi bản ghi xuống khách con.** Khách cha (trụ sở của chuỗi) đẩy được một bản ghi (danh mục, bảng giá) xuống các khách
-con, kể cả khách ở database khác: thêm `tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
+con, kể cả khách ở database khác: thêm `unstable::tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
 `start`, `publish` trong transaction ghi bản ghi của khách cha, và khai `distributor.job("<module>.distribute", apply)` ở
 `StartContext::job`. `DistributionApply` của module ghi bản sao ở khách con qua service của chính module và phải chạy lại
 được: tìm bản sao bằng `item.reference()`, chỉ cập nhật khi `item.version` mới hơn phiên bản bản sao đang giữ.
@@ -563,7 +563,8 @@ Trả một giá trị có kiểu (struct derive `Schema`, `Page<T>`, hay `autox
 (`mcp-tool-contract`).
 
 Tool bắt đầu việc chạy nền (xuất, nhập dữ liệu) khai cách theo dõi bằng
-`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` cùng các trạng thái
+`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` (thử nghiệm:
+`unstable::mcp::Background`, feature `unstable` của kernel) cùng các trạng thái
 `working`, `completed`, `cancelled` (`cancel_with("<tool huỷ>")` khi dừng được): client MCP nhận task rồi hỏi bằng
 `tasks/get`. Tool có thể hỏi người dùng các trường phẳng mà lần gọi bỏ trống bằng
 `.asks_for(&["title"], "What should the note be called?")` — không bao giờ hỏi mật khẩu, key hay thông tin thanh toán.
@@ -796,7 +797,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
   `cargo run -p autoxide -- config --env-example > .env.example`.
 - Việc nền: `StartContext::job` (bộ chạy), `Manifest::schedules` (job định kỳ), và
   `context.kernel::<JobQueue>()?` để đưa job vào hàng đợi.
-- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits`.
+- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits` (thử nghiệm: `unstable::http::BodyLimit`, feature `unstable` của kernel).
 - Cấu hình giao diện cần (ngôn ngữ, giới hạn tải lên…) khai trong `StartContext::client_config`: một
   `ClientSection::new(&value)` của struct `Serialize + ToSchema` có trường đơn giản. Nó hiện dưới
   tên module trong `GET /api/v1/kernel/client-config`, endpoint không cần đăng nhập — chỉ đưa giá
@@ -896,7 +897,9 @@ let client = app.mcp("ada").await.unwrap();             // một client MCP th�
 let result = client.call_tool(tool("notes.list_notes", json!({}))).await.unwrap();
 ```
 
-`app.database()`, `app.modules()` và `app.api::<dyn Trait>()` cho truy cập phần còn lại.
+`app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()` (chạy job tới hạn một lượt), `app.module_names()` và
+`app.control_plane_tables()` cho truy cập phần còn lại; `app.modules()` và `app.registry()` cần feature `unstable` của
+testkit.
 `modules/notes/src/tests.rs` là ví dụ đầy đủ. Thứ gì ghi đồng thời (tên không trùng, token
 dùng một lần, bộ đếm) cần một test đồng thời.
 

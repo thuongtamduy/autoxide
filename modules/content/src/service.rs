@@ -11,8 +11,9 @@ use std::sync::Arc;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantSettings, parsed_setting};
+use autoxide_kernel::tenancy::{TenantContext, TenantSettings, parsed_setting};
 use autoxide_kernel::unstable::ai::{Embedder, TextModel};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_media::api::Media;
 use autoxide_organizations::api::OrgDirectory;
 

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::identity::IdentityVerifier;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use serde_json::{Value, json};

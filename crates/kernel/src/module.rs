@@ -21,7 +21,6 @@
 //! The contract grows by adding builder functions to [`Manifest`] and registration functions to
 //! [`StartContext`], so existing modules keep compiling.
 
-pub use crate::ops::client_config::{ClientSection, TenantClientSection};
 use jiff::SignedDuration;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -40,11 +39,12 @@ mod contribute;
 mod dormant;
 mod later;
 mod manifest;
-pub mod navigation;
-mod registry;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod navigation;
+pub(crate) mod registry;
 mod started;
 
-mod selection;
+pub(crate) mod selection;
 
 use apis::Apis;
 pub use dormant::DormantContext;
@@ -53,9 +53,11 @@ pub use later::Later;
 pub(crate) use later::{WeakSlot, stopped};
 pub use manifest::Manifest;
 pub(crate) use registry::ModuleError;
-pub use registry::Modules;
+// `Modules` (sổ module, thử nghiệm) mở ở `crate::unstable::module`; `Selection`… (chọn module bật, chỉ binary dùng)
+// ở `crate::host::module`.
+pub(crate) use registry::Modules;
 pub(crate) use selection::InactiveModule;
-pub use selection::{DormantModule, MODULES, Selection, SelectionError, Stability};
+pub use selection::Stability;
 pub(crate) use started::Loaded;
 
 /// What a module declares to the core.
@@ -242,6 +244,7 @@ impl StartContext<'_> {
 
     /// Every permission of every registered module (e.g. to check that a role is only granted permissions
     /// that exist).
+    #[autoxide_macros::unstable_pub]
     pub fn permissions(&self) -> &PermissionCatalog {
         self.permissions
     }
@@ -354,6 +357,7 @@ impl StartContext<'_> {
     /// Lets records of the module's kind `kind` be shared (step 54): `target` finds a record's unit and owner.
     /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
     /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
+    #[autoxide_macros::unstable_pub]
     pub fn shareable(
         &mut self,
         kind: crate::access::ShareKind,

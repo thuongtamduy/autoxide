@@ -11,9 +11,8 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::tenancy::{
-    OrgId, OrgTree, RelocationInput, RelocationKind, TenantContext, TenantId, TenantRelocations,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::ExprTrait as _;

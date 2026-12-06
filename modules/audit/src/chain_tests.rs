@@ -2,13 +2,14 @@
 
 use super::*;
 use crate::recorder::Recorder;
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::migration::Migrator;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::doctor::Status;
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::security::DataKeys;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::all_tenants;
@@ -46,7 +47,8 @@ pub(crate) fn recorder(database: &Database) -> Recorder {
 
 fn event(database: &Database, name: &str, subject: &str, payload: serde_json::Value) -> Delivered {
     Delivered::new(
-        autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant(),
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant(),
         "auth",
         name.to_owned(),
         payload,
@@ -133,13 +135,13 @@ pub(crate) async fn empty_chain(tenant: &autoxide_kernel::tenancy::TenantContext
 }
 
 /// Bước kiểm chuỗi của doctor trên mọi database của `databases` (dùng cả ở test HTTP).
-pub(crate) fn probe(databases: autoxide_kernel::tenancy::DatabaseRegistry) -> ChainProbe {
+pub(crate) fn probe(databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry) -> ChainProbe {
     probe_with(databases, None)
 }
 
 /// Như [`probe`], kèm nơi lưu checkpoint `anchor`.
 pub(crate) fn probe_with(
-    databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     anchor: Option<Arc<crate::anchor::DirectoryAnchor>>,
 ) -> ChainProbe {
     let database = databases.default_tenant().database().clone();
@@ -152,7 +154,7 @@ pub(crate) fn probe_with(
 }
 
 async fn verdict(database: &Database) -> Verdict {
-    let tenant = TenantKey::new(autoxide_kernel::tenancy::DEFAULT_TENANT);
+    let tenant = TenantKey::new(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
     let known = keys_of(&keys(database).on(database), tenant).await.unwrap();
     verify(&all_tenants(database).read(), tenant, &known).await.unwrap()
 }
@@ -191,9 +193,10 @@ async fn chuoi_nguyen_ven_ke_ca_khi_giao_lai() {
         recorder.handle(&again).await.unwrap();
         recorder.handle(&again).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(4));
-        let finding = probe(autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()))
-            .probe()
-            .await;
+        let finding =
+            probe(autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()))
+                .probe()
+                .await;
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
     })
     .await
@@ -214,9 +217,10 @@ async fn bao_dong_dau_tien_bi_sua() {
             broken,
             Verdict::Broken { sequence: 3, id: Some(ids[2]), reason: "its data was changed" }
         );
-        let finding = probe(autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()))
-            .probe()
-            .await;
+        let finding =
+            probe(autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()))
+                .probe()
+                .await;
         assert_eq!(finding.status, Status::Failed);
         assert!(finding.message.contains("entry #3"), "{}", finding.message);
         set(&database, ids[2], "after", Some(r#"{"name":"b2"}"#)).await;
@@ -617,7 +621,7 @@ async fn xoay_khoa_chuoi_giu_khoa_cu_de_kiem() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
-        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let fresh = keys(&database)
             .on(&database)
             .rotate(
@@ -666,7 +670,7 @@ async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
-        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let kind = autoxide_kernel::unstable::security::KeyKind::Chain;
         keys(&database).on(&database).rotate(tenant, KEY_PURPOSE, kind, Some(2)).await.unwrap();
         record(&database, 2).await;
@@ -734,7 +738,7 @@ async fn sua_moc_nghi_cua_khoa_chuoi_bi_lo() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
-        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let kind = autoxide_kernel::unstable::security::KeyKind::Chain;
         keys(&database).on(&database).rotate(tenant, KEY_PURPOSE, kind, Some(2)).await.unwrap();
         record(&database, 1).await;

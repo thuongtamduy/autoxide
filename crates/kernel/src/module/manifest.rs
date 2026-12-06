@@ -172,6 +172,7 @@ impl Manifest {
     }
 
     /// The declared organization-tree settings.
+    #[autoxide_macros::unstable_pub]
     pub fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
         &self.org_settings
     }
@@ -256,6 +257,7 @@ impl Manifest {
     }
 
     /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
+    #[autoxide_macros::unstable_pub]
     pub fn org_settings(
         mut self,
         settings: impl IntoIterator<Item = crate::tenancy::OrgSetting>,
@@ -333,6 +335,7 @@ impl Manifest {
 
     /// Pairs of permissions one person should not hold together (separation of duties, step 54 P7). Every permission
     /// named must exist (of any module). Saving a role that holds both is allowed but warned about.
+    #[autoxide_macros::unstable_pub]
     pub fn conflicts(
         mut self,
         conflicts: impl IntoIterator<Item = crate::access::PermissionConflict>,
@@ -343,6 +346,7 @@ impl Manifest {
 
     /// Commands that need a second person (maker-checker, step 54 P7), named `<module>.<name>`; the module calls
     /// `autoxide_kernel::unstable::approvals::second_person` where the command runs.
+    #[autoxide_macros::unstable_pub]
     pub fn dual_control(
         mut self,
         commands: impl IntoIterator<Item = crate::access::DualControl>,
@@ -388,6 +392,7 @@ impl Manifest {
 
     /// Routes that need a request body larger than the shared limit (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`), such as
     /// file uploads. Read after `configure`, so the limit may come from the module's configuration.
+    #[autoxide_macros::unstable_pub]
     pub fn body_limits(mut self, limits: impl IntoIterator<Item = crate::http::BodyLimit>) -> Self {
         self.body_limits.extend(limits);
         self
@@ -413,6 +418,7 @@ impl Manifest {
     }
 
     /// Sub-area groups and menu items for the UI (step 51 P1).
+    #[autoxide_macros::unstable_pub]
     pub fn navigation(mut self, navigation: Navigation) -> Self {
         self.navigation = navigation;
         self
@@ -441,6 +447,7 @@ impl Manifest {
 
     /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
     /// Without it the policy is inferred from the columns.
+    #[autoxide_macros::unstable_pub]
     pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
         self.relocation = relocation;
         self

@@ -518,7 +518,7 @@ impl ConversationsService {
 /// Job quét yêu cầu quá hạn của mọi khách có yêu cầu trên database của job.
 pub(crate) struct ExpireCallbacks(
     pub std::sync::Arc<ConversationsService>,
-    pub autoxide_kernel::tenancy::DatabaseRegistry,
+    pub autoxide_kernel::unstable::tenancy::DatabaseRegistry,
 );
 
 #[autoxide_kernel::async_trait]

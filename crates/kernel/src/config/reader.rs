@@ -182,6 +182,10 @@ pub struct ConfigReader<'a> {
 // `<'a>`: reader MƯỢN source, không sở hữu. Trình biên dịch dùng `'a` để bảo đảm
 // source sống lâu hơn reader.
 impl<'a> ConfigReader<'a> {
+    // Dựng reader và `finish` / `values` là việc của người dựng cấu hình (binary, test), nhận kiểu thử nghiệm: module
+    // chỉ nhận reader đã dựng sẵn.
+    /// A reader on `source` (the binary and tests build it; a module receives one).
+    #[autoxide_macros::unstable_pub]
     pub fn new(source: &'a ConfigSource) -> Self {
         ConfigReader { source, errors: Vec::new(), values: Vec::new() }
     }
@@ -256,6 +260,7 @@ impl<'a> ConfigReader<'a> {
 
     /// Finishes reading. If there are any errors, returns all of them; otherwise returns the built value
     /// together with the list of variables read (to print or to generate `.env.example`).
+    #[autoxide_macros::unstable_pub]
     pub fn finish<T>(
         self,
         value: Result<T, Invalid>,
@@ -281,6 +286,7 @@ impl<'a> ConfigReader<'a> {
     }
 
     /// The list of variables read so far, including when there are errors.
+    #[autoxide_macros::unstable_pub]
     pub fn values(&self) -> &[SettingValue] {
         &self.values
     }

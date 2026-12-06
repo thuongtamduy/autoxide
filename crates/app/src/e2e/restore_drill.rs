@@ -4,7 +4,7 @@
 //! cũ đăng nhập được bằng mật khẩu cũ, bài viết còn nguyên, nội dung ảnh khớp từng byte.
 //! Chiều ngược lại (SQLite → database của gate) có ở `commands::backup`.
 
-use autoxide_kernel::config::ConfigSource;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::json;

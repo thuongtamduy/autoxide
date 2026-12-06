@@ -3,7 +3,8 @@
 //! phiếu (qua sổ đối tượng), gọi lại không tạo vụ thứ hai.
 
 use autoxide_kernel::access::{Principal, Scope};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;

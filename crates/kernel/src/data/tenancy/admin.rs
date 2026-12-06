@@ -148,7 +148,7 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
 mod list;
 mod placement_list;
 mod rest;
-mod view;
+pub(crate) mod view;
 pub(crate) use rest::{routes, tools};
 use view::describe;
 pub(super) use view::describe_placement;

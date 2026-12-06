@@ -9,12 +9,13 @@
 #![allow(unused_imports)]
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::config::Config;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::host::backup::BackupManifest;
+use autoxide_kernel::host::config::{LogConfig, render_env_example};
 use autoxide_kernel::host::migration::{MigrationLock, RollbackPlan, pending_error};
+use autoxide_kernel::host::module::Selection;
 use autoxide_kernel::host::tenancy::{NewPlacement, Placements, UpgradeRun};
 use autoxide_kernel::host::transfer::TransferError;
 use autoxide_kernel::http::ClientInfo;
@@ -39,6 +40,7 @@ use autoxide_kernel::unstable::antispam::AntispamConfig;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
 use autoxide_kernel::unstable::blocks::BlockData;
 use autoxide_kernel::unstable::bulk::BulkAction;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::csv::{CsvError, line, read, write};
 use autoxide_kernel::unstable::custom_fields::CustomFields;
@@ -52,6 +54,7 @@ use autoxide_kernel::unstable::ip_hash::prefix;
 use autoxide_kernel::unstable::list_exports::ExportSource;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::moderation::TARGET_RESTRICTED;
+use autoxide_kernel::unstable::module::{Modules, navigation::Navigation};
 use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_kernel::unstable::public_url::PublicUrl;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
@@ -73,7 +76,9 @@ use autoxide_kernel::unstable::task::TaskArgument;
 use autoxide_kernel::unstable::template::TemplateEngine;
 use autoxide_kernel::unstable::tenancy::distribution::Distributor;
 use autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy;
-use autoxide_kernel::unstable::tenancy::{Site, TenantDomains};
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, Relocation, Site, TenantDomains,
+};
 use autoxide_kernel::unstable::texts::OverridableText;
 use autoxide_kernel::unstable::throttle::Outcome;
 use autoxide_kernel::unstable::tokens::Issued;

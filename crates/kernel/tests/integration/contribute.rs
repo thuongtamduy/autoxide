@@ -8,17 +8,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::module::{Manifest, Module, Modules, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, NewTenant, SampleData, TenancyConfig, TenancyMode, TenantAdmin,
-    TenantContext, TenantId, TenantSeed,
-};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy};
+use autoxide_kernel::unstable::tenancy::{
+    DatabaseRegistry, NewTenant, SampleData, TenancyConfig, TenancyMode, TenantAdmin,
+};
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;

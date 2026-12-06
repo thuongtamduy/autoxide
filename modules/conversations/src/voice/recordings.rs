@@ -10,8 +10,9 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::storage::{Storage, StoredFile, TenantStorage};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

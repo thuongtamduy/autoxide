@@ -29,10 +29,11 @@ async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
         let id = Uuid::now_v7();
         let database = app.database().write();
         let backend = database.get_database_backend();
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-            .default_tenant()
-            .id()
-            .as_uuid();
+        let tenant =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+                .default_tenant()
+                .id()
+                .as_uuid();
         let insert = sea_orm::sea_query::Query::insert()
             .into_table(sea_orm::sea_query::Alias::new("kernel_approval_requests"))
             .columns(
@@ -143,10 +144,11 @@ async fn insert_request(
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Query};
     let id = Uuid::now_v7();
-    let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-        .default_tenant()
-        .id()
-        .as_uuid();
+    let tenant =
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+            .default_tenant()
+            .id()
+            .as_uuid();
     let now = Timestamp::now();
     let insert = Query::insert()
         .into_table(Alias::new("kernel_approval_requests"))
@@ -446,10 +448,11 @@ pub(crate) async fn insert_request_for(
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Query};
     let id = Uuid::now_v7();
-    let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-        .default_tenant()
-        .id()
-        .as_uuid();
+    let tenant =
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+            .default_tenant()
+            .id()
+            .as_uuid();
     let now = Timestamp::now();
     let requester =
         serde_json::to_string(&agent.clone().only(permissions.iter().copied()).snapshot()).unwrap();
@@ -581,7 +584,8 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
 /// không; REST và tool MCP `decide_approval` như nhau. Luật tự động không bao giờ quyết.
 #[tokio::test]
 async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
-    use autoxide_kernel::access::{AccessPath, StepUp};
+    use autoxide_kernel::access::AccessPath;
+    use autoxide_kernel::unstable::access::StepUp;
     TestDatabase::run(async |test| {
         const MOVE: &str = "kernel.tenants.move";
         let window = SignedDuration::from_mins(15);

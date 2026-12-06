@@ -14,8 +14,9 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_organizations::api::OrgDirectory;
 use uuid::Uuid;
 

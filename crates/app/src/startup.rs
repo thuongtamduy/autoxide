@@ -23,7 +23,7 @@ use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::PlacementMigrationQueue;
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::tenancy::TenantAdmin;
+use autoxide_kernel::unstable::tenancy::TenantAdmin;
 
 use crate::runtime::Runtime;
 use crate::settings::Settings;
@@ -502,7 +502,7 @@ fn describe(error: &autoxide_kernel::error::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     fn read(pairs: &[(&str, &str)]) -> Result<StartupConfig, String> {
         let source = ConfigSource::from_pairs(pairs.iter().copied());

@@ -12,8 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use autoxide_kernel::config::ConfigSource;
-use autoxide_kernel::http;
+use autoxide_kernel::unstable::config::ConfigSource;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
@@ -144,7 +143,10 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     };
     print!("{}", banner.render());
     let config = settings.config.clone();
-    match run_with_observability(&config, super::serve::serve(settings, http::shutdown_signal())) {
+    match run_with_observability(
+        &config,
+        super::serve::serve(settings, autoxide_host::http::shutdown_signal()),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report_failure(&error),
     }

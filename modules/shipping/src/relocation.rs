@@ -2,7 +2,7 @@
 //! vùng, phương thức, lịch giao, tài khoản hãng và vận đơn theo nút; bảng con đi theo dòng cha; sổ
 //! địa chỉ người mua và chênh lệch COD là dữ liệu cả khách, ở lại khách nguồn khi tách.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

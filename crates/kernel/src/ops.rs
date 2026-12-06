@@ -34,6 +34,7 @@ pub(crate) mod request_log;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod resolve;
 pub mod setup;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod shares;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod suggest;

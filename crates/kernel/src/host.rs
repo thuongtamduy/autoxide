@@ -2,13 +2,34 @@
 //! (the scheduled backup, moving / splitting / exporting tenants, managing placements and their migrations), so their
 //! code stays here. Reachable from outside
 //! the kernel only with the cargo feature `host`, which only `autoxide-host` turns on; the binary reaches them through
-//! `autoxide_host::{backup, transfer, migration, tenancy}`.
+//! `autoxide_host::{backup, config, http, module, transfer, migration, tenancy}`.
 //!
 //! Nothing here is a contract: it may change in any release, and modules must not use it (`cargo xtask check`, rule
 //! `host-tier`). It is not covered by `cargo semver-checks`, which runs with the default features.
 
 // Như `unstable.rs`: mô-đun gốc ở nhóm riêng (`data/`), ở đây chỉ mở đường. Trong kernel vẫn viết `crate::backup::…`.
 pub use crate::data::{backup, transfer};
+
+/// The binary's own configuration: where logs and traces go, and the generated `.env.example` / configuration manifest.
+pub mod config {
+    pub use crate::config::env_example::render_env_example;
+    pub use crate::config::log::{LogConfig, LogFormat, LogLevel};
+    pub use crate::config::manifest::render_config_manifest;
+    pub use crate::config::trace::TraceConfig;
+}
+
+/// Choosing the modules of a process (`AUTOXIDE_MODULES`): the list of every module the binary knows and the
+/// selection read from the configuration.
+pub mod module {
+    pub use crate::module::selection::{DormantModule, MODULES, Selection, SelectionError};
+}
+
+/// Serving the HTTP application: listening, the health endpoints, graceful shutdown. The binary builds the app with
+/// `autoxide_kernel::unstable::http::build` and serves it with these.
+pub mod http {
+    pub use crate::http::health::{Draining, health_routes};
+    pub use crate::http::server::{Shutdown, serve, serve_with_limit, shutdown_signal};
+}
 
 /// Running migrations from the command line: the migration lock, rolling a database back to an earlier release, the
 /// "migrations pending" error of the CLI commands.
@@ -22,7 +43,7 @@ pub mod migration {
 
 /// Operating the databases of a multi-tenant installation: building the registry from the configuration, adding
 /// placements and running their migrations and upgrades, closing the placement pools. Modules reach tenants and
-/// placements through the stable [`crate::tenancy::DatabaseRegistry`].
+/// placements through [`DatabaseRegistry`] (`unstable::tenancy`).
 pub mod tenancy {
     use std::sync::Arc;
 

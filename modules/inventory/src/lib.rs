@@ -120,7 +120,7 @@ impl Module for InventoryModule {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self.config.clone().unwrap_or_default();
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
             outbox: context.kernel()?,
             entitlements: context.kernel()?,
@@ -136,7 +136,7 @@ impl Module for InventoryModule {
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             guard: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?,
             links: context
-                .require::<autoxide_kernel::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
         };

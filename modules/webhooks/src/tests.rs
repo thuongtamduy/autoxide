@@ -6,13 +6,14 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Actor, Delivered, EventCatalog, EventHandler, EventInfo, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler, JobQueue};
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::module::Module;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde_json::{Value, json};
@@ -111,7 +112,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
     // Bảng của kernel (`kernel_secrets`: khoá gốc mã hoá secret ký).
-    autoxide_kernel::module::Modules::new(Vec::new())
+    autoxide_kernel::unstable::module::Modules::new(Vec::new())
         .unwrap()
         .migrator()
         .unwrap()
@@ -145,7 +146,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     ));
     let owners = crate::scope::Owners::new(
         None,
-        autoxide_kernel::access::PermissionCatalog::new(vec![
+        autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
             ("demo", vec![DEMO_READ]),
             ("webhooks", crate::permissions::all()),
         ])
