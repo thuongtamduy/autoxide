@@ -13,8 +13,8 @@ use autoxide_kernel::time::Duration;
 use uuid::Uuid;
 
 use crate::api::{
-    CarrierParcel, CarrierShipment, CarrierShipmentRequest, Direction, Label,
-    ShipmentStatus, events as names,
+    CarrierParcel, CarrierShipment, CarrierShipmentRequest, Direction, Label, ShipmentStatus,
+    events as names,
 };
 use crate::carriers::within;
 use crate::entity::{ParcelRow, ShipmentRow};

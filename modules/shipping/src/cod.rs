@@ -171,7 +171,10 @@ impl ShippingService {
         if let Some(found) = self.imported(tenant, account_id, &statement, &hash).await? {
             return found;
         }
-        match self.insert_statement(tenant, principal, account_id, &account, &statement, hash.clone()).await {
+        match self
+            .insert_statement(tenant, principal, account_id, &account, &statement, hash.clone())
+            .await
+        {
             // Hai lần nhập cùng mã cùng lúc: lần sau đụng index unique — trả bảng kê lần trước đã ghi, như nhập lại.
             Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                 match self.imported(tenant, account_id, &statement, &hash).await? {

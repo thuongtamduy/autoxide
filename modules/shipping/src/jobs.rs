@@ -226,7 +226,9 @@ impl JobHandler for Poll {
             .carriers
             .codes()
             .into_iter()
-            .filter(|code| self.0.carriers.get(code).is_some_and(|carrier| !carrier.capabilities().webhooks))
+            .filter(|code| {
+                self.0.carriers.get(code).is_some_and(|carrier| !carrier.capabilities().webhooks)
+            })
             .map(str::to_owned)
             .collect();
         if polled.is_empty() {

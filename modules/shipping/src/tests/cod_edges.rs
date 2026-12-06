@@ -132,8 +132,10 @@ async fn nhap_dong_thoi_va_ma_bang_ke_qua_dai() {
         let (id, tracking) = booked_with(&app, store, &method, "a", 520_000).await;
         deliver(&app, &id).await;
         let csv = format!("tracking_number,cod_amount,fee\n{tracking},520000,20000\n");
-        let (first, second) =
-            tokio::join!(import(&app, &account, "BK-SAME", &csv), import(&app, &account, "BK-SAME", &csv));
+        let (first, second) = tokio::join!(
+            import(&app, &account, "BK-SAME", &csv),
+            import(&app, &account, "BK-SAME", &csv)
+        );
         let mut statuses = [first.0, second.0];
         statuses.sort();
         assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED], "{first:?} {second:?}");

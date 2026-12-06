@@ -351,7 +351,8 @@ fn event_thu_bi_tu_choi_chi_toi_nguoi_doc_duoc_email() {
         .iter()
         .find(|info| info.name() == "mail.delivery_failed")
         .unwrap();
-    let readers: Vec<&str> = info.reader_permissions().map(|permission| permission.name()).collect();
+    let readers: Vec<&str> =
+        info.reader_permissions().map(|permission| permission.name()).collect();
     assert!(readers.contains(&"mail.bounces.read"), "{readers:?}");
     assert_eq!(info.scope(), Some(EventScope::Tenant));
 }

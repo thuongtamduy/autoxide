@@ -118,7 +118,12 @@ pub(super) async fn balance(app: &TestApp, key: AccountKey) -> i64 {
     ledger.balance(&app.default_tenant(), key, None).await.unwrap().minor()
 }
 
-pub(super) async fn import(app: &TestApp, account: &str, reference: &str, csv: &str) -> (StatusCode, Value) {
+pub(super) async fn import(
+    app: &TestApp,
+    account: &str,
+    reference: &str,
+    csv: &str,
+) -> (StatusCode, Value) {
     let body = json!({"carrier_account_id": account, "reference": reference,
                       "period_from": "2026-11-01", "period_to": "2026-11-30", "csv": csv});
     call(app, "POST", "/cod/statements", "boss", Some(body)).await

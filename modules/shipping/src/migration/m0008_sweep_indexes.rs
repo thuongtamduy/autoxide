@@ -20,7 +20,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn up(&self, plan: &mut Plan) {
         plan.create_index(Index::new(DUE).on("shipping_shipments", ["status", "status_at"]));
         plan.create_index(Index::new(INBOX).on("shipping_webhook_inbox", ["received_at"]));
-        plan.create_index(Index::new(PARCEL).on("shipping_parcels", ["tenant_id", "tracking_number"]));
+        plan.create_index(
+            Index::new(PARCEL).on("shipping_parcels", ["tenant_id", "tracking_number"]),
+        );
     }
 
     fn down(&self, plan: &mut Plan) {

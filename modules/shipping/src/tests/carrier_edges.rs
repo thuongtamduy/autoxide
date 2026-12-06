@@ -325,8 +325,7 @@ async fn webhook_cua_hang_qua_han_giu_bi_xoa() {
         drain(&app).await;
         assert_eq!(webhook(&app, &token, "hook-secret", line("e2")).await, StatusCode::ACCEPTED);
         let all = autoxide_testkit::all_tenants(app.database());
-        let old = Timestamp::now()
-            - Duration::from_hours(24 * (crate::jobs::KEEP_INBOX_DAYS + 1));
+        let old = Timestamp::now() - Duration::from_hours(24 * (crate::jobs::KEEP_INBOX_DAYS + 1));
         let transaction = all.begin_write().await.unwrap();
         transaction
             .update::<WebhookInboxRow>()
@@ -335,8 +334,12 @@ async fn webhook_cua_hang_qua_han_giu_bi_xoa() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        let job =
-            JobContext::for_database(app.database().clone(), crate::jobs::CLEANUP_INBOX, json!({}), 1);
+        let job = JobContext::for_database(
+            app.database().clone(),
+            crate::jobs::CLEANUP_INBOX,
+            json!({}),
+            1,
+        );
         crate::jobs::InboxCleanup.run(&job).await.unwrap();
         let left: Vec<String> = all
             .read()
@@ -374,7 +377,9 @@ async fn tach_van_don_khong_tinh_can_va_khai_gia_hai_lan() {
         let (_, original) = call(&app, "GET", &format!("/shipments/{id}"), "boss", None).await;
         assert_eq!(split["data"]["parcels"][0]["weight_grams"], 500);
         assert_eq!(original["data"]["parcels"][0]["weight_grams"], 600, "{original}");
-        let declared = |body: &Value| body["declared_value"]["amount"].as_str().unwrap().parse::<i64>().unwrap();
+        let declared = |body: &Value| {
+            body["declared_value"]["amount"].as_str().unwrap().parse::<i64>().unwrap()
+        };
         assert_eq!(declared(&original["data"]) + declared(&split["data"]), 500_000);
         assert_eq!(declared(&split["data"]), 166_667, "one item of three");
     })
