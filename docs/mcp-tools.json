@@ -36585,7 +36585,6 @@
               "discount",
               "net",
               "tax",
-              "excise",
               "total"
             ],
             "type": "object"
@@ -37120,7 +37119,6 @@
               "discount",
               "net",
               "tax",
-              "excise",
               "total"
             ],
             "type": "object"
@@ -37824,7 +37822,6 @@
               "discount",
               "net",
               "tax",
-              "excise",
               "total"
             ],
             "type": "object"
@@ -38157,7 +38154,6 @@
               "discount",
               "net",
               "tax",
-              "excise",
               "total"
             ],
             "type": "object"

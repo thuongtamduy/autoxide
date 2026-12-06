@@ -17185,7 +17185,7 @@ export type InvoicesLine = {
   description: string;
   discount: Money;
   /** Excise tax of the line, already included in `net`; zero for goods without excise tax. */
-  excise: Money;
+  excise?: Money;
   fixed_tax?: Money | null;
   item_ref?: string | null;
   kind: string;
@@ -18094,14 +18094,17 @@ export type LedgerResolveRequest = {
    * due), `accept_received` (record the amount the partner collected for `payment_id`, even
    * when it differs from the amount due; a module that cannot use a short amount, such as a
    * subscription billing period, does not refund it on its own but reopens it as a
-   * `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+   * `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+   * `refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+   * payment, so no later refund pays it twice).
    */
   action: string;
   /** Up to 500 characters. */
   note?: string | null;
   /**
    * With `match` and `accept_received`: the payment the item is about (the one it names, if
-   * any), still waiting for its money and in the same currency.
+   * any), still waiting for its money where the money arrived (same bank account or payment
+   * partner) and in the same currency.
    */
   payment_id?: string | null;
 };
