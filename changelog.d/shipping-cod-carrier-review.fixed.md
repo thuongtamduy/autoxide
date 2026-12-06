@@ -26,3 +26,6 @@
   shares the declared value between the two shipments by item count (the total stays the same); the original
   kept the full weight and both shipments declared the full value, so the carrier charged and insured the
   moved items twice.
+- Module `shipping`: finding a parcel by the carrier's tracking number (every webhook update that is not a
+  shipment's own number) uses a new index instead of reading every parcel of the tenant (300 000 parcels on
+  PostgreSQL: 19 ms → 0.06 ms).
