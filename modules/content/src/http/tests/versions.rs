@@ -10,14 +10,15 @@ struct FakeAuth;
 struct Names;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for Names {
+impl autoxide_kernel::unstable::resource::ResourceResolver for Names {
     async fn resolve(
         &self,
         _: &TenantContext,
         id: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
+    {
         let ada = Uuid::from_u128(1).to_string();
-        Ok((id == ada).then(|| autoxide_kernel::resource::Resource::new("Ada")))
+        Ok((id == ada).then(|| autoxide_kernel::unstable::resource::Resource::new("Ada")))
     }
 }
 

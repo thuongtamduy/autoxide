@@ -16,7 +16,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tokens::OneTimeTokens;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

@@ -12,12 +12,12 @@
 //! Gọi module khác và mô hình NGOÀI transaction ghi.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::db::{Expr, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Part, Prompt};
 use autoxide_support::api::{InboundQuestion, NewTicket, ReplyDecision, Requester};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

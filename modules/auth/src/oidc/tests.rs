@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::mail::Mailer;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply};
 use autoxide_testkit::{TestApp, TestDatabase};

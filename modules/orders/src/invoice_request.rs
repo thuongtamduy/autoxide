@@ -125,9 +125,9 @@ impl InvoiceRequest {
 /// `invoice_request.email` và `contact.email` (`buyer_of` lấy email liên hệ khi thiếu).
 pub(crate) fn check_email(email: &str, field: &str, problems: &mut Vec<FieldError>) {
     if email.trim() != email {
-        problems.push(autoxide_kernel::email::invalid(field));
+        problems.push(autoxide_kernel::unstable::email::invalid(field));
     } else {
-        autoxide_kernel::email::checked(email, field, problems);
+        autoxide_kernel::unstable::email::checked(email, field, problems);
     }
 }
 

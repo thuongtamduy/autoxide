@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
 use serde_json::{Value, json};

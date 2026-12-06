@@ -6,8 +6,8 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::mail::Mailer;
 pub(super) use autoxide_testkit::FakeMailer as Outbox;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};

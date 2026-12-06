@@ -457,11 +457,12 @@ async fn token_scim_khong_dung_duoc_cho_api_thuong() {
 async fn token_khach_a_khong_dong_bo_khach_b() {
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
-        let mailer: std::sync::Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
+        let mailer: std::sync::Arc<dyn autoxide_kernel::unstable::mail::Mailer> =
+            services.mails.clone();
         let app = TestApp::builder(test)
             .tenant("alpha")
             .tenant("beta")
-            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
             .module(crate::module())
             .build()
             .await

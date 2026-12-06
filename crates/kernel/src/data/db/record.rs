@@ -269,7 +269,7 @@ impl<R: Record, T: super::value::Text> Col<R, T> {
     /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);
     /// Postgres follows the database's locale (`LC_CTYPE`) — a UTF-8 locale folds every letter (`ưu` finds it), the
     /// `C` locale behaves like SQLite. For the same result on both, search a column stored folded
-    /// (`autoxide_kernel::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
+    /// (`autoxide_kernel::unstable::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
     pub fn contains(self, text: &str) -> Cond<R> {
         self.lowered_like(text, |text| format!("%{text}%"))
     }

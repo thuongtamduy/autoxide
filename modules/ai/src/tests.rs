@@ -5,10 +5,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::unstable::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply, TestDatabase};
 use serde_json::{Value, json};
 
@@ -88,7 +88,8 @@ async fn database(test: &TestDatabase) -> Database {
 
 fn text(provider: Box<dyn providers::Provider>, book: Arc<UsageBook>) -> Text {
     let capabilities =
-        autoxide_kernel::ai::Capabilities::enabled("x".into(), "model-x".into()).images(true);
+        autoxide_kernel::unstable::ai::Capabilities::enabled("x".into(), "model-x".into())
+            .images(true);
     Text { provider: Some(Arc::from(provider)), capabilities, book, tenant_override: None }
 }
 
@@ -384,7 +385,7 @@ async fn cong_token_dong_thoi() {
                 let book = book.clone();
                 let tenant = tenant.clone();
                 tokio::spawn(async move {
-                    let usage = autoxide_kernel::ai::Usage::new(3, 2);
+                    let usage = autoxide_kernel::unstable::ai::Usage::new(3, 2);
                     book.record(&tenant, "test.parallel", usage).await
                 })
             })
@@ -476,14 +477,17 @@ struct DailyTokens {
 }
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
+impl autoxide_kernel::unstable::entitlement::Entitlements for DailyTokens {
     async fn snapshot(
         &self,
         tenant: autoxide_kernel::tenancy::TenantId,
-    ) -> Result<Arc<autoxide_kernel::entitlement::TenantEntitlements>, autoxide_kernel::error::Error>
-    {
+    ) -> Result<
+        Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
+        autoxide_kernel::error::Error,
+    > {
         let mut entitlements =
-            autoxide_kernel::entitlement::TenantEntitlements::default().enable_module("ai");
+            autoxide_kernel::unstable::entitlement::TenantEntitlements::default()
+                .enable_module("ai");
         if *self.limited.lock().unwrap() == Some(tenant) {
             entitlements = entitlements.set_limit("ai.daily_tokens", Some(5));
         }
@@ -493,7 +497,7 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
     async fn reserve(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
@@ -503,7 +507,7 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
     async fn confirm(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -512,7 +516,7 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
     async fn release(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -521,7 +525,7 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
     async fn record_usage(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
@@ -535,14 +539,14 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
 async fn han_muc_token_theo_goi() {
     TestDatabase::run(async |test| {
         let plan = Arc::new(DailyTokens { limited: Mutex::new(None) });
-        let provider: Arc<dyn autoxide_kernel::entitlement::Entitlements> = plan.clone();
+        let provider: Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> = plan.clone();
         let app = autoxide_testkit::TestApp::builder(test)
             .setting("AUTOXIDE_AI_DAILY_TOKEN_LIMIT", "20")
             .tenant("a")
             .tenant("b")
             .user_in("a", "viewer-a", 1, &["ai.view"])
             .user_in("b", "viewer-b", 2, &["ai.view"])
-            .provide::<dyn autoxide_kernel::entitlement::Entitlements>(provider)
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(provider)
             .module(crate::module())
             .build()
             .await

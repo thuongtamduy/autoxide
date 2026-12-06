@@ -17,12 +17,12 @@ use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::decimal::{self, Decimal, Rounding};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::decimal::{self, Decimal, Rounding};
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde_json::json;
 use uuid::Uuid;
 

@@ -1,9 +1,9 @@
 //! Client embedding theo dạng `POST {base}/embeddings` (`{"model", "input": [...]}` →
 //! `data[].embedding`): OpenAI, Gemini (endpoint tương thích), Ollama, vLLM, Voyage AI.
 
-use autoxide_kernel::ai::Usage;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::Usage;
 use serde_json::{Value, json};
 
 use crate::config::EmbeddingConfig;

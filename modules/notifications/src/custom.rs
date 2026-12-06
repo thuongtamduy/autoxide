@@ -8,9 +8,9 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::mail::Mail;
-use autoxide_kernel::template::{Output, TemplateSchema, Variable};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mail;
+use autoxide_kernel::unstable::template::{Output, TemplateSchema, Variable};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 

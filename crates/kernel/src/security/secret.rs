@@ -211,6 +211,7 @@ impl SecretKey {
     /// same number in the same tenant always gives the same key (grouping orders, delivery statistics); two
     /// tenants give different keys, so data cannot be compared across tenants. Modules store this key instead
     /// of the number for lookups, and never show it to users.
+    #[cfg(feature = "unstable")]
     pub async fn phone_key(
         &self,
         tenant: crate::tenancy::TenantId,

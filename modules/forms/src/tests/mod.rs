@@ -20,7 +20,6 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::AntispamConfig;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
@@ -28,6 +27,7 @@ use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::antispam::AntispamConfig;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;

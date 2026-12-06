@@ -262,8 +262,8 @@ pub(crate) struct VerifyAnchors {
 }
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::task::TaskRun for VerifyAnchors {
-    async fn run(&self, _: &autoxide_kernel::task::TaskArgs) -> Result<String, Error> {
+impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
+    async fn run(&self, _: &autoxide_kernel::unstable::task::TaskArgs) -> Result<String, Error> {
         let Some(anchor) = self.probe.anchors.get()? else {
             return Ok(
                 "No checkpoint store is configured (AUTOXIDE_AUDIT_ANCHOR_DIR or a connector \

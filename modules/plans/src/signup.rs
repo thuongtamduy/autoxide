@@ -22,20 +22,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_compliance::api::Subject;
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Cond, ControlPlaneOnly, GlobalTx, Queries as _, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::identity::PartyType;
+use autoxide_kernel::unstable::mail::MailTemplate;
+use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -265,7 +265,7 @@ impl PlansService {
     ) -> Result<(), Error> {
         self.require_signup(tenant)?;
         let mut problems = Vec::new();
-        let email = autoxide_kernel::email::checked(&input.email, "email", &mut problems);
+        let email = autoxide_kernel::unstable::email::checked(&input.email, "email", &mut problems);
         let tenant_name = input.tenant_name.trim().to_owned();
         if tenant_name.is_empty() || tenant_name.chars().count() > 200 {
             problems.push(FieldError::new(

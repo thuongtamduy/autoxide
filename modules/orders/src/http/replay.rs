@@ -4,7 +4,7 @@
 //! kernel: thân là trạng thái hiện tại (đọc lại), không phải bản lưu của lần đầu — OpenAPI nói đúng như vậy.
 
 use autoxide_kernel::http::Replayed;
-use autoxide_kernel::reference::Submitted;
+use autoxide_kernel::unstable::reference::Submitted;
 
 /// Thân `body`; lần gửi lại (`replayed`) mang header `Idempotent-Replayed: true`.
 pub(super) fn marked<T>(body: T, replayed: bool) -> Replayed<T> {

@@ -37,7 +37,7 @@ impl FinderSource for Items {
             .find::<Item>()
             .filter(scope)
             .filter(Item::TRASHED_AT.is_null())
-            .filter(Item::NAME_KEY.contains(&autoxide_kernel::search::fold(query)))
+            .filter(Item::NAME_KEY.contains(&autoxide_kernel::unstable::search::fold(query)))
             .order_desc(Item::ID)
             .limit(u64::from(limit))
             .all()

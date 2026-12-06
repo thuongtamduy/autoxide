@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use uuid::Uuid;
 
 /// An [`IdempotencyStore`] in memory with the same contract as the `idempotency` module: a key belongs to a tenant

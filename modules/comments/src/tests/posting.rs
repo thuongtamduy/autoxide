@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use autoxide_kernel::antispam::AntispamConfig;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::unstable::antispam::AntispamConfig;
 use autoxide_testkit::TestDatabase;
 
 use super::{
@@ -602,7 +602,7 @@ async fn lenh_cam_het_han_thi_gui_lai_duoc() {
             as_guest(&h.service, &visitor("192.0.2.9"), by_email).await.unwrap_err().code(),
             "comments.banned"
         );
-        let fingerprint = autoxide_kernel::ip_hash::fingerprint(
+        let fingerprint = autoxide_kernel::unstable::ip_hash::fingerprint(
             &h.service.secret,
             crate::service::MODULE,
             "192.0.2.77".parse().unwrap(),

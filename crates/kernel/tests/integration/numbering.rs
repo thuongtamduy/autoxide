@@ -7,8 +7,8 @@
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::module::Modules;
-use autoxide_kernel::numbering;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::numbering;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

@@ -20,20 +20,26 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "newsletter"),
         // Bảng `newsletter_throttle`: giới hạn đăng ký theo IP băm, email, người dùng; số mail
         // xác nhận gửi tới một địa chỉ.
-        autoxide_kernel::throttle::throttle_migration("m0005_create_throttle", "newsletter"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0005_create_throttle",
+            "newsletter",
+        ),
         // Bảng `newsletter_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ.
-        autoxide_kernel::antispam::antispam_migration("m0006_create_antispam_nonces", "newsletter"),
+        autoxide_kernel::unstable::antispam::antispam_migration(
+            "m0006_create_antispam_nonces",
+            "newsletter",
+        ),
         // Bảng `newsletter_tokens`: token xác nhận đăng ký (dùng một lần, có hạn).
-        autoxide_kernel::tokens::tokens_migration("m0007_create_tokens", "newsletter"),
+        autoxide_kernel::unstable::tokens::tokens_migration("m0007_create_tokens", "newsletter"),
         // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_helpers",
             vec![
                 autoxide_kernel::event::tenant_table("newsletter"),
                 autoxide_kernel::job::tenant_table("newsletter"),
-                autoxide_kernel::throttle::tenant_table("newsletter"),
-                autoxide_kernel::antispam::tenant_table("newsletter"),
-                autoxide_kernel::tokens::tenant_table("newsletter"),
+                autoxide_kernel::unstable::throttle::tenant_table("newsletter"),
+                autoxide_kernel::unstable::antispam::tenant_table("newsletter"),
+                autoxide_kernel::unstable::tokens::tenant_table("newsletter"),
             ],
         ),
         // Lần huỷ đăng ký bằng link của từng thư.

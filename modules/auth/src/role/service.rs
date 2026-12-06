@@ -130,7 +130,7 @@ pub(crate) struct RoleService {
     /// Bản dịch mô tả permission; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
     /// Hạn mức số nhân sự theo gói (bước 35).
-    entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 impl RoleService {
@@ -146,13 +146,15 @@ impl RoleService {
     /// Hạn mức số nhân sự theo gói (bước 35).
     pub(crate) fn with_entitlements(
         mut self,
-        entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+        entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     ) -> Self {
         self.entitlements = entitlements;
         self
     }
 
-    pub(crate) fn entitlements(&self) -> &autoxide_kernel::entitlement::EntitlementsHandle {
+    pub(crate) fn entitlements(
+        &self,
+    ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
         &self.entitlements
     }
 

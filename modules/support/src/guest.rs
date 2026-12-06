@@ -7,15 +7,15 @@
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use autoxide_notifications::api::{Notification, Recipient};
 use serde_json::json;
 use uuid::Uuid;
@@ -384,10 +384,10 @@ fn contact(email: Option<&str>, phone: Option<&str>) -> Result<Who, Error> {
     let mut problems = Vec::new();
     let who = match (email, phone) {
         (Some(email), None) => {
-            if !autoxide_kernel::email::is_valid(email) {
+            if !autoxide_kernel::unstable::email::is_valid(email) {
                 problems.push(FieldError::new("email", "invalid", "is not an email address"));
             }
-            Who::Email(autoxide_kernel::email::normalize(email))
+            Who::Email(autoxide_kernel::unstable::email::normalize(email))
         }
         (None, Some(raw)) => match PhoneNumber::parse(raw, DEFAULT_COUNTRY) {
             Some(phone) => Who::Phone(phone.as_str().to_owned()),

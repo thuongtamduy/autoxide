@@ -8,10 +8,10 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Recipient,
 };

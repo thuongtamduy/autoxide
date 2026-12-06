@@ -18,9 +18,12 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         // Bảng `forms_jobs` (job queue): job dọn dẹp hằng ngày.
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "forms"),
         // Bảng `forms_throttle`: giới hạn bài gửi theo IP băm, email, người dùng.
-        autoxide_kernel::throttle::throttle_migration("m0005_create_throttle", "forms"),
+        autoxide_kernel::unstable::throttle::throttle_migration("m0005_create_throttle", "forms"),
         // Bảng `forms_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ.
-        autoxide_kernel::antispam::antispam_migration("m0006_create_antispam_nonces", "forms"),
+        autoxide_kernel::unstable::antispam::antispam_migration(
+            "m0006_create_antispam_nonces",
+            "forms",
+        ),
         // Bảng `forms_exports`: bản xuất CSV lớn chạy bằng job (đặc tả 32 B3).
         Box::new(m0007_create_exports::Migration),
         // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
@@ -29,8 +32,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             vec![
                 autoxide_kernel::event::tenant_table("forms"),
                 autoxide_kernel::job::tenant_table("forms"),
-                autoxide_kernel::throttle::tenant_table("forms"),
-                autoxide_kernel::antispam::tenant_table("forms"),
+                autoxide_kernel::unstable::throttle::tenant_table("forms"),
+                autoxide_kernel::unstable::antispam::tenant_table("forms"),
             ],
         ),
         // Form, phiên bản, bài gửi và bản xuất thuộc một khách (bước 33). Chỉ việc xoá

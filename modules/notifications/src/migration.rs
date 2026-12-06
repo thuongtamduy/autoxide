@@ -26,10 +26,13 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             vec![autoxide_kernel::job::tenant_table("notifications")],
         ),
         // Bảng `notifications_throttle`: giới hạn số tin mỗi người nhận mỗi giờ.
-        autoxide_kernel::throttle::throttle_migration("m0007_create_throttle", "notifications"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0007_create_throttle",
+            "notifications",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_throttle",
-            vec![autoxide_kernel::throttle::tenant_table("notifications")],
+            vec![autoxide_kernel::unstable::throttle::tenant_table("notifications")],
         ),
         // Mẫu khách tự soạn có nháp / xuất bản / quay lại và thương hiệu của mail.
         Box::new(CreateTemplateVersions),

@@ -40,11 +40,11 @@ pub(crate) const WORDS_BYTES_MAX: usize = 64 * 1024;
 /// của SQLite (999 ở bản cũ, 32 766 từ 3.32) và của Postgres (65 535).
 pub(crate) const INSERT_ROWS: usize = 200;
 
-/// Các từ của `text` để đưa vào chỉ mục: [`fold`](autoxide_kernel::search::fold) (bỏ dấu, chữ thường), cắt ở mọi ký
+/// Các từ của `text` để đưa vào chỉ mục: [`fold`](autoxide_kernel::unstable::search::fold) (bỏ dấu, chữ thường), cắt ở mọi ký
 /// tự không phải chữ hay số, bỏ từ dài quá [`WORD_MAX`], mỗi từ một lần (theo lần đầu xuất hiện), tối đa
 /// [`DISTINCT_WORDS_MAX`] từ và [`WORDS_BYTES_MAX`] byte. `Đường đến Đà-Lạt!` → `[duong, den, da, lat]`.
 pub(crate) fn words(text: &str) -> Vec<String> {
-    let folded = autoxide_kernel::search::fold(text);
+    let folded = autoxide_kernel::unstable::search::fold(text);
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     let mut bytes = 0;
@@ -105,7 +105,7 @@ pub(crate) struct WordQuery {
 impl WordQuery {
     /// Tách `q` như [`words`], bỏ từ trùng, giữ tối đa [`TERMS_MAX`] từ.
     pub(crate) fn parse(q: &str) -> Self {
-        let folded = autoxide_kernel::search::fold(q);
+        let folded = autoxide_kernel::unstable::search::fold(q);
         let mut terms: Vec<Term> = Vec::new();
         for word in split(&folded) {
             if terms.len() == TERMS_MAX {

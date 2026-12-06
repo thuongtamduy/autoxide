@@ -66,8 +66,8 @@ impl CampaignFormat {
 
 /// Biến chiến dịch `template` được dùng (bước 37 C3): thông tin người nhận đã có, danh sách, link
 /// huỷ — không gì khác.
-pub(crate) fn template_schema() -> autoxide_kernel::template::TemplateSchema {
-    use autoxide_kernel::template::{TemplateSchema, Variable};
+pub(crate) fn template_schema() -> autoxide_kernel::unstable::template::TemplateSchema {
+    use autoxide_kernel::unstable::template::{TemplateSchema, Variable};
     TemplateSchema::new(vec![
         Variable::optional("subscriber.name", "Name of the recipient (may be empty)."),
         Variable::optional(
@@ -659,7 +659,7 @@ impl NewsletterService {
     ) -> Result<(), Error> {
         principal.require(&NEWSLETTER_SEND)?;
         let mut problems = Vec::new();
-        let email = autoxide_kernel::email::checked(email, "email", &mut problems)
+        let email = autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
             .ok_or_else(|| Error::validation(problems))?;
         let campaign = self.find_campaign(tenant, id).await?;
         let list = self.find_list(tenant, campaign.row.list_id).await?;

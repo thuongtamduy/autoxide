@@ -5,9 +5,9 @@
 //! This file does not reference the module's internals.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::{
+use autoxide_kernel::unstable::storage::{
     ByteStream, PresignedUpload, Storage, StorageLocation, StorageOpener, StoredFile,
     UploadConstraints,
 };

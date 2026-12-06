@@ -234,8 +234,9 @@ impl NewsletterService {
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
             // Địa chỉ lưu chữ thường; `fold` chuẩn hoá chữ tìm như trước đây.
-            select =
-                select.filter(SubscriberRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
+            select = select.filter(
+                SubscriberRow::EMAIL.contains(&autoxide_kernel::unstable::search::fold(email)),
+            );
         }
         if let Some(blocked) = filter.blocked {
             let status = SubscriberRow::STATUS;
@@ -386,8 +387,11 @@ impl NewsletterService {
         let mut seen = HashSet::new();
         for (index, person) in input.people.into_iter().enumerate() {
             let field = |name: &str| format!("subscribers[{index}].{name}");
-            let email =
-                autoxide_kernel::email::checked(&person.email, &field("email"), &mut problems);
+            let email = autoxide_kernel::unstable::email::checked(
+                &person.email,
+                &field("email"),
+                &mut problems,
+            );
             let name = text::line(person.name.as_deref(), &field("name"), NAME_MAX, &mut problems);
             if let Some(attributes) = &person.attributes {
                 check_attributes(attributes, &field("attributes"), &mut problems)?;
@@ -902,7 +906,7 @@ fn check_attributes(
 /// Email của yêu cầu xuất / xoá, đã chuẩn hoá; sai dạng thì 422.
 fn required_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
-    autoxide_kernel::email::checked(email, "email", &mut problems)
+    autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
 }
 

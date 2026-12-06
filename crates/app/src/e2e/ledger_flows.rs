@@ -243,7 +243,7 @@ async fn giam_30_phan_tram_tncn_theo_doanh_thu_nam() {
             )
             .await
             .unwrap();
-        assert!(matches!(again, autoxide_kernel::reference::Submitted::Replayed(_)));
+        assert!(matches!(again, autoxide_kernel::unstable::reference::Submitted::Replayed(_)));
         assert_eq!(pit_withheld(&app, market).await, before);
         // GTGT không giảm: 1% của mọi doanh thu.
         let vat = AccountKey::new(market, "tax.withheld_vat", Currency::VND);
@@ -287,7 +287,9 @@ async fn khau_tru_dong_thoi_khong_giam_qua_tran() {
         let outcomes = [first.unwrap(), second.unwrap()];
         let replayed = outcomes
             .iter()
-            .filter(|done| matches!(done, autoxide_kernel::reference::Submitted::Replayed(_)))
+            .filter(|done| {
+                matches!(done, autoxide_kernel::unstable::reference::Submitted::Replayed(_))
+            })
             .count();
         assert_eq!(replayed, 1);
         let after = ledger

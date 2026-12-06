@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::throttle::{Throttle, tenant_table, throttle_migration};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::throttle::{Throttle, tenant_table, throttle_migration};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Query};

@@ -113,7 +113,7 @@ pub(crate) fn parse_user(body: &Value) -> Result<UserInput, ScimError> {
         })
         .and_then(|email| text(email.get("value")))
         .unwrap_or_else(|| user_name.clone());
-    let email = autoxide_kernel::email::normalize(&email);
+    let email = autoxide_kernel::unstable::email::normalize(&email);
     if !user_name.is_empty() && crate::user::check_email_field("emails", &email).is_some() {
         problems
             .push("`emails` must hold a valid work email (or `userName` must be one)".to_owned());

@@ -11,8 +11,8 @@ use autoxide_kernel::access::Scope;
 use autoxide_kernel::db::{Expr, Queries as _};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -569,7 +569,7 @@ async fn doctor_phat_hien_so_du_lech_voi_dong() {
             databases: app.registry().clone(),
             control: autoxide_testkit::control_plane(app.database(), "ledger"),
         };
-        use autoxide_kernel::doctor::Probe as _;
+        use autoxide_kernel::unstable::doctor::Probe as _;
         let finding = format!("{:?}", probe.probe().await);
         assert!(finding.contains("Ok"), "{finding}");
         let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
@@ -672,7 +672,7 @@ async fn chuoi_bam_phat_hien_sua_va_xoa() {
         .unwrap();
         assert!(broken.unwrap().contains("deleted"));
         // Bước kiểm của doctor báo hỏng.
-        use autoxide_kernel::doctor::Probe as _;
+        use autoxide_kernel::unstable::doctor::Probe as _;
         let probe = chain::ChainProbe {
             databases: app.registry().clone(),
             control: autoxide_testkit::control_plane(app.database(), "ledger"),

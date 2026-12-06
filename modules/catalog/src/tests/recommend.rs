@@ -161,7 +161,7 @@ async fn san_pham_tuong_tu_theo_y_nghia() {
         let embedder = Arc::new(FakeEmbedder::new(64));
         let provided = embedder.clone();
         let (app, tree) = app_with(test, |builder| {
-            builder.provide::<dyn autoxide_kernel::ai::Embedder>(provided)
+            builder.provide::<dyn autoxide_kernel::unstable::ai::Embedder>(provided)
         })
         .await;
         let list = price_list(&app, tree.chain).await;
@@ -252,9 +252,10 @@ async fn find_units(app: &TestApp) -> Vec<i64> {
 async fn index_in_parallel(test: &TestDatabase, colors: &[&str], extra: usize) {
     let embedder = Arc::new(FakeEmbedder::new(64));
     let provided = embedder.clone();
-    let (app, tree) =
-        app_with(test, |builder| builder.provide::<dyn autoxide_kernel::ai::Embedder>(provided))
-            .await;
+    let (app, tree) = app_with(test, |builder| {
+        builder.provide::<dyn autoxide_kernel::unstable::ai::Embedder>(provided)
+    })
+    .await;
     let list = price_list(&app, tree.chain).await;
     let mut products = Vec::new();
     for (index, color) in colors.iter().enumerate() {

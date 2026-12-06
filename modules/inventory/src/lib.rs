@@ -134,7 +134,7 @@ impl Module for InventoryModule {
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             // `notifications` không bắt buộc: thiếu thì không có báo khi có hàng lại.
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
-            guard: context.require::<autoxide_kernel::antispam::SpamGuard>()?,
+            guard: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?,
             links: context
                 .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())

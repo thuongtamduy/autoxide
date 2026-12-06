@@ -13,10 +13,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 
 /// Module `idempotency`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {

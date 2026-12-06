@@ -611,7 +611,7 @@ async fn ben_lap_tu_ghi_so_thi_phat_hanh_khong_ghi_lan_hai_va_dieu_chinh_qua_tra
             )
             .await
             .unwrap();
-        assert!(matches!(adjustment, autoxide_kernel::reference::Submitted::Created(_)));
+        assert!(matches!(adjustment, autoxide_kernel::unstable::reference::Submitted::Created(_)));
         let adjustment = adjustment.into_inner();
         assert_eq!(adjustment.relation.as_deref(), Some("adjustment"));
         assert_eq!(adjustment.direction, "decrease");

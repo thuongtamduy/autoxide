@@ -47,7 +47,7 @@ impl UserService {
             .read()
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
-            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::unstable::email::normalize(email)))
             .one()
             .await?;
         let stored = row.as_ref().and_then(|row| row.password_hash.clone());

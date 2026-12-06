@@ -112,8 +112,8 @@ impl Module for InvoicesModule {
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>()?,
             providers: context
                 .contributions::<dyn autoxide_kernel::unstable::einvoice::EInvoiceProvider>(),
-            templates: context.require::<autoxide_kernel::template::TemplateEngine>()?,
-            storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
+            templates: context.require::<autoxide_kernel::unstable::template::TemplateEngine>()?,
+            storage: context.require::<dyn autoxide_kernel::unstable::storage::Storage>().ok(),
         });
         context.provide::<dyn api::Invoices>(Arc::new(provider::Provider(service.clone())))?;
         context.job(JobRegistration::new(

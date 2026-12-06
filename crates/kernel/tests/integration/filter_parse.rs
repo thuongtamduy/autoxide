@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::ai::TextModel;
+use autoxide_kernel::unstable::ai::TextModel;
 use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};

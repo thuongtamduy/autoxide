@@ -17,7 +17,7 @@ impl PhoneNumber {
     /// 8-15 digits.
     ///
     /// ```
-    /// use autoxide_kernel::phone::PhoneNumber;
+    /// use autoxide_kernel::unstable::phone::PhoneNumber;
     /// assert_eq!(PhoneNumber::parse("0912 345 678", "84").unwrap().as_str(), "+84912345678");
     /// ```
     pub fn parse(raw: &str, default_country_code: &str) -> Option<Self> {

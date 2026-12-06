@@ -206,6 +206,7 @@ impl StartContext<'_> {
 
     /// Registers a real counter for the quota `limit` of this module (the reconciliation job fixes any
     /// drift).
+    #[cfg(feature = "unstable")]
     pub fn usage_counter(
         &mut self,
         limit: &crate::entitlement::Limit,
@@ -292,6 +293,7 @@ impl StartContext<'_> {
 
     /// Registers an object kind `kind` (`<module>.<kind>`) of this module, with its lookup (see
     /// [`crate::resource`]).
+    #[cfg(feature = "unstable")]
     pub fn resource_type(
         &mut self,
         kind: &'static str,
@@ -310,6 +312,7 @@ impl StartContext<'_> {
     /// `source` reads documents from the module's tables. When a record changes, call
     /// `SearchIndex::enqueue` inside the change's transaction (obtained with
     /// `context.require::<SearchIndex>()`); a job syncs after commit.
+    #[cfg(feature = "unstable")]
     pub fn search_documents(
         &mut self,
         kind: crate::search::SearchKind,
@@ -320,6 +323,7 @@ impl StartContext<'_> {
 
     /// Adds a search engine named `name` (an external engine module such as Meilisearch); used when
     /// `AUTOXIDE_SEARCH_BACKEND = name`. Business modules need no changes.
+    #[cfg(feature = "unstable")]
     pub fn search_backend(
         &mut self,
         name: &str,
@@ -386,6 +390,7 @@ impl StartContext<'_> {
 
     /// Registers an author-label calculator for object kind `kind` (of any module), with every label
     /// `codes` it may return (see [`crate::resource`]).
+    #[cfg(feature = "unstable")]
     pub fn badge_source(
         &mut self,
         kind: &'static str,
@@ -414,6 +419,7 @@ impl StartContext<'_> {
 
     /// Lifecycle events of every module declared through [`Manifest::resource_events`] - complete from the
     /// very first module's start.
+    #[cfg(feature = "unstable")]
     pub fn resource_events(&self) -> &[crate::resource::ResourceEvent] {
         self.resource_events
     }

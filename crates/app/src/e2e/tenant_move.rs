@@ -215,8 +215,9 @@ async fn doi_khach_sang_placement_co_noi_luu_file_rieng() {
         }
         let app = builder.build().await.unwrap();
         let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
-        let location =
-            autoxide_kernel::storage::StorageLocation::Local { dir: own_dir.display().to_string() };
+        let location = autoxide_kernel::unstable::storage::StorageLocation::Local {
+            dir: own_dir.display().to_string(),
+        };
         placements.set_storage("spare", Some(location), false).await.unwrap();
 
         let upload = |text: &'static str| {

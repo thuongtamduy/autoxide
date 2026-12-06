@@ -52,7 +52,7 @@ declares itself, then HTTP, then the database.
 | `context.outbox()?`, `context.jobs()`, `context.entitlements()`… | `context.kernel::<Outbox>()?`, `context.kernel::<JobQueue>()?`… |
 | `context.personal_data(x)?`, `context.work_source(x)?`… | `context.contribute::<dyn PersonalData>(x)?`… |
 | `autoxide_kernel::{sms, payment, blocks, sync, …}` and the advanced parts of `tenancy` | `autoxide_kernel::unstable::…`, and the `unstable` feature in `Cargo.toml` ([unstable tier](#unstable-tier)) |
-| `autoxide_kernel::sms::PhoneNumber` | `autoxide_kernel::phone::PhoneNumber` |
+| `autoxide_kernel::sms::PhoneNumber` | `autoxide_kernel::unstable::phone::PhoneNumber` |
 | `autoxide_kernel::bench_seed` | `autoxide_testkit::bench_seed` |
 | `jiff::SignedDuration`, `autoxide_kernel::time::SignedDuration` | `autoxide_kernel::time::Duration` |
 | In tests: `axum::http::StatusCode`, `response.status()` | `autoxide_testkit::http::StatusCode`, `response.status_code()` |

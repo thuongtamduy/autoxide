@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use serde_json::{Value, json};

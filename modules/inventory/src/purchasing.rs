@@ -9,9 +9,9 @@ use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantTx, is_uniq
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::search;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::search;
 use uuid::Uuid;
 
 use crate::entity::{purchase_order, purchase_order_line, supplier};

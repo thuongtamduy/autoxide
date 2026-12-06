@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};

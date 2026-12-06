@@ -9,9 +9,9 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use autoxide_kernel::decimal::{Decimal, Rounding};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Money;
+use autoxide_kernel::unstable::decimal::{Decimal, Rounding};
 
 use super::{Basis, ResolvedRate, hundred, reverse_split, too_large};
 use crate::api::PriceMode;

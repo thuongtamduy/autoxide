@@ -16,13 +16,16 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         autoxide_kernel::event::outbox_migration("m0002_create_events", "conversations"),
         autoxide_kernel::event::outbox_actor_migration("m0003_add_event_actor", "conversations"),
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "conversations"),
-        autoxide_kernel::throttle::throttle_migration("m0005_create_throttle", "conversations"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0005_create_throttle",
+            "conversations",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0006_tenancy_helpers",
             vec![
                 autoxide_kernel::event::tenant_table("conversations"),
                 autoxide_kernel::job::tenant_table("conversations"),
-                autoxide_kernel::throttle::tenant_table("conversations"),
+                autoxide_kernel::unstable::throttle::tenant_table("conversations"),
             ],
         ),
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "conversations"),

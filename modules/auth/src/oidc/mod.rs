@@ -37,8 +37,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::{SecretKey, random_token};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
-use autoxide_kernel::tokens::OneTimeTokens;
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -110,7 +110,7 @@ pub(crate) struct OidcService {
     pub secrets: SecretKey,
     pub databases: DatabaseRegistry,
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
-    pub entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `AUTOXIDE_AUTH_SELF_REGISTRATION`.
     pub self_registration: bool,
 }
@@ -465,7 +465,7 @@ impl OidcService {
         };
         Ok(External {
             subject: claims.subject,
-            email: claims.email.map(|email| autoxide_kernel::email::normalize(&email)),
+            email: claims.email.map(|email| autoxide_kernel::unstable::email::normalize(&email)),
             email_verified,
             name: claims.name,
         })
@@ -512,7 +512,7 @@ impl OidcService {
             .map(str::to_owned);
         Ok(External {
             subject: id.to_string(),
-            email: email.map(autoxide_kernel::email::normalize),
+            email: email.map(autoxide_kernel::unstable::email::normalize),
             email_verified: primary.is_some_and(|entry| field(entry, "verified")),
             name,
         })

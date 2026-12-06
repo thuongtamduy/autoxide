@@ -98,7 +98,9 @@ impl Module for BookingsModule {
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
-            sms_codes: (*context.require::<autoxide_kernel::throttle::SmsCodeBudget>()?).clone(),
+            sms_codes: (*context
+                .require::<autoxide_kernel::unstable::throttle::SmsCodeBudget>()?)
+            .clone(),
             tenant_settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             secret: context
                 .require::<autoxide_kernel::secret::SecretKey>()

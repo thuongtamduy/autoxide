@@ -15,10 +15,10 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::resource::{
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{
     BadgeResolver, Resource, ResourceChange, ResourceEvent, ResourceRef, ResourceResolver,
 };
-use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::events::{PRODUCT_ARCHIVED, PRODUCT_DELETED};

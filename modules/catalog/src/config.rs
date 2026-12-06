@@ -88,7 +88,7 @@ impl CatalogConfig {
         });
         let product_path_prefix = reader.get_with(&PRODUCT_PATH_PREFIX, |raw| {
             let prefix = raw.trim().trim_matches('/');
-            if autoxide_kernel::slug::is_valid(prefix) {
+            if autoxide_kernel::unstable::slug::is_valid(prefix) {
                 Ok(prefix.to_owned())
             } else {
                 Err("must be lower-case letters, digits and `-`, like `products`".to_owned())

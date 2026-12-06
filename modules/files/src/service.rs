@@ -21,8 +21,8 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::storage::{ByteStream, Storage, TenantStorage};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::{ByteStream, Storage, TenantStorage};
 use futures_util::StreamExt as _;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -60,15 +60,15 @@ pub(crate) struct FileService {
     pub(crate) outbox: Outbox,
     limits: Limits,
     /// Hạn mức dung lượng theo gói (bước 35).
-    pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Tải thẳng lên S3 (bước 40 P4): giới hạn và bảng `files_uploads`.
     pub(crate) direct: crate::config::Direct,
-    pub(crate) uploads: autoxide_kernel::upload::DirectUploads,
+    pub(crate) uploads: autoxide_kernel::unstable::upload::DirectUploads,
 }
 
 /// Hạn mức dung lượng lưu file của một khách (bước 35), theo byte.
-pub(crate) const STORAGE_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::amount(
+pub(crate) const STORAGE_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::amount(
         "files.storage_bytes",
         "Bytes of uploaded files a tenant can keep.",
         "bytes",
@@ -87,7 +87,7 @@ impl FileService {
             limits,
             entitlements: Default::default(),
             direct: crate::config::Direct::default(),
-            uploads: autoxide_kernel::upload::DirectUploads::new("files"),
+            uploads: autoxide_kernel::unstable::upload::DirectUploads::new("files"),
         }
     }
 
@@ -548,7 +548,7 @@ pub(crate) fn now() -> Timestamp {
 pub(crate) struct StorageCounter;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for StorageCounter {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for StorageCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         // `sum` của kernel ép về `BIGINT` và trả 0 khi không có dòng, như nhau trên hai database.
         let totals: Vec<(i64,)> =

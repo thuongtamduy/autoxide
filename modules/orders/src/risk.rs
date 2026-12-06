@@ -27,8 +27,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};

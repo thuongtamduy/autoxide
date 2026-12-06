@@ -8,7 +8,7 @@
 //!   sửa nội dung / mã vạch / cân nặng, chưa có thì tạo sản phẩm **nháp** một biến thể — nhập lại
 //!   cùng file không nhân đôi. Không bao giờ mở bán từ file.
 //! - **Xuất**: `POST /exports` → job [`EXPORT`] ghi mọi biến thể của sản phẩm trong phạm vi người
-//!   yêu cầu, cùng cột với file nhập (xuất ra nhập lại được), bằng `autoxide_kernel::csv` (chặn CSV
+//!   yêu cầu, cùng cột với file nhập (xuất ra nhập lại được), bằng `autoxide_kernel::unstable::csv` (chặn CSV
 //!   injection: ô bắt đầu bằng `=`, `+`, `-`, `@` được thêm `'`). Đọc lại bỏ đúng dấu `'` đó.
 //! - Trạng thái chỉ đi một chiều: `queued` → `running` → `succeeded` / `succeeded_with_errors` /
 //!   `rejected` (file sai định dạng hay quá giới hạn — không dòng nào được ghi) / `failed` (lỗi hệ
@@ -24,8 +24,8 @@ use autoxide_kernel::db::{Col, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::storage::{ByteStream, Storage, StoredFile, TenantStorage};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_kernel::unstable::storage::{ByteStream, Storage, StoredFile, TenantStorage};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -347,14 +347,16 @@ impl CatalogService {
             message,
         };
         let mut rows =
-            autoxide_kernel::csv::read(text, MAX_IMPORT_ROWS + 1).map_err(|error| match error {
-                autoxide_kernel::csv::CsvError::TooManyRows { .. } => RowError {
-                    row: 0,
-                    field: "file".to_owned(),
-                    code: "catalog.import_too_many_rows".to_owned(),
-                    message: format!("The file has more than {MAX_IMPORT_ROWS} rows."),
-                },
-                other => reject(other.to_string()),
+            autoxide_kernel::unstable::csv::read(text, MAX_IMPORT_ROWS + 1).map_err(|error| {
+                match error {
+                    autoxide_kernel::unstable::csv::CsvError::TooManyRows { .. } => RowError {
+                        row: 0,
+                        field: "file".to_owned(),
+                        code: "catalog.import_too_many_rows".to_owned(),
+                        message: format!("The file has more than {MAX_IMPORT_ROWS} rows."),
+                    },
+                    other => reject(other.to_string()),
+                }
             })?;
         if rows.is_empty() {
             return Err(reject("the file is empty".to_owned()));
@@ -612,7 +614,7 @@ impl CatalogService {
         let db = tenant.db();
         let read = db.read();
         let header: Vec<String> = COLUMNS.iter().map(|name| (*name).to_owned()).collect();
-        let mut out = autoxide_kernel::csv::write(&header, &[]);
+        let mut out = autoxide_kernel::unstable::csv::write(&header, &[]);
         let mut total = 0usize;
         let mut after: Option<Uuid> = None;
         loop {
@@ -666,7 +668,7 @@ impl CatalogService {
                     item.barcode.clone().unwrap_or_default(),
                     item.weight_grams.map(|grams| grams.to_string()).unwrap_or_default(),
                 ];
-                out.push_str(&autoxide_kernel::csv::line(&cells));
+                out.push_str(&autoxide_kernel::unstable::csv::line(&cells));
                 total += 1;
             }
         }

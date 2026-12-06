@@ -22,8 +22,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::{Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, nearest};
+use autoxide_kernel::unstable::reference::{Reference, Submitted};
 use uuid::Uuid;
 
 use crate::api::{

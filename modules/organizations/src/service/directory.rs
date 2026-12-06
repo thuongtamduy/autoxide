@@ -107,7 +107,7 @@ impl autoxide_kernel::tenancy::OrgNodes for OrgService {
 pub(crate) struct UnitCounter;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for UnitCounter {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for UnitCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         tenant
             .db()

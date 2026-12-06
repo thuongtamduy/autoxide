@@ -1,9 +1,9 @@
 //! Khấu trừ thay (sàn / đơn vị tiếp thị khấu trừ thuế của người bán): tỉ lệ theo ngày hiệu lực trong gói, cộng quy tắc
 //! giảm có trần doanh thu năm ([`REDUCTION_RULE`]). Không chạm database — test riêng được.
 
-use autoxide_kernel::decimal::{Decimal, Rounding, from_column};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
+use autoxide_kernel::unstable::decimal::{Decimal, Rounding, from_column};
 use serde_json::json;
 
 use super::Tables;

@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::identity::PartyType;
 use uuid::Uuid;
 
 use autoxide_kernel::access::{PostingVerifier, Principal};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 
 use crate::api::{
     AcceptanceGate, AccountVerification, Activity, ComplianceRules, Consent, ConsentEvidence,

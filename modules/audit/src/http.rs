@@ -383,13 +383,14 @@ mod tests {
     struct Names(Uuid);
 
     #[autoxide_kernel::async_trait]
-    impl autoxide_kernel::resource::ResourceResolver for Names {
+    impl autoxide_kernel::unstable::resource::ResourceResolver for Names {
         async fn resolve(
             &self,
             _: &TenantContext,
             id: &str,
-        ) -> Result<Option<autoxide_kernel::resource::Resource>, Error> {
-            Ok((id == self.0.to_string()).then(|| autoxide_kernel::resource::Resource::new("Ada")))
+        ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, Error> {
+            Ok((id == self.0.to_string())
+                .then(|| autoxide_kernel::unstable::resource::Resource::new("Ada")))
         }
     }
 
@@ -440,7 +441,7 @@ mod tests {
     #[tokio::test]
     async fn chuoi_rieng_moi_khach_va_doctor_kiem_tung_khach() {
         TestDatabase::run(async |test| {
-            use autoxide_kernel::doctor::{Probe as _, Status};
+            use autoxide_kernel::unstable::doctor::{Probe as _, Status};
             let app = TestApp::builder(test)
                 .tenant("a")
                 .tenant_dedicated("b")
@@ -763,7 +764,7 @@ mod tests {
             }
             let history = app
                 .modules()
-                .api::<dyn autoxide_kernel::resource::RecordHistory>()
+                .api::<dyn autoxide_kernel::unstable::resource::RecordHistory>()
                 .expect("audit công bố RecordHistory");
             let tenant = app.default_tenant();
             let lines = history

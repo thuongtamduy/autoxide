@@ -45,7 +45,7 @@ impl From<Verification> for VerificationResponse {
     fn from(found: Verification) -> Self {
         VerificationResponse {
             level: found.level,
-            phone: found.phone.as_ref().map(autoxide_kernel::phone::PhoneNumber::masked),
+            phone: found.phone.as_ref().map(autoxide_kernel::unstable::phone::PhoneNumber::masked),
             phone_verified_at: found.phone_verified_at,
             identity_verified_at: found.identity_verified_at,
         }
@@ -87,7 +87,7 @@ pub(crate) struct ChallengeResponse {
 
 impl From<phone_challenge::Model> for ChallengeResponse {
     fn from(row: phone_challenge::Model) -> Self {
-        let phone = autoxide_kernel::phone::PhoneNumber::parse(&row.phone, "84")
+        let phone = autoxide_kernel::unstable::phone::PhoneNumber::parse(&row.phone, "84")
             .map_or_else(|| "****".to_owned(), |phone| phone.masked());
         ChallengeResponse {
             id: row.id,

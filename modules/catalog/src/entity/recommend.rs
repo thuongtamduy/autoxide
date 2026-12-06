@@ -77,7 +77,7 @@ pub(crate) mod embedding {
         pub content_hash: String,
         pub model: String,
         pub dimensions: i32,
-        /// `f32` little-endian nối nhau (`autoxide_kernel::ai::vector::encode`), đã chuẩn hoá.
+        /// `f32` little-endian nối nhau (`autoxide_kernel::unstable::ai::vector::encode`), đã chuẩn hoá.
         pub vector: Vec<u8>,
         pub updated_at: Timestamp,
     }

@@ -25,9 +25,9 @@ use autoxide_kernel::event::Delivered;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::analytics::{AnalyticsEvent, ServerHit};
 use autoxide_kernel::unstable::tenancy::Site;
+use autoxide_kernel::unstable::throttle::Throttle;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
@@ -144,7 +144,8 @@ impl AnalyticsService {
         let ip = visitor.client.ip;
         let block = match ip {
             Some(ip) => {
-                autoxide_kernel::ip_hash::bucket(&self.secret, "analytics", ip, now).await?
+                autoxide_kernel::unstable::ip_hash::bucket(&self.secret, "analytics", ip, now)
+                    .await?
             }
             None => "unknown".to_owned(),
         };
@@ -384,7 +385,8 @@ pub(crate) fn session_key(
 ) -> Result<String, Error> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(day_key.as_bytes())
         .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
-    let block = ip.map(|ip| autoxide_kernel::ip_hash::prefix(ip).to_string()).unwrap_or_default();
+    let block =
+        ip.map(|ip| autoxide_kernel::unstable::ip_hash::prefix(ip).to_string()).unwrap_or_default();
     mac.update(format!("{}|{block}|{agent}", site.as_uuid()).as_bytes());
     Ok(URL_SAFE_NO_PAD.encode(&mac.finalize().into_bytes()[..16]))
 }

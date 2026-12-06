@@ -5,12 +5,12 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::entitlement::{
-    Entitlements, Limit, TenantEntitlements, hold_missing, limit_exceeded,
-};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::entitlement::{
+    Entitlements, Limit, TenantEntitlements, hold_missing, limit_exceeded,
+};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -123,7 +123,7 @@ async fn login(app: &TestApp, email: &str) -> String {
 
 async fn setup(test: &TestDatabase) -> Setup {
     let services = crate::testing::services(test).await;
-    let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
+    let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
     let plan = Arc::new(Members {
         max: Mutex::new(100),
         used: Mutex::new(BTreeSet::new()),
@@ -133,7 +133,7 @@ async fn setup(test: &TestDatabase) -> Setup {
     let provider: Arc<dyn Entitlements> = plan.clone();
     let app = TestApp::builder(test)
         .tenant(TENANT)
-        .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
+        .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
         .provide::<dyn Entitlements>(provider)
         .module(crate::module())
         .build()

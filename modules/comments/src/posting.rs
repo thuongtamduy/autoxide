@@ -24,14 +24,14 @@ pub(crate) mod targets;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{self, Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Cond, Expr, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{self, Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::throttle::Throttle;
 use uuid::Uuid;
 
 use crate::config::Mode;
@@ -203,7 +203,7 @@ impl CommentsService {
             None
         };
         let email = match input.email.as_deref().map(str::trim).filter(|raw| !raw.is_empty()) {
-            Some(raw) => autoxide_kernel::email::checked(raw, "email", &mut problems),
+            Some(raw) => autoxide_kernel::unstable::email::checked(raw, "email", &mut problems),
             None => {
                 if input.notify_replies {
                     problems.push(FieldError::new(
@@ -288,9 +288,9 @@ impl CommentsService {
 
         // Bị cấm (theo người dùng, email, dấu vết IP).
         let ip_fingerprint = match client.ip {
-            Some(ip) => {
-                Some(autoxide_kernel::ip_hash::fingerprint(&self.secret, MODULE, ip).await?)
-            }
+            Some(ip) => Some(
+                autoxide_kernel::unstable::ip_hash::fingerprint(&self.secret, MODULE, ip).await?,
+            ),
             None => None,
         };
         let user_id = principal.map(Principal::user_id);
@@ -423,11 +423,11 @@ impl CommentsService {
             author_name: name.clone(),
             author_email: email,
             email_verified: false,
-            search_key: autoxide_kernel::search::fold(&format!(
+            search_key: autoxide_kernel::unstable::search::fold(&format!(
                 "{body} {}",
                 name.as_deref().unwrap_or_default()
             )),
-            match_key: autoxide_kernel::search::exact_key(&format!(
+            match_key: autoxide_kernel::unstable::search::exact_key(&format!(
                 "{body} {}",
                 name.as_deref().unwrap_or_default()
             )),

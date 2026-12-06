@@ -18,9 +18,9 @@ fn value<T: serde::Serialize>(payload: &T) -> Value {
 #[test]
 fn ten_event_xoa_nguoi_dung_khop_kernel() {
     assert_eq!(USER_DELETED.name(), autoxide_kernel::privacy::USER_DELETED);
-    assert_eq!(ACCESS_REVOKED.name(), autoxide_kernel::accounts::ACCESS_REVOKED);
-    assert_eq!(API_KEY_REVOKED.name(), autoxide_kernel::accounts::API_KEY_REVOKED);
-    assert_eq!(OAUTH_REVOKED.name(), autoxide_kernel::accounts::OAUTH_REVOKED);
+    assert_eq!(ACCESS_REVOKED.name(), autoxide_kernel::unstable::accounts::ACCESS_REVOKED);
+    assert_eq!(API_KEY_REVOKED.name(), autoxide_kernel::unstable::accounts::API_KEY_REVOKED);
+    assert_eq!(OAUTH_REVOKED.name(), autoxide_kernel::unstable::accounts::OAUTH_REVOKED);
 }
 
 /// Mọi event khai kiểu payload, và schema của kiểu đó dựng được.

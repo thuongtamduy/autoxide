@@ -28,8 +28,8 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::storage::{ByteStream, Storage as _, StoredFile};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::{ByteStream, Storage as _, StoredFile};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use hmac::{Hmac, KeyInit, Mac};
@@ -42,7 +42,7 @@ use crate::events;
 use crate::permissions::FORMS_EXPORT;
 use crate::service::{FormsService, form_not_found, now};
 use crate::submissions::inbox::{ExportColumns, SubmissionStatus, export_file_name};
-use autoxide_kernel::csv;
+use autoxide_kernel::unstable::csv;
 
 /// Loại job ghi file xuất.
 pub(crate) const EXPORT: &str = "forms.export_submissions";
@@ -485,11 +485,11 @@ impl FormsService {
 /// Xoá các bản xuất `rows` của khách `tenant` trong `storage`: file trước, dòng sau; xoá file lỗi thì để dòng lại
 /// cho lần dọn sau. Trả số bản đã xoá. Dùng chung cho module bật và phần "nghỉ" (job dọn theo hạn).
 pub(crate) async fn purge_exports(
-    storage: &Arc<dyn autoxide_kernel::storage::Storage>,
+    storage: &Arc<dyn autoxide_kernel::unstable::storage::Storage>,
     tenant: &TenantContext,
     rows: Vec<export::Model>,
 ) -> Result<u64, Error> {
-    let store = autoxide_kernel::storage::TenantStorage::new(storage.clone(), tenant);
+    let store = autoxide_kernel::unstable::storage::TenantStorage::new(storage.clone(), tenant);
     let mut purged = 0;
     for row in rows {
         if let Some(key) = &row.storage_key

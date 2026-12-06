@@ -114,7 +114,7 @@ fn ten_kernel_danh_rieng() {
 /// Băm IP: `bucket` đổi theo ngày, `fingerprint` cố định; cả hai khác nhau và không chứa IP.
 #[tokio::test]
 async fn bam_ip_theo_ngay_va_co_dinh() {
-    use autoxide_kernel::ip_hash::{bucket, fingerprint};
+    use autoxide_kernel::unstable::ip_hash::{bucket, fingerprint};
     TestDatabase::run(async |test| {
         let (_, key) = start(test, &[]).await;
         let address: std::net::IpAddr = "203.0.113.9".parse().unwrap();
@@ -143,7 +143,7 @@ async fn bam_ip_theo_ngay_va_co_dinh() {
 /// Dấu IP: mỗi phạm vi một khoá — cùng người, hai module, hai dấu không nối được.
 #[tokio::test]
 async fn dau_ip_rieng_theo_pham_vi() {
-    use autoxide_kernel::ip_hash::{bucket, fingerprint};
+    use autoxide_kernel::unstable::ip_hash::{bucket, fingerprint};
     TestDatabase::run(async |test| {
         let (_, key) = start(test, &[]).await;
         assert!(!key.is_configured());

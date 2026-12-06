@@ -332,9 +332,9 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
 async fn event_xoa_tai_khoan_thu_lai_mai() {
     for name in [
         autoxide_kernel::privacy::USER_DELETED,
-        autoxide_kernel::accounts::ACCESS_REVOKED,
-        autoxide_kernel::accounts::API_KEY_REVOKED,
-        autoxide_kernel::accounts::OAUTH_REVOKED,
+        autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
+        autoxide_kernel::unstable::accounts::API_KEY_REVOKED,
+        autoxide_kernel::unstable::accounts::OAUTH_REVOKED,
     ] {
         TestDatabase::run(async |test| {
             let recorder = Arc::new(Recorder { fail: true, ..Recorder::default() });

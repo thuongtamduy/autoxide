@@ -330,9 +330,9 @@ async fn rest_bao_mfa_enrollment_required() {
     use autoxide_testkit::http::StatusCode;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
-        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
+        let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
-            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
             .module(crate::module())
             .build()
             .await

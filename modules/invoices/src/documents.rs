@@ -3,14 +3,14 @@
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::decimal::{Decimal, Rounding, to_column};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::decimal::{Decimal, Rounding, to_column};
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -690,9 +690,9 @@ impl InvoicesService {
                 item_ref: item.item_ref,
                 description: item.description,
                 unit: item.unit,
-                quantity: autoxide_kernel::decimal::parse(&item.quantity)
+                quantity: autoxide_kernel::unstable::decimal::parse(&item.quantity)
                     .ok()
-                    .map(autoxide_kernel::decimal::DecimalString),
+                    .map(autoxide_kernel::unstable::decimal::DecimalString),
                 unit_price: Some(item.unit_price),
                 discount: Some(item.discount),
                 tax_category: item.tax_category,

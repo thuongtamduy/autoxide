@@ -3,11 +3,11 @@
 //! làm tròn một lần mỗi thuế suất trong yêu cầu. Chứng từ không dùng chế độ theo dòng hay thuế cố định chỉ có một nhóm:
 //! một lần hỏi, số và ảnh chụp thuế y như trước.
 
-use autoxide_kernel::decimal::{Decimal, Rounding};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::decimal::{Decimal, Rounding};
 use autoxide_tax::api::{BuyerKind, PriceMode, TaxEngine, TaxQuoteRequest, TaxableLine};
 use serde_json::{Value, json};
 

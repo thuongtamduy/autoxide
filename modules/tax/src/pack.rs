@@ -11,12 +11,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::decimal::{Decimal, parse, to_column};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
+use autoxide_kernel::unstable::decimal::{Decimal, parse, to_column};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::Deserialize;
 use uuid::Uuid;
 

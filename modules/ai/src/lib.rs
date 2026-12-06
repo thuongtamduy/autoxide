@@ -1,7 +1,7 @@
 //! Module `ai`: tầng kết nối AI cho mọi module.
 //!
 //! Công bố `dyn TextModel` (sinh kết quả có cấu trúc) và `dyn Embedder` (embedding) của
-//! `autoxide_kernel::ai`. Hai adapter sinh chữ: `anthropic` (Messages API) và `openai` (Chat
+//! `autoxide_kernel::unstable::ai`. Hai adapter sinh chữ: `anthropic` (Messages API) và `openai` (Chat
 //! Completions — OpenAI, Gemini, Ollama, vLLM…); embedding theo dạng `/embeddings`. Mặc định tắt:
 //! module vẫn công bố bản "đã tắt" để module khác không phải rẽ nhánh. Hạn mức token mỗi ngày đếm
 //! trong bảng `ai_usage`.
@@ -22,13 +22,13 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::ai::{Capabilities, Embedder, TextModel};
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::ai::{Capabilities, Embedder, TextModel};
 
 use crate::config::{AiConfig, Provider};
 use crate::service::{Embeddings, Text};

@@ -6,9 +6,9 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::payment::{RefundIntent, RefundStatus};
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -329,7 +329,7 @@ impl LedgerService {
             let base = autoxide_kernel::money::Currency::parse(&book.base_currency)?;
             self.exchange_rate(tenant, amount.currency(), base, day)
                 .await?
-                .map(|found| autoxide_kernel::decimal::from_column(&found.rate))
+                .map(|found| autoxide_kernel::unstable::decimal::from_column(&found.rate))
                 .transpose()?
         };
         // Mượn (`&`) vào closure: `write_with_retry` có thể chạy closure nhiều lần, nên không được chuyển (move) giá trị.

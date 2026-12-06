@@ -7,8 +7,8 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

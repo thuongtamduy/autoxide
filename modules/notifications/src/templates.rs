@@ -109,7 +109,7 @@ impl NotificationsService {
         locale: &str,
         context: &serde_json::Value,
     ) -> Result<Rendered, Error> {
-        use autoxide_kernel::template::Output;
+        use autoxide_kernel::unstable::template::Output;
         let engine = &self.templates;
         Ok(Rendered {
             title: engine.render(&content.subject, Output::Text, locale, context)?,

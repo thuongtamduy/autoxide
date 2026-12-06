@@ -21,10 +21,10 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::resource::{Resource, ResourceRef};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::resource::{Resource, ResourceRef};
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::{MediaRef, MediaVisibility};
 use serde::Serialize;

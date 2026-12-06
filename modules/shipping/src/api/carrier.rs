@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Money;
-pub use autoxide_kernel::provider::Environment;
+pub use autoxide_kernel::unstable::provider::Environment;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

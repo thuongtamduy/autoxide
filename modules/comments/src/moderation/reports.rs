@@ -20,7 +20,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{ClientInfo, Schema};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -106,8 +106,12 @@ impl CommentsService {
             (Some(principal), _) => format!("user:{}", principal.user_id()),
             (None, Some(ip)) => format!(
                 "{GUEST_REPORTER}{}",
-                autoxide_kernel::ip_hash::fingerprint(&self.secret, MODULE, reporter_block(ip))
-                    .await?
+                autoxide_kernel::unstable::ip_hash::fingerprint(
+                    &self.secret,
+                    MODULE,
+                    reporter_block(ip)
+                )
+                .await?
             ),
             (None, None) => format!("{GUEST_REPORTER}unknown"),
         };

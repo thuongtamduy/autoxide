@@ -18,8 +18,8 @@ pub(crate) use service::{
 };
 
 /// Tính năng theo gói (bước 35): tạo API key — khách bị gói giới hạn cần tính năng này.
-pub(crate) const API_KEYS_FEATURE: autoxide_kernel::entitlement::Feature =
-    autoxide_kernel::entitlement::Feature::new(
+pub(crate) const API_KEYS_FEATURE: autoxide_kernel::unstable::entitlement::Feature =
+    autoxide_kernel::unstable::entitlement::Feature::new(
         "auth.api_keys",
         "Create API keys, so machines and AI agents can call the API without signing in.",
     );

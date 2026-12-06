@@ -144,7 +144,8 @@ impl AddressService {
         let mut select = read.find::<Unit>().filter(Unit::COUNTRY.eq(country)).filter(live(&today));
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
             // Cột lưu dạng đã bỏ dấu: bỏ dấu cả chữ tìm để "ha noi" ra "Hà Nội".
-            select = select.filter(Unit::NAME_FOLDED.contains(&autoxide_kernel::search::fold(q)));
+            select = select
+                .filter(Unit::NAME_FOLDED.contains(&autoxide_kernel::unstable::search::fold(q)));
         }
         if let Some(province) = province {
             select = select.filter(

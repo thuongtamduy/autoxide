@@ -42,8 +42,8 @@ mod tests {
 
     use autoxide_auth::api::{Accounts, NewAccount};
     use autoxide_kernel::config::ConfigSource;
-    use autoxide_kernel::storage::Storage;
     use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::storage::Storage;
     use autoxide_testkit::TestDatabase;
     use futures_util::TryStreamExt as _;
     use serde_json::json;

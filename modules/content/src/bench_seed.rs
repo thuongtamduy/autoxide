@@ -14,8 +14,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -213,7 +213,7 @@ impl Seed {
         row.title = format!("{} {index}", random.sentence(6));
         row.slug = format!(
             "{}-{index}",
-            autoxide_kernel::slug::from_title(&random.sentence(4), id)
+            autoxide_kernel::unstable::slug::from_title(&random.sentence(4), id)
                 .chars()
                 .take(80)
                 .collect::<String>()
@@ -230,7 +230,7 @@ impl Seed {
         row.body = content.to_string();
         row.word_count = info.word_count;
         row.reading_time_minutes = body::reading_minutes(info.word_count, config.words_per_minute);
-        row.search_key = autoxide_kernel::search::fold(&format!(
+        row.search_key = autoxide_kernel::unstable::search::fold(&format!(
             "{}\n{}\n{}",
             row.title, row.excerpt, info.plain_text
         ));

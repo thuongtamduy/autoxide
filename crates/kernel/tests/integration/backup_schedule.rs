@@ -8,10 +8,10 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
-use autoxide_kernel::doctor::Status;
 use autoxide_kernel::host::backup::scheduled::{BackupOutcome, ScheduledBackups, latest_successes};
 use autoxide_kernel::host::backup::{BACKUP_PREFIX, MANIFEST};
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::doctor::Status;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Query};

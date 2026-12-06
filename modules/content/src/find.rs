@@ -60,8 +60,9 @@ impl FinderSource for Entries {
         let read = db.read();
         let mut select = read.find::<Entry>().filter(scope);
         if !query.text.is_empty() {
-            select = select
-                .filter(Entry::SEARCH_KEY.contains(&autoxide_kernel::search::fold(&query.text)));
+            select = select.filter(
+                Entry::SEARCH_KEY.contains(&autoxide_kernel::unstable::search::fold(&query.text)),
+            );
         }
         match query.scope {
             SearchScope::Node(org) => select = select.filter(Entry::ORG_ID.eq(Some(org.as_uuid()))),

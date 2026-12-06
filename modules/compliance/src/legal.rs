@@ -205,7 +205,11 @@ impl ComplianceService {
             problems.push(FieldError::new("phone", "format", "is not a phone number"));
         }
         text(&mut row.email, input.email, "email", 254, &mut problems);
-        if row.email.as_deref().is_some_and(|email| !autoxide_kernel::email::is_valid(email)) {
+        if row
+            .email
+            .as_deref()
+            .is_some_and(|email| !autoxide_kernel::unstable::email::is_valid(email))
+        {
             problems.push(FieldError::new("email", "email", "must be an email address"));
         }
         match input.address {

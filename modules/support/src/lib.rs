@@ -38,7 +38,6 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Event, Subscription};
@@ -46,6 +45,7 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::work::WorkSource;
 
 use crate::config::SupportConfig;
@@ -112,7 +112,7 @@ impl Module for SupportModule {
             authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
             resources: Some(context.kernel()?),
             complaints: context.require::<dyn autoxide_compliance::api::ComplaintIntake>().ok(),
-            ai: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
+            ai: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>().ok(),
             facts: facts::FactRegistry::default(),
             jobs: context.kernel()?,
             links: context

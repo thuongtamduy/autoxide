@@ -107,7 +107,7 @@ pub trait KycGate: Send + Sync {
         &self,
         tenant: TenantId,
         subject: Subject,
-        party: autoxide_kernel::identity::PartyType,
+        party: autoxide_kernel::unstable::identity::PartyType,
         return_url: Option<String>,
     ) -> Result<KycSession, Error>;
 }
@@ -209,7 +209,7 @@ pub trait AccountVerification: Send + Sync {
         &self,
         tenant: TenantId,
         user_id: Uuid,
-    ) -> Result<Option<autoxide_kernel::phone::PhoneNumber>, Error>;
+    ) -> Result<Option<autoxide_kernel::unstable::phone::PhoneNumber>, Error>;
 }
 
 /// Kind of legal document.

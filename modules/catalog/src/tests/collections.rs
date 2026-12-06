@@ -2,7 +2,7 @@
 //! trên hai database, quy tắc sai bị từ chối, bộ sưu tập nháp không công khai, sổ đối tượng, quyền
 //! theo nút.
 
-use autoxide_kernel::resource::ResourceDirectory;
+use autoxide_kernel::unstable::resource::ResourceDirectory;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};

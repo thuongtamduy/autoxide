@@ -16,12 +16,12 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -149,7 +149,7 @@ pub(crate) struct Invitations {
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.
     pub days: i64,
     /// Hạn mức số nhân sự theo gói (bước 35).
-    pub entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 fn now() -> Timestamp {
@@ -166,7 +166,7 @@ impl Invitations {
         input: NewInvitation,
         language: Language,
     ) -> Result<Invitation, Error> {
-        let email = autoxide_kernel::email::normalize(&input.email);
+        let email = autoxide_kernel::unstable::email::normalize(&input.email);
         let name = input.name.as_deref().map(str::trim).unwrap_or_default().to_owned();
         let org_id = input.org_id.unwrap_or(root_of(tenant.id()).as_uuid());
         let roles: BTreeSet<Uuid> = input.role_ids.into_iter().collect();

@@ -366,7 +366,7 @@ fn apply(mut row: MethodRow, fields: MethodFields, creating: bool) -> Result<Met
     match (creating, fields.code) {
         (true, Some(code)) => {
             let code = code.trim().to_owned();
-            if !autoxide_kernel::slug::is_valid(&code) || code.len() > 64 {
+            if !autoxide_kernel::unstable::slug::is_valid(&code) || code.len() > 64 {
                 problems.push(FieldError::new(
                     "code",
                     "code",

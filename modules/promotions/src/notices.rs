@@ -1,7 +1,7 @@
 //! Xuất dữ liệu thông báo khuyến mại theo từng nơi nhận: mỗi cơ quan một mục — có cần
 //! thông báo không theo quy tắc đang hiệu lực, hạn nộp, căn cứ pháp lý và đã ghi nhận nộp chưa.
 //! Người nộp là con người (qua cổng dịch vụ công của Sở Công Thương); ở đây chỉ chuẩn bị dữ liệu
-//! và ghi nhận. Bản CSV chống CSV injection bằng `autoxide_kernel::csv`.
+//! và ghi nhận. Bản CSV chống CSV injection bằng `autoxide_kernel::unstable::csv`.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
@@ -225,6 +225,6 @@ impl NoticeExport {
                 ]
             })
             .collect();
-        autoxide_kernel::csv::write(&header, &lines)
+        autoxide_kernel::unstable::csv::write(&header, &lines)
     }
 }

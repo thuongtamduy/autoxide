@@ -84,7 +84,11 @@ pub(crate) fn check_case(input: &NewCase, problems: &mut Vec<FieldError>) {
     if input.reporter.name.as_deref().is_some_and(|name| name.trim().chars().count() > 200) {
         problems.push(FieldError::new("name", "length", "must be at most 200 characters"));
     }
-    if input.reporter.email.as_deref().is_some_and(|email| !autoxide_kernel::email::is_valid(email))
+    if input
+        .reporter
+        .email
+        .as_deref()
+        .is_some_and(|email| !autoxide_kernel::unstable::email::is_valid(email))
     {
         problems.push(FieldError::new("email", "email", "must be an email address"));
     }

@@ -16,9 +16,9 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -550,7 +550,7 @@ impl PromotionsService {
         reason: &str,
         user_id: Uuid,
         reference: Option<String>,
-    ) -> Result<autoxide_kernel::reference::Submitted<Voucher>, Error> {
+    ) -> Result<autoxide_kernel::unstable::reference::Submitted<Voucher>, Error> {
         if !(3..=500).contains(&reason.trim().chars().count()) {
             return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
                 "reason",

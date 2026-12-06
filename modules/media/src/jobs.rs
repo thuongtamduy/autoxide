@@ -22,8 +22,8 @@ use std::sync::Arc;
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, FileStore, TenantId};
+use autoxide_kernel::unstable::storage::Storage;
 use uuid::Uuid;
 
 use crate::entity::item::{KEY_PREFIX, Model as Item};

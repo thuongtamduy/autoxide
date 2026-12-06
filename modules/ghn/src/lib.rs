@@ -25,7 +25,7 @@
 //! Tài khoản GHN là của từng khách: nằm trong tài khoản hãng của `shipping`
 //! (`POST /api/v1/shipping/carrier-accounts`, `credentials.token` mã hoá, `settings.shop_id`), không
 //! có biến môi trường nào mang token. Bộ nối chỉ dùng phần gọi mạng của
-//! `autoxide_kernel::provider` (hạn giờ, không theo chuyển hướng, log không có secret).
+//! `autoxide_kernel::unstable::provider` (hạn giờ, không theo chuyển hướng, log không có secret).
 //! Hướng dẫn cho khách: `docs/guides/providers/ghn.md`.
 
 mod account;

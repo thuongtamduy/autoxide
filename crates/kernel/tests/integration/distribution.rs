@@ -9,7 +9,6 @@ use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::ExprTrait as _;
 use std::sync::{Arc, OnceLock};
 
-use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::jobs_migration;
@@ -19,6 +18,7 @@ use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::tenancy::distribution::{
     Applied, DistributionApply, DistributionItem, Distributor, Targets, distribution_migration,
 };

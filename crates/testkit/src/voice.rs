@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Headers;
-use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_kernel::unstable::voice::{
     BrowserSession, BrowserSessionRequest, CallStatus, OutboundCall, ProviderCall,
     VoiceCapabilities, VoiceNotification, VoiceProvider, provider_unavailable, signature_invalid,

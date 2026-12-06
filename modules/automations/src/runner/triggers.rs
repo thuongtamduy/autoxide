@@ -37,12 +37,12 @@ impl EventHandler for EventTrigger {
         let tenant = &event.tenant;
         // API key hay grant OAuth (client MCP) bị thu hồi: luật nó đã tạo / bật tạm dừng. Kernel không bỏ cuộc giao
         // event này; lần chạy còn kiểm lại credential (`runner`), phòng khi event chưa tới.
-        if let Some(credential) = autoxide_kernel::accounts::revoked_credential(event) {
+        if let Some(credential) = autoxide_kernel::unstable::accounts::revoked_credential(event) {
             self.0.credential_revoked(tenant, credential).await?;
         }
         // Mọi cửa vào tài khoản `run_as` vừa bị cắt (khoá, lấy lại bằng mail, khoá hẳn, xoá — có thể vì kẻ lạ
         // đã chiếm nó): luật của nó tạm dừng tới khi một người có quyền xem lại và bật lại.
-        if let Some(user) = autoxide_kernel::accounts::revoked_user(event) {
+        if let Some(user) = autoxide_kernel::unstable::accounts::revoked_user(event) {
             self.0.owner_revoked(tenant, user).await?;
         }
         let read = tenant.db().read();

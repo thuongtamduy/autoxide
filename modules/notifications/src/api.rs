@@ -11,8 +11,8 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-pub use autoxide_kernel::template::Variable;
 use autoxide_kernel::tenancy::TenantId;
+pub use autoxide_kernel::unstable::template::Variable;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;

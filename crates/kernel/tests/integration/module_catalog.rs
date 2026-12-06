@@ -97,13 +97,17 @@ impl Module for Notes {
                 Duration::from_secs(86_400),
             )])
             .deprecations([Deprecation::get("/{id}", "2026-11-01").successor("/api/v2/notes/{id}")])
-            .features([autoxide_kernel::entitlement::Feature::new(
+            .features([autoxide_kernel::unstable::entitlement::Feature::new(
                 "notes.sharing",
                 "Share notes by link.",
             )])
             .limits([
-                autoxide_kernel::entitlement::Limit::count("notes.notes", "Notes kept."),
-                autoxide_kernel::entitlement::Limit::amount("notes.bytes", "Text stored.", "bytes"),
+                autoxide_kernel::unstable::entitlement::Limit::count("notes.notes", "Notes kept."),
+                autoxide_kernel::unstable::entitlement::Limit::amount(
+                    "notes.bytes",
+                    "Text stored.",
+                    "bytes",
+                ),
             ])
             .translation("vi", "{}")
     }

@@ -14,8 +14,8 @@ use autoxide_inventory::api::{
 };
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_promotions::api::{
     AutomaticPrice, Cart, Eligibility, Evaluation, GrantVoucher, Promotions, Redemption,
     ReserveRequest as PromotionHold, Voucher, VoucherStatus,

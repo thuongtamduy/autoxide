@@ -15,7 +15,7 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
-use autoxide_kernel::tokens::{OneTimeTokens, tenant_table, tokens_migration};
+use autoxide_kernel::unstable::tokens::{OneTimeTokens, tenant_table, tokens_migration};
 use autoxide_testkit::TestDatabase;
 
 struct Demo;

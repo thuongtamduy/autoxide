@@ -662,10 +662,12 @@ async fn grant_voucher(
         .grant_by_hand(&tenant, &principal, id, &body.reason, body.user_id, body.reference)
         .await?;
     Ok(match granted {
-        autoxide_kernel::reference::Submitted::Created(voucher) => {
+        autoxide_kernel::unstable::reference::Submitted::Created(voucher) => {
             Saved::Created(Created::new(format!("/promotions/promotions/{id}"), voucher))
         }
-        autoxide_kernel::reference::Submitted::Replayed(voucher) => Saved::Existing(voucher),
+        autoxide_kernel::unstable::reference::Submitted::Replayed(voucher) => {
+            Saved::Existing(voucher)
+        }
     })
 }
 

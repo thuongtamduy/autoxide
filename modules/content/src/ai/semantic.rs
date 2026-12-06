@@ -22,11 +22,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{EmbedKind, vector};
 use autoxide_kernel::db::{AllTenants, Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::ai::{EmbedKind, vector};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -624,10 +624,10 @@ impl ContentService {
             Scope::Draft => {
                 let db = tenant.db();
                 let read = db.read();
-                let mut select = read
-                    .find::<Entry>()
-                    .filter(Entry::LOCALE.eq(locale.to_owned()))
-                    .filter(Entry::SEARCH_KEY.contains(&autoxide_kernel::search::fold(q)));
+                let mut select =
+                    read.find::<Entry>().filter(Entry::LOCALE.eq(locale.to_owned())).filter(
+                        Entry::SEARCH_KEY.contains(&autoxide_kernel::unstable::search::fold(q)),
+                    );
                 if let Some(kind) = kind {
                     select = select.filter(Entry::KIND.eq(kind.as_str().to_owned()));
                 }
@@ -692,7 +692,7 @@ impl ContentService {
     async fn query_vector(&self, tenant: &TenantContext, q: &str) -> Result<Arc<Vec<f32>>, Error> {
         let key = (
             tenant.id(),
-            format!("{}\n{}", self.embedder.model_id(), autoxide_kernel::search::fold(q)),
+            format!("{}\n{}", self.embedder.model_id(), autoxide_kernel::unstable::search::fold(q)),
         );
         if let Some(found) =
             self.search_cache.queries.lock().ok().and_then(|cache| cache.get(&key).cloned())

@@ -1,6 +1,6 @@
 //! Module `compliance` (bước 37): tuân thủ pháp luật Việt Nam ở mức nền.
 //!
-//! - Định danh (KYC) qua nhà cung cấp ([`autoxide_kernel::identity::IdentityVerifier`]) hay duyệt tay;
+//! - Định danh (KYC) qua nhà cung cấp ([`autoxide_kernel::unstable::identity::IdentityVerifier`]) hay duyệt tay;
 //!   module khác chặn hoạt động cần định danh qua [`api::KycGate`].
 //! - Quy tắc pháp lý là dữ liệu có ngày hiệu lực (gói `rules/vn.json`, nhập vào mặt điều khiển).
 //! - Văn bản pháp lý có phiên bản, bằng chứng chấp nhận ([`api::AcceptanceGate`]).
@@ -172,25 +172,31 @@ impl Module for ComplianceModule {
             control: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
-            verifier: context.require::<dyn autoxide_kernel::identity::IdentityVerifier>().ok(),
+            verifier: context
+                .require::<dyn autoxide_kernel::unstable::identity::IdentityVerifier>()
+                .ok(),
             callback_retention_days: self.config.callback_retention_days,
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             domains: context.require::<autoxide_kernel::unstable::tenancy::TenantDomains>().ok(),
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             otp: self.config.otp,
-            sms_codes: (*context.require::<autoxide_kernel::throttle::SmsCodeBudget>()?).clone(),
+            sms_codes: (*context
+                .require::<autoxide_kernel::unstable::throttle::SmsCodeBudget>()?)
+            .clone(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),
             resources: context.kernel()?,
-            templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
+            templates: (*context
+                .require::<autoxide_kernel::unstable::template::TemplateEngine>()?)
+            .clone(),
             facts: Arc::new(checklist::FactRegistry::default()),
-            mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
+            mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             translations: context.translations().clone(),
             personal_data: context.kernel()?,
             retention: context.kernel()?,
             cookie_consents_per_hour: self.config.cookie_consents_per_hour,
-            guard: (*context.require::<autoxide_kernel::antispam::SpamGuard>()?).clone(),
+            guard: (*context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?).clone(),
             public_reports_per_hour: self.config.public_reports_per_hour,
             case_tracking_url: self.config.case_tracking_url.clone(),
             purposes_tenant_max: self.config.purposes_tenant_max,
@@ -282,7 +288,7 @@ impl ComplianceModule {
         context.task(phone_locks::task(service.clone()))?;
         let service = service.clone();
         for check in [
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "moit_readiness",
                 "Every website has a legal profile and, before it is submitted to the Ministry of \
                      Industry and Trade (Vietnam), nothing its checklist needs is missing.",
@@ -292,19 +298,19 @@ impl ComplianceModule {
                 }),
             )
             .with_timeout(Duration::from_secs(60)),
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "retention",
                 "No kind of personal data is kept forever or longer than the legal rule \
                      `privacy.retention_limits` allows.",
                 Arc::new(privacy::RetentionProbe(service.clone())),
             ),
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "data_residency",
                 "Every tenant that must keep its data in one country is on a placement in that \
                      country.",
                 Arc::new(privacy::ResidencyProbe(service.clone())),
             ),
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "privacy_deadlines",
                 "No personal data breach is past its 72-hour reporting deadline and no data \
                      subject request is past its due date.",

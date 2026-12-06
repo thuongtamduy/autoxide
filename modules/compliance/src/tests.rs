@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::identity::IdentityVerifier;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -554,14 +554,15 @@ struct FakeAuth;
 struct FakeNames;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for FakeNames {
+impl autoxide_kernel::unstable::resource::ResourceResolver for FakeNames {
     async fn resolve(
         &self,
         _tenant: &autoxide_kernel::tenancy::TenantContext,
         id: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
+    {
         Ok((id == Uuid::from_u128(2).to_string())
-            .then(|| autoxide_kernel::resource::Resource::new("Alice Nguyen")))
+            .then(|| autoxide_kernel::unstable::resource::Resource::new("Alice Nguyen")))
     }
 }
 
@@ -803,7 +804,7 @@ async fn sandbox_tu_hoan_tat_luot_dinh_danh_gia() {
 
         let gate = app.api::<dyn KycGate>().unwrap();
         let subject = Subject::User(Uuid::from_u128(9));
-        let party = autoxide_kernel::identity::PartyType::Individual;
+        let party = autoxide_kernel::unstable::identity::PartyType::Individual;
         let session = gate.start(sandbox, subject.clone(), party, None).await.unwrap();
         assert_eq!(session.kind, "pending");
         assert_eq!(gate.status(sandbox, subject.clone()).await.unwrap().status, "pending");

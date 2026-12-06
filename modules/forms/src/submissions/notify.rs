@@ -13,8 +13,8 @@ use std::sync::Arc;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Delivered, Event, EventHandler};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::MailTemplate;
 use uuid::Uuid;
 
 use crate::events::SubmissionReceived;

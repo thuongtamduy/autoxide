@@ -316,16 +316,16 @@ async fn role_mac_dinh_khong_dua_vao_quyen_tam_cua_nguoi_cau_hinh() {
 struct NoSeats;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::Entitlements for NoSeats {
+impl autoxide_kernel::unstable::entitlement::Entitlements for NoSeats {
     async fn snapshot(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
     ) -> Result<
-        std::sync::Arc<autoxide_kernel::entitlement::TenantEntitlements>,
+        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
         autoxide_kernel::error::Error,
     > {
         Ok(std::sync::Arc::new(
-            autoxide_kernel::entitlement::TenantEntitlements::unrestricted()
+            autoxide_kernel::unstable::entitlement::TenantEntitlements::unrestricted()
                 .set_limit("auth.members", Some(0))
                 .enable_feature("auth.oidc"),
         ))
@@ -334,12 +334,16 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn reserve(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        limit: &autoxide_kernel::entitlement::Limit,
+        limit: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         if limit.key() == "auth.members" {
-            return Err(autoxide_kernel::entitlement::limit_exceeded("auth.members", 0, 0));
+            return Err(autoxide_kernel::unstable::entitlement::limit_exceeded(
+                "auth.members",
+                0,
+                0,
+            ));
         }
         Ok(())
     }
@@ -347,7 +351,7 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn confirm(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -356,7 +360,7 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn release(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -365,7 +369,7 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn record_usage(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
@@ -381,16 +385,17 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
         use super::tests::{approve, callback, start};
         let fake = fake_server().await;
         let services = crate::testing::services(test).await;
-        let mailer: std::sync::Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
-        let plan: std::sync::Arc<dyn autoxide_kernel::entitlement::Entitlements> =
+        let mailer: std::sync::Arc<dyn autoxide_kernel::unstable::mail::Mailer> =
+            services.mails.clone();
+        let plan: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
             std::sync::Arc::new(NoSeats);
         let app = autoxide_testkit::TestApp::builder(test)
             .tenant("alpha")
             .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
             .setting("AUTOXIDE_AUTH_OIDC", "true")
             .setting("AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS", "true")
-            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
-            .provide::<dyn autoxide_kernel::entitlement::Entitlements>(plan)
+            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(plan)
             .module(crate::module())
             .build()
             .await

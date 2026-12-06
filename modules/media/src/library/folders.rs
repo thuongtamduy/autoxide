@@ -99,7 +99,7 @@ impl MediaService {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
             parent_id: parent,
-            name_key: autoxide_kernel::search::normalize(&name),
+            name_key: autoxide_kernel::unstable::search::normalize(&name),
             name: name.clone(),
             created_at: now,
             updated_at: now,
@@ -201,7 +201,7 @@ impl MediaService {
         let mut row = before.clone();
         if let Some(name) = &name {
             row.name = name.clone();
-            row.name_key = autoxide_kernel::search::normalize(name);
+            row.name_key = autoxide_kernel::unstable::search::normalize(name);
         }
         if let Some(parent) = changes.parent_id {
             let parent = stored_folder(parent);

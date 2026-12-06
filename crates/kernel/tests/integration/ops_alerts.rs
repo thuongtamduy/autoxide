@@ -6,9 +6,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoxide_kernel::doctor::{Check, Finding, Probe};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
+use autoxide_kernel::unstable::doctor::{Check, Finding, Probe};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 

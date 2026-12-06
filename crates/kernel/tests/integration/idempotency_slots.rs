@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
 use tokio::sync::Notify;

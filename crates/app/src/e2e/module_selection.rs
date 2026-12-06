@@ -385,7 +385,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         crate::modules::check_at_start(&quiet.modules, &quiet.database, &[]).await.unwrap();
         let finding =
             crate::commands::doctor::probe_dormant(&quiet.modules, &quiet.database).await.unwrap();
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Ok, "{finding:?}");
+        assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Ok, "{finding:?}");
         quiet.database.close().await.unwrap();
 
         // Bật lại theo đúng dòng được gợi ý: dữ liệu còn nguyên.
@@ -503,7 +503,7 @@ async fn catalog_co_du_lieu_ma_ban_moi_khong_chon_thi_bao_loi_va_khong_mat_du_li
         assert!(refused.contains("catalog ("), "{refused}");
         let finding =
             crate::commands::doctor::probe_dormant(&new.modules, &new.database).await.unwrap();
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Failed, "{finding:?}");
+        assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Failed, "{finding:?}");
         assert!(finding.message.contains("catalog ("), "{finding:?}");
         let hint = finding.hint.clone().unwrap();
         // Dòng đầu tiên trong gợi ý là dòng bật lại; nó phải chứa `catalog`.

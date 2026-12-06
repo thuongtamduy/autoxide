@@ -535,10 +535,10 @@ fn check_value(
                 FieldType::Email => {
                     // Kiểm cả dạng sẽ lưu (viết thường): vài chữ dài ra khi viết thường (`İ` →
                     // `i̇`), dạng đó cũng phải vừa giới hạn.
-                    if !autoxide_kernel::email::is_valid(&text)
-                        || !autoxide_kernel::email::is_valid(&autoxide_kernel::email::normalize(
-                            &text,
-                        ))
+                    if !autoxide_kernel::unstable::email::is_valid(&text)
+                        || !autoxide_kernel::unstable::email::is_valid(
+                            &autoxide_kernel::unstable::email::normalize(&text),
+                        )
                     {
                         return fail(FieldError::new(
                             path,
@@ -697,7 +697,7 @@ mod tests {
         assert!(answers.text.contains("Xin chào"));
         assert_eq!(
             sender_email(&sample(), None, &answers.data)
-                .map(|e| autoxide_kernel::email::normalize(&e)),
+                .map(|e| autoxide_kernel::unstable::email::normalize(&e)),
             Some("ada@example.com".to_owned())
         );
     }
@@ -754,7 +754,7 @@ mod tests {
             check_answers(&number, json!({"n": raw}).as_object().unwrap(), &mut problems);
             assert_eq!(problems.is_empty(), ok, "{raw}");
         }
-        assert!(autoxide_kernel::email::is_valid("a.b+tag@mail.example.vn"));
+        assert!(autoxide_kernel::unstable::email::is_valid("a.b+tag@mail.example.vn"));
         for bad in [
             "a@b",
             "a b@example.com",
@@ -764,7 +764,7 @@ mod tests {
             "a..b@x.com",
             "a@x.com\nBcc: y",
         ] {
-            assert!(!autoxide_kernel::email::is_valid(bad), "{bad}");
+            assert!(!autoxide_kernel::unstable::email::is_valid(bad), "{bad}");
         }
     }
 
@@ -772,14 +772,20 @@ mod tests {
     /// từ chối ngay khi gửi, thay vì nhận rồi mọi mail báo đều hỏng.
     #[test]
     fn email_dem_byte_va_kiem_ca_dang_viet_thuong() {
-        assert!(autoxide_kernel::email::is_valid(&format!("{}@example.com", "é".repeat(32))));
-        assert!(!autoxide_kernel::email::is_valid(&format!("{}@example.com", "é".repeat(33))));
+        assert!(autoxide_kernel::unstable::email::is_valid(&format!(
+            "{}@example.com",
+            "é".repeat(32)
+        )));
+        assert!(!autoxide_kernel::unstable::email::is_valid(&format!(
+            "{}@example.com",
+            "é".repeat(33)
+        )));
         assert!(
-            !autoxide_kernel::email::is_valid(&format!("a@{}.com", "é".repeat(32))),
+            !autoxide_kernel::unstable::email::is_valid(&format!("a@{}.com", "é".repeat(32))),
             "label over 63 bytes"
         );
         assert!(
-            !autoxide_kernel::email::is_valid(&format!(
+            !autoxide_kernel::unstable::email::is_valid(&format!(
                 "a@{}.com",
                 vec!["x".repeat(60); 5].join(".")
             )),
@@ -798,7 +804,7 @@ mod tests {
         );
         // `İ` (2 byte) viết thường thành `i̇` (3 byte): 30 chữ vừa 64 byte, dạng lưu thì không.
         let dotted = format!("{}@example.com", "İ".repeat(30));
-        assert!(autoxide_kernel::email::is_valid(&dotted));
+        assert!(autoxide_kernel::unstable::email::is_valid(&dotted));
         assert_eq!(check(dotted), [("data.e".to_owned(), "email".to_owned())]);
     }
 

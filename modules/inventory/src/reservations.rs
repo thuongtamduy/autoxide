@@ -18,8 +18,8 @@ use autoxide_catalog::api::{ProductKind, SaleMode, VariantSnapshot};
 use autoxide_kernel::db::{Bounds, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde::Serialize;
 use uuid::Uuid;
 

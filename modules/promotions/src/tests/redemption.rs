@@ -6,7 +6,7 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::reference::Submitted;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;

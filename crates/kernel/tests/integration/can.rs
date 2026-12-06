@@ -7,13 +7,13 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
@@ -192,7 +192,7 @@ impl Entitlements for Exhausted {
     }
 
     async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Err(autoxide_kernel::entitlement::quota_exhausted("kernel.api_requests", 600))
+        Err(autoxide_kernel::unstable::entitlement::quota_exhausted("kernel.api_requests", 600))
     }
 }
 

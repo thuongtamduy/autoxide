@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
@@ -603,7 +603,7 @@ impl Storage for HangingStorage {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::storage::ByteStream,
+        content: autoxide_kernel::unstable::storage::ByteStream,
     ) -> Result<u64, autoxide_kernel::error::Error> {
         if !key.contains("exports/") {
             return self.inner.put(key, content).await;
@@ -616,7 +616,8 @@ impl Storage for HangingStorage {
     async fn get(
         &self,
         key: &str,
-    ) -> Result<Option<autoxide_kernel::storage::StoredFile>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::storage::StoredFile>, autoxide_kernel::error::Error>
+    {
         self.inner.get(key).await
     }
 

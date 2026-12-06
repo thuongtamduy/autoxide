@@ -15,7 +15,7 @@ use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::tokens::OneTimeTokens;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use crate::entity::{comment, profile, subscription};
@@ -147,15 +147,15 @@ impl CommentsService {
         let to = if hold.is_some() { Status::Pending } else { from };
 
         let mut row = before.clone();
-        row.search_key = autoxide_kernel::search::fold(&format!(
+        row.search_key = autoxide_kernel::unstable::search::fold(&format!(
             "{body} {}",
             before.author_name.as_deref().unwrap_or_default()
         ));
-        row.match_key = autoxide_kernel::search::exact_key(&format!(
+        row.match_key = autoxide_kernel::unstable::search::exact_key(&format!(
             "{body} {}",
             before.author_name.as_deref().unwrap_or_default()
         ));
-        row.content_hash = autoxide_kernel::antispam::content_hash(&body);
+        row.content_hash = autoxide_kernel::unstable::antispam::content_hash(&body);
         row.body = body;
         row.format = format.as_str().to_owned();
         row.edited_at = Some(now);
@@ -421,7 +421,7 @@ pub(crate) async fn soft_delete(
     row.hold_reason = None;
     row.search_key = String::new();
     row.match_key = String::new();
-    row.content_hash = autoxide_kernel::antispam::content_hash("");
+    row.content_hash = autoxide_kernel::unstable::antispam::content_hash("");
     row.updated_at = now;
     if matches!(how, Deletion::Erased) {
         row.user_id = None;

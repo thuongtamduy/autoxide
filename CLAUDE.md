@@ -197,7 +197,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 - **Kernel sạch nhất có thể** (chủ dự án): đổi cách làm thì gỡ cách cũ trong cùng đợt — không để hai đường song song,
   code chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm mục lộ trình. Đụng file trên 800
   dòng thì tách theo trách nhiệm.
-- AI: chỉ qua trait `TextModel` / `Embedder` (`autoxide_kernel::ai`), không gọi nhà cung cấp trực tiếp, không gọi trong
+- AI: chỉ qua trait `TextModel` / `Embedder` (`autoxide_kernel::unstable::ai`), không gọi nhà cung cấp trực tiếp, không gọi trong
   transaction ghi. Luật cho mô hình ở `instructions`, dữ liệu người dùng ở `input`; kết quả theo JSON Schema, chỉ thành gợi
   ý hay bản nháp — không tự đăng. Test dùng `FakeTextModel` / `FakeEmbedder`.
 - Không viết mã quyết định (`D-…`) trong code hay tài liệu: lý do viết thẳng ra.

@@ -10,10 +10,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
-use autoxide_kernel::resource::{
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{
     BadgeResolver, Resource, ResourceChange, ResourceEvent, ResourceResolver,
 };
-use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;

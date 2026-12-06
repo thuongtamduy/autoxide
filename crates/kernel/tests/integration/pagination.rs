@@ -229,19 +229,20 @@ struct FakeHistory {
 }
 
 #[async_trait::async_trait]
-impl autoxide_kernel::resource::RecordHistory for FakeHistory {
+impl autoxide_kernel::unstable::resource::RecordHistory for FakeHistory {
     async fn history(
         &self,
         _tenant: &autoxide_kernel::tenancy::TenantContext,
         _subject: &str,
         limit: u32,
         _language: autoxide_kernel::i18n::Language,
-    ) -> Result<Vec<autoxide_kernel::resource::HistoryLine>, autoxide_kernel::error::Error> {
+    ) -> Result<Vec<autoxide_kernel::unstable::resource::HistoryLine>, autoxide_kernel::error::Error>
+    {
         let at = autoxide_kernel::time::Timestamp::now();
         Ok((0..self.events.min(limit))
             .map(|n| {
                 let id = Uuid::from_u128(u128::from(self.events - n));
-                autoxide_kernel::resource::HistoryLine::new(id, at, "test.happened")
+                autoxide_kernel::unstable::resource::HistoryLine::new(id, at, "test.happened")
             })
             .collect())
     }
@@ -252,7 +253,7 @@ impl autoxide_kernel::resource::RecordHistory for FakeHistory {
 // trỏ trong phần đã đọc.
 #[tokio::test]
 async fn history_page_mac_dinh_bo_total_khi_cham_tran() {
-    use autoxide_kernel::resource::{HISTORY_PAGE_FALLBACK_LIMIT, RecordHistory};
+    use autoxide_kernel::unstable::resource::{HISTORY_PAGE_FALLBACK_LIMIT, RecordHistory};
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(db).default_tenant();

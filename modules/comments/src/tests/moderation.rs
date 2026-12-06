@@ -910,7 +910,7 @@ async fn vu_viec_an_roi_hien_lai_binh_luan() {
         let id = posted.comment.row.id;
         assert_eq!(counts(&h.database, POST).await, (1, 0));
         let resolver = crate::restriction::CommentResolver;
-        use autoxide_kernel::resource::ResourceResolver;
+        use autoxide_kernel::unstable::resource::ResourceResolver;
         let found = resolver.resolve(&h.tenant, &id.to_string()).await.unwrap().unwrap();
         assert!(found.public);
 

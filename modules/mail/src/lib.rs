@@ -1,6 +1,6 @@
 //! Module `mail`: gửi mail cho mọi module.
 //!
-//! Module khác gọi `dyn Mailer` (`autoxide_kernel::mail`); mail vào job queue của module
+//! Module khác gọi `dyn Mailer` (`autoxide_kernel::unstable::mail`); mail vào job queue của module
 //! này và được gửi nền, lỗi thì thử lại. Có `AUTOXIDE_MAIL_SMTP_URL` thì gửi qua SMTP;
 //! không có thì ghi file `.eml` vào `AUTOXIDE_MAIL_FILE_DIR` (cho dev và test).
 
@@ -25,11 +25,11 @@ use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
+use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::config::MailConfig;
 use crate::service::{MailService, Sender};
@@ -110,7 +110,7 @@ impl Module for MailModule {
         context.client_config(client_config::section(&config)?)?;
         let transport = Arc::new(Transport::new(config.smtp_url.as_deref(), config.file_dir)?);
         let probe = Arc::new(doctor::SmtpProbe { transport: transport.clone() });
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "smtp",
             "Mail can be handed to the configured SMTP server.",
             probe,

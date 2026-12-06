@@ -18,13 +18,13 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::numbering;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::einvoice::{
     EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
     EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
 };
+use autoxide_kernel::unstable::numbering;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine, NewReversal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -91,7 +91,7 @@ fn document_payload(
 
 /// Ảnh chụp tỉ giá của một chứng từ ngoại tệ.
 pub(crate) struct FxSnapshot {
-    pub rate: autoxide_kernel::decimal::Decimal,
+    pub rate: autoxide_kernel::unstable::decimal::Decimal,
     pub rate_id: Uuid,
     /// Tổng tiền của chứng từ quy ra tiền của sổ.
     pub base_total: Money,
@@ -142,7 +142,7 @@ impl InvoicesService {
         let base_total = Money::new(row.total_minor, currency).convert(
             rate,
             base,
-            autoxide_kernel::decimal::Rounding::HalfUp,
+            autoxide_kernel::unstable::decimal::Rounding::HalfUp,
         )?;
         Ok(Some(FxSnapshot { rate, rate_id: found.id, base_total }))
     }
@@ -387,10 +387,10 @@ impl InvoicesService {
                     let base_total = Money::new(total, Currency::parse(&row.currency)?).convert(
                         fx.rate,
                         fx.base_total.currency(),
-                        autoxide_kernel::decimal::Rounding::HalfUp,
+                        autoxide_kernel::unstable::decimal::Rounding::HalfUp,
                     )?;
                     update = update
-                        .set(document::Model::EXCHANGE_RATE, Some(autoxide_kernel::decimal::to_column(fx.rate)))
+                        .set(document::Model::EXCHANGE_RATE, Some(autoxide_kernel::unstable::decimal::to_column(fx.rate)))
                         .set(document::Model::EXCHANGE_RATE_ID, Some(fx.rate_id))
                         .set(document::Model::BASE_CURRENCY, Some(base_total.currency().code().to_owned()))
                         .set(document::Model::BASE_TOTAL_MINOR, Some(base_total.minor()));
@@ -540,7 +540,7 @@ impl InvoicesService {
             // Đơn giá gửi đi là giá chưa thuế, kể cả khi dòng nhập giá gồm thuế (kiểm độc lập #733).
             let unit_price = crate::line_tax::invoiced_unit_price(
                 Money::new(item.unit_price_minor, currency),
-                autoxide_kernel::decimal::from_column(&item.quantity)?,
+                autoxide_kernel::unstable::decimal::from_column(&item.quantity)?,
                 Money::new(item.discount_minor, currency),
                 net,
                 Money::new(item.total_minor, currency),
@@ -1079,7 +1079,7 @@ fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
     }
     // Chứng từ ngoại tệ: bút toán quy đổi bằng đúng tỉ giá đã chụp trên chứng từ.
     if let Some(rate) = row.exchange_rate.as_deref() {
-        entry = entry.exchange_rate(autoxide_kernel::decimal::from_column(rate)?);
+        entry = entry.exchange_rate(autoxide_kernel::unstable::decimal::from_column(rate)?);
     }
     Ok(Some(entry))
 }

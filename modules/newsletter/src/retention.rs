@@ -11,13 +11,13 @@ use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::db::{AllTenants, Queries};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
-use autoxide_kernel::tokens::OneTimeTokens;
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use crate::audience::subscribers::SubscriptionStatus;

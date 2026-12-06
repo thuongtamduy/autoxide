@@ -4,13 +4,13 @@ use autoxide_kernel::time::Date;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::decimal::{DecimalString, Rounding};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::decimal::{DecimalString, Rounding};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -164,12 +164,12 @@ pub(crate) fn all(service: &Arc<InvoicesService>) -> Vec<Tool> {
                     }
                     let mut parsed = Vec::with_capacity(input.lines.len());
                     for (index, item) in input.lines.into_iter().enumerate() {
-                        let price = autoxide_kernel::decimal::parse(&item.unit_price);
+                        let price = autoxide_kernel::unstable::decimal::parse(&item.unit_price);
                         if price.is_err() {
                             problems.push(decimal_problem(format!("lines[{index}].unit_price")));
                         }
                         let quantity = match &item.quantity {
-                            Some(quantity) => autoxide_kernel::decimal::parse(quantity),
+                            Some(quantity) => autoxide_kernel::unstable::decimal::parse(quantity),
                             None => Ok(rust_decimal::Decimal::ONE),
                         };
                         if quantity.is_err() {

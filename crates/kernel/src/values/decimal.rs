@@ -111,6 +111,7 @@ impl Money {
 
     /// The amount from a decimal in the main unit of `currency`, rounded to the smallest unit
     /// according to `rounding`: `19.995` USD `HalfUp` → 2000 cents. Outside the `i64` range → `money.overflow`.
+    #[cfg(feature = "unstable")]
     pub fn from_decimal(
         value: Decimal,
         currency: Currency,
@@ -128,12 +129,14 @@ impl Money {
     }
 
     /// `self × rate` in the same currency, rounded according to `rounding` (e.g. 8% tax: `rate = 0.08`).
+    #[cfg(feature = "unstable")]
     pub fn apply_rate(self, rate: Decimal, rounding: Rounding) -> Result<Money, Error> {
         self.convert(rate, self.currency(), rounding)
     }
 
     /// Converts to currency `to` at exchange rate `rate` (one main unit of this currency = `rate` main
     /// units of `to`), rounded according to `rounding`: 10 USD × 25345.5 → 253455 VND.
+    #[cfg(feature = "unstable")]
     pub fn convert(self, rate: Decimal, to: Currency, rounding: Rounding) -> Result<Money, Error> {
         let product = self.to_decimal().checked_mul(rate).ok_or_else(crate::money::overflow)?;
         Money::from_decimal(product, to, rounding)

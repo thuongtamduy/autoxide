@@ -20,17 +20,17 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::mail::MailTemplate;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -200,7 +200,7 @@ impl ComplianceService {
         channel: &str,
         input: NewCase,
         spam: Option<String>,
-        claim: Option<&autoxide_kernel::antispam::Checked>,
+        claim: Option<&autoxide_kernel::unstable::antispam::Checked>,
     ) -> Result<Option<Opened>, Error> {
         // Đích phải có thật (sổ đối tượng, ngoài transaction); bên bị phản ánh là chủ đối tượng.
         let mut owners = Vec::new();
@@ -275,7 +275,7 @@ impl ComplianceService {
             reporter_user_id: input.reporter.user_id,
             reporter_name: trim(input.reporter.name),
             reporter_email: trim(input.reporter.email)
-                .map(|email| autoxide_kernel::email::normalize(&email)),
+                .map(|email| autoxide_kernel::unstable::email::normalize(&email)),
             reporter_phone: trim(input.reporter.phone),
             channel: channel.to_owned(),
             claim: input.claim.trim().to_owned(),

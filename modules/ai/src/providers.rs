@@ -6,10 +6,10 @@
 
 use std::time::Duration;
 
-use autoxide_kernel::ai::{Effort, Part, Prompt, Usage};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::provider;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt, Usage};
+use autoxide_kernel::unstable::provider;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
