@@ -141,7 +141,7 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
         assert_eq!(latest_attempts(&a, id).await, Some(5));
         // Đọc trên pool `autoxide-latest` (database chính, mọi transaction mặc định chỉ đọc), không trên pool "bản
         // sao" (`autoxide-read`) — bản sao thật có thể trễ — và không trên pool ghi (`autoxide`).
-        let names: Vec<(String, String)> = all_tenants_for_tests(&database)
+        let names: Vec<(String, String)> = all_tenants(&database)
             .read_latest()
             .sql("SELECT current_setting('application_name'), current_setting('transaction_read_only')")
             .all()
@@ -159,7 +159,7 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
         let seen = tokio::time::timeout(Duration::from_secs(2), latest_attempts(&a, id)).await;
         assert_eq!(seen.expect("read_latest waited for a write connection"), Some(5));
         drop(writers);
-        let names: Vec<(String,)> = all_tenants_for_tests(&database)
+        let names: Vec<(String,)> = all_tenants(&database)
             .read()
             .sql("SELECT current_setting('application_name')")
             .all()
@@ -178,7 +178,7 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .await
             .unwrap();
         assert_eq!(rows, vec![("on".to_owned(), "chữ".to_owned(), 42, a.id().as_uuid())]);
-        let seen: Vec<(autoxide_kernel::time::Timestamp,)> = all_tenants_for_tests(&database)
+        let seen: Vec<(autoxide_kernel::time::Timestamp,)> = all_tenants(&database)
             .read_latest()
             .sql("SELECT :at")
             .bind("at", at)
@@ -188,7 +188,7 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
         assert_eq!(seen, vec![(at,)]);
         let json = serde_json::json!({"a": [1, "b"]});
         let mixed: Vec<(Option<String>, bool, serde_json::Value)> =
-            all_tenants_for_tests(&database)
+            all_tenants(&database)
                 .read_latest()
                 .sql("SELECT :none, :flag, :json")
                 .bind("none", Option::<String>::None)
@@ -235,8 +235,8 @@ async fn refuses_writes(database: &Database, a: &TenantContext, id: Uuid) {
         "PRAGMA foreign_keys = OFF",
         "SELECT 1; PRAGMA foreign_keys = OFF",
     ] {
-        let latest = all_tenants_for_tests(database).read_latest().sql(text).all::<(i64,)>().await;
-        let read = all_tenants_for_tests(database).read().sql(text).execute().await;
+        let latest = all_tenants(database).read_latest().sql(text).all::<(i64,)>().await;
+        let read = all_tenants(database).read().sql(text).execute().await;
         for refused in [latest.map(|_| ()), read.map(|_| ())] {
             // Lỗi của chốt (không phải lỗi của database: SQLite vốn không có `set_config`, Postgres không có `PRAGMA`).
             let message = refused.unwrap_err().to_string();
@@ -282,10 +282,9 @@ async fn doc_moi_nhat_loc_theo_khach_nhu_read() {
         assert!(unscoped.is_err());
 
         // Mọi khách: thấy cả hai; control-plane: bản ghi global.
-        let all =
-            all_tenants_for_tests(&database).read_latest().find::<Counter>().all().await.unwrap();
+        let all = all_tenants(&database).read_latest().find::<Counter>().all().await.unwrap();
         assert_eq!(all.len(), 2);
-        let control = control_plane_for_tests(&database, "kernel");
+        let control = control_plane(&database, "kernel");
         let tx = control.begin_write().await.unwrap();
         tx.insert(Plan { id: Uuid::now_v7(), code: "basic".to_owned() }).exec().await.unwrap();
         tx.commit().await.unwrap();

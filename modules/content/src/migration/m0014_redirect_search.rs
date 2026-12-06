@@ -2,9 +2,10 @@
 //! hướng tìm trong đường dẫn cũ và địa chỉ đích, bỏ dấu, viết thường — như nhau trên SQLite và
 //! Postgres (`autoxide_kernel::unstable::search`). Dòng có sẵn được tính lại ngay trong migration.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Plan, schema};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 pub(crate) struct Migration;
 

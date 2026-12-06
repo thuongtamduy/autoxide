@@ -239,7 +239,7 @@ async fn upgrade_du_lieu_chay_mot_lan_va_serve_tu_choi_khi_con_cho() {
                 Ok(())
             }
         }
-        let error = autoxide_kernel::migration::Migrator::new(vec![
+        let error = autoxide_kernel::unstable::migration::Migrator::new(vec![
             autoxide_kernel::migration::ModuleMigrations::new("vault", vec![Box::new(CreateVault)])
                 .with_upgrades(vec![Box::new(Lost)]),
         ])

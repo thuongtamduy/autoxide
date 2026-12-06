@@ -2,9 +2,10 @@
 //! không lệch, đọc được dòng `chrono` đã ghi (dữ liệu cũ), sắp xếp và lọc đúng khi dòng cũ và mới trộn nhau.
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::TestDatabase;
 use jiff::SignedDuration;
 use sea_orm::{

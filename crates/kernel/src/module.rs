@@ -255,7 +255,13 @@ impl StartContext<'_> {
     }
 
     /// Every event kind of every registered module (e.g. to validate event names a client sends).
+    #[cfg(feature = "unstable")]
     pub fn events(&self) -> &EventCatalog {
+        self.events
+    }
+
+    // Cho chính kernel (luồng SSE của module dựng sẵn): `events` chỉ có khi bật feature `unstable`.
+    pub(crate) fn event_catalog(&self) -> &EventCatalog {
         self.events
     }
 

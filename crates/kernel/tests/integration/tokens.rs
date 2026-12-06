@@ -6,12 +6,12 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};

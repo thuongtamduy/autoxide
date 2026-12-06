@@ -2,9 +2,10 @@
 //! liệu mẫu, so trước / sau — trên database test đang chọn (SQLite hay Postgres).
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

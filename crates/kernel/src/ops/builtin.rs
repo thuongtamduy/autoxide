@@ -429,7 +429,7 @@ impl Module for KernelModule {
             crate::privacy::SensitiveReads::new(context.outbox()?),
         ))?;
         // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
-        let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
+        let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.event_catalog());
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;

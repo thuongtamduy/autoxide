@@ -75,13 +75,6 @@ pub(crate) async fn register_live_tenant_tables(
     Ok(())
 }
 
-/// Only for tests: registers tenant tables without building modules.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn register_tenant_tables_for_tests(tables: &[&'static str]) {
-    register_tenant_tables(tables.iter().copied());
-}
-
 /// Checks `statement` before a handle of tenant `tenant` runs it; `Err` (internal) when it touches a tenant
 /// table without the tenant filter. No tenant (control plane, all tenants): nothing to check.
 pub(crate) fn check(tenant: Option<Uuid>, statement: &Statement) -> Result<(), Error> {

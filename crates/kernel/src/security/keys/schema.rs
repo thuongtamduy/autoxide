@@ -5,7 +5,7 @@
 //! - `kernel_data_keys`: data keys, each wrapped with the tenant key or the installation key. At most one
 //!   active key per (tenant, purpose, kind): partial unique index on rows not yet retired.
 
-use crate::db::{MigrationDb, Queries};
+use crate::db::{MigrationDb, SqlQueries};
 use crate::error::Error;
 use crate::migration::schema;
 use crate::migration::{Alter, DataStep, Index, Migration, Plan, Table};

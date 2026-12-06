@@ -13,6 +13,7 @@ mod provisioning;
 mod signup;
 mod store;
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::module::Manifest;
@@ -667,7 +668,6 @@ async fn tool_quyen_dung_cho_moi_nguoi_da_dang_nhap() {
 
 /// Sửa thẳng database điều khiển (giả lập thời gian trôi qua / máy chủ khác).
 async fn sql(app: &TestApp, text: &str) {
-    use autoxide_kernel::db::Queries as _;
     let transaction =
         autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();
