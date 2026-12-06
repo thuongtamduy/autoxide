@@ -269,7 +269,8 @@ async fn dieu_chinh_giam_cong_don_khong_vuot_goc() {
         let refused = adjust(&app, original.id, 50_000, "A-2").await.unwrap_err();
         assert_eq!(refused.code(), "invoices.adjustment_exceeds_original");
         adjust(&app, original.id, 40_000, "A-3").await.unwrap();
-        let refused = adjust(&app, original.id, 1, "A-4").await.unwrap_err();
+        // Đã giảm hết: còn nới vài đồng cho làm tròn từng lần, không hơn.
+        let refused = adjust(&app, original.id, 1_000, "A-4").await.unwrap_err();
         assert_eq!(refused.code(), "invoices.adjustment_exceeds_original");
     })
     .await
