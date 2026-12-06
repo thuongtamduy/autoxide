@@ -33,10 +33,10 @@ use crate::tenancy::TenantContext;
 pub(crate) const TABLE: &str = "kernel_job_runs";
 
 /// View every trackable job of the tenant (not only one's own jobs).
-pub const JOBS_READ: Permission =
+pub(crate) const JOBS_READ: Permission =
     Permission::new("kernel.jobs.read", "See every tracked background job of the tenant.");
 /// Re-run a failed job.
-pub const JOBS_MANAGE: Permission =
+pub(crate) const JOBS_MANAGE: Permission =
     Permission::new("kernel.jobs.manage", "Run a failed background job of the tenant again.");
 
 /// Event: a staff member re-runs a failed job.
@@ -102,7 +102,7 @@ pub async fn track<C: crate::db::Executor>(
 }
 
 /// The progress of job `id` (called by the job runner): `done` out of `total`.
-pub async fn progress<C: crate::db::Executor>(
+pub(crate) async fn progress<C: crate::db::Executor>(
     connection: &C,
     id: Uuid,
     done: u64,
@@ -128,7 +128,7 @@ pub async fn progress<C: crate::db::Executor>(
 }
 
 /// The result of job `id` (JSON, e.g. row count, file code, per-record results of a bulk operation).
-pub async fn set_result<C: crate::db::Executor>(
+pub(crate) async fn set_result<C: crate::db::Executor>(
     connection: &C,
     id: Uuid,
     result: &Value,

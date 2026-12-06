@@ -28,8 +28,6 @@ use crate::error::Error;
 
 /// Where the protected resource metadata documents live (RFC 9728 §3).
 pub const PROTECTED_RESOURCE_PATH: &str = "/.well-known/oauth-protected-resource";
-/// Where the authorization server metadata lives (RFC 8414 §3).
-pub const AUTHORIZATION_SERVER_PATH: &str = "/.well-known/oauth-authorization-server";
 
 /// What the resource server needs to know, shared by the documents, the challenge layer and the audience check.
 pub(crate) struct ProtectedResources {

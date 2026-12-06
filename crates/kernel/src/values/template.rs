@@ -31,7 +31,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::money::Currency;
 
 /// Maximum length of one template, in bytes.
-pub const MAX_BYTES: Setting = Setting::new(
+pub(crate) const MAX_BYTES: Setting = Setting::new(
     "AUTOXIDE_TEMPLATE_MAX_BYTES",
     "Largest template (print layouts, mail and notification templates written by tenants), in bytes \
      (1024 to 1048576).",

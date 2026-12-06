@@ -28,7 +28,7 @@ use crate::tenancy::TenantId;
 pub(crate) const TABLE: &str = "kernel_sequences";
 
 /// Maximum length of a sequence name.
-pub const MAX_SCOPE_LEN: usize = 200;
+pub(crate) const MAX_SCOPE_LEN: usize = 200;
 
 /// Issues the next number of sequence `scope` of tenant `tenant`: a new sequence starts at 1. `transaction`
 /// must be the WRITE transaction (`Database::begin_write`) on the tenant's database, the same transaction

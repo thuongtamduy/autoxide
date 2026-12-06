@@ -52,7 +52,7 @@ pub fn prefix(ip: IpAddr) -> IpAddr {
 /// address on every request; an IPv4 address is a real resource, and grouping by /24 would make customers behind
 /// a mobile carrier's shared NAT block each other. Used by
 /// [`crate::throttle::address_key`] and [`client_fingerprint`].
-pub fn client(ip: IpAddr) -> IpAddr {
+pub(crate) fn client(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) => {
             let s = v6.segments();
@@ -66,7 +66,7 @@ pub fn client(ip: IpAddr) -> IpAddr {
 /// customer of an ISP usually gets, so it holds 65,536 /64 blocks to rotate through), or the /24 block of an IPv4
 /// address (an IPv4 address written as IPv6 counts as IPv4). For a second, looser limit on top of the per-client
 /// one: [`crate::throttle::network_key`].
-pub fn network(ip: IpAddr) -> IpAddr {
+pub(crate) fn network(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) => {
             let s = v6.segments();

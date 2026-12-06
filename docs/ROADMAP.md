@@ -794,7 +794,8 @@ Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surfa
       — xong 05/12 (dd2ba6b6): semver chỉ kernel, testkit, autoxide; baseline `stable-surface-baseline.txt` chỉ giảm
 - [x] G. Cấu hình: `Setting::stable()`, `docs/config.json` + `api-diff`, luật hạng biến, tách mục Advanced trong
       `.env.example` và DEPLOY (EN + VI) — xong 05/12 (3b660290): 60 ổn định / 301 advanced, gate `setting-tier`
-- [ ] B. ~430 mục `pub` không ai ngoài kernel dùng → `pub(crate)` (sau A)
+- [x] B. Mục `pub` không ai ngoài kernel dùng → `pub(crate)` — xong 06/12 (4110bbd6): baseline 500 → 363; ~430 không đạt vì
+      phần còn lại nằm trong chữ ký công khai hay module dùng thật (thuộc C/D/E)
 - [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
 - [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)
 - [ ] E. http + access + mcp (kiểm độc lập: phân quyền)

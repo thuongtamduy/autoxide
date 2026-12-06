@@ -57,7 +57,7 @@ macro_rules! raw_access {
 }
 
 /// Maximum number of runs of [`Database::write_with_retry`] (the first run plus 4 reruns).
-pub const RETRY_ATTEMPTS: u32 = 5;
+pub(crate) const RETRY_ATTEMPTS: u32 = 5;
 
 /// Error when opening a database connection.
 #[derive(Debug)]
