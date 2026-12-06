@@ -82,7 +82,8 @@ pub fn endpoint(args: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Kernel-internal: a `pub` item of a stable type whose signature names an experimental type. It is `pub` only with
 /// the kernel feature `unstable` and `pub(crate)` otherwise, so the default build (the stable contract) does not
-/// have it while the kernel still calls it in every build.
+/// have it while the kernel still calls it in every build. `#[unstable_pub(feature = "testing")]` gates it on another
+/// kernel feature instead (`testing`: only the test kit may call it from outside the kernel).
 #[proc_macro_attribute]
 pub fn unstable_pub(args: TokenStream, item: TokenStream) -> TokenStream {
     unstable_pub::expand(args.into(), item.into())

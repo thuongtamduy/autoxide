@@ -24,6 +24,8 @@
 //! 9. `entity-tenant` — entity là bảng cấp khách hàng, có `tenant_id` (bước 33; ở `tenancy.rs`).
 //! 10. `raw-statement` — câu SQL viết tay dựng bằng `autoxide_kernel::database::statement` (ở
 //!     `raw_statement.rs`): nó thêm kiểu cho giá trị thời gian mà Postgres cần.
+//! 11. `tenant-context` — code module ngoài test không dựng hay sửa `TenantContext` (`new`, `default_on`,
+//!     `with_read_only`…; ở `tenant_context.rs`): module dùng ngữ cảnh kernel trao.
 //!
 //! Luật 4–6 đọc mã nguồn theo dòng, dựa vào việc `cargo fmt` đã chuẩn hoá định
 //! dạng (gate chạy fmt trước). Đây là lưới chặn lỗi vô ý, không phải bộ phân
@@ -36,6 +38,7 @@ use std::path::Path;
 use crate::workspace::{DepKind, Package, Role, Workspace};
 
 mod raw_statement;
+mod tenant_context;
 mod test_layout;
 
 /// License mọi crate phải khai.
@@ -99,6 +102,7 @@ pub fn check_workspace(workspace: &Workspace) -> Result<Vec<Violation>, String> 
         for file in rust_files(&crate_dir.join("src"))? {
             let text = read(&crate_dir.join(&file))?;
             violations.extend(check_module_source(module, &file, &text, &other_idents));
+            violations.extend(tenant_context::check_source(module, &file, &text));
         }
     }
 
@@ -119,6 +123,7 @@ pub fn check_external_module(workspace: &Workspace) -> Result<Vec<Violation>, St
             violations.extend(check_lint_allows(package, &file, &text));
             violations.extend(check_env_access(package, &file, &text));
             violations.extend(check_module_source(package, &file, &text, &[]));
+            violations.extend(tenant_context::check_source(package, &file, &text));
         }
     }
     Ok(violations)
