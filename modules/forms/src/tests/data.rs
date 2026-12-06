@@ -201,6 +201,10 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
             .unwrap();
         assert_eq!(left.data.len(), 1, "kept forever by default");
         assert_eq!(left.data[0].row.ip_fingerprint, None);
+        // Hạn lưu IP áp cả cho bằng chứng đồng ý: không còn bản sao dấu vết IP nào trong dòng đã lưu.
+        let stored = left.data[0].row.consent.as_deref().unwrap();
+        assert!(!stored.contains("ip_fingerprint\":\""), "{stored}");
+        assert!(left.data[0].consent.as_ref().unwrap()["ip_fingerprint"].is_null());
         assert_eq!(count(&database).await, 1);
         let expired = events(&database)
             .await
@@ -343,6 +347,39 @@ async fn don_dep_xoa_bai_mo_coi() {
             crate::retention::Cleaned::default()
         );
         assert_eq!(count(&database).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn migration_go_ban_sao_dau_vet_ip_khoi_bang_chung_dong_y() {
+    // Bài cũ chép dấu vết IP vào JSON bằng chứng đồng ý: bước dữ liệu gỡ bản sao đó (hạn lưu IP chỉ xoá cột).
+    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    TestDatabase::run(async |test| {
+        let (service, _, database) = service(test, FormsConfig::default()).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        service.create_form(&tenant, &admin(), contact("old")).await.unwrap();
+        let sent = send(&tenant, &service, "old", &visitor("203.0.113.9"), answers("A", "a@example.com"))
+            .await
+            .unwrap();
+        let legacy = json!({"text": "You may contact me.", "version": "1", "field": "agree", "ip_fingerprint": "abc"});
+        let write = tenant.db().begin_write().await.unwrap();
+        write
+            .update::<crate::entity::submission::Model>()
+            .set(crate::entity::submission::Model::CONSENT, Some(legacy.to_string()))
+            .filter(crate::entity::submission::Model::ID.eq(sent.id))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let migrator =
+            Migrator::new(vec![ModuleMigrations::new("forms", crate::migration::all())]).unwrap();
+        migrator.down(&database, "forms", 1).await.unwrap();
+        migrator.up(&database).await.unwrap();
+        let row = service.get_submission(&tenant, &admin(), sent.id).await.unwrap().row;
+        let stored: Value = serde_json::from_str(row.consent.as_deref().unwrap()).unwrap();
+        assert_eq!(stored, json!({"text": "You may contact me.", "version": "1", "field": "agree"}));
     })
     .await
     .unwrap();
