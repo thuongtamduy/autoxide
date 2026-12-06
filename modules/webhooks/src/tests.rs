@@ -3,17 +3,20 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, TenantKey};
-use autoxide_kernel::event::{Actor, Delivered, EventCatalog, EventHandler, EventInfo, Outbox};
+use autoxide_kernel::event::{Actor, Delivered, EventHandler, EventInfo, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler, JobQueue};
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::event::EventCatalog;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde_json::{Value, json};

@@ -18,10 +18,10 @@ struct CpUsage {
 /// Mở database như `open`, thêm bảng control-plane `kernel_t_cp_usage`.
 async fn open_with_control_table(test: &TestDatabase) -> Database {
     let database = open(test).await;
-    register_control_plane_for_tests(&["kernel_t_cp_usage"]);
+    register_control_plane(&["kernel_t_cp_usage"]);
     // Như record `scope = tenant` một module khai: bảng cấp khách của chốt lúc chạy.
-    register_tenant_tables_for_tests(&["kernel_t_cp_usage"]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    register_tenant_tables(&["kernel_t_cp_usage"]);
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     tx.sql(
         "CREATE TABLE kernel_t_cp_usage (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, used integer NOT NULL)",
     )
@@ -54,7 +54,7 @@ async fn seed_usage(
 async fn handle_mot_khach_tren_database_dieu_khien_chi_cham_dong_cua_khach_do() {
     TestDatabase::run(async |test| {
         let database = open_with_control_table(test).await;
-        let control = control_plane_for_tests(&database, "kernel");
+        let control = control_plane(&database, "kernel");
         let (a, b) = (TenantId::from_uuid(id(0xA)), TenantId::from_uuid(id(0xB)));
         let [mine, theirs] = seed_usage(&control, [a, b]).await;
 
@@ -105,7 +105,7 @@ async fn handle_mot_khach_tren_database_dieu_khien_chi_cham_dong_cua_khach_do() 
         assert_eq!(control.tenant(b).read().find::<Plan>().count().await.unwrap(), 1);
 
         // Khách B không bị chạm bởi các lệnh trên.
-        let every = all_tenants_for_tests(&database).read();
+        let every = all_tenants(&database).read();
         let rows = every.find::<CpUsage>().all().await.unwrap();
         let of = |tenant: TenantId| {
             let mut found: Vec<(Uuid, i32)> = rows
@@ -133,7 +133,7 @@ async fn handle_mot_khach_tren_database_dieu_khien_chi_cham_dong_cua_khach_do() 
 async fn handle_mot_khach_tu_choi_bang_khong_phai_control_plane_va_sql_thieu_loc() {
     TestDatabase::run(async |test| {
         let database = open_with_control_table(test).await;
-        let control = control_plane_for_tests(&database, "kernel");
+        let control = control_plane(&database, "kernel");
         let a = TenantId::from_uuid(id(0xA));
         let db = control.tenant(a);
 
@@ -152,7 +152,7 @@ async fn handle_mot_khach_tu_choi_bang_khong_phai_control_plane_va_sql_thieu_loc
         assert!(tx.delete::<Counter>().exec().await.is_err());
         tx.rollback().await.unwrap();
         // Không dòng nào tới bảng.
-        let every = all_tenants_for_tests(&database).read();
+        let every = all_tenants(&database).read();
         assert_eq!(every.find::<Counter>().count().await.unwrap(), 0);
 
         // SQL tay trên bảng cấp khách thường, có lọc khách đúng: chốt lúc chạy của handle control-plane vẫn từ chối.

@@ -15,10 +15,11 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventCatalog, Outbox};
+use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
+use autoxide_kernel::unstable::event::EventCatalog;
 use autoxide_kernel::unstable::template::TemplateEngine;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;

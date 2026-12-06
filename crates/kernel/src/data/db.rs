@@ -129,49 +129,42 @@
 //! The library types stay inside the kernel. Kernel functions that write alongside a module take
 //! `&impl Executor`, which every handle is.
 
-mod bounded;
+pub(crate) mod bounded;
 mod check;
 mod grouped;
 mod guard;
 mod handle;
 mod query;
 mod record;
-mod sql;
+pub(crate) mod sql;
 mod text;
-mod value;
+pub(crate) mod value;
 mod write;
 
 /// `#[derive(Record)]`: see [`Record`].
 pub use autoxide_macros::Record;
-pub use bounded::{QUERY_TIMEOUT, is_query_timeout};
 pub use check::RecordInfo;
 pub(crate) use check::control_plane_prefix_problem;
 pub(crate) use check::problems as record_problems;
 pub(crate) use check::register_control_plane;
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub use check::register_control_plane_for_tests;
 pub use grouped::Having;
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub use guard::register_tenant_tables_for_tests;
 pub(crate) use guard::{register_live_tenant_tables, register_tenant_tables};
 pub(crate) use handle::AllTenantsSnapshot;
 #[doc(hidden)]
 pub use handle::Connection;
+#[cfg(feature = "host")]
+pub(crate) use handle::backend_of;
 pub use handle::{
     AcceptedBy, Access, AllTenants, AllTenantsTx, ControlPlane, ControlPlaneOnly, EveryTenant,
     Executor, GlobalRead, GlobalTx, Handle, InTenant, MigrationDb, TenantDb, TenantLatest,
     TenantRead, TenantTx, Tx,
 };
-pub(crate) use handle::{Raw, Via, backend_of};
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub use handle::{all_tenants_for_tests, control_plane_for_tests};
+pub(crate) use handle::{Raw, Via};
 pub use query::{Find, HasId, Queries, Sub};
 pub(crate) use record::scope_kernel_sub;
 pub use record::{
     Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
 };
-pub use value::{DbValue, FromRow, Row, TenantKey, Text, Value};
+pub(crate) use sql::SqlQueries;
+pub use value::{DbValue, Row, TenantKey, Text, Value};
 pub use write::{Bounds, Delete, Insert, Update, is_unique_violation};

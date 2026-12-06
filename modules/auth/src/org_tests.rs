@@ -1,6 +1,7 @@
 //! Quyền theo nút của `auth` (bước 34 mục 2): role cấp permission kèm độ sâu, membership gắn
 //! nút, API key gắn nút (hàng rào). Chạy trên SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
@@ -561,7 +562,6 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
         transaction.insert_many(rows).exec().await.unwrap();
         transaction.commit().await.unwrap();
         for _ in 0..2 {
-            use autoxide_kernel::db::Queries as _;
             let tx = autoxide_testkit::all_tenants(tenant.database()).begin_write().await.unwrap();
             for sql in crate::migration::m0047_list_page_indexes::ROOT_NULL_MEMBERSHIPS {
                 tx.sql(sql).execute().await.unwrap();

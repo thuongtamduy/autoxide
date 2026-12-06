@@ -5,13 +5,13 @@
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Cond, Queries as _, Record, TenantKey, all_tenants_for_tests, register_tenant_tables_for_tests,
-};
+use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 #[derive(Record, Debug, Clone, PartialEq)]
@@ -30,8 +30,8 @@ async fn tim_khong_phan_biet_hoa_thuong_voi_chu_co_dau() {
         let mut reader = ConfigReader::new(&source);
         let config = DatabaseConfig::read(&mut reader);
         let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-        register_tenant_tables_for_tests(&["kernel_t_title"]);
-        let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+        register_tenant_tables(&["kernel_t_title"]);
+        let tx = all_tenants(&database).begin_write().await.unwrap();
         tx.sql("CREATE TABLE kernel_t_title (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, text text NOT NULL)")
             .execute()
             .await
@@ -59,7 +59,7 @@ async fn tim_khong_phan_biet_hoa_thuong_voi_chu_co_dau() {
         // `LOWER` hạ chữ ngoài ASCII không: SQLite không; Postgres tuỳ locale (`C`: không, UTF-8: có). Hỏi chính
         // database thay vì đoán theo loại.
         let folds: Vec<(String,)> =
-            all_tenants_for_tests(&database).read().sql("SELECT LOWER('Ư') AS folded").all().await.unwrap();
+            all_tenants(&database).read().sql("SELECT LOWER('Ư') AS folded").all().await.unwrap();
         let unicode = folds[0].0 == "ư";
         if !test.url().starts_with("postgres") {
             assert!(!unicode, "SQLite's LOWER folds only ASCII");
@@ -122,8 +122,8 @@ async fn tim_co_dau_khong_lo_dong_cua_khach_khac() {
         let mut reader = ConfigReader::new(&source);
         let config = DatabaseConfig::read(&mut reader);
         let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-        register_tenant_tables_for_tests(&["kernel_t_title"]);
-        let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+        register_tenant_tables(&["kernel_t_title"]);
+        let tx = all_tenants(&database).begin_write().await.unwrap();
         tx.sql("CREATE TABLE kernel_t_title (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, text text NOT NULL)")
             .execute()
             .await

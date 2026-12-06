@@ -5,6 +5,7 @@
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::unstable::mail::Mailer;
@@ -218,7 +219,7 @@ async fn vong_doi_qua_http() {
         // Bản che và bản đầy đủ: hai biểu diễn, hai ETag (ETag của bản che vẫn dùng được cho `If-Match` bên dưới).
         assert_ne!(one.header("etag"), full.header("etag"));
         // Đọc câu trả lời đầy đủ (dữ liệu nhạy cảm) có dấu vết audit: ai, bản ghi nào, trường nào.
-        use autoxide_kernel::db::Queries as _;
+
         let audited: Vec<(String, String)> = autoxide_testkit::all_tenants(app.database())
             .read()
             .sql("SELECT name, payload FROM kernel_events WHERE name = 'kernel.sensitive_data_read'")

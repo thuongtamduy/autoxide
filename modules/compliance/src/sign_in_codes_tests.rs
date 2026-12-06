@@ -2,6 +2,7 @@
 //! một lần, sai thì đếm, hai lần nhập cùng lúc chỉ một bên được; gắn số vào tài khoản theo quy tắc số
 //! tài khoản mỗi số. Cả SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::{Arc, Mutex};
 
 use autoxide_auth::api::{AuthExtensions, PhoneCodes};
@@ -509,7 +510,6 @@ async fn job_don_client_quen_cu_va_bo_dem_cu() {
 
 /// Số event `compliance.phone_unlocked` đã ghi (audit).
 async fn unlock_events(app: &TestApp) -> i64 {
-    use autoxide_kernel::db::Queries as _;
     let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
         .read()
         .sql("SELECT COUNT(*) FROM compliance_events WHERE name = :name")

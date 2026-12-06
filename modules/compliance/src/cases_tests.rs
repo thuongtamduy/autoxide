@@ -5,6 +5,7 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;

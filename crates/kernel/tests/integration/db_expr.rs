@@ -5,15 +5,14 @@
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Expr, Queries as _, Record, TenantKey, all_tenants_for_tests, is_unique_violation,
-    register_tenant_tables_for_tests,
-};
+use autoxide_kernel::db::{Expr, Queries as _, Record, TenantKey, is_unique_violation};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 /// Số lần nhập sai theo số điện thoại; khoá unique KHÔNG có `tenant_id` (ca dễ ghi đè dòng của khách khác).
@@ -87,14 +86,14 @@ async fn open(test: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    register_tenant_tables_for_tests(&[
+    register_tenant_tables(&[
         "kernel_t_strike",
         "kernel_t_tally",
         "kernel_t_fact",
         "kernel_t_stock",
         "kernel_t_word",
     ]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     for ddl in DDL {
         tx.sql(ddl).execute().await.unwrap();
     }
@@ -263,7 +262,7 @@ async fn upsert_co_bieu_thuc_khong_cham_dong_cua_khach_khac() {
         assert!(error.to_string().contains("empty update list"), "{error:?}");
         tx.rollback().await.unwrap();
         assert_eq!(failures(&a, "0903").await, Some(6));
-        let everyone = all_tenants_for_tests(&database);
+        let everyone = all_tenants(&database);
         assert_eq!(everyone.read().find::<Strike>().count().await.unwrap(), 1);
     })
     .await
