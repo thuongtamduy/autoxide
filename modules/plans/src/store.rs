@@ -401,11 +401,48 @@ impl PlansService {
                     .await?;
             }
         }
-        self.set_store_subscription(&transaction, actor, owner, bought, plan_id, at).await?;
+        if self.governs_subscription(&transaction, owner, tenant.is_none(), bought, at).await? {
+            self.set_store_subscription(&transaction, actor, owner, bought, plan_id, at).await?;
+        } else {
+            tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store purchase recorded; it does not pay for the current subscription");
+        }
         transaction.commit().await?;
         self.cache.forget(owner);
         tracing::info!(tenant_id = %owner, store = bought.store.as_str(), state = state_name(bought.state), "store purchase applied");
         Ok(())
+    }
+
+    /// Giao dịch `bought` có đang trả tiền cho thuê bao của `tenant` không (thuê bao không lưu chuỗi nào trả cho nó):
+    /// - thông báo của cửa hàng (`notified`) mà thuê bao đang do nhà vận hành thu tiền (có `price_id`) → không: chuỗi cũ
+    ///   hoàn tiền / hết hạn / gia hạn không được huỷ hay đổi thuê bao khách đang trả qua cổng;
+    /// - khách còn một chuỗi khác đang hiệu lực, hết hạn muộn hơn → không: chuỗi đó trả cho thuê bao (đổi máy, mua lại).
+    async fn governs_subscription(
+        &self,
+        connection: &AllTenantsTx,
+        tenant: TenantId,
+        notified: bool,
+        bought: &StorePurchase,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        if notified
+            && crate::lifecycle::lock_subscription(connection, tenant)
+                .await?
+                .is_some_and(|sub| sub.price_id.is_some())
+        {
+            return Ok(false);
+        }
+        let mine = bought.expires_at.unwrap_or(at);
+        let others = connection
+            .find::<purchase::Model>()
+            .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
+            .filter(purchase::Model::STATE.eq(state_name(PurchaseState::Active).to_owned()))
+            .all()
+            .await?;
+        Ok(!others.iter().any(|row| {
+            !(row.store == bought.store.as_str()
+                && row.original_transaction_id == bought.original_transaction_id)
+                && row.expires_at.is_none_or(|end| end > mine && end > at)
+        }))
     }
 
     /// Đặt thuê bao của `tenant` theo giao dịch `bought` (trong transaction của bên gọi).

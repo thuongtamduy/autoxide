@@ -26,7 +26,16 @@ async fn app(test: &TestDatabase) -> TestApp {
         .module(crate::module())
         .tenant("acme")
         .tenant("beta")
-        .user("ops", 1, &["plans.plans.manage", "plans.plans.read", "plans.subscriptions.read"])
+        .user(
+            "ops",
+            1,
+            &[
+                "plans.plans.manage",
+                "plans.plans.read",
+                "plans.subscriptions.read",
+                "plans.subscriptions.manage",
+            ],
+        )
         .user_in("acme", "owner", 2, &["plans.billing.read", "plans.billing.manage"])
         .user_in("beta", "other", 3, &["plans.billing.read", "plans.billing.manage"])
         .build()
@@ -281,6 +290,69 @@ async fn hoan_tien_thu_hoi_quyen_va_chu_ky_sai_bi_tu_choi() {
         assert_eq!(
             notify(&app, "app_store", store().notification_body("n-4", &stray)).await,
             StatusCode::NO_CONTENT
+        );
+    })
+    .await
+    .unwrap();
+}
+
+fn chain(state: PurchaseState, days: i64, original: &str, transaction: &str) -> StorePurchase {
+    StorePurchase::new(
+        AppStore::Apple,
+        "pro_monthly",
+        original,
+        transaction,
+        state,
+        Some(Timestamp::now() + Duration::from_hours(24 * days)),
+    )
+}
+
+/// Thông báo của một chuỗi mua cũ không huỷ / cắt thuê bao đang được trả bằng đường khác: nhà vận hành đã chuyển khách
+/// sang gói có giá (trả qua cổng), hay khách đã mua lại bằng một chuỗi khác hết hạn muộn hơn.
+#[tokio::test]
+async fn thong_bao_cua_chuoi_cu_khong_doi_thue_bao_dang_tra_bang_duong_khac() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        setup(&app).await;
+        let proof = store().proof(&chain(PurchaseState::Active, 30, "orig-1", "t1"));
+        assert_eq!(claim(&app, "owner", &proof).await.0, StatusCode::OK);
+        // Khách mua lại trên máy khác: chuỗi mới, hết hạn sau 60 ngày.
+        let proof = store().proof(&chain(PurchaseState::Active, 60, "orig-2", "u1"));
+        assert_eq!(claim(&app, "owner", &proof).await.0, StatusCode::OK);
+        // Chuỗi cũ hết hạn: thuê bao giữ kỳ của chuỗi mới.
+        let gone = chain(PurchaseState::Expired, 0, "orig-1", "t1");
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("c-1", &gone)).await,
+            StatusCode::NO_CONTENT
+        );
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        let end = Timestamp::parse_rfc3339(sub["data"]["current_period_end"].as_str().unwrap())
+            .unwrap();
+        assert!(end > Timestamp::now() + Duration::from_hours(24 * 50), "{sub}");
+
+        // Nhà vận hành chuyển khách sang gói có giá (trả qua cổng); chuỗi mới sau đó bị hoàn tiền.
+        let body = json!({"code": "biz", "name": "Biz", "status": "active"});
+        let biz = ok(&app, Method::POST, "/plans/plans", "ops", Some(body)).await;
+        let biz = biz["data"]["id"].as_str().unwrap().to_owned();
+        let price = json!({"kind": "recurring", "interval": "month", "amount": {"amount": "500000", "currency": "VND"}});
+        let biz = ok(&app, Method::POST, &format!("/plans/plans/{biz}/prices"), "ops", Some(price))
+            .await;
+        let (plan_id, price_id) =
+            (biz["data"]["id"].clone(), biz["data"]["prices"][0]["id"].clone());
+        let acme = tenant(&app, "acme").await;
+        let body = json!({"plan_id": plan_id, "price_id": price_id, "trial": false});
+        ok(&app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body))
+            .await;
+        let refunded = chain(PurchaseState::Refunded, 60, "orig-2", "u1");
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("c-2", &refunded)).await,
+            StatusCode::NO_CONTENT
+        );
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(
+            (sub["data"]["status"].clone(), sub["data"]["price_id"].clone()),
+            (json!("active"), price_id),
+            "{sub}"
         );
     })
     .await
