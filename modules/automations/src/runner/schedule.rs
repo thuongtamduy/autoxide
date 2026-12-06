@@ -68,6 +68,18 @@ impl Automations {
                 Ok(tenant) => tenant,
                 Err(error) => {
                     tracing::info!(rule_id = %rule.id, %error, "tenant not available; the rule waits");
+                    // Dời mốc (một giờ) thay vì để luật nằm mãi đầu lượt quét: đủ `TICK_BATCH` luật như
+                    // vậy (khách bị xoá, tạm ngưng) thì không luật nào khác của database được chạy nữa.
+                    // tenant-scope: khách không mở được; chỉ dời mốc của chính dòng này theo ID.
+                    let transaction = database.begin_write().await?;
+                    transaction
+                        .update::<Rule>()
+                        .set(Rule::NEXT_RUN_AT, Some(now + Duration::from_hours(1)))
+                        .filter(Rule::ID.eq(rule.id))
+                        .filter(Rule::NEXT_RUN_AT.eq(rule.next_run_at))
+                        .exec()
+                        .await?;
+                    transaction.commit().await?;
                     continue;
                 }
             };
@@ -85,6 +97,18 @@ impl Automations {
         let mut errors = Vec::new();
         let Some((trigger, _)) = Trigger::parse(&parse_json(&rule.trigger), "trigger", &mut errors)
         else {
+            // Kích hoạt lưu không đọc được nữa: bỏ mốc (luật không còn tới hạn) thay vì để nó nằm mãi đầu
+            // lượt quét. Sửa luật thì mốc được tính lại.
+            tracing::warn!(rule_id = %rule.id, "a scheduled automation rule has an unreadable trigger");
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<Rule>()
+                .set(Rule::NEXT_RUN_AT, None)
+                .filter(Rule::ID.eq(rule.id))
+                .filter(Rule::NEXT_RUN_AT.eq(Some(slot)))
+                .exec()
+                .await?;
+            transaction.commit().await?;
             return Ok(());
         };
         let zone = TimeZone::get(&rule.timezone).unwrap_or(TimeZone::UTC);

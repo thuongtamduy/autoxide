@@ -833,3 +833,104 @@ async fn tam_dung_dong_nhieu_lan_chay_hon_mot_lo() {
     .await
     .unwrap();
 }
+
+/// Luật nghe `automations.run_failed` mà chính nó hỏng: event "lần chạy hỏng" do nó sinh ra không
+/// được kích hoạt lại nó (trước đây event mang actor hệ thống nên mất dấu chuỗi, vòng lặp chạy tới
+/// trần mỗi giờ).
+#[tokio::test]
+async fn luat_nghe_lan_chay_hong_khong_tu_kich_lai() {
+    TestDatabase::run(async |test| {
+        let harness = Harness::new(test).await;
+        // Hành động luôn hỏng lúc chạy: event không có `code`.
+        let broken = json!([{"tool": "shop.tag_order", "arguments": {"order_id": "{{ event.code }}", "tag": "x"}}]);
+        let watcher = harness
+            .rule(json!({"type": "event", "event": "automations.run_failed"}), json!(null), broken)
+            .await;
+        let failing = json!([{"tool": "shop.tag_order", "arguments": {"order_id": "{{ event.nothing }}", "tag": "x"}}]);
+        let first = harness.rule(on_order(), json!(null), failing).await;
+        harness.shop.place(&harness.tenant, 100).await;
+        harness.settle().await;
+        let first_runs = harness.runs(first.id).await;
+        assert_eq!(first_runs.len(), 1);
+        assert_eq!(first_runs[0].status, FAILED, "{:?}", first_runs[0].error_message);
+        let runs = harness.runs(watcher.id).await;
+        let real: Vec<_> = runs.iter().filter(|run| run.status != SKIPPED).collect();
+        assert_eq!(real.len(), 1, "{:?}", runs.iter().map(|r| (&r.status, &r.error_code)).collect::<Vec<_>>());
+    })
+    .await
+    .unwrap();
+}
+
+/// Duyệt và từ chối cùng lúc một bước chờ duyệt: đúng một lệnh thắng, trạng thái cuối khớp lệnh thắng.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duyet_va_tu_choi_dong_thoi_chi_mot_lenh_thang() {
+    TestDatabase::run(async |test| {
+        let harness = Harness::new(test).await;
+        let actions = json!([{"tool": "shop.purge"}]);
+        let rule = harness.rule(on_order(), json!(null), actions).await;
+        harness.shop.place(&harness.tenant, 100).await;
+        harness.settle().await;
+        let run = harness.runs(rule.id).await.remove(0);
+        assert_eq!(run.status, AWAITING_APPROVAL);
+        let (approved, rejected) = tokio::join!(
+            harness.service.approve_run(&harness.tenant, &harness.owner, run.id),
+            harness.service.reject_run(&harness.tenant, &harness.owner, run.id),
+        );
+        assert!(approved.is_ok() != rejected.is_ok(), "{approved:?} / {rejected:?}");
+        harness.settle().await;
+        let run = harness.service.get_run(&harness.tenant, &harness.owner, run.id).await.unwrap();
+        if approved.is_ok() {
+            assert_eq!(run.status, SUCCEEDED);
+            assert_eq!(harness.count(|c| &c.purged), 1);
+        } else {
+            assert_eq!(run.status, FAILED);
+            assert_eq!(harness.count(|c| &c.purged), 0);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Hơn một lượt quét (200) luật tới hạn của khách không mở được (bị xoá, tạm ngưng) không chặn luật
+/// của khách khác: luật không chạy được bị dời mốc, không nằm mãi đầu hàng đợi.
+#[tokio::test]
+async fn luat_cua_khach_khong_mo_duoc_khong_chan_luot_quet() {
+    TestDatabase::run(async |test| {
+        use crate::entity::rule::Model as Rule;
+        use autoxide_kernel::db::TenantKey;
+        let harness = Harness::new(test).await;
+        let schedule =
+            json!({"type": "schedule", "every": "day", "hour": 9, "timezone": "Asia/Ho_Chi_Minh"});
+        let rule = harness.rule(schedule, json!(null), tag_action()).await;
+        let long_ago = Timestamp::now() - Duration::from_hours(24);
+        let all = autoxide_testkit::all_tenants(harness.tenant.database());
+        // 201 luật đã tới hạn từ lâu của một khách không có trong sổ khách.
+        let gone = TenantKey::from(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()));
+        let write = all.begin_write().await.unwrap();
+        let row = harness.reload(rule.id).await;
+        for _ in 0..201 {
+            let mut stray = row.clone();
+            stray.id = Uuid::now_v7();
+            stray.tenant_id = gone;
+            stray.next_run_at = Some(long_ago);
+            write.insert(stray).exec().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let past = Timestamp::now() - Duration::from_mins(5);
+        let transaction = harness.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Rule>()
+            .set(Rule::NEXT_RUN_AT, Some(past))
+            .filter(Rule::ID.eq(rule.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        harness.service.tick(&all).await.unwrap();
+        harness.service.tick(&all).await.unwrap();
+        harness.settle().await;
+        assert_eq!(harness.runs(rule.id).await.len(), 1);
+    })
+    .await
+    .unwrap();
+}
