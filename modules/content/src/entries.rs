@@ -357,6 +357,11 @@ pub(crate) fn changed_columns<'t>(
 }
 
 /// Những gì audit cần biết về một mục (thân bài không chép vào audit — quá lớn — chỉ số chữ).
+/// Lỗi trường `parent_id` khi trang cha không có (hay người gọi không thấy nó).
+pub(crate) fn parent_not_found() -> FieldError {
+    FieldError::new("parent_id", "not_found", "no page has this id")
+}
+
 pub(crate) fn summary(entry: &Entry) -> EntrySnapshot {
     EntrySnapshot {
         org_id: entry.org_id,

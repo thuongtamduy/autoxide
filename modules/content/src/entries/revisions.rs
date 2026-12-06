@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::entity::published::PublishedRow;
 use crate::entity::revision::RevisionRow;
 use crate::entity::schedule::ScheduleRow;
+use crate::entity::translation_request::TranslationRequestRow;
 
 /// Vì sao có revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,6 +285,31 @@ impl ContentService {
                 .into_iter()
                 .filter_map(|(id,)| id)
                 .collect();
+            let mut pinned = pinned;
+            // Bản dịch nhớ revision gốc nó dịch từ (cờ `translation_outdated` so với nó), yêu cầu dịch
+            // đang chờ đọc lại revision gốc: không xoá các revision đó.
+            pinned.extend(
+                transaction
+                    .find::<Entry>()
+                    .filter(
+                        Entry::TRANSLATED_FROM_REVISION_ID.is_in(doomed.iter().copied().map(Some)),
+                    )
+                    .select((Entry::TRANSLATED_FROM_REVISION_ID,))
+                    .all()
+                    .await?
+                    .into_iter()
+                    .filter_map(|(id,)| id),
+            );
+            pinned.extend(
+                transaction
+                    .find::<TranslationRequestRow>()
+                    .filter(TranslationRequestRow::SOURCE_REVISION_ID.is_in(doomed.iter().copied()))
+                    .select((TranslationRequestRow::SOURCE_REVISION_ID,))
+                    .all()
+                    .await?
+                    .into_iter()
+                    .map(|(id,)| id),
+            );
             let doomed: Vec<Uuid> = doomed.into_iter().filter(|id| !pinned.contains(id)).collect();
             let published = transaction.sub(PublishedRow::REVISION_ID);
             let deleted = transaction

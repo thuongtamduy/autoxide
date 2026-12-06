@@ -288,3 +288,28 @@ async fn dong_thoi_quyen_va_ai_tat() {
     .await
     .unwrap();
 }
+
+/// Job dọn revision không xoá revision gốc mà bản dịch đang ghim: bản gốc sửa nhiều lần rồi dọn,
+/// bản dịch vẫn biết mình đã cũ.
+#[tokio::test]
+async fn don_revision_giu_revision_ban_dich_dang_ghim() {
+    TestDatabase::run(async |test| {
+        let (content, _, database, _) =
+            setup(test, translator(), &[("AUTOXIDE_CONTENT_MAX_REVISIONS", "10")]).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = editor();
+        let source = content.create(&tenant, &ada, post("Two days in Da Lat")).await.unwrap();
+        let queued = content.request_translation(&tenant, &ada, source.id, "vi").await.unwrap();
+        content.run_translation(&tenant, queued.id, 1).await.unwrap();
+        let done = request(&database, queued.id).await;
+        let pinned = done.source_revision_id;
+        for n in 1..=14 {
+            let changes = EntryFields { title: Some(format!("Day {n}")), ..Default::default() };
+            content.update(&tenant, &ada, source.id, changes, true, None).await.unwrap();
+        }
+        content.prune_revisions(&autoxide_testkit::all_tenants(&database)).await.unwrap();
+        assert!(content.get_revision(&tenant, &ada, source.id, pinned).await.is_ok());
+    })
+    .await
+    .unwrap();
+}
