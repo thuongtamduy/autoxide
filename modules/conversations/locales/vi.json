@@ -1,6 +1,7 @@
 {
   "conversations.ai_unavailable": "Chưa dùng được gợi ý AI: chưa cài hay chưa cấu hình module `ai`.",
   "conversations.assignee_out_of_scope": "Người dùng `{assignee}` không trả lời được cuộc trò chuyện của nút này: họ cần `conversations.reply` ở đó.",
+  "conversations.assignment_changed": "Người khác vừa đổi người phụ trách cuộc trò chuyện này. Tải lại rồi xem có giao nữa không.",
   "conversations.attachment_not_owned": "Chỉ đính kèm ảnh chính bạn đã tải lên thư viện media.",
   "conversations.blocked": "Cửa hàng này không nhận tin của bạn.",
   "conversations.call_not_found": "Không tìm thấy cuộc gọi `{id}` mà bạn xem được.",

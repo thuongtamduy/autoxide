@@ -474,3 +474,37 @@ async fn danh_dau_da_doc_cung_luc_con_tro_khong_lui() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn nhan_cuoc_dang_giao_dong_nghiep_can_manage_va_khong_hai_nguoi_cung_nhan() {
+    use autoxide_kernel::access::Scope;
+    TestDatabase::run(async |test| {
+        let root =
+            autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
+        let h = harness_with(test, false, |builder| {
+            builder.member(
+                "helper",
+                0xa9,
+                root,
+                &[("conversations.read", Scope::Tenant), ("conversations.reply", Scope::Tenant)],
+            )
+        })
+        .await;
+        let id = start(&h.app, "buyer", "Chào shop").await;
+        let uri = format!("/threads/{id}/assign");
+        let to = |user: u128| json!({"assignee_user_id": Uuid::from_u128(user).to_string()});
+        // Hai người cùng nhận một cuộc chưa ai nhận: đúng một người được.
+        let (first, second) = tokio::join!(
+            call(&h.app, "POST", &uri, "agent", Some(to(AGENT))),
+            call(&h.app, "POST", &uri, "agent2", Some(to(super::AGENT2))),
+        );
+        let mut statuses = [first.0, second.0];
+        statuses.sort_by_key(|status| status.as_u16());
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT], "{first:?} {second:?}");
+        // Cuộc đã giao đồng nghiệp: người chỉ có `conversations.reply` không tự nhận được (là bỏ giao người khác).
+        let (status, body) = call(&h.app, "POST", &uri, "helper", Some(to(0xa9))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    })
+    .await
+    .unwrap();
+}

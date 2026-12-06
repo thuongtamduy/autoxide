@@ -187856,7 +187856,7 @@
     },
     "/api/v1/conversations/threads/{id}/assign": {
       "post": {
-        "description": "Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a\ncolleague requires `conversations.manage` — the colleague needs `conversations.reply` at the\nunit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;\nassigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague\nneeds `conversations.reply` at the unit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "conversations_assign_conversation",
         "parameters": [
           {
@@ -187945,6 +187945,16 @@
               }
             },
             "description": "No conversation with this id in your scope; code `conversations.thread_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Someone else changed who handles the conversation at the same time; code `conversations.assignment_changed`. Get it again."
           },
           "422": {
             "content": {

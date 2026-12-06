@@ -10273,9 +10273,9 @@ class Operations:
     ) -> Conversation:
         """`POST /api/v1/conversations/threads/{id}/assign`: Assign a conversation.
 
-        Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a
-        colleague requires `conversations.manage` — the colleague needs `conversations.reply` at the
-        unit of the conversation.
+        Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;
+        assigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague
+        needs `conversations.reply` at the unit of the conversation.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
