@@ -216,6 +216,9 @@ pub(super) struct NoCancelInvoices {
     fail_after_issue: Mutex<usize>,
     /// Số lần `cancel` tới trả `not_cancellable` dù gốc còn `issued` (trạng thái đổi giữa lúc đọc và lúc khoá).
     transient_cancel: Mutex<usize>,
+    /// `adjust` trả `invoices.adjustment_exceeds_original`: gốc đã được điều chỉnh giảm (một phần) bằng chứng từ khác,
+    /// phần còn lại không đủ cho điều chỉnh giảm toàn bộ.
+    exceeds: Mutex<bool>,
 }
 
 /// Lỗi của module `invoices` (không phải mã của `plans`): dựng như `invoices` trả về.
@@ -292,6 +295,9 @@ impl Invoices for NoCancelInvoices {
         let mut documents = self.documents.lock().unwrap();
         if let Some(found) = documents.iter().find(|found| found.reference == reference) {
             return Ok(Submitted::Replayed(found.clone()));
+        }
+        if *self.exceeds.lock().unwrap() {
+            return Err(invoices_error("invoices.adjustment_exceeds_original", "adjusted"));
         }
         let status = documents.iter().find(|found| found.id == original).unwrap().status.clone();
         if status != "issued" {
@@ -524,6 +530,58 @@ async fn job_hoa_don_khi_invoices_tat_thi_loi_khong_coi_la_xong() {
             .unwrap();
         let waiting = rows[0].0;
         assert_eq!(waiting, 1, "the job must stay open to be retried");
+    })
+    .await
+    .unwrap();
+}
+
+/// Huỷ kỳ mà hoá đơn của kỳ đã được điều chỉnh giảm một phần bằng chứng từ khác (`invoices` từ chối điều chỉnh giảm
+/// toàn bộ: `adjustment_exceeds_original`): như `not_correctable` — báo người vận hành, job xong, không thử lại tới
+/// dead-letter.
+#[tokio::test]
+async fn huy_ky_hoa_don_da_dieu_chinh_mot_phan_khong_thu_lai_mai() {
+    TestDatabase::run(async |test| {
+        let invoices = Arc::new(NoCancelInvoices::default());
+        let provided: Arc<dyn Invoices> = invoices.clone();
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+            .provide::<dyn Invoices>(provided)
+            .module(crate::module())
+            .tenant("acme")
+            .user("ops", 1, &OPS)
+            .user_in("acme", "owner", 2, &["plans.billing.read", "plans.billing.manage"])
+            .build()
+            .await
+            .unwrap();
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        let acme = app.tenant("acme").await.unwrap().id();
+        let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+        ok(&app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body))
+            .await;
+        run_jobs(&app).await;
+        let periods = ok(&app, Method::GET, "/plans/billing-periods", "owner", None).await;
+        let period = periods["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|period| !period["invoice_id"].is_null())
+            .cloned()
+            .unwrap_or_else(|| panic!("a period with an invoice: {periods}"));
+        let id = period["id"].as_str().unwrap();
+        *invoices.exceeds.lock().unwrap() = true;
+        ok(&app, Method::POST, &format!("/plans/billing-periods/{id}/void"), "ops", None).await;
+        run_jobs(&app).await;
+        assert!(invoices.adjustments.lock().unwrap().is_empty());
+        let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.registry().control())
+            .read()
+            .sql(
+                "SELECT COUNT(*) AS n FROM plans_jobs WHERE kind = 'plans.invoice_period' \
+                 AND completed_at IS NULL",
+            )
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows[0].0, 0, "job xong, không chờ thử lại");
     })
     .await
     .unwrap();
