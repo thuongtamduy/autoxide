@@ -638,3 +638,37 @@ async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
     .await
     .unwrap();
 }
+
+/// Xoá tài khoản xoá ghi chú của người đó cùng các dòng chia sẻ của chúng (như xoá từng ghi chú), không để
+/// dòng chia sẻ mồ côi trỏ tới ghi chú đã mất.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let (status, _) = share(&app, "north", &note, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED);
+        let service = crate::service::NoteService::new(
+            Outbox::standalone("notes", crate::events::all()),
+            Default::default(),
+            autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
+        );
+        let deleted = Delivered::new(
+            app.default_tenant(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": Uuid::from_u128(1)}}),
+        );
+        service.handle(&deleted).await.unwrap();
+        service.handle(&deleted).await.unwrap();
+        let sql = "SELECT object_id FROM kernel_shares WHERE object_kind = 'notes.note'";
+        let rows: Vec<(Uuid,)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+        let note: Uuid = note.parse().unwrap();
+        assert!(!rows.iter().any(|(id,)| *id == note), "{rows:?}");
+    })
+    .await
+    .unwrap();
+}
