@@ -53,6 +53,13 @@ async fn renewal(app: &TestApp) -> Value {
     periods["data"].as_array().unwrap().iter().find(|p| p["kind"] == "renewal").unwrap().clone()
 }
 
+/// Kỳ thanh toán `id` của `acme`.
+async fn period(app: &TestApp, id: Uuid) -> Value {
+    let periods = ok(app, Method::GET, "/plans/billing-periods", "owner", None).await;
+    let id = id.to_string();
+    periods["data"].as_array().unwrap().iter().find(|p| p["id"] == id.as_str()).unwrap().clone()
+}
+
 /// Câu SQL không tham số trên database của khách vận hành (bảng hàng đợi của kernel).
 async fn sql_tenant(app: &TestApp, text: &str) {
     use autoxide_kernel::db::Queries as _;
@@ -273,7 +280,7 @@ async fn huy_ky_thi_huy_luot_thu_va_hoan_tien_ve_sau() {
         succeed_payment(&ledger, &operator, id, late, full).await;
         succeed_payment(&ledger, &operator, id, late, full).await;
         deliver(&app).await;
-        assert_eq!(renewal(&app).await["status"], "void");
+        assert_eq!(period(&app, id).await["status"], "void");
         assert_eq!(ledger.refunded(late), 199_000, "hoàn một lần dù event đến hai lần");
         assert!(ledger.kept().is_empty());
 

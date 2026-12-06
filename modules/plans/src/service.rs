@@ -455,6 +455,9 @@ impl PlansService {
         if current.kind != input.kind && in_use(&transaction, id).await? {
             return Err(plan_in_use());
         }
+        if input.kind == "addon" && plan_has_prices(&transaction, id).await? {
+            return Err(addon_not_priced());
+        }
         if input.is_default {
             clear_default(&transaction).await?;
         }
@@ -588,6 +591,9 @@ impl PlansService {
         }
         let transaction = self.control.begin_write().await?;
         let current = lock_plan(&transaction, plan_id).await?;
+        if current.kind == "addon" {
+            return Err(addon_not_priced());
+        }
         let id = Uuid::now_v7();
         transaction
             .insert(price::Model {

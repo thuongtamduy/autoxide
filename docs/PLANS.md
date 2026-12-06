@@ -40,13 +40,16 @@ curl -X POST https://api.example.com/api/v1/plans/plans \
 - `"is_default": true` makes it the plan of tenants without a subscription (only one plan is the
   default).
 - `"kind": "addon"` makes an add-on: its limits are added on top of the base plan, times the
-  quantity bought.
+  quantity. Add-ons are not billed: an add-on plan has no prices (`plans.addon_not_priced`), and only
+  platform staff give add-ons, with the tenant's subscription.
 - Lifecycle settings per plan: `grace_days` (7), `suspend_days` (30), `retention_days` (90),
   `renewal_lead_days` (7).
 
 Add a price with `POST /api/v1/plans/plans/{id}/prices`
 (`{"kind": "recurring", "interval": "month", "amount": {"amount": "199000", "currency": "VND"}}`).
-Prices never change: add a new one and deactivate the old one (`POST /prices/{id}/deactivate`);
+A plan with an active recurring price is sold at a price: every subscription to it names one
+(`price_id`; leaving it out answers `422` on `price_id`, so nobody uses it unbilled). Prices never
+change: add a new one and deactivate the old one (`POST /prices/{id}/deactivate`);
 subscriptions keep their price until they change plan. A plan is never deleted, only retired
 (`POST /plans/{id}/retire`).
 
@@ -112,7 +115,8 @@ curl -X PUT https://api.example.com/api/v1/plans/tenants/$TENANT/subscription \
 ```
 
 The first time this starts the plan's trial (unless `"trial": false`, or the tenant already had
-one). For one tenant you can also turn a module or feature on or off, or replace a limit, with a
+one). Without a trial, a priced plan opens an `initial` billing period due at once, as does putting a
+canceled tenant back on a plan. For one tenant you can also turn a module or feature on or off, or replace a limit, with a
 reason and an optional end: `POST /api/v1/plans/tenants/{id}/overrides`.
 
 Changes take effect at once on the server that made them and within
@@ -135,7 +139,9 @@ Changes take effect at once on the server that made them and within
   price is voided and opened again at the new one (once paid, `plans.renewal_already_paid`: change
   after it starts); a price in another currency is refused with `plans.currency_mismatch`; a downgrade applies when the period ends; sending the same change again changes
   nothing more), `POST /subscription/cancel`,
-  `POST /subscription/resume`.
+  `POST /subscription/resume`. Canceling at once voids every open billing period (no more reminders;
+a payment that still arrives is refunded); canceling at the end of the period voids the renewal
+period already opened (once paid, `plans.renewal_already_paid`), and resuming opens it again.
 
 ## Lifecycle
 
@@ -158,7 +164,10 @@ period.
 Until a payment provider is connected (step 36), billing periods are paid outside the system:
 check the bank transfer, then `POST /api/v1/plans/billing-periods/{id}/mark-paid`
 (`{"provider_reference": "..."}`); a past-due or suspended subscription becomes active again.
-`POST /billing-periods/{id}/void` cancels a period opened by mistake.
+`POST /billing-periods/{id}/void` cancels a period opened by mistake. When that period kept the
+subscription past due or suspended, the subscription is looked at again: with nothing left owed it is
+active again; when the voided period was the renewal still owed, a new renewal period at the price
+of the next period is opened to pay (to give a period for free, mark it paid instead).
 
 Platform staff see a tenant's billing periods with `GET /api/v1/plans/tenants/{id}/billing-periods`
 and its billing profile (legal name, tax code, invoice email, address — the tenant sets it with

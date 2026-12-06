@@ -234,6 +234,8 @@ impl PlansService {
             {
                 return Err(price_not_found(price_id));
             }
+        } else if crate::service::plan_has_prices(&read, plan.id).await? {
+            problems.push(crate::service::price_required_field());
         }
         let placement =
             request.placement.map(|name| name.trim().to_owned()).filter(|n| !n.is_empty());

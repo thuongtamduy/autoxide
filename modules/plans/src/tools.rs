@@ -251,7 +251,6 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
                     let change = crate::lifecycle::ChangeInput {
                         plan_id: input.plan_id,
                         price_id: input.price_id,
-                        addons: None,
                         billing_email: input.billing_email,
                     };
                     // Như REST (luật kiến trúc 8; rà soát bảo mật 2026-11): gói mua qua kho ứng

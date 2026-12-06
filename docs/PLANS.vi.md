@@ -35,13 +35,16 @@ curl -X POST https://api.example.com/api/v1/plans/plans \
 - Gói chính bật một module thì phải bật cả module nó cần (`requires`), không thì trả
   `plans.module_dependency_missing`.
 - `"is_default": true` làm gói của khách chưa có thuê bao (chỉ một gói mặc định).
-- `"kind": "addon"` là gói thêm: hạn mức cộng thêm vào gói chính, nhân số lượng mua.
+- `"kind": "addon"` là gói thêm: hạn mức cộng thêm vào gói chính, nhân số lượng. Gói thêm không được tính
+  tiền: gói thêm không có giá (`plans.addon_not_priced`), và chỉ nhân sự nền tảng cấp gói thêm, cùng thuê
+  bao của khách.
 - Cài đặt vòng đời theo gói: `grace_days` (7), `suspend_days` (30), `retention_days` (90),
   `renewal_lead_days` (7).
 
 Thêm giá bằng `POST /api/v1/plans/plans/{id}/prices`
 (`{"kind": "recurring", "interval": "month", "amount": {"amount": "199000", "currency": "VND"}}`).
-Giá không sửa: thêm giá mới rồi tắt giá cũ (`POST /prices/{id}/deactivate`); thuê bao giữ giá cũ tới
+Gói có giá định kỳ đang bán là gói có giá: mọi thuê bao lên gói đó phải chọn một giá (`price_id`; bỏ trống
+trả `422` ở `price_id`, để không ai dùng mà không bị tính tiền). Giá không sửa: thêm giá mới rồi tắt giá cũ (`POST /prices/{id}/deactivate`); thuê bao giữ giá cũ tới
 khi đổi gói. Gói không bao giờ bị xoá, chỉ ngừng bán (`POST /plans/{id}/retire`).
 
 ## Tạo khách theo gói
@@ -102,7 +105,8 @@ curl -X PUT https://api.example.com/api/v1/plans/tenants/$TENANT/subscription \
   -d '{"plan_id": "...", "price_id": "...", "addons": [{"plan_id": "...", "quantity": 2}]}'
 ```
 
-Lần đầu bắt đầu thời gian dùng thử của gói (trừ khi `"trial": false`, hay khách đã dùng thử). Riêng
+Lần đầu bắt đầu thời gian dùng thử của gói (trừ khi `"trial": false`, hay khách đã dùng thử). Không dùng
+thử thì gói có giá lập kỳ `initial` đến hạn ngay, khi gán lại gói cho khách đã huỷ cũng vậy. Riêng
 một khách, có thể bật / tắt một module, tính năng, hay thay một hạn mức, kèm lý do và hạn tuỳ chọn:
 `POST /api/v1/plans/tenants/{id}/overrides`.
 
@@ -124,7 +128,9 @@ Thay đổi có hiệu lực ngay ở máy chủ làm thay đổi, và sau tối
   đầu năm tính 12 × 150 000 − 1 200 000 = 600 000; chu kỳ mới bắt đầu từ lần gia hạn sau, kỳ gia hạn đã
   lập theo giá cũ bị huỷ và lập lại theo giá mới (đã trả thì `plans.renewal_already_paid`: đổi sau khi kỳ
   đó bắt đầu); giá khác tiền tệ bị từ chối với `plans.currency_mismatch`; hạ gói có hiệu lực khi hết kỳ; gửi lại cùng lệnh không đổi gì thêm), `POST /subscription/cancel`,
-  `POST /subscription/resume`.
+  `POST /subscription/resume`. Huỷ ngay thì huỷ mọi kỳ thanh toán còn mở (thôi nhắc; tiền vẫn về thì được
+  hoàn); huỷ cuối kỳ thì huỷ kỳ gia hạn đã lập sẵn (đã trả thì `plans.renewal_already_paid`), tiếp tục thì
+  lập lại.
 
 ## Vòng đời
 
@@ -145,7 +151,9 @@ gửi lại khi quá hạn và mỗi 3 ngày trong thời gian ân hạn.
 
 Tới khi nối cổng thanh toán (bước 36), kỳ thanh toán được trả ngoài hệ thống: kiểm chuyển khoản rồi
 `POST /api/v1/plans/billing-periods/{id}/mark-paid` (`{"provider_reference": "..."}`); thuê bao quá hạn
-hay tạm khoá thành đang dùng lại. `POST /billing-periods/{id}/void` huỷ kỳ lập nhầm.
+hay tạm khoá thành đang dùng lại. `POST /billing-periods/{id}/void` huỷ kỳ lập nhầm. Kỳ đó đang làm thuê bao quá hạn hay tạm khoá thì
+thuê bao được xét lại: không còn nợ gì thì đang dùng lại; kỳ huỷ là kỳ gia hạn còn nợ thì lập kỳ gia hạn mới
+theo giá kỳ kế để trả (muốn cho khách một kỳ miễn phí thì đánh dấu đã trả).
 
 Nhân sự nền tảng xem kỳ thanh toán của một khách bằng `GET /api/v1/plans/tenants/{id}/billing-periods`
 và hồ sơ xuất hoá đơn (tên pháp lý, mã số thuế, email nhận hoá đơn, địa chỉ — khách tự đặt bằng

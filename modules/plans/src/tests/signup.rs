@@ -193,6 +193,14 @@ async fn tu_dang_ky_xac_nhan_email_roi_cap_phat_khach() {
         );
         let (status, _) = call(app, Method::GET, "/plans/signups?status=nope", "ops", None).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Đăng ký đã xong quá 30 ngày bị xoá như mọi đăng ký đã kết thúc (không giữ email, tên người đăng ký mãi;
+        // chấp nhận điều khoản đã lưu ở `compliance`).
+        sql(app, "UPDATE plans_signup SET updated_at = '2000-01-01T00:00:00Z'").await;
+        sql(app, "DELETE FROM plans_jobs").await;
+        drain(app).await;
+        let list = ok(app, Method::GET, "/plans/signups?status=completed", "ops", None).await;
+        assert_eq!(list["data"].as_array().unwrap().len(), 0, "{list}");
     })
     .await
     .unwrap();
@@ -324,4 +332,34 @@ async fn sql(app: &TestApp, text: &str) {
         autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();
     transaction.commit().await.unwrap();
+}
+
+/// Tự đăng ký gói có giá mà không chọn giá: 422 ở `price_id` (trước đây nhận, khách dùng gói có giá miễn phí mãi);
+/// chọn giá thì nhận.
+#[tokio::test]
+async fn tu_dang_ky_goi_co_gia_phai_chon_gia() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let app = &setup.app;
+        let pro = plan(app, "pro", json!({})).await;
+        let price = json!({"kind": "recurring", "interval": "month", "amount": {"amount": "199000", "currency": "VND"}});
+        let priced =
+            ok(app, Method::POST, &format!("/plans/plans/{pro}/prices"), "ops", Some(price)).await;
+        let price_id = priced["data"]["prices"][0]["id"].clone();
+        let (status, refused) = sign_up(app, body("owner@acme.example", "acme", "pro")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        let fields: Vec<&str> = refused["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["field"].as_str())
+            .collect();
+        assert_eq!(fields, ["price_id"], "{refused}");
+        let mut chosen = body("owner@acme.example", "acme", "pro");
+        chosen["price_id"] = price_id;
+        let (status, accepted) = sign_up(app, chosen).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
+    })
+    .await
+    .unwrap();
 }

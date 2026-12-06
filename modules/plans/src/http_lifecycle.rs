@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::billing_period;
-use crate::http::{AddonItem, SubscriptionResponse, operator};
+use crate::http::{SubscriptionResponse, operator};
 use crate::lifecycle::ChangeInput;
 use crate::permissions::{BILLING_MANAGE, BILLING_READ, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_READ};
 use crate::service::{PlansService, subscription_not_found};
@@ -101,8 +101,6 @@ pub(crate) struct ChangeRequest {
     plan_id: Uuid,
     /// An active recurring price of that plan.
     price_id: Option<Uuid>,
-    /// Replace the add-ons with these; leave out to keep them.
-    addons: Option<Vec<AddonItem>>,
     /// Where billing reminders go.
     #[validate(email)]
     billing_email: Option<String>,
@@ -176,7 +174,7 @@ async fn own_subscription(
         (status = 403, description = "Missing `plans.billing.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No subscription (`plans.subscription_not_found`), plan (`plans.plan_not_found`) or price (`plans.price_not_found`).", body = Problem),
         (status = 409, description = "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store, or the price is in another currency than the current one (`plans.currency_mismatch`), or the next period is already paid at the current price (`plans.renewal_already_paid`): change once it has started.", body = Problem),
-        (status = 422, description = "A value is invalid (see `errors`), or an add-on is of the wrong kind (`plans.addon_not_allowed`).", body = Problem),
+        (status = 422, description = "A value is invalid (see `errors`); `price_id` is required when the plan is sold at a price.", body = Problem),
     )
 )]
 async fn change_subscription(
@@ -190,9 +188,6 @@ async fn change_subscription(
     let change = ChangeInput {
         plan_id: input.plan_id,
         price_id: input.price_id,
-        addons: input
-            .addons
-            .map(|items| items.into_iter().map(|item| (item.plan_id, item.quantity)).collect()),
         billing_email: input.billing_email,
     };
     service.change(Actor::from(&principal), tenant.id(), change).await?;

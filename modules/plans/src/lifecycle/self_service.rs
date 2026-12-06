@@ -2,6 +2,7 @@
 
 use super::proration::PriceChange;
 use super::*;
+use crate::service::{plan_has_prices, price_required};
 
 impl PlansService {
     // ---- Khách tự đổi / huỷ / tiếp tục --------------------------------------------------------
@@ -27,6 +28,9 @@ impl PlansService {
                     .filter(|row| row.plan_id == chosen.id && row.active && row.kind == "recurring")
                     .ok_or_else(|| price_not_found(id))?,
             ),
+            None if plan_has_prices(&transaction, chosen.id).await? => {
+                return Err(price_required());
+            }
             None => None,
         };
         let sub =
@@ -63,26 +67,9 @@ impl PlansService {
         };
         let email_kept =
             email.as_ref().is_none_or(|email| sub.billing_email.as_ref() == Some(email));
-        let addons_kept = match &input.addons {
-            None => true,
-            Some(wanted) => {
-                let mut current: Vec<(Uuid, i32)> = transaction
-                    .find::<addon::Model>()
-                    .filter(addon::Model::TENANT_ID.eq(key(tenant)))
-                    .all()
-                    .await?
-                    .into_iter()
-                    .map(|row| (row.plan_id, row.quantity))
-                    .collect();
-                let mut wanted = wanted.clone();
-                current.sort_unstable();
-                wanted.sort_unstable();
-                current == wanted
-            }
-        };
         // Trước cả kiểm trạng thái: lệnh đã thành công rồi thuê bao sang `past_due` (kỳ tỉ lệ đến hạn) thì gọi lại vẫn
         // trả bản hiện có, không 409.
-        if target_reached && email_kept && addons_kept {
+        if target_reached && email_kept {
             transaction.rollback().await?;
             return Ok(());
         }
@@ -135,31 +122,6 @@ impl PlansService {
                 self.insert_period(&transaction, &after, period).await?;
             }
         }
-        if let Some(addons) = input.addons {
-            transaction
-                .delete::<addon::Model>()
-                .filter(addon::Model::TENANT_ID.eq(key(tenant)))
-                .exec()
-                .await?;
-            for (plan_id, quantity) in addons {
-                let extra = plan_of(&transaction, plan_id).await?;
-                if extra.kind != "addon"
-                    || extra.status != "active"
-                    || !(1..=1000).contains(&quantity)
-                {
-                    return Err(Error::new(ErrorKind::Validation, "plans.addon_not_allowed", "`{code}` is not the right kind of plan here: a subscription has one base plan and any number of add-ons.").with_param("code", extra.code));
-                }
-                transaction
-                    .insert(addon::Model {
-                        tenant_id: key(tenant),
-                        plan_id,
-                        quantity,
-                        created_at: at,
-                    })
-                    .exec()
-                    .await?;
-            }
-        }
         let event = events::SubscriptionPlanChanged {
             tenant_id: tenant.as_uuid(),
             before,
@@ -193,12 +155,26 @@ impl PlansService {
         if ["canceled", "deleted"].contains(&sub.status.as_str()) {
             return Err(invalid_transition(&sub.status));
         }
+        let mut voided = Vec::new();
         if at_period_end {
             if !["trialing", "active", "past_due"].contains(&sub.status.as_str()) {
                 return Err(invalid_transition(&sub.status));
             }
+            // Kỳ gia hạn kế đã lập sẵn: không gia hạn nữa thì huỷ nó (không nhắc trả, link thôi thu); đã trả thì từ chối
+            // — huỷ cuối kỳ sẽ bỏ mất kỳ đã trả. Thuê bao quá hạn vẫn nợ kỳ gia hạn đang chạy: giữ.
+            if ["trialing", "active"].contains(&sub.status.as_str())
+                && !sub.cancel_at_period_end
+                && let Some(found) = super::renewals::next_renewal(&transaction, &sub).await?
+            {
+                if found.status != "open" {
+                    return Err(super::renewals::renewal_already_paid(sub.current_period_end));
+                }
+                self.void_renewal(&transaction, &sub, &found).await?;
+                voided.push(found.id);
+            }
             set_cancel_at_period_end(&transaction, &sub, true, at).await?;
         } else {
+            voided = self.void_open_periods(&transaction, &sub).await?;
             let plan = plan_of(&transaction, sub.plan_id).await?;
             let delete_after = at + Duration::from_hours(24 * (i64::from(plan.retention_days)));
             self.move_to(&transaction, sub, "canceled", at, |row| {
@@ -210,6 +186,9 @@ impl PlansService {
         let _ = actor;
         transaction.commit().await?;
         self.cache.forget(tenant);
+        for period in voided {
+            self.cancel_period_payments(period).await;
+        }
         if !at_period_end {
             self.offer_export(tenant).await;
         }
@@ -239,20 +218,7 @@ impl PlansService {
                     })
                     .await?;
                 // Đăng ký lại có giá: kỳ đầu phải trả.
-                if let Some(price) = price.filter(|row| row.amount_minor > 0) {
-                    let period = NewPeriod {
-                        kind: "initial",
-                        plan_id: after.plan_id,
-                        price_id: Some(price.id),
-                        amount: price.amount_minor,
-                        currency: &price.amount_currency,
-                        start: at,
-                        end,
-                        due: at,
-                        reissued: false,
-                    };
-                    self.insert_period(&transaction, &after, period).await?;
-                }
+                self.open_initial(&transaction, &after, price.as_ref()).await?;
             }
             "trialing" | "active" | "past_due" if sub.cancel_at_period_end => {
                 set_cancel_at_period_end(&transaction, &sub, false, at).await?;

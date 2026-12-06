@@ -28,6 +28,8 @@ struct SlowInvoices {
     cancelled: Mutex<Vec<Uuid>>,
     entered: Notify,
     release: Notify,
+    /// Chỉ lần phát hành đầu dừng giữa chừng (huỷ kỳ gia hạn còn nợ lập kỳ mới, hoá đơn của nó phát hành bình thường).
+    paused: std::sync::atomic::AtomicBool,
 }
 
 fn document(draft: &NewDocument) -> Document {
@@ -74,8 +76,10 @@ impl Invoices for SlowInvoices {
     }
 
     async fn issue(&self, _: &TenantContext, _: Actor, id: Uuid) -> Result<Document, Error> {
-        self.entered.notify_one();
-        self.release.notified().await;
+        if !self.paused.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
         let mut documents = self.documents.lock().unwrap();
         let found = documents.iter_mut().find(|found| found.id == id).unwrap();
         found.number = Some(1);
@@ -155,9 +159,10 @@ async fn huy_ky_dung_luc_phat_hanh_hoa_don_thi_huy_ca_hoa_don() {
     TestDatabase::run(async |test| {
         let invoices = Arc::new(SlowInvoices::default());
         let app = app(test, &invoices).await;
-        let pro = priced(&app, "pro", 199_000, 0).await;
+        // Dùng thử (không kỳ đầu): chỉ một kỳ, một hoá đơn — `issue` giả chặn mọi lần phát hành.
+        let pro = priced(&app, "pro", 199_000, 14).await;
         let acme = app.tenant("acme").await.unwrap().id();
-        let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+        let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": true});
         ok(&app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body))
             .await;
         // Hết kỳ: job gia hạn mở kỳ mới và xếp job lập hoá đơn; `issue` dừng giữa chừng.
