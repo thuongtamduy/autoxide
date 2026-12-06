@@ -535,8 +535,9 @@ impl JobHandler for Cleanup {
         let all = job.all_tenants("webhook deliveries past retention, every tenant");
         let mut deleted = 0;
         loop {
+            // `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá, vòng lặp không dừng.
             let ids: Vec<(Uuid,)> = all
-                .read()
+                .read_latest()
                 .find::<DeliveryRow>()
                 .filter(DeliveryRow::CREATED_AT.lt(before))
                 .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))

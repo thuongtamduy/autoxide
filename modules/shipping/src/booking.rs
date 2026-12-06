@@ -159,11 +159,17 @@ impl ShippingService {
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         let before = lock_shipment(&transaction, id).await?;
-        if status_of(&before) != ShipmentStatus::Booking {
+        // Ghi khi vận đơn còn chờ đặt: `booking`, hay đã bị coi là thất lạc (`booking_lost`) rồi về `pending` trong lúc
+        // lời gọi còn chạy — đơn này là của nó (hãng trả lại đúng đơn này cho mọi lần đặt cùng mã tham chiếu, nên huỷ
+        // đi thì lần đặt lại nhận một đơn đã huỷ).
+        let current = status_of(&before);
+        let waiting = current == ShipmentStatus::Booking
+            || (current == ShipmentStatus::Pending && before.tracking_number.is_none());
+        if !waiting {
             drop(transaction);
-            // Vận đơn đã thôi chờ đặt trong lúc lời gọi hãng còn chạy (bị huỷ; bị coi là thất lạc rồi về `pending`):
-            // đơn hãng vừa tạo không thuộc vận đơn nào nữa — huỷ nó bên hãng, không thì hãng vẫn tới lấy hàng và
-            // tính phí. Mã đã ghi rồi (một lượt khác ghi trước) thì không phải đơn mồ côi.
+            // Vận đơn đã bị huỷ (hay đi tiếp bằng mã khác) trong lúc lời gọi hãng còn chạy: đơn hãng vừa tạo không thuộc
+            // vận đơn nào nữa — huỷ nó bên hãng, không thì hãng vẫn tới lấy hàng và tính phí. Mã đã ghi rồi (một lượt
+            // khác ghi trước) thì không phải đơn mồ côi.
             if before.tracking_number.as_deref() != Some(created.tracking_number.as_str()) {
                 self.cancel_orphan(tenant, &before, &created.tracking_number).await;
             }
@@ -315,7 +321,8 @@ impl ShippingService {
         actor: Actor,
         id: Uuid,
     ) -> Result<bool, Error> {
-        let row = find_shipment(&tenant.db().read(), id).await?;
+        // Bản commit mới nhất (không qua bản sao đọc): quyết định gọi hãng huỷ dựa vào nó.
+        let row = find_shipment(&tenant.db().read_latest(), id).await?;
         let current = status_of(&row);
         if current == ShipmentStatus::Cancelled {
             return Ok(false);
@@ -323,10 +330,11 @@ impl ShippingService {
         if status::picked_up(current) || !status::allowed(current, ShipmentStatus::Cancelled) {
             return Err(crate::api::errors::cancel_too_late());
         }
+        let mut cancelled_at_carrier = None;
         if let Some(account_id) = row.carrier_account_id {
             let timeout = self.config.carrier_timeout_seconds;
             // Đang đặt (`booking`) thì chưa có mã vận đơn nhưng hãng có thể đã tạo đơn (câu trả lời bị mất): hỏi hãng
-            // theo mã tham chiếu, có thì huỷ luôn bên hãng. Đơn hãng tạo SAU lúc này do `record_booking` huỷ.
+            // theo mã tham chiếu, có thì huỷ luôn bên hãng. Mã ghi vào vận đơn SAU lúc này: xem cuối hàm.
             let tracking = match &row.tracking_number {
                 Some(tracking) => Some(tracking.clone()),
                 None if current == ShipmentStatus::Booking => {
@@ -337,10 +345,11 @@ impl ShippingService {
                 }
                 None => None,
             };
-            if let Some(tracking) = tracking {
+            if let Some(tracking) = &tracking {
                 let (_, account, carrier) = self.account(tenant, account_id).await?;
-                within(timeout, carrier.cancel(&account, &tracking)).await?;
+                within(timeout, carrier.cancel(&account, tracking)).await?;
             }
+            cancelled_at_carrier = tracking;
         }
         let update = StatusUpdate {
             event_key: "cancelled".to_owned(),
@@ -350,7 +359,18 @@ impl ShippingService {
             note: String::new(),
             source: Source::System,
         };
-        self.apply_update(tenant, actor, id, update).await
+        let changed = self.apply_update(tenant, actor, id, update).await?;
+        // Lượt đặt hãng ghi mã vận đơn giữa lúc đọc ở trên và lúc khoá để huỷ (vận đơn `pending` / `booking` khi đọc,
+        // `ready_to_ship` khi khoá): vận đơn đã huỷ mà đơn bên hãng còn sống — huỷ nốt bên hãng.
+        if changed {
+            let after = find_shipment(&tenant.db().read_latest(), id).await?;
+            if let Some(tracking) = after.tracking_number.as_deref()
+                && cancelled_at_carrier.as_deref() != Some(tracking)
+            {
+                self.cancel_orphan(tenant, &after, tracking).await;
+            }
+        }
+        Ok(changed)
     }
 
     pub(crate) async fn cancel_by_staff(

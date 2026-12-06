@@ -65,14 +65,7 @@ async fn ma_van_don_toi_muon_thi_huy_ben_hang() {
             call(&app, "POST", &format!("/shipments/{id}/cancel"), "boss", None).await;
         assert_eq!(code, StatusCode::OK, "{body}");
         // Lời gọi đặt hãng bắt đầu trước khi huỷ, xong sau khi huỷ.
-        let request = CarrierShipmentRequest::new(
-            id.clone(),
-            ("An".to_owned(), "0912345678".to_owned()),
-            serde_json::from_value(json!({"country": "VN", "province_code": "01", "province_name": "Ha Noi", "commune_code": "00004", "commune_name": "X", "line": "1"})).unwrap(),
-            vec![crate::api::CarrierParcel::new(500)],
-            autoxide_kernel::money::Money::new(0, autoxide_kernel::money::Currency::VND),
-        );
-        let created = fake.create_shipment(&any_account(), &request).await.unwrap();
+        let created = fake.create_shipment(&any_account(), &request_for(&id)).await.unwrap();
         let service = service_of(&app);
         let tenant = app.default_tenant();
         let shipment = Uuid::parse_str(&id).unwrap();
@@ -81,9 +74,34 @@ async fn ma_van_don_toi_muon_thi_huy_ben_hang() {
         let (_, detail) = call(&app, "GET", &format!("/shipments/{id}"), "boss", None).await;
         assert_eq!(detail["data"]["status"], "cancelled");
         assert!(detail["data"]["tracking_number"].is_null(), "{detail}");
+
+        // Vận đơn bị coi là thất lạc rồi về `pending` trong lúc lời gọi còn chạy: đơn hãng trả về là của nó — ghi
+        // lại, không huỷ (hãng trả lại đúng đơn này cho lần đặt sau cùng mã tham chiếu).
+        let lost = create(&app, request(&tree, &method, Uuid::now_v7(), "lost")).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let created = fake.create_shipment(&any_account(), &request_for(&lost)).await.unwrap();
+        let shipment = Uuid::parse_str(&lost).unwrap();
+        service.record_booking(&tenant, Actor::system(), shipment, "fake", &created).await.unwrap();
+        assert_eq!(carrier_status(&fake, &lost).await, Some(ShipmentStatus::ReadyToShip));
+        let (_, detail) = call(&app, "GET", &format!("/shipments/{lost}"), "boss", None).await;
+        assert_eq!(detail["data"]["status"], "ready_to_ship", "{detail}");
+        assert_eq!(detail["data"]["tracking_number"], created.tracking_number.as_str());
     })
     .await
     .unwrap();
+}
+
+/// Yêu cầu tạo đơn bên hãng giả cho vận đơn `id` (lời gọi đặt hãng đang chạy).
+fn request_for(id: &str) -> CarrierShipmentRequest {
+    CarrierShipmentRequest::new(
+        id.to_owned(),
+        ("An".to_owned(), "0912345678".to_owned()),
+        serde_json::from_value(json!({"country": "VN", "province_code": "01", "province_name": "Ha Noi", "commune_code": "00004", "commune_name": "X", "line": "1"})).unwrap(),
+        vec![crate::api::CarrierParcel::new(500)],
+        autoxide_kernel::money::Money::new(0, autoxide_kernel::money::Currency::VND),
+    )
 }
 
 /// Đổi trạng thái tay không thay được lệnh huỷ (lệnh huỷ gọi hãng, đòi duyệt khi agent gọi), và không đưa

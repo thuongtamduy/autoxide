@@ -158,12 +158,32 @@ impl ShippingService {
     ) -> Result<(CodStatementRow, bool), Error> {
         // Mã bảng kê là khoá chống nhập trùng: dài hơn cột thì từ chối, không cắt (cắt rồi so mã đầy đủ thì lần nhập
         // lại không thấy bản cũ và đụng index unique).
-        let length = statement.reference.trim().chars().count();
+        let mut statement = statement;
+        statement.reference = statement.reference.trim().to_owned();
+        let length = statement.reference.chars().count();
+        let mut problems = Vec::new();
         if length == 0 || length > REFERENCE_MAX {
-            return Err(Error::validation(vec![
+            problems.push(
                 FieldError::new("reference", "length", "must be 1 to {max} characters long")
                     .with_param("max", REFERENCE_MAX),
-            ]));
+            );
+        }
+        // Bảng kê lấy qua API của hãng (bộ nối ở repo khác) không qua bộ đọc CSV: số âm thì bút toán không cân và
+        // tổng có thể tràn.
+        for (position, line) in statement.lines.iter().enumerate() {
+            if line.tracking_number.trim().is_empty()
+                || line.cod.minor() < 0
+                || line.fee.minor() < 0
+            {
+                problems.push(FieldError::new(
+                    format!("lines[{position}]"),
+                    "row",
+                    "needs a tracking number and two amounts of 0 or more",
+                ));
+            }
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
         }
         let read = tenant.db().read();
         let account = crate::carriers::find_account(&read, account_id).await?;
@@ -304,6 +324,7 @@ impl ShippingService {
             period_to: statement.period_to,
             total_cod_minor: total_cod,
             total_fee_minor: total_fee,
+            // Hai tổng đều ≥ 0 (đã kiểm từng dòng): hiệu không tràn `i64`.
             net_paid_minor: total_cod - total_fee,
             currency: currency.code().to_owned(),
             status: if mismatches > 0 { "has_mismatch" } else { "reconciled" }.to_owned(),

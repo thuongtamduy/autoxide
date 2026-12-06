@@ -29,3 +29,6 @@
 - Module `shipping`: finding a parcel by the carrier's tracking number (every webhook update that is not a
   shipment's own number) uses a new index instead of reading every parcel of the tenant (300 000 parcels on
   PostgreSQL: 19 ms → 0.06 ms).
+- Module `shipping`: a COD statement read from a carrier's API is checked like a CSV (every line needs a
+  tracking number and amounts of 0 or more); the statement reference is trimmed before it is checked and
+  stored.

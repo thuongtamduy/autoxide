@@ -313,8 +313,9 @@ impl JobHandler for InboxCleanup {
         let all = job.all_tenants("carrier webhooks past retention, every tenant");
         let mut deleted = 0;
         loop {
+            // `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá, vòng lặp không dừng.
             let ids: Vec<(Uuid,)> = all
-                .read()
+                .read_latest()
                 .find::<WebhookInboxRow>()
                 .filter(WebhookInboxRow::RECEIVED_AT.lt(before))
                 .filter(WebhookInboxRow::STATUS.ne("received".to_owned()))

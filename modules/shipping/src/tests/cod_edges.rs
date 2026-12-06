@@ -143,6 +143,29 @@ async fn nhap_dong_thoi_va_ma_bang_ke_qua_dai() {
         let (status, problem) = import(&app, &account, &long, &csv).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["errors"][0]["field"], "reference", "{problem}");
+        // Khoảng trắng đầu / cuối bị bỏ trước khi đo và lưu (Postgres từ chối 101 ký tự vào cột 100).
+        let padded = format!(" {}", "R".repeat(100));
+        let (status, saved) = import(&app, &account, &padded, &csv).await;
+        assert_eq!(status, StatusCode::CREATED, "{saved}");
+        assert_eq!(saved["data"]["reference"], "R".repeat(100));
+        // Bảng kê lấy qua API của hãng không qua bộ đọc CSV: số âm bị từ chối như ở CSV.
+        let statement = crate::api::CodStatement::new(
+            "API-1".to_owned(),
+            autoxide_kernel::time::Date::new(2026, 11, 1).unwrap(),
+            autoxide_kernel::time::Date::new(2026, 11, 30).unwrap(),
+            vec![crate::api::CodStatementLine::new(
+                tracking.clone(),
+                autoxide_kernel::money::Money::new(520_000, Currency::VND),
+                autoxide_kernel::money::Money::new(-20_000, Currency::VND),
+            )],
+        );
+        let owner = autoxide_kernel::access::Principal::with_all_permissions(Uuid::from_u128(1));
+        let account_id = Uuid::parse_str(&account).unwrap();
+        let error = service_with_ledger(&app)
+            .import_statement(&app.default_tenant(), &owner, account_id, statement)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "validation_failed", "{error:?}");
     })
     .await
     .unwrap();
