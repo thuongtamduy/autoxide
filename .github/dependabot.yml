@@ -41,6 +41,36 @@ updates:
       # Gỡ cùng lúc với mục gốc.
       - dependency-name: matchit
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  # Module mẫu ngoài repo (examples/external-module, workspace Cargo riêng). Không commit Cargo.lock của nó: `check.sh`
+  # chép Cargo.lock của gốc vào trước khi chạy, nên Dependabot chỉ thấy khai báo phụ thuộc trong Cargo.toml và đề xuất
+  # nâng các requirement (serde, tokio, tracing…). Các ignore dưới đây giữ cùng lý do với mục gốc.
+  - package-ecosystem: cargo
+    directory: /examples/external-module
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    groups:
+      external-module-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: p256
+        versions: [">= 0.14"]
+      - dependency-name: matchit
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  # SDK Python (sdk/python, pyproject.toml, build backend uv_build): không có phụ thuộc runtime; chỉ phụ thuộc build và
+  # công cụ kiểm tra. Gom minor và patch thành một PR mỗi tuần.
+  - package-ecosystem: pip
+    directory: /sdk/python
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    groups:
+      python-minor-and-patch:
+        update-types: [minor, patch]
   # SDK TypeScript: chỉ có phụ thuộc lúc phát triển (TypeScript để kiểm kiểu). Một PR mỗi tuần cho mọi bản.
   - package-ecosystem: npm
     directory: /sdk/typescript
