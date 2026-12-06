@@ -122,3 +122,26 @@ async fn qua_han_khong_ghi_de_van_don_vua_chot() {
     .await
     .unwrap();
 }
+
+/// Cùng một bảng kê nhập hai lần cùng lúc: một lần tạo (201), lần kia trả bảng kê đó (200) — không lỗi máy chủ.
+/// Mã bảng kê dài hơn cột thì bị từ chối rõ ràng (422), không bị cắt rồi nhập lại thành lỗi.
+#[tokio::test]
+async fn nhap_dong_thoi_va_ma_bang_ke_qua_dai() {
+    TestDatabase::run(async |test| {
+        let (app, store, account, method) = cod_shop(test, &[]).await;
+        let (id, tracking) = booked_with(&app, store, &method, "a", 520_000).await;
+        deliver(&app, &id).await;
+        let csv = format!("tracking_number,cod_amount,fee\n{tracking},520000,20000\n");
+        let (first, second) =
+            tokio::join!(import(&app, &account, "BK-SAME", &csv), import(&app, &account, "BK-SAME", &csv));
+        let mut statuses = [first.0, second.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED], "{first:?} {second:?}");
+        let long = "R".repeat(120);
+        let (status, problem) = import(&app, &account, &long, &csv).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "reference", "{problem}");
+    })
+    .await
+    .unwrap();
+}

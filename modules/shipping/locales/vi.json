@@ -9,6 +9,7 @@
   "shipping.cancel_too_late": "Hãng đã lấy hàng; không huỷ được vận đơn.",
   "field:is not valid": "không hợp lệ",
   "field:is required for an address in Vietnam": "bắt buộc với địa chỉ ở Việt Nam",
+  "field:must be 1 to {max} characters long": "phải dài 1 đến {max} ký tự",
   "field:must be a phone number: digits, optionally starting with `+`": "phải là số điện thoại: chữ số, có thể bắt đầu bằng `+`",
   "field:must be a two-letter ISO 3166-1 country code like `VN`": "phải là mã quốc gia ISO 3166-1 hai chữ cái, vd `VN`",
   "field:must be {min} to {max} characters long": "phải dài {min} đến {max} ký tự",

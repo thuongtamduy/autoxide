@@ -29,7 +29,9 @@ use uuid::Uuid;
 
 use crate::api::{CodStatement, CodStatementLine, ShipmentStatus};
 use crate::carriers::within;
-use crate::entity::{CodDiscrepancyRow, CodStatementLineRow, CodStatementRow, ShipmentRow};
+use crate::entity::{
+    CarrierAccountRow, CodDiscrepancyRow, CodStatementLineRow, CodStatementRow, ShipmentRow,
+};
 use crate::errors;
 use crate::jobs::SettleCod;
 use crate::ledger::Account;
@@ -41,6 +43,8 @@ use autoxide_kernel::event::Change;
 pub(crate) const RESOLUTION_LIST: &str = "shipping.cod_resolution";
 /// Số dòng tối đa của một bảng kê.
 const MAX_LINES: usize = 20_000;
+/// Độ dài tối đa của mã bảng kê (cột `statement_reference`).
+const REFERENCE_MAX: usize = 100;
 
 /// Đọc bảng kê CSV chung: cột `tracking_number`, `cod_amount`, `fee` (đơn vị nhỏ nhất).
 pub(crate) fn parse_csv(
@@ -152,22 +156,68 @@ impl ShippingService {
         account_id: Uuid,
         statement: CodStatement,
     ) -> Result<(CodStatementRow, bool), Error> {
+        // Mã bảng kê là khoá chống nhập trùng: dài hơn cột thì từ chối, không cắt (cắt rồi so mã đầy đủ thì lần nhập
+        // lại không thấy bản cũ và đụng index unique).
+        let length = statement.reference.trim().chars().count();
+        if length == 0 || length > REFERENCE_MAX {
+            return Err(Error::validation(vec![
+                FieldError::new("reference", "length", "must be 1 to {max} characters long")
+                    .with_param("max", REFERENCE_MAX),
+            ]));
+        }
         let read = tenant.db().read();
         let account = crate::carriers::find_account(&read, account_id).await?;
         let hash = content_hash(&statement);
-        if let Some(existing) = read
+        if let Some(found) = self.imported(tenant, account_id, &statement, &hash).await? {
+            return found;
+        }
+        match self.insert_statement(tenant, principal, account_id, &account, &statement, hash.clone()).await {
+            // Hai lần nhập cùng mã cùng lúc: lần sau đụng index unique — trả bảng kê lần trước đã ghi, như nhập lại.
+            Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
+                match self.imported(tenant, account_id, &statement, &hash).await? {
+                    Some(found) => found,
+                    None => Err(error),
+                }
+            }
+            outcome => outcome,
+        }
+    }
+
+    /// Bảng kê cùng mã đã nhập: cùng nội dung → nó (không tạo mới); khác nội dung → `shipping.statement_duplicate`.
+    async fn imported(
+        &self,
+        tenant: &TenantContext,
+        account_id: Uuid,
+        statement: &CodStatement,
+        hash: &str,
+    ) -> Result<Option<Result<(CodStatementRow, bool), Error>>, Error> {
+        let existing = tenant
+            .db()
+            .read_latest()
             .find::<CodStatementRow>()
             .filter(CodStatementRow::CARRIER_ACCOUNT_ID.eq(account_id))
             .filter(CodStatementRow::STATEMENT_REFERENCE.eq(statement.reference.clone()))
             .one()
-            .await?
-        {
-            return if existing.content_hash == hash {
+            .await?;
+        Ok(existing.map(|existing| {
+            if existing.content_hash == hash {
                 Ok((existing, false))
             } else {
                 Err(errors::statement_duplicate(&statement.reference))
-            };
-        }
+            }
+        }))
+    }
+
+    /// Ghi bảng kê mới cùng các dòng, chênh lệch và việc chốt vận đơn, trong một transaction.
+    async fn insert_statement(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        account_id: Uuid,
+        account: &CarrierAccountRow,
+        statement: &CodStatement,
+        hash: String,
+    ) -> Result<(CodStatementRow, bool), Error> {
         let currency = statement
             .lines
             .first()
@@ -245,7 +295,7 @@ impl ShippingService {
             id,
             tenant_id: TenantKey::new(tenant.id()),
             carrier_account_id: account_id,
-            statement_reference: statement.reference.chars().take(100).collect(),
+            statement_reference: statement.reference.clone(),
             content_hash: hash,
             period_from: statement.period_from,
             period_to: statement.period_to,

@@ -19,3 +19,6 @@
   phone and address) are deleted 30 days after they were processed (schedule
   `shipping.cleanup_webhook_inbox`, also while the module is off); they used to be kept forever. The module
   declares this retention period.
+- Module `shipping`: importing the same COD statement twice at the same moment answers the statement of the
+  first import instead of `db.unique_violation`; a statement reference longer than 100 characters is refused
+  (422) instead of being cut, which made importing it again fail.
