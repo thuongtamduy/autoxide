@@ -149,8 +149,8 @@ fn goods() -> String {
     "goods".to_owned()
 }
 
-/// Mặc định của `DocumentLine::excise` khi đọc JSON của bản cũ (chưa có trường này): 0. Chỉ số đơn vị nhỏ nhất có
-/// nghĩa (loại tiền 0 không dùng tới).
+// Mặc định của `DocumentLine::excise` khi đọc JSON của bản cũ (chưa có trường này): 0. Chỉ số đơn vị nhỏ nhất có
+// nghĩa (loại tiền của số 0 không dùng tới).
 fn zero_excise() -> Money {
     Money::zero(autoxide_kernel::money::Currency::VND)
 }
