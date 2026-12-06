@@ -439,6 +439,12 @@ async fn so_yeu_cau_chu_the_han_la_du_lieu_va_xoa_gia_tri() {
             .await
             .unwrap();
         assert!(rows.iter().all(|row| row.subject_value.is_none()), "{rows:?}");
+        // Xoá / rút qua kênh khác phải rút luôn đồng ý (giữ khoá băm làm bằng chứng): không thì quảng cáo vẫn gửi
+        // tới địa chỉ đó, vì bên gửi hỏi sổ bằng chính địa chỉ nó còn giữ.
+        let marketing = ConsentKey::new("marketing", "", "email");
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+        assert!(!ledger.is_granted(tenant, &email, &marketing).await.unwrap());
+        assert_eq!(events(app.database(), "compliance.consent_withdrawn").await, 1);
         let (status, problem) =
             call(&app, "POST", &format!("/subject-requests/{id}/fulfil"), "admin", Some(json!({}))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");

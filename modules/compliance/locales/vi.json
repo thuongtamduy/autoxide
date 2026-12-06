@@ -133,6 +133,7 @@
   "field:must be at most 50 names of 1 to 64 characters": "tối đa 50 tên, mỗi tên 1 đến 64 ký tự",
   "field:must be at most 50 recipients with a name of 1 to 200 characters and a two-letter country code": "tối đa 50 bên nhận, tên dài 1 đến 200 ký tự và mã nước hai chữ cái",
   "field:must be at most 5000 characters": "dài tối đa 5000 ký tự",
+  "field:must be at most {max} characters": "phải dài tối đa {max} ký tự",
   "field:must be at most {max} characters long": "phải dài tối đa {max} ký tự",
   "field:must be at most {max} objects (certificates, links), 20000 bytes in all": "tối đa {max} đối tượng (văn bằng, link), tổng cộng 20000 byte",
   "field:must be empty, `email`, `sms`, `zns`, `push` or `in_app`": "phải để trống, hoặc là `email`, `sms`, `zns`, `push`, `in_app`",
