@@ -184,6 +184,9 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
     pub fn on_conflict_do_nothing<const N: usize>(mut self, target: [ColName<R>; N]) -> Self {
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         conflict.do_nothing();
+        // Thay hẳn mệnh đề trước (nếu có): `DO NOTHING` không cập nhật, không có điều kiện khách.
+        self.update_target = None;
+        self.guarded = false;
         self.set_conflict(&conflict);
         self
     }
@@ -309,22 +312,29 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
     }
 
     // Các câu `INSERT`, mỗi câu ≤ `MAX_INSERT_PARAMETERS` giá trị, cùng mệnh đề `ON CONFLICT`.
-    fn chunks(&self) -> Result<Vec<Chunk>, Error> {
+    // Lấy hẳn giá trị ra khỏi `self.rows` (không chép): bộ nhớ đỉnh như khi câu dựng sẵn.
+    fn chunks(&mut self) -> Result<Vec<Chunk>, Error> {
         let mut template = Query::insert();
         template.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
         let per_statement = usize::try_from(rows_per_statement(R::COLUMNS.len())).unwrap_or(1);
-        let mut chunks = Vec::new();
-        for rows in self.rows.chunks(per_statement) {
-            let mut statement = template.clone();
-            for row in rows {
-                let values = row.iter().cloned().map(sea_query::Expr::val);
+        let mut chunks: Vec<Chunk> = Vec::new();
+        for row in std::mem::take(&mut self.rows) {
+            if chunks.last().is_none_or(|chunk| chunk.rows as usize == per_statement) {
+                chunks.push(Chunk { statement: template.clone(), rows: 0 });
+            }
+            if let Some(chunk) = chunks.last_mut() {
                 // Chỉ lỗi khi số giá trị khác số cột; derive sinh cả hai từ cùng danh sách trường.
-                statement.values(values).map_err(|failure| Error::internal(failure.to_string()))?;
+                chunk
+                    .statement
+                    .values(row.into_iter().map(sea_query::Expr::val))
+                    .map_err(|failure| Error::internal(failure.to_string()))?;
+                chunk.rows += 1;
             }
-            if let Some(conflict) = &self.conflict {
-                statement.on_conflict(conflict.clone());
+        }
+        if let Some(conflict) = &self.conflict {
+            for chunk in &mut chunks {
+                chunk.statement.on_conflict(conflict.clone());
             }
-            chunks.push(Chunk { statement, rows: rows.len() as u64 });
         }
         Ok(chunks)
     }

@@ -741,7 +741,8 @@ impl NewsletterService {
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
         if let Some(list_id) = input.list_id {
-            if self.lists_by_id(&tenant.db().read(), [list_id]).await?.is_empty() {
+            // Bản mới nhất: danh sách vừa tạo vẫn chọn được (bản sao đọc trễ chưa thấy nó).
+            if self.lists_by_id(&tenant.db().read_latest(), [list_id]).await?.is_empty() {
                 problems.push(FieldError::new("list_id", "invalid", "no list has this id"));
             }
             row.list_id = list_id;

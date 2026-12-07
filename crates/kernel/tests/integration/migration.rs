@@ -279,8 +279,8 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
     .unwrap();
 }
 
-/// `where_installed_modules`: đúng các module chỉ áp nơi đã cài (module tắt), theo thứ tự đăng ký — test kit dùng nó
-/// trong khoá bộ nhớ đệm của database mẫu.
+/// `where_installed_modules`: đúng các module chỉ áp nơi đã cài (module tắt), theo thứ tự đăng ký — dành cho khoá bộ
+/// nhớ đệm database mẫu của test kit.
 #[test]
 fn liet_ke_module_chi_ap_noi_da_cai() {
     let migrator = Migrator::new(vec![

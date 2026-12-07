@@ -262,6 +262,26 @@ async fn ban_sao_doc_tre_khong_lam_chien_dich_sai_trang_thai() {
     .unwrap();
 }
 
+/// Bản sao đọc ngừng nhận ngay từ đầu: danh sách vừa tạo, người vừa nhập, chiến dịch vừa soạn đều chỉ có ở database
+/// chính — vẫn soạn, gửi, chụp đủ người nhận và gửi hết (bản sao từng làm 422 "không có danh sách", 404 khi gửi, hay
+/// chụp 0 người rồi đánh `sent`).
+#[tokio::test]
+async fn ban_sao_doc_tre_tu_dau_van_gui_du() {
+    TestDatabase::run(async |test| {
+        let h = service(test, config()).await;
+        test.freeze_reads(&h.database).await.unwrap();
+        let weekly = list(&h, "weekly", true).await;
+        let people = emails("reader", 4);
+        import(&h, weekly.row.id, &people).await;
+        let draft = campaign(&h, weekly.row.id, false).await;
+        send(&h, draft.row.id).await;
+        drain(&h).await;
+        assert_once_each(&h.mailer, &people);
+    })
+    .await
+    .unwrap();
+}
+
 /// Trần chung của `compliance` (3 thư quảng cáo / 24 giờ, cộng cả tin của `notifications`): địa chỉ đã nhận đủ ở
 /// module khác thì thư bị bỏ qua (`advertising_limit`); thư không quảng cáo không đếm (NĐ 91/2020 Điều 13 khoản 5).
 #[tokio::test]

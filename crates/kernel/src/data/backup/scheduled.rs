@@ -194,8 +194,8 @@ impl ScheduledBackups {
         let (modules, _) = self.setup.tenant_tables()?;
         let migrator = self.setup.backup_migrator()?;
         let control = self.registry.control().clone();
-        let newest = newest_good(&control).await?;
-        let databases = oldest_first(self.registry.databases().await?, &newest);
+        let attempts = last_attempts(&control).await?;
+        let databases = oldest_first(self.registry.databases().await?, &attempts);
         let mut outcomes = Vec::new();
         let mut first_error = None;
         for (_, name, database) in databases {
@@ -345,17 +345,35 @@ impl ScheduledBackups {
     }
 }
 
-// Database chưa có bản tốt nào trước, rồi bản tốt cũ nhất trước: vòng bị cắt giữa chừng (hết `BACKUP_TIMEOUT`, máy chủ
-// tắt) thì vòng sau bắt đầu từ chính những database bị bỏ lỡ — thứ tự cố định từng để database cuối danh sách không
-// bao giờ được sao lưu. Cùng mốc thì giữ thứ tự của sổ.
+// Database chưa từng thử trước, rồi database thử lâu nhất trước (theo lần bắt đầu gần nhất, thành hay hỏng): vòng bị cắt
+// giữa chừng (hết `BACKUP_TIMEOUT`, máy chủ tắt) thì vòng sau bắt đầu từ những database bị bỏ lỡ — thứ tự cố định từng để
+// database cuối danh sách không bao giờ được sao lưu; còn xếp theo bản TỐT cũ nhất thì một database luôn hỏng chiếm đầu
+// mọi vòng. Cùng mốc thì giữ thứ tự của sổ.
 fn oldest_first<P>(
     mut databases: Vec<(P, String, Database)>,
-    newest: &[GoodBackup],
+    attempts: &[(String, Timestamp)],
 ) -> Vec<(P, String, Database)> {
-    let finished =
-        |name: &str| newest.iter().find(|good| good.database == name).map(|good| good.finished_at);
-    databases.sort_by_key(|(_, name, _)| finished(name));
+    let started = |name: &str| attempts.iter().find(|(known, _)| known == name).map(|(_, at)| *at);
+    databases.sort_by_key(|(_, name, _)| started(name));
     databases
+}
+
+// Lần bắt đầu gần nhất của mỗi database trong sổ (mọi trạng thái), trên database chính.
+async fn last_attempts(control: &Database) -> Result<Vec<(String, Timestamp)>, Error> {
+    let select = Query::select()
+        .column(Alias::new("database_key"))
+        .expr_as(
+            sea_orm::sea_query::Func::max(Expr::col(Alias::new("started_at"))),
+            Alias::new("started_at"),
+        )
+        .from(Alias::new(TABLE))
+        .group_by_col(Alias::new("database_key"))
+        .to_owned();
+    let mut attempts = Vec::new();
+    for row in control.fresh_connection().query_all(&select).await? {
+        attempts.push((row.try_get("", "database_key")?, row.try_get("", "started_at")?));
+    }
+    Ok(attempts)
 }
 
 /// Storage prefix of one backup.
@@ -676,20 +694,17 @@ impl crate::doctor::Probe for BackupAge {
 mod tests {
     use super::*;
 
-    // Vòng sau bắt đầu từ database chưa có bản tốt, rồi bản tốt cũ nhất — không theo thứ tự cố định của sổ.
+    // Vòng sau bắt đầu từ database chưa từng thử, rồi lần thử cũ nhất — không theo thứ tự cố định của sổ.
     #[test]
     fn vong_sao_luu_bat_dau_tu_database_bi_bo_lo_lau_nhat() {
         let database = |name: &str| ((), name.to_owned(), Database::detached());
-        let good = |name: &str, hours: i64| GoodBackup {
-            id: Uuid::now_v7(),
-            database: name.to_owned(),
-            finished_at: Timestamp::now() - SignedDuration::from_hours(hours),
-            storage_prefix: String::new(),
+        let tried = |name: &str, hours: i64| {
+            (name.to_owned(), Timestamp::now() - SignedDuration::from_hours(hours))
         };
         let databases = vec![database("main"), database("eu"), database("new"), database("us")];
-        let newest = [good("main", 1), good("eu", 30), good("us", 5)];
+        let attempts = [tried("main", 1), tried("eu", 30), tried("us", 5)];
         let order: Vec<String> =
-            oldest_first(databases, &newest).into_iter().map(|(_, name, _)| name).collect();
+            oldest_first(databases, &attempts).into_iter().map(|(_, name, _)| name).collect();
         assert_eq!(order, ["new", "eu", "us", "main"]);
     }
 }

@@ -290,9 +290,11 @@ impl NewsletterService {
         let Some(email) = consent.subject_value.map(|email| email.trim().to_lowercase()) else {
             return Ok(0);
         };
+        // Bản mới nhất: event tới ngay sau commit; bản sao đọc trễ chưa thấy người / danh sách thì handler bỏ qua và
+        // đăng ký vẫn `confirmed` mãi.
         let Some(person) = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<SubscriberRow>()
             .filter(SubscriberRow::EMAIL.eq(email.clone()))
             .one()
@@ -301,7 +303,7 @@ impl NewsletterService {
             return Ok(0);
         };
         let lists = self
-            .lists_by_id(&tenant.db().read(), self.lists_of(tenant, person.id, list).await?)
+            .lists_by_id(&tenant.db().read_latest(), self.lists_of(tenant, person.id, list).await?)
             .await?;
         let transaction = tenant.db().begin_write().await?;
         let at = now();
@@ -335,7 +337,7 @@ impl NewsletterService {
         subscriber_id: Uuid,
         only: Option<Uuid>,
     ) -> Result<Vec<Uuid>, Error> {
-        let read = tenant.db().read();
+        let read = tenant.db().read_latest();
         let mut select =
             read.find::<SubscriptionRow>().filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id));
         if let Some(list) = only {

@@ -184,7 +184,8 @@ impl Database {
     #[cfg(feature = "testing")]
     pub(crate) async fn serve_reads_from(&self, url: &str) -> Result<(), DatabaseError> {
         let mut options = sea_orm::ConnectOptions::new(url.to_owned());
-        options.max_connections(4).sqlx_logging(false);
+        // Cùng cỡ pool đọc thật: module tự giới hạn đọc đồng thời theo `read_pool_size`.
+        options.max_connections(self.read_pool_size().max(1)).sqlx_logging(false);
         match self.backend {
             DatabaseBackend::Sqlite => {
                 options.map_sqlx_sqlite_opts(|sqlite| sqlite.read_only(true));
@@ -195,9 +196,14 @@ impl Database {
                 });
             }
         }
-        let frozen = sea_orm::Database::connect(options)
+        let mut frozen = sea_orm::Database::connect(options)
             .await
             .map_err(|error| DatabaseError(format!("frozen read copy: {error}")))?;
+        // Câu trên bản chụp vẫn tới hàm theo dõi câu SQL (test đếm câu mỗi request).
+        if let Some(observer) = &self.observer {
+            let observer = Arc::clone(&observer.0);
+            frozen.set_metric_callback(move |info| observer(&info.statement.sql));
+        }
         self.frozen
             .set(frozen)
             .map_err(|_| DatabaseError("the reads of this database are already frozen".to_owned()))

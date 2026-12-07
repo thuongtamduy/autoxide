@@ -310,13 +310,21 @@ async fn upsert_hai_dong_cung_khoa_trong_mot_lenh_bi_tu_choi_nhu_nhau() {
             .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
             .exec()
             .await;
-        assert!(split.is_err());
+        assert!(split.unwrap_err().to_string().contains("same (code)"));
+        // Mệnh đề sau thay mệnh đề trước: `DO UPDATE` rồi `DO NOTHING` là `DO NOTHING` (khoá trùng được nhận).
+        let replaced = tx
+            .insert_many(vec![row(7, "z", 1), row(8, "z", 2)])
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .on_conflict_do_nothing([Bulk::CODE.key()])
+            .exec()
+            .await;
+        assert_eq!(replaced.unwrap(), 1);
         assert_eq!(
             tx.insert_many(twice).on_conflict_do_nothing([Bulk::CODE.key()]).exec().await.unwrap(),
             2
         );
         tx.commit().await.unwrap();
-        assert_eq!(count(&a).await, 2, "nothing of the refused upserts was written");
+        assert_eq!(count(&a).await, 3, "nothing of the refused upserts was written");
     })
     .await
     .unwrap();

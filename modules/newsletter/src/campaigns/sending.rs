@@ -195,7 +195,9 @@ impl NewsletterService {
             let Some(row) = self.still_sending(tenant, job.campaign_id, job.run).await? else {
                 return Ok(());
             };
-            let read = tenant.db().read();
+            // Bản mới nhất: người vừa nhập / vừa xác nhận phải có trong lượt chụp (bản sao đọc trễ chụp 0 người thì
+            // chiến dịch thành `sent` mà không gửi thư nào).
+            let read = tenant.db().read_latest();
             let mut select = read
                 .find::<SubscriptionRow>()
                 .filter(SubscriptionRow::LIST_ID.eq(row.list_id))
