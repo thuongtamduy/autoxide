@@ -88,6 +88,11 @@ pub struct Database {
     // Hàm `observe_statements` gắn vào; giữ thêm ở đây cho câu chạy thẳng trên sqlx (đọc có trần thời gian của SQLite,
     // `db::bounded`), không qua hàm gọi lại của SeaORM.
     observer: Option<StatementObserver>,
+    // Chỉ cho test (feature `testing`): pool đọc thay thế, trỏ vào bản chụp đứng yên của database — mô phỏng bản sao
+    // đọc trễ (`autoxide_testkit::TestDatabase::freeze_reads`). Dùng chung giữa mọi bản `clone` (cùng `Arc`), nên đặt
+    // sau khi ứng dụng đã dựng vẫn áp cho mọi service đang giữ bản sao của `Database`.
+    #[cfg(feature = "testing")]
+    frozen: Arc<std::sync::OnceLock<DatabaseConnection>>,
 }
 
 impl Database {
@@ -124,7 +129,15 @@ impl Database {
             None => read.clone(),
         };
 
-        Ok(Database { read, write, latest, backend, observer: None })
+        Ok(Database {
+            read,
+            write,
+            latest,
+            backend,
+            observer: None,
+            #[cfg(feature = "testing")]
+            frozen: Arc::default(),
+        })
     }
 
     /// A database that connects nowhere: every query fails. Only for kernel unit tests that need a
@@ -137,6 +150,8 @@ impl Database {
             latest: DatabaseConnection::default(),
             backend: DatabaseBackend::Sqlite,
             observer: None,
+            #[cfg(feature = "testing")]
+            frozen: Arc::default(),
         }
     }
 
@@ -163,9 +178,44 @@ impl Database {
         self.observer.as_ref()
     }
 
+    // Chỉ cho test: từ giờ `read()` (và mọi handle đọc, snapshot trên pool đọc) đọc database ở `url` — bản chụp đứng
+    // yên do test kit dựng —, còn ghi, `read_latest()` và `fresh_connection()` vẫn ở database chính: đúng như một bản
+    // sao đọc ngừng nhận dữ liệu. Chỉ đặt được một lần.
+    #[cfg(feature = "testing")]
+    pub(crate) async fn serve_reads_from(&self, url: &str) -> Result<(), DatabaseError> {
+        let mut options = sea_orm::ConnectOptions::new(url.to_owned());
+        // Cùng cỡ pool đọc thật: module tự giới hạn đọc đồng thời theo `read_pool_size`.
+        options.max_connections(self.read_pool_size().max(1)).sqlx_logging(false);
+        match self.backend {
+            DatabaseBackend::Sqlite => {
+                options.map_sqlx_sqlite_opts(|sqlite| sqlite.read_only(true));
+            }
+            DatabaseBackend::Postgres => {
+                options.map_sqlx_postgres_opts(|postgres| {
+                    postgres.options([("default_transaction_read_only", "on")])
+                });
+            }
+        }
+        let mut frozen = sea_orm::Database::connect(options)
+            .await
+            .map_err(|error| DatabaseError(format!("frozen read copy: {error}")))?;
+        // Câu trên bản chụp vẫn tới hàm theo dõi câu SQL (test đếm câu mỗi request).
+        if let Some(observer) = &self.observer {
+            let observer = Arc::clone(&observer.0);
+            frozen.set_metric_callback(move |info| observer(&info.statement.sql));
+        }
+        self.frozen
+            .set(frozen)
+            .map_err(|_| DatabaseError("the reads of this database are already frozen".to_owned()))
+    }
+
     raw_access! {
         /// Connection for READ statements. A write through this connection is rejected by the database.
         @ fn read(&self) -> &DatabaseConnection {
+            #[cfg(feature = "testing")]
+            if let Some(frozen) = self.frozen.get() {
+                return frozen;
+            }
             &self.read
         }
     }
@@ -276,7 +326,7 @@ impl Database {
         /// Postgres: `REPEATABLE READ READ ONLY`; SQLite (WAL): a plain read transaction already fixes the
         /// snapshot from its first read.
         @ async fn begin_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
-            begin_read_only(&self.read, Some(IsolationLevel::RepeatableRead)).await
+            begin_read_only(self.read(), Some(IsolationLevel::RepeatableRead)).await
         }
     }
 

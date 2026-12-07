@@ -195,6 +195,13 @@ impl Migrator {
         names
     }
 
+    /// The modules applied only where already installed (`ModuleMigrations::where_installed`: turned-off modules), in
+    /// registration order. On an empty database they create nothing, so the template-database cache key in tests
+    /// tells them apart from modules that are on.
+    pub fn where_installed_modules(&self) -> Vec<&'static str> {
+        self.modules.iter().filter(|set| set.where_installed).map(|set| set.module).collect()
+    }
+
     /// Whether the program root key is configured (`AUTOXIDE_SECRET_KEY`). If not, data upgrades need the
     /// key that generates the root key and stores it in the database being migrated, so migration results
     /// differ; the template-database cache key in tests includes this part.

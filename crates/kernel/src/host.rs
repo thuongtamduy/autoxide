@@ -114,4 +114,14 @@ pub mod testing {
     pub fn register_control_plane(tables: &[&'static str]) {
         crate::db::register_control_plane(tables.iter().copied());
     }
+
+    /// From now on the reads of `database` (`read()`, every read handle) go to the database at `url` — a still copy
+    /// the test kit made — while writes, `read_latest()` and the kernel's reads of the latest commit stay on the main
+    /// database: a read replica that stopped replicating. Applies to every clone of `database`. Once per database.
+    pub async fn serve_reads_from(
+        database: &Database,
+        url: &str,
+    ) -> Result<(), crate::database::DatabaseError> {
+        database.serve_reads_from(url).await
+    }
 }

@@ -405,7 +405,9 @@ impl NewsletterService {
         if input.list_ids.is_empty() {
             problems.push(FieldError::new("list_ids", "required", "needs at least one list"));
         }
-        let lists = self.lists_by_id(&tenant.db().read(), input.list_ids.iter().copied()).await?;
+        // Bản mới nhất: danh sách vừa tạo (bản sao đọc trễ chưa thấy) vẫn nhập được.
+        let lists =
+            self.lists_by_id(&tenant.db().read_latest(), input.list_ids.iter().copied()).await?;
         for (index, id) in input.list_ids.iter().enumerate() {
             if !lists.contains_key(id) {
                 problems.push(FieldError::new(
@@ -548,7 +550,7 @@ impl NewsletterService {
             check_attributes(attributes, "attributes", &mut problems)?;
         }
         let lists = self
-            .lists_by_id(&tenant.db().read(), change.unsubscribe_list_ids.iter().copied())
+            .lists_by_id(&tenant.db().read_latest(), change.unsubscribe_list_ids.iter().copied())
             .await?;
         for (index, list_id) in change.unsubscribe_list_ids.iter().enumerate() {
             if !lists.contains_key(list_id) {
