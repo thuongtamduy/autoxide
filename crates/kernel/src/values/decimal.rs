@@ -27,6 +27,9 @@ pub use rust_decimal::Decimal;
 /// Text form of a decimal at the API: optional `-`, digits, an optional fractional part after the dot.
 pub(crate) const PATTERN: &str = "^-?[0-9]+(\\.[0-9]+)?$";
 
+/// Most significant digits of caller input.
+const MAX_DIGITS: usize = 28;
+
 /// Longest text read (a guard against huge input; any value [`Decimal`] holds is far shorter: 29 digits, a sign, a
 /// dot and leading zeros).
 const MAX_LENGTH: usize = 64;
@@ -68,24 +71,31 @@ pub(crate) fn round(value: Decimal, places: u32, rounding: Rounding) -> Decimal 
     value.round_dp_with_strategy(places, rounding.strategy())
 }
 
-/// Reads caller input: `"12.5"`, `"-0.08"`, `"25345"`. A comma, whitespace, `+`, an exponent, more than 28
-/// digits after the dot or a value beyond ±79228162514264337593543950335 → `decimal.invalid`. Every value
-/// [`to_column`] writes reads back.
+/// Reads caller input: `"12.5"`, `"-0.08"`, `"25345"`. A comma, whitespace, `+`, an exponent or more than 28
+/// significant digits (zeros before the first non-zero digit are not counted) → `decimal.invalid`.
 pub fn parse(text: &str) -> Result<Decimal, Error> {
+    // Số 0 đứng đầu không tính: `0.0000000000000000000000000001` là giá trị `Decimal` giữ được và tính ra được.
+    let significant =
+        text.bytes().filter(u8::is_ascii_digit).skip_while(|digit| *digit == b'0').count();
+    if significant > MAX_DIGITS {
+        return Err(invalid(text));
+    }
+    exact(text).ok_or_else(|| invalid(text))
+}
+
+/// `text` as a decimal when well formed (optional `-`, digits, optional dot and digits, at most [`MAX_LENGTH`]
+/// characters) and held exactly (no overflow, at most 28 digits after the dot).
+fn exact(text: &str) -> Option<Decimal> {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = match unsigned.split_once('.') {
         Some((whole, fraction)) => (whole, Some(fraction)),
         None => (unsigned, None),
     };
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    let well_formed = digits(whole) && fraction.is_none_or(digits);
-    // Không đếm số chữ số ở đây: `0.0000000000000000000000000001` (29 chữ số, kể cả số 0 đầu) là giá trị `Decimal`
-    // giữ được và tính ra được (nhân, chia) — từ chối nó thì dòng đã ghi không đọc lại được. `from_str_exact` từ
-    // chối đúng thứ không giữ được (tràn, hay quá 28 chữ số lẻ).
-    if !well_formed || text.len() > MAX_LENGTH {
-        return Err(invalid(text));
+    if !(digits(whole) && fraction.is_none_or(digits)) || text.len() > MAX_LENGTH {
+        return None;
     }
-    Decimal::from_str_exact(text).map_err(|_| invalid(text))
+    Decimal::from_str_exact(text).ok()
 }
 
 /// Value for a decimal-storing column: the normalized text form (`0.080` → `"0.08"`, `-0` → `"0"`), behaving
@@ -97,7 +107,9 @@ pub fn to_column(value: Decimal) -> String {
 /// Reads back a column written with [`to_column`]. An invalid string in the database is corrupt data: an
 /// internal error, not the caller's error.
 pub fn from_column(text: &str) -> Result<Decimal, Error> {
-    parse(text).map_err(|_| {
+    // Không giới hạn số chữ số như đầu vào: giá trị tính ra (nhân, chia, `Decimal::MAX`) có thể có 29 chữ số, ghi
+    // xuống được thì phải đọc lại được.
+    exact(text).ok_or_else(|| {
         Error::internal(format!(
             "stored decimal `{}` is malformed",
             text.chars().take(40).collect::<String>()
@@ -192,7 +204,7 @@ impl PartialSchema for DecimalString {
             .pattern(Some(PATTERN))
             .description(Some(
                 "A decimal number written as a string, like \"12.5\" or \"-0.08\": a dot before \
-                 the fraction, no thousands separators, no exponent, at most 28 digits after the dot.",
+                 the fraction, no thousands separators, no exponent, at most 28 significant digits.",
             ))
             .examples(["0.08"])
             .into()
@@ -207,8 +219,8 @@ fn invalid(text: &str) -> Error {
         ErrorKind::Validation,
         "decimal.invalid",
         "A decimal number must be a string like \"12.5\": digits, an optional dot and fraction, \
-         no comma, space, exponent or JSON number, at most 28 digits after the dot and at most \
-         79228162514264337593543950335; got {length} characters that are not one.",
+         no comma, space, exponent or JSON number, at most 28 significant digits; got {length} \
+         characters that are not one.",
     )
     .with_param("length", text.chars().count())
 }
@@ -317,8 +329,9 @@ mod tests {
         assert_eq!(to_column(dec("25345.50")), "25345.5");
         assert_eq!(from_column("0.08").unwrap(), dec("0.08"));
         assert!(from_column("abc").unwrap_err().code() != "decimal.invalid");
-        // Quá 28 chữ số lẻ: không giữ được, từ chối (không làm tròn ngầm).
+        // Quá 28 chữ số lẻ: không giữ được, từ chối (không làm tròn ngầm); số 0 đứng đầu không tính vào trần.
         assert_eq!(parse(&format!("0.{}1", "0".repeat(28))).unwrap_err().code(), "decimal.invalid");
+        assert!(parse(&format!("0.{}1", "0".repeat(27))).is_ok());
     }
 
     // Giá trị tính ra (nhân, chia, giá trị lớn nhất) ghi xuống cột thì đọc lại được — trước đây chuỗi 29 chữ số
@@ -333,7 +346,6 @@ mod tests {
             Decimal::MIN,
         ] {
             assert_eq!(from_column(&to_column(value)).unwrap(), value, "{value}");
-            assert_eq!(parse(&DecimalString(value).0.normalize().to_string()).unwrap(), value);
         }
     }
 
