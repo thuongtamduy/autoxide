@@ -887,3 +887,118 @@ async fn hoan_khoan_khong_tinh_khi_da_hua_hoan_tay_khong_ket() {
     .await
     .unwrap();
 }
+
+/// Cùng một số tài khoản ở hai ngân hàng (khoá duy nhất là BIN + số): biến động khớp theo (BIN, số) khi đối tác nêu BIN;
+/// không nêu BIN thì không đoán — vào hàng chờ đối soát. Trước đây khớp theo số rồi lấy tài khoản đầu tiên: tiền vào ngân
+/// hàng B bị ghi thu cho thanh toán chờ ở ngân hàng A.
+#[tokio::test]
+async fn cung_so_tai_khoan_hai_ngan_hang_khop_theo_bin() {
+    use autoxide_kernel::unstable::payment::BankBin;
+    TestDatabase::run(async |test| {
+        let (app, _feed, account) = setup(test).await;
+        let (status_code, other) = call(
+            &app,
+            "POST",
+            "/bank-accounts",
+            Some(json!({"bank_bin": "970415", "account_number": ACCOUNT,
+                        "account_name": "CUA HANG A", "feed_provider": "fake"})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::CREATED, "{other}");
+        let (status_code, created) = call(
+            &app,
+            "POST",
+            "/payments/vietqr",
+            Some(json!({"amount": {"amount": "150000", "currency": "VND"}, "description": "Order",
+                        "source_id": "O-1", "reference": "P-B", "bank_account_id": account})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::CREATED, "{created}");
+        let created = created["data"].clone();
+        let id = created["id"].as_str().unwrap().to_owned();
+        let code = created["transfer_code"].as_str().unwrap().to_owned();
+        let bin = |raw: &str| Some(BankBin::parse(raw).unwrap());
+
+        // Tiền vào tài khoản cùng số ở ngân hàng khác: không ghi thu cho thanh toán chờ ở ngân hàng của nó.
+        let elsewhere =
+            FakeBankFeed::credit("T-B1", ACCOUNT, vnd(150_000), &code).bank_bin(bin("970415"));
+        let (answer, stored) = push(&app, &[elsewhere]).await;
+        assert_eq!(answer, StatusCode::OK, "{stored}");
+        drain(&app).await;
+        assert_eq!(status(&app, &id).await, "pending");
+        assert_eq!(bank_balance(&app, &account).await, 0);
+        // Không nêu BIN, hai tài khoản cùng số: không đoán, mở mục chờ.
+        let unknown = FakeBankFeed::credit("T-B2", ACCOUNT, vnd(150_000), &code);
+        push(&app, &[unknown]).await;
+        drain(&app).await;
+        assert_eq!(status(&app, &id).await, "pending");
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 2, "{open:?}");
+        assert!(open.iter().all(|row| row["kind"] == "unmatched_credit"), "{open:?}");
+        // Tiền RA mơ hồ: bỏ qua như mọi khoản ra, không thành mục "tiền vào" ghi thu được.
+        let out = autoxide_kernel::unstable::payment::BankTransaction::new(
+            "T-B4",
+            ACCOUNT,
+            autoxide_kernel::unstable::payment::BankDirection::Debit,
+            vnd(150_000),
+            &code,
+            autoxide_kernel::time::Timestamp::now(),
+        );
+        push(&app, &[out]).await;
+        drain(&app).await;
+        assert_eq!(exceptions(&app).await.len(), 2);
+        // Đúng ngân hàng: khớp.
+        let right =
+            FakeBankFeed::credit("T-B3", ACCOUNT, vnd(150_000), &code).bank_bin(bin("970436"));
+        push(&app, &[right]).await;
+        drain(&app).await;
+        assert_eq!(status(&app, &id).await, "succeeded");
+        assert_eq!(bank_balance(&app, &account).await, 150_000);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khoản vào mơ hồ (không BIN, hai tài khoản cùng số) nằm ở hàng chờ kèm các tài khoản ứng viên; người quyết ghi được nó
+/// cho thanh toán chờ ở một trong các tài khoản đó (tiền đã vào đúng ngân hàng của thanh toán).
+#[tokio::test]
+async fn khoan_mo_ho_ghi_tay_duoc_cho_tai_khoan_ung_vien() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, account) = setup(test).await;
+        let (status_code, other) = call(
+            &app,
+            "POST",
+            "/bank-accounts",
+            Some(json!({"bank_bin": "970415", "account_number": ACCOUNT,
+                        "account_name": "CUA HANG A", "feed_provider": "fake"})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::CREATED, "{other}");
+        let (status_code, created) = call(
+            &app,
+            "POST",
+            "/payments/vietqr",
+            Some(json!({"amount": {"amount": "150000", "currency": "VND"}, "description": "Order",
+                        "source_id": "O-1", "reference": "P-M", "bank_account_id": account})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::CREATED, "{created}");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let code = created["data"]["transfer_code"].as_str().unwrap().to_owned();
+        push(&app, &[FakeBankFeed::credit("T-M1", ACCOUNT, vnd(150_000), &code)]).await;
+        drain(&app).await;
+        assert_eq!(status(&app, &id).await, "pending");
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["details"]["reason"], "ambiguous_account", "{open:?}");
+        assert_eq!(open[0]["details"]["candidate_bank_account_ids"].as_array().unwrap().len(), 2);
+        let uri = format!("/exceptions/{}/resolve", open[0]["id"].as_str().unwrap());
+        let (code_status, resolved) =
+            call(&app, "POST", &uri, Some(json!({"action": "match", "payment_id": id}))).await;
+        assert_eq!(code_status, StatusCode::OK, "{resolved}");
+        assert_eq!(status(&app, &id).await, "succeeded");
+        assert_eq!(bank_balance(&app, &account).await, 150_000);
+    })
+    .await
+    .unwrap();
+}

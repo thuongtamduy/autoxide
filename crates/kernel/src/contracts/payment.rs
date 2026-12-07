@@ -591,14 +591,14 @@ impl BankTransaction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BankAccountRef {
-    /// Bank BIN code (NAPAS), e.g. `970436`.
-    pub bank_bin: String,
+    /// The bank (NAPAS BIN), e.g. `970436`.
+    pub bank_bin: BankBin,
     pub account_number: String,
 }
 
 impl BankAccountRef {
-    pub fn new(bank_bin: impl Into<String>, account_number: impl Into<String>) -> Self {
-        BankAccountRef { bank_bin: bank_bin.into(), account_number: account_number.into() }
+    pub fn new(bank_bin: BankBin, account_number: impl Into<String>) -> Self {
+        BankAccountRef { bank_bin, account_number: account_number.into() }
     }
 }
 

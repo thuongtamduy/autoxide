@@ -214,14 +214,19 @@ impl SepayFeed {
         let reply = self.get(tenant, "/bank-accounts", &query, "find_bank_account").await?;
         let listed: ApiBankAccounts =
             serde_json::from_slice(&reply.body).map_err(|_| provider_unavailable())?;
-        listed
-            .data
-            .into_iter()
-            .find(|found| found.account_number == account_number)
-            .map(|found| found.id)
-            .ok_or_else(|| {
-                provider_rejected("this bank account is not linked to the SePay company")
-            })
+        // SePay không trả BIN ngân hàng của tài khoản: hai tài khoản cùng số (hai ngân hàng) thì không đoán — giao dịch
+        // của tài khoản này có thể bị ghi cho tài khoản kia.
+        let mut found =
+            listed.data.into_iter().filter(|found| found.account_number == account_number);
+        match (found.next(), found.next()) {
+            (Some(one), None) => Ok(one.id),
+            (Some(_), Some(_)) => Err(provider_rejected(
+                "SePay has several bank accounts with this number (at different banks); it cannot tell which one to read",
+            )),
+            (None, _) => {
+                Err(provider_rejected("this bank account is not linked to the SePay company"))
+            }
+        }
     }
 }
 

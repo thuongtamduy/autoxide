@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 
 use autoxide_invoices::api::{Buyer, Invoices, NewDocument, NewDocumentLine};
 
-const PERMISSIONS: [&str; 6] = [
+const PERMISSIONS: [&str; 7] = [
     "invoices.read",
+    "invoices.correct",
     "invoices.write",
     "invoices.issue",
     "invoices.series_manage",
@@ -182,6 +183,45 @@ async fn chung_tu_phat_hanh_duoc_gui_qua_sepay_va_duoc_chap_nhan() {
         // Client secret không xuất hiện ở đâu trong câu trả lời của API cài đặt.
         let (_, listed) = call(&app, Method::GET, "/api/v1/kernel/settings?group=connection", None).await;
         assert!(!listed.to_string().contains("secret-one"), "{listed}");
+
+        // Điều chỉnh GIẢM qua SePay: phải ra `decrease` (trước đây số tiền lưu là độ lớn nên bộ nối đoán thành
+        // `increase` — sai chứng từ thuế), và đúng số: dòng giá gồm thuế 3 × 10.001 đ (đơn giá chưa thuế làm tròn lên,
+        // phần dư là chiết khấu) cộng thuế đúng bằng 30.003 đ, không lệch đồng nào.
+        let adjust = format!("/api/v1/invoices/documents/{}/adjust", found.id);
+        let (status, adjustment) = call(
+            &app,
+            Method::POST,
+            &adjust,
+            Some(json!({"reference": "ADJ-1", "direction": "decrease", "lines": [
+                {"description": "Discount", "kind": "service", "unit_price": {"amount": "50000", "currency": "VND"},
+                 "tax_category": "vat.standard"},
+                {"description": "Box returned", "quantity": "3", "unit_price": {"amount": "10001", "currency": "VND"},
+                 "tax_category": "vat.standard", "prices_include_tax": true}]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{adjustment}");
+        let adjustment_id = adjustment["data"]["id"].as_str().unwrap().to_owned();
+        server.reply("POST", "/v1/invoices/adjust", 200, json!({"success": true, "data": {"tracking_code": "trk-2",
+            "tracking_url": "https://einvoice-api.sepay.vn/v1/invoices/adjust/check/trk-2"}}));
+        server.reply("GET", "/v1/invoices/adjust/check/trk-2", 200, json!({"success": true, "data": {"status": "Pending", "message": "Đang xử lý"}}));
+        let (status, body) = call(&app, Method::POST, &format!("/api/v1/invoices/documents/{adjustment_id}/issue"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        drain(&app).await;
+        let seen = server.take_requests();
+        let adjusted = seen.iter().find(|request| request.path == "/v1/invoices/adjust").expect("the adjustment was sent");
+        let sent = adjusted.json();
+        assert_eq!(sent["adjustment_type"], "decrease", "{sent}");
+        assert_eq!(sent["original_invoice_reference_code"], found.id.to_string());
+        let items = sent["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2, "{sent}");
+        // Dòng giảm gửi số âm như mẫu "decrease" của SePay; số lượng giữ dương.
+        assert_eq!((&items[0]["unit_price"], &items[0]["tax_amount"]), (&json!(-50_000), &json!(-5_000)), "{sent}");
+        assert!(items[0].get("discount_amount").is_none(), "{sent}");
+        assert_eq!(items[1]["quantity"], 3, "{sent}");
+        assert_eq!(amount(&items[1]) + tax(&items[1]), -30_003, "{sent}");
+        let total: i64 = items.iter().map(|item| amount(item) + tax(item)).sum();
+        assert_eq!(sent["total_amount"], total, "{sent}");
+        assert_eq!(total, -(55_000 + 30_003));
     })
     .await
     .unwrap();
