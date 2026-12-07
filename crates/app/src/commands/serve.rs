@@ -220,6 +220,9 @@ const PLACEMENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_sec
 /// Thời gian tối thiểu việc nền có để dừng khi tắt máy, dù request đã dùng hết `shutdown_grace`.
 const BACKGROUND_FLOOR: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Thời gian thêm, sau hạn của việc nền, để worker trả job nó vừa dừng về hàng đợi.
+const PUT_BACK: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Phục vụ tới khi `shutdown` hoàn thành, rồi đóng kết nối database.
 async fn run_server<F>(runtime: Runtime, listeners: Listeners, shutdown: F) -> Result<(), String>
 where
@@ -243,6 +246,9 @@ where
     // các request cuối cùng vẫn được làm. Việc chưa làm nằm lại trong database, lần
     // chạy sau làm tiếp — không mất.
     let (stop_background, background_stopped) = tokio::sync::watch::channel(false);
+    // Hạn chót của việc nền, gửi lúc tắt máy: worker dừng job còn chạy tới hạn đó và trả chúng về hàng đợi.
+    let (cut_off_background, background_cut_off) =
+        tokio::sync::watch::channel(None::<tokio::time::Instant>);
     let mut background = tokio::task::JoinSet::new();
     // `/metrics` trên port riêng: phục vụ tới khi việc nền dừng (sau máy chủ API), để máy thu số
     // đo vẫn đọc được trong lúc rút.
@@ -274,9 +280,21 @@ where
             let _ = stopped.wait_for(|stop| *stop).await;
         }));
         let mut stopped = background_stopped.clone();
-        background.spawn(worker.run(async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
-        }));
+        let mut cut_off = background_cut_off.clone();
+        background.spawn(worker.run(
+            async move {
+                let _ = stopped.wait_for(|stop| *stop).await;
+            },
+            async move {
+                // Chép `Instant` ra (kiểu `Copy`): guard của kênh `watch` không được giữ qua `.await`.
+                let deadline = cut_off.wait_for(Option::is_some).await.ok().and_then(|at| *at);
+                match deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    // Kênh đóng mà chưa có hạn: không bao giờ cắt (bên gửi sống tới cuối hàm này).
+                    None => std::future::pending().await,
+                }
+            },
+        ));
         // Gauge tồn đọng (bước 39): chỉ khi có `/metrics`, và chỉ ở tiến trình chạy việc nền —
         // tiến trình chỉ phục vụ API không đặt cùng gauge lần nữa (Prometheus sẽ thấy chuỗi trùng).
         if config.http.metrics {
@@ -386,11 +404,14 @@ where
     let finished = detached::wait(&detached, deadline).await;
     let _ = stop_background.send(true);
     // Việc nền (worker chờ job đang chạy xong, có job hẹn tới vài giờ) cũng có hạn: cùng hạn `shutdown_grace`, tối thiểu
-    // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Quá hạn thì dừng chúng — job bị dừng được chạy lại khi hết
-    // lease, như khi máy chết — để còn đóng database và đẩy log/trace trước khi orchestrator SIGKILL.
+    // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Tới hạn, worker dừng job còn chạy và trả chúng về hàng đợi
+    // (worker khác nhận ngay, không chờ hết lease 5 phút); quá thêm `PUT_BACK` thì dừng mọi việc nền — để còn đóng
+    // database và đẩy log/trace trước khi orchestrator SIGKILL.
     let background_deadline = deadline.max(tokio::time::Instant::now() + BACKGROUND_FLOOR);
+    let _ = cut_off_background.send(Some(background_deadline));
     let background_finished = loop {
-        match tokio::time::timeout_at(background_deadline, background.join_next()).await {
+        match tokio::time::timeout_at(background_deadline + PUT_BACK, background.join_next()).await
+        {
             Ok(Some(Ok(()))) => {}
             Ok(Some(Err(error))) => {
                 tracing::error!(error = %error, "background work stopped abnormally");

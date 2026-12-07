@@ -472,7 +472,7 @@ fn moving_delay(times: u32) -> SignedDuration {
 }
 
 /// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
-async fn put_back_after(
+pub(super) async fn put_back_after(
     database: &Database,
     table: &str,
     worker: &str,

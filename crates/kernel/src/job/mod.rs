@@ -25,6 +25,7 @@ pub(crate) mod claim;
 mod execute;
 mod migration;
 pub(crate) mod queue;
+mod running;
 pub(crate) mod runs;
 pub(crate) mod worker;
 

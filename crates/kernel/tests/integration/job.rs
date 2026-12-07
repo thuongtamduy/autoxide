@@ -434,9 +434,12 @@ async fn job_cham_khong_giu_cac_job_khac() {
         }
         let worker = modules.worker(2).unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let task = tokio::spawn(worker.run(async move {
-            let _ = stopped.await;
-        }));
+        let task = tokio::spawn(worker.run(
+            async move {
+                let _ = stopped.await;
+            },
+            std::future::pending(),
+        ));
         // Ba job nhanh xong trong khi job chậm (1,5 giây) còn chạy.
         let started = std::time::Instant::now();
         while recorder.runs.lock().unwrap().len() < 3 {
@@ -452,6 +455,50 @@ async fn job_cham_khong_giu_cac_job_khac() {
         stop.send(()).unwrap();
         task.await.unwrap();
         assert_eq!(recorder.runs.lock().unwrap().len(), 4);
+    })
+    .await
+    .unwrap();
+}
+
+/// Dừng mà không chờ được job đang chạy (tắt máy quá hạn): job bị cắt ngang về lại hàng đợi ngay, lần chạy dở không
+/// tính — worker khác nhận nó luôn, không phải chờ hết lease (5 phút) như khi máy chết.
+#[tokio::test]
+async fn job_bi_cat_khi_dung_ve_lai_hang_doi_ngay() {
+    TestDatabase::run(async |test| {
+        let (database, modules, recorder) = setup(test, Vec::new()).await;
+        let id = enqueue(&database, "slow", EnqueueOptions::default()).await.unwrap();
+        let worker = modules.worker(1).unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let (cut, cut_off) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(worker.run(
+            async move {
+                let _ = stopped.await;
+            },
+            async move {
+                let _ = cut_off.await;
+            },
+        ));
+        // Chờ worker nhận job (lần chạy thứ nhất được tính lúc nhận).
+        let pending = || async {
+            modules.worker(1).unwrap().list("reports", JobStatus::Pending, 10).await.unwrap()
+        };
+        let started = std::time::Instant::now();
+        while pending().await.iter().all(|job| job.attempts == 0) {
+            assert!(started.elapsed() < Duration::from_secs(5), "the job is never claimed");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        stop.send(()).unwrap();
+        cut.send(()).unwrap();
+        // Job chậm (1,5 giây) bị dừng chứ không được chờ.
+        tokio::time::timeout(Duration::from_millis(1000), task).await.unwrap().unwrap();
+        assert!(recorder.runs.lock().unwrap().is_empty());
+
+        let back = pending().await;
+        assert_eq!(back.iter().map(|job| (job.id, job.attempts)).collect::<Vec<_>>(), [(id, 0)]);
+        assert!(back[0].run_at <= Timestamp::now());
+        assert_eq!(modules.worker(1).unwrap().run_once().await.unwrap(), 1);
+        let runs = recorder.runs.lock().unwrap();
+        assert_eq!(runs.iter().map(|run| (run.id, run.attempt)).collect::<Vec<_>>(), [(id, 1)]);
     })
     .await
     .unwrap();

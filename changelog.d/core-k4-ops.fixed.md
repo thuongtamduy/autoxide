@@ -6,7 +6,9 @@
   command can simply be run again; `restore` holds the target's migration lock while it works, and refuses a
   backup whose `files` directory or `database.sqlite` is a symbolic link, or that holds a special file.
 - `autoxide serve`: on shutdown, background work (jobs) gets the same `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (at least
-  five seconds) and is then stopped, so the database closes and logs are flushed; a second stop signal exits at once.
+  five seconds) and is then stopped, so the database closes and logs are flushed; the jobs stopped this way go back
+  to the queue at once, not counted as a try, so another worker runs them without waiting for their lease to end; a
+  second stop signal exits at once.
 - `autoxide serve`: when the generated password of the first administrator cannot be written, no account is created.
 - `autoxide upgrade` checks that it still holds the migration lock right before migrating (after a long backup);
   `autoxide migrate down` takes the migration lock like `up`.
