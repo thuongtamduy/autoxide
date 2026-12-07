@@ -229,7 +229,9 @@ pub trait SearchBackend: Send + Sync {
 /// Where a module supplies the documents of one kind (read from the module's own tables).
 #[async_trait::async_trait]
 pub trait SearchSource: Send + Sync {
-    /// Current documents of the records `ids`; a deleted record is absent (and dropped from the index).
+    /// Current documents of the records `ids`; a deleted record is absent (and dropped from the index). Read the
+    /// latest commit (`read_latest()`), not a read replica: the sync job runs right after the change commits, and a
+    /// version read from a lagging replica would stay in the index.
     async fn load(&self, tenant: &TenantContext, ids: &[Uuid]) -> Result<Vec<SearchDoc>, Error>;
     /// Up to `limit` documents with ID greater than `after`, in ascending ID order (index rebuild).
     async fn scan(
