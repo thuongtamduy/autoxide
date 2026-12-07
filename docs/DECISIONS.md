@@ -1194,7 +1194,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Hỗ trợ dài hạn: minor mới nhất nhận mọi bản sửa; minor trước nhận vá bảo mật 3 tháng; minor cuối của major trước 6 tháng; vá ngược qua nhánh `release/X.Y`. Trước 1.0 chỉ minor mới nhất. Mục tiêu, không SLA.
 
 ### Môi trường phát triển
-- Rust edition 2024, toolchain ghim 1.100.0 (máy dev, CI, Docker cùng bản); MSRV `1.99`, nâng khi code cần.
+- Rust edition 2024, toolchain ghim 1.100.1 (máy dev, CI, Docker cùng bản); MSRV `1.99`, nâng khi code cần.
 - Máy cloud: `scripts/cloud-setup.sh` là nguồn duy nhất cài toolchain và công cụ gate (binary dựng sẵn, ghim phiên bản + SHA-256, khớp CI), gọi từ setup script môi trường (`--warm --prebuild-budget=240`) và hook SessionStart; hook chạy `--prebuild-bg` dựng nền clippy + binary `autoxide` (một bản một lúc bằng `flock`, đĩa < 15 GB thì bỏ); bật PostgreSQL 16 cục bộ nếu có.
 - `.devcontainer`: docker compose với `postgres:16-alpine`, `postCreateCommand` gọi `cloud-setup.sh --warm`.
 - Docker: build multi-stage với cargo-chef, chạy `debian:trixie-slim` không root (uid 10001), dữ liệu ở volume `/var/lib/autoxide/data`; `compose.yml` có service `upgrade` chạy trước `app` (`serve` mặc định không tự migrate), chỉ mở cổng trên `127.0.0.1`.

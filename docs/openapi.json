@@ -117258,7 +117258,7 @@
         ]
       },
       "post": {
-        "description": "Requires `auth.delegations.manage` in the parent tenant. People holding the role at this\ntenant's root unit then call the API with their usual credentials and the header\n`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the\nchild. Every change they make there is recorded with the delegation as the way in.\nRevoking takes effect at their next request.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at\nleast as widely as the role gives it (as for giving the role). People holding the role at this\ntenant's root unit then call the API with their usual credentials and the header\n`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the\nchild. Every change they make there is recorded with the delegation as the way in.\nRevoking takes effect at their next request.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_grant_delegation",
         "parameters": [
           {
@@ -117344,7 +117344,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.delegations.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.delegations.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`)."
           },
           "422": {
             "content": {

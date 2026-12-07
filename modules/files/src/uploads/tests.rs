@@ -91,7 +91,9 @@ async fn tai_thang_roi_xac_nhan_tao_ban_ghi() {
         let started =
             files.start_upload(&tenant, &ada, request("big.txt", b"hello")).await.unwrap();
         assert_eq!(started.link.method, "PUT");
-        assert_eq!(started.link.url, format!("memory://files/{}", started.upload.id));
+        // Link ghi vào khoá tạm, không vào chỗ cuối `files/<id>` của file.
+        assert!(started.link.url.starts_with("memory://files/"), "{}", started.link.url);
+        assert_ne!(started.link.url, format!("memory://files/{}", started.upload.id));
         assert!(started.link.headers.contains(&("content-type".into(), "text/plain".into())));
         let id = started.upload.id;
 
@@ -143,13 +145,19 @@ async fn sai_co_hay_hash_bi_xoa() {
                 (error.kind(), error.code()),
                 (ErrorKind::Validation, "files.upload_mismatch")
             );
-            assert!(storage.bytes(&format!("files/{id}")).is_none());
+            let staging = url.strip_prefix("memory://").unwrap();
+            assert!(storage.bytes(staging).is_none(), "nội dung sai bị xoá");
         }
         let error = {
             storage.put_presigned(&url, &b"hello!"[..]);
             files.complete_upload(&tenant, &ada, id).await.unwrap_err()
         };
-        assert!(error.message().contains("size is 6 bytes, not 5"), "{}", error.message());
+        assert!(error.message().contains("size is more than 5 bytes"), "{}", error.message());
+        let error = {
+            storage.put_presigned(&url, &b"hell"[..]);
+            files.complete_upload(&tenant, &ada, id).await.unwrap_err()
+        };
+        assert!(error.message().contains("size is 4 bytes, not 5"), "{}", error.message());
 
         storage.put_presigned(&url, &b"hello"[..]);
         assert!(matches!(
@@ -278,9 +286,9 @@ async fn khoa_luu_co_tien_to_khach() {
         let error = files.complete_upload(&ours, &ada, started.upload.id).await.unwrap_err();
         assert_eq!(error.code(), "files.upload_not_found");
         storage.put_presigned(&started.link.url, &b"x"[..]);
+        assert!(files.complete_upload(&other, &ada, started.upload.id).await.is_ok());
         let store = TenantStorage::new(storage.clone(), &other);
         assert!(store.head(&format!("files/{}", started.upload.id)).await.unwrap().is_some());
-        assert!(files.complete_upload(&other, &ada, started.upload.id).await.is_ok());
     })
     .await
     .unwrap();
@@ -325,13 +333,13 @@ async fn tai_thang_len_s3_that() {
         assert!(response.status().is_success(), "{}", response.status());
 
         let key = format!("files/{}", started.upload.id);
-        assert_eq!(storage.head(&key).await.unwrap().unwrap().size, content.len() as u64);
         let Completed::Created(file) =
             files.complete_upload(&tenant, &ada, started.upload.id).await.unwrap()
         else {
             panic!("expected a new file")
         };
         assert_eq!(file.sha256, sha(&content));
+        assert_eq!(storage.head(&key).await.unwrap().unwrap().size, content.len() as u64);
         assert!(storage.head("files/none").await.unwrap().is_none());
         storage.delete(&key).await.unwrap();
     })
@@ -351,6 +359,148 @@ async fn nguoi_quan_ly_xac_nhan_luot_cua_nguoi_khac() {
         let manager = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
         let completed = files.complete_upload(&tenant, &manager, started.upload.id).await;
         assert!(matches!(completed, Ok(Completed::Created(_))), "{completed:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Link tải lên còn hạn sau khi đã xác nhận: PUT lại qua link không đổi được nội dung của file đã xác nhận (nơi lưu
+/// không kiểm hash vẫn nhận PUT): nội dung tải xuống vẫn khớp `sha256` đã lưu.
+#[tokio::test]
+async fn put_lai_sau_xac_nhan_khong_doi_noi_dung_file() {
+    TestDatabase::run(async |test| {
+        let (files, storage, database) = presigning(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
+        storage.put_presigned(&started.link.url, &b"hello"[..]);
+        let Completed::Created(file) =
+            files.complete_upload(&tenant, &ada, started.upload.id).await.unwrap()
+        else {
+            panic!("expected a new file")
+        };
+        storage.put_presigned(&started.link.url, &b"evil content, much longer"[..]);
+        let stored = storage.bytes(&crate::entity::storage_key(file.id)).unwrap();
+        assert_eq!(&stored[..], b"hello");
+        assert_eq!(sha(&stored), file.sha256);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi lưu giả cấp link, giữ lần `put` ĐẦU TIÊN lại cho tới khi test cho chạy tiếp: để xen một lệnh xác nhận khác vào
+/// giữa lúc lệnh đầu đang chép.
+struct HeldFirstPut {
+    inner: Arc<MemoryStorage>,
+    hold: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    reached: tokio::sync::Notify,
+}
+
+#[autoxide_kernel::async_trait]
+impl Storage for HeldFirstPut {
+    async fn put(
+        &self,
+        key: &str,
+        content: autoxide_kernel::unstable::storage::ByteStream,
+    ) -> Result<u64, autoxide_kernel::error::Error> {
+        let held = self.hold.lock().unwrap().take();
+        if let Some(release) = held {
+            self.reached.notify_one();
+            let _ = release.await;
+        }
+        self.inner.put(key, content).await
+    }
+    async fn get(
+        &self,
+        key: &str,
+    ) -> Result<Option<autoxide_kernel::unstable::storage::StoredFile>, autoxide_kernel::error::Error>
+    {
+        self.inner.get(key).await
+    }
+    async fn delete(&self, key: &str) -> Result<(), autoxide_kernel::error::Error> {
+        self.inner.delete(key).await
+    }
+    async fn keys(&self) -> Result<Vec<String>, autoxide_kernel::error::Error> {
+        self.inner.keys().await
+    }
+    async fn presign_upload(
+        &self,
+        key: &str,
+        constraints: &UploadConstraints,
+        ttl: std::time::Duration,
+    ) -> Result<
+        Option<autoxide_kernel::unstable::storage::PresignedUpload>,
+        autoxide_kernel::error::Error,
+    > {
+        self.inner.presign_upload(key, constraints, ttl).await
+    }
+}
+
+/// Hai lệnh xác nhận chạy chồng nhau, nội dung ở khoá tạm bị đổi giữa chừng (nơi lưu không kiểm hash): lệnh đọc phải
+/// nội dung sai không bao giờ ghi nó đè lên file mà lệnh kia đã xác nhận.
+#[tokio::test]
+async fn xac_nhan_chong_nhau_khong_ghi_de_noi_dung_da_xac_nhan() {
+    TestDatabase::run(async |test| {
+        let memory = Arc::new(MemoryStorage::new());
+        memory.presign(true);
+        let (release, held) = tokio::sync::oneshot::channel();
+        let storage = Arc::new(HeldFirstPut {
+            inner: memory.clone(),
+            hold: std::sync::Mutex::new(Some(held)),
+            reached: tokio::sync::Notify::new(),
+        });
+        let (files, database) = service_on(test, no_limits(), storage.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
+        let id = started.upload.id;
+        // Lệnh B đọc nội dung sai rồi bị giữ ở lần ghi đầu tiên.
+        memory.put_presigned(&started.link.url, &b"jello"[..]);
+        let (in_b, tenant_b, ada_b) = (files.clone(), tenant.clone(), ada.clone());
+        let late = tokio::spawn(async move { in_b.complete_upload(&tenant_b, &ada_b, id).await });
+        storage.reached.notified().await;
+        // Lệnh A chạy trọn với nội dung đúng.
+        memory.put_presigned(&started.link.url, &b"hello"[..]);
+        let Completed::Created(file) = files.complete_upload(&tenant, &ada, id).await.unwrap()
+        else {
+            panic!("expected a new file")
+        };
+        release.send(()).unwrap();
+        let _ = late.await.unwrap();
+        let stored = memory.bytes(&crate::entity::storage_key(file.id)).unwrap();
+        assert_eq!(&stored[..], b"hello", "nội dung đã xác nhận bị ghi đè");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt bắt đầu trước khi có khoá tạm (khoá lưu là chính chỗ cuối `files/<id>`): xác nhận vẫn tạo bản ghi và giữ
+/// nguyên nội dung — không chép đè, không xoá.
+#[tokio::test]
+async fn luot_cu_ghi_thang_cho_cuoi_van_xac_nhan_duoc() {
+    TestDatabase::run(async |test| {
+        let (files, storage, database) = presigning(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let id = Uuid::now_v7();
+        let key = crate::entity::storage_key(id);
+        let new = NewDirectUpload::new(
+            id,
+            ada.user_id(),
+            key.clone(),
+            5,
+            sha(b"hello"),
+            Timestamp::now() + Duration::from_hours(1),
+        )
+        .name("a.txt")
+        .content_type("text/plain");
+        let transaction = tenant.db().begin_write().await.unwrap();
+        files.uploads.insert(&transaction, &tenant, new).await.unwrap();
+        transaction.commit().await.unwrap();
+        storage.put_presigned(&format!("memory://{key}"), &b"hello"[..]);
+        let completed = files.complete_upload(&tenant, &ada, id).await.unwrap();
+        assert!(matches!(completed, Completed::Created(_)));
+        assert_eq!(&storage.bytes(&key).unwrap()[..], b"hello");
     })
     .await
     .unwrap();

@@ -75,8 +75,9 @@ khách bằng lần cấp hỗ trợ phải thoả điều kiện của membersh
 Khách cha có `auth.guardrails.manage` đặt `max_permissions` cho khách con bằng `PUT /api/v1/auth/guardrails/{tenant_id}`;
 `GET` liệt kê, `DELETE` gỡ, `GET /guardrails/applied` cho biết rào đang áp lên bạn. Rào hiệu lực là giao của mọi rào
 trên đường từ gốc. Permission ngoài rào thì không role nào của khách con cấp được, kể cả `admin`
-(`permission_denied`, `reason: outside_guardrail`). Rào áp mọi đường vào: phiên, API key, uỷ quyền, vào hỗ trợ. Cài
-đặt một khách không có rào.
+(`permission_denied`, `reason: outside_guardrail`). Rào áp mọi đường vào: phiên, API key, uỷ quyền, vào hỗ trợ, và
+người xem của phiên "xem như" đang mở (kiểm lại mỗi request). Cài đặt một khách không có rào. Cấp uỷ quyền cần quyền
+gán role đó (403 `auth.role_beyond_you`).
 
 ### API key và phạm vi
 
@@ -221,7 +222,8 @@ thẩm quyền). Khách chọn chế độ (bảng `auth_support_policy`, mỗi 
   `support` còn hạn và huỷ yêu cầu đang chờ; lần cấp từ trước lần đổi gần nhất không sống lại.
 - **Yêu cầu**: `POST /api/v1/auth/support-requests` (`auth.support.request`, chỉ ở khách nền tảng) `{tenant_id, role_id,
   scope, hours (1–4, cố định), reason (10–500), ticket_reference? (≤ 64)}`. Người xin chỉ xin được role có mọi permission
-  mà họ giữ. Chờ 24 giờ; `GET /support-requests[/{id}]`, `POST /support-requests/{id}/cancel` (chỉ người xin; 409
+  mà họ giữ ở gốc khách nền tảng, ít nhất rộng bằng role cho (có permission chỉ ở một nhánh thì không đủ; cấp thẳng cũng
+  theo luật này). Chờ 24 giờ; `GET /support-requests[/{id}]`, `POST /support-requests/{id}/cancel` (chỉ người xin; 409
   `auth.support_request_closed`).
 - **Duyệt**: khách thấy yêu cầu duyệt loại `auth.support_access` ở `/kernel/approvals`; quyết định cần
   `auth.support_access.approve` ở nút gốc và step-up. Duyệt xong → lần cấp đúng phạm vi và số giờ đã xin; permission

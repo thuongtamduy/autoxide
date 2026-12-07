@@ -350,3 +350,104 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
     .await
     .unwrap();
 }
+
+/// Rào của khách cha bỏ `auth.view_as` giữa một phiên "xem như" đang mở: request kế của phiên bị dừng, như khi người
+/// xem mất quyền — rào áp cho mọi đường vào, kể cả lần kiểm lại người xem.
+#[tokio::test]
+async fn rao_bo_quyen_xem_nhu_thi_phien_dang_mo_dung() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("parent")
+            .tenant("child")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let child = app.tenant("child").await.unwrap();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .bind("up", parent.id().as_uuid())
+            .bind("down", child.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let mid = admin_of(&services, &app, &parent, "parent").await;
+        let young = admin_of(&services, &app, &child, "child").await;
+        let input = NewUser {
+            email: "clerk@child.example".to_owned(),
+            name: "Clerk".to_owned(),
+            password: None,
+        };
+        let clerk = services.users.create(&child, Actor::system(), input).await.unwrap().id;
+
+        let (status, opened) =
+            call(&app, "POST", "/view-as", &young, Some(json!({"target_user_id": clerk}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let view = opened["data"]["token"].as_str().unwrap().to_owned();
+        let (status, _) = call(&app, "GET", "/me", &view, None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let rail = format!("/guardrails/{}", child.id().as_uuid());
+        let body = json!({"max_permissions": ["auth.users.read"]});
+        let (status, set) = call(&app, "PUT", &rail, &mid, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+        let (status, ended) = call(&app, "GET", "/me", &view, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
+        assert_eq!(ended["code"], "auth.view_as_session_ended");
+    })
+    .await
+    .unwrap();
+}
+
+/// Admin của một khách có rào vẫn uỷ quyền được role `admin` xuống khách con: phần nằm ngoài rào thì không ai trong
+/// khách có, nên không phải "quyền bạn không có" (rào của khách con đã gồm rào này, phần ngoài rào không lọt sang).
+#[tokio::test]
+async fn admin_khach_co_rao_uy_quyen_duoc_xuong_khach_con() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("grandpa")
+            .tenant("parent")
+            .tenant("child")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let grandpa = app.tenant("grandpa").await.unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let child = app.tenant("child").await.unwrap();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
+            control
+                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .bind("up", up.id().as_uuid())
+                .bind("down", down.id().as_uuid())
+                .execute()
+                .await
+                .unwrap();
+        }
+        control.commit().await.unwrap();
+        let old = admin_of(&services, &app, &grandpa, "grandpa").await;
+        let mid = admin_of(&services, &app, &parent, "parent").await;
+        let rail = format!("/guardrails/{}", parent.id().as_uuid());
+        let body = json!({"max_permissions": ["auth.roles.read", "auth.delegations.manage", "auth.users.read"]});
+        let (status, set) = call(&app, "PUT", &rail, &old, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+        let (status, roles) = call(&app, "GET", "/roles", &mid, None).await;
+        assert_eq!(status, StatusCode::OK, "{roles}");
+        let admin = roles["data"].as_array().unwrap().iter().find(|role| role["all_permissions"] == true).unwrap()["id"].clone();
+        let body = json!({"child_tenant_id": child.id().as_uuid(), "role_id": admin, "reason": "Run the child shop"});
+        let (status, granted) = call(&app, "POST", "/delegations", &mid, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+    })
+    .await
+    .unwrap();
+}

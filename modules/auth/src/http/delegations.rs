@@ -197,7 +197,8 @@ async fn list_child_tenants(
 
 /// Let holders of a role work in a child tenant.
 ///
-/// Requires `auth.delegations.manage` in the parent tenant. People holding the role at this
+/// Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at
+/// least as widely as the role gives it (as for giving the role). People holding the role at this
 /// tenant's root unit then call the API with their usual credentials and the header
 /// `Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the
 /// child. Every change they make there is recorded with the delegation as the way in.
@@ -213,7 +214,7 @@ async fn list_child_tenants(
     responses(
         (status = 201, description = "The delegation is in force.", body = Data<DelegationResponse>, headers(("Location" = String, description = "Address of the new delegation."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.delegations.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.delegations.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
         (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`.", body = Problem),
     )
 )]
