@@ -351,3 +351,31 @@ async fn cam_o_khach_nha_ap_ca_khi_vao_khach_con() {
     .await
     .unwrap();
 }
+
+/// Uỷ quyền là trao quyền ở khách con cho những người giữ role: người cấp phải có mọi quyền của role, ít nhất rộng bằng
+/// (như khi gán role) — người chỉ có `auth.delegations.manage` không mở được quyền mình không có.
+#[tokio::test]
+async fn nguoi_cap_uy_quyen_phai_bao_role() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let delegator = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "delegator".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.delegations.manage".to_owned()],
+            grants: Vec::new(),
+        };
+        let delegator = services.roles.create(&chain.parent, Actor::system(), delegator).await.unwrap();
+        let clerk = person(&services, &chain.parent, "clerk@parent.example").await;
+        services.roles.set_user_roles(&chain.parent, Actor::system(), clerk, vec![delegator.id]).await.unwrap();
+        let clerk = sign_in(&chain.app, "parent", "clerk@parent.example").await;
+
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Customer care"});
+        let (status, refused) = call(&chain, "POST", "/delegations", &clerk, None, Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "auth.role_beyond_you", "{refused}");
+    })
+    .await
+    .unwrap();
+}

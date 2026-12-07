@@ -18413,7 +18413,8 @@ type Mutation {
 	"""
 	Let holders of a role work in a child tenant.
 	
-	Requires `auth.delegations.manage` in the parent tenant. People holding the role at this
+	Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at
+	least as widely as the role gives it (as for giving the role). People holding the role at this
 	tenant's root unit then call the API with their usual credentials and the header
 	`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the
 	child. Every change they make there is recorded with the delegation as the way in.

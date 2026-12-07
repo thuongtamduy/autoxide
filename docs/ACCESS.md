@@ -84,7 +84,8 @@ A parent tenant holding `auth.guardrails.manage` sets `max_permissions` for a ch
 shows what applies to you. The effective guardrail is the intersection of every guardrail on the path from
 the root. A permission outside it cannot be given by any role of the child, `admin` included
 (`permission_denied`, `reason: outside_guardrail`). It applies to every way in: sessions, API keys, delegation,
-support access. Single-tenant installs have no guardrails.
+support access, and the viewer of an open "view as" session (checked again on each request). Single-tenant installs
+have no guardrails. Granting a delegation needs the right to give its role (403 `auth.role_beyond_you`).
 
 ### API keys and scope
 
@@ -245,7 +246,9 @@ authority's order). The tenant chooses the mode (table `auth_support_policy`, on
   before the latest change never comes back.
 - **Request**: `POST /api/v1/auth/support-requests` (`auth.support.request`, platform tenant only)
   `{tenant_id, role_id, scope, hours (1–4, fixed), reason (10–500), ticket_reference? (≤ 64)}`. The requester
-  can only ask for a role whose permissions they all hold. It waits 24 hours; `GET /support-requests[/{id}]`,
+  can only ask for a role whose permissions they all hold at the root of the platform tenant, at least as widely
+  as the role gives them (a permission held only in one branch is not enough; the same rule for a direct grant). It
+  waits 24 hours; `GET /support-requests[/{id}]`,
   `POST /support-requests/{id}/cancel` (only the requester; 409 `auth.support_request_closed`).
 - **Approval**: the tenant sees an approval request of kind `auth.support_access` in `/kernel/approvals`;
   deciding needs `auth.support_access.approve` at the root and step-up. Approved → a grant with the asked
