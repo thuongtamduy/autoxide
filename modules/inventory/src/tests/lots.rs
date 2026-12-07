@@ -240,3 +240,133 @@ async fn chuyen_kho_giu_lo_va_serial() {
     .await
     .unwrap();
 }
+
+/// Hai lần xuất cùng lúc từ cùng các lô (FEFO): bên đến sau phải thấy số lô mới nhất (khoá dòng lô),
+/// không được báo `lot_unavailable` khi lô sau còn đủ. Trước đây Postgres (READ COMMITTED) đọc lô
+/// không khoá nên bên sau trừ lô đã hết và lỗi 409.
+#[tokio::test]
+async fn hai_lan_xuat_lo_cung_luc_deu_duoc() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let milk = shop.catalog.add(|variant| variant.lot_tracked = true);
+        let a = shop.tree.a.as_uuid();
+        for (code, expires, quantity) in [("L-SOON", 10, 5), ("L-LATE", 60, 40)] {
+            let line = json!({"variant_id": milk, "quantity": quantity, "reason_code": "found",
+                              "lot_code": code, "expires_on": day(expires)});
+            let (status, made) = add(&shop, a, line).await;
+            assert_eq!(status, StatusCode::CREATED, "{made}");
+        }
+        let api = shop.api::<dyn Inventory>().unwrap();
+        let tenant = shop.default_tenant();
+        for _ in 0..5 {
+            let mut held = Vec::new();
+            for _ in 0..4 {
+                held.push(
+                    api.reserve(&tenant, &reserve(shop.tree.a, milk, 2))
+                        .await
+                        .unwrap()
+                        .into_inner(),
+                );
+            }
+            let fulfils = held.iter().map(|held| {
+                let (api, tenant) = (api.clone(), tenant.clone());
+                let request =
+                    FulfilRequest::new(held.order_id, "s1", vec![FulfilLine::new("1", 2)]);
+                async move { api.fulfil(&tenant, &request).await }
+            });
+            for outcome in join_all(fulfils).await {
+                assert!(outcome.is_ok(), "{:?}", outcome.err());
+            }
+        }
+        // 5 lượt × 4 đơn × 2 = 40 ra: hết 5 của lô sớm, 35 của lô sau.
+        assert_eq!(level(&shop, shop.tree.a, milk).await["on_hand"], 5);
+        let after = lots(&shop, &format!("org_id={a}")).await;
+        let total: i64 = after.iter().map(|lot| lot["on_hand"].as_i64().unwrap()).sum();
+        assert_eq!(total, 5, "{after:?}");
+        assert_consistent(&shop).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Điều chỉnh có nêu lô cho biến thể KHÔNG theo lô: không tạo lô (như phiếu nhập), nên job hết hạn lô
+/// không trừ lại hàng đã bán theo đường không lô.
+#[tokio::test]
+async fn dieu_chinh_co_lo_cho_bien_the_khong_theo_lo_khong_tao_lo() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let tea = shop.catalog.item();
+        let a = shop.tree.a.as_uuid();
+        let line = json!({"variant_id": tea, "quantity": 10, "reason_code": "found",
+                          "lot_code": "L-X", "expires_on": day(-1)});
+        let (status, made) = add(&shop, a, line).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert!(lots(&shop, &format!("org_id={a}")).await.is_empty());
+        expire_lots(&shop).await;
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 10);
+        assert_consistent(&shop).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Lô quá hạn không trừ được (dữ liệu lệch: lô nhiều hơn tồn) không được chiếm chỗ của lô khác mãi: trước đây job
+/// chỉ đọc `expire_batch` lô đầu (không sắp), dòng lỗi vẫn khớp lần sau nên lô hợp lệ không bao giờ được trừ.
+#[tokio::test]
+async fn job_het_han_lo_khong_ket_boi_lo_loi() {
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let shop = super::shop_with(test, |builder, _| {
+            builder.setting("AUTOXIDE_INVENTORY_EXPIRE_BATCH", "10")
+        })
+        .await;
+        let a = shop.tree.a.as_uuid();
+        let tenant = shop.default_tenant();
+        // Dòng tồn 1 cái, 12 lô quá hạn ghi 50 cái (lệch): trừ lô làm `on_hand` âm → lỗi.
+        let broken = shop.catalog.item();
+        let (status, made) =
+            add(&shop, a, json!({"variant_id": broken, "quantity": 1, "reason_code": "found"}))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let level_id = tenant
+            .db()
+            .read()
+            .find::<crate::entity::level::Model>()
+            .filter(crate::entity::level::Model::VARIANT_ID.eq(broken))
+            .one()
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let yesterday = Timestamp::now().date_utc().checked_add_days(-1).unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        for index in 0..12 {
+            transaction
+                .insert(crate::entity::lot::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    level_id,
+                    org_id: a,
+                    variant_id: broken,
+                    lot_code: format!("BAD-{index}"),
+                    expires_on: Some(yesterday),
+                    on_hand: 50,
+                    received_at: Timestamp::now(),
+                })
+                .exec()
+                .await
+                .unwrap();
+        }
+        transaction.commit().await.unwrap();
+        // Một lô hợp lệ quá hạn, thêm sau.
+        let milk = shop.catalog.add(|variant| variant.lot_tracked = true);
+        let line = json!({"variant_id": milk, "quantity": 3, "reason_code": "found",
+                          "lot_code": "L-OLD", "expires_on": day(-1)});
+        let (status, made) = add(&shop, a, line).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        expire_lots(&shop).await;
+        assert_eq!(level(&shop, shop.tree.a, milk).await["on_hand"], 0);
+    })
+    .await
+    .unwrap();
+}
