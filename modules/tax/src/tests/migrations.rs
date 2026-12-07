@@ -28,6 +28,18 @@ async fn migration_khu_hoi_ra_dung_schema() {
         let names: Vec<String> =
             migrator.status(database).await.unwrap().into_iter().map(|state| state.name).collect();
         assert_eq!(names.first().map(String::as_str), Some("m0001_create_tax"));
+        assert!(names.iter().any(|name| name == "m0007_profile_tax_resident"), "{names:?}");
+
+        // Lùi đúng một bước (m0007): cột `tax_resident` mất; tiến lại thì có.
+        let resident = |snapshot: &autoxide_testkit::SchemaSnapshot| {
+            snapshot.tables.iter().find(|table| table.name == "tax_profiles").is_some_and(|table| {
+                table.columns.iter().any(|column| column.name == "tax_resident")
+            })
+        };
+        assert!(resident(&before));
+        migrator.down(database, "tax", 1).await.unwrap();
+        assert!(!resident(&schema_snapshot_where(database, tax_tables).await.unwrap()));
+        migrator.up(database).await.unwrap();
 
         migrator.down(database, "tax", steps).await.unwrap();
         let empty = schema_snapshot_where(database, tax_tables).await.unwrap();

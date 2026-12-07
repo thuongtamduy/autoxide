@@ -102,6 +102,14 @@ pub(crate) fn account_closed() -> Error {
     Error::conflict("ledger.account_closed", "The account is closed and takes no new entries.")
 }
 
+pub(crate) fn account_not_empty(balance: Money) -> Error {
+    Error::conflict(
+        "ledger.account_not_empty",
+        "The account still has a balance of {balance}; post an entry that brings it to zero before closing it.",
+    )
+    .with_param("balance", balance)
+}
+
 pub(crate) fn currency_mixed() -> Error {
     Error::new(
         ErrorKind::Validation,
@@ -881,8 +889,11 @@ impl LedgerService {
             .one()
             .await?
             .ok_or_else(account_not_found)?;
-        // Sàn mới phải đúng với số dư hiện tại: khoá dòng số dư rồi so.
-        if let Some(Some(floor)) = change.floor.map(|floor| floor.map(Money::minor)) {
+        // Sàn mới phải đúng với số dư hiện tại; đóng tài khoản cần số dư 0 (đóng rồi thì không bút toán nào — kể cả bút
+        // toán đảo — đưa số dư về 0 được, và bút toán `ledger` tự ghi vào tài khoản đó hỏng mãi): khoá dòng số dư rồi so.
+        let floor = change.floor.and_then(|floor| floor.map(Money::minor));
+        let closing = change.status.as_deref() == Some("closed") && found.status != "closed";
+        if floor.is_some() || closing {
             let current = transaction
                 .find::<Balance>()
                 .filter(Balance::ACCOUNT_ID.eq(found.id))
@@ -890,7 +901,12 @@ impl LedgerService {
                 .one()
                 .await?
                 .map_or(0, |row| row.balance_minor);
-            if current < floor {
+            if closing && current != 0 {
+                return Err(account_not_empty(money(current, &found.currency)?));
+            }
+            if let Some(floor) = floor
+                && current < floor
+            {
                 return Err(Error::validation(vec![
                     FieldError::new(
                         "floor",

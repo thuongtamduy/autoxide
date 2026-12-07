@@ -341,6 +341,8 @@ impl LedgerService {
         principal.require(&POST)?;
         principal.require_at(&tenant.db().read(), &POST, OrgTarget::new(entry.book, None)).await?;
         let guard = Some((principal.clone(), POST));
+        let mut entry = entry;
+        entry.source_module = MANUAL_SOURCE.to_owned();
         self.post_inner(tenant, Actor::from(principal), entry, None, guard).await
     }
 
@@ -464,9 +466,17 @@ impl LedgerService {
                 |error| if error.code() == "org_out_of_scope" { entry_not_found() } else { error },
             )?;
         let guard = Some((principal.clone(), REVERSE));
+        let mut reversal = reversal;
+        reversal.source_module = MANUAL_SOURCE.to_owned();
         self.reverse_inner(tenant, Actor::from(principal), id, reversal, guard).await
     }
 }
+
+/// Module nguồn của bút toán và bút toán đảo người dùng ghi tay (REST / MCP). Riêng với `ledger` (bút toán `ledger` tự
+/// ghi: ghi thu `payment:<id>:captured`, nhả tạm giữ, chi trả hỏng…): mã `reference` duy nhất theo (khách, module
+/// nguồn), nên bút toán tay dùng chung `ledger` thì người có `ledger.post` ở một nút ghi trước được mã của bút toán
+/// nội bộ — ghi thu, nhả tạm giữ của nút khác sau đó hỏng mãi với `reference_reused`.
+pub(crate) const MANUAL_SOURCE: &str = "ledger.manual";
 
 /// Mở kỳ chứa `day` của sổ `book` nếu chưa có, trả dòng kỳ.
 pub(crate) async fn ensure_period(
@@ -642,6 +652,9 @@ async fn write(
         if delta == 0 {
             continue;
         }
+        // Sàn chỉ chặn số dư đi xuống: khoản làm tăng số dư luôn nhận (tài khoản mở với sàn trên 0 bắt đầu ở 0, dưới
+        // sàn — chặn cả chiều tăng thì nó chỉ nhận được một khoản nạp từ đủ sàn trở lên).
+        let floor = floor.filter(|_| delta < 0);
         let bounds = Bounds::new(floor.unwrap_or(i64::MIN), i64::MAX);
         let changed = transaction
             .update::<Balance>()

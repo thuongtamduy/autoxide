@@ -9,7 +9,7 @@
 use autoxide_kernel::db::{
     AllTenantsTx, Cond, EveryTenant, Executor, Handle, Queries as _, TenantKey, Update,
 };
-use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -20,7 +20,7 @@ use autoxide_kernel::unstable::mail::MailTemplate;
 use autoxide_kernel::unstable::tenancy::TenantChanges;
 use uuid::Uuid;
 
-use crate::entity::{addon, billing_period, plan, price, subscription};
+use crate::entity::{billing_period, plan, price, subscription};
 use crate::events::{self, SubscriptionSnapshot};
 use crate::service::{
     PlansService, invalid_transition, key, now, period_end, plan_not_active, plan_not_found,
@@ -28,6 +28,7 @@ use crate::service::{
 };
 
 mod proration;
+mod reminders;
 mod renewals;
 mod self_service;
 
@@ -74,12 +75,14 @@ async fn price_of<H: Handle>(
 /// Có kỳ đầu / kỳ tỉ lệ chưa trả đã tới hạn không.
 async fn overdue(
     connection: &AllTenantsTx,
-    subscription: Uuid,
+    sub: &subscription::Model,
     at: Timestamp,
 ) -> Result<bool, Error> {
+    // Lọc theo khách trước: dùng index `(tenant_id, …)`, không quét cả bảng kỳ thanh toán (tăng theo tháng).
     connection
         .find::<billing_period::Model>()
-        .filter(billing_period::Model::SUBSCRIPTION_ID.eq(subscription))
+        .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
+        .filter(billing_period::Model::SUBSCRIPTION_ID.eq(sub.id))
         .filter(billing_period::Model::STATUS.eq("open".to_owned()))
         .filter(billing_period::Model::KIND.is_in(["initial", "proration"].map(str::to_owned)))
         .filter(billing_period::Model::DUE_AT.lte(at))
@@ -105,29 +108,14 @@ async fn plan_of<H: Handle>(connection: &H, id: Uuid) -> Result<plan::Model, Err
         .ok_or_else(|| plan_not_found(id))
 }
 
-/// Lô thuê bao mỗi lượt job.
+/// Lô thuê bao mỗi câu đọc của job.
 const BATCH: u64 = 100;
-
-pub(crate) const REMINDER: MailTemplate = MailTemplate::new(
-    "plans.mail.reminder",
-    "Your subscription: {amount} {currency} due on {due}",
-    "The next period of your subscription ({plan}) costs {amount} {currency} and is due on {due}. \
-     Pay it before then to keep full access.",
-);
-
-pub(crate) const OVERDUE: MailTemplate = MailTemplate::new(
-    "plans.mail.overdue",
-    "Your subscription payment is overdue",
-    "The payment of {amount} {currency} for your subscription ({plan}) was due on {due}. Until it is \
-     paid your access continues for a grace period; after that the data can only be read.",
-);
 
 /// Đổi gói do chính khách yêu cầu.
 #[derive(Debug, Clone)]
 pub(crate) struct ChangeInput {
     pub plan_id: Uuid,
     pub price_id: Option<Uuid>,
-    pub addons: Option<Vec<(Uuid, i32)>>,
     pub billing_email: Option<String>,
 }
 
@@ -140,11 +128,28 @@ impl PlansService {
     // ---- Job ----------------------------------------------------------------------------------
 
     /// Chuyển các thuê bao tới hạn tại `at` theo bảng vòng đời; trả số thuê bao đã đổi.
+    ///
+    /// Chỉ chọn thuê bao THẬT SỰ tới hạn (thuê bao `suspended` chỉ khi đã qua `suspend_days` của gói), duyệt hết theo
+    /// keyset trên `id` (lô [`BATCH`], tới hết trong một lượt — lượt sau lại từ đầu, nên không giới hạn số lô: giới hạn
+    /// thì đuôi danh sách không bao giờ tới lượt): dòng không tiến được không chiếm chỗ của dòng sau. Lỗi của một khách
+    /// chỉ ghi log rồi sang khách kế; cả lượt chỉ lỗi khi mọi khách đều lỗi.
     pub(crate) async fn run_lifecycle(&self, at: Timestamp) -> Result<usize, Error> {
         let read = self.every("step the subscriptions of every tenant").read();
         let text = |value: &str| value.to_owned();
-        // Tới hạn ở một trong bốn nhánh (`any` chỉ gom các nhánh; mỗi nhánh là AND của nó).
-        let due = Cond::any()
+        let days = |value: i32| Duration::from_hours(24 * (i64::from(value)));
+        // Thời hạn tạm khoá khác nhau theo gói: một nhánh cho mỗi giá trị `suspend_days` (ít giá trị khác nhau).
+        let plans: Vec<(Uuid, i32)> = read
+            .find::<plan::Model>()
+            .select((plan::Model::ID, plan::Model::SUSPEND_DAYS))
+            .all()
+            .await?;
+        let mut by_days: std::collections::BTreeMap<i32, Vec<Uuid>> =
+            std::collections::BTreeMap::new();
+        for (id, suspend_days) in plans {
+            by_days.entry(suspend_days).or_default().push(id);
+        }
+        // Tới hạn ở một trong các nhánh (`any` chỉ gom các nhánh; mỗi nhánh là AND của nó).
+        let mut due = Cond::any()
             .with(
                 Cond::all()
                     .with(subscription::Model::STATUS.is_in([text("trialing"), text("active")]))
@@ -155,40 +160,95 @@ impl PlansService {
                     .with(subscription::Model::STATUS.eq(text("past_due")))
                     .with(subscription::Model::GRACE_ENDS_AT.lte(Some(at))),
             )
-            .with(subscription::Model::STATUS.eq(text("suspended")))
             .with(
                 Cond::all()
                     .with(subscription::Model::STATUS.eq(text("canceled")))
                     .with(subscription::Model::DELETE_AFTER.lte(Some(at))),
             );
-        let mut tenants: Vec<(TenantKey,)> = read
-            .find::<subscription::Model>()
-            .filter(due)
-            .order_asc(subscription::Model::CURRENT_PERIOD_END)
-            .limit(BATCH)
-            .select((subscription::Model::TENANT_ID,))
-            .all()
-            .await?;
-        // Kỳ đầu / tỉ lệ chưa trả tới hạn: thuê bao đang dùng thành quá hạn.
-        let overdue: Vec<(TenantKey,)> = read
-            .find::<billing_period::Model>()
-            .filter(billing_period::Model::STATUS.eq(text("open")))
-            .filter(billing_period::Model::KIND.is_in([text("initial"), text("proration")]))
-            .filter(billing_period::Model::DUE_AT.lte(at))
-            .limit(BATCH)
-            .select((billing_period::Model::TENANT_ID,))
-            .all()
-            .await?;
-        tenants.extend(overdue);
+        for (suspend_days, ids) in by_days {
+            due = due.with(
+                Cond::all()
+                    .with(subscription::Model::STATUS.eq(text("suspended")))
+                    .with(subscription::Model::PLAN_ID.is_in(ids))
+                    .with(subscription::Model::SUSPENDED_AT.lte(Some(at - days(suspend_days)))),
+            );
+        }
+        let mut tenants = Vec::new();
+        let mut after = Uuid::nil();
+        loop {
+            let rows: Vec<(Uuid, TenantKey)> = read
+                .find::<subscription::Model>()
+                .filter(due.clone())
+                .filter(subscription::Model::ID.gt(after))
+                .order_asc(subscription::Model::ID)
+                .limit(BATCH)
+                .select((subscription::Model::ID, subscription::Model::TENANT_ID))
+                .all()
+                .await?;
+            let full = rows.len() as u64 == BATCH;
+            if let Some((last, _)) = rows.last() {
+                after = *last;
+            }
+            tenants.extend(rows.into_iter().map(|(_, tenant)| tenant));
+            if !full {
+                break;
+            }
+        }
+        // Kỳ đầu / tỉ lệ chưa trả tới hạn của thuê bao còn đang dùng: thành quá hạn. Thuê bao đã quá hạn / tạm khoá
+        // vẫn còn kỳ mở — không chọn lại chúng (không làm gì được, lại chiếm lô).
+        let mut after = Uuid::nil();
+        loop {
+            let using = read
+                .sub(subscription::Model::ID)
+                .filter(subscription::Model::STATUS.is_in([text("trialing"), text("active")]));
+            let rows: Vec<(Uuid, TenantKey)> = read
+                .find::<billing_period::Model>()
+                .filter(billing_period::Model::STATUS.eq(text("open")))
+                .filter(billing_period::Model::KIND.is_in([text("initial"), text("proration")]))
+                .filter(billing_period::Model::DUE_AT.lte(at))
+                .filter(billing_period::Model::SUBSCRIPTION_ID.in_sub(using))
+                .filter(billing_period::Model::ID.gt(after))
+                .order_asc(billing_period::Model::ID)
+                .limit(BATCH)
+                .select((billing_period::Model::ID, billing_period::Model::TENANT_ID))
+                .all()
+                .await?;
+            let full = rows.len() as u64 == BATCH;
+            if let Some((last, _)) = rows.last() {
+                after = *last;
+            }
+            tenants.extend(rows.into_iter().map(|(_, tenant)| tenant));
+            if !full {
+                break;
+            }
+        }
         tenants.sort_unstable();
         tenants.dedup();
         let mut changed = 0;
-        for (tenant,) in tenants {
-            if self.step(TenantId::from_uuid(tenant.as_uuid()), at).await? {
-                changed += 1;
+        let mut failed = 0;
+        let attempted = tenants.len() as u64;
+        let mut first_error = None;
+        for tenant in tenants {
+            let tenant = TenantId::from_uuid(tenant.as_uuid());
+            match self.step(tenant, at).await {
+                Ok(true) => changed += 1,
+                Ok(false) => {}
+                Err(error) => {
+                    failed += 1;
+                    tracing::warn!(tenant_id = %tenant, code = error.code(), error = %error, "subscription lifecycle step failed; retried on the next run");
+                    first_error.get_or_insert(error);
+                }
             }
         }
-        Ok(changed)
+        match first_error {
+            Some(error) if failed == attempted => Err(error),
+            _ => {
+                if failed > 0 {
+                    metrics::counter!("plans_lifecycle_failures_total").increment(failed);
+                }
+                Ok(changed)
+            }
+        }
     }
 
     /// Một bước của thuê bao của khách `tenant` tại `at`, nếu tới hạn.
@@ -201,9 +261,11 @@ impl PlansService {
         let plan = plan_of(&transaction, sub.plan_id).await?;
         let days = |value: i32| Duration::from_hours(24 * (i64::from(value)));
         let mut deleted = false;
+        let mut voided = Vec::new();
         let changed = match sub.status.as_str() {
             "trialing" | "active" if sub.current_period_end <= at => {
                 if sub.cancel_at_period_end {
+                    voided = self.void_open_periods(&transaction, &sub).await?;
                     let delete_after = at + days(plan.retention_days);
                     self.move_to(&transaction, sub, "canceled", at, |row| {
                         row.set(subscription::Model::CANCELED_AT, Some(at))
@@ -215,7 +277,7 @@ impl PlansService {
                 }
                 true
             }
-            "trialing" | "active" if overdue(&transaction, sub.id, at).await? => {
+            "trialing" | "active" if overdue(&transaction, &sub, at).await? => {
                 let grace = at + days(plan.grace_days);
                 self.move_to(&transaction, sub, "past_due", at, |row| {
                     row.set(subscription::Model::GRACE_ENDS_AT, Some(grace))
@@ -233,6 +295,7 @@ impl PlansService {
             "suspended"
                 if sub.suspended_at.is_some_and(|since| since + days(plan.suspend_days) <= at) =>
             {
+                voided = self.void_open_periods(&transaction, &sub).await?;
                 let delete_after = at + days(plan.retention_days);
                 self.move_to(&transaction, sub, "canceled", at, |row| {
                     row.set(subscription::Model::CANCELED_AT, Some(at))
@@ -250,6 +313,9 @@ impl PlansService {
             _ => false,
         };
         transaction.commit().await?;
+        for period in voided {
+            self.cancel_period_payments(period).await;
+        }
         if deleted {
             // Khoá hẳn khách (mọi máy chủ ngừng phục vụ) rồi xoá dữ liệu qua kernel — bảng
             // kế toán module khai giữ lại thì còn.
@@ -331,6 +397,38 @@ impl PlansService {
             }
         })
         .await
+    }
+
+    /// Kỳ đầu của thuê bao `sub` vừa bắt đầu dùng (không dùng thử) theo `price`: trả ngay lúc bắt đầu kỳ (giá 0 /
+    /// không giá: không lập). Mã gốc đã thuộc một kỳ cũ (huỷ rồi đăng ký lại trong cùng giây) thì kỳ mang mã riêng.
+    pub(crate) async fn open_initial(
+        &self,
+        connection: &AllTenantsTx,
+        sub: &subscription::Model,
+        price: Option<&price::Model>,
+    ) -> Result<(), Error> {
+        let Some(price) = price.filter(|row| row.amount_minor > 0) else {
+            return Ok(());
+        };
+        let start = sub.current_period_start;
+        let taken = connection
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
+            .filter(billing_period::Model::REFERENCE.eq(period_reference(sub.id, start, "initial")))
+            .exists()
+            .await?;
+        let period = NewPeriod {
+            kind: "initial",
+            plan_id: sub.plan_id,
+            price_id: Some(price.id),
+            amount: price.amount_minor,
+            currency: &price.amount_currency,
+            start,
+            end: sub.current_period_end,
+            due: start,
+            reissued: taken,
+        };
+        self.insert_period(connection, sub, period).await
     }
 
     /// Thêm kỳ thanh toán (không trùng: unique `(tenant_id, reference)`).
@@ -443,6 +541,53 @@ impl PlansService {
         Ok(row)
     }
 
+    /// Thuê bao `sub` sắp thành `canceled`: huỷ mọi kỳ còn mở của nó (như `void_period`, trong transaction của bên gọi)
+    /// — không còn dùng thì không nhắc nợ mãi, lượt thu còn chờ của kỳ thôi thu (tiền về muộn đi đường hoàn
+    /// `period_voided`), hoá đơn của kỳ do job huỷ / điều chỉnh giảm. Đăng ký lại thì lập kỳ đầu mới. Kỳ đã có hoá đơn
+    /// mà `invoices` tắt thì để mở (không xử lý được hoá đơn; như `void_period` từ chối) và ghi log. Trả id kỳ đã huỷ:
+    /// bên gọi huỷ lượt thu còn chờ sau commit ([`cancel_period_payments`](Self::cancel_period_payments)).
+    pub(crate) async fn void_open_periods(
+        &self,
+        connection: &AllTenantsTx,
+        sub: &subscription::Model,
+    ) -> Result<Vec<Uuid>, Error> {
+        let open = connection
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::SUBSCRIPTION_ID.eq(sub.id))
+            .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
+            .filter(billing_period::Model::STATUS.eq("open".to_owned()))
+            .all()
+            .await?;
+        let tenant = sub.tenant_id.as_uuid();
+        let mut voided = Vec::new();
+        for period in open {
+            if period.invoice_id.is_some() && self.invoices.is_none() {
+                tracing::warn!(billing_period_id = %period.id, "billing period of a canceled subscription left open: its invoice cannot be voided while invoicing is off");
+                continue;
+            }
+            let rows = connection
+                .update::<billing_period::Model>()
+                .set(billing_period::Model::STATUS, "void".to_owned())
+                .set(billing_period::Model::UPDATED_AT, now())
+                .filter(billing_period::Model::ID.eq(period.id))
+                .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
+                .filter(billing_period::Model::STATUS.eq("open".to_owned()))
+                .returning()
+                .await?;
+            let Some(row) = rows.into_iter().next() else {
+                continue;
+            };
+            let event =
+                events::BillingPeriodVoided { tenant_id: tenant, reference: row.reference.clone() };
+            self.record_event(connection, Actor::system(), tenant, &event).await?;
+            if row.invoice_id.is_some() {
+                self.enqueue_void_invoice(connection, row.id).await?;
+            }
+            voided.push(row.id);
+        }
+        Ok(voided)
+    }
+
     /// Thuê bao của khách `tenant` vừa bị huỷ: tự xin một lượt xuất dữ liệu để khách tải về (lỗi chỉ
     /// ghi log — huỷ thuê bao không phụ thuộc việc xuất).
     async fn offer_export(&self, tenant: TenantId) {
@@ -465,117 +610,6 @@ impl PlansService {
         let platform = self.databases.default_tenant();
         let subject = Some(format!("plans.subscription:{tenant}"));
         self.outbox.record(connection, &platform, actor, subject, event).await
-    }
-
-    /// Gửi mail nhắc cho kỳ `open`: trước hạn theo `reminder_days`, khi quá hạn, và mỗi 3 ngày
-    /// trong ân hạn; ghi mốc đã gửi vào kỳ để không gửi trùng. Thuê bao chưa có email thanh toán
-    /// thì bỏ qua. Trả số mail đã xếp hàng.
-    pub(crate) async fn run_reminders(&self, at: Timestamp) -> Result<usize, Error> {
-        let Some(mailer) = self.mailer.clone() else {
-            return Ok(0);
-        };
-        let every = self.every("send payment reminders of every tenant");
-        let read = every.read();
-        let open = read
-            .find::<billing_period::Model>()
-            .filter(billing_period::Model::STATUS.eq("open".to_owned()))
-            .filter(billing_period::Model::DUE_AT.lte(
-                at + Duration::from_hours(
-                    24 * (i64::from(self.reminder_days.iter().copied().max().unwrap_or(0))),
-                ),
-            ))
-            .limit(BATCH * 10)
-            .all()
-            .await?;
-        let mut sent = 0;
-        for period in open {
-            let Some(sub) = read
-                .find::<subscription::Model>()
-                .filter(subscription::Model::ID.eq(period.subscription_id))
-                .one()
-                .await?
-            else {
-                continue;
-            };
-            // Email riêng của thuê bao, không có thì email của hồ sơ xuất hoá đơn.
-            let email = match sub.billing_email.clone() {
-                Some(email) => Some(email),
-                None => self
-                    .billing_profile(TenantId::from_uuid(sub.tenant_id.as_uuid()))
-                    .await?
-                    .map(|profile| profile.email),
-            };
-            let Some(email) = email else {
-                continue;
-            };
-            let Some(key) = self.reminder_due(&period, at) else {
-                continue;
-            };
-            let mut sent_keys: Vec<String> =
-                serde_json::from_str(&period.reminders).unwrap_or_default();
-            if sent_keys.contains(&key) {
-                continue;
-            }
-            let plan_name = read
-                .find::<plan::Model>()
-                .filter(plan::Model::ID.eq(period.plan_id))
-                .one()
-                .await?
-                .map_or_else(String::new, |row| row.name);
-            let amount = Money::from_columns(period.amount_minor, &period.amount_currency)
-                .map_or_else(|_| period.amount_minor.to_string(), |money| money.to_string());
-            let due = period.due_at.format("%Y-%m-%d").to_string();
-            let params = [
-                ("amount", amount.as_str()),
-                ("currency", period.amount_currency.as_str()),
-                ("due", due.as_str()),
-                ("plan", plan_name.as_str()),
-            ];
-            let template = if key.starts_with("before:") { REMINDER } else { OVERDUE };
-            let tenant =
-                self.databases.tenant(TenantId::from_uuid(period.tenant_id.as_uuid())).await?;
-            let mail = template.mail(
-                &email,
-                &self.translations,
-                autoxide_kernel::i18n::Language::Vi,
-                &params,
-            );
-            mailer.send(&tenant, mail).await?;
-            sent_keys.push(key);
-            // Ghi mốc đã gửi trong transaction ghi ngắn (trước đây autocommit); gửi mail ở trên, ngoài transaction.
-            let transaction = every.begin_write().await?;
-            transaction
-                .update::<billing_period::Model>()
-                .set(
-                    billing_period::Model::REMINDERS,
-                    serde_json::to_string(&sent_keys).map_err(Error::internal)?,
-                )
-                .set(billing_period::Model::UPDATED_AT, now())
-                .filter(billing_period::Model::ID.eq(period.id))
-                .filter(billing_period::Model::TENANT_ID.eq(period.tenant_id))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-            sent += 1;
-        }
-        Ok(sent)
-    }
-
-    /// Mốc nhắc của kỳ `period` tại `at`, nếu có: `before:<n>` (còn ≤ n ngày), `overdue` (vừa quá
-    /// hạn), `grace:<k>` (mỗi 3 ngày quá hạn).
-    fn reminder_due(&self, period: &billing_period::Model, at: Timestamp) -> Option<String> {
-        if at < period.due_at {
-            let left = (period.due_at - at).as_secs() / 86_400;
-            return self
-                .reminder_days
-                .iter()
-                .copied()
-                .filter(|days| i64::from(*days) >= left)
-                .min()
-                .map(|days| format!("before:{days}"));
-        }
-        let late = (at - period.due_at).as_secs() / 86_400;
-        if late < 3 { Some("overdue".to_owned()) } else { Some(format!("grace:{}", late / 3)) }
     }
 
     // ---- Thanh toán tay ------------------------------------------------------------------------
@@ -700,7 +734,7 @@ impl PlansService {
                 }
             }
             // Còn kỳ đầu / kỳ tỉ lệ khác chưa trả tới hạn thì vẫn quá hạn.
-            let still_due = renewal_owed || overdue(&transaction, sub.id, at).await?;
+            let still_due = renewal_owed || overdue(&transaction, &sub, at).await?;
             if !still_due {
                 self.move_to(&transaction, sub, "active", at, |row| {
                     row.set(subscription::Model::CURRENT_PERIOD_START, start)
@@ -773,13 +807,25 @@ impl PlansService {
         })
     }
 
-    /// Nhà vận hành huỷ kỳ `id` chưa trả (lập nhầm, miễn phí cho khách).
+    /// Nhà vận hành huỷ kỳ `id` chưa trả (lập nhầm, hay không thu nữa). Thuê bao đang quá hạn / tạm khoá vì kỳ đó thì
+    /// xét lại như khi trả tiền: không còn nợ thì đang dùng lại; kỳ huỷ là kỳ gia hạn còn nợ thì lập lại kỳ gia hạn theo
+    /// giá kỳ kế (vẫn quá hạn, giữ hạn ân hạn) — không bao giờ kẹt ở quá hạn mà không còn kỳ nào để trả.
     pub(crate) async fn void_period(
         &self,
         actor: Actor,
         id: Uuid,
     ) -> Result<billing_period::Model, Error> {
+        let at = now();
         let transaction = self.every("void a billing period").begin_write().await?;
+        // Khoá thuê bao trước kỳ (như `mark_paid`, `change`, job vòng đời): một thứ tự khoá, không deadlock trên Postgres.
+        let owner = transaction
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| billing_period_not_found(id))?;
+        let sub =
+            lock_subscription(&transaction, TenantId::from_uuid(owner.tenant_id.as_uuid())).await?;
         let period = lock_period(&transaction, id).await?;
         if period.status != "open" {
             return Err(billing_period_not_payable());
@@ -794,7 +840,7 @@ impl PlansService {
             transaction
                 .update::<billing_period::Model>()
                 .set(billing_period::Model::STATUS, "void".to_owned())
-                .set(billing_period::Model::UPDATED_AT, now())
+                .set(billing_period::Model::UPDATED_AT, at)
                 .filter(billing_period::Model::ID.eq(id))
                 .returning()
                 .await?,
@@ -807,11 +853,57 @@ impl PlansService {
             // Cùng transaction: hoá đơn của kỳ chắc chắn được xử lý (job thử lại khi lỗi).
             self.enqueue_void_invoice(&transaction, id).await?;
         }
+        let mut rebilled = None;
+        if let Some(sub) = sub
+            && sub.id == voided.subscription_id
+            && ["past_due", "suspended"].contains(&sub.status.as_str())
+        {
+            rebilled = self.settle_after_void(&transaction, sub, at).await?;
+        }
         transaction.commit().await?;
+        self.cache.forget(TenantId::from_uuid(tenant));
         // Lượt thu còn chờ của kỳ (link còn hạn) thôi là "đang chờ"; đường hoàn ở trên vẫn bắt được tiền về.
         self.cancel_period_payments(id).await;
+        if let Some(other) = rebilled {
+            self.cancel_period_payments(other).await;
+        }
         // Hoá đơn của kỳ do job xử lý (huỷ hay điều chỉnh giảm, có thể gọi nhà cung cấp; lỗi thì thử lại): API
         // trả kỳ đã huỷ, không chờ.
+        Ok(voided)
+    }
+
+    /// Thuê bao `sub` (đang khoá, `past_due` / `suspended`) vừa có một kỳ bị huỷ: còn nợ gia hạn (kỳ đã hết, kỳ kế có
+    /// giá, không hẹn huỷ) thì bảo đảm có kỳ `renewal` để trả và giữ nguyên trạng thái; không còn nợ (cả kỳ đầu / tỉ lệ
+    /// tới hạn) thì đang dùng lại, giữ mốc kỳ (kỳ đã hết thì bước vòng đời kế gia hạn / huỷ như thường). Trả id kỳ
+    /// gia hạn lệch giá vừa bị huỷ để lập lại, nếu có.
+    async fn settle_after_void(
+        &self,
+        transaction: &AllTenantsTx,
+        sub: subscription::Model,
+        at: Timestamp,
+    ) -> Result<Option<Uuid>, Error> {
+        let next_plan = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
+        let next_price_id =
+            if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
+        let next_price = price_of(transaction, next_price_id).await?;
+        let mut owed = false;
+        let mut voided = None;
+        if !sub.cancel_at_period_end
+            && sub.current_period_end <= at
+            && next_price.as_ref().is_some_and(|row| row.amount_minor > 0)
+        {
+            let (found, other) =
+                self.ensure_renewal(transaction, &sub, next_plan, next_price.as_ref()).await?;
+            voided = other;
+            owed = !found.is_some_and(|row| row.status == "paid");
+        }
+        if !owed && !overdue(transaction, &sub, at).await? {
+            self.move_to(transaction, sub, "active", at, |row| {
+                row.set(subscription::Model::GRACE_ENDS_AT, None)
+                    .set(subscription::Model::SUSPENDED_AT, None)
+            })
+            .await?;
+        }
         Ok(voided)
     }
 

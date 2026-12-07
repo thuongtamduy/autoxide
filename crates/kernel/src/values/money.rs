@@ -422,6 +422,22 @@ mod tests {
     }
 
     #[test]
+    fn dau_cua_so_tien_va_dang_doc() {
+        for (minor, zero, positive, negative) in
+            [(-1, false, false, true), (0, true, false, false), (1, false, true, false)]
+        {
+            let amount = usd(minor);
+            assert_eq!(amount.is_zero(), zero, "{minor}");
+            assert_eq!(amount.is_positive(), positive, "{minor}");
+            assert_eq!(amount.is_negative(), negative, "{minor}");
+        }
+        assert_eq!(usd(0).to_string(), "0.00 USD");
+        assert_eq!(usd(-1234).to_string(), "-12.34 USD");
+        assert_eq!(format!("{:?}", usd(-5)), "Money(-5 USD)");
+        assert_eq!(format!("{:?}", Currency::VND), "VND");
+    }
+
+    #[test]
     fn bang_ma_dung_va_khong_trung() {
         let mut codes: Vec<&str> = CURRENCIES.iter().map(|(code, _)| *code).collect();
         assert!(codes.windows(2).all(|pair| pair[0] < pair[1]), "bảng phải sắp theo mã");

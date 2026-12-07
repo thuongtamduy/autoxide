@@ -9,7 +9,7 @@ use std::sync::Arc;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::lifecycle::{Outbox, call, ok, priced, sql, tick};
 
@@ -111,6 +111,7 @@ async fn mail_nhac_ve_email_cua_ho_so_khi_thue_bao_khong_dat_rieng() {
         let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
         ok(&app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body))
             .await;
+        pay_initial(&app, acme).await;
         let profile = json!({"legal_name": "Acme", "email": "invoices@acme.example"});
         ok(&app, Method::PUT, "/plans/billing-profile", "owner", Some(profile)).await;
         let soon = Timestamp::now() + Duration::from_hours(12);
@@ -140,6 +141,7 @@ async fn nhan_su_nen_tang_xem_ky_thanh_toan_so_khach_ghi_de_va_quyen_dung_cua_kh
             let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
             ok(&app, Method::PUT, &format!("/plans/tenants/{id}/subscription"), "ops", Some(body))
                 .await;
+            pay_initial(&app, id).await;
         }
 
         // Kỳ sắp hết: job lập kỳ `renewal` cho cả hai khách.
@@ -151,7 +153,8 @@ async fn nhan_su_nen_tang_xem_ky_thanh_toan_so_khach_ghi_de_va_quyen_dung_cua_kh
         let periods =
             ok(&app, Method::GET, &format!("/plans/tenants/{acme}/billing-periods"), "ops", None)
                 .await;
-        let list = periods["data"].as_array().unwrap();
+        let list: Vec<&Value> =
+            periods["data"].as_array().unwrap().iter().filter(|p| p["kind"] == "renewal").collect();
         assert_eq!(list.len(), 1);
         assert!(list.iter().all(|period| period["tenant_id"] == json!(acme)));
 
@@ -224,4 +227,25 @@ async fn nhan_su_nen_tang_xem_ky_thanh_toan_so_khach_ghi_de_va_quyen_dung_cua_kh
     })
     .await
     .unwrap();
+}
+
+/// Trả kỳ đầu còn mở của khách `tenant` (gán gói có giá không dùng thử lập kỳ đầu).
+async fn pay_initial(app: &TestApp, tenant: uuid::Uuid) {
+    let periods =
+        ok(app, Method::GET, &format!("/plans/tenants/{tenant}/billing-periods"), "ops", None)
+            .await;
+    for row in periods["data"].as_array().unwrap() {
+        if row["kind"] == "initial" && row["status"] == "open" {
+            let id = row["id"].as_str().unwrap();
+            let body = json!({"provider_reference": format!("TEST-INITIAL-{id}")});
+            ok(
+                app,
+                Method::POST,
+                &format!("/plans/billing-periods/{id}/mark-paid"),
+                "ops",
+                Some(body),
+            )
+            .await;
+        }
+    }
 }
