@@ -195753,7 +195753,7 @@
     },
     "/api/v1/customers/{id}/points/adjustments": {
       "post": {
-        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice; every change is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice to the same customer, also when sent twice at once; every\nchange is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "customers_adjust_customer_points",
         "parameters": [
           {

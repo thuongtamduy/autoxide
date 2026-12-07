@@ -24481,7 +24481,8 @@ type Mutation {
 	Add or remove points of a customer by hand.
 	
 	Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The
-	same `reference` never applies twice; every change is in the history with its reason.
+	same `reference` never applies twice to the same customer, also when sent twice at once; every
+	change is in the history with its reason.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
 	

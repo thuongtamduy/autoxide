@@ -417,8 +417,11 @@ impl CustomersService {
             return Err(Error::validation(problems));
         }
         // Tham chiếu thuộc từng hồ sơ (như điều chỉnh ví `store_credit`): cùng chuỗi dùng cho khách khác là một lần
-        // điều chỉnh khác, không bị coi là "đã làm" rồi bỏ qua im lặng.
-        let reference = format!("adjust:{profile_id}:{}", reference.trim());
+        // điều chỉnh khác, không bị coi là "đã làm" rồi bỏ qua im lặng. Lưu dạng băm ngắn cố định (ASCII, 39 ký tự):
+        // tham chiếu người dùng tới 200 ký tự bất kỳ, ghép thẳng vào sẽ vượt khoá bút toán sổ cái (≤ 100 ký tự ASCII
+        // — job sổ cái lỗi mãi, điểm và sổ lệch nhau) và cột `varchar(200)` (Postgres từ chối, SQLite thì không).
+        let hash = autoxide_kernel::secret::sha256(&format!("{profile_id}:{}", reference.trim()));
+        let reference = format!("adjust:{}", &hash[..32]);
         let actor = Actor::user(principal.user_id());
         let rule = current_rule(&read, now()).await?.ok_or_else(|| {
             Error::new(

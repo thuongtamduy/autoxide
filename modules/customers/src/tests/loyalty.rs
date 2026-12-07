@@ -5,6 +5,7 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_ledger::api::{AccountKey, Ledger};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -129,6 +130,37 @@ async fn dieu_chinh_cung_tham_chieu_dong_thoi_chi_tru_mot_lan_va_tham_chieu_theo
         let (status, body) = adjust(&shop, &other, 40, "lot-a").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["balance"], 40, "{body}");
+        // Tham chiếu dài tối đa, có dấu và khoảng trắng: vẫn vừa cột (cả Postgres) và khoá bút toán sổ cái hợp lệ.
+        let long = format!("Bù đơn giao trễ {}", "x".repeat(184));
+        assert_eq!(long.chars().count(), 200);
+        let (status, body) = adjust(&shop, &other, -10, &long).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["balance"], 30, "{body}");
+        drain(&shop).await;
+        let failed: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT kind FROM customers_jobs WHERE last_error IS NOT NULL OR failed_at IS NOT NULL")
+            .all()
+            .await
+            .unwrap();
+        assert!(failed.is_empty(), "{failed:?}");
+        // Mọi khoá bút toán xếp cho sổ cái đều hợp lệ (≤ 100 ký tự ASCII nhìn thấy): sổ cái thật từ chối khoá khác.
+        // Khoá chống trùng của job là chính khoá bút toán.
+        let postings: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT unique_key FROM customers_jobs WHERE kind = :kind")
+            .bind("kind", crate::loyalty::ledger::POST_LEDGER.to_owned())
+            .all()
+            .await
+            .unwrap();
+        assert!(!postings.is_empty());
+        for (reference,) in postings {
+            let reference = reference.as_str();
+            let mut problems = Vec::new();
+            let checked =
+                autoxide_kernel::unstable::reference::Reference::checked(reference, "reference", &mut problems);
+            assert!(checked.is_some(), "{reference}");
+        }
         assert_eq!(my_points(&shop).await["balance"], 500);
     })
     .await
