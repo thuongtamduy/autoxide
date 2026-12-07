@@ -213,8 +213,8 @@ impl TenantContext {
     // Hàm nhận / trả kiểu thử nghiệm (trạng thái khách, placement, kho file riêng, loại khách): công khai khi bật
     // `unstable` (`#[autoxide_macros::unstable_pub]`).
     /// Context of tenant `id` on `database` (built by the database registry and testkit; modules do not build
-    /// it themselves).
-    #[autoxide_macros::unstable_pub]
+    /// it themselves). Kernel and test kit only: a module receives its tenant context, it never builds one.
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn new(
         id: TenantId,
         slug: impl Into<String>,
@@ -292,8 +292,10 @@ impl TenantContext {
     }
 
     /// Same tenant, marked as having a placement that has not applied all migrations (built by the database
-    /// registry when the placement's `schema_state` is not `ready`).
+    /// registry when the placement's `schema_state` is not `ready`). Kernel and test kit only: a module never changes
+    /// what the registry read for the tenant.
     #[must_use]
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn with_schema_ready(self, ready: bool) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
         TenantContext(Arc::new(Inner { schema_ready: ready, ..inner }))
@@ -305,8 +307,9 @@ impl TenantContext {
     }
 
     /// Same tenant, marked read-only (built by the database registry from `kernel_tenants.read_only`; tests
-    /// build it).
+    /// build it). Kernel and test kit only: a module cannot lift the write block of a read-only tenant.
     #[must_use]
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn with_read_only(self, read_only: bool) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
         TenantContext(Arc::new(Inner { read_only, ..inner }))
@@ -319,8 +322,9 @@ impl TenantContext {
     }
 
     /// Same tenant, as a sandbox of tenant `of`, expiring at `expires_at` (built by the database registry from
-    /// `kernel_tenants`; tests build it).
+    /// `kernel_tenants`; tests build it). Kernel and test kit only.
     #[must_use]
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn with_sandbox_of(self, of: TenantId, expires_at: Option<Timestamp>) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
         TenantContext(Arc::new(Inner { sandbox: Some((of, expires_at)), ..inner }))
@@ -348,7 +352,9 @@ impl TenantContext {
     }
 
     /// The default tenant on `database`: `single` mode, and the transition path for code that has not yet
-    /// received a tenant context.
+    /// received a tenant context. Kernel and test kit only: a module receives its tenant context, it never builds
+    /// one (the default tenant is also the platform tenant).
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn default_on(database: Database) -> Self {
         Self::new(
             DEFAULT_TENANT,
@@ -399,15 +405,9 @@ impl TenantContext {
 
     /// The database that holds the tenant's data, unfiltered. Kernel-only (a module goes through [`db`](Self::db),
     /// which filters by tenant); tests reach it with the `testing` feature.
-    #[cfg(feature = "testing")]
     #[doc(hidden)]
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn database(&self) -> &Database {
-        &self.0.database
-    }
-
-    // Database thô của khách, không lọc khách: chỉ kernel dùng; module đi qua `db()`.
-    #[cfg(not(feature = "testing"))]
-    pub(crate) fn database(&self) -> &Database {
         &self.0.database
     }
 
