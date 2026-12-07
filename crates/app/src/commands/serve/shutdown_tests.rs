@@ -170,7 +170,8 @@ async fn tat_may_cho_lenh_tach_ra_luu_xong_roi_moi_dong_database() {
 mod job_treo {
     //! Tắt máy khi một job nền còn chạy quá `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (rà core K4): máy chủ không chờ job mãi
     //! (job hẹn giờ tới vài giờ, orchestrator SIGKILL trước khi database đóng và log được đẩy đi) — hết hạn thì dừng
-    //! việc nền, đóng database, trả về. Job bị dừng giữa chừng được chạy lại sau khi hết lease, như mọi lần máy chết.
+    //! việc nền, đóng database, trả về. Job bị dừng giữa chừng hết lease ngay (worker khác chạy lại nó luôn, không
+    //! chờ 5 phút); lần chạy dở vẫn tính như khi máy chết, nên job bị cắt mọi lần vẫn vào dead-letter queue.
 
     use std::sync::Arc;
     use std::time::Duration;
@@ -185,6 +186,7 @@ mod job_treo {
     use autoxide_kernel::tenancy::TenantContext;
     use autoxide_kernel::tenancy::migration::adopt;
     use autoxide_kernel::unstable::config::ConfigSource;
+    use autoxide_kernel::unstable::db::SqlQueries as _;
     use autoxide_testkit::TestDatabase;
     use tokio::sync::Notify;
 
@@ -242,7 +244,8 @@ mod job_treo {
                 &settings.modules.migrator().unwrap(),
             )
             .await;
-            let db = Database::connect(&settings.config.database).await.unwrap();
+            let config = settings.config.database.clone();
+            let db = Database::connect(&config).await.unwrap();
             settings.modules.migrator().unwrap().up(&db).await.unwrap();
             let tenant = TenantContext::default_on(db.clone());
             let write = tenant.db().begin_write().await.unwrap();
@@ -266,6 +269,22 @@ mod job_treo {
                 .await
                 .expect("the server stops without waiting for the stuck job");
             assert_eq!(outcome.unwrap(), Ok(()));
+
+            // Job bị dừng đã hết lease (tới hạn chạy lại ngay); lần chạy dở vẫn tính.
+            let db = Database::connect(&config).await.unwrap();
+            let rows = TenantContext::default_on(db.clone())
+                .db()
+                .read_latest()
+                .sql(
+                    "SELECT attempts FROM stuck_jobs WHERE tenant_id = :tenant \
+                     AND claimed_until <= :now AND completed_at IS NULL AND failed_at IS NULL",
+                )
+                .bind("now", autoxide_kernel::time::Timestamp::now())
+                .all::<(i32,)>()
+                .await
+                .unwrap();
+            assert_eq!(rows, [(1,)]);
+            db.close().await.unwrap();
         })
         .await
         .unwrap();

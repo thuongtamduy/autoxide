@@ -93,7 +93,9 @@ services:
       upgrade:
         condition: service_completed_successfully
     restart: unless-stopped
-    stop_grace_period: 40s
+    # Docker waits only 10 seconds by default: give it AUTOXIDE_HTTP_SHUTDOWN_SECONDS (30) + 10 seconds for
+    # background work, with some margin.
+    stop_grace_period: 45s
 
 volumes:
   data:
