@@ -289,9 +289,11 @@ impl ComplianceService {
         change: IncidentChange,
     ) -> Result<incident::Model, Error> {
         principal.require(&INCIDENTS_MANAGE)?;
+        // Bản mới nhất (`read_latest`): bản ghi mới dựng từ nó rồi ghi cả dòng. Bản sao đọc trễ cho bản cũ thì lần sửa
+        // mang `If-Match` mới vẫn qua điều kiện `updated_at` mà ghi đè lại các trường vừa sửa (mất cập nhật).
         let before = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<incident::Model>()
             .filter(incident::Model::ID.eq(id))
             .one()
@@ -388,9 +390,10 @@ impl ComplianceService {
         body: &str,
     ) -> Result<incident_entry::Model, Error> {
         principal.require(&INCIDENTS_MANAGE)?;
+        // Bản mới nhất: sự cố vừa tạo (bản sao đọc trễ chưa thấy) vẫn ghi được nhật ký.
         let exists = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<incident::Model>()
             .filter(incident::Model::ID.eq(id))
             .one()

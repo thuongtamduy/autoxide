@@ -152,8 +152,14 @@ impl NewsletterService {
         id: Uuid,
         run: i32,
     ) -> Result<Option<CampaignRow>, Error> {
-        let row =
-            tenant.db().read().find::<CampaignRow>().filter(CampaignRow::ID.eq(id)).one().await?;
+        // Bản mới nhất: bản sao đọc trễ chưa thấy lệnh tạm dừng / huỷ thì job cứ gửi tiếp.
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<CampaignRow>()
+            .filter(CampaignRow::ID.eq(id))
+            .one()
+            .await?;
         Ok(row.filter(|row| {
             row.run == run && CampaignStatus::stored(&row.status) == CampaignStatus::Sending
         }))
@@ -167,7 +173,7 @@ impl NewsletterService {
     ) -> Result<(), Error> {
         let Some(row) = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<CampaignRow>()
             .filter(CampaignRow::ID.eq(job.campaign_id))
             .one()
@@ -305,9 +311,11 @@ impl NewsletterService {
             return Ok(batch);
         };
         let list = self.find_list(tenant, row.list_id).await?;
+        // Bản mới nhất: dòng `pending` vừa được job chụp người nhận ghi; bản sao đọc trễ không thấy chúng thì chiến dịch
+        // bị đánh `sent` mà chưa gửi thư nào.
         let pending = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<DeliveryRow>()
             .filter(DeliveryRow::CAMPAIGN_ID.eq(row.id))
             .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Pending.as_str().to_owned()))
@@ -551,8 +559,11 @@ impl NewsletterService {
         row: &CampaignRow,
         run: i32,
     ) -> Result<bool, Error> {
-        let counts =
-            self.delivery_counts(tenant, &[row.id]).await?.remove(&row.id).unwrap_or_default();
+        let counts = self
+            .delivery_counts_on(&tenant.db().read_latest(), &[row.id])
+            .await?
+            .remove(&row.id)
+            .unwrap_or_default();
         let now = now();
         let transaction = tenant.db().begin_write().await?;
         let finished = transaction
@@ -603,7 +614,8 @@ impl NewsletterService {
         items: &[DeliveryRow],
         now: Timestamp,
     ) -> Result<Checks, Error> {
-        let read = tenant.db().read();
+        // Bản mới nhất: người vừa bị chặn, vừa huỷ đăng ký hay rút đồng ý (bản sao đọc trễ chưa thấy) không được nhận.
+        let read = tenant.db().read_latest();
         let ids: Vec<Uuid> = items.iter().map(|item| item.subscriber_id).collect();
         if ids.is_empty() {
             return Ok(Checks::default());

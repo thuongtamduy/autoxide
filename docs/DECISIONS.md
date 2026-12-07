@@ -133,6 +133,12 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool đọc khi không có replica; khi có replica (có thể trễ), một pool chỉ đọc riêng trên database chính (`autoxide-latest`, `default_transaction_read_only=on`, trần = số nhỏ hơn giữa pool đọc và pool ghi) — mỗi câu một lượt khứ hồi thay vì bọc `BEGIN` / `SET TRANSACTION READ ONLY` / `COMMIT` trên pool ghi (đo qua proxy đếm thông điệp giao thức: 4 lượt → 1), và không lấy kết nối của pool ghi. Cách trước đó (`BEGIN READ ONLY` qua sqlx trên pool ghi) còn 3 lượt và vẫn mượn kết nối ghi.
 - Kết nối trong pool chỉ được thử (ping) trước khi dùng khi đã rảnh từ 30 giây (`test_before_acquire_if_idle_for`), không ở mọi lần lấy — vì ping mỗi lần thêm một vòng hỏi-đáp cho mỗi câu (đo: list 50 dòng trên Postgres +23% request/s).
 - Module đọc "bản vừa commit" bằng `read_latest()` (`db::Latest`), không bằng `begin_write()` rồi rollback: cùng kết nối `fresh_connection`, không transaction ghi (SQLite không lấy kết nối ghi duy nhất — đo: dưới tải ghi, `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms). Cấm ghi hai lớp: không có `insert`/`update`/`delete`, không là `Executor`; database từ chối (mọi kết nối nó dùng đều chỉ đọc). Mỗi câu một lượt đọc, không snapshot giữa các câu.
+- Đọc bằng `read()` (có thể là bản sao trễ khi đặt `DATABASE_READ_URL`) chỉ cho dữ liệu TRẢ VỀ người gọi. Dữ liệu dẫn tới
+  một lần ghi — so `If-Match`, dựng bản ghi rồi lưu cả dòng, kiểm trạng thái trước khi đổi, quyết "hết việc" trong job,
+  kiểm chặn / đồng ý trước khi gửi — đọc bằng `read_latest()` hay trong transaction ghi; trả về sau khi ghi cũng đọc bản
+  mới nhất. Test bằng `TestDatabase::freeze_reads` (testkit): đóng băng `read()` của một `Database` (mọi bản `clone`) như
+  bản sao ngừng nhận, trên cả SQLite và Postgres. Không có lint: thử đếm hàm vừa đọc `read()` vừa mở transaction ghi ra
+  204 hàm, phần lớn đọc lại trong transaction (báo nhầm) — dựa vào luật này và test của từng service.
 - Kernel mở transaction chỉ đọc bằng đúng một cách: `database::begin_read_only` (SeaORM `begin_with_config(…,
   ReadOnly)` trên pool đọc; Postgres `BEGIN` + `SET TRANSACTION … READ ONLY`, SQLite transaction đọc thường trên pool
   chỉ đọc) — cho `Snapshot`, snapshot của việc dời khách và câu đọc có trần thời gian (`Sql::within`, thêm `SET LOCAL
