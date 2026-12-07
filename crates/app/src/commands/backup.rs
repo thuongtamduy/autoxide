@@ -27,7 +27,7 @@ use crate::startup::LOCK_WAIT;
 use autoxide_host::migration::MigrationLock;
 
 pub(crate) use super::backup_format::read_manifest;
-use autoxide_host::backup::{self, FILES_DIR, MANIFEST, new_private_dir, private_dir, read_file};
+use autoxide_host::backup::{self, FILES_DIR, MANIFEST, new_private_dir, private_dir};
 
 use super::backup_checks::{open_checked, placements_to_restore};
 
@@ -273,16 +273,22 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
     new_private_dir(&scratch).map_err(|error| error.to_string())?;
     let result = async {
-        let (source, dormant) =
+        let (source, dormant, inventory) =
             open_checked(&settings.modules, &migrator, &manifest, &directory, &scratch).await?;
         let expected = super::backup_checks::expected_rows(&manifest, &migrator);
         // Giữ lock migration của đích suốt lượt: một máy chủ khởi động trên database đó (hay một lệnh restore khác)
         // không migrate nó xen giữa lúc migrate và lúc chép.
         let restored = match MigrationLock::acquire(&settings.config.database, LOCK_WAIT).await {
             Ok(lock) => {
-                let restored =
-                    restore_checked(settings, &dormant, &source, &directory, expected.as_ref())
-                        .await;
+                let restored = restore_checked(
+                    settings,
+                    &dormant,
+                    &source,
+                    &directory,
+                    expected.as_ref(),
+                    &inventory,
+                )
+                .await;
                 if let Err(error) = lock.release().await {
                     tracing::warn!(error = %error, "cannot release the migration lock");
                 }
@@ -310,6 +316,7 @@ async fn restore_checked(
     source: &Database,
     directory: &Path,
     expected: Option<&std::collections::BTreeMap<String, u64>>,
+    inventory: &super::backup_checks::Inventory,
 ) -> Result<(Vec<CopiedTable>, u64), String> {
     let migrator = settings.modules.migrator_with(dormant).map_err(|error| error.to_string())?;
     let config = settings.config.database.clone();
@@ -325,7 +332,7 @@ async fn restore_checked(
     };
     let _ = target.close().await;
     let restored = match migrated {
-        Ok(_) => fill(settings, dormant, source, directory, expected).await,
+        Ok(_) => fill(settings, dormant, source, directory, expected, inventory).await,
         Err(error) => Err(error),
     };
     let Err(error) = restored else { return restored };
@@ -351,6 +358,7 @@ async fn fill(
     source: &Database,
     directory: &Path,
     expected: Option<&std::collections::BTreeMap<String, u64>>,
+    inventory: &super::backup_checks::Inventory,
 ) -> Result<(Vec<CopiedTable>, u64), String> {
     let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
     let restored = async {
@@ -361,7 +369,9 @@ async fn fill(
             .map_err(|error| error.to_string())?;
         super::backup_checks::check_rows(expected, &tables)?;
         let files = match file_store(&runtime) {
-            Some(storage) => load_all_or_none(storage, &directory.join(FILES_DIR)).await?,
+            Some(storage) => {
+                load_all_or_none(storage, &directory.join(FILES_DIR), inventory).await?
+            }
             None => 0,
         };
         Ok::<_, String>((tables, files))
@@ -464,17 +474,20 @@ fn same_device(_: &Path, _: &Path) -> Option<bool> {
     None
 }
 
-/// Đưa mọi file của `directory` (thư mục `files/` của bản backup) vào nơi lưu, theo thứ tự tên; trả số file. Hỏng giữa
-/// chừng: xoá các file lượt này đã đưa vào (không để file mồ côi trong kho), rồi báo lỗi.
+/// Đưa mọi file của `directory` (thư mục `files/` của bản backup) vào nơi lưu, theo thứ tự tên; trả số file. Chỉ đưa
+/// đúng các file đã kiểm (`inventory`): file mở ra phải là file lúc kiểm (cùng thiết bị, inode, cỡ) — tráo file hay
+/// thư mục giữa lúc kiểm và lúc đọc (symlink ra ngoài) thì từ chối. Hỏng giữa chừng: xoá các file lượt này đã thêm vào
+/// kho (khoá đã có sẵn trước đó thì không đụng), rồi báo lỗi.
 pub(crate) async fn load_all_or_none(
     storage: Arc<dyn Storage>,
     directory: &Path,
+    inventory: &super::backup_checks::Inventory,
 ) -> Result<u64, String> {
-    let mut written = Vec::new();
-    match load_files(&storage, directory, &mut written).await {
+    let mut added = Vec::new();
+    match load_files(&storage, directory, inventory, &mut added).await {
         Ok(files) => Ok(files),
         Err(error) => {
-            for key in &written {
+            for key in &added {
                 if let Err(undo) = storage.delete(key).await {
                     tracing::warn!(key = %key, error = %undo, "cannot remove a file of a failed restore");
                 }
@@ -484,56 +497,60 @@ pub(crate) async fn load_all_or_none(
     }
 }
 
-/// Đưa file của `directory` vào nơi lưu, theo thứ tự tên (file trước thư mục con), ghi khoá đã đưa vào `written`.
+/// Đưa file của `inventory` vào nơi lưu theo thứ tự đường dẫn; ghi vào `added` khoá chưa có trong kho trước đó.
 async fn load_files(
     storage: &Arc<dyn Storage>,
     directory: &Path,
-    written: &mut Vec<String>,
+    inventory: &super::backup_checks::Inventory,
+    added: &mut Vec<String>,
 ) -> Result<u64, String> {
     let mut files = 0;
-    let mut pending = vec![directory.to_path_buf()];
-    while let Some(folder) = pending.pop() {
-        let mut entries = match tokio::fs::read_dir(&folder).await {
-            Ok(entries) => entries,
-            // Bản backup không có file nào.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(format!("{}: {error}", folder.display())),
-        };
-        let mut listed = Vec::new();
-        while let Some(entry) = entries.next_entry().await.map_err(|error| error.to_string())? {
-            let kind = entry.file_type().await.map_err(|error| error.to_string())?;
-            listed.push((entry.path(), kind));
+    for (relative, expected) in inventory {
+        let path = directory.join(relative);
+        let file = tokio::fs::File::open(&path)
+            .await
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        // `fstat` trên chính file đã mở, so với lúc kiểm: không đọc theo đường dẫn lần nữa.
+        let metadata =
+            file.metadata().await.map_err(|error| format!("{}: {error}", path.display()))?;
+        if !metadata.is_file() || super::backup_checks::FileIdentity::of(&metadata) != *expected {
+            return Err(format!(
+                "{} changed while the restore was running; restore from a copy no one else writes to",
+                path.display()
+            ));
         }
-        listed.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut folders = Vec::new();
-        for (path, kind) in listed {
-            // Bản backup chỉ chứa file thường và thư mục. Symlink có thể trỏ ra ngoài (vd
-            // một file hệ thống) và đưa nó vào kho lưu, nên từ chối.
-            if kind.is_symlink() {
-                return Err(format!(
-                    "{} is a symbolic link; a backup made by `autoxide backup` has none",
-                    path.display()
-                ));
-            }
-            if kind.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let relative = path.strip_prefix(directory).map_err(|error| error.to_string())?;
-            let key: Vec<String> = relative
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            let key = key.join("/");
-            let content = read_file(path).await.map_err(describe)?;
-            storage.put(&key, content).await.map_err(describe)?;
-            written.push(key);
-            files += 1;
+        let key: Vec<String> = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let key = key.join("/");
+        let existed = storage.head(&key).await.map_err(describe)?.is_some();
+        storage.put(&key, stream_of(file)).await.map_err(describe)?;
+        if !existed {
+            added.push(key);
         }
-        // Ngăn xếp: thư mục con xử lý theo thứ tự tên (đẩy ngược).
-        pending.extend(folders.into_iter().rev());
+        files += 1;
     }
     Ok(files)
+}
+
+/// Nội dung của file đã mở, đọc dần từng khúc 64 KiB.
+fn stream_of(file: tokio::fs::File) -> autoxide_kernel::unstable::storage::ByteStream {
+    use futures_util::StreamExt as _;
+    use tokio::io::AsyncReadExt as _;
+    futures_util::stream::unfold(Some(file), |file| async move {
+        let mut file = file?;
+        let mut buffer = vec![0u8; 64 * 1024];
+        match file.read(&mut buffer).await {
+            Ok(0) => None,
+            Ok(read) => {
+                buffer.truncate(read);
+                Some((Ok(bytes::Bytes::from(buffer)), Some(file)))
+            }
+            Err(error) => Some((Err(Error::internal(error.to_string())), None)),
+        }
+    })
+    .boxed()
 }
 
 /// Lỗi kèm nguyên nhân gốc (lỗi nội bộ chỉ có câu chung chung).

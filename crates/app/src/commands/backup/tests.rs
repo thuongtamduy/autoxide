@@ -660,12 +660,17 @@ async fn dua_file_hong_giua_chung_khong_de_file_mo_coi() {
         let files = scratch.0.join("files-b");
         std::fs::create_dir_all(files.join("files")).unwrap();
         std::fs::write(files.join("files/b"), "in the way").unwrap();
-        let failed = run_restore(settings(test.url(), &files), backup).await.unwrap_err();
+        let failed = run_restore(settings(test.url(), &files), backup.clone()).await.unwrap_err();
         assert!(failed.contains("was emptied again"), "{failed}");
         assert!(
             !files.join("files/a").exists(),
             "the file put before the failure is removed again"
         );
+        // File đã có sẵn trong kho trước lần restore (cùng khoá): ghi đè được, nhưng lần hỏng không xoá nó.
+        std::fs::write(files.join("files/a"), "kept").unwrap();
+        let failed = run_restore(settings(test.url(), &files), backup).await.unwrap_err();
+        assert!(failed.contains("was emptied again"), "{failed}");
+        assert!(files.join("files/a").exists(), "a file that was there before is kept");
     })
     .await
     .unwrap();
@@ -727,4 +732,53 @@ async fn backup_mang_theo_media() {
     })
     .await
     .unwrap();
+}
+
+/// Bản backup chứa chỗ của bản backup theo lịch (`kernel/backups/…`): `autoxide backup` không bao giờ chép nó, restore
+/// không được ghi đè bản backup của người vận hành — từ chối trước khi chạm đích (kiểm độc lập K4 vòng 2).
+#[tokio::test]
+async fn ban_backup_chua_cho_cua_backup_theo_lich_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let scratch = Scratch::new();
+        let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
+        seed(&source, &scratch.0.join("files-a")).await;
+        let backup = scratch.0.join("backup");
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
+            .await
+            .unwrap();
+        let tampered = scratch.0.join("tampered");
+        std::fs::create_dir_all(&tampered).unwrap();
+        for file in [MANIFEST, "database.sqlite"] {
+            std::fs::copy(backup.join(file), tampered.join(file)).unwrap();
+        }
+        copy_tree(&backup.join(FILES_DIR), &tampered.join(FILES_DIR));
+        // Cùng số file: dời một file vào `kernel/backups/`.
+        std::fs::create_dir_all(tampered.join("files/kernel/backups/x")).unwrap();
+        std::fs::rename(tampered.join("files/files/a"), tampered.join("files/kernel/backups/x/a"))
+            .unwrap();
+        let refused = run_restore(settings(test.url(), &scratch.0.join("files-t")), tampered)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("never holds the scheduled backups"), "{refused}");
+    })
+    .await
+    .unwrap();
+}
+
+/// File bị tráo giữa lúc kiểm và lúc đưa vào kho (file khác cùng tên, cùng cỡ — như thư mục bị thay bằng symlink ra
+/// ngoài): không đưa vào kho, báo lỗi (kiểm độc lập K4 vòng 2).
+#[tokio::test]
+async fn file_bi_trao_sau_luc_kiem_khong_vao_kho() {
+    let scratch = Scratch::new();
+    let directory = scratch.0.join("files");
+    std::fs::create_dir_all(directory.join("files")).unwrap();
+    std::fs::write(directory.join("files/a"), "checked").unwrap();
+    let inventory = crate::commands::backup_checks::count_files(&directory).unwrap();
+    // Tráo: một file khác (tạo trước, nên inode khác) đè lên cùng tên, cùng cỡ.
+    std::fs::write(directory.join("other"), "swapped").unwrap();
+    std::fs::rename(directory.join("other"), directory.join("files/a")).unwrap();
+    let storage = Arc::new(autoxide_testkit::MemoryStorage::new());
+    let refused = load_all_or_none(storage.clone(), &directory, &inventory).await.unwrap_err();
+    assert!(refused.contains("changed while the restore was running"), "{refused}");
+    assert!(storage.keys().await.unwrap().is_empty());
 }
