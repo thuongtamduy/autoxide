@@ -344,6 +344,29 @@ mod tests {
         assert!(same.is_empty(), "{same:?}");
     }
 
+    // `compile-alone` chạy cargo thật: crate không phụ thuộc gì nên build trong vài giây. Build được thì không vi phạm;
+    // không build được (ở đây: lỗi kiểu, như khi module gọi hàm chỉ test kit có) thì một vi phạm kèm dòng lỗi của cargo.
+    #[test]
+    fn build_mot_minh_hong_thi_bao_compile_alone() {
+        // `[workspace]` rỗng: crate tạm là gốc workspace của chính nó, không lẫn vào workspace nào ở thư mục cha.
+        let manifest = format!("{MANIFEST}\n[workspace]\n");
+        let good =
+            crate_with(&[("Cargo.toml", &manifest), ("src/lib.rs", "pub fn f() -> u8 { 1 }\n")]);
+        let bad = crate_with(&[
+            ("Cargo.toml", &manifest),
+            ("src/lib.rs", "pub fn f() -> u8 { \"x\" }\n"),
+        ]);
+        let built = compile_alone(&good).unwrap();
+        let broken = compile_alone(&bad).unwrap();
+        let _ = std::fs::remove_dir_all(&good);
+        let _ = std::fs::remove_dir_all(&bad);
+        assert!(built.is_empty(), "{built:?}");
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(broken[0].rule, "compile-alone");
+        assert!(broken[0].message.contains("acme-bookmarks"), "{}", broken[0].message);
+        assert!(broken[0].message.contains("error"), "{}", broken[0].message);
+    }
+
     #[test]
     fn tim_crate_module_trong_repo_hay_chinh_no() {
         let repo = crate_with(&[
