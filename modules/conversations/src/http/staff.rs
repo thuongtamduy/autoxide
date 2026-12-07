@@ -319,9 +319,9 @@ pub(crate) struct AssignRequest {
 
 /// Assign a conversation.
 ///
-/// Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a
-/// colleague requires `conversations.manage` — the colleague needs `conversations.reply` at the
-/// unit of the conversation.
+/// Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;
+/// assigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague
+/// needs `conversations.reply` at the unit of the conversation.
 #[endpoint(
     post,
     path = "/threads/{id}/assign",
@@ -335,6 +335,7 @@ pub(crate) struct AssignRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `conversations.reply` or `conversations.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
+        (status = 409, description = "Someone else changed who handles the conversation at the same time; code `conversations.assignment_changed`. Get it again.", body = Problem),
         (status = 422, description = "The colleague cannot answer conversations of this unit; code `conversations.assignee_out_of_scope`.", body = Problem),
     )
 )]

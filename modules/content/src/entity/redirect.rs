@@ -11,6 +11,8 @@ pub(crate) struct RedirectRow {
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
     pub tenant_id: autoxide_kernel::db::TenantKey,
+    /// Nút (website) sở hữu chuyển hướng: áp cho website của nút đó và của nút cấp dưới.
+    pub org_id: Option<Uuid>,
     pub locale: String,
     pub from_path: String,
     /// Đích là một mục (theo ID: không thành chuỗi chuyển hướng)…

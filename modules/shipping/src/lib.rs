@@ -26,6 +26,7 @@ mod migration;
 mod parcels;
 mod permissions;
 mod privacy;
+mod public_guard;
 mod quote;
 mod registry;
 mod relocation;

@@ -542,5 +542,7 @@
   "text:Upper case.": "Chữ hoa.",
   "text:Empty segment.": "Đoạn rỗng.",
   "text:First.": "Thứ nhất.",
-  "text: ": " "
+  "text: ": " ",
+  "org_required": "Bạn làm việc ở nhiều đơn vị tổ chức: hãy nêu `org_id` cho bản ghi mới.",
+  "field:is required: you work in several organization units": "là bắt buộc: bạn làm việc ở nhiều đơn vị tổ chức"
 }

@@ -280,7 +280,7 @@ impl MediaService {
             }
         };
         let counts = self
-            .count_items(tenant, &page.data.iter().map(|tag| tag.id).collect::<Vec<_>>())
+            .count_items(tenant, principal, &page.data.iter().map(|tag| tag.id).collect::<Vec<_>>())
             .await?;
         Ok(page.map(|tag| TagWithCount { items: counts.get(&tag.id).copied().unwrap_or(0), tag }))
     }
@@ -301,7 +301,8 @@ impl MediaService {
             .one()
             .await?
             .ok_or_else(|| tag_not_found(id))?;
-        let items = self.count_items(tenant, &[id]).await?.get(&id).copied().unwrap_or(0);
+        let items =
+            self.count_items(tenant, principal, &[id]).await?.get(&id).copied().unwrap_or(0);
         Ok(TagWithCount { tag, items })
     }
 
@@ -357,7 +358,8 @@ impl MediaService {
             )
             .await?;
         transaction.commit().await?;
-        let items = self.count_items(tenant, &[id]).await?.get(&id).copied().unwrap_or(0);
+        let items =
+            self.count_items(tenant, principal, &[id]).await?.get(&id).copied().unwrap_or(0);
         Ok(TagWithCount { tag: after, items })
     }
 
@@ -403,16 +405,25 @@ impl MediaService {
     }
 
     /// Số item ngoài thùng rác mang từng nhãn trong `ids`.
+    /// Chỉ đếm item `principal` được thấy (nút, hay chỉ item của mình).
     async fn count_items(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, u64>, Error> {
+        let scope = principal.scope(
+            &crate::permissions::MEDIA_READ,
+            item::Model::ORG_ID,
+            Some(item::Model::UPLOADED_BY),
+        );
+        let Ok(scope) = scope else { return Ok(HashMap::new()) };
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
         let read = tenant.db().read();
-        let live = read.sub(item::Model::ID).filter(item::Model::TRASHED_AT.is_null());
+        let live =
+            read.sub(item::Model::ID).filter(scope).filter(item::Model::TRASHED_AT.is_null());
         // `COUNT(*)` như `COUNT(item_id)` cũ: `item_id` là một phần khoá chính, không bao giờ NULL.
         let rows: Vec<(Uuid, i64)> = read
             .find::<item_tag::Model>()

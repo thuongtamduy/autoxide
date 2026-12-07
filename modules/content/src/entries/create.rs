@@ -17,15 +17,20 @@ impl ContentService {
         input: NewEntry,
     ) -> Result<Entry, Error> {
         permissions::require_create(principal)?;
+        let mut parent_hidden = false;
         if let Some(parent) = input.parent_id {
             // Trang cha không có thì `check_parent` báo bên dưới, cùng các lỗi khác.
             if let Some(row) =
                 tenant.db().read().find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
             {
-                permissions::require_parent(principal, &row)?;
+                parent_hidden = !permissions::check_parent_access(principal, tenant, &row).await?;
             }
         }
         let mut problems = Vec::new();
+        if parent_hidden {
+            // Trang cha ngoài phạm vi đọc của người gọi: báo như không có (không lộ nó tồn tại).
+            problems.push(parent_not_found());
+        }
         let locale = self.check_locale(
             &self.languages(tenant).await?,
             input.locale.as_deref(),
@@ -119,8 +124,9 @@ impl ContentService {
             .await?;
         self.apply(tenant, &mut candidate, fields, &mut problems).await?;
         mark_agent_written(principal, &mut candidate);
-        if let Some(parent) = input.parent_id {
-            self.check_parent(&tenant.db().read(), &candidate, parent, &mut problems).await?;
+        if let Some(parent) = input.parent_id.filter(|_| !parent_hidden) {
+            self.check_parent(&tenant.db().read(), tenant, &candidate, parent, &mut problems)
+                .await?;
         }
         if !problems.is_empty() {
             return Err(invalid(problems));
@@ -152,7 +158,7 @@ impl ContentService {
                 crate::publishing::paths::lock_tree(&transaction, tenant, &candidate.locale)
                     .await?;
                 let mut problems = Vec::new();
-                self.check_parent(&transaction, &candidate, parent, &mut problems).await?;
+                self.check_parent(&transaction, tenant, &candidate, parent, &mut problems).await?;
                 if !problems.is_empty() {
                     transaction.rollback().await?;
                     return Err(invalid(problems));

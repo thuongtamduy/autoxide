@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::{Grants, PermissionCatalog, Principal};
+use super::{AccessPath, Grants, PermissionCatalog, Principal};
 use crate::error::Error;
 use crate::tenancy::root_of;
 
@@ -123,12 +123,17 @@ pub fn scope_allows<'a>(scopes: impl IntoIterator<Item = &'a str>, name: &str) -
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Credential {
-    /// A person's sign-in session (or no credential at all, e.g. a job running as its requester).
+    /// A person's own sign-in session.
     Session,
     /// An API key, by ID.
     ApiKey(Uuid),
     /// An OAuth access token of the grant with this ID.
     OAuthGrant(Uuid),
+    /// An automation rule acting with its creator's permissions, in the run with this ID: not the person.
+    Automation(Uuid),
+    /// Work running later as the person who asked for it, rebuilt from a [`PrincipalSnapshot`](super::PrincipalSnapshot)
+    /// (a job, an approved command): the person is not there to confirm anything.
+    Job,
 }
 
 impl Principal {
@@ -138,11 +143,16 @@ impl Principal {
         match (&self.oauth, self.api_key_id()) {
             (Some(access), _) => Credential::OAuthGrant(access.grant_id),
             (None, Some(key)) => Credential::ApiKey(key),
-            (None, None) => Credential::Session,
+            (None, None) => match self.access {
+                AccessPath::Automation(run) => Credential::Automation(run),
+                _ if self.restored => Credential::Job,
+                _ => Credential::Session,
+            },
         }
     }
 
-    /// Whether the request comes from a person's own sign-in session (not an API key, not an OAuth client).
+    /// Whether the request comes from a person's own sign-in session (not an API key, not an OAuth client, not an
+    /// automation rule or a job running as the person later).
     pub fn is_session(&self) -> bool {
         self.credential() == Credential::Session
     }
@@ -152,7 +162,7 @@ impl Principal {
     pub fn credential_id(&self) -> Option<Uuid> {
         match self.credential() {
             Credential::ApiKey(id) | Credential::OAuthGrant(id) => Some(id),
-            Credential::Session => None,
+            Credential::Session | Credential::Automation(_) | Credential::Job => None,
         }
     }
 

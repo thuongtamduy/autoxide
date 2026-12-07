@@ -192,6 +192,14 @@ const FIXES: &[(&str, &str)] = &[
         "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
     ),
     (
+        "scoped-check",
+        "Check a unit-level permission at the record's unit: `principal.require_at` / `require_write_at` / `check` for one record, `principal.scope` for a list, `principal.default_unit` for a new record's unit; `may_attempt` is only the early check. If holding it anywhere is enough on purpose, add `// scoped-check: <reason>` above the line.",
+    ),
+    (
+        "scoped-legacy",
+        "Move to the new form: declare `ScopedPermission::new(..)` instead of `Permission::new(..).scoped()`, use `OrgTarget::owned` / `OrgTarget::unowned` instead of `OrgTarget::new`, and `principal.default_unit` instead of `home_org` / `grants`; then lower the count in xtask/scoped-baseline.txt.",
+    ),
+    (
         "setting-tier",
         "Keep one list of stable settings: a setting marked `.stable()` in code must be in the stable settings table of docs/COMPATIBILITY.md (and .vi.md), and the other way round; at most 60, each with a full English description. Then run `cargo xtask regen`.",
     ),

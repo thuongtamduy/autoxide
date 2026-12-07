@@ -833,6 +833,15 @@ impl Module for Sweeper {
             };
             seen.push(outcome);
         }
+        // Quét mọi khách trên database điều khiển: cùng danh sách lý do.
+        let control = context.kernel::<autoxide_kernel::db::ControlPlane>()?;
+        for reason in [SWEEP, UNDECLARED] {
+            let outcome = match control.sweep_all_tenants(&reason) {
+                Ok(_) => format!("{} swept", reason.key()),
+                Err(error) => format!("{} refused {}", reason.key(), error.code()),
+            };
+            seen.push(outcome);
+        }
         Ok(())
     }
 }
@@ -861,6 +870,8 @@ async fn cua_sang_khach_khac_chi_mo_voi_ly_do_module_khai() {
                 "sweeper.platform opened default",
                 "sweeper.other refused internal_error",
                 "users.platform refused internal_error",
+                "sweeper.platform swept",
+                "sweeper.other refused internal_error",
             ]
         );
 

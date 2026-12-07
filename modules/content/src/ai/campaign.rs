@@ -18,7 +18,7 @@ use autoxide_kernel::access::{Principal, PrincipalSnapshot};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::ai::{Effort, Part, Prompt};
 use autoxide_kernel::unstable::entitlement::{Limit, Period};
 use serde::{Deserialize, Serialize};
@@ -322,8 +322,17 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| draft_not_found(id))?;
-        if row.requested_by != principal.user_id() && !principal.has(&permissions::CONTENT_WRITE) {
-            return Err(draft_not_found(id));
+        if row.requested_by != principal.user_id() {
+            // Người khác cần `content.write` ở nút của bộ nháp (bước 34), không chỉ ở đâu đó.
+            let org = row.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
+            let at = autoxide_kernel::access::OrgTarget::owned(org, Some(row.requested_by));
+            match principal.require_at(&tenant.db().read(), &permissions::CONTENT_WRITE, at).await {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::Forbidden => {
+                    return Err(draft_not_found(id));
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(row)
     }

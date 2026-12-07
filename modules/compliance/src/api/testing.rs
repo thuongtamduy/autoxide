@@ -2,10 +2,11 @@
 //! `[dev-dependencies]`).
 //!
 //! Like the real `compliance` in the ways other modules rely on:
-//! - one row per (person, key), state `granted` / `withdrawn`; calling `grant` again with the same `source_ref`
-//!   records nothing more and returns the current state;
+//! - one row per (person, key), state `granted` / `withdrawn`; calling `grant` (or `withdraw`) again with the
+//!   same `source_ref` records nothing more and returns the current state;
 //! - `is_granted`: whether a consent exists at exactly this key or a broader key (an empty `scope` /
-//!   `channel` covers the children), and there is no withdrawal at this key or a broader key;
+//!   `channel` covers the children) that is newer than every withdrawal at those keys — the latest change
+//!   wins, whichever of the two keys is broader;
 //! - a consent must have wording and a wording version.
 //!
 //! Does not distinguish tenants (`TenantId`): one ledger per test.
@@ -34,13 +35,19 @@ const WITHDRAWN: &str = "withdrawn";
 pub struct ConsentRecord {
     pub subject: ConsentSubject,
     pub consent: Consent,
+    /// Order of the last change (a counter, so two changes in the same instant still order).
+    changed: u64,
 }
 
 #[derive(Default)]
 struct State {
     records: Vec<ConsentRecord>,
+    /// Counter behind [`ConsentRecord::changed`].
+    clock: u64,
     /// `source_ref` values seen, in order (a repeat call adds none).
     source_refs: Vec<String>,
+    /// `source_ref` values of withdrawals seen.
+    withdraw_refs: Vec<String>,
     /// A "broken" ledger: every call returns an error.
     failing: bool,
 }
@@ -84,6 +91,7 @@ impl State {
             Some(record) => record,
             None => {
                 self.records.push(ConsentRecord {
+                    changed: 0,
                     subject: subject.clone(),
                     consent: Consent {
                         id: Uuid::now_v7(),
@@ -105,6 +113,8 @@ impl State {
             }
         };
         record.consent.state = state.to_owned();
+        self.clock += 1;
+        record.changed = self.clock;
         if state == GRANTED {
             record.consent.granted_at = Some(now);
             record.consent.withdrawn_at = None;
@@ -127,14 +137,20 @@ impl State {
     }
 
     fn granted(&self, subject: &ConsentSubject, key: &ConsentKey) -> bool {
-        let covering: Vec<&Consent> = self
+        let covering: Vec<&ConsentRecord> = self
             .records
             .iter()
             .filter(|record| record.subject == *subject && covers(&record.consent, key))
-            .map(|record| &record.consent)
             .collect();
-        covering.iter().any(|consent| consent.state == GRANTED)
-            && !covering.iter().any(|consent| consent.state == WITHDRAWN)
+        let last_withdrawn = covering
+            .iter()
+            .filter(|record| record.consent.state == WITHDRAWN)
+            .map(|record| record.changed)
+            .max();
+        covering
+            .iter()
+            .filter(|record| record.consent.state == GRANTED)
+            .any(|record| last_withdrawn.is_none_or(|withdrawn| record.changed > withdrawn))
     }
 
     fn check(&self) -> Result<(), Error> {
@@ -217,10 +233,18 @@ impl ConsentLedger for FakeConsentLedger {
         subject: ConsentSubject,
         key: ConsentKey,
         _: &str,
-        _: &str,
+        source_ref: &str,
     ) -> Result<Consent, Error> {
         let mut state = lock(&self.state);
         state.check()?;
+        // Like the real ledger: one record per (`source_ref`, action) — repeating a withdrawal with the same
+        // `source_ref` changes nothing, even if a consent was given again in between.
+        if state.withdraw_refs.iter().any(|known| known == source_ref)
+            && let Some(current) = state.current(&subject, &key)
+        {
+            return Ok(current);
+        }
+        state.withdraw_refs.push(source_ref.to_owned());
         Ok(state.set(&subject, &key, WITHDRAWN))
     }
 

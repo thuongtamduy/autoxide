@@ -3,6 +3,8 @@
 //! ghi bằng chứng (chỉ thêm, không trùng theo `source_ref`). Email / số điện thoại khoá bằng SHA-256;
 //! giá trị gốc giữ để gửi tin, bỏ khi xoá theo yêu cầu.
 
+use std::collections::{BTreeSet, HashMap};
+
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantLatest};
 use autoxide_kernel::error::{Error, FieldError};
@@ -54,6 +56,14 @@ pub(crate) fn describe_consent(row: &consent::Model) -> Consent {
         user_id: row.user_id,
     }
 }
+
+/// Số khoá đối tượng mỗi query của `granted_many` (giữ số tham số dưới trần của SQLite / Postgres).
+const MANY_BATCH: usize = 500;
+
+/// Độ dài tối đa của câu đã hiển thị khi xin đồng ý (bằng chứng).
+const EVIDENCE_TEXT_MAX: usize = 5000;
+/// Độ dài tối đa của phiên bản câu đó.
+const EVIDENCE_VERSION_MAX: usize = 100;
 
 /// Một lần đổi trạng thái đồng ý.
 struct Change<'a> {
@@ -234,6 +244,23 @@ impl ComplianceService {
                 "the text shown to the person and its version are required as proof",
             )]));
         }
+        // Bằng chứng giữ mãi (cả sau khi xoá người): giới hạn độ dài, không thì một lời gọi ghi được cả MB.
+        let mut problems = Vec::new();
+        if evidence.text.chars().count() > EVIDENCE_TEXT_MAX {
+            problems.push(
+                FieldError::new("text", "length", "must be at most {max} characters")
+                    .with_param("max", EVIDENCE_TEXT_MAX),
+            );
+        }
+        if evidence.text_version.chars().count() > EVIDENCE_VERSION_MAX {
+            problems.push(
+                FieldError::new("text_version", "length", "must be at most {max} characters")
+                    .with_param("max", EVIDENCE_VERSION_MAX),
+            );
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
         let evidence_json = serde_json::to_value(evidence).map_err(Error::internal)?;
         let change = Change {
             action: "grant",
@@ -264,6 +291,16 @@ impl ComplianceService {
         key: &ConsentKey,
     ) -> Result<Vec<consent::Model>, Error> {
         let (kind, subject_key, _, _) = subject_columns(subject);
+        Self::covering(read, kind, vec![subject_key], key).await
+    }
+
+    /// Dòng của đối tượng loại `kind` có khoá trong `subject_keys`, ở khoá `key` hay khoá rộng hơn bao nó.
+    async fn covering(
+        read: &TenantLatest<'_>,
+        kind: &str,
+        subject_keys: Vec<String>,
+        key: &ConsentKey,
+    ) -> Result<Vec<consent::Model>, Error> {
         let scopes: Vec<String> = if key.scope.is_empty() {
             vec![String::new()]
         } else {
@@ -276,7 +313,7 @@ impl ComplianceService {
         };
         read.find::<consent::Model>()
             .filter(consent::Model::SUBJECT_KIND.eq(kind.to_owned()))
-            .filter(consent::Model::SUBJECT_KEY.eq(subject_key))
+            .filter(consent::Model::SUBJECT_KEY.is_in(subject_keys))
             .filter(consent::Model::PURPOSE.eq(key.purpose.clone()))
             .filter(consent::Model::SCOPE.is_in(scopes))
             .filter(consent::Model::CHANNEL.is_in(channels))
@@ -284,15 +321,85 @@ impl ComplianceService {
             .await
     }
 
-    /// Đồng ý còn hiệu lực ở đúng khoá hay khoá rộng hơn, không bị rút ở khoá rộng hơn (hay bằng) sau đó.
-    fn granted(rows: &[consent::Model]) -> bool {
-        rows.iter().filter(|row| row.state == "granted").any(|granted| {
-            !rows.iter().filter(|row| row.state == "withdrawn").any(|withdrawn| {
-                (withdrawn.scope.is_empty() || withdrawn.scope == granted.scope)
-                    && (withdrawn.channel.is_empty() || withdrawn.channel == granted.channel)
-                    && withdrawn.withdrawn_at >= granted.granted_at
+    /// Như [`is_granted`](Self::is_granted) cho cả lô `subjects` (cùng thứ tự): mỗi loại đối tượng một query theo
+    /// lô khoá, thay vì một query mỗi người (bản tin hỏi cho cả lô người nhận).
+    pub(crate) async fn granted_many(
+        &self,
+        tenant: &TenantContext,
+        subjects: &[ConsentSubject],
+        key: &ConsentKey,
+    ) -> Result<Vec<bool>, Error> {
+        let read = tenant.db().read_latest();
+        let columns: Vec<(&'static str, String)> = subjects
+            .iter()
+            .map(|subject| {
+                let (kind, subject_key, _, _) = subject_columns(subject);
+                (kind, subject_key)
             })
-        })
+            .collect();
+        let mut rows: HashMap<(&'static str, String), Vec<consent::Model>> = HashMap::new();
+        for kind in ["user", "email", "phone"] {
+            let keys: Vec<String> = columns
+                .iter()
+                .filter(|(of, _)| *of == kind)
+                .map(|(_, subject_key)| subject_key.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            for chunk in keys.chunks(MANY_BATCH) {
+                for row in Self::covering(&read, kind, chunk.to_vec(), key).await? {
+                    rows.entry((kind, row.subject_key.clone())).or_default().push(row);
+                }
+            }
+        }
+        Ok(columns
+            .iter()
+            .map(|column| rows.get(column).is_some_and(|found| Self::granted(found)))
+            .collect())
+    }
+
+    /// Đồng ý còn hiệu lực ở khoá đang hỏi: có một đồng ý (đúng khoá hay rộng hơn) không bị bản rút nào sau nó
+    /// đè lên. `rows` chỉ gồm các dòng bao khoá đang hỏi (xem `candidates`), nên bản rút nào trong đó — rộng hơn,
+    /// bằng hay hẹp hơn bản đồng ý — cũng áp cho khoá đang hỏi: bản mới nhất thắng. Đồng ý chung rồi rút riêng kênh
+    /// email thì hỏi kênh email phải ra "không".
+    fn granted(rows: &[consent::Model]) -> bool {
+        let last_withdrawn = rows
+            .iter()
+            .filter(|row| row.state == "withdrawn")
+            .filter_map(|row| row.withdrawn_at)
+            .max();
+        rows.iter()
+            .filter(|row| row.state == "granted")
+            .filter_map(|row| row.granted_at)
+            .any(|granted_at| last_withdrawn.is_none_or(|withdrawn_at| granted_at > withdrawn_at))
+    }
+
+    /// Rút mọi đồng ý còn hiệu lực của `subject` (yêu cầu `request_id` của chủ thể). Chạy lại không ghi thêm:
+    /// mỗi khoá một `source_ref` cố định, khoá đã rút thì bỏ qua.
+    pub(crate) async fn withdraw_all(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        subject: &ConsentSubject,
+        request_id: Uuid,
+    ) -> Result<(), Error> {
+        let (kind, subject_key, _, _) = subject_columns(subject);
+        let granted = tenant
+            .db()
+            .read_latest()
+            .find::<consent::Model>()
+            .filter(consent::Model::SUBJECT_KIND.eq(kind.to_owned()))
+            .filter(consent::Model::SUBJECT_KEY.eq(subject_key))
+            .filter(consent::Model::STATE.eq("granted".to_owned()))
+            .all()
+            .await?;
+        for row in granted {
+            let key = ConsentKey::new(row.purpose, row.scope, row.channel);
+            let source_ref = format!("subject_request:{request_id}:{}", row.id);
+            self.withdraw_consent(tenant, actor, subject, &key, "subject_request", &source_ref)
+                .await?;
+        }
+        Ok(())
     }
 
     pub(crate) async fn is_granted(

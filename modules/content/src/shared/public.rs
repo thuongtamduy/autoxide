@@ -49,6 +49,7 @@ impl ContentService {
     pub(crate) async fn expand_shared_sections(
         &self,
         tenant: &TenantContext,
+        site: &autoxide_kernel::unstable::tenancy::Site,
         body: &mut Value,
     ) -> Result<(), Error> {
         let ids: Vec<Uuid> = section_nodes(body)
@@ -64,6 +65,9 @@ impl ContentService {
             .read()
             .find::<super::SharedSection>()
             .filter(super::SharedSection::ID.is_in(ids))
+            // Chỉ khu của website đang xem (nút của nó và nút cấp trên): khu của cửa hàng khác
+            // không hiện, kể cả khi trang đã lưu ID của nó.
+            .filter(super::SharedSection::ORG_ID.is_in(site.lineage_ids()))
             .all()
             .await?
             .into_iter()

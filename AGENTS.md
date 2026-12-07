@@ -37,6 +37,8 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 4. **Permissions, not role names.** `principal.require(&NOTES_WRITE)?`. Tables of a tenant carry `tenant_id` and
    every query goes through `.scoped(&tenant)`.
 5. **Data.** UUIDv7 ids made in the application; money as integer minor units plus a currency code; times in UTC;
+   `read()` may be a lagging replica: data a write depends on (`If-Match`, a state change, a job deciding it is done) is
+   read with `read_latest()` or inside the write transaction (test with `TestDatabase::freeze_reads`);
    a released migration is never edited (add a new one, with `down`); new migrations implement
    `autoxide_kernel::migration::Migration` and record steps in a `Plan` (not `MigrationTrait` / `SchemaManager`). Before 1.0 nothing is kept compatible (API,
    Rust contracts, unreleased migrations, setting names): `api-diff`, `semver` and `migration-safety` only warn. From

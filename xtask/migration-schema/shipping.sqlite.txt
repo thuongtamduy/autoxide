@@ -538,3 +538,22 @@
     UNIQUE index (auto) (id)
     index shipping_webhook_inbox_status_idx (tenant_id, status, received_at)
     index shipping_webhook_inbox_sweep_idx (received_at)
+
+## m0009_create_throttle
++ table shipping_throttle
+    column key varchar(64) NOT NULL
+    column count integer NOT NULL
+    column window_started_at timestamp_with_timezone_text NOT NULL
+    column locked_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (key)
+    index shipping_throttle_window_sweep_idx (window_started_at)
+
+## m0010_tenancy_throttle
+~ table shipping_throttle
+    column tenant_id uuid_text NOT NULL
+    column key varchar(64) NOT NULL
+    column count integer NOT NULL
+    column window_started_at timestamp_with_timezone_text NOT NULL
+    column locked_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (tenant_id, key)
+    index shipping_throttle_window_sweep_idx (window_started_at)

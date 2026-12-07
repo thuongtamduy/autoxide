@@ -163,7 +163,9 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   cố ý quét mọi khách thì ghi `// tenant-scope: <lý do>`). Dữ liệu theo tổ chức có `org_id`. Không bao giờ trả dữ liệu của
   khách hay nhánh người gọi không có quyền.
 - **Đọc / ghi tách kết nối:** trên handle của `db` (`tenant.db()`…): `read()`, đọc bản vừa commit `read_latest()`, ghi
-  `begin_write()`. Handle đọc bị cấm ghi. Transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong.
+  `begin_write()`. Handle đọc bị cấm ghi. Transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong. `read()` có
+  thể là bản sao trễ: chỉ cho dữ liệu trả về; dữ liệu dẫn tới một lần ghi (`If-Match`, đổi trạng thái, job quyết "hết
+  việc") đọc `read_latest()` hay trong transaction ghi; test bằng `TestDatabase::freeze_reads`.
 - **Migration:** khai qua `ModuleMigrations`; viết mới theo `migration::{Migration, Plan}` (bước dữ liệu `DataStep`), không
   `MigrationTrait` / `SchemaManager` (đã gỡ; gate `migration-legacy`); bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
   phát hành** không sửa — thêm migration mới. Từ 1.0: không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).

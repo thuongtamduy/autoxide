@@ -189,7 +189,6 @@ impl FormsService {
                     "at": now,
                     "source": scope,
                     "field": field.key,
-                    "ip_fingerprint": ip_fingerprint,
                 })
             });
         let row = submission::Model {

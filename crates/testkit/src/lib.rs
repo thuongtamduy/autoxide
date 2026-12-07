@@ -57,6 +57,7 @@ mod postgres;
 mod provider;
 #[cfg(feature = "unstable")]
 mod push;
+mod replica;
 mod s3;
 mod schema;
 mod sqlite;

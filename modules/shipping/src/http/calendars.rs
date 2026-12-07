@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::http::{
+    ClientInfo, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
@@ -321,7 +323,9 @@ pub(crate) struct EstimateBody {
 ///
 /// Public. Fees and expected delivery dates to a province for a quantity of one variant, from the
 /// same rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only
-/// an estimate: the fee is computed again for the real cart.
+/// an estimate: the fee is computed again for the real cart. `org_id` must be the product's unit or a unit
+/// below it. Carrier fees are reused for a few minutes, and one client may ask the carriers only a few times a
+/// minute: past that a carrier method is listed under `unavailable` with `shipping.estimate_busy`.
 #[endpoint(
     get,
     path = "/public/estimate",
@@ -331,13 +335,14 @@ pub(crate) struct EstimateBody {
     params(EstimateParams),
     responses(
         (status = 200, description = "The options, cheapest first (`estimate: true`). Cached briefly.", body = Data<EstimateBody>),
-        (status = 404, description = "No variant on sale with this id; code `shipping.variant_not_for_sale`.", body = Problem),
+        (status = 404, description = "No variant on sale with this id, or `org_id` is not the product's unit nor below it; code `shipping.variant_not_for_sale`.", body = Problem),
         (status = 422, description = "A parameter is invalid; see `errors`. No catalog installed: `shipping.estimate_unavailable`.", body = Problem),
     )
 )]
 pub(crate) async fn estimate(
     State(service): State<Arc<ShippingService>>,
     tenant: TenantContext,
+    client: ClientInfo,
     Query(params): Query<EstimateParams>,
 ) -> Result<PublicCache<Data<EstimateBody>>, Error> {
     let query = EstimateQuery {
@@ -349,8 +354,16 @@ pub(crate) async fn estimate(
         org_id: params.org_id,
         currency: Currency::parse(params.currency.as_deref().unwrap_or("VND"))?,
         locale: params.locale.unwrap_or_else(|| "en".to_owned()),
+        client: client.ip.map_or_else(
+            || "estimate:unknown".to_owned(),
+            |ip| autoxide_kernel::unstable::throttle::address_key("estimate", ip),
+        ),
     };
     let quote = service.estimate(&tenant, query).await?;
+    // Câu trả lời thiếu phương thức của hãng vì client này hỏi quá nhiều không được lưu ở cache công khai (CDN):
+    // không thì mọi người cùng URL thấy nó.
+    let busy =
+        quote.unavailable.iter().any(|method| method.reason_code == crate::errors::ESTIMATE_BUSY);
     let data = Data { data: EstimateBody { estimate: true, quote: quote.into() } };
-    Ok(PublicCache::new(data, 60))
+    Ok(PublicCache::new(data, if busy { 0 } else { 60 }))
 }

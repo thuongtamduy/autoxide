@@ -3,6 +3,7 @@
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::pagination::{Order, PageRequest};
@@ -213,6 +214,69 @@ async fn tam_dung_roi_tiep_tuc_gui_dung_phan_con_lai() {
         let done = h.service.find_campaign(&h.tenant, draft.row.id).await.unwrap();
         assert_eq!((done.status(), done.counts.sent), (CampaignStatus::Sent, 25));
         assert_eq!(count_events(&h.database, "newsletter.campaign_resumed").await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản sao đọc trễ (`DATABASE_READ_URL`): job gửi quyết định trên bản mới nhất. Bản sao chưa thấy các dòng
+/// `pending` vừa chụp từng làm chiến dịch thành `sent` mà không gửi thư nào; chưa thấy lệnh tạm dừng thì vẫn gửi.
+#[tokio::test]
+async fn ban_sao_doc_tre_khong_lam_chien_dich_sai_trang_thai() {
+    TestDatabase::run(async |test| {
+        let h = service(test, NewsletterConfig { batch_size: 10, ..config() }).await;
+        let weekly = list(&h, "weekly", true).await;
+        let people = emails("reader", 15);
+        import(&h, weekly.row.id, &people).await;
+        let draft = campaign(&h, weekly.row.id, false).await;
+        send(&h, draft.row.id).await;
+        test.freeze_reads(&h.database).await.unwrap();
+        // Người cuối bị chặn sau khi bản sao ngừng nhận: không được nhận thư.
+        h.service.add_suppression(&h.tenant, &admin(), &people[14], Some("asked")).await.unwrap();
+        run_job(&h, true).await; // chụp người nhận: ghi các dòng `pending`
+        run_job(&h, true).await; // lô đầu
+        assert_eq!(h.mailer.calls(), 10, "the first batch sees the pending rows just written");
+        h.service
+            .change_state(&h.tenant, &admin(), draft.row.id, Action::Pause, None)
+            .await
+            .unwrap();
+        drain(&h).await;
+        assert_eq!(h.mailer.calls(), 10, "nothing more once paused, whatever the replica shows");
+        h.service
+            .change_state(&h.tenant, &admin(), draft.row.id, Action::Resume, None)
+            .await
+            .unwrap();
+        drain(&h).await;
+        assert_once_each(&h.mailer, &people[..14]);
+        assert!(h.mailer.to(&people[14]).is_empty(), "a suppressed address gets nothing");
+        let status: Vec<(String,)> = autoxide_testkit::all_tenants(&h.database)
+            .read_latest()
+            .sql("SELECT status FROM newsletter_campaigns WHERE id = :id")
+            .bind("id", draft.row.id)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(status, vec![("sent".to_owned(),)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản sao đọc ngừng nhận ngay từ đầu: danh sách vừa tạo, người vừa nhập, chiến dịch vừa soạn đều chỉ có ở database
+/// chính — vẫn soạn, gửi, chụp đủ người nhận và gửi hết (bản sao từng làm 422 "không có danh sách", 404 khi gửi, hay
+/// chụp 0 người rồi đánh `sent`).
+#[tokio::test]
+async fn ban_sao_doc_tre_tu_dau_van_gui_du() {
+    TestDatabase::run(async |test| {
+        let h = service(test, config()).await;
+        test.freeze_reads(&h.database).await.unwrap();
+        let weekly = list(&h, "weekly", true).await;
+        let people = emails("reader", 4);
+        import(&h, weekly.row.id, &people).await;
+        let draft = campaign(&h, weekly.row.id, false).await;
+        send(&h, draft.row.id).await;
+        drain(&h).await;
+        assert_once_each(&h.mailer, &people);
     })
     .await
     .unwrap();

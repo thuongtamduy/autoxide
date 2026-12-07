@@ -1,5 +1,5 @@
 //! Chính sách tách / gộp khách của các bảng của `content` (bước 38):
-//! bài theo nút của bài, mọi thứ của bài đi theo bài; phân loại, tác giả là cấu hình chép
+//! bài và chuyển hướng theo nút của chúng, mọi thứ của bài đi theo bài; phân loại, tác giả là cấu hình chép
 //! sang khách mới.
 
 use autoxide_kernel::unstable::tenancy::Relocation;
@@ -18,6 +18,8 @@ pub(crate) fn relocation() -> Relocation {
             "content_site_health",
             "content_campaign_drafts",
             "content_not_found_paths",
+            // Chuyển hướng thuộc website (nút) của nó.
+            "content_redirects",
         ])
         .follow("content_published", "entry_id", "content_entries")
         // Chỉ mục từ của bản công khai (PT-15) đi theo bài.
@@ -37,6 +39,5 @@ pub(crate) fn relocation() -> Relocation {
             "content_authors",
             "content_placements",
         ])
-        .stay(&["content_redirects"])
         .ephemeral(&["content_tree_locks", "content_embedding_state", "content_edit_locks"])
 }

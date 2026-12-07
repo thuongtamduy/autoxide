@@ -455,3 +455,59 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index support_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index support_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0014_solved_index
+~ table support_tickets
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column number varchar(32) NOT NULL
+    column requester_user_id uuid_text NULL
+    column requester_email varchar(320) NULL
+    column requester_phone varchar(32) NULL
+    column requester_name varchar(200) NOT NULL
+    column locale varchar(16) NULL
+    column verified_at timestamp_with_timezone_text NULL
+    column token_hash varchar(64) NULL
+    column otp_hash varchar(64) NULL
+    column otp_expires_at timestamp_with_timezone_text NULL
+    column otp_attempts integer NOT NULL
+    column category varchar(64) NOT NULL
+    column priority varchar(16) NOT NULL
+    column status varchar(32) NOT NULL
+    column resolution varchar(32) NULL
+    column subject varchar(200) NOT NULL
+    column channel varchar(32) NOT NULL
+    column assignee_user_id uuid_text NULL
+    column team_id uuid_text NULL
+    column first_response_due_at timestamp_with_timezone_text NULL
+    column resolve_due_at timestamp_with_timezone_text NULL
+    column first_responded_at timestamp_with_timezone_text NULL
+    column sla_paused_at timestamp_with_timezone_text NULL
+    column solved_at timestamp_with_timezone_text NULL
+    column closed_at timestamp_with_timezone_text NULL
+    column breached boolean NOT NULL
+    column case_id uuid_text NULL
+    column dispute_id uuid_text NULL
+    column follow_up_of uuid_text NULL
+    column escalated_to_platform boolean NOT NULL
+    column satisfaction smallint NULL
+    column satisfaction_note varchar(1000) NULL
+    column auto_reply_paused boolean NOT NULL
+    column auto_replies_in_row integer NOT NULL
+    column last_message_at timestamp_with_timezone_text NOT NULL
+    column reference varchar(300) NULL
+    column search_key varchar NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column sla_paused_minutes integer NOT NULL DEFAULT 0
+    UNIQUE index (auto) (id)
+    UNIQUE index support_tickets_number_unique (tenant_id, number)
+    UNIQUE index support_tickets_reference_unique (tenant_id, reference)
+    index support_tickets_assignee_idx (tenant_id, assignee_user_id, status, id)
+    index support_tickets_due_idx (tenant_id, status, resolve_due_at)
+    index support_tickets_email_idx (tenant_id, requester_email)
+    index support_tickets_org_idx (tenant_id, org_id, status, id)
+    index support_tickets_phone_idx (tenant_id, requester_phone)
+    index support_tickets_requester_idx (tenant_id, requester_user_id, id)
+    index support_tickets_status_idx (tenant_id, status, id)

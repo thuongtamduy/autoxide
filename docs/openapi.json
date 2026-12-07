@@ -40049,6 +40049,14 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "org_id": {
+                "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source": {
                 "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
                 "type": "string",
@@ -40763,7 +40771,7 @@
                 "x-autoxide-untrusted": true
               },
               "status_reason": {
-                "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again).",
+                "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again), or\n`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).",
                 "type": [
                   "string",
                   "null"
@@ -84085,6 +84093,14 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "org_id": {
+                  "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "source": {
                   "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
                   "type": "string",
@@ -84637,7 +84653,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "status_reason": {
-                  "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again).",
+                  "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again), or\n`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).",
                   "type": [
                     "string",
                     "null"
@@ -98238,6 +98254,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "org_id": {
+            "description": "Organization unit whose website gets the redirect (it also applies to the websites of the units\nbelow it); omitted: the root, every website of the tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status_code": {
             "description": "301 (default), 302, 307, 308, or 410.",
             "format": "int32",
@@ -98291,6 +98315,14 @@
           "locale": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "source": {
             "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
@@ -99943,7 +99975,7 @@
             "x-autoxide-untrusted": true
           },
           "status_reason": {
-            "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again).",
+            "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again), or\n`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).",
             "type": [
               "string",
               "null"
@@ -187859,7 +187891,7 @@
     },
     "/api/v1/conversations/threads/{id}/assign": {
       "post": {
-        "description": "Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a\ncolleague requires `conversations.manage` — the colleague needs `conversations.reply` at the\nunit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;\nassigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague\nneeds `conversations.reply` at the unit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "conversations_assign_conversation",
         "parameters": [
           {
@@ -187948,6 +187980,16 @@
               }
             },
             "description": "No conversation with this id in your scope; code `conversations.thread_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Someone else changed who handles the conversation at the same time; code `conversations.assignment_changed`. Get it again."
           },
           "422": {
             "content": {
@@ -195741,7 +195783,7 @@
     },
     "/api/v1/customers/{id}/points/adjustments": {
       "post": {
-        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice; every change is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice to the same customer, also when sent twice at once; every\nchange is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "customers_adjust_customer_points",
         "parameters": [
           {
@@ -275925,7 +275967,7 @@
     },
     "/api/v1/shipping/public/estimate": {
       "get": {
-        "description": "Public. Fees and expected delivery dates to a province for a quantity of one variant, from the\nsame rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only\nan estimate: the fee is computed again for the real cart.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Public. Fees and expected delivery dates to a province for a quantity of one variant, from the\nsame rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only\nan estimate: the fee is computed again for the real cart. `org_id` must be the product's unit or a unit\nbelow it. Carrier fees are reused for a few minutes, and one client may ask the carriers only a few times a\nminute: past that a carrier method is listed under `unavailable` with `shipping.estimate_busy`.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "shipping_estimate_shipping",
         "parameters": [
           {
@@ -276046,7 +276088,7 @@
                 }
               }
             },
-            "description": "No variant on sale with this id; code `shipping.variant_not_for_sale`."
+            "description": "No variant on sale with this id, or `org_id` is not the product's unit nor below it; code `shipping.variant_not_for_sale`."
           },
           "422": {
             "content": {

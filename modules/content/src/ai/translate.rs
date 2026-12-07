@@ -235,8 +235,18 @@ impl ContentService {
             .ok_or_else(|| request_not_found(id))?;
         let own = request.created_by == Some(principal.user_id())
             && request.created_by_api_key_id == principal.credential_id();
-        if !own && !principal.has(&CONTENT_READ) {
-            return Err(request_not_found(id));
+        if !own {
+            // Người khác xem theo bài gốc: chỉ khi đọc được bài đó (kể cả phạm vi theo nút).
+            match self.get(tenant, principal, request.source_entry_id).await {
+                Ok(_) => {}
+                Err(error)
+                    if error.code() == "content.not_found"
+                        || error.kind() == autoxide_kernel::error::ErrorKind::Forbidden =>
+                {
+                    return Err(request_not_found(id));
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(request)
     }

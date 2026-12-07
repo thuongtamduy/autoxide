@@ -1847,3 +1847,23 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index content_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index content_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0038_redirect_org
+~ table content_redirects
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column locale varchar(35) NOT NULL
+    column from_path text NOT NULL
+    column to_entry_id uuid_text NULL
+    column to_url text NULL
+    column status_code integer NOT NULL
+    column source varchar(16) NOT NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column search_key text NOT NULL DEFAULT ''
+    column org_id uuid_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index content_redirects_path_unique (tenant_id, org_id, locale, from_path)
+    index content_redirects_target_idx (tenant_id, to_entry_id)
+    index content_redirects_tenant_list_idx (tenant_id, id)

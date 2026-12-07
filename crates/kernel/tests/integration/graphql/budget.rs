@@ -373,9 +373,10 @@ async fn cache_cau_introspection() {
 #[tokio::test]
 async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
     TestDatabase::run(async |test| {
-        // Mặc định của máy chủ: 600 lượt / phút, burst 60, theo địa chỉ.
+        // Burst 60 theo địa chỉ như mặc định, nhưng hồi 1 lượt / phút (mặc định 600): bộ đếm không hồi lượt nào trong
+        // lúc test, nên số lượt còn lại tất định cả trên máy CI chậm.
         let app = TestApp::builder(test)
-            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "600")
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "1")
             .setting("AUTOXIDE_HTTP_RATE_LIMIT_BURST", "60")
             .build()
             .await
@@ -386,11 +387,13 @@ async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
         // Header RateLimit đọc sau lần dựng: đã trừ 20 lượt (60 − 20 = 40), không phải 59.
         assert_eq!(limits.len(), 1, "{limits:?}");
         assert!(limits[0].starts_with("\"address\";a=40;"), "{limits:?}");
-        // Câu trúng cache chỉ tính một lượt như request thường: 30 lần đều được (tính 20 lượt mỗi lần thì đã vượt).
-        for _ in 0..30 {
-            let (status, answer, _) = from_address(&app, first).await;
+        // Câu trúng cache chỉ tính một lượt như request thường: 10 lần đều được và còn đúng 30 lượt (tính 20 lượt mỗi lần
+        // thì lần thứ ba đã vượt).
+        for round in 1..=10 {
+            let (status, answer, limits) = from_address(&app, first).await;
             assert_eq!(status, StatusCode::OK, "{answer}");
             assert_eq!(answer["data"]["__type"]["name"], "Query");
+            assert!(limits[0].starts_with(&format!("\"address\";a={};", 40 - round)), "{limits:?}");
         }
         // Câu introspection khác văn bản (không trúng cache): mỗi lần dựng tính 20 lượt — vài lần là hết hạn mức,
         // `429 rate_limited` như đường thường (với một lượt mỗi lần thì cả 8 câu đều lọt).
@@ -408,11 +411,13 @@ async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
             }
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
-        assert!(limited.is_some_and(|index| index >= 1), "{limited:?}");
+        // 30 lượt còn lại: câu đầu dựng được (còn 10); câu thứ hai vẫn dựng (lượt dựng chỉ bị từ chối khi đã hết trước
+        // đó, nên vay quá về âm); câu thứ ba bị từ chối ngay ở lớp ngoài.
+        assert_eq!(limited, Some(2), "{limited:?}");
 
         // Introspection tắt: không dựng gì nên không tính thêm — 8 câu khác văn bản đều qua lớp giới hạn.
         let off = TestApp::builder(test)
-            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "600")
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "1")
             .setting("AUTOXIDE_HTTP_RATE_LIMIT_BURST", "60")
             .setting("AUTOXIDE_GRAPHQL_INTROSPECTION", "false")
             .build()
@@ -429,7 +434,7 @@ async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
                 .unwrap()
                 .parse()
                 .unwrap();
-            assert!(available >= 59 - index, "{limits:?}");
+            assert_eq!(available, 59 - index, "{limits:?}");
         }
     })
     .await

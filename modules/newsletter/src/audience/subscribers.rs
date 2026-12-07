@@ -405,7 +405,9 @@ impl NewsletterService {
         if input.list_ids.is_empty() {
             problems.push(FieldError::new("list_ids", "required", "needs at least one list"));
         }
-        let lists = self.lists_by_id(&tenant.db().read(), input.list_ids.iter().copied()).await?;
+        // Bản mới nhất: danh sách vừa tạo (bản sao đọc trễ chưa thấy) vẫn nhập được.
+        let lists =
+            self.lists_by_id(&tenant.db().read_latest(), input.list_ids.iter().copied()).await?;
         for (index, id) in input.list_ids.iter().enumerate() {
             if !lists.contains_key(id) {
                 problems.push(FieldError::new(
@@ -474,9 +476,15 @@ impl NewsletterService {
                 }
                 for list_id in &list_ids {
                     let existing = find_subscription(&transaction, row.id, *list_id).await?;
+                    // Đã huỷ rồi gửi lại yêu cầu chưa xác nhận: vẫn là người đã huỷ (`unsubscribed_at` còn giữ).
+                    let opted_out =
+                        existing.as_ref().is_some_and(|row| row.unsubscribed_at.is_some());
                     match existing.as_ref().map(|row| SubscriptionStatus::stored(&row.status)) {
                         Some(SubscriptionStatus::Confirmed) => part.unchanged += 1,
                         Some(SubscriptionStatus::Unsubscribed) => part.kept_unsubscribed += 1,
+                        Some(SubscriptionStatus::Unconfirmed) if opted_out => {
+                            part.kept_unsubscribed += 1;
+                        }
                         Some(SubscriptionStatus::Unconfirmed) | None => {
                             let wanted = Wanted {
                                 status: SubscriptionStatus::Confirmed,
@@ -548,7 +556,7 @@ impl NewsletterService {
             check_attributes(attributes, "attributes", &mut problems)?;
         }
         let lists = self
-            .lists_by_id(&tenant.db().read(), change.unsubscribe_list_ids.iter().copied())
+            .lists_by_id(&tenant.db().read_latest(), change.unsubscribe_list_ids.iter().copied())
             .await?;
         for (index, list_id) in change.unsubscribe_list_ids.iter().enumerate() {
             if !lists.contains_key(list_id) {
@@ -870,8 +878,12 @@ pub(crate) async fn set_subscription(
         .update::<SubscriptionRow>()
         .set(SubscriptionRow::STATUS, status.as_str().to_owned())
         .set(SubscriptionRow::HOLD_REASON, hold_reason)
-        .set(SubscriptionRow::UNSUBSCRIBED_AT, None)
         .set(SubscriptionRow::UPDATED_AT, now);
+    // Chỉ xác nhận mới xoá dấu huỷ: một yêu cầu đăng ký lại chưa xác nhận (ai cũng gửi được bằng email bất kỳ)
+    // phải giữ lúc người đó đã huỷ — nhập danh sách và dọn hạn dựa vào nó để không đăng ký lại người đã từ chối.
+    if status == SubscriptionStatus::Confirmed {
+        update = update.set(SubscriptionRow::UNSUBSCRIBED_AT, None);
+    }
     if consent.is_some() {
         update = update.set(SubscriptionRow::CONSENT, consent);
     }

@@ -24255,6 +24255,10 @@ class RedirectRequest(TypedDict):
     #: Language; omitted: the default language.
     locale: NotRequired[str | None]
 
+    #: Organization unit whose website gets the redirect (it also applies to the websites of the units
+    #: below it); omitted: the root, every website of the tenant.
+    org_id: NotRequired[str | None]
+
     #: 301 (default), 302, 307, 308, or 410.
     status_code: NotRequired[int]
 
@@ -24277,6 +24281,9 @@ class RedirectResponse(TypedDict):
     id: str
 
     locale: str
+
+    #: The organization unit whose website (and those of the units below it) the redirect serves.
+    org_id: NotRequired[str | None]
 
     #: `auto` (made when a published address changed), `gone` (made when an entry was taken
     #: down for good) or `manual`.
@@ -25003,7 +25010,8 @@ class RuleResponse(TypedDict):
     #: Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
     #: `credential_revoked` (the API key that created or enabled it was revoked), or
     #: `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-    #: disabled or deleted; a person must check the rule and enable it again).
+    #: disabled or deleted; a person must check the rule and enable it again), or
+    #: `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
     status_reason: NotRequired[str | None]
 
     #: IANA time zone of the schedule.

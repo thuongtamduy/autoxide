@@ -303,3 +303,41 @@ async fn key_chi_ban_ghi_da_chon_chi_thay_ban_ghi_chia_cho_key() {
     .await
     .unwrap();
 }
+
+// `OrgTarget::owned` (loại có cột chủ): độ sâu `own` chỉ bản ghi của chính người gọi — chủ trống là của không ai, khớp
+// danh sách lọc bằng `scope` có cột chủ. `OrgTarget::unowned`: `own` như `unit`. `ScopedPermission` đi qua cùng đường.
+#[tokio::test]
+async fn ban_ghi_co_cot_chu_ma_chu_trong_khong_cho_own() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let read = tree.tenant.db().read();
+        const SCOPED: ScopedPermission = ScopedPermission::new("notes.read", "Read notes.");
+        let own = holding(&[(READ, tree.a, Scope::Own)]);
+        let decide = async |target: OrgTarget| own.check(&read, &SCOPED, target).await.unwrap();
+        assert_eq!(decide(OrgTarget::owned(tree.a, Some(user()))).await, Decision::Allow);
+        assert_eq!(decide(OrgTarget::owned(tree.b, Some(user()))).await, Decision::Allow);
+        assert_eq!(decide(OrgTarget::owned(tree.a, None)).await, Decision::OutOfScope);
+        assert_eq!(
+            decide(OrgTarget::owned(tree.a, Some(Uuid::from_u128(2)))).await,
+            Decision::OutOfScope
+        );
+        assert_eq!(decide(OrgTarget::unowned(tree.a)).await, Decision::Allow);
+        assert_eq!(decide(OrgTarget::unowned(tree.b)).await, Decision::OutOfScope);
+        // `unit` không phân biệt: bản ghi không chủ ở nút của grant vẫn qua.
+        let unit = holding(&[(READ, tree.a, Scope::Unit)]);
+        assert_eq!(
+            unit.check(&read, &SCOPED, OrgTarget::owned(tree.a, None)).await.unwrap(),
+            Decision::Allow
+        );
+        assert_eq!(
+            own.require_at(&read, &SCOPED, OrgTarget::owned(tree.a, None))
+                .await
+                .unwrap_err()
+                .code(),
+            "org_out_of_scope"
+        );
+        own.require_at(&read, &SCOPED, OrgTarget::owned(tree.a, Some(user()))).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

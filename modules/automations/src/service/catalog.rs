@@ -153,8 +153,10 @@ impl Automations {
             })
             .collect();
         let mut tools = Vec::new();
+        // Việc luật dùng được: xét như lần chạy (dấu `Automation`), không theo phiên của người đang xem.
+        let rule = crate::runner::as_rule(principal);
         for tool in self.directory.tools().iter() {
-            if tool.name().starts_with("automations.") || !tool.allows(principal) {
+            if tool.name().starts_with("automations.") || !tool.allows(&rule) {
                 continue;
             }
             if self.directory.tool_enabled(tool, tenant).await? {
@@ -257,7 +259,10 @@ impl Automations {
                         )),
                         Some(tool) => {
                             step.needs_approval = needs_run_approval(&tool, runner.as_ref());
-                            if !runner.as_ref().is_some_and(|runner| tool.allows(runner)) {
+                            let allowed = runner
+                                .as_ref()
+                                .is_some_and(|runner| tool.allows(&crate::runner::as_rule(runner)));
+                            if !allowed {
                                 problems.push(FieldError::new(
                                     format!("{field}.tool"),
                                     "automations.permission_missing",

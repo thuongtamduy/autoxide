@@ -358,8 +358,13 @@ phone or from an authority is recorded so it is not lost:
   applied. A request is overdue while still `received` past `due_at`, or not done past `fulfil_due_at` — check the
   original texts.
 - `POST /subject-requests/{id}/fulfil`: `access` of a user returns the personal data of every module (send
-  it to the person; it is not stored); `erasure` / `withdrawal` of an email or phone number empties it from
-  the consent ledger (the hashed key and the records stay as proof, so nothing is sent again). Erasing a
+  it to the person; it is not stored); `erasure` / `withdrawal` of an email or phone number first withdraws
+  every consent of that address (event `compliance.consent_withdrawn` for each), then empties the address from
+  the consent ledger (the hashed key and the records stay as proof, so nothing is sent again: senders ask the
+  ledger with the address they keep). Modules that keep their own copy of the address are searched and erased
+  by hand (`next_steps` says so). In the ledger the
+  latest change wins for every key that covers the one asked: consent for all channels followed by a withdrawal
+  for `email` alone means no email. Erasing a
   whole account is `DELETE /api/v1/auth/users/{id}`.
 - `PATCH /subject-requests/{id}` sets `in_progress` or `rejected` (with a `reason`). `GET
   /subject-requests?overdue=true` lists late ones. All need `compliance.privacy.manage`.

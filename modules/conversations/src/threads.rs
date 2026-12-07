@@ -294,12 +294,25 @@ impl ConversationsService {
         id: Uuid,
         assignee: Option<Uuid>,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        let read = tenant.db().read();
-        let own = assignee == Some(principal.user_id())
-            || (assignee.is_none() && before.assignee_user_id == Some(principal.user_id()));
+        // Kiểm phạm vi nhìn thấy (404) như mọi đường đọc, rồi lấy bản vừa commit: điều kiện chống ghi đè ở dưới so
+        // với người đang nhận — đọc từ bản sao trễ thì lần nào cũng lệch, người gọi nhận 409 mãi.
+        self.get(tenant, Viewer::Staff(principal), id).await?;
+        let before = tenant
+            .db()
+            .read_latest()
+            .find::<Thread>()
+            .filter(thread::Model::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| not_found(id))?;
+        let me = Some(principal.user_id());
+        // Tự nhận chỉ là "của mình" khi cuộc chưa ai nhận (hay đã là của mình): nhận cuộc đang giao đồng nghiệp là bỏ
+        // giao người khác, cần `conversations.manage`.
+        let own = (assignee == me
+            && before.assignee_user_id.is_none_or(|current| Some(current) == me))
+            || (assignee.is_none() && before.assignee_user_id == me);
         let permission = if own { &REPLY } else { &MANAGE };
-        principal.require_at(&read, permission, target(&before)).await?;
+        principal.require_at(&tenant.db().read(), permission, target(&before)).await?;
         if let Some(assignee) = assignee
             && assignee != principal.user_id()
         {
@@ -310,16 +323,23 @@ impl ConversationsService {
         }
         let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, permission, target(&before)).await?;
+        // Chỉ đổi khi người đang nhận vẫn là người đã xét quyền ở trên: hai người cùng nhận một lúc thì người sau
+        // nhận lỗi, không âm thầm đè lên người trước (và quyền đã xét theo người nhận cũ không còn đúng).
+        let still = match before.assignee_user_id {
+            Some(current) => thread::Model::ASSIGNEE_USER_ID.eq(Some(current)),
+            None => thread::Model::ASSIGNEE_USER_ID.is_null(),
+        };
         let after = transaction
             .update::<Thread>()
             .set(thread::Model::ASSIGNEE_USER_ID, assignee)
             .set(thread::Model::UPDATED_AT, now())
             .filter(thread::Model::ID.eq(id))
+            .filter(still)
             .returning()
             .await?
             .into_iter()
             .next()
-            .ok_or_else(|| not_found(id))?;
+            .ok_or_else(assignment_changed)?;
         let mut people = audience(&after);
         people.extend(before.assignee_user_id);
         let event =
@@ -562,6 +582,16 @@ pub(crate) fn actor_of(viewer: Viewer<'_>) -> Actor {
         Viewer::Staff(principal) => Actor::from(principal),
         Viewer::Customer(user) => Actor::user(user),
     }
+}
+
+/// Người nhận cuộc trò chuyện vừa đổi (người khác vừa nhận hay giao) trong lúc đang giao.
+fn assignment_changed() -> Error {
+    Error::new(
+        ErrorKind::Conflict,
+        "conversations.assignment_changed",
+        "Someone else changed who handles this conversation just now. Get it again and decide whether \
+         to assign it.",
+    )
 }
 
 pub(crate) fn assignee_out_of_scope(assignee: Uuid) -> Error {

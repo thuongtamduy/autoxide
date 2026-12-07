@@ -36,10 +36,14 @@ impl MediaService {
         principal: &Principal,
     ) -> Result<LibrarySummary, Error> {
         principal.require(&MEDIA_READ)?;
+        // Chỉ item người gọi được thấy (nút, hay chỉ item của mình): số gộp không lộ thư viện của
+        // đơn vị khác.
+        let scope = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY))?;
         let read = tenant.db().read();
         // `sum` của kernel ép về BIGINT và trả 0 khi không có dòng, như hai database đọc giống nhau.
         let totals: Vec<(i64, i64)> = read
             .find::<Item>()
+            .filter(scope.clone())
             .filter(Item::TRASHED_AT.is_null())
             .select((count(), sum(Item::SIZE)))
             .all()
@@ -47,22 +51,31 @@ impl MediaService {
         let (items, bytes) = totals.into_iter().next().unwrap_or_default();
         let images_missing_alt = read
             .find::<Item>()
+            .filter(scope.clone())
             .filter(Item::TRASHED_AT.is_null())
             .filter(crate::service::alt_missing())
             .count()
             .await?;
-        let trashed_items =
-            read.find::<Item>().filter(Item::TRASHED_AT.is_not_null()).count().await?;
+        let trashed_items = read
+            .find::<Item>()
+            .filter(scope)
+            .filter(Item::TRASHED_AT.is_not_null())
+            .count()
+            .await?;
         Ok(LibrarySummary { items, bytes, images_missing_alt, trashed_items })
     }
 
     /// Số item (ngoài thùng rác) nằm thẳng trong từng thư mục `folders` (không tính thư mục con);
-    /// thư mục không có item thì vắng trong kết quả.
+    /// thư mục không có item thì vắng trong kết quả. Chỉ đếm item `principal` được thấy.
     pub(crate) async fn folder_item_counts(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         folders: &[Uuid],
     ) -> Result<HashMap<Uuid, i64>, Error> {
+        let Ok(scope) = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY)) else {
+            return Ok(HashMap::new());
+        };
         if folders.is_empty() {
             return Ok(HashMap::new());
         }
@@ -70,6 +83,7 @@ impl MediaService {
             .db()
             .read()
             .find::<Item>()
+            .filter(scope)
             .filter(Item::TRASHED_AT.is_null())
             .filter(Item::FOLDER_ID.is_in(folders.iter().copied()))
             .select((Item::FOLDER_ID, count()))
