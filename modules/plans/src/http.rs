@@ -481,8 +481,8 @@ const fn yes() -> bool {
 pub(crate) struct AssignRequest {
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan; without it, periods last a month and nothing is
-    /// charged.
+    /// An active recurring price of that plan; required when the plan is sold at a price (a plan
+    /// without prices bills nothing, and its periods last a month).
     price_id: Option<Uuid>,
     /// Start with the plan's free trial when the tenant never had one; default `true`.
     #[serde(default = "yes")]

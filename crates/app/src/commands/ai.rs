@@ -54,10 +54,13 @@ async fn check(settings: Settings) -> Result<(String, bool), String> {
     let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
     let text = runtime.modules.api::<dyn TextModel>();
     let embedder = runtime.modules.api::<dyn Embedder>();
-    let outcome = match (text, embedder) {
-        (Some(text), Some(embedder)) => {
-            Ok(report(&TenantContext::default_on(runtime.database.clone()), text, embedder).await)
+    // Khách mặc định lấy từ sổ database của chương trình (cùng ngữ cảnh mà request tới khách nền tảng nhận), không
+    // dựng tay: kernel không mở cho code ngoài test dựng ngữ cảnh khách.
+    let outcome = match (text, embedder, runtime.modules.tenancy()) {
+        (Some(text), Some(embedder), Some(registry)) => {
+            Ok(report(&registry.default_tenant(), text, embedder).await)
         }
+        (_, _, None) => Err("the database registry is not started".to_owned()),
         _ => Err("the `ai` module is not registered".to_owned()),
     };
     let closed = runtime.close().await;

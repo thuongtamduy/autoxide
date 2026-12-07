@@ -391,4 +391,15 @@ mod properties {
             }
         }
     }
+
+    // Trần 28 chữ số tính cả phần nguyên và phần lẻ: đúng 28 thì nhận, 29 thì từ chối (cả khi phần nguyên chỉ một
+    // chữ số).
+    #[test]
+    fn tran_chu_so_tinh_ca_hai_phan() {
+        assert!(parse(&"1".repeat(28)).is_ok());
+        assert!(parse(&format!("1.{}", "1".repeat(27))).is_ok());
+        assert_eq!(parse(&format!("1.{}", "1".repeat(28))).unwrap_err().code(), "decimal.invalid");
+        assert_eq!(parse(&"1".repeat(29)).unwrap_err().code(), "decimal.invalid");
+        assert_eq!(format!("{:?}", DecimalString(parse("0.080").unwrap())), "0.080");
+    }
 }

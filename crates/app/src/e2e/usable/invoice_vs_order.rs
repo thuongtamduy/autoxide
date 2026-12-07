@@ -235,8 +235,10 @@ async fn don_tron_hai_che_do_gia_hoa_don_khop_don() {
     .unwrap();
 }
 
-/// Hàng chịu hai tầng thuế — bia: TTĐB rồi GTGT trên giá đã có TTĐB (V4): thuế dòng hoá đơn bằng thuế dòng đơn, cờ
-/// `false` (so tiền thuế, không so suất GTGT).
+/// Hàng chịu hai tầng thuế — bia: TTĐB rồi GTGT trên giá đã có TTĐB (V4). Giá tính GTGT gồm TTĐB (Luật Thuế GTGT
+/// 48/2024/QH15 Điều 7 khoản 1 — do AI rà 06/12/2026): dòng hoá đơn ghi thành tiền chưa thuế 165.000 (đã gồm TTĐB
+/// 65.000), tiền thuế chỉ là GTGT 16.500, tổng 181.500 bằng số khách trả; TTĐB + GTGT của dòng hoá đơn bằng thuế dòng
+/// đơn, nên cờ lệch đơn `false`.
 #[tokio::test]
 async fn hang_hai_tang_thue_khong_bao_nham() {
     TestDatabase::run(async |test| {
@@ -254,12 +256,19 @@ async fn hang_hai_tang_thue_khong_bao_nham() {
             .find(|line| line["item_ref"] == "BEER-1")
             .cloned();
         let line = line.unwrap_or_else(|| panic!("{invoice}"));
-        let order_line = order["lines"][0].clone();
-        assert!(amount(&order_line["tax"]) > 0, "{order}");
-        assert!(
-            (amount(&line["tax"]) - amount(&order_line["tax"])).abs() <= 1,
-            "{invoice} {order}"
+        assert_eq!(
+            (
+                amount(&line["net"]),
+                amount(&line["tax"]),
+                amount(&line["excise"]),
+                amount(&line["total"])
+            ),
+            (165_000, 16_500, 65_000, 181_500),
+            "{invoice}"
         );
+        assert_eq!(line["rate_percent"], "10", "{invoice}");
+        let order_line = order["lines"][0].clone();
+        assert_eq!(amount(&order_line["tax"]), 81_500, "{order}");
         assert_eq!(document["differs_from_order"], false, "{document}");
     })
     .await

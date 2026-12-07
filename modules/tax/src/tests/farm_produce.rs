@@ -97,6 +97,8 @@ async fn nong_san_tho_ban_cho_doanh_nghiep_khong_ke_khai_tu_01_01_2026() {
             (Some("5"), 50_000)
         );
         assert_eq!((amount(&skipped["base"]), amount(&skipped["amount"])), (1_500_000, 0));
+        // Hai dòng cùng chịu một quy tắc: ảnh chụp ghi quy tắc một lần.
+        assert_eq!(mixed["snapshot"]["rules"].as_array().unwrap().len(), 1, "{mixed}");
     })
     .await
     .unwrap();
