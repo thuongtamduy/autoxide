@@ -21,7 +21,7 @@ use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, PlacementId, TenancyMode};
 
 use super::backup::{
-    describe, load_files, migrations_behind, read_manifest, refuse_non_empty, summary,
+    describe, load_all_or_none, migrations_behind, read_manifest, refuse_non_empty, summary,
 };
 use super::backup_checks::open_checked;
 use crate::runtime::{self, Migrations, Runtime};
@@ -213,7 +213,7 @@ async fn restore_into(
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
     new_private_dir(&scratch).map_err(|error| error.to_string())?;
     let copied = async {
-        let (source, dormant) =
+        let (source, dormant, inventory) =
             open_checked(&runtime.modules, &migrator, manifest, directory, &scratch).await?;
         // Đích nhận cả migration của module tắt có bảng trong bản backup (chế độ "nghỉ"); gỡ khi lỗi cũng gỡ chúng.
         let migrator = runtime
@@ -230,10 +230,27 @@ async fn restore_into(
             .map_err(describe)?
         {
             Some(own) => Some(own),
+            // Placement không có kho riêng dùng kho chung của mọi khách: bản backup của nó không bao giờ có file
+            // (`backup` chỉ chép kho riêng). Bản có file thì từ chối — không ghi đè file của khách khác.
+            None if !inventory.is_empty() => {
+                let _ = source.close().await;
+                return Err(format!(
+                    "this backup of placement `{name}` holds files, but the placement has no file storage of its \
+                     own: a backup made by `autoxide backup` has none in that case"
+                ));
+            }
             None => super::backup::file_store(runtime),
         };
-        let restore =
-            Restore { name, migrator: &migrator, names: &names, source: &source, target: &target };
+        let expected = super::backup_checks::expected_rows(manifest, &migrator);
+        let restore = Restore {
+            name,
+            migrator: &migrator,
+            names: &names,
+            source: &source,
+            target: &target,
+            expected,
+            inventory: &inventory,
+        };
         let copied = match placements.lock(LOCK_WAIT).await.map_err(describe) {
             Ok(held) => {
                 let copied = restore.run(&placements, &held, storage, directory).await;
@@ -263,6 +280,10 @@ struct Restore<'a> {
     names: &'a [&'a str],
     source: &'a autoxide_kernel::database::Database,
     target: &'a autoxide_kernel::database::Database,
+    /// Số dòng manifest ghi cho từng bảng, khi đối chiếu được ([`super::backup_checks::expected_rows`]).
+    expected: Option<std::collections::BTreeMap<String, u64>>,
+    /// File của bản backup lúc kiểm.
+    inventory: &'a super::backup_checks::Inventory,
 }
 
 impl Restore<'_> {
@@ -288,8 +309,11 @@ impl Restore<'_> {
             let tables = copy_modules(self.source, self.target, self.names)
                 .await
                 .map_err(|error| error.to_string())?;
+            super::backup_checks::check_rows(self.expected.as_ref(), &tables)?;
             let files = match storage {
-                Some(storage) => load_files(storage, &directory.join(FILES_DIR)).await?,
+                Some(storage) => {
+                    load_all_or_none(storage, &directory.join(FILES_DIR), self.inventory).await?
+                }
                 None => 0,
             };
             Ok::<_, String>((tables, files))

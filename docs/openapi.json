@@ -230545,7 +230545,7 @@
     },
     "/api/v1/me/can": {
       "post": {
-        "description": "Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether\nyou may use it there and, when not, the reason — the same checks a real request makes, in the\nsame order: the module must be in the tenant's plan, then the `feature` (when sent), then one\nmore of the counted `limit` must fit (when sent), then one of your roles must grant the\npermission at that unit. Plan reasons come with `upgrade_to`. Use it to show why a button is\ndisabled, and what unlocks it, instead of hiding it.",
+        "description": "Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether\nyou may use it there and, when not, the reason — the same checks a real request makes, in the\nsame order: the module must be in the tenant's plan, then the `feature` (when sent), then one of\nyour roles must grant the permission at that unit, then one more of the counted `limit` must fit\n(when sent and it is a limit of the same module; usage is shown only to callers who hold the\npermission). Plan reasons come with `upgrade_to`. Use it to show why a button is\ndisabled, and what unlocks it, instead of hiding it.",
         "operationId": "me_check_my_permissions",
         "parameters": [
           {

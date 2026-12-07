@@ -22,7 +22,7 @@ pub(crate) async fn open_checked(
     manifest: &Value,
     directory: &Path,
     scratch: &Path,
-) -> Result<(Database, Vec<&'static str>), String> {
+) -> Result<(Database, Vec<&'static str>, Inventory), String> {
     refuse_newer_backup(manifest, migrator)?;
     refuse_unknown_modules(manifest, migrator)?;
     // Chính `files/` và `database.sqlite` cũng không được là symlink (không chỉ các mục bên trong): đi theo thì restore
@@ -37,11 +37,22 @@ pub(crate) async fn open_checked(
             ));
         }
     }
-    let files = count_files(&directory.join(FILES_DIR))?;
+    let inventory = count_files(&directory.join(FILES_DIR))?;
+    let files = u64::try_from(inventory.len()).unwrap_or(u64::MAX);
+    let bytes = inventory.values().fold(0u64, |sum, file| sum.saturating_add(file.len));
     let expected = manifest["files"].as_u64().unwrap_or_default();
     if files != expected {
         return Err(format!(
             "the backup lists {expected} files but {files} were found in its `{FILES_DIR}` directory"
+        ));
+    }
+    // Tổng số byte cũng phải khớp: bản chép dở (scp / rsync ngắt) để lại đúng số file nhưng file bị cắt.
+    if let Some(expected) = manifest["file_bytes"].as_u64()
+        && bytes != expected
+    {
+        return Err(format!(
+            "the backup lists {expected} bytes of files but its `{FILES_DIR}` directory holds {bytes}: it is \
+             incomplete or damaged"
         ));
     }
     // Làm trên một bản sao của file backup: migration mới hơn (nếu có) được áp dụng lên bản sao, bản backup giữ
@@ -55,7 +66,7 @@ pub(crate) async fn open_checked(
     // Xem CHÍNH bản sao (không phải database đang cấu hình): module tắt có bảng trong bản backup thì bảng của nó cũng
     // được restore, không bỏ lại dữ liệu.
     match modules.dormant_installed(&source).await {
-        Ok(dormant) => Ok((source, dormant)),
+        Ok(dormant) => Ok((source, dormant, inventory)),
         Err(error) => {
             let _ = source.close().await;
             Err(format!("the backup: {error}"))
@@ -122,9 +133,98 @@ fn refuse_unknown_modules(manifest: &Value, migrator: &Migrator) -> Result<(), S
     ))
 }
 
-/// Số file thường trong `directory` (thư mục không có: 0). Cùng cách đi như `load_files`, symlink thì từ chối.
-fn count_files(directory: &Path) -> Result<u64, String> {
-    let mut files = 0;
+/// Số dòng manifest ghi cho từng bảng, khi bản backup đúng schema của chương trình này (mọi migration của các module có
+/// trong bản backup đã có sẵn trong đó): khi đó restore phải chép đúng chừng ấy dòng. `None` khi restore nâng schema của bản sao lên
+/// (bước nâng dữ liệu có thể đổi số dòng) — không đối chiếu được.
+pub(crate) fn expected_rows(
+    manifest: &Value,
+    migrator: &Migrator,
+) -> Option<std::collections::BTreeMap<String, u64>> {
+    let listed: BTreeSet<&str> = listed(manifest, "migrations").collect();
+    // Module có trong bản backup (ít nhất một migration của nó): mọi migration của nó ở chương trình này phải có sẵn
+    // trong bản backup, không thì bản sao được nâng schema. Module không có trong bản backup chỉ thêm bảng trống.
+    let present: BTreeSet<&str> = listed.iter().map(|name| module_of(name)).collect();
+    let upgraded = migrator
+        .names()
+        .iter()
+        .any(|name| present.contains(module_of(name)) && !listed.contains(name.as_str()));
+    if listed.is_empty() || upgraded {
+        return None;
+    }
+    let tables = manifest["tables"].as_array().map(Vec::as_slice).unwrap_or_default();
+    Some(
+        tables
+            .iter()
+            .filter_map(|table| {
+                Some((table["table"].as_str()?.to_owned(), table["rows"].as_u64()?))
+            })
+            .collect(),
+    )
+}
+
+/// Số dòng đã chép khớp `expected` (từ [`expected_rows`]): `database.sqlite` chép dở hay bị sửa thì báo lỗi (restore
+/// đưa đích về trống), không báo "Restored" với dữ liệu thiếu.
+pub(crate) fn check_rows(
+    expected: Option<&std::collections::BTreeMap<String, u64>>,
+    copied: &[autoxide_host::transfer::CopiedTable],
+) -> Result<(), String> {
+    let Some(expected) = expected else { return Ok(()) };
+    for table in copied {
+        if let Some(rows) = expected.get(&table.table)
+            && *rows != table.rows
+        {
+            return Err(format!(
+                "the backup lists {rows} rows in `{}` but {} were copied from {DATABASE_FILE}: it is incomplete or \
+                 damaged",
+                table.table, table.rows
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Một đoạn tên trong `files/` mà kho file nhận làm khoá (chữ, số, `-`, `_`, `.`; không `.` hay `..`): tên khác thì
+/// `autoxide backup` không bao giờ viết, và chỉ hỏng lúc đưa vào kho — khi database đích đã chép xong.
+fn storable(part: &std::ffi::OsStr) -> bool {
+    part.to_str().is_some_and(|part| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    })
+}
+
+/// Một file của bản backup lúc kiểm: thiết bị, inode và cỡ. Lúc đưa vào kho, file mở ra phải đúng file này — tráo
+/// file hay thư mục (symlink ra ngoài, file khác) giữa lúc kiểm và lúc đọc thì từ chối.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileIdentity {
+    device: u64,
+    inode: u64,
+    pub(crate) len: u64,
+}
+
+impl FileIdentity {
+    pub(crate) fn of(metadata: &std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            FileIdentity { device: metadata.dev(), inode: metadata.ino(), len: metadata.len() }
+        }
+        #[cfg(not(unix))]
+        {
+            FileIdentity { device: 0, inode: 0, len: metadata.len() }
+        }
+    }
+}
+
+/// Các file thường của `files/` (đường dẫn tương đối → danh tính lúc kiểm).
+pub(crate) type Inventory = std::collections::BTreeMap<std::path::PathBuf, FileIdentity>;
+
+/// Mọi file thường trong `directory` (thư mục không có: rỗng). Symlink, file đặc biệt, tên không làm khoá của kho được,
+/// hay đường dẫn nằm trong chỗ của bản backup theo lịch (`kernel/backups/`, bản backup không bao giờ chép nó) thì từ
+/// chối.
+pub(crate) fn count_files(directory: &Path) -> Result<Inventory, String> {
+    let mut inventory = Inventory::new();
     let mut pending = vec![directory.to_path_buf()];
     while let Some(folder) = pending.pop() {
         let entries = match std::fs::read_dir(&folder) {
@@ -141,10 +241,33 @@ fn count_files(directory: &Path) -> Result<u64, String> {
                     entry.path().display()
                 ));
             }
+            if !storable(&entry.file_name()) {
+                return Err(format!(
+                    "{}: a backup made by `autoxide backup` has no file or directory with that name",
+                    entry.path().display()
+                ));
+            }
+            let relative = entry
+                .path()
+                .strip_prefix(directory)
+                .map_err(|error| error.to_string())?
+                .to_path_buf();
+            let key = relative.to_string_lossy().replace('\\', "/");
+            if key.starts_with(autoxide_host::backup::BACKUP_PREFIX)
+                || format!("{key}/") == autoxide_host::backup::BACKUP_PREFIX
+            {
+                return Err(format!(
+                    "{}: a backup made by `autoxide backup` never holds the scheduled backups (`{}`)",
+                    entry.path().display(),
+                    autoxide_host::backup::BACKUP_PREFIX
+                ));
+            }
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if kind.is_file() {
-                files += 1;
+                // `DirEntry::metadata` không đi theo symlink.
+                let metadata = entry.metadata().map_err(|error| error.to_string())?;
+                inventory.insert(relative, FileIdentity::of(&metadata));
             } else {
                 // FIFO, socket, thiết bị: đọc có thể treo mãi (lúc database đích đã ghi xong).
                 return Err(format!(
@@ -154,7 +277,7 @@ fn count_files(directory: &Path) -> Result<u64, String> {
             }
         }
     }
-    Ok(files)
+    Ok(inventory)
 }
 
 /// Bản backup làm bằng `--all`: nhắc restore từng placement nó chứa.

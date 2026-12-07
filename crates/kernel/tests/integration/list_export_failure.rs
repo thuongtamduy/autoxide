@@ -86,3 +86,29 @@ async fn xuat_hong_giua_chung_khong_de_file_cut() {
     .await
     .unwrap();
 }
+
+/// Người không có permission xuất danh sách nhận 403 trước mọi lỗi kiểm tham số: lỗi 422 liệt kê mọi cột (kể cả khoá
+/// trường tự định nghĩa), người ngoài không được thấy (rà core K4 vòng 2).
+#[tokio::test]
+async fn khong_co_quyen_xuat_khong_thay_ten_cot() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("nobody", 2, &[])
+            .module(Probe(Arc::new(MemoryStorage::new())))
+            .build()
+            .await
+            .unwrap();
+        let refused = app
+            .post("/api/v1/kernel/exports")
+            .token("nobody")
+            .json(json!({"resource": "probe.list_items", "columns": ["bogus"]}))
+            .unchecked()
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.text());
+        assert!(!refused.text().contains("may only name columns"), "{}", refused.text());
+    })
+    .await
+    .unwrap();
+}

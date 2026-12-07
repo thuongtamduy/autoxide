@@ -279,3 +279,56 @@ async fn loc_theo_truong_tu_dinh_nghia_bang_ban_seaorm_va_cach_ly_khach() {
     .await
     .unwrap();
 }
+
+/// Giá trị chữ dài hơn cột chỉ mục (400 ký tự) của trường lọc được: ghi được trên cả hai database (Postgres từng báo lỗi
+/// độ dài, SQLite thì không) và vẫn lọc `eq` ra đúng bản ghi; `min` / `max` / `reference_kind` dài hơn cột là lỗi kiểm
+/// dữ liệu, không phải lỗi 500 (rà core K4 vòng 2).
+#[tokio::test]
+async fn gia_tri_dai_hon_cot_chi_muc_ghi_va_loc_duoc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let a = app.tenant("acme").await.unwrap();
+        seed_boxes(&a, 0xA00).await;
+        let made = app
+            .post("/api/v1/kernel/custom-fields")
+            .token("admin-a")
+            .header("autoxide-tenant", "acme")
+            .json(json!({
+                "target": KIND, "key": "note", "data_type": "text",
+                "labels": {"en": "note"}, "filterable": true
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
+        let fields = CustomFields::default();
+        let long = "ồ".repeat(900);
+        let mut values = Map::new();
+        values.insert("note".into(), Value::from(long.clone()));
+        let tx = a.db().begin_write().await.unwrap();
+        fields.write_index(&tx, &a, INDEX_MODULE, KIND, record(0xA01), &values).await.unwrap();
+        tx.commit().await.unwrap();
+        let found =
+            fields.cond(&a, INDEX_MODULE, KIND, Box_::ID, "note", &format!("eq:{long}")).await.unwrap();
+        assert_eq!(ids(&a, found).await, vec![record(0xA01)]);
+
+        for (field, value) in [("min", "1".repeat(65)), ("reference_kind", "x".repeat(129))] {
+            let mut body = json!({
+                "target": KIND, "key": format!("k_{field}"), "data_type": "integer", "labels": {"en": "k"}
+            });
+            body[field] = Value::from(value);
+            let refused = app
+                .post("/api/v1/kernel/custom-fields")
+                .token("admin-a")
+                .header("autoxide-tenant", "acme")
+                .json(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{field}: {}", refused.text());
+            assert_eq!(refused.json()["errors"][0]["field"], field, "{}", refused.text());
+        }
+    })
+    .await
+    .unwrap();
+}
