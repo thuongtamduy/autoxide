@@ -67,7 +67,7 @@ pub trait Queries: Handle + Sized {
             }
             (None, None) => Vec::new(),
         };
-        Sub { statement, subs, _marker: PhantomData }
+        Sub { statement, subs, backend: self.connection().backend(), _marker: PhantomData }
     }
 }
 
@@ -78,16 +78,18 @@ impl<H: Handle> Queries for H {}
 pub struct Sub<S, T> {
     pub(crate) statement: SelectStatement,
     pub(crate) subs: Subs,
+    // Database của handle dựng câu con: điều kiện thêm vào được dựng theo đúng database đó.
+    backend: sea_orm::DbBackend,
     _marker: PhantomData<fn() -> (S, T)>,
 }
 
 impl<S: Record, T> Sub<S, T> {
     /// Adds a condition.
     #[must_use]
-    pub fn filter(mut self, condition: Cond<S>) -> Self {
+    pub fn filter(mut self, mut condition: Cond<S>) -> Self {
         // Subquery lồng bên trong phải cùng khách với query ngoài cùng: gom lên để query ngoài cùng kiểm.
-        self.subs.extend(condition.subs);
-        self.statement.cond_where(condition.inner);
+        self.subs.extend(std::mem::take(&mut condition.subs));
+        self.statement.cond_where(condition.render(self.backend));
         self
     }
 }
@@ -119,8 +121,14 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn filter(mut self, condition: Cond<R>) -> Self {
         self.check(&condition.subs);
-        self.statement.cond_where(condition.inner);
+        let backend = self.backend();
+        self.statement.cond_where(condition.render(backend));
         self
+    }
+
+    // Database của handle: điều kiện chỉ dựng xong khi biết nó (`Cond::render`).
+    pub(super) fn backend(&self) -> sea_orm::DbBackend {
+        self.handle.connection().backend()
     }
 
     /// `INNER JOIN S ON …`. `S` is a table of the same module (the derive refuses records of other modules'
@@ -204,7 +212,8 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             return Err(Error::internal(format!("`{}` is filtered but not joined", S::TABLE)));
         }
         self.check(&condition.subs);
-        self.statement.cond_where(condition.inner);
+        let backend = self.backend();
+        self.statement.cond_where(condition.render(backend));
         Ok(self)
     }
 
@@ -344,14 +353,15 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             return Err(error);
         }
         let total = self.total(request).await?;
+        let backend = self.backend();
         let mut statement = self.statement;
         match (request.id_cursor()?, request.order()) {
             (None, _) => {}
             (Some(cursor), Order::Asc) => {
-                statement.cond_where(key.gt(K::from_uuid(cursor)).inner);
+                statement.cond_where(key.gt(K::from_uuid(cursor)).render(backend));
             }
             (Some(cursor), Order::Desc) => {
-                statement.cond_where(key.lt(K::from_uuid(cursor)).inner);
+                statement.cond_where(key.lt(K::from_uuid(cursor)).render(backend));
             }
         }
         let direction = match request.order() {
@@ -434,6 +444,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             return Err(error);
         }
         let total = self.total(request).await?;
+        let backend = self.backend();
         let mut statement = self.statement;
         let fits = |value: &SortValue| T::from_sort_value(value).is_some();
         if let Some((value, after_id)) = request.key_after(sort.name(), fits)? {
@@ -447,8 +458,10 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
                 Order::Asc => (sort.gte(value.clone()), sort.gt(value), key.gt(after_key)),
                 Order::Desc => (sort.lte(value.clone()), sort.lt(value), key.lt(after_key)),
             };
-            statement.cond_where(bound.inner);
-            statement.cond_where(sea_query::Condition::any().add(after.inner).add(tie.inner));
+            statement.cond_where(bound.render(backend));
+            statement.cond_where(
+                sea_query::Condition::any().add(after.render(backend)).add(tie.render(backend)),
+            );
         }
         let direction = match request.order() {
             Order::Asc => sea_query::Order::Asc,
@@ -508,13 +521,12 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
                 return Err(Error::internal("tier cursor checked a moment ago no longer fits"));
             }
         };
+        let backend = self.backend();
         let total = if request.wants_total() {
             let mut counted = self.statement.clone();
-            counted.cond_where(
-                tiers
-                    .iter()
-                    .fold(sea_query::Condition::any(), |any, tier| any.add(tier.inner.clone())),
-            );
+            counted.cond_where(tiers.iter().fold(sea_query::Condition::any(), |any, tier| {
+                any.add(tier.clone().render(backend))
+            }));
             counted.clear_selects();
             counted.expr(sea_query::Expr::cust("COUNT(*)"));
             let rows = read_rows(self.handle, &counted, self.within, <(i64,)>::from_row).await?;
@@ -529,9 +541,13 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         let wanted = request.limit() as usize + 1;
         let mut rows: Vec<(usize, R)> = Vec::new();
         for (index, tier) in tiers.iter().enumerate().skip(start) {
-            let mut condition = sea_query::Condition::all().add(tier.inner.clone());
+            let mut condition = sea_query::Condition::all().add(tier.clone().render(backend));
             for earlier in &tiers[..index] {
-                condition = condition.add(earlier.inner.clone().not());
+                // "Không khớp tầng trước" là `CASE WHEN tầng THEN 1 ELSE 0 END = 0`, không phải `NOT tầng`: tầng trên cột
+                // NULL cho NULL, `NOT NULL` vẫn là NULL — dòng rơi khỏi mọi tầng sau mà câu đếm vẫn đếm nó.
+                let matched: sea_query::Expr =
+                    sea_query::Expr::case(earlier.clone().render(backend), 1).finally(0).into();
+                condition = condition.add(sea_query::ExprTrait::eq(matched, 0));
             }
             let mut statement = self.statement.clone();
             statement.cond_where(condition);
@@ -540,7 +556,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
                     Order::Asc => id.gt(after),
                     Order::Desc => id.lt(after),
                 };
-                statement.cond_where(past.inner);
+                statement.cond_where(past.render(backend));
             }
             statement.order_by_expr(id.sq(), direction.clone());
             statement.limit((wanted - rows.len()) as u64);

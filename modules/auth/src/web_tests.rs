@@ -19,13 +19,20 @@ use crate::user::NewUser;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-/// Cây tổ chức giả: mọi nút là cửa hàng "Store 1".
-struct Stores;
+/// Cây tổ chức giả: mọi nút là cửa hàng "Store 1". Đếm số lần tra TỪNG nút (đường N+1).
+#[derive(Default)]
+struct Stores {
+    one_by_one: std::sync::atomic::AtomicUsize,
+}
 
 #[autoxide_kernel::async_trait]
 impl OrgDirectory for Stores {
     async fn unit(&self, _: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error> {
+        self.one_by_one.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(Some(Unit::new(id, None, "store", "Store 1")))
+    }
+    async fn units(&self, _: &TenantContext, ids: &[OrgId]) -> Result<Vec<Unit>, Error> {
+        Ok(ids.iter().map(|id| Unit::new(*id, None, "store", "Store 1")).collect())
     }
     async fn root(&self, _: &TenantContext) -> Result<Unit, Error> {
         Err(Error::internal("not used"))
@@ -53,10 +60,11 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let stores = Arc::new(Stores::default());
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_AUTH_LOGIN_LINK", "true")
             .provide::<dyn Mailer>(mailer)
-            .provide::<dyn OrgDirectory>(Arc::new(Stores))
+            .provide::<dyn OrgDirectory>(stores.clone())
             .module(crate::module())
             .build()
             .await
@@ -95,6 +103,8 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
         assert_eq!(mine.status_code(), StatusCode::OK, "{}", mine.text());
         assert_eq!(mine.json()["data"][0]["org_name"], "Store 1", "{}", mine.text());
         assert_eq!(mine.json()["data"][0]["org_unit_type"], "store");
+        // Tên nút của cả trang tra một lần theo lô, không một câu mỗi nút.
+        assert_eq!(stores.one_by_one.load(std::sync::atomic::Ordering::SeqCst), 0);
 
         let config = app.get("/api/v1/kernel/client-config").send().await.unwrap();
         assert_eq!(
@@ -132,7 +142,7 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
         .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
         let app = TestApp::builder(test)
             .provide::<dyn Mailer>(mailer)
-            .provide::<dyn OrgDirectory>(Arc::new(Stores))
+            .provide::<dyn OrgDirectory>(Arc::new(Stores::default()))
             .principal("robot", robot)
             .module(crate::module())
             .build()

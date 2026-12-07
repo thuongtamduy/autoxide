@@ -46,14 +46,15 @@ async fn tai_khoan_cu_chuyen_dung_sandbox_sang_environment_va_nguoc_lai() {
         let app = app(test).await;
         let database = app.database();
         let all = crate::migration::all();
+        // `m0008_sweep_indexes` (chỉ index) nằm sau: lùi / tiến hai bước, đi qua cả nó.
         assert_eq!(
-            all.last().map(|m| m.name().to_owned()).as_deref(),
+            all.iter().rev().nth(1).map(|m| m.name().to_owned()).as_deref(),
             Some("m0007_carrier_environment")
         );
         let migrator = Migrator::new(vec![ModuleMigrations::new("shipping", all)]).unwrap();
 
-        // Lùi một bước: schema cũ có `sandbox`, chưa có `environment`.
-        migrator.down(database, "shipping", 1).await.unwrap();
+        // Lùi tới trước m0007: schema cũ có `sandbox`, chưa có `environment`.
+        migrator.down(database, "shipping", 2).await.unwrap();
         insert_old(&app, "a-live", false).await;
         insert_old(&app, "b-test", true).await;
 
@@ -69,7 +70,7 @@ async fn tai_khoan_cu_chuyen_dung_sandbox_sang_environment_va_nguoc_lai() {
         );
 
         // Lùi lại: khôi phục đúng cờ.
-        migrator.down(database, "shipping", 1).await.unwrap();
+        migrator.down(database, "shipping", 2).await.unwrap();
         let flags = column_of(&app, "sandbox").await;
         let truthy = |value: &str| matches!(value, "1" | "true" | "t");
         assert_eq!(

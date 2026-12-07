@@ -324,18 +324,19 @@ const fn one() -> i32 {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PriceRequest {
-    /// `recurring` or `metered`.
+    /// `recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused
+    /// (`plans.metered_not_billed`).
     kind: String,
     /// `month` or `year`.
     interval: String,
     /// 1 to 12; default 1.
     #[serde(default = "one")]
     interval_count: i32,
-    /// Amount per period (`recurring`) or per unit above `included` (`metered`); not negative.
+    /// Amount per period; not negative.
     amount: Money,
-    /// With `metered`: the metered limit charged for, e.g. `kernel.api_requests`.
+    /// Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit.
     limit_key: Option<String>,
-    /// With `metered`: use included each period; default 0.
+    /// Use included each period: only meaningful for a price by use (not billed yet); default 0.
     #[serde(default)]
     included: i64,
     /// Tax category, when known.
@@ -481,8 +482,8 @@ const fn yes() -> bool {
 pub(crate) struct AssignRequest {
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan; without it, periods last a month and nothing is
-    /// charged.
+    /// An active recurring price of that plan; required when the plan is sold at a price (a plan
+    /// without prices bills nothing, and its periods last a month).
     price_id: Option<Uuid>,
     /// Start with the plan's free trial when the tenant never had one; default `true`.
     #[serde(default = "yes")]

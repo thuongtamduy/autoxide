@@ -126,7 +126,7 @@ impl Migrator {
     ) -> Result<Vec<(&super::ModuleMigrations, Entry)>, MigrationError> {
         let mut steps = Vec::new();
         for set in self.modules.iter().rev() {
-            let applied = applied_names(set, database.read()).await?;
+            let applied = applied_names(set, database.fresh_connection()).await?;
             if applied.is_empty() {
                 continue;
             }

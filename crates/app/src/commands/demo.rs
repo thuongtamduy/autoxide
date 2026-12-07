@@ -285,10 +285,24 @@ impl Banner {
 
 /// Đọc file trạng thái; chưa có thì sinh bí mật ngẫu nhiên và ghi (quyền chỉ chủ đọc được).
 fn load_or_create_state(path: &Path) -> Result<State, String> {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        return parse_state(&text).ok_or_else(|| {
-            format!("`{}` is damaged: delete the demo directory and start again", path.display())
-        });
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            return parse_state(&text).ok_or_else(|| {
+                format!(
+                    "`{}` is damaged: delete the demo directory and start again",
+                    path.display()
+                )
+            });
+        }
+        // Chỉ "chưa có file" mới sinh bí mật mới. Lỗi đọc khác (không có quyền, không phải UTF-8, là thư mục): ghi đè
+        // làm database cũ không mở được secret đã mã hoá và mật khẩu in ra sai.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "cannot read `{}`: {error}; fix it or delete the demo directory and start again",
+                path.display()
+            ));
+        }
     }
     let state = State {
         token_secret: random_token(48)?,
@@ -321,6 +335,23 @@ fn random_token(bytes: usize) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// File trạng thái đọc lỗi (ở đây: không phải UTF-8) thì báo lỗi, không sinh bí mật mới đè lên (rà core K4).
+    #[test]
+    fn file_trang_thai_doc_loi_thi_khong_ghi_de() {
+        let dir =
+            std::env::temp_dir().join(format!("autoxide-demo-state-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("demo-state");
+        std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+        let error = load_or_create_state(&path).err().unwrap();
+        assert!(error.contains("cannot read"), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, 0x00]);
+        let missing = dir.join("new-state");
+        let created = load_or_create_state(&missing).unwrap();
+        assert_eq!(load_or_create_state(&missing).unwrap().secret_key, created.secret_key);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn state() -> State {
         State {

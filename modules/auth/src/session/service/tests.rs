@@ -334,3 +334,59 @@ async fn tai_khoan_bi_khoa_mat_quyen() {
     .await
     .unwrap();
 }
+
+/// Đăng xuất chạy cùng lúc với refresh của CHÍNH phiên đó: refresh thắng thì token nó vừa cấp cũng bị đăng
+/// xuất thu hồi (Postgres: lệnh thu hồi phải thấy dòng refresh vừa ghi, không chỉ dòng cũ nó chờ khoá).
+#[tokio::test]
+async fn dang_xuat_dong_thoi_voi_refresh_cung_phien() {
+    TestDatabase::run(async |test| {
+        let (sessions, _, _, tenant) = setup(test).await;
+        for _ in 0..40 {
+            let tokens =
+                sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
+            let (refresher, in_refresh) = (sessions.clone(), tenant.clone());
+            let token = tokens.refresh_token.clone();
+            let refresh =
+                tokio::spawn(async move { refresher.refresh(Some(&in_refresh), &token).await });
+            let (leaver, in_logout) = (sessions.clone(), tenant.clone());
+            let token = tokens.refresh_token.clone();
+            let logout = tokio::spawn(async move { leaver.logout(Some(&in_logout), &token).await });
+            logout.await.unwrap().unwrap();
+            if let Ok(renewed) = refresh.await.unwrap() {
+                let after = sessions.refresh(Some(&tenant), &renewed.refresh_token).await;
+                assert!(after.is_err(), "token cấp trong lúc đăng xuất vẫn dùng được");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Như trên với phát hiện dùng lại: token cũ bị gửi lại trong lúc token mới nhất đang được đổi — cả họ bị thu
+/// hồi, kể cả token lượt đổi đó vừa cấp.
+#[tokio::test]
+async fn dung_lai_dong_thoi_voi_refresh_thu_hoi_ca_token_moi() {
+    TestDatabase::run(async |test| {
+        let (sessions, _, _, tenant) = setup(test).await;
+        for _ in 0..40 {
+            let first =
+                sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
+            let second = sessions.refresh(Some(&tenant), &first.refresh_token).await.unwrap();
+            let (thief, in_thief) = (sessions.clone(), tenant.clone());
+            let latest = second.refresh_token.clone();
+            let refresh =
+                tokio::spawn(async move { thief.refresh(Some(&in_thief), &latest).await });
+            let (owner, in_owner) = (sessions.clone(), tenant.clone());
+            let stale = first.refresh_token.clone();
+            let reuse = tokio::spawn(async move { owner.refresh(Some(&in_owner), &stale).await });
+            let reused = reuse.await.unwrap().unwrap_err();
+            assert_eq!(reused.code(), "auth.refresh_token_reused");
+            if let Ok(renewed) = refresh.await.unwrap() {
+                let after = sessions.refresh(Some(&tenant), &renewed.refresh_token).await;
+                assert!(after.is_err(), "token cấp trong lúc phát hiện dùng lại vẫn dùng được");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

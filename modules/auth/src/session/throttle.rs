@@ -44,7 +44,7 @@ impl LoginThrottle {
         ip: Option<IpAddr>,
     ) -> Result<(), Error> {
         refuse(self.inner.hit(tenant, &pair_key(email, ip)).await?)?;
-        refuse(self.account.hit(tenant, &key(email)).await?)
+        refuse(self.account.hit(tenant, &login_key(email)).await?)
     }
 
     /// Trả lại lượt vừa xin bằng [`reserve_login`](Self::reserve_login).
@@ -55,7 +55,7 @@ impl LoginThrottle {
         ip: Option<IpAddr>,
     ) -> Result<(), Error> {
         self.inner.refund(tenant, &pair_key(email, ip)).await?;
-        self.account.refund(tenant, &key(email)).await
+        self.account.refund(tenant, &login_key(email)).await
     }
 
     /// Đăng nhập đúng: quên các lần sai của cặp và của email.
@@ -66,7 +66,7 @@ impl LoginThrottle {
         ip: Option<IpAddr>,
     ) -> Result<(), Error> {
         self.inner.clear(tenant, &pair_key(email, ip)).await?;
-        self.account.clear(tenant, &key(email)).await
+        self.account.clear(tenant, &login_key(email)).await
     }
 
     /// Lỗi 429 `auth.login_throttled` nếu đăng nhập của `email` đang bị khoá (không đếm).
@@ -102,9 +102,17 @@ fn refuse(outcome: Outcome) -> Result<(), Error> {
     }
 }
 
-/// Khoá đếm của một email (đã chuẩn hoá); kernel băm trước khi lưu.
+/// Khoá đếm của [`reserve`](LoginThrottle::reserve) (khoá nội bộ do module dựng, vd theo ID tài khoản); kernel băm
+/// trước khi lưu.
 fn key(email: &str) -> String {
     format!("login:{}", email.trim().to_lowercase())
+}
+
+/// Khoá đếm của cả một email khi đăng nhập. Không gian khoá RIÊNG với [`key`]: ô email của đăng nhập là chuỗi người gọi
+/// tuỳ ý gõ, không được trùng khoá nội bộ theo tài khoản (mật khẩu hiện tại, mã MFA) — không thì người lạ đăng nhập
+/// sai với "email" là khoá nội bộ của người khác và khoá các bước đó của họ.
+fn login_key(email: &str) -> String {
+    format!("login-email:{}", email.trim().to_lowercase())
 }
 
 /// Khoá đếm của cặp email + khối địa chỉ (`-`: không biết địa chỉ). Theo khối /24 hay /64, không theo
@@ -115,6 +123,24 @@ fn pair_key(email: &str, ip: Option<IpAddr>) -> String {
         None => "login-ip:-".to_owned(),
     };
     format!("{block}|{}", email.trim().to_lowercase())
+}
+
+/// Khoá đếm lần sai của một tài khoản đã biết (mật khẩu hiện tại, mã MFA): theo ID, không theo
+/// email — không ghi email thô làm khoá, và người mua chỉ có số điện thoại (email rỗng) không dùng
+/// chung một bộ đếm.
+pub(super) fn account_key(user_id: uuid::Uuid) -> String {
+    format!("account:{user_id}")
+}
+
+/// Khoá đếm lần sai đăng nhập của `email` trong loại tài khoản `realm`. Chuẩn hoá email TRƯỚC khi ghép tiền tố:
+/// cách viết khác của cùng một email (khoảng trắng, hoa thường) tra ra cùng tài khoản nên phải dùng chung bộ đếm.
+pub(super) fn throttle_key(realm: autoxide_kernel::access::Realm, email: &str) -> String {
+    let email = autoxide_kernel::unstable::email::normalize(email);
+    match realm {
+        // Tiền tố theo loại tài khoản cho cả hai: "email" `customer:…` của nhân sự không trùng bộ đếm của người mua.
+        autoxide_kernel::access::Realm::Staff => format!("staff:{email}"),
+        autoxide_kernel::access::Realm::Customer => format!("customer:{email}"),
+    }
 }
 
 #[cfg(test)]

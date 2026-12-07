@@ -552,8 +552,8 @@ export type AssignRequest = {
   /** An active base plan. */
   plan_id: string;
   /**
-   * An active recurring price of that plan; without it, periods last a month and nothing is
-   * charged.
+   * An active recurring price of that plan; required when the plan is sold at a price (a plan
+   * without prices bills nothing, and its periods last a month).
    */
   price_id?: string | null;
   /** Start with the plan's free trial when the tenant never had one; default `true`. */
@@ -2910,13 +2910,11 @@ export type ChangePasswordRequest = {
 
 /** Move your tenant to another plan. */
 export type ChangeRequest = {
-  /** Replace the add-ons with these; leave out to keep them. */
-  addons?: AddonItem[] | null;
   /** Where billing reminders go. */
   billing_email?: string | null;
   /** An active base plan. */
   plan_id: string;
-  /** An active recurring price of that plan. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
 };
 
@@ -16222,6 +16220,11 @@ export type GraphqlResponse = {
   data?: unknown;
   /** What failed. */
   errors?: GraphqlError[];
+  /**
+   * `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+   * name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+   */
+  extensions?: Record<string, unknown> | null;
 };
 
 /** A unit in a group. */
@@ -19267,6 +19270,7 @@ export type NewShippingZone = {
 export type NewTag = {
   /** A color of the fixed palette; `gray` by default. */
   color?: string | null;
+  /** At most 500 characters. */
   description?: string | null;
   /** 1 to 50 characters; unique in the tenant, ignoring case and accents. */
   name: string;
@@ -28766,17 +28770,20 @@ export type PreviewToken = {
 
 /** A new price of a plan. */
 export type PriceRequest = {
-  /** Amount per period (`recurring`) or per unit above `included` (`metered`); not negative. */
+  /** Amount per period; not negative. */
   amount: Money;
-  /** With `metered`: use included each period; default 0. */
+  /** Use included each period: only meaningful for a price by use (not billed yet); default 0. */
   included?: number;
   /** `month` or `year`. */
   interval: string;
   /** 1 to 12; default 1. */
   interval_count?: number;
-  /** `recurring` or `metered`. */
+  /**
+   * `recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused
+   * (`plans.metered_not_billed`).
+   */
   kind: string;
-  /** With `metered`: the metered limit charged for, e.g. `kernel.api_requests`. */
+  /** Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit. */
   limit_key?: string | null;
   /** Tax category, when known. */
   tax_category?: string | null;
@@ -29901,7 +29908,7 @@ export type ProvisioningRequest = {
   placement?: string | null;
   /** An active base plan. */
   plan_id: string;
-  /** An active recurring price of that plan. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
   /** Add the sample data of the modules the plan turns on; default: the plan's `sample_data`. */
   sample_data?: boolean | null;
@@ -32673,7 +32680,7 @@ export type SignupBody = {
   party_type?: string | null;
   /** Code of an active base plan open to sign-up (`self_signup` in `GET /catalog`). */
   plan_code: string;
-  /** An active recurring price of that plan; default: none chosen yet. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
   /** Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`. */
   slug: string;
@@ -33795,7 +33802,7 @@ export type SyncResourceView = {
 /** Changes to a tag; omitted fields stay. */
 export type TagChanges = {
   color?: string | null;
-  /** `""` clears it. */
+  /** At most 500 characters; `""` clears it. */
   description?: string | null;
   name?: string | null;
 };
@@ -52541,6 +52548,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

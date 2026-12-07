@@ -730,16 +730,18 @@ impl InventoryService {
                     .ok_or_else(|| receipt_not_found(receipt_id))?;
             }
             let mut ordered = Vec::with_capacity(input.lines.len());
-            for line in &input.lines {
+            for (index, line) in input.lines.iter().enumerate() {
                 ordered.push((
                     stock::level_id(&transaction, tenant, input.org_id, line.variant_id).await?,
+                    index,
                     line,
                 ));
             }
-            ordered.sort_by_key(|(level, _)| *level);
-            // Giá trả: giá nêu, hay giá vốn bình quân hiện tại của dòng tồn.
+            ordered.sort_by_key(|(level, index, _)| (*level, *index));
+            // Giá trả: giá nêu, hay giá vốn bình quân hiện tại của dòng tồn. Theo DÒNG, không theo biến thể: trả hai
+            // lô cùng biến thể khác giá là hai dòng hợp lệ, mỗi dòng giữ giá của nó.
             let mut costs = HashMap::new();
-            for (level_id, line) in &ordered {
+            for (level_id, index, line) in &ordered {
                 let cost = match line.unit_cost {
                     Some(cost) => cost,
                     None => {
@@ -755,7 +757,7 @@ impl InventoryService {
                         Money::from_columns(row.map_or(0, |row| row.average_cost_minor), &currency)?
                     }
                 };
-                costs.insert(line.variant_id, cost);
+                costs.insert(*index, cost);
             }
             let currency = costs.values().next().map_or(Currency::VND, |cost| cost.currency());
             if costs.values().any(|cost| cost.currency() != currency) {
@@ -767,7 +769,7 @@ impl InventoryService {
             }
             crate::purchasing::check_supplier_currency(&supplier, currency)?;
             let amount = total(
-                input.lines.iter().map(|line| (line.quantity, costs[&line.variant_id])),
+                input.lines.iter().enumerate().map(|(index, line)| (line.quantity, costs[&index])),
                 currency,
             )?;
             let posts = self.ledger.is_some() && amount.is_positive();
@@ -798,8 +800,8 @@ impl InventoryService {
             transaction.insert(row.clone()).exec().await?;
             let mut touched = Touched::default();
             let mut short = Vec::new();
-            for (level_id, line) in &ordered {
-                let cost = costs[&line.variant_id];
+            for (level_id, index, line) in &ordered {
+                let cost = costs[index];
                 transaction
                     .insert(supplier_return_line::Model {
                         id: Uuid::now_v7(),

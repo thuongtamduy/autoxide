@@ -1054,3 +1054,104 @@
     column amount_minor integer NOT NULL
     column not_declared boolean NOT NULL DEFAULT FALSE
     UNIQUE index (auto) (tenant_id, line_id, tax_code)
+
+## m0020_job_sweep_indexes
+~ table orders_carts
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column buyer_user_id uuid_text NULL
+    column token_hash varchar(64) NULL
+    column currency varchar(3) NOT NULL
+    column locale varchar(16) NOT NULL
+    column codes text NOT NULL
+    column voucher_ids text NOT NULL
+    column gift_selections text NOT NULL
+    column ship_to text NULL
+    column shipping_option varchar(200) NULL
+    column payment_method varchar(32) NULL
+    column attribution text NULL
+    column status varchar(16) NOT NULL
+    column merged_into uuid_text NULL
+    column active_buyer_key varchar(80) NULL
+    column abandoned_notified_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_carts_buyer_unique (tenant_id, active_buyer_key)
+    index orders_carts_buyer_idx (tenant_id, buyer_user_id)
+    index orders_carts_expires_sweep_idx (expires_at)
+    index orders_carts_status_idx (tenant_id, status, updated_at)
+    index orders_carts_token_idx (tenant_id, token_hash)
+~ table orders_checkouts
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column owner_key varchar(80) NOT NULL
+    column reference varchar(200) NOT NULL
+    column fingerprint varchar(64) NOT NULL
+    column cart_id uuid_text NOT NULL
+    column state varchar(16) NOT NULL
+    column failure_code varchar(100) NULL
+    column holds text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_checkouts_reference_unique (tenant_id, owner_key, reference)
+    index orders_checkouts_state_sweep_idx (state, created_at)
+~ table orders_orders
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column checkout_id uuid_text NULL
+    column number varchar(40) NOT NULL
+    column channel varchar(32) NOT NULL
+    column external_ref varchar(100) NULL
+    column buyer_user_id uuid_text NULL
+    column buyer_key varchar(64) NULL
+    column contact text NOT NULL
+    column ship_to text NULL
+    column shipping_option text NULL
+    column pickup_org_id uuid_text NULL
+    column status varchar(32) NOT NULL
+    column payment_status varchar(32) NOT NULL
+    column fulfillment_status varchar(32) NOT NULL
+    column payment_method varchar(32) NOT NULL
+    column funds_flow varchar(32) NOT NULL
+    column currency varchar(3) NOT NULL
+    column subtotal_minor integer NOT NULL
+    column discount_minor integer NOT NULL
+    column shipping_fee_minor integer NOT NULL
+    column shipping_discount_minor integer NOT NULL
+    column tax_minor integer NOT NULL
+    column total_minor integer NOT NULL
+    column paid_minor integer NOT NULL
+    column refunded_minor integer NOT NULL
+    column payment_due_at timestamp_with_timezone_text NULL
+    column attribution text NULL
+    column promotions text NULL
+    column stock_shortage boolean NOT NULL
+    column invoice_request text NULL
+    column terms_version varchar(40) NULL
+    column note varchar(1000) NULL
+    column locale varchar(16) NOT NULL
+    column placed_at timestamp_with_timezone_text NOT NULL
+    column confirmed_at timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column cancelled_at timestamp_with_timezone_text NULL
+    column cancel_reason varchar(200) NULL
+    column version integer NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column preorder_accepted_at timestamp_with_timezone_text NULL
+    column custom_fields text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_orders_external_unique (tenant_id, channel, external_ref)
+    UNIQUE index orders_orders_number_unique (tenant_id, number)
+    index orders_orders_buyer_idx (tenant_id, buyer_user_id, id)
+    index orders_orders_buyer_key_idx (tenant_id, buyer_key)
+    index orders_orders_confirmed_sweep_idx (status, confirmed_at, id)
+    index orders_orders_delivered_sweep_idx (status, delivered_at, id)
+    index orders_orders_due_sweep_idx (status, payment_due_at)
+    index orders_orders_org_idx (tenant_id, org_id, placed_at, id)

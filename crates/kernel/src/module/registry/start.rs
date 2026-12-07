@@ -95,6 +95,7 @@ impl Modules {
                 resource_events: &self.resource_events,
                 verification: &self.verification,
                 tenancy: registry,
+                cross_tenant: module.manifest().cross_tenant,
                 org_settings: &self.org_settings,
                 entitlements: &self.entitlements,
                 counters: &mut counters,

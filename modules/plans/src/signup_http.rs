@@ -121,7 +121,7 @@ pub(crate) struct SignupBody {
     /// Code of an active base plan open to sign-up (`self_signup` in `GET /catalog`).
     #[schema(example = "starter")]
     plan_code: String,
-    /// An active recurring price of that plan; default: none chosen yet.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Who signs up, for plans that need identity checks: `individual`, `household_business` or
     /// `organization` (default).

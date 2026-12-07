@@ -368,6 +368,44 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
     .unwrap();
 }
 
+/// Job gửi lỗi trước khi kịp ghi kết quả (secret không mở được, database lỗi, worker chết) rồi bị bỏ vào
+/// dead-letter queue: lần gửi thành `failed` — gửi lại được, được lịch dọn xoá theo hạn — không kẹt `pending` mãi.
+#[tokio::test]
+async fn job_bo_cuoc_thi_lan_gui_that_bai() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let receiver = Receiver::default();
+        let url = receiver.start().await;
+        let input = NewEndpoint {
+            org_id: None,
+            url,
+            description: String::new(),
+            events: vec!["*".to_owned()],
+        };
+        let endpoint = setup.service.create(&setup.tenant, &admin(), input).await.unwrap().endpoint;
+        setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
+        setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
+        let rows = deliveries(&setup.database).await;
+        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
+        transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::SECRET, "not-a-sealed-secret".to_owned())
+            .filter(EndpointRow::ID.eq(endpoint.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let last = job(&setup.database, rows[0].id, crate::delivery::MAX_ATTEMPTS);
+        assert!(setup.sender.run(&last).await.is_err());
+        setup.sender.gave_up(&last, "cannot open the secret").await;
+        let row = find_delivery(&setup.database, rows[0].id).await.unwrap().unwrap();
+        assert_eq!(row.status, "failed");
+        assert_eq!(receiver.requests.lock().unwrap().len(), 0);
+    })
+    .await
+    .unwrap();
+}
+
 /// Địa chỉ trong mạng riêng (vd đã lưu trước khi tắt `ALLOW_PRIVATE_NETWORKS`): không gửi,
 /// thất bại hẳn, lịch sử chỉ ghi lý do cố định.
 #[tokio::test]
@@ -431,6 +469,13 @@ async fn kiem_dia_chi_va_ten_event() {
         let error = setup.service.create(&setup.tenant, &admin(), all_wrong).await.unwrap_err();
         let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
         assert_eq!(fields, ["url", "description", "events[0]"]);
+        // Độ dài tính trên địa chỉ đã chuẩn hoá (ký tự ngoài ASCII thành `%XX`): 2 020 ký tự gõ vào thành hơn
+        // 6 000 ký tự lưu — Postgres từng báo lỗi 500 (cột 2 048), SQLite thì lưu.
+        let long = format!("https://example.com/{}", "é".repeat(2000));
+        let error =
+            setup.service.create(&setup.tenant, &boss, new(&long, DEMO_EVENT)).await.unwrap_err();
+        assert_eq!(error.code(), "validation_failed", "{error:?}");
+        assert_eq!(error.fields()[0].field, "url");
         // Mạng riêng hay máy này: từ chối ngay (SSRF) — kể cả IP viết kiểu khác.
         for private in [
             "https://127.0.0.1/h",

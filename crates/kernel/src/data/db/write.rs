@@ -429,7 +429,8 @@ impl<A: Access, R: Record> Update<'_, A, R> {
         if self.error.is_none() {
             self.error = foreign_sub(&condition.subs, self.tx.access());
         }
-        self.statement.cond_where(condition.inner);
+        let backend = self.tx.connection().backend();
+        self.statement.cond_where(condition.render(backend));
         self
     }
 
@@ -478,7 +479,8 @@ impl<A: Access, R: Record> Delete<'_, A, R> {
         if self.error.is_none() {
             self.error = foreign_sub(&condition.subs, self.tx.access());
         }
-        self.statement.cond_where(condition.inner);
+        let backend = self.tx.connection().backend();
+        self.statement.cond_where(condition.render(backend));
         self
     }
 

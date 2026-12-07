@@ -603,8 +603,9 @@ impl StreamHub {
                 if let Some(tenant) = tenant {
                     select.and_where(Expr::col(Alias::new("tenant_id")).eq(tenant));
                 }
-                // Kết nối ghi: dòng vừa commit chưa tới read replica thì vẫn thấy.
-                let rows = database.write().query_all(&select).await?;
+                // Kết nối thấy mọi dòng đã commit (bản sao đọc có thể trễ) nhưng KHÔNG lấy từ pool ghi: đọc bù của nhiều
+                // client cùng lúc không chiếm kết nối ghi (SQLite chỉ có một), không chặn lệnh ghi của cả máy chủ.
+                let rows = database.fresh_connection().query_all(&select).await?;
                 let count = rows.len();
                 for row in rows {
                     let event = streamed(&row)?;

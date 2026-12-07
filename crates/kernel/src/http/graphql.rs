@@ -163,6 +163,11 @@ pub(crate) struct GraphqlResponse {
     /// What failed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     errors: Vec<GraphqlError>,
+    /// `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+    /// name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    extensions: Option<serde_json::Value>,
 }
 
 /// One error of a GraphQL response.
@@ -370,7 +375,12 @@ async fn graphql(
             None
         }
     };
+    // Biến không gửi trong object đầu vào: field vắng, không phải `null` (PATCH qua GraphQL không được xoá dữ liệu người
+    // gọi không nhắc tới) — mặt nạ theo field gốc, áp lúc dựng request REST.
+    let mut absent = crate::graphql::AbsentMasks::new();
     if let Some(pruned) = pruned {
+        let variables = &request.variables;
+        absent = crate::graphql::absent_masks(&pruned, |name| variables.contains_key(name));
         request.set_parsed_query(pruned);
     }
     if syntax_error.is_none()
@@ -498,11 +508,12 @@ async fn graphql(
     });
     let caller = Arc::new(
         Caller::new(router.clone(), &parts.headers, &parts.extensions, parts.version, deadline)
-            .for_mutation(mutation),
+            .for_mutation(mutation)
+            .with_absent(absent),
     );
     let mut response = match syntax_error {
         Some(error) => async_graphql::Response::from_errors(vec![error]),
-        None => schema.execute(request.data(caller)).await,
+        None => schema.execute(request.data(caller.clone())).await,
     };
     // Lớp chặn cuối: cỡ `data` trước khi serialize (chỗ ngân sách lúc dựng tính thiếu). Vượt thì bỏ `data`: query một
     // lỗi `graphql_response_too_large`; mutation thì mỗi field gốc đã chạy một lỗi `graphql_result_omitted` ở path
@@ -581,10 +592,13 @@ async fn graphql(
         .collect();
     let data =
         response.data.into_json().ok().filter(|data| !(data.is_null() && !errors.is_empty()));
-    let body = GraphqlResponse { data, errors };
+    let etags = caller.etags();
+    let extensions = (!etags.is_empty()).then(|| serde_json::json!({ "etags": etags }));
+    let body = GraphqlResponse { data, errors, extensions };
     if let Some(key) = cache_key
         && body.errors.is_empty()
         && body.data.is_some()
+        && body.extensions.is_none()
         && let Ok(bytes) = serde_json::to_vec(&body)
     {
         let bytes = axum::body::Bytes::from(bytes);
@@ -633,6 +647,7 @@ fn refused(message: &str, code: &str) -> Response {
             path: Vec::new(),
             extensions: Some(serde_json::json!({ "code": code })),
         }],
+        extensions: None,
     })
 }
 

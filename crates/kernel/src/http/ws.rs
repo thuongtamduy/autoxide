@@ -49,6 +49,10 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 /// A connection may report "typing" on a topic at most once in this interval; more frequent reports are
 /// dropped.
 const TYPING_EVERY: Duration = Duration::from_secs(2);
+/// Least time between two subscription changes that open a new hub stream: each one reads the missed events back
+/// from the database, so a client sending `subscribe` / `unsubscribe` in a loop waits instead of making
+/// the server read the backlog again and again.
+const RESUBSCRIBE_EVERY: Duration = Duration::from_secs(1);
 /// Sent events are remembered this long so they are not resent when subscriptions change.
 const REMEMBER_SENT: Duration = Duration::from_secs(60);
 /// A connection may join at most this many topics.
@@ -173,10 +177,15 @@ async fn events_ws(
         // Event cuối máy khách báo đã có: luồng mới sau khi đổi đăng ký không gửi lại nó.
         sent: last.map(|id| (id, Instant::now())).into_iter().collect(),
         topics: HashMap::new(),
+        resubscribed: None,
         recheck_failures: 0,
         _ticket: ticket,
     };
-    Ok(upgrade.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| session.run(socket)))
+    // Cả cỡ frame: thư viện đọc trọn một frame (mặc định tới 16 MiB) rồi mới so cỡ tin nhắn.
+    Ok(upgrade
+        .max_message_size(MAX_MESSAGE_BYTES)
+        .max_frame_size(MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| session.run(socket)))
 }
 
 /// Event names from the string `a,b,c`, ignoring blanks and duplicates.
@@ -251,6 +260,8 @@ struct Session {
     recheck_failures: u32,
     /// Topics joined -> time of the most recent "typing" report.
     topics: HashMap<String, Option<Instant>>,
+    /// When a subscription change last opened a new hub stream ([`RESUBSCRIBE_EVERY`]).
+    resubscribed: Option<Instant>,
     _ticket: Ticket,
 }
 
@@ -435,14 +446,14 @@ impl Session {
             Command::Subscribe { names } => {
                 let mut wanted = self.names.clone();
                 wanted.extend(patterns(&names));
-                self.resubscribe(wanted)
+                self.resubscribe(wanted).await
             }
             Command::Unsubscribe { names } => {
                 let mut wanted = self.names.clone();
                 for name in patterns(&names) {
                     wanted.remove(&name);
                 }
-                self.resubscribe(wanted)
+                self.resubscribe(wanted).await
             }
             Command::Ack { id } => match parse_last_event_id(&id) {
                 Ok(id) => {
@@ -476,14 +487,26 @@ impl Session {
     /// Changes the set of subscribed events: checks permissions against the new set (if wrong, keeps the old
     /// set), then reconnects the stream from the last event sent - no event slips through between the two
     /// streams.
-    fn resubscribe(&mut self, wanted: BTreeSet<String>) -> Vec<Message> {
+    ///
+    /// The same filter keeps the current stream (nothing to read back); a new stream opens at most once per
+    /// [`RESUBSCRIBE_EVERY`] — a faster client waits.
+    async fn resubscribe(&mut self, wanted: BTreeSet<String>) -> Vec<Message> {
         if wanted.is_empty() {
             self.names = wanted;
             self.receiver = None;
             self.filter = None;
         } else {
             match self.state.hub.filter(&self.tenant, &self.principal, &join(&wanted)) {
+                Ok(filter) if self.receiver.is_some() && Some(&filter) == self.filter.as_ref() => {
+                    self.names = wanted;
+                }
                 Ok(filter) => {
+                    if let Some(wait) =
+                        self.resubscribed.and_then(|at| RESUBSCRIBE_EVERY.checked_sub(at.elapsed()))
+                    {
+                        tokio::time::sleep(wait).await;
+                    }
+                    self.resubscribed = Some(Instant::now());
                     self.names = wanted;
                     self.attach(filter);
                 }

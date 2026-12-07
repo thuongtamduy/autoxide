@@ -1054,3 +1054,104 @@
     column amount_minor bigint NOT NULL
     column not_declared boolean NOT NULL DEFAULT false
     UNIQUE index (auto) (tenant_id, line_id, tax_code)
+
+## m0020_job_sweep_indexes
+~ table orders_carts
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column org_id uuid NOT NULL
+    column buyer_user_id uuid NULL
+    column token_hash character varying(64) NULL
+    column currency character varying(3) NOT NULL
+    column locale character varying(16) NOT NULL
+    column codes text NOT NULL
+    column voucher_ids text NOT NULL
+    column gift_selections text NOT NULL
+    column ship_to text NULL
+    column shipping_option character varying(200) NULL
+    column payment_method character varying(32) NULL
+    column attribution text NULL
+    column status character varying(16) NOT NULL
+    column merged_into uuid NULL
+    column active_buyer_key character varying(80) NULL
+    column abandoned_notified_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column expires_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_carts_buyer_unique (tenant_id, active_buyer_key)
+    index orders_carts_buyer_idx (tenant_id, buyer_user_id)
+    index orders_carts_expires_sweep_idx (expires_at)
+    index orders_carts_status_idx (tenant_id, status, updated_at)
+    index orders_carts_token_idx (tenant_id, token_hash)
+~ table orders_checkouts
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column owner_key character varying(80) NOT NULL
+    column reference character varying(200) NOT NULL
+    column fingerprint character varying(64) NOT NULL
+    column cart_id uuid NOT NULL
+    column state character varying(16) NOT NULL
+    column failure_code character varying(100) NULL
+    column holds text NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_checkouts_reference_unique (tenant_id, owner_key, reference)
+    index orders_checkouts_state_sweep_idx (state, created_at)
+~ table orders_orders
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column org_id uuid NOT NULL
+    column checkout_id uuid NULL
+    column number character varying(40) NOT NULL
+    column channel character varying(32) NOT NULL
+    column external_ref character varying(100) NULL
+    column buyer_user_id uuid NULL
+    column buyer_key character varying(64) NULL
+    column contact text NOT NULL
+    column ship_to text NULL
+    column shipping_option text NULL
+    column pickup_org_id uuid NULL
+    column status character varying(32) NOT NULL
+    column payment_status character varying(32) NOT NULL
+    column fulfillment_status character varying(32) NOT NULL
+    column payment_method character varying(32) NOT NULL
+    column funds_flow character varying(32) NOT NULL
+    column currency character varying(3) NOT NULL
+    column subtotal_minor bigint NOT NULL
+    column discount_minor bigint NOT NULL
+    column shipping_fee_minor bigint NOT NULL
+    column shipping_discount_minor bigint NOT NULL
+    column tax_minor bigint NOT NULL
+    column total_minor bigint NOT NULL
+    column paid_minor bigint NOT NULL
+    column refunded_minor bigint NOT NULL
+    column payment_due_at timestamp with time zone NULL
+    column attribution text NULL
+    column promotions text NULL
+    column stock_shortage boolean NOT NULL
+    column invoice_request text NULL
+    column terms_version character varying(40) NULL
+    column note character varying(1000) NULL
+    column locale character varying(16) NOT NULL
+    column placed_at timestamp with time zone NOT NULL
+    column confirmed_at timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column completed_at timestamp with time zone NULL
+    column cancelled_at timestamp with time zone NULL
+    column cancel_reason character varying(200) NULL
+    column version integer NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column preorder_accepted_at timestamp with time zone NULL
+    column custom_fields text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_orders_external_unique (tenant_id, channel, external_ref)
+    UNIQUE index orders_orders_number_unique (tenant_id, number)
+    index orders_orders_buyer_idx (tenant_id, buyer_user_id, id)
+    index orders_orders_buyer_key_idx (tenant_id, buyer_key)
+    index orders_orders_confirmed_sweep_idx (status, confirmed_at, id)
+    index orders_orders_delivered_sweep_idx (status, delivered_at, id)
+    index orders_orders_due_sweep_idx (status, payment_due_at)
+    index orders_orders_org_idx (tenant_id, org_id, placed_at, id)

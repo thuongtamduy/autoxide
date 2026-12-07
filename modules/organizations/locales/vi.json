@@ -25,6 +25,7 @@
   "organizations.setting_invalid": "Giá trị của `{key}` không hợp lệ: {reason}",
   "organizations.setting_unknown": "Không có cài đặt `{key}`; xem `GET /api/v1/organizations/settings`.",
   "organizations.unit_code_taken": "Mã `{code}` đã dùng cho một nút khác. Hãy chọn mã khác.",
+  "organizations.move_widens_access": "Dời nút này tới đó sẽ cho bạn quyền `{permission}` trên nó, quyền bạn chưa có. Nhờ người đã có quyền đó trên nút này, hay trên cả khách, dời giúp.",
   "organizations.unit_not_found": "Không có nút tổ chức `{id}`.",
   "organizations.unit_type_in_use": "Loại nút `{code}` đang được {count} nút dùng; hãy đổi loại các nút đó trước.",
   "organizations.unit_type_not_found": "Không có loại nút `{code}`; xem `GET /api/v1/organizations/unit-types`.",

@@ -3,6 +3,7 @@
 
 mod m0001_create_shipping;
 mod m0007_carrier_environment;
+mod m0008_sweep_indexes;
 
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan, Table};
@@ -35,6 +36,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         // `sandbox` (bool) của tài khoản hãng → `environment`, như mọi bộ nối nhà cung cấp.
         Box::new(m0007_carrier_environment::Migration),
+        // Index cho câu quét mọi khách của lịch (vận đơn quá hạn hỏi hãng, webhook quá hạn giữ).
+        Box::new(m0008_sweep_indexes::Migration),
     ]
 }
 

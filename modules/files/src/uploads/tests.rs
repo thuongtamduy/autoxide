@@ -338,3 +338,20 @@ async fn tai_thang_len_s3_that() {
     .await
     .unwrap();
 }
+
+/// Người chỉ có `files.manage` (không có `files.upload`) xác nhận được lượt của người khác, như route và tool khai.
+#[tokio::test]
+async fn nguoi_quan_ly_xac_nhan_luot_cua_nguoi_khac() {
+    TestDatabase::run(async |test| {
+        let (files, storage, database) = presigning(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
+        storage.put_presigned(&started.link.url, &b"hello"[..]);
+        let manager = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
+        let completed = files.complete_upload(&tenant, &manager, started.upload.id).await;
+        assert!(matches!(completed, Ok(Completed::Created(_))), "{completed:?}");
+    })
+    .await
+    .unwrap();
+}

@@ -289,9 +289,10 @@ impl EmailVerifications {
         // Token khác của người này (mail cũ hơn, hay cho địa chỉ khác) hết dùng được.
         // Mọi token xác minh khác của người này hết hiệu lực.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
-        // Email đổi: mail đặt lại mật khẩu đã gửi tới địa chỉ cũ hết dùng được.
+        // Email đổi: mail đặt lại mật khẩu và link đăng nhập đã gửi tới địa chỉ cũ hết dùng được.
         if old != email {
             tokens().revoke(&transaction, tenant, "password_reset", &user_id.to_string()).await?;
+            tokens().revoke(&transaction, tenant, "login_link", &user_id.to_string()).await?;
             let job = EmailChangedJob {
                 user_id,
                 old_email: old.clone(),

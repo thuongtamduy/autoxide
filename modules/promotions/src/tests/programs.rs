@@ -776,3 +776,41 @@ async fn tim_theo_ten_coi_phan_tram_va_gach_duoi_la_chu() {
     .await
     .unwrap();
 }
+
+/// Quà tặng theo ngưỡng đơn (`gift_choice`): giá trị quà so với giá trị hàng phải mua tối thiểu phải trong trần của
+/// gói luật (`gift_value`, 50% ở gói `vn`). Trước đây không kiểm: quà 5 000 000đ cho đơn từ 10 000đ vẫn bật được.
+#[tokio::test]
+async fn chan_kich_hoat_qua_tang_vuot_tran_gia_tri() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let gift = setup.catalog.add(setup.tree.a, 5_000_000, &[]);
+        let too_much = create(
+            &setup,
+            body(
+                setup.tree.a,
+                json!({"kind": "gift_choice", "value_bp": null, "gift_quantity": 1,
+                "gift_options": [{"variant_id": gift}],
+                "min_order": {"amount": "10000", "currency": "VND"}}),
+            ),
+        )
+        .await;
+        let (status, error) = activate(&setup, &too_much).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "promotions.exceeds_legal_limit");
+        // Quà bằng nửa ngưỡng đơn: được.
+        let fine = create(
+            &setup,
+            body(
+                setup.tree.a,
+                json!({"kind": "gift_choice", "value_bp": null, "gift_quantity": 1,
+                "gift_options": [{"variant_id": gift}],
+                "min_order": {"amount": "10000000", "currency": "VND"}}),
+            ),
+        )
+        .await;
+        let (status, activated) = activate(&setup, &fine).await;
+        assert_eq!(status, StatusCode::OK, "{activated}");
+    })
+    .await
+    .unwrap();
+}

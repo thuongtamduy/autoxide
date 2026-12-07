@@ -77,3 +77,33 @@ pub(crate) fn platform_exempt() -> Error {
         "The platform tenant is never limited by a plan: it has no subscription or overrides.",
     )
 }
+
+/// Gói có giá định kỳ đang bán mà lệnh không chọn giá: bỏ trống giá thì không ai thu tiền (dùng miễn phí mãi).
+pub(crate) fn price_required_field() -> FieldError {
+    FieldError::new(
+        "price_id",
+        "required",
+        "this plan is sold at a price: pick one of its active recurring prices",
+    )
+}
+
+pub(crate) fn price_required() -> Error {
+    Error::validation(vec![price_required_field()])
+}
+
+/// Gói thêm không được tính tiền (`plans` chỉ lập kỳ cho giá của gói chính): gói thêm không có giá.
+pub(super) fn addon_not_priced() -> Error {
+    Error::conflict(
+        "plans.addon_not_priced",
+        "Add-ons are not billed, so an add-on plan has no prices: platform staff give add-ons with a tenant's subscription.",
+    )
+}
+
+/// Giá theo lượng dùng: chưa có đường tính tiền.
+pub(super) fn metered_not_billed() -> Error {
+    Error::conflict(
+        "plans.metered_not_billed",
+        "Prices by use (`metered`) are not billed yet, so they cannot be added: limit the use with the plan's metered \
+         limit and sell it with a recurring price.",
+    )
+}

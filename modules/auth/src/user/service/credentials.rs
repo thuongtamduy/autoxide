@@ -42,14 +42,46 @@ impl UserService {
         if password.chars().count() > password::MAX_LENGTH {
             return Err(invalid_credentials());
         }
-        let row = tenant
-            .db()
-            .read()
-            .find::<UserRow>()
-            .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
-            .filter(UserRow::EMAIL.eq(autoxide_kernel::unstable::email::normalize(email)))
-            .one()
-            .await?;
+        let email = autoxide_kernel::unstable::email::normalize(email);
+        // Email rỗng không phải khoá của tài khoản nào: mọi tài khoản chỉ có số điện thoại đều mang email rỗng (index
+        // unique bỏ qua nó), nên tra theo nó ra một tài khoản bất kỳ. Vẫn kiểm với hash giả bên dưới, cùng thời gian.
+        let row = if email.is_empty() {
+            None
+        } else {
+            tenant
+                .db()
+                .read()
+                .find::<UserRow>()
+                .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
+                .filter(UserRow::EMAIL.eq(email))
+                .one()
+                .await?
+        };
+        self.verify_row(tenant, row, password).await
+    }
+
+    /// Kiểm mật khẩu `password` của chính tài khoản `id` (mật khẩu hiện tại trước thao tác nhạy cảm): tra theo ID,
+    /// không theo email — tài khoản chỉ có số điện thoại không có email riêng để tra.
+    pub(crate) async fn verify_password_of(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        password: &str,
+    ) -> Result<(User, String), Error> {
+        if password.chars().count() > password::MAX_LENGTH {
+            return Err(invalid_credentials());
+        }
+        let row = tenant.db().read().find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+        self.verify_row(tenant, row, password).await
+    }
+
+    /// Kiểm `password` với hash của `row` (không có dòng: hash giả, cùng thời gian, cùng lỗi).
+    async fn verify_row(
+        &self,
+        tenant: &TenantContext,
+        row: Option<UserRow>,
+        password: &str,
+    ) -> Result<(User, String), Error> {
         let stored = row.as_ref().and_then(|row| row.password_hash.clone());
         let verification = self.passwords.verify(password.to_owned(), stored.clone()).await?;
 

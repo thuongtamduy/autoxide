@@ -68,6 +68,9 @@ pub(crate) const TEXT_INDEXES: [TextColumn; 1] = [FOLD_TEXT];
 /// Longest filter value (the column is indexed).
 const MAX_FILTER_VALUE: usize = 200;
 
+/// Longest locale of a document (the column is `varchar(16)`).
+const MAX_LOCALE: usize = 16;
+
 /// Search engine in the database (default, `AUTOXIDE_SEARCH_BACKEND=database`).
 #[derive(Clone)]
 pub struct DatabaseSearch {
@@ -112,10 +115,24 @@ impl SearchBackend for DatabaseSearch {
         }
         let now = Timestamp::now();
         let key = TenantKey::new(tenant.id());
+        // Hai tài liệu cùng `(kind, id)` trong một lần gọi (nguồn trả trùng dòng): giữ bản sau. Không khử thì
+        // `insert_many` vi phạm khoá chính và cả lô không bao giờ vào chỉ mục.
+        let mut latest: BTreeMap<(&str, Uuid), &SearchDoc> = BTreeMap::new();
+        for item in docs {
+            latest.insert((item.kind.as_str(), item.id), item);
+        }
         let mut rows = Vec::new();
         let mut filters = Vec::new();
-        for item in docs {
+        for item in latest.values().copied() {
             let kind = self.kinds.kind(&item.kind)?;
+            // Cột `locale` là `varchar(16)`: Postgres từ chối giá trị dài hơn còn SQLite thì lưu — báo cùng một lỗi
+            // trên cả hai.
+            if item.locale.chars().count() > MAX_LOCALE {
+                return Err(Error::internal(format!(
+                    "search document `{}` of `{}`: locale `{}` is longer than {MAX_LOCALE} characters",
+                    item.id, item.kind, item.locale
+                )));
+            }
             let ranked = kind.ranked_fields();
             let values: Vec<&str> = ranked
                 .iter()
@@ -153,8 +170,8 @@ impl SearchBackend for DatabaseSearch {
         // Thay hẳn tài liệu cũ: gọi lại (job chạy lại) cho cùng kết quả.
         let tx = tenant.db().begin_write().await?;
         let mut by_kind: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
-        for item in docs {
-            by_kind.entry(item.kind.as_str()).or_default().push(item.id);
+        for (kind, id) in latest.keys() {
+            by_kind.entry(kind).or_default().push(*id);
         }
         for (kind, ids) in &by_kind {
             delete_docs(&tx, kind, Some(ids)).await?;
@@ -193,13 +210,14 @@ impl SearchBackend for DatabaseSearch {
         if let Some(locale) = &request.locale {
             select = select.filter(DocRow::LOCALE.eq(locale.clone()));
         }
-        // Mỗi bộ lọc: tài liệu có giá trị lọc đó (index `(tenant_id, kind, name, value)` phục vụ câu con).
+        // Mỗi bộ lọc: tài liệu có giá trị lọc đó; giá trị cắt như lúc lưu (`filter_value`), không thì giá trị dài
+        // không bao giờ khớp chính tài liệu của nó (index `(tenant_id, kind, name, value)` phục vụ câu con).
         for (name, value) in &request.filters {
             let matching = read
                 .sub(FilterRow::DOC_ID)
                 .filter(FilterRow::KIND.eq(kind.kind.to_owned()))
                 .filter(FilterRow::NAME.eq(name.clone()))
-                .filter(FilterRow::VALUE.eq(value.clone()));
+                .filter(FilterRow::VALUE.eq(value.chars().take(MAX_FILTER_VALUE).collect()));
             select = select.filter(DocRow::ID.in_sub(matching));
         }
         if let Some(scope) = &request.scope {

@@ -208,7 +208,8 @@ pub(crate) fn all(service: &Arc<ShippingService>) -> Vec<Tool> {
         Tool::new(
             "update_status",
             "Set the status of a shipment by hand (own delivery staff, store pickup); only moves \
-             allowed by the status table.",
+             allowed by the status table. Cancel with `cancel_shipment`; a carrier shipment not \
+             booked yet moves only by booking it.",
             move |tenant: TenantContext, principal: Principal, input: UpdateStatusInput| {
                 let service = status.clone();
                 async move {

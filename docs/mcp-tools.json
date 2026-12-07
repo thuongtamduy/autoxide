@@ -59674,7 +59674,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -59903,7 +59903,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -62077,7 +62077,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -71624,7 +71624,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Set the status of a shipment by hand (own delivery staff, store pickup); only moves allowed by the status table.",
+      "description": "Set the status of a shipment by hand (own delivery staff, store pickup); only moves allowed by the status table. Cancel with `cancel_shipment`; a carrier shipment not booked yet moves only by booking it.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A status set by hand.",

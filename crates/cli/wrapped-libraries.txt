@@ -1,0 +1,41 @@
+# Thư viện module KHÔNG khai trực tiếp (luật `wrapped-libraries` của `cargo xtask check` và `cargo autoxide check`):
+# thư viện đã có lớp của kernel, và driver database (module chạm database chỉ qua `autoxide_kernel::db`, không mở kết
+# nối riêng). Module chưa chuyển xong ghi ở `xtask/library-baseline.txt`, chỉ được giảm. Một tên crate mỗi dòng.
+# File nằm trong crate `autoxide-cli` (nhúng bằng `include_str!`) để `cargo autoxide check` cài từ crates.io vẫn có nó.
+# Lớp dữ liệu (`autoxide_kernel::db`).
+sea-orm
+sea-query
+sqlx
+sqlx-core
+sqlx-sqlite
+sqlx-postgres
+sea-orm-migration
+sea-schema
+# Driver và ORM database khác: module không mở kết nối riêng tới database của cài đặt (G20).
+rusqlite
+libsqlite3-sys
+postgres
+tokio-postgres
+diesel
+diesel-async
+libsql
+mysql
+mysql_async
+deadpool-postgres
+bb8-postgres
+r2d2_postgres
+r2d2_sqlite
+tokio-rusqlite
+deadpool-sqlite
+# Lớp HTTP (`autoxide_kernel::http`: `#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`/`Query`/`State`,
+# `NoContent`, `Download`; `autoxide_kernel::async_trait`, `autoxide_kernel::time`).
+axum
+axum-core
+http
+matchit
+tower
+utoipa
+utoipa-axum
+validator
+jiff
+async-trait

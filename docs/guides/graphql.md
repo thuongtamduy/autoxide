@@ -9,6 +9,7 @@ Vietnamese: [`graphql.vi.md`](graphql.vi.md). Examples use `curl` with `API` set
 - Every JSON operation of a module is one field, named by its `operationId`: `GET` operations are `Query` fields, `POST` / `PUT` / `PATCH` / `DELETE` are `Mutation` fields. Names keep `snake_case`, like the REST fields.
 - Path and query parameters are arguments with the same names. The JSON body is the argument `input`.
 - Headers become arguments: `Idempotency-Key` → `idempotency_key`, `If-Match` → `if_match`; a command that needs approval when an AI agent calls it has `approval` (`Autoxide-Approval`).
+- The REST `ETag` header of a top-level field comes back in the response's `extensions.etags`, keyed by the field's response key (its alias, or its name): `{"data": {"note": …}, "extensions": {"etags": {"note": "\"1795\""}}}`. Send that value in `if_match` to change the record only if nobody changed it since you read it. A variable you do not send, used inside `input`, leaves that field out (the REST value stays as it is); send `null` to clear it.
 - `{"data": …}` answers are the field's value. A list (`Page<T>`) is a Relay connection: `first` (REST `limit`) and `after` (REST `cursor`), `nodes`, `edges { node cursor }`, `pageInfo { hasNextPage endCursor }`, `totalCount` (with `count: true`). Lists page forward only. A `204` answer is `true`.
 - Values the REST schema cannot describe as a GraphQL type (several shapes, free maps) are the scalar `JSON`; 64-bit numbers (money in the smallest unit) are `Int64`; UUIDs are `ID`.
 
@@ -34,7 +35,7 @@ Give each mutation its own `idempotency_key` and keep it: sending the same mutat
 
 ## Errors
 
-A field that fails is `null` and has one entry in `errors`. `extensions.code` is the REST error `code` ([Reading errors](errors.md)), `extensions.status` the REST status, and the other members of the REST problem come along (`errors` for invalid input, `current` for a stale `if_match`, `retry_after` when rate limited). The other fields of the request still answer.
+A field that fails is `null` and has one entry in `errors`. `extensions.code` is the REST error `code` ([Reading errors](errors.md)), `extensions.status` the REST status, and the other members of the REST problem come along (`errors` for invalid input, `current` and `etag` for a stale `if_match`, `retry_after` when rate limited). The other fields of the request still answer.
 
 ```json
 {

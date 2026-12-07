@@ -295,7 +295,9 @@ impl ScheduledBackups {
             .order_by(Alias::new("started_at"), Order::Desc)
             .order_by(Alias::new("id"), Order::Desc)
             .to_owned();
-        let rows = control.read().query_all(&select).await?;
+        // Database chính: danh sách này quyết định xoá. Bản sao đọc trễ có thể chưa thấy `pinned_until` vừa đặt (lần
+        // nâng cấp dựa vào bản đó làm đường lui) — bản đang ghim bị xoá.
+        let rows = control.fresh_connection().query_all(&select).await?;
         let mut kept = 0u64;
         for row in rows {
             let id: Uuid = row.try_get("", "id")?;
@@ -309,12 +311,21 @@ impl ScheduledBackups {
             if status != "succeeded" && kept < self.config.keep {
                 continue;
             }
-            remove_files(storage, &prefix).await;
+            // Xoá dòng trước, kèm điều kiện "không đang ghim" kiểm lại ngay lúc xoá: một lần nâng cấp có thể vừa ghim
+            // bản này sau khi danh sách trên được đọc. Chỉ xoá file khi dòng thật sự bị xoá.
+            let now = Timestamp::now();
             let delete = Query::delete()
                 .from_table(Alias::new(TABLE))
                 .and_where(Expr::col(Alias::new("id")).eq(id))
+                .cond_where(
+                    sea_orm::sea_query::Cond::any()
+                        .add(Expr::col(Alias::new("pinned_until")).is_null())
+                        .add(Expr::col(Alias::new("pinned_until")).lt(now)),
+                )
                 .to_owned();
-            control.write().execute(&delete).await?;
+            if control.write().execute(&delete).await?.rows_affected() > 0 {
+                remove_files(storage, &prefix).await;
+            }
         }
         Ok(())
     }
@@ -511,7 +522,8 @@ pub async fn newest_good(control: &Database) -> Result<Vec<GoodBackup>, Error> {
         .order_by(Alias::new("finished_at"), Order::Desc)
         .to_owned();
     let mut newest: Vec<GoodBackup> = Vec::new();
-    for row in control.read().query_all(&select).await? {
+    // Database chính: lần nâng cấp ghim đúng bản mới nhất, kể cả khi bản sao đọc chưa thấy nó.
+    for row in control.fresh_connection().query_all(&select).await? {
         let database: String = row.try_get("", "database_key")?;
         if newest.iter().any(|known| known.database == database) {
             continue;

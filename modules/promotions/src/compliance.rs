@@ -187,6 +187,39 @@ impl PromotionsService {
                 worst = worst.max(discount_bp(discount, price));
             }
         }
+        // Quà theo ngưỡng đơn (`gift_choice`, loại luật `gift_value`): giá trị quà (giá tham chiếu cao nhất trong các
+        // lựa chọn × số quà) so với giá trị hàng phải mua tối thiểu (`min_order`). Trước đây không kiểm, nên trần của
+        // gói luật cho loại này không bao giờ được áp. Không có ngưỡng đơn thì không có mẫu số biết trước: không kiểm
+        // ở đây (như giảm theo số tiền khi chưa có giá).
+        if program.kind == Kind::GiftChoice
+            && let Some(basis) = program.min_order_minor.filter(|minor| *minor > 0)
+            && !program.gift_options.is_empty()
+        {
+            let gifts: Vec<Uuid> = program
+                .gift_options
+                .iter()
+                .map(|option| option.variant_id)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .take(autoxide_catalog::api::MAX_IDS)
+                .collect();
+            let query = PriceQuery::new(
+                OrgId::from_uuid(program.org_id),
+                currency,
+                program.starts_at.max(now),
+                gifts,
+            );
+            let most = self
+                .catalog
+                .reference_prices(tenant, &query)
+                .await?
+                .iter()
+                .map(|price| price.amount.minor())
+                .max()
+                .unwrap_or(0);
+            let quantity = i64::from(program.gift_quantity.unwrap_or(1).max(1));
+            worst = worst.max(discount_bp(most.saturating_mul(quantity), basis));
+        }
         let over = worst > limit.max_bp;
         checks.push(
             check(

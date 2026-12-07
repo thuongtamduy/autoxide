@@ -359,7 +359,9 @@ impl SyncLog {
         if let Some(cursor) = cursor {
             select.and_where(column("id").gt(cursor));
         }
-        let rows = tenant.database().read().query_all(&select).await?;
+        // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ hơn `SETTLE` thì dòng thay đổi vừa
+        // commit chưa hiện ra mà con trỏ trả về đã vượt qua nó — thiết bị mất thay đổi đó mãi.
+        let rows = tenant.database().fresh_connection().query_all(&select).await?;
         let mut rows = rows
             .iter()
             .map(|row| {

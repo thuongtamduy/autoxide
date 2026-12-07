@@ -29,7 +29,7 @@ impl SessionService {
             return Ok(());
         };
         {
-            revoke_family(&transaction, row.family_id).await?;
+            refresh::revoke_family_locked(&transaction, row.user_id, row.family_id).await?;
             let event = events::SignedOut::default();
             let subject = events::user_subject(row.user_id);
             self.outbox

@@ -59,12 +59,13 @@ pub(crate) async fn gate(
         };
         if !snapshot.has_module(module) {
             metrics::counter!("entitlement_denials_total", "kind" => "module").increment(1);
-            return module_not_enabled(module).into_response();
+            // Trạng thái gói sẽ qua: lớp idempotency không giữ lời từ chối, gửi lại cùng key sau khi gói đổi thì chạy.
+            return super::idempotency::passing_refusal(module_not_enabled(module));
         }
         let writes = !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
         if writes && snapshot.access == TenantAccess::ReadOnly {
             metrics::counter!("entitlement_denials_total", "kind" => "read_only").increment(1);
-            return crate::tenancy::errors::tenant_read_only().into_response();
+            return super::idempotency::passing_refusal(crate::tenancy::errors::tenant_read_only());
         }
         // Hết lượng request của kỳ (gói đặt mức tối đa): module nền vẫn chạy (đăng nhập, xem gói). Kiểm SAU các lỗi
         // không tự hết (module ngoài gói, khách chỉ đọc), cùng thứ tự với MCP: 429 hứa "thử lại sau là được".

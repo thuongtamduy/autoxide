@@ -45,7 +45,7 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
-use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::unstable::doctor::{Check, Finding, Probe};
 
 use crate::api::CarrierRegistry;
@@ -94,6 +94,14 @@ impl Module for ShippingModule {
             ],
         )])
         .relocation(relocation::relocation())
+        .retention([RetentionPolicy::new(
+            "shipping.webhook_inbox",
+            "Carrier status webhooks as received (body and headers; may hold the recipient's name, \
+             phone and address), kept to trace a shipment's updates.",
+            DataCategory::Basic,
+            // `jobs::KEEP_INBOX_DAYS`, viết số vì `Keep` cần `u32`.
+            Keep::Days(30),
+        )])
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -169,7 +177,12 @@ impl Module for ShippingModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::Erasure))?;
-        context.on_user_deleted(Arc::new(privacy::Erasure))
+        context.on_user_deleted(Arc::new(privacy::Erasure))?;
+        // Webhook của hãng quá hạn giữ vẫn được xoá khi module tắt.
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            jobs::CLEANUP_INBOX,
+            Arc::new(jobs::InboxCleanup),
+        ))
     }
 }
 

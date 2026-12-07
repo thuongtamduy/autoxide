@@ -23,6 +23,7 @@
 pub(crate) mod admin;
 pub(crate) mod config;
 mod current;
+pub(crate) mod directory;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod distribution;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
@@ -71,6 +72,7 @@ use crate::error::Error;
 // Hạng ổn định (`xtask/stable-surface.txt`): ngữ cảnh khách, ID, cây tổ chức, khởi tạo dữ liệu khách mới, thiết lập
 // theo khách, và `migration` (nâng bảng lên dạng theo khách).
 pub use admin::TenantSeed;
+pub use directory::CrossTenant;
 pub use org_tree::{OrgTree, root_of};
 pub use settings::{SettingValue, TenantSetting, TenantSettings, parsed_setting};
 
@@ -82,6 +84,7 @@ pub(crate) use admin::{
 };
 pub(crate) use config::TenancyConfig;
 pub(crate) use current::CurrentTenant;
+pub(crate) use directory::TenantDirectory;
 pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
 pub(crate) use erasure::{BeforeTenantErased, TENANTS_DELETE};
 pub(crate) use exports::{DATA_EXPORT, TenantExports};
@@ -240,9 +243,10 @@ impl TenantContext {
     }
 
     /// Same tenant, with files stored at `storage` (the placement's own store) instead of the shared store.
-    /// Built by the database registry; tests build it to try a placement with its own store.
+    /// Built by the database registry; tests build it to try a placement with its own store. Kernel and test kit
+    /// only: a module never moves a tenant's files to another store.
     #[must_use]
-    #[autoxide_macros::unstable_pub]
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn with_storage(self, storage: Arc<dyn crate::storage::Storage>) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
         TenantContext(Arc::new(Inner { storage: Some(storage), ..inner }))

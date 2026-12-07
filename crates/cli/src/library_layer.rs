@@ -16,33 +16,37 @@ use std::path::Path;
 use crate::boundaries::{Violation, rust_files};
 use crate::workspace::{DepKind, Role, Workspace};
 
-/// Thư viện đã có (hay sẽ có) lớp của kernel; module không khai trực tiếp.
-pub const LIBRARIES: &str = "xtask/wrapped-libraries.txt";
+/// Thư viện module không khai trực tiếp (đường hiển thị trong thông báo; nội dung nhúng sẵn, xem [`wrapped_libraries`]).
+pub const LIBRARIES: &str = "crates/cli/wrapped-libraries.txt";
 /// Chỗ cũ chờ chuyển của `wrapped-libraries` và `raw-sql` (cùng định dạng `security-baseline.txt`).
 pub const BASELINE: &str = "xtask/library-baseline.txt";
 
-/// Thư viện trong [`LIBRARIES`]: một tên mỗi dòng, `#` là chú thích.
-fn libraries(root: &Path) -> Result<Vec<String>, String> {
-    let text = fs::read_to_string(root.join(LIBRARIES))
-        .map_err(|error| format!("{LIBRARIES}: {error}"))?;
-    Ok(text
+// Nhúng lúc biên dịch: `cargo autoxide check` (cài từ crates.io, không có mã nguồn core) dùng cùng danh sách với
+// `cargo xtask check`.
+const LIBRARIES_TEXT: &str = include_str!("../wrapped-libraries.txt");
+
+/// Tên crate trong [`LIBRARIES`]: một tên mỗi dòng, `#` là chú thích.
+pub fn wrapped_libraries() -> Vec<&'static str> {
+    LIBRARIES_TEXT
         .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim().to_owned())
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
         .filter(|line| !line.is_empty())
-        .collect())
+        .collect()
 }
 
 /// Vi phạm có danh sách chỗ cũ ([`BASELINE`]): `wrapped-libraries`, `raw-sql`, `raw-database`.
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
-    let libraries = libraries(&workspace.root)?;
+    let libraries = wrapped_libraries();
     let mut violations = Vec::new();
     for package in workspace.packages.iter().filter(|package| package.role == Role::Module) {
         let manifest = format!("{}/Cargo.toml", package.dir);
         // `tower` trong test của module được phép (thiết kế §1.1): chỉ ở `[dev-dependencies]`.
         let allowed_in_dev =
             |dep: &crate::workspace::Dep| dep.kind == DepKind::Dev && dep.name == "tower";
-        for dep in
-            package.deps.iter().filter(|dep| libraries.contains(&dep.name) && !allowed_in_dev(dep))
+        for dep in package
+            .deps
+            .iter()
+            .filter(|dep| libraries.contains(&dep.name.as_str()) && !allowed_in_dev(dep))
         {
             // Phụ thuộc của test / bench tính riêng: testkit còn lộ kiểu `http` (`StatusCode`, `Method`), nên test của
             // module đã chuyển vẫn cần `axum` tới khi testkit bọc chúng; baseline riêng, cũng chỉ giảm.
@@ -103,7 +107,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 ///   quanh handle của `db`.
 /// - `testing-feature`: chỉ `crates/testkit` bật feature `testing` của kernel.
 pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
-    let libraries = libraries(&workspace.root)?;
+    let libraries = wrapped_libraries();
     let mut violations = Vec::new();
     // Manifest gốc (`[workspace.dependencies]`) và manifest của mọi crate trừ testkit.
     let mut manifests = vec!["Cargo.toml".to_owned()];
@@ -131,7 +135,7 @@ pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
         let converted = !package
             .deps
             .iter()
-            .any(|dep| dep.kind != DepKind::Dev && libraries.contains(&dep.name));
+            .any(|dep| dep.kind != DepKind::Dev && libraries.contains(&dep.name.as_str()));
         let files = module_files(workspace, package)?;
         if converted {
             for (file, text) in &files {
@@ -495,9 +499,13 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("xtask")).unwrap();
         fs::create_dir_all(root.join("modules/notes/src")).unwrap();
-        fs::write(root.join(LIBRARIES), "# chú thích\naxum\ntower\nutoipa\n").unwrap();
         fs::write(root.join("modules/notes/src/lib.rs"), "pub fn module() {}\n").unwrap();
-        let dep = |name: &str, kind| Dep { name: name.into(), kind, optional: false };
+        let dep = |name: &str, kind| Dep {
+            name: name.into(),
+            kind,
+            optional: false,
+            features: Vec::new(),
+        };
         let package = Package {
             name: "autoxide-notes".into(),
             license: None,
