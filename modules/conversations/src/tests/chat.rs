@@ -5,6 +5,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_support::api::{NewTicket, Requester, SupportIntake, TicketRef};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -493,14 +494,36 @@ async fn nhan_cuoc_dang_giao_dong_nghiep_can_manage_va_khong_hai_nguoi_cung_nhan
         let id = start(&h.app, "buyer", "Chào shop").await;
         let uri = format!("/threads/{id}/assign");
         let to = |user: u128| json!({"assignee_user_id": Uuid::from_u128(user).to_string()});
-        // Hai người cùng nhận một cuộc chưa ai nhận: đúng một người được.
+        // Hai người cùng nhận một cuộc chưa ai nhận (cả hai có `manage`): chồng nhau thì người sau nhận 409; không
+        // chồng nhau thì người sau giao lại hợp lệ. Dù thế nào, không lần giao nào ghi đè dựa trên ảnh chụp cũ: chuỗi
+        // event `thread_assigned` nối liền — `before` của mỗi lần là `after` của lần trước.
         let (first, second) = tokio::join!(
             call(&h.app, "POST", &uri, "agent", Some(to(AGENT))),
             call(&h.app, "POST", &uri, "agent2", Some(to(super::AGENT2))),
         );
-        let mut statuses = [first.0, second.0];
-        statuses.sort_by_key(|status| status.as_u16());
-        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT], "{first:?} {second:?}");
+        let succeeded =
+            [&first, &second].iter().filter(|answer| answer.0 == StatusCode::OK).count();
+        assert!(succeeded >= 1, "{first:?} {second:?}");
+        for answer in [&first, &second] {
+            assert!(
+                [StatusCode::OK, StatusCode::CONFLICT].contains(&answer.0),
+                "{first:?} {second:?}"
+            );
+        }
+        let rows = autoxide_testkit::all_tenants(h.app.database())
+            .read()
+            .sql("SELECT payload FROM conversations_events WHERE name = :name ORDER BY id")
+            .bind("name", "conversations.thread_assigned".to_owned())
+            .all::<(String,)>()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), succeeded, "{rows:?}");
+        let mut current = serde_json::Value::Null;
+        for (payload,) in rows {
+            let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(payload["before"]["assignee_user_id"], current, "{payload}");
+            current = payload["after"]["assignee_user_id"].clone();
+        }
         // Cuộc đã giao đồng nghiệp: người chỉ có `conversations.reply` không tự nhận được (là bỏ giao người khác).
         let (status, body) = call(&h.app, "POST", &uri, "helper", Some(to(0xa9))).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
