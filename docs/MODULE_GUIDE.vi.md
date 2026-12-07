@@ -224,6 +224,23 @@ Insert dòng của khách khác bị từ chối; module không tự viết `ten
 job vào hàng đợi bằng `JobQueue::enqueue(…, tenant, …)` trong transaction của thay đổi; việc dọn
 dẹp quét mọi khách dùng `enqueue_database` và một index `_sweep_idx`.
 
+**Chạm khách khác.** Job của cả database quét dòng của mọi khách dùng `job.all_tenants("lý do")`. Mọi việc xuyên
+khách khác (mở khách mà một dòng vừa quét thuộc về, gửi thư hệ thống dưới khách nền tảng, kiểm mọi database) đi qua
+`TenantDirectory` (`context.kernel::<TenantDirectory>()`, hạng thử nghiệm) với lý do module khai:
+
+```rust
+use autoxide_kernel::tenancy::CrossTenant;
+
+const EXPIRE: CrossTenant = CrossTenant::new("notes.expire", "Expire old notes of every tenant.");
+
+// Trong `manifest()`: Manifest::new("notes", "…").cross_tenant([EXPIRE])
+let tenant = directory.open_other_tenant(tenant_id, &EXPIRE).await?;
+```
+
+Lý do không khai trong `Manifest::cross_tenant` bị từ chối khi lời gọi chạy. Trong repo này mỗi lý do mới còn phải ghi
+vào `xtask/cross-tenant-baseline.txt` và qua kiểm độc lập. Các luật này chặn sơ ý, không cô lập module
+([Chính sách tương thích](COMPATIBILITY.vi.md#cách-ly-khách-trong-rust-api)).
+
 **Khách mới bắt đầu với gì.** Dữ liệu khách cần trước request đầu tiên (role `admin`, dòng khoá,
 bộ đếm) do một `TenantSeed` module đóng góp trong `start` tạo (`context.contribute::<dyn TenantSeed>(…)`), chạy khi tạo
 khách. Nó phải chạy lại được:
@@ -963,7 +980,7 @@ Hai loại thư viện:
 
 Thư viện khác (`reqwest`, `image`, `argon2`…) là việc riêng của module: module tự khai, tự nâng, và
 không để kiểu của chúng lọt ra `api`. Danh sách thư viện đã bọc nằm ở một file,
-`xtask/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
+`crates/cli/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
 (`Database::read()` cũ, `StartContext::routes`, kiểu `http` của testkit…) trong lúc các module chuyển sang
 lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch, và 1.0 chỉ phát hành khi chúng đã ra khỏi phần
 công khai hạng ổn định.

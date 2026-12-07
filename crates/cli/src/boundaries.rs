@@ -37,6 +37,9 @@ use std::path::Path;
 
 use crate::workspace::{DepKind, Package, Role, Workspace};
 
+pub use external_deps::check_external_dependencies;
+
+mod external_deps;
 mod raw_statement;
 mod tenant_context;
 mod test_layout;
@@ -335,7 +338,7 @@ fn only_bench_seed_enables(manifest: &str, dependency: &str) -> bool {
 }
 
 /// Trả lý do nếu crate vai `from` không được phụ thuộc crate vai `to`.
-fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static str> {
+pub(super) fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static str> {
     match (from, to) {
         // Vị trí lạ đã bị luật `layout` báo; không báo chồng.
         (Role::Unknown, _) | (_, Role::Unknown) => None,
@@ -547,7 +550,12 @@ mod tests {
             role: Role::from_dir(dir),
             deps: deps
                 .iter()
-                .map(|(name, kind)| Dep { name: (*name).to_owned(), kind: *kind, optional: false })
+                .map(|(name, kind)| Dep {
+                    name: (*name).to_owned(),
+                    kind: *kind,
+                    optional: false,
+                    features: Vec::new(),
+                })
                 .collect(),
         }
     }

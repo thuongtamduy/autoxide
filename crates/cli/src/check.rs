@@ -32,15 +32,22 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
         )
     })?;
     let root = TempRoot::new(&dir, &module)?;
+    // `cargo metadata` không đọc được crate (không nằm trong workspace hợp lệ, vd module sinh cho repo core mà đặt ngoài
+    // nó): bỏ các luật đọc phụ thuộc và tên crate, không dừng cả lệnh; bước `compile-alone` báo manifest hỏng.
+    let found = this_package(&dir).ok();
     let package = Package {
         name: module.clone(),
         license: None,
         dir: format!("modules/{module}"),
         role: Role::Module,
-        deps: Vec::new(),
+        deps: found.as_ref().map(|package| package.deps.clone()).unwrap_or_default(),
     };
+    let mut violations = boundaries::check_external_dependencies(&package);
+    if let Some(found) = &found {
+        violations.extend(metadata_name(&dir, &found.name, &module)?);
+    }
     let workspace = Workspace { root: root.0.clone(), packages: vec![package] };
-    let mut violations = boundaries::check_external_module(&workspace)?;
+    violations.extend(boundaries::check_external_module(&workspace)?);
     violations.extend(i18n::check_translations(&workspace)?);
     violations.extend(tenancy::check_entities(&workspace)?);
     violations.extend(tenant_scope::check(&workspace)?);
@@ -56,6 +63,101 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
         violation.message = violation.message.replace(&prefix, "");
     }
     Ok((module, violations))
+}
+
+/// Luật `module-name`: tên module mà `#[derive(Record)]` dùng làm tiền tố bảng phải là tên trong `Manifest::new`. Macro
+/// lấy tên như sau: crate `autoxide-<x>` là `<x>` (`-` thành `_`), crate khác đọc `[package.metadata.autoxide] module`.
+/// Lệch thì record của crate trỏ được vào bảng của module khác mà bước đối chiếu lúc khởi động không thấy với record
+/// không khai trong `Manifest::records`.
+fn metadata_name(dir: &Path, crate_name: &str, module: &str) -> Result<Vec<Violation>, String> {
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml"))
+        .map_err(|error| format!("cannot read {}: {error}", dir.join("Cargo.toml").display()))?;
+    let (effective, line, source) = match crate_name.strip_prefix("autoxide-") {
+        Some(name) => (Some(name.replace('-', "_")), 1, format!("the crate name `{crate_name}`")),
+        None => match metadata_module(&manifest) {
+            Some((name, line)) => {
+                let source = format!("`[package.metadata.autoxide] module = \"{name}\"`");
+                (Some(name), line, source)
+            }
+            None => (None, 1, String::new()),
+        },
+    };
+    Ok(match effective {
+        Some(name) if name != module => vec![Violation {
+            rule: "module-name",
+            location: format!("modules/{module}/Cargo.toml:{line}"),
+            message: format!(
+                "records take their table prefix `{name}_` from {source}, which differs from \
+                 `Manifest::new(\"{module}\")`: it must be the module's own name"
+            ),
+        }],
+        _ => Vec::new(),
+    })
+}
+
+/// `module = "…"` dưới `[package.metadata.autoxide]` và số dòng của nó (như macro `Record` đọc).
+fn metadata_module(manifest: &str) -> Option<(String, usize)> {
+    let mut in_section = false;
+    for (index, line) in manifest.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            in_section = line == "[package.metadata.autoxide]";
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| in_section) else { continue };
+        if key.trim() == "module" {
+            return Some((value.trim().trim_matches('"').to_owned(), index + 1));
+        }
+    }
+    None
+}
+
+/// Package của crate ở `dir` trong workspace chứa nó.
+fn this_package(dir: &Path) -> Result<Package, String> {
+    let workspace = crate::workspace::load_at(&dir.join("Cargo.toml"))?;
+    let root = workspace.root.clone();
+    workspace
+        .packages
+        .into_iter()
+        .find(|package| root.join(&package.dir).canonicalize().is_ok_and(|found| found == dir))
+        .ok_or_else(|| format!("`cargo metadata` does not list the crate at {}", dir.display()))
+}
+
+/// Luật `compile-alone`: module build được MỘT MÌNH (`cargo check --lib -p <crate>`, không kéo
+/// `[dev-dependencies]`), nên kernel chỉ có feature của chính module. Trong workspace, cargo gộp feature của mọi crate
+/// đang build (test kit bật `testing`, server kéo `host`): mục kernel chỉ dành cho test kit hay binary biên dịch được ở
+/// đó mà không biên dịch được ở đây. Trả vi phạm (không phải lỗi) khi build hỏng, kèm vài dòng lỗi đầu của cargo.
+pub fn compile_alone(dir: &Path) -> Result<Vec<Violation>, String> {
+    let dir =
+        dir.canonicalize().map_err(|error| format!("cannot open {}: {error}", dir.display()))?;
+    let package = this_package(&dir)?;
+    let cargo = crate::workspace::cargo();
+    let mut command = std::process::Command::new(&cargo);
+    command
+        .args(["check", "--lib", "--quiet", "--message-format", "short", "-p", &package.name])
+        .arg("--manifest-path")
+        .arg(dir.join("Cargo.toml"));
+    // Có `Cargo.lock` thì không để lệnh kiểm sửa nó.
+    let lock_found = dir.ancestors().any(|folder| folder.join("Cargo.lock").is_file());
+    if lock_found {
+        command.arg("--locked");
+    }
+    let output =
+        command.output().map_err(|error| format!("cannot run `{cargo} check`: {error}"))?;
+    if output.status.success() {
+        return Ok(Vec::new());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let errors: Vec<&str> = stderr.lines().filter(|line| line.contains("error")).take(10).collect();
+    Ok(vec![Violation {
+        rule: "compile-alone",
+        location: "Cargo.toml".to_owned(),
+        message: format!(
+            "the module does not build on its own (`cargo check --lib -p {}`, without dev-dependencies): {}",
+            package.name,
+            if errors.is_empty() { stderr.trim().to_owned() } else { errors.join("; ") }
+        ),
+    }])
 }
 
 /// Các crate module trong `dir`: chính `dir` nếu nó là crate module, không thì các thư mục con trực tiếp là crate
@@ -174,6 +276,9 @@ mod tests {
         dir
     }
 
+    const MANIFEST: &str =
+        "[package]\nname = \"acme-bookmarks\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+
     const LIB: &str = "pub mod api;\nmod service;\npub fn module() -> impl Module {\n    M\n}\n\
                        impl Module for M {\n    fn name(&self) -> &'static str {\n        \
                        \"bookmarks\"\n    }\n}\n";
@@ -182,6 +287,7 @@ mod tests {
     #[test]
     fn crate_ngoai_dung_luat_thi_khong_vi_pham() {
         let dir = crate_with(&[
+            ("Cargo.toml", MANIFEST),
             ("src/lib.rs", LIB),
             ("src/api.rs", "pub trait Bookmarks {}\n"),
             (
@@ -200,6 +306,10 @@ mod tests {
     #[test]
     fn crate_ngoai_vi_pham_duoc_bao_theo_duong_dan_cua_no() {
         let dir = crate_with(&[
+            (
+                "Cargo.toml",
+                &format!("{MANIFEST}[package.metadata.autoxide]\nmodule = \"kernel\"\n"),
+            ),
             ("src/lib.rs", &format!("{LIB}pub mod entity;\n")),
             ("src/api.rs", "pub trait Bookmarks {}\n"),
             (
@@ -215,7 +325,23 @@ mod tests {
             .map(|violation| (violation.rule, violation.location.as_str()))
             .collect();
         assert!(found.contains(&("module-surface", "src/lib.rs:11")), "{found:?}");
+        assert!(found.contains(&("module-name", "Cargo.toml:6")), "{found:?}");
         assert!(found.iter().any(|(rule, _)| rule.starts_with("i18n")), "{found:?}");
+    }
+
+    // Macro `Record` lấy tên từ crate `autoxide-<x>` trước metadata: luật xét đúng thứ tự đó.
+    #[cfg(unix)]
+    #[test]
+    fn ten_crate_autoxide_khac_ten_module_bi_bao() {
+        let manifest =
+            "[package]\nname = \"autoxide-orders\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+        let dir = crate_with(&[("Cargo.toml", manifest), ("src/lib.rs", LIB)]);
+        let found = metadata_name(&dir, "autoxide-orders", "bookmarks").unwrap();
+        let same = metadata_name(&dir, "autoxide-orders", "orders").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].message.contains("`orders_`"), "{}", found[0].message);
+        assert!(same.is_empty(), "{same:?}");
     }
 
     #[test]

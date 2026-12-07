@@ -58,6 +58,7 @@ pub struct Manifest {
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
+    pub(crate) cross_tenant: Vec<crate::tenancy::CrossTenant>,
     pub(crate) features: Vec<crate::entitlement::Feature>,
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) permissions: Vec<Permission>,
@@ -98,6 +99,7 @@ impl Manifest {
             secret_columns: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
+            cross_tenant: Vec::new(),
             features: Vec::new(),
             limits: Vec::new(),
             permissions: Vec::new(),
@@ -297,6 +299,18 @@ impl Manifest {
     /// Every other table of the module is tenant-level and must have `tenant_id`.
     pub fn control_plane_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.control_plane_tables.extend(tables);
+        self
+    }
+
+    /// Why the module reaches data of tenants other than the one it is handed (`<module>.<reason>`): every
+    /// cross-tenant call (`TenantDirectory::open_other_tenant`, `every_database`…) names one of these, and a reason
+    /// not declared here is refused when the call runs. The list is the module's whole cross-tenant surface, in one
+    /// place for review.
+    pub fn cross_tenant(
+        mut self,
+        reasons: impl IntoIterator<Item = crate::tenancy::CrossTenant>,
+    ) -> Self {
+        self.cross_tenant.extend(reasons);
         self
     }
 
