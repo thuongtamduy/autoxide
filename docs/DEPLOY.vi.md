@@ -1092,7 +1092,7 @@ thích: một `Job` nâng cấp, một `Deployment` hai pod, một `Service` và
   bản sao lưu định kỳ trên S3 (`--backup recent --backup-max-age-hours 30`): nó từ chối migrate trừ
   khi mỗi database có một bản sao lưu tốt trong 30 giờ qua.
 - `readinessProbe` trỏ `/health/ready`, `livenessProbe` trỏ `/health/live`, khoảng rút 15 giây và
-  `terminationGracePeriodSeconds: 50` cho phép cập nhật cuốn chiếu không rơi request (xem
+  `terminationGracePeriodSeconds: 60` cho phép cập nhật cuốn chiếu không rơi request (xem
   [Cập nhật không làm rơi request](#cập-nhật-không-làm-rơi-request)).
 - `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` chia giới hạn theo key giữa các pod, và
   `AUTOXIDE_HTTP_CLIENT_IP_HEADER` với một proxy tin cậy đọc địa chỉ client mà ingress controller chuyển
@@ -1127,7 +1127,9 @@ hai giai đoạn:
    nhưng `/health/ready` trả `503` với mã `shutting_down`, để bộ cân bằng tải thôi gửi
    request mới tới. `/health/live` vẫn `200`: không được khởi động lại tiến trình.
 2. **Dừng**: ngừng nhận kết nối và cho request đang chạy tối đa
-   `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` giây (mặc định `30`) để xong.
+   `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` giây (mặc định `30`) để xong. Việc nền (job) có cùng hạn
+   đó, ít nhất 5 giây sau request; job còn chạy khi ấy bị dừng và, trong 5 giây nữa, được đặt
+   tới hạn lại để máy chủ khác chạy ngay.
 
 Để cập nhật lần lượt từng máy chủ sau bộ cân bằng tải:
 
@@ -1138,9 +1140,9 @@ hai giai đoạn:
   2 lần hỏng thì cần hơn 10, vậy đặt `15`.
 - Cho tiến trình đủ thời gian cho cả hai giai đoạn trước khi bị giết: `stop_grace_period`
   của Docker Compose, `terminationGracePeriodSeconds` của Kubernetes, `TimeoutStopSec` của
-  systemd phải ít nhất bằng rút + dừng (`45s` cho `15` + `30`). Mặc định Docker chỉ chờ
-  10 giây; `compose.yml` trong repo này đặt `40s`, đủ khi không rút — đặt khoảng rút thì
-  tăng nó lên.
+  systemd phải ít nhất bằng rút + dừng + 10 giây cho việc nền (`55s` cho `15` + `30`; cho
+  dư thêm vài giây). Mặc định Docker chỉ chờ 10 giây; `compose.yml` trong repo này đặt
+  `45s`, đủ khi không rút — đặt khoảng rút thì tăng nó lên.
 - Chạy máy chủ mới và chờ `/health/ready` của chúng trả `200` rồi mới dừng máy chủ cũ.
 
 Chỉ một máy chủ, không có bộ cân bằng tải thì để khoảng rút là `0`: không có nơi nào khác

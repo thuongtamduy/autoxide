@@ -275,8 +275,8 @@ impl Worker {
     }
 
     /// Runs until `shutdown` completes, then waits for running jobs to finish — until `cut_off` completes: then
-    /// stops them and puts their jobs back in the queue, due now and the run not counted, so another worker takes
-    /// them at once instead of after the lease. On a database error it logs and retries.
+    /// stops them and ends their leases, so another worker runs them again at once instead of after the lease (the
+    /// stopped run counts, like a run of a process that died). On a database error it logs and retries.
     ///
     /// Each module runs at most `concurrency` jobs at once (summed over all databases), independently of each
     /// other: one slow job (an AI call, a webhook to a slow server) holds only its own slot - another
@@ -401,9 +401,9 @@ impl Worker {
                     // Còn chỗ (vừa đếm, và chỉ vòng này lấy chỗ): `try_acquire` không hụt.
                     let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
                     claimed += 1;
-                    let task =
-                        self.job_task(*placement, database, module, job.clone(), Some(permit));
-                    running.spawn(task, database, table_name(module), job);
+                    let (id, kind) = (job.id, job.kind.clone());
+                    let task = self.job_task(*placement, database, module, job, Some(permit));
+                    running.spawn(task, database, table_name(module), id, kind);
                 }
             }
         }

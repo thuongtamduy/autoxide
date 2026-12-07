@@ -170,8 +170,8 @@ async fn tat_may_cho_lenh_tach_ra_luu_xong_roi_moi_dong_database() {
 mod job_treo {
     //! Tắt máy khi một job nền còn chạy quá `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (rà core K4): máy chủ không chờ job mãi
     //! (job hẹn giờ tới vài giờ, orchestrator SIGKILL trước khi database đóng và log được đẩy đi) — hết hạn thì dừng
-    //! việc nền, đóng database, trả về. Job bị dừng giữa chừng về lại hàng đợi ngay (lần chạy dở không tính), không
-    //! nằm chờ hết lease 5 phút như khi máy chết.
+    //! việc nền, đóng database, trả về. Job bị dừng giữa chừng hết lease ngay (worker khác chạy lại nó luôn, không
+    //! chờ 5 phút); lần chạy dở vẫn tính như khi máy chết, nên job bị cắt mọi lần vẫn vào dead-letter queue.
 
     use std::sync::Arc;
     use std::time::Duration;
@@ -270,19 +270,20 @@ mod job_treo {
                 .expect("the server stops without waiting for the stuck job");
             assert_eq!(outcome.unwrap(), Ok(()));
 
-            // Job bị dừng đã về hàng đợi: không ai giữ, lần chạy dở không tính.
+            // Job bị dừng đã hết lease (tới hạn chạy lại ngay); lần chạy dở vẫn tính.
             let db = Database::connect(&config).await.unwrap();
             let rows = TenantContext::default_on(db.clone())
                 .db()
                 .read_latest()
                 .sql(
                     "SELECT attempts FROM stuck_jobs WHERE tenant_id = :tenant \
-                     AND claimed_by IS NULL AND completed_at IS NULL AND failed_at IS NULL",
+                     AND claimed_until <= :now AND completed_at IS NULL AND failed_at IS NULL",
                 )
+                .bind("now", autoxide_kernel::time::Timestamp::now())
                 .all::<(i32,)>()
                 .await
                 .unwrap();
-            assert_eq!(rows, [(0,)]);
+            assert_eq!(rows, [(1,)]);
             db.close().await.unwrap();
         })
         .await

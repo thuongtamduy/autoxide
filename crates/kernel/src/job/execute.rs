@@ -472,7 +472,7 @@ fn moving_delay(times: u32) -> SignedDuration {
 }
 
 /// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
-pub(super) async fn put_back_after(
+async fn put_back_after(
     database: &Database,
     table: &str,
     worker: &str,
@@ -491,6 +491,27 @@ pub(super) async fn put_back_after(
     database.write().execute(&update).await?;
     tracing::debug!(job_id = %job.id, tenant_id = %job.tenant, "job put back for later");
     Ok(())
+}
+
+/// Ends the hold of `worker` on job `id` now, as if its lease ran out (the worker stopped it at shutdown): the job is
+/// due again at once, and this run counts like any run a stopped process did not finish — a job cut off at every
+/// attempt still reaches the dead-letter queue (through the cleanup, as [`STOPPED_MID_RUN`]). A job that recorded its
+/// result, or that another worker took over, is left alone. Returns whether the hold was ended.
+pub(super) async fn end_lease(
+    database: &Database,
+    table: &str,
+    worker: &str,
+    id: Uuid,
+) -> Result<bool, Error> {
+    let mut update = Query::update();
+    update
+        .table(Alias::new(table))
+        .value(Alias::new("claimed_until"), now())
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("claimed_by")).eq(worker))
+        .and_where(Expr::col(Alias::new("completed_at")).is_null())
+        .and_where(Expr::col(Alias::new("failed_at")).is_null());
+    Ok(database.write().execute(&update).await?.rows_affected() > 0)
 }
 
 /// A job of a tenant that has been moved to another placement: a leftover copy at the source, not run.
