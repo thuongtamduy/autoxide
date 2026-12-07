@@ -157,8 +157,6 @@ pub(super) fn whole(number: f64) -> i64 {
     number as i64
 }
 
-/// Index row of a value: (lowercase with diacritics stripped, integer). Dates, numbers and booleans go to
-/// `value_int`.
 /// The most characters of a text value the index keeps (its column holds 400).
 const INDEXED_TEXT_MAX: usize = 400;
 
@@ -169,6 +167,8 @@ fn indexed_text(text: &str) -> String {
     crate::search::fold(text).chars().take(INDEXED_TEXT_MAX).collect()
 }
 
+/// Index row of a value: (lowercase with diacritics stripped, integer). Dates, numbers and booleans go to
+/// `value_int`.
 pub(super) fn index_values(
     field: &CustomFieldView,
     value: &Value,

@@ -1,6 +1,6 @@
-//! Quy tắc tự động gọi tool qua `AutomationDirectory::call` theo đúng luật của `/mcp` (rà core K4 vòng 2): tool chỉ cho
-//! phiên đăng nhập (`not_for_api_keys`, vd tạo API key) không chạy với người gọi đến bằng API key hay token — kể cả
-//! khi tool không đòi permission nào.
+//! Quy tắc tự động gọi tool qua `AutomationDirectory::call` (rà core K4 vòng 2): tool chỉ cho phiên đăng nhập
+//! (`not_for_api_keys`, vd tạo API key) không bao giờ chạy từ quy tắc — với API key, token, hay quy tắc lưu trong một
+//! phiên — kể cả khi tool không đòi permission nào.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -46,9 +46,13 @@ async fn tool_chi_cho_phien_khong_chay_bang_api_key() {
         let session = Principal::new(Uuid::from_u128(1), Vec::<String>::new());
         let key = session.clone().via_api_key(Uuid::from_u128(9));
 
-        let refused = directory.call(&tool, tenant.clone(), key, json!({})).await.unwrap_err();
-        assert_eq!(refused.code(), "kernel.tool_session_only", "{refused:?}");
-        directory.call(&tool, tenant, session, json!({})).await.unwrap();
+        // Quy tắc không bao giờ là phiên đăng nhập của người đang ngồi đó: kể cả quy tắc lưu trong một phiên (người gọi
+        // khôi phục mang credential phiên) cũng không chạy tool này.
+        for caller in [key, session] {
+            let refused =
+                directory.call(&tool, tenant.clone(), caller, json!({})).await.unwrap_err();
+            assert_eq!(refused.code(), "kernel.tool_session_only", "{refused:?}");
+        }
     })
     .await
     .unwrap();

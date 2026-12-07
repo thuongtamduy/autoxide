@@ -94,8 +94,8 @@ pub(crate) struct CanState {
 /// you may use it there and, when not, the reason — the same checks a real request makes, in the
 /// same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
 /// your roles must grant the permission at that unit, then one more of the counted `limit` must fit
-/// (when sent; usage is shown only to callers who hold the permission). Plan reasons come with
-/// `upgrade_to`. Use it to show why a button is
+/// (when sent and it is a limit of the same module; usage is shown only to callers who hold the
+/// permission). Plan reasons come with `upgrade_to`. Use it to show why a button is
 /// disabled, and what unlocks it, instead of hiding it.
 #[utoipa::path(
     post,
@@ -175,7 +175,10 @@ async fn check_my_permissions(
             answers.push(answer);
             continue;
         }
+        // Chỉ hạn mức của chính module đó (`<module>.…`): hạn mức khác không gắn với permission này, nên người có một
+        // permission bất kỳ không đọc được lượng dùng của mọi hạn mức qua câu hỏi này.
         if let Some(limit) = check.limit.as_deref()
+            && limit.strip_prefix(module).is_some_and(|rest| rest.starts_with('.'))
             && let Some(max) = snapshot.limit(limit)
         {
             // Lượng đang dùng thật do module của hạn mức đếm; không có bộ đếm thì không kết luận. Mỗi hạn mức đếm

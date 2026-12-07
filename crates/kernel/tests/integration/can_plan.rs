@@ -54,7 +54,10 @@ struct Basic;
 impl Entitlements for Basic {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(
-            TenantEntitlements::default().enable_module("shop").set_limit("shop.items", Some(3)),
+            TenantEntitlements::default()
+                .enable_module("shop")
+                .enable_module("notes")
+                .set_limit("shop.items", Some(3)),
         ))
     }
 
@@ -165,6 +168,49 @@ async fn khong_co_quyen_khong_thay_han_muc_dem_mot_lan() {
                 .all(|answer| answer["reason"] == "quota_exceeded")
         );
         assert_eq!(counted.load(Ordering::SeqCst) - before, 1, "counted once per limit");
+    })
+    .await
+    .unwrap();
+}
+
+const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.");
+
+/// Module thứ hai, không có hạn mức.
+struct Notes;
+
+impl Module for Notes {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "").permissions([NOTES_READ])
+    }
+}
+
+/// Câu hỏi ghép một permission với hạn mức của module khác không đọc được lượng dùng của hạn mức đó (kiểm độc lập
+/// K4 vòng 2): chỉ hạn mức `<module>.…` của chính permission được xét.
+#[tokio::test]
+async fn han_muc_cua_module_khac_khong_duoc_xet() {
+    TestDatabase::run(async |test| {
+        let plan: Arc<dyn Entitlements> = Arc::new(Basic);
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "reader", 1, &["notes.read"])
+            .provide::<dyn Entitlements>(plan)
+            .module(Shop::default())
+            .module(Notes)
+            .build()
+            .await
+            .unwrap();
+        let answers = app
+            .post("/api/v1/me/can")
+            .token("reader")
+            .header("autoxide-tenant", "acme")
+            .json(json!({"checks": [{"permission": "notes.read", "limit": "shop.items"}]}))
+            .send()
+            .await
+            .unwrap()
+            .json();
+        let answer = &answers["data"][0];
+        assert!(answer["used"].is_null() && answer["max"].is_null(), "{answers}");
+        assert_eq!(answer["allowed"], true, "{answers}");
     })
     .await
     .unwrap();

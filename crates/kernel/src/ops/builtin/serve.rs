@@ -288,10 +288,7 @@ impl KernelModule {
     }
 
     fn jobs(&self) -> (Vec<crate::job::JobRegistration>, usize) {
-        let mut jobs = vec![crate::job::JobRegistration::new(
-            crate::ops::request_log::PRUNE,
-            Arc::new(crate::ops::request_log::PruneRunner),
-        )];
+        let mut jobs = Vec::new();
         if let Some(search) = &self.search {
             jobs.push(crate::job::JobRegistration::new(
                 crate::search::SEARCH_SYNC,
@@ -429,7 +426,6 @@ impl KernelModule {
         if self.live_exports().is_some() {
             schedules.push(crate::tenancy::exports::schedule());
         }
-        schedules.push(crate::ops::request_log::prune_schedule());
         if self.registry.as_ref().is_some_and(|registry| registry.shared_storage().is_some()) {
             schedules.push(crate::ops::list_exports::schedule());
         }
