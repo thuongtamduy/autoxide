@@ -325,7 +325,7 @@ impl ContentService {
         if row.requested_by != principal.user_id() {
             // Người khác cần `content.write` ở nút của bộ nháp (bước 34), không chỉ ở đâu đó.
             let org = row.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-            let at = autoxide_kernel::access::OrgTarget::new(org, Some(row.requested_by));
+            let at = autoxide_kernel::access::OrgTarget::owned(org, Some(row.requested_by));
             match principal.require_at(&tenant.db().read(), &permissions::CONTENT_WRITE, at).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::Forbidden => {

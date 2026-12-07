@@ -107,7 +107,7 @@ impl ContentService {
         org: Option<Uuid>,
     ) -> Result<(), Error> {
         let org = OrgId::from_uuid(paths::redirect_org(tenant, org));
-        principal.require_at(&tenant.db().read(), &CONTENT_MANAGE, OrgTarget::new(org, None)).await
+        principal.require_at(&tenant.db().read(), &CONTENT_MANAGE, OrgTarget::unowned(org)).await
     }
 
     /// Tạo chuyển hướng làm tay. Chặn vòng lặp và đường dẫn đang có nội dung công khai.
