@@ -67,7 +67,7 @@ pub async fn leak_check(
         }
         for uri in substitutions(path, ids) {
             // Không kiểm hợp đồng: ID lạ có thể cho câu trả lời mà bài khác đã kiểm.
-            let answer = app.get(&uri).token(token).unchecked().send().await?;
+            let answer = app.get(&uri).token(token).unchecked().uncounted().send().await?;
             if answer.status_code().is_success() && leaked(&answer.text()) {
                 violations.push(format!(
                     "GET {uri} → {}: shows data the caller must not see",
@@ -96,7 +96,20 @@ pub async fn leak_check(
             .unwrap_or_default();
         for arguments in tool_arguments(&properties, ids) {
             let call = client.call_tool(tool(&listed.name, Value::Object(arguments.clone()))).await;
-            let Ok(result) = call else { continue };
+            let result = match call {
+                Ok(result) => result,
+                // Kết quả thành công mà lệch `outputSchema` (client kiểm và trả lỗi): không bỏ qua im lặng — nội dung có
+                // thể chứa dữ liệu không được thấy mà bài này không xét được.
+                Err(error) if error.to_string().contains("outputSchema") => {
+                    violations.push(format!(
+                        "tool {} {}: {error} (the answer cannot be checked for leaks)",
+                        listed.name,
+                        Value::Object(arguments)
+                    ));
+                    continue;
+                }
+                Err(_) => continue,
+            };
             if result.is_error == Some(true) {
                 continue;
             }
@@ -145,6 +158,7 @@ pub async fn cursor_leak_check(
                     .get(&format!("{uri}?limit=1{sort}"))
                     .token(owner)
                     .unchecked()
+                    .uncounted()
                     .send()
                     .await?;
                 if !first.status_code().is_success() {
@@ -157,7 +171,7 @@ pub async fn cursor_leak_check(
                 };
                 tried += 1;
                 let next = format!("{uri}?limit=200{sort}&cursor={cursor}");
-                let answer = app.get(&next).token(other).unchecked().send().await?;
+                let answer = app.get(&next).token(other).unchecked().uncounted().send().await?;
                 if answer.status_code().is_success() && leaked(&answer.text()) {
                     violations.push(format!(
                         "GET {next} → {}: a cursor of the other tenant shows its data",
