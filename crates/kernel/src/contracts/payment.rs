@@ -506,12 +506,48 @@ impl BankDirection {
     }
 }
 
+/// A Vietnamese bank's identification number (BIN, assigned by NAPAS): exactly 6 digits, e.g. `970436`. Not every
+/// BIN starts with `970`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BankBin(String);
+
+impl BankBin {
+    /// Reads a BIN: 6 ASCII digits, surrounding whitespace ignored. Otherwise `payment.bank_bin_invalid` (422).
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        let raw = raw.trim();
+        if raw.len() == 6 && raw.bytes().all(|byte| byte.is_ascii_digit()) {
+            Ok(BankBin(raw.to_owned()))
+        } else {
+            Err(Error::new(
+                ErrorKind::Validation,
+                "payment.bank_bin_invalid",
+                "A bank BIN is exactly 6 digits, like 970436 (the NAPAS code of the bank).",
+            ))
+        }
+    }
+
+    /// The 6 digits.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for BankBin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A balance movement on a seller's / tenant's bank account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BankTransaction {
     /// Transaction code at the provider (unique): redelivery is not recorded twice.
     pub provider_txn_id: String,
+    /// The bank of the account, when the provider says it. The same account number can exist at two banks: a
+    /// receiver matches on (BIN, account number) when it is set, and does not guess between accounts of different
+    /// banks when it is not.
+    pub bank_bin: Option<BankBin>,
     /// Receiving / paying account number.
     pub account_number: String,
     pub direction: BankDirection,
@@ -534,12 +570,20 @@ impl BankTransaction {
     ) -> Self {
         BankTransaction {
             provider_txn_id: provider_txn_id.into(),
+            bank_bin: None,
             account_number: account_number.into(),
             direction,
             amount,
             memo: memo.into(),
             booked_at,
         }
+    }
+
+    /// Sets the bank of the account (see [`BankTransaction::bank_bin`]).
+    #[must_use]
+    pub fn bank_bin(mut self, bank_bin: Option<BankBin>) -> Self {
+        self.bank_bin = bank_bin;
+        self
     }
 }
 
@@ -699,4 +743,34 @@ pub fn not_supported(provider: &str) -> Error {
         "The partner `{provider}` does not support this.",
     )
     .with_param("provider", provider)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bin_ngan_hang_dung_sau_chu_so() {
+        assert_eq!(BankBin::parse(" 970436 ").unwrap().as_str(), "970436");
+        assert_eq!(BankBin::parse("422589").unwrap().to_string(), "422589");
+        for bad in ["", "97043", "9704361", "97043a", "９７０４３６", "970 436"] {
+            assert_eq!(
+                BankBin::parse(bad).unwrap_err().code(),
+                "payment.bank_bin_invalid",
+                "{bad:?}"
+            );
+        }
+        let at = Timestamp::now();
+        let txn = BankTransaction::new(
+            "t1",
+            "123",
+            BankDirection::Credit,
+            Money::new(1, Currency::VND),
+            "m",
+            at,
+        );
+        assert_eq!(txn.bank_bin, None);
+        let bin = BankBin::parse("970415").unwrap();
+        assert_eq!(txn.bank_bin(Some(bin.clone())).bank_bin, Some(bin));
+    }
 }
