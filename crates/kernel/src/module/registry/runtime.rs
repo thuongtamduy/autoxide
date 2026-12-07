@@ -9,7 +9,7 @@ use crate::http::Routes;
 
 use crate::event::{Dispatcher, EventCatalog, Subscription};
 use crate::i18n::Translations;
-use crate::job::{JobHandler, Worker};
+use crate::job::{JobHandler, Sweeps, Worker};
 use crate::migration::{MigrationError, Migrator, ModuleMigrations};
 
 use super::{ModuleError, Modules};
@@ -243,8 +243,11 @@ impl Modules {
         let mut modules = Vec::new();
         let mut schedules = Vec::new();
         let mut problems = Vec::new();
+        // Sổ lý do xuyên khách theo module (G20): job chỉ quét mọi khách với lý do chính module của nó khai.
+        let mut sweeps = HashMap::new();
         for module in &self.modules {
             let name = module.name();
+            sweeps.insert(name, Sweeps::declared(name, module.manifest().cross_tenant));
             let registrations = module.registered().jobs.clone();
             if !registrations.is_empty() {
                 modules.push(name);
@@ -281,6 +284,7 @@ impl Modules {
         let mut dormant = Vec::new();
         for module in &self.dormant {
             let name = module.name();
+            sweeps.insert(name, Sweeps::declared(name, module.manifest().cross_tenant));
             let registrations: Vec<_> = self
                 .dormant_jobs
                 .iter()
@@ -336,6 +340,7 @@ impl Modules {
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
             .with_sync(crate::sync::logs(&self.modules, self.sync_keep))
             .with_timeouts(timeouts)
+            .with_sweeps(sweeps)
             .with_dormant(dormant)
             .with_entitlements(self.entitlements.clone()))
     }

@@ -64,6 +64,8 @@ impl Module for BookmarksModule {
             // `include_str!` puts the file into the binary at compile time: nothing to ship next to it.
             .translation("vi", include_str!("../locales/vi.json"))
             .schedules([retention::schedule()])
+            // The reasons to reach every tenant's data, each named where it is used.
+            .cross_tenant([retention::SWEEP])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

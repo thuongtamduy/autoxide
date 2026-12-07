@@ -64,6 +64,9 @@ pub struct Worker {
     /// is checked again after [`CLEANUP_EVERY`] (a move can bring the module's tables to a database).
     installed: Mutex<HashMap<(PlacementId, &'static str), Installed>>,
     handlers: Arc<HashMap<&'static str, Arc<dyn JobHandler>>>,
+    /// The cross-tenant reasons each module declares (`Manifest::cross_tenant`), checked by
+    /// `JobContext::sweep_all_tenants`; a module missing here declares none.
+    sweeps: Arc<HashMap<&'static str, super::Sweeps>>,
     /// The job kind's own maximum run time (`JobRegistration::timeout`).
     timeouts: Arc<HashMap<&'static str, Duration>>,
     /// How long a claimed job is held ([`LEASE`]; tests set it shorter).
@@ -128,6 +131,7 @@ impl Worker {
             dormant: Vec::new(),
             installed: Mutex::new(HashMap::new()),
             handlers: Arc::new(handlers),
+            sweeps: Arc::new(HashMap::new()),
             timeouts: Arc::new(HashMap::new()),
             lease: LEASE,
             schedules,
@@ -199,6 +203,12 @@ impl Worker {
     /// The job kinds a turned-off module runs; `None` for an enabled module (every kind).
     fn kinds_of(&self, module: &str) -> Option<&[&'static str]> {
         self.dormant.iter().find(|(known, _)| *known == module).map(|(_, kinds)| kinds.as_slice())
+    }
+
+    /// The cross-tenant reasons of each module, by module name.
+    pub(crate) fn with_sweeps(mut self, sweeps: HashMap<&'static str, super::Sweeps>) -> Self {
+        self.sweeps = Arc::new(sweeps);
+        self
     }
 
     pub(crate) fn with_timeouts(mut self, timeouts: HashMap<&'static str, Duration>) -> Self {
@@ -448,6 +458,7 @@ impl Worker {
         let database = database.clone();
         let registry = self.databases.clone();
         let handlers = Arc::clone(&self.handlers);
+        let sweeps = Arc::clone(&self.sweeps);
         let timeouts = Arc::clone(&self.timeouts);
         let gate = self.gate.clone();
         let lease = self.lease;
@@ -457,6 +468,7 @@ impl Worker {
             let env = JobEnv {
                 registry: &registry,
                 handlers: &handlers,
+                sweeps: &sweeps,
                 timeouts: &timeouts,
                 gate: &gate,
                 lease,
@@ -624,7 +636,8 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
-        let ending = Ending { registry: &self.databases, handlers: &self.handlers };
+        let ending =
+            Ending { registry: &self.databases, handlers: &self.handlers, sweeps: &self.sweeps };
         for (placement, _, database) in databases {
             for module in &self.modules {
                 let long = self.long_schedules(module);

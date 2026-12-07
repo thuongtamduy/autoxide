@@ -13,7 +13,7 @@ pub(crate) mod database;
 #[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod env_example;
 pub(crate) mod http;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+#[cfg_attr(not(all(feature = "unstable", feature = "host")), allow(dead_code))]
 pub(crate) mod kernel;
 pub(crate) mod log;
 #[cfg_attr(not(feature = "host"), allow(dead_code))]

@@ -20,7 +20,8 @@ pub struct Config {
 
 impl Config {
     /// Reads the kernel configuration. Errors are recorded in `reader`; call [`ConfigReader::finish`] after
-    /// every part (kernel and modules) has been read.
+    /// every part (kernel and modules) has been read. Only the binary and the test kit read it (feature `host`).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let database = DatabaseConfig::read(reader);
         let http = HttpConfig::read(reader);

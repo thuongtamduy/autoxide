@@ -327,9 +327,9 @@ vận hành; phần còn lại của hạng ổn định được gắn, kèm ph
 Module chạm dữ liệu của khách nó được trao qua `tenant.db()`, và bảng control-plane của chính nó qua `ControlPlane`. Mọi
 thứ rộng hơn đi qua một cửa có tên riêng:
 
-- quét mọi khách trên database điều khiển: `ControlPlane::sweep_all_tenants`, với lý do `CrossTenant` đã khai (xem dưới);
-  trên database mà job của cả database đang chạy: `JobContext::all_tenants`; mỗi lần được đếm ở
-  `kernel_all_tenant_queries{module}`;
+- quét mọi khách trên database điều khiển: `ControlPlane::sweep_all_tenants`; trên database mà job của cả database đang
+  chạy: `JobContext::sweep_all_tenants` (job của một khách bị từ chối). Cả hai nhận lý do `CrossTenant` mà module khai
+  (xem dưới; với job là module của loại job), mỗi lần được đếm ở `kernel_all_tenant_queries{module}`;
 - data upgrade (`UpgradeContext::all_tenants`) viết lại dòng của mọi khách theo thiết kế, như migration, và nhận lý do
   vài chữ mà không cần khai;
 - mở khách khác, khách nền tảng, mọi khách, mọi database hay mọi kho file: `unstable::tenancy::TenantDirectory`
@@ -339,13 +339,18 @@ thứ rộng hơn đi qua một cửa có tên riêng:
   `Manifest::cross_tenant`; lý do chưa khai bị từ chối khi lời gọi chạy, và mỗi lần dùng được đếm ở
   `kernel_cross_tenant_access_total{module, kind}`.
 
-Dựng hay sửa `TenantContext` chỉ mở cho test kit (feature `testing`). `cargo autoxide check` build từng module một mình
+Dựng hay sửa `TenantContext`, và dựng `JobContext` (`for_tenant`, `for_database`; không nhận lý do nào tới khi
+`declared_by(&manifest)` nạp manifest của chính module sở hữu job), chỉ mở cho test kit (feature `testing`). Mở database (`Database::connect`), kết nối thô của nó (`read`, `write`, `begin_write`,
+`begin_snapshot`, `database::statement`) và cấu hình database (`DatabaseConfig::read`, `DatabaseUrl::expose`,
+`ConfigSource::load` / `get`, `unstable::config::Config::read`) chỉ mở cho binary và test kit (feature `host`), kể cả khi
+module bật `unstable`. Module tự khai một `Setting` trùng tên biến của kernel (`DATABASE_URL`) vẫn đọc được nó: đó là
+việc cố ý, ngoài điều được hứa ở đây. `cargo autoxide check` build từng module một mình
 (`cargo check --lib`), nên module dùng các mục đó sẽ hỏng cả khi workspace bật feature cho test.
 
 Còn mở trước 1.0 (đang làm, xong thì các dòng này bỏ đi): `unstable::tenancy::DatabaseRegistry` và
 `DormantContext::tenancy()` còn trao cả sổ khách, `ControlPlane::all_tenants_in` và `JobContext::database` còn chạm database
-thô, `Database::connect` còn công khai và kết nối thô của nó mở với feature `unstable`, `ControlPlane::all_tenants` và `JobContext::all_tenants` còn nhận lý do tự do thay vì `CrossTenant` đã khai
-(`ControlPlane::sweep_all_tenants` đã nhận). Code mới dùng `TenantDirectory`; phần còn lại rời API cho module trước 1.0.
+thô, `ControlPlane::all_tenants` và `JobContext::all_tenants` còn nhận lý do tự do thay vì `CrossTenant` đã khai
+(`sweep_all_tenants` của cả hai đã nhận). Code mới dùng `TenantDirectory`; phần còn lại rời API cho module trước 1.0.
 
 **Điều này không hứa.** Các luật trên giữ module không chạm dữ liệu khách khác do sơ ý, và làm việc cố ý xuyên khách hiện
 rõ (lời gọi có tên, lý do đã khai, số đo, danh sách được rà ở mỗi thay đổi). Chúng không phải sandbox: module chạy trong

@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::queue::now;
 use super::worker::Gate;
-use super::{ClaimedJob, JobContext, JobHandler, table_name};
+use super::{ClaimedJob, JobContext, JobHandler, Sweeps, table_name};
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantStatus};
@@ -27,12 +27,13 @@ pub(super) const KEEP_FAILED: SignedDuration = SignedDuration::from_hours(24 * 9
 /// Maximum length of a stored error.
 const MAX_ERROR_LENGTH: usize = 2000;
 
-/// The handlers a job needs once it is over: the database registry (to find the job's tenant) and the runner per kind
-/// (for [`JobHandler::gave_up`]).
+/// The handlers a job needs once it is over: the database registry (to find the job's tenant), the runner per kind
+/// (for [`JobHandler::gave_up`]) and the cross-tenant reasons of each module.
 #[derive(Clone, Copy)]
 pub(super) struct Ending<'a> {
     pub(super) registry: &'a DatabaseRegistry,
     pub(super) handlers: &'a HashMap<&'static str, Arc<dyn JobHandler>>,
+    pub(super) sweeps: &'a HashMap<&'static str, Sweeps>,
 }
 
 /// The runner's [`JobHandler::gave_up`] has this long; past it, it is dropped (and logged).
@@ -151,17 +152,18 @@ async fn failed_for_good(
         }
     };
     let moving = tenant.as_ref().is_some_and(|tenant| tenant.status() == TenantStatus::Moving);
-    if let Some(handler) = ending.handlers.get(job.kind.as_str())
+    if let Some((kind, handler)) = ending.handlers.get_key_value(job.kind.as_str())
         && let Ok(payload) = serde_json::from_str(&job.payload)
     {
-        let context = JobContext {
-            id: job.id,
-            kind: job.kind.clone(),
+        let context = JobContext::claimed(
+            job.id,
+            job.kind.clone(),
             payload,
-            attempt: job.attempts,
+            job.attempts,
             tenant,
-            database: database.clone(),
-        };
+            database.clone(),
+            Sweeps::of_kind(kind, ending.sweeps),
+        );
         // Móc của bên chạy không làm hỏng việc dọn / ghi kết quả: panic hay quá giờ chỉ ghi log.
         let hook = AssertUnwindSafe(handler.gave_up(&context, error)).catch_unwind();
         match tokio::time::timeout(GAVE_UP_LIMIT, hook).await {
@@ -204,6 +206,7 @@ pub(super) struct JobEnv<'a> {
     pub(super) bounces: &'a Bounces,
     pub(super) registry: &'a DatabaseRegistry,
     pub(super) handlers: &'a HashMap<&'static str, Arc<dyn JobHandler>>,
+    pub(super) sweeps: &'a HashMap<&'static str, Sweeps>,
     pub(super) timeouts: &'a HashMap<&'static str, Duration>,
     pub(super) gate: &'a Gate,
     pub(super) lease: Duration,
@@ -217,7 +220,7 @@ pub(super) async fn run_job(
     worker: &str,
     job: ClaimedJob,
 ) -> Result<(), Error> {
-    let JobEnv { registry, handlers, timeouts, gate, lease, bounces } = env;
+    let JobEnv { registry, handlers, sweeps, timeouts, gate, lease, bounces } = env;
     // Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
     let tenant = if job.tenant == NO_TENANT {
         Ok(None)
@@ -246,20 +249,21 @@ pub(super) async fn run_job(
             return put_back_after(database, table, worker, &job, delay).await;
         }
     }
-    let outcome = match (handlers.get(job.kind.as_str()), tenant) {
+    let outcome = match (handlers.get_key_value(job.kind.as_str()), tenant) {
         (None, _) => Err(format!("no handler is registered for job kind `{}`", job.kind)),
         (_, Err(error)) => Err(format!("tenant `{}`: {error}", job.tenant)),
-        (Some(handler), Ok(tenant)) => match serde_json::from_str(&job.payload) {
+        (Some((kind, handler)), Ok(tenant)) => match serde_json::from_str(&job.payload) {
             Err(error) => Err(format!("the payload is not valid JSON: {error}")),
             Ok(payload) => {
-                let context = JobContext {
-                    id: job.id,
-                    kind: job.kind.clone(),
+                let context = JobContext::claimed(
+                    job.id,
+                    job.kind.clone(),
                     payload,
-                    attempt: job.attempts,
+                    job.attempts,
                     tenant,
-                    database: database.clone(),
-                };
+                    database.clone(),
+                    Sweeps::of_kind(kind, sweeps),
+                );
                 // Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
                 // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
                 // chạy (bước 39).
@@ -376,7 +380,7 @@ pub(super) async fn run_job(
     if database.write().execute(&update).await?.rows_affected() == 0 {
         return Ok(());
     }
-    let ending = Ending { registry, handlers };
+    let ending = Ending { registry, handlers, sweeps };
     match &outcome {
         Ok(()) => finished(database, registry, &job, None).await?,
         Err(error) if job.attempts >= job.max_attempts => {

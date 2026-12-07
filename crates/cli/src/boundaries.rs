@@ -25,7 +25,8 @@
 //! 10. `raw-statement` — câu SQL viết tay dựng bằng `autoxide_kernel::database::statement` (ở
 //!     `raw_statement.rs`): nó thêm kiểu cho giá trị thời gian mà Postgres cần.
 //! 11. `tenant-context` — code module ngoài test không dựng hay sửa `TenantContext` (`new`, `default_on`,
-//!     `with_read_only`…; ở `tenant_context.rs`): module dùng ngữ cảnh kernel trao.
+//!     `with_read_only`…) hay dựng `JobContext` (`for_database`, `for_tenant`; ở `tenant_context.rs`): module dùng
+//!     ngữ cảnh kernel trao.
 //!
 //! Luật 4–6 đọc mã nguồn theo dòng, dựa vào việc `cargo fmt` đã chuẩn hoá định
 //! dạng (gate chạy fmt trước). Đây là lưới chặn lỗi vô ý, không phải bộ phân

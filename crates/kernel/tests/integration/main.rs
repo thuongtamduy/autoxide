@@ -61,6 +61,7 @@ mod index_conds;
 mod job;
 mod job_lease;
 mod job_runs;
+mod job_sweep;
 mod job_unique;
 mod list_export_failure;
 mod manifest;

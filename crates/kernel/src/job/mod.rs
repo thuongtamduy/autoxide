@@ -28,6 +28,7 @@ pub(crate) mod queue;
 pub(crate) mod runs;
 pub(crate) mod worker;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +39,7 @@ use uuid::Uuid;
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
+use crate::tenancy::directory::DeclaredReasons;
 
 pub(crate) use claim::ClaimedJob;
 pub(crate) use claim::{ClaimRequest, claim_for};
@@ -66,8 +68,8 @@ pub trait Job: Serialize {
     const KIND: &'static str;
 }
 
-/// A job being run. Built by the worker; tests build it with [`JobContext::for_tenant`] /
-/// [`JobContext::for_database`].
+/// A job being run. Built by the worker; tests build it with `JobContext::for_tenant` / `JobContext::for_database`
+/// (feature `testing`, the test kit only).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct JobContext {
@@ -81,44 +83,118 @@ pub struct JobContext {
     pub tenant: Option<TenantContext>,
     /// The database holding the job (the tenant's, or the database a schedule job is sweeping).
     pub database: Database,
+    // Module của job và lý do xuyên khách nó khai (`Manifest::cross_tenant`), kiểm ở `sweep_all_tenants`. Worker điền
+    // từ sổ dựng lúc khởi động; ngữ cảnh test dựng tay không nhận lý do nào cho tới khi nạp manifest (`declared_by`).
+    sweeps: Sweeps,
+}
+
+/// The module of a job and the cross-tenant reasons it declares: what [`JobContext::sweep_all_tenants`] checks.
+#[derive(Debug, Clone)]
+pub(crate) struct Sweeps {
+    module: &'static str,
+    reasons: DeclaredReasons,
+}
+
+impl Sweeps {
+    /// The sweeps of module `module`, which declares `reasons`.
+    pub(crate) fn declared(
+        module: &'static str,
+        reasons: impl IntoIterator<Item = crate::tenancy::CrossTenant>,
+    ) -> Self {
+        Sweeps { module, reasons: DeclaredReasons::of(reasons) }
+    }
+
+    /// The sweeps of the module that owns job kind `kind`, from `book` (module → declared reasons). A module missing
+    /// from the book declares nothing: every reason is refused.
+    pub(crate) fn of_kind(kind: &'static str, book: &HashMap<&'static str, Sweeps>) -> Self {
+        let module = module_of(kind).unwrap_or_default();
+        book.get(module)
+            .cloned()
+            .unwrap_or_else(|| Sweeps { module, reasons: DeclaredReasons::of([]) })
+    }
+
+    // Ngữ cảnh test dựng tay: chưa nạp manifest thì không nhận lý do nào, như module không khai gì — test của module
+    // phải nạp chính manifest của nó (`JobContext::declared_by`), nên quên khai lý do thì test cũng đỏ như lúc chạy thật.
+    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
+    fn none(kind: &'static str) -> Self {
+        Sweeps { module: module_of(kind).unwrap_or_default(), reasons: DeclaredReasons::of([]) }
+    }
 }
 
 impl JobContext {
+    /// The context the worker hands to a runner.
+    pub(crate) fn claimed(
+        id: Uuid,
+        kind: String,
+        payload: Value,
+        attempt: i32,
+        tenant: Option<TenantContext>,
+        database: Database,
+        sweeps: Sweeps,
+    ) -> Self {
+        JobContext { id, kind, payload, attempt, tenant, database, sweeps }
+    }
+
     /// Run number `attempt` (from 1) of a job of kind `kind` for `tenant`, with `payload`, under a
-    /// new id.
+    /// new id. No cross-tenant reason is accepted until [`declared_by`](Self::declared_by) loads the module's
+    /// manifest. For tests only (feature `testing`).
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn for_tenant(
         tenant: TenantContext,
-        kind: impl Into<String>,
+        kind: &'static str,
         payload: Value,
         attempt: i32,
     ) -> Self {
         let database = tenant.database().clone();
         JobContext {
             id: Uuid::now_v7(),
-            kind: kind.into(),
+            kind: kind.to_owned(),
             payload,
             attempt,
             tenant: Some(tenant),
             database,
+            sweeps: Sweeps::none(kind),
         }
     }
 
     /// Run number `attempt` (from 1) of a job of the whole `database` (no tenant), of kind `kind`
-    /// with `payload`, under a new id.
+    /// with `payload`, under a new id. No cross-tenant reason is accepted until [`declared_by`](Self::declared_by)
+    /// loads the module's manifest. For tests only (feature `testing`).
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn for_database(
         database: Database,
-        kind: impl Into<String>,
+        kind: &'static str,
         payload: Value,
         attempt: i32,
     ) -> Self {
         JobContext {
             id: Uuid::now_v7(),
-            kind: kind.into(),
+            kind: kind.to_owned(),
             payload,
             attempt,
             tenant: None,
             database,
+            sweeps: Sweeps::none(kind),
         }
+    }
+
+    /// Accepts the cross-tenant reasons `manifest` declares (`Manifest::cross_tenant`), as the worker does for a job
+    /// of that module: a test passes the manifest of the module under test, so a reason the module forgot to declare
+    /// fails the test as it would fail in production. A manifest of another module than the one owning the job kind,
+    /// or one whose reasons the kernel would refuse at startup, accepts nothing. For tests only (feature `testing`).
+    #[autoxide_macros::unstable_pub(feature = "testing")]
+    #[must_use]
+    pub fn declared_by(mut self, manifest: &crate::module::Manifest) -> Self {
+        let module = self.sweeps.module;
+        // Lý do hỏng (sai tiền tố, trùng, thiếu câu) thì app không khởi động được: test cũng không nhận lý do nào.
+        let valid =
+            crate::tenancy::directory::reason_problems(module, &manifest.cross_tenant).is_empty();
+        self.sweeps = if manifest.name == module && valid {
+            Sweeps::declared(module, manifest.cross_tenant.iter().copied())
+        } else {
+            Sweeps { module, reasons: DeclaredReasons::of([]) }
+        };
+        self
     }
 
     /// Sets the job id.
@@ -131,7 +207,8 @@ impl JobContext {
     /// without the tenant filter: for a job of the whole database (a cleanup schedule) that sweeps rows of all
     /// its tenants. A job of one tenant uses `tenant.db()` instead. `reason` says why, in a few words; each use
     /// is counted in the metric `kernel_all_tenant_queries{module}` like
-    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants).
+    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Being replaced by
+    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason; removed before 1.0.
     ///
     /// Calling it from a job of one tenant is a programming error: a debug build stops at once, a release build logs
     /// a warning.
@@ -141,10 +218,32 @@ impl JobContext {
         if self.tenant.is_some() {
             tracing::warn!(kind = %self.kind, reason, "a job of one tenant swept every tenant");
         }
-        // Tên module là phần trước dấu chấm đầu tiên của loại job (`idempotency.cleanup` → `idempotency`); loại job
-        // được kiểm có tiền tố module lúc đăng ký, nên nhãn của số đo chỉ nhận tên module.
-        let module = module_of(&self.kind).unwrap_or_default();
-        crate::db::AllTenants::counted(&self.database, module, reason)
+        crate::db::AllTenants::counted(&self.database, self.sweeps.module, reason)
+    }
+
+    /// Handles of `db` that read and write tenant records of **every** tenant on [`database`](Self::database),
+    /// without the tenant filter: for a job of the whole database (a cleanup schedule) that sweeps rows of all its
+    /// tenants. `reason` is one the job's module (the part of [`kind`](Self::kind) before the first dot) declares in
+    /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant). Each use is counted in
+    /// `kernel_cross_tenant_access_total{module, kind = "sweep"}` and `kernel_all_tenant_queries{module}`.
+    ///
+    /// Refused (`internal_error`, nothing is swept) when the job belongs to one tenant — it works on that tenant
+    /// through `tenant.db()` — or when the module does not declare `reason`.
+    pub fn sweep_all_tenants(
+        &self,
+        reason: &crate::tenancy::CrossTenant,
+    ) -> Result<crate::db::AllTenants<'_>, Error> {
+        let module = self.sweeps.module;
+        if self.tenant.is_some() {
+            return Err(Error::internal(format!(
+                "job `{}` of one tenant cannot sweep every tenant (reason `{}`): it works on its tenant through \
+                 `tenant.db()`",
+                self.kind,
+                reason.key()
+            )));
+        }
+        self.sweeps.reasons.admit(module, reason, crate::tenancy::directory::Kind::Sweep)?;
+        Ok(crate::db::AllTenants::counted(&self.database, module, reason.key()))
     }
 }
 
