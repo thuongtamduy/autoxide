@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, FromRequestParts, Request};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderName, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -188,7 +188,16 @@ pub(super) async fn attach(
     if let Some(host) = resolver.forwarded_host(request.headers(), connection) {
         request.extensions_mut().insert(ForwardedHost(host));
     }
-    next.run(request).await
+    let mut response = next.run(request).await;
+    if !resolver.trusted_ranges.is_empty() {
+        // Có proxy tin cậy thì tên miền chuyển tiếp có thể chọn khách thay cho `Host`: một CDN phía trước lưu đọc công khai
+        // theo `Host` sẽ đưa nội dung của khách này cho người hỏi khách khác nếu không biết response đổi theo các header
+        // đó — kể cả response của request không mang header (cache sẽ trả nó cho request có header).
+        response
+            .headers_mut()
+            .append(header::VARY, HeaderValue::from_static("forwarded, x-forwarded-host"));
+    }
+    response
 }
 
 /// Network information about the caller. A handler gets it by declaring `client: ClientInfo`; it never fails.
@@ -248,7 +257,6 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderValue;
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
@@ -391,6 +399,39 @@ mod tests {
         assert_eq!(resolver.forwarded_host(&map, None), None);
         assert_eq!(proxies(1).forwarded_host(&map, proxy), None);
         assert_eq!(resolver.forwarded_host(&HeaderMap::new(), proxy), None);
+    }
+
+    // Có proxy tin cậy (tên miền chuyển tiếp chọn được khách): mọi response nói rõ nó đổi theo các header đó (`Vary`),
+    // để cache phía trước không lưu nội dung của khách này dưới tên miền của khách khác; không cấu hình proxy tin cậy
+    // thì không thêm.
+    #[tokio::test]
+    async fn ten_mien_chuyen_tiep_them_vary() {
+        use tower::ServiceExt as _;
+        let router = |resolver: ClientAddress| {
+            let resolver = Arc::new(resolver);
+            axum::Router::new().route("/", axum::routing::get(|| async { "ok" })).layer(
+                axum::middleware::from_fn(move |request: Request, next: Next| {
+                    attach(resolver.clone(), request, next)
+                }),
+            )
+        };
+        let vary = Some("forwarded, x-forwarded-host");
+        for (app, peer, vary) in [
+            (router(ranges("10.0.0.0/8")), "10.0.0.5", vary),
+            (router(ranges("10.0.0.0/8")), "203.0.113.50", vary),
+            (router(proxies(1)), "10.0.0.5", None),
+        ] {
+            let mut request = Request::builder()
+                .uri("/")
+                .header("x-forwarded-host", "shop-b.example")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let address: SocketAddr = format!("{peer}:4711").parse().unwrap();
+            request.extensions_mut().insert(ConnectInfo(address));
+            let response = app.oneshot(request).await.unwrap();
+            let got = response.headers().get(header::VARY).map(|value| value.to_str().unwrap());
+            assert_eq!(got, vary, "{peer}");
+        }
     }
 
     #[test]
