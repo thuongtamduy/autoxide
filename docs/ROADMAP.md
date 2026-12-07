@@ -942,7 +942,18 @@ Kernel và vận hành:
 - [ ] Phòng lỗ hổng mới công bố: `audit.yml` quét image Docker (Trivy hay Grype, đỏ khi HIGH / CRITICAL đã có bản sửa) và
       `npm audit` cho `sdk/typescript`, `scripts/mcp-oauth`; Node của CI lên 22.23.5 (`ci.yml`, `release.yml`), ghi `STACK.md`
 - [x] `gate.sh` làm mới `examples/external-module/Cargo.lock` trước bước "module outside the repository" — xong 07/12,
-      cùng sửa `compile-alone` chỉ dùng `--locked` khi workspace của chính module có lock (CI `main` đỏ 07/12)
+      cùng sửa `compile-alone` chỉ dùng `--locked` khi workspace của chính module có lock (CI `main` đỏ 07/12); lock chép
+      sang được cargo chỉnh (thêm crate `acme-*`) trước bước `--locked`
+- [x] Tắt máy có hạn làm job đang chạy bị cắt mà vẫn bị giữ 5 phút (placement kẹt `migrating`, test
+      `e2e::startup::migrate_luc_khoi_dong_nang_ca_placement` đỏ trên Postgres): worker hết giữ job bị cắt ngay, lần chạy
+      vẫn tính, hết lượt vào dead-letter qua lượt dọn; hạn tắt máy của k8s 60 s, compose 45 s — xong 07/12 (kiểm độc lập
+      2 vòng đạt)
+- [ ] Job bị cắt đúng lần thử cuối nằm tới ~1 giờ mới vào dead-letter (lượt dọn chạy mỗi giờ; như đường máy chết cũ) (thấp)
+- [ ] Job bị cắt khi tắt máy: phần việc ngoài future (`spawn_blocking`, câu SQL còn chạy phía server) có thể chạy chồng
+      ngắn với lần chạy lại ở worker khác (thấp)
+- [x] Test `idempotency` khoá hết hạn giữa chừng dựa cửa sổ thời gian → đồng bộ tường minh bằng `Notify` — xong 07/12
+- [ ] `cargo clippy -p autoxide-idempotency -D warnings` (một mình) đỏ vì field `detached` của testkit `app.rs` không đọc
+      khi build riêng; clippy toàn workspace xanh (thấp)
 - [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
 - [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
       ghim 0.23.46), ghi `docs/DECISIONS.md`
