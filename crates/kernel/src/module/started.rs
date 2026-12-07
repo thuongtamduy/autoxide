@@ -177,6 +177,7 @@ kernel_handles! {
     crate::sync::SyncLog => |context| Ok(context.sync_log());
     crate::db::ControlPlane => |context| Ok(context.control_plane());
     crate::tenancy::DatabaseRegistry => |context| Ok(context.tenancy());
+    crate::tenancy::TenantDirectory => |context| Ok(context.tenant_directory());
     crate::tenancy::OrgSettingCatalog => |context| Ok(context.org_settings());
     crate::entitlement::EntitlementsHandle => |context| Ok(context.entitlements());
     crate::privacy::PersonalDataExport => |context| Ok(context.personal_data_export());

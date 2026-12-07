@@ -75,7 +75,7 @@ impl Module for Notes {
     }
 }
 
-/// Module dùng database lúc khởi động.
+/// Module lấy handle database lúc khởi động (qua kernel, không có database thô).
 struct Pinger(Arc<Mutex<Vec<String>>>);
 
 impl Module for Pinger {
@@ -84,9 +84,9 @@ impl Module for Pinger {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        // Giữ một bản `Database` (clone rẻ) như một service thật sẽ làm.
-        let database = context.database().clone();
-        self.0.lock().unwrap().push(format!("{:?}", database.backend()));
+        // Giữ handle control-plane (clone rẻ) như một service thật sẽ làm.
+        let control = context.kernel::<autoxide_kernel::db::ControlPlane>()?;
+        self.0.lock().unwrap().push(format!("{control:?}"));
         Ok(())
     }
 }
@@ -355,7 +355,7 @@ async fn module_nhan_database_va_khai_route() {
         .unwrap();
         modules.start(&db).unwrap();
 
-        assert_eq!(seen.lock().unwrap()[1], format!("{:?}", db.backend()));
+        assert!(seen.lock().unwrap()[1].contains("pinger"), "{:?}", seen.lock().unwrap());
 
         // Mỗi module một router; module không khai route thì router rỗng.
         let routes = modules.routes();
@@ -798,6 +798,75 @@ async fn tham_so_duoi_xung_dot_va_endpoint_cu_co_dau_deprecated() {
         let document = serde_json::to_value(router.openapi()).unwrap();
         assert_eq!(document["paths"]["/{id}"]["delete"]["deprecated"], serde_json::json!(true));
         assert!(document["paths"]["/files/{*rest}"]["get"].is_object());
+    })
+    .await
+    .unwrap();
+}
+
+/// Lý do xuyên khách mà module `sweeper` khai, và một lý do nó không khai.
+const SWEEP: autoxide_kernel::tenancy::CrossTenant = autoxide_kernel::tenancy::CrossTenant::new(
+    "sweeper.platform",
+    "Send system mail as the platform.",
+);
+const UNDECLARED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new("sweeper.other", "Never declared.");
+/// Lý do của module khác: cửa của `sweeper` không nhận dù nó có thật.
+const FOREIGN: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new("users.platform", "Declared by another module.");
+
+/// Module lấy cửa sang khách khác lúc khởi động và thử ba lý do.
+struct Sweeper(Arc<Mutex<Vec<String>>>);
+
+impl Module for Sweeper {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("sweeper", "").cross_tenant([SWEEP])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        use autoxide_kernel::unstable::tenancy::TenantDirectory;
+        let directory = context.kernel::<TenantDirectory>()?;
+        let mut seen = self.0.lock().unwrap();
+        for reason in [SWEEP, UNDECLARED, FOREIGN] {
+            let outcome = match directory.platform_tenant(&reason) {
+                Ok(tenant) => format!("{} opened {}", reason.key(), tenant.slug()),
+                Err(error) => format!("{} refused {}", reason.key(), error.code()),
+            };
+            seen.push(outcome);
+        }
+        Ok(())
+    }
+}
+
+/// Module khai lý do không mang tên của nó.
+struct Squatter;
+
+impl Module for Squatter {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("squatter", "").cross_tenant([FOREIGN])
+    }
+}
+
+// Cửa `TenantDirectory` một module nhận chỉ mở với lý do chính nó khai; lý do không khai hay của module khác bị từ chối
+// (lỗi nội bộ: lỗi lập trình, không phải lỗi người dùng). Lý do không mang tên module bị chặn ngay lúc dựng sổ module.
+#[tokio::test]
+async fn cua_sang_khach_khac_chi_mo_voi_ly_do_module_khai() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let seen = seen();
+        let mut modules = Modules::new(vec![Box::new(Sweeper(Arc::clone(&seen)))]).unwrap();
+        modules.start(&db).unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                "sweeper.platform opened default",
+                "sweeper.other refused internal_error",
+                "users.platform refused internal_error",
+            ]
+        );
+
+        let error = Modules::new(vec![Box::new(Squatter)]).err().unwrap().to_string();
+        assert!(error.contains("users.platform"), "{error}");
+        assert!(error.contains("squatter.<reason>"), "{error}");
     })
     .await
     .unwrap();

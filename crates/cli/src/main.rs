@@ -29,6 +29,10 @@ enum Command {
         /// The repository made by `cargo autoxide new`, or the folder of one module crate.
         #[arg(default_value = ".")]
         dir: PathBuf,
+        /// Skip building each module on its own (`cargo check --lib`), which catches use of items only the test kit
+        /// or the server may use.
+        #[arg(long)]
+        no_build: bool,
     },
     /// Move a module repository written against Autoxide 0.21 to the 1.0 contract: make the mechanical changes
     /// (library paths, `#[endpoint]`, `routes![…]`, `StartContext`, Cargo.toml) and list what is left to change by
@@ -82,7 +86,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse_from(args);
     let result = match cli.command {
         Command::New(args) => new(&args),
-        Command::Check { dir } => check(&dir),
+        Command::Check { dir, no_build } => check(&dir, no_build),
         Command::Upgrade { dir, dry_run, allow_dirty } => upgrade(&dir, dry_run, allow_dirty),
     };
     match result {
@@ -177,10 +181,13 @@ fn env_example(database: Database) -> String {
     )
 }
 
-fn check(dir: &Path) -> Result<ExitCode, String> {
+fn check(dir: &Path, no_build: bool) -> Result<ExitCode, String> {
     let mut total = 0;
     for crate_dir in autoxide_cli::check::find_modules(dir)? {
-        let (module, violations) = autoxide_cli::check::check(&crate_dir)?;
+        let (module, mut violations) = autoxide_cli::check::check(&crate_dir)?;
+        if !no_build {
+            violations.extend(autoxide_cli::check::compile_alone(&crate_dir)?);
+        }
         let shown = crate_dir.display();
         if violations.is_empty() {
             println!("module `{module}` ({shown}): no violations");

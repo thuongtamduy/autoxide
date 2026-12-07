@@ -3,7 +3,7 @@
 //!
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
-//! - Item công khai mang kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`): module dùng item đó sẽ phải khai
+//! - Item công khai mang kiểu của thư viện kernel bọc (`crates/cli/wrapped-libraries.txt`): module dùng item đó sẽ phải khai
 //!   thư viện, trái luật cách ly thư viện. Chỗ cũ ở [`BASELINE`], chỉ giảm (gỡ hết ở PR 16 của lộ trình G1).
 //! - Item ổn định lộ kiểu của mô-đun thử nghiệm (vd hàm của `StartContext` trả `Blocks`): module không bật feature
 //!   vẫn gọi được, nên kiểu thử nghiệm lọt vào hợp đồng SemVer. Mô-đun thử nghiệm đọc từ các dòng `pub use crate::…`
@@ -50,7 +50,7 @@ const CRATES: [(&str, &str); 3] = [
 
 /// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
 pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
-    let libraries = wrapped_libraries(root)?;
+    let libraries = wrapped_libraries()?;
     let unstable = unstable_modules(
         &std::fs::read_to_string(root.join(UNSTABLE_FILE))
             .map_err(|error| format!("{UNSTABLE_FILE}: {error}"))?,
@@ -132,14 +132,10 @@ fn unstable_modules(text: &str) -> Vec<String> {
 }
 
 /// Tên crate (dạng `snake_case` như trong rustdoc) của thư viện bọc.
-fn wrapped_libraries(root: &Path) -> Result<HashSet<String>, String> {
-    let file = crate::library_layer::LIBRARIES;
-    let text =
-        std::fs::read_to_string(root.join(file)).map_err(|error| format!("{file}: {error}"))?;
-    Ok(text
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim().replace('-', "_"))
-        .filter(|line| !line.is_empty())
+fn wrapped_libraries() -> Result<HashSet<String>, String> {
+    Ok(crate::library_layer::wrapped_libraries()
+        .into_iter()
+        .map(|name| name.replace('-', "_"))
         .collect())
 }
 

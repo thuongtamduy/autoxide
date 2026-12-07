@@ -41,6 +41,7 @@ pub struct DormantContext<'a> {
     pub(super) module: &'static str,
     pub(super) apis: &'a Apis,
     pub(super) tenancy: DatabaseRegistry,
+    pub(super) cross_tenant: Vec<crate::tenancy::CrossTenant>,
     pub(super) translations: &'a Translations,
     pub(super) personal_data: &'a PersonalDataExport,
     pub(super) subscriptions: &'a mut Vec<(&'static str, Subscription)>,
@@ -78,6 +79,18 @@ impl DormantContext<'_> {
     #[autoxide_macros::unstable_pub]
     pub fn tenancy(&self) -> DatabaseRegistry {
         self.tenancy.clone()
+    }
+
+    /// The module's door to other tenants ([`TenantDirectory`](crate::tenancy::TenantDirectory)), limited to the
+    /// reasons it declares in `Manifest::cross_tenant`: a dormant part reaches the tenant it exports or erases, and
+    /// the file stores, through it.
+    #[autoxide_macros::unstable_pub]
+    pub fn tenants(&self) -> crate::tenancy::TenantDirectory {
+        crate::tenancy::TenantDirectory::new(
+            self.tenancy.clone(),
+            self.module,
+            self.cross_tenant.iter().copied(),
+        )
     }
 
     /// Translations of every module.
@@ -210,6 +223,7 @@ pub(super) fn start(
             module: name,
             apis,
             tenancy: tenancy.clone(),
+            cross_tenant: module.manifest().cross_tenant,
             translations,
             personal_data,
             subscriptions: &mut started.subscriptions,
