@@ -47,7 +47,9 @@ pub(crate) async fn register_live_tenant_tables(
     database: &crate::database::Database,
 ) -> Result<(), String> {
     use sea_orm::ConnectionTrait as _;
-    let connection = database.read();
+    // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ chưa có bảng vừa migration thì bảng đó
+    // lọt khỏi sổ — chốt chặn để câu thiếu lọc khách trên nó đi qua.
+    let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
     let sql = match backend {
         DbBackend::Sqlite => {
@@ -410,6 +412,60 @@ mod tests {
 
     const TENANT: Uuid = Uuid::from_u128(7);
     const OTHER: Uuid = Uuid::from_u128(8);
+
+    // Sổ bảng cấp khách đọc schema trên database chính: bản sao đọc trễ (chưa có bảng vừa tạo) từng làm bảng đó lọt
+    // khỏi chốt chặn — câu thiếu lọc khách trên nó đi thẳng tới database.
+    #[tokio::test]
+    async fn bang_khach_doc_tren_database_chinh_khi_co_ban_sao_doc() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let mut pairs = vec![("DATABASE_URL", test.url().to_owned())];
+            if test.url().starts_with("postgres") {
+                pairs.push(("DATABASE_READ_URL", test.extra_database().await.unwrap()));
+            }
+            let source = crate::config::ConfigSource::from_pairs(
+                pairs.iter().map(|(name, value)| (*name, value.as_str())),
+            );
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::DatabaseConfig::read(&mut reader);
+            let database = crate::database::Database::connect(&reader.finish(config).unwrap().0)
+                .await
+                .unwrap();
+            let backend = database.write().get_database_backend();
+            let create =
+                "CREATE TABLE tmodguard_items (id INTEGER PRIMARY KEY, tenant_id uuid NOT NULL)";
+            use sea_orm::ConnectionTrait as _;
+            database
+                .write()
+                .execute_raw(crate::database::statement(backend, create, Vec::<Value>::new()))
+                .await
+                .unwrap();
+
+            register_live_tenant_tables(&database).await.unwrap();
+
+            let unfiltered = crate::database::statement(
+                backend,
+                "SELECT id FROM tmodguard_items",
+                Vec::<Value>::new(),
+            );
+            assert!(check(Some(TENANT), &unfiltered).is_err(), "the new tenant table is guarded");
+            let problems = super::super::check::problems(
+                &database,
+                "tmodguard",
+                &[super::super::check::RecordInfo {
+                    table: "tmodguard_items",
+                    tenant: true,
+                    columns: &["id", "tenant_id"],
+                    nullable: &[false, false],
+                }],
+                &[],
+            )
+            .await
+            .unwrap();
+            assert!(problems.is_empty(), "{problems:?}");
+        })
+        .await
+        .unwrap();
+    }
 
     fn registered() -> BTreeSet<String> {
         ["notes_note", "notes_tag"].into_iter().map(str::to_owned).collect()

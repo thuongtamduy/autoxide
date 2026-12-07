@@ -354,6 +354,8 @@ impl PlansService {
                             "is not an active price of this plan",
                         ));
                     }
+                } else if crate::service::plan_has_prices(&read, plan.id).await? {
+                    problems.push(crate::service::price_required_field());
                 }
             }
         }
@@ -853,7 +855,12 @@ impl PlansService {
         let before = at - time::Duration::from_hours(24 * KEEP_DAYS);
         transaction
             .delete::<entity::Model>()
-            .filter(entity::Model::STATUS.is_in(["expired", "rejected"].map(str::to_owned)))
+            // Mọi đăng ký đã kết thúc, kể cả đã xong: dòng giữ email, tên người đăng ký (Nghị định 13/2023: không
+            // giữ quá mục đích); chấp nhận điều khoản đã lưu ở `compliance`, khách đã tạo ở sổ khách.
+            .filter(
+                entity::Model::STATUS
+                    .is_in(["expired", "rejected", "completed"].map(str::to_owned)),
+            )
             .filter(entity::Model::UPDATED_AT.lt(before))
             .exec()
             .await?;

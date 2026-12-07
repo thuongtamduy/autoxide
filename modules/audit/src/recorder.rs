@@ -96,6 +96,26 @@ impl Recorder {
                 // Đã ghi ở lần giao trước: đúng như mong muốn.
                 return Ok(true);
             }
+            // Event về một tài khoản đã bị xoá tới SAU event xoá (giao lại, thử lại theo từng bên nhận — không có thứ
+            // tự): bước xoá dữ liệu đã chạy rồi, nên dòng này ghi sẵn như đã xoá — chỉ giữ ai làm gì lúc nào. Khoá đầu
+            // chuỗi đang giữ, nên không chen được giữa lúc đó và lúc ghi event xoá.
+            // Chỉ event về một tài khoản (subject `auth.user:<id>`, như event xoá) mới cần tra; câu tra đi theo index
+            // `(tenant_id, action, id)` — số dòng là số tài khoản đã xoá của khách, không phải số dòng của tài khoản.
+            let erased = deleted_user(event).is_none()
+                && row.subject.as_deref().is_some_and(|subject| subject.starts_with(USER_SUBJECT))
+                && transaction
+                    .find::<AuditEntry>()
+                    .filter(AuditEntry::SUBJECT.eq(row.subject.clone()))
+                    .filter(
+                        AuditEntry::ACTION.eq(autoxide_kernel::privacy::USER_DELETED.to_owned()),
+                    )
+                    .exists()
+                    .await?;
+            let row = &if erased {
+                AuditEntry { before: None, after: None, details: None, ..row.clone() }
+            } else {
+                row.clone()
+            };
             match chain::head_state(&head, tenant, known) {
                 chain::HeadState::Signed(_) => {}
                 chain::HeadState::UnknownKey => return Ok(false),
@@ -139,18 +159,29 @@ impl Recorder {
     }
 }
 
+/// Tiền tố `subject` của event về một tài khoản (`auth.user:<id>`), cũng là subject của event xoá tài khoản.
+const USER_SUBJECT: &str = "auth.user:";
+
 /// Event mang địa chỉ email của người nhận mà không gắn với tài khoản nào (nên không xoá được
 /// theo `subject` khi tài khoản bị xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận
-/// khác (bản tin, webhook) vẫn nhận địa chỉ đầy đủ.
-const EMAIL_FIELDS: [(&str, &str); 1] = [("mail.delivery_failed", "to")];
+/// khác (bản tin, webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường tới trường trong payload.
+/// Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời hạn — audit không giữ
+/// email của họ mãi.
+const EMAIL_FIELDS: [(&str, &[&str]); 4] = [
+    ("mail.delivery_failed", &["to"]),
+    ("auth.invitation_created", &["after", "email"]),
+    ("auth.invitation_revoked", &["before", "email"]),
+    ("auth.invitation_revoked", &["after", "email"]),
+];
 
 /// Payload sẽ lưu: các trường email ở [`EMAIL_FIELDS`] thay bằng `sha256:<hex>` của địa chỉ đã
 /// chuẩn hoá (chữ thường, bỏ khoảng trắng hai đầu).
 fn redacted(event: &Delivered) -> Value {
     let mut payload = event.payload.clone();
-    for (name, field) in EMAIL_FIELDS {
+    for (name, path) in EMAIL_FIELDS {
         if event.name == name
-            && let Some(value) = payload.get_mut(field)
+            && let Some(value) =
+                path.iter().try_fold(&mut payload, |value, field| value.get_mut(*field))
             && let Some(email) = value.as_str()
         {
             let hash = autoxide_kernel::secret::sha256(&email.trim().to_lowercase());
@@ -274,6 +305,79 @@ mod database_tests {
             assert_eq!(row.before.as_deref(), Some(r#"{"title":"a"}"#));
             assert_eq!(row.after.as_deref(), Some(r#"{"title":"b"}"#));
             assert_eq!(row.occurred_at, event.occurred_at);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Email người được mời chỉ còn bản băm trong audit (lời mời tạo và thu hồi).
+    #[tokio::test]
+    async fn audit_khong_giu_email_nguoi_duoc_moi() {
+        TestDatabase::run(async |test| {
+            let database = database(test).await;
+            let tenant =
+                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                    .default_tenant();
+            let expected =
+                format!("sha256:{}", autoxide_kernel::secret::sha256("guest@example.com"));
+            let invited = json!({"email": "Guest@Example.com", "status": "pending"});
+            for (name, payload) in [
+                ("auth.invitation_created", json!({"before": null, "after": invited})),
+                ("auth.invitation_revoked", json!({"before": invited, "after": invited})),
+            ] {
+                let event = Delivered::new(tenant.clone(), "auth", name.to_owned(), payload);
+                let stored = redacted(&event);
+                for side in ["before", "after"] {
+                    if !stored[side].is_null() {
+                        assert_eq!(stored[side]["email"], expected.as_str(), "{name} {side}");
+                        assert_eq!(stored[side]["status"], "pending");
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Event về một tài khoản tới SAU event xoá tài khoản đó: dòng của nó cũng không giữ dữ liệu cá nhân.
+    #[tokio::test]
+    async fn event_toi_sau_khi_xoa_tai_khoan_khong_giu_du_lieu() {
+        TestDatabase::run(async |test| {
+            let database = database(test).await;
+            let recorder = recorder(&database);
+            let user = Uuid::now_v7();
+            let subject = Some(format!("auth.user:{user}"));
+            let happened = |name: &str, payload| {
+                Delivered::new(
+                    autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                        .default_tenant(),
+                    "auth",
+                    name.to_owned(),
+                    payload,
+                )
+                .actor(Actor::user(user))
+                .subject(subject.clone())
+                .occurred_at(Timestamp::now())
+            };
+            let deleted =
+                happened(autoxide_kernel::privacy::USER_DELETED, json!({"before": {"id": user}}));
+            let late = happened(
+                "auth.user_updated",
+                json!({"after": {"email": "ada@example.com", "name": "Ada"}}),
+            );
+            recorder.handle(&deleted).await.unwrap();
+            recorder.handle(&late).await.unwrap();
+            let stored = all_tenants(&database)
+                .read()
+                .find::<AuditEntry>()
+                .filter(AuditEntry::ID.eq(late.id))
+                .one()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!((stored.before, stored.after, stored.details), (None, None, None));
+            assert_eq!(stored.action, "auth.user_updated");
+            assert!(stored.payload_hash.is_some(), "chuỗi băm vẫn kiểm được");
         })
         .await
         .unwrap();

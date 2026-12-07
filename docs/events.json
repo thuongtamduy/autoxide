@@ -29935,7 +29935,7 @@
         "title": "DeliveryFailed",
         "type": "object"
       },
-      "scope": null,
+      "scope": "tenant",
       "stability": "official",
       "stream_permission": null
     },

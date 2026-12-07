@@ -162,3 +162,68 @@ async fn truong_la_trong_than_request_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Khoá đếm lần sai đăng nhập của người mua dựng từ email ĐÃ chuẩn hoá: thêm khoảng trắng hay
+/// đổi hoa thường không mở bộ đếm mới.
+#[tokio::test]
+async fn nguoi_mua_doi_cach_viet_email_khong_vuot_khoa() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let input = NewUser {
+            email: "buyer@example.com".to_owned(),
+            name: "Buyer".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        services.users.create_customer(tenant, Actor::system(), input).await.unwrap();
+        let ip = Some("203.0.113.7".parse().unwrap());
+        let login = async |email: &str, password: &str| {
+            services.sessions.login_in(tenant, Realm::Customer, email, password, ip, None).await
+        };
+        for _ in 0..5 {
+            let error = login("buyer@example.com", "wrong password!").await.unwrap_err();
+            assert_eq!(error.code(), "auth.invalid_credentials");
+        }
+        for variant in [" buyer@example.com", "\tBUYER@example.com", "\u{3000}buyer@example.com"] {
+            let error = login(variant, PASSWORD).await.unwrap_err();
+            assert_eq!(error.code(), "auth.login_throttled", "{variant:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ô email của đăng nhập là chuỗi tuỳ ý: không trùng được khoá đếm nội bộ theo tài khoản (mật khẩu
+/// hiện tại, mã MFA) của người khác — người lạ không khoá được các bước đó của họ.
+#[tokio::test]
+async fn email_dang_khoa_noi_bo_khong_cham_bo_dem_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let input = NewUser {
+            email: "ada@example.com".to_owned(),
+            name: "Ada".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let ada = services.users.create(tenant, Actor::system(), input).await.unwrap();
+        let setup = services.mfa.start_totp(tenant, ada.id, "ada@example.com").await.unwrap();
+        let now = u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap();
+        let code = crate::mfa::service::tests::code_at(&setup.secret, now);
+        services.mfa.confirm_totp(tenant, ada.id, &code, None).await.unwrap();
+        let ip = Some("203.0.113.7".parse().unwrap());
+        for email in [format!("account:{}", ada.id), format!("mfa:{}", ada.id)] {
+            for _ in 0..6 {
+                let _ = services
+                    .sessions
+                    .login_in(tenant, Realm::Staff, &email, "x", ip, None)
+                    .await
+                    .unwrap_err();
+            }
+        }
+        services.sessions.check_password(tenant, ada.id, PASSWORD).await.unwrap();
+        let wrong = services.mfa.disable_totp(tenant, ada.id, "000000").await.unwrap_err();
+        assert_ne!(wrong.code(), "auth.login_throttled");
+    })
+    .await
+    .unwrap();
+}

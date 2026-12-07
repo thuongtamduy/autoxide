@@ -130,6 +130,27 @@ pub(crate) fn not_booked() -> Error {
     Error::conflict("shipping.not_booked", "The shipment is not booked with a carrier yet.")
 }
 
+/// Đổi trạng thái tay sang `cancelled`: phải qua lệnh huỷ (gọi hãng huỷ, đòi duyệt khi agent gọi).
+pub(crate) fn use_cancel(id: Uuid) -> Error {
+    Error::conflict(
+        "shipping.use_cancel",
+        "Cancel a shipment with `POST /api/v1/shipping/shipments/{id}/cancel`: it also cancels it at \
+         the carrier.",
+    )
+    .with_param("id", id)
+}
+
+/// Đổi trạng thái tay của vận đơn mà hãng quản: chưa đặt hãng (hay đang đặt) thì chỉ lệnh đặt hãng đưa nó đi.
+pub(crate) fn carrier_managed_status(id: Uuid, to: ShipmentStatus) -> Error {
+    Error::conflict(
+        "shipping.carrier_managed_status",
+        "This shipment goes through a carrier and is not booked yet: book it \
+         (`POST /api/v1/shipping/shipments/{id}/book`) instead of setting `{to}` by hand.",
+    )
+    .with_param("id", id)
+    .with_param("to", to)
+}
+
 pub(crate) fn no_carrier() -> Error {
     Error::new(
         ErrorKind::Validation,

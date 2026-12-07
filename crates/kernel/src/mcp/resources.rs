@@ -147,6 +147,12 @@ impl McpResource {
         self.permission.is_none_or(|permission| principal.has(&permission))
     }
 
+    /// Like [`allows`](Self::allows) but as complete as REST and tools: a sensitive permission also needs a
+    /// recent re-confirmation (step-up) through [`Principal::require`]. Called before reading.
+    pub fn authorize(&self, principal: &Principal) -> Result<(), Error> {
+        self.permission.map_or(Ok(()), |permission| principal.require(&permission))
+    }
+
     /// Reads the content (no permission check - the caller checks with [`allows`](Self::allows)).
     pub async fn read(&self, tenant: TenantContext, principal: Principal) -> Result<String, Error> {
         (self.read)(tenant, principal).await
@@ -253,5 +259,40 @@ pub(super) fn rewrite_refs(node: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(rewrite_refs),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::{Risk, StepUp};
+
+    const SECRETS: Permission =
+        Permission::new("demo.secrets", "Read secrets.").with_risk(Risk::Destructive);
+
+    // Resource gắn permission nhạy cảm đòi xác nhận lại như REST và tool: có permission mà xác thực đã cũ thì
+    // `step_up_required`.
+    #[test]
+    fn resource_nhay_cam_doi_xac_nhan_lai_nhu_rest() {
+        let resource =
+            McpResource::text("vault", "Vault", "Secrets.", "text/plain", "x").requires(SECRETS);
+        let window = crate::time::Duration::from_mins(10);
+        let stale = StepUp::new(
+            Some(crate::time::Timestamp::now() - jiff::SignedDuration::from_hours(2)),
+            window,
+        );
+        let person = Principal::new(uuid::Uuid::nil(), ["demo.secrets".to_owned()]);
+        assert!(resource.allows(&person.clone().with_step_up(stale.clone())));
+        let error = resource.authorize(&person.clone().with_step_up(stale)).unwrap_err();
+        assert_eq!(error.code(), "step_up_required");
+        resource
+            .authorize(
+                &person
+                    .clone()
+                    .with_step_up(StepUp::new(Some(crate::time::Timestamp::now()), window)),
+            )
+            .unwrap();
+        let other = Principal::new(uuid::Uuid::nil(), Vec::<String>::new());
+        assert_eq!(resource.authorize(&other).unwrap_err().code(), "permission_denied");
     }
 }

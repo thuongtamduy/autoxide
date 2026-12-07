@@ -152,23 +152,27 @@ async fn membership_page(
     Ok(Page { data, pagination: page.pagination })
 }
 
-/// Câu trả lời kèm tên nút: một lần tra mỗi nút qua `OrgDirectory` (một trang, hay các nút vừa ghi).
+/// Câu trả lời kèm tên nút: tra mọi nút của danh sách (một trang, hay các nút vừa ghi) MỘT lần qua `OrgDirectory`,
+/// không một câu mỗi nút.
 pub(crate) async fn memberships(
     state: &HttpState,
     tenant: &TenantContext,
     list: Vec<Membership>,
 ) -> Result<Data<Vec<MembershipResponse>>, Error> {
-    let mut data = Vec::with_capacity(list.len());
-    for membership in list {
-        let mut response = MembershipResponse::from(membership);
-        if let Some(orgs) = &state.orgs {
-            let id = autoxide_kernel::tenancy::OrgId::from_uuid(response.org_id);
-            if let Some(unit) = orgs.unit(tenant, id).await? {
-                response.org_name = Some(unit.name);
-                response.org_unit_type = Some(unit.unit_type);
+    let mut data: Vec<MembershipResponse> =
+        list.into_iter().map(MembershipResponse::from).collect();
+    if let Some(orgs) = &state.orgs {
+        let ids: Vec<_> = data
+            .iter()
+            .map(|response| autoxide_kernel::tenancy::OrgId::from_uuid(response.org_id))
+            .collect();
+        let units = orgs.units(tenant, &ids).await?;
+        for response in &mut data {
+            if let Some(unit) = units.iter().find(|unit| unit.id.as_uuid() == response.org_id) {
+                response.org_name = Some(unit.name.clone());
+                response.org_unit_type = Some(unit.unit_type.clone());
             }
         }
-        data.push(response);
     }
     Ok(Data { data })
 }

@@ -36,7 +36,10 @@ pub(crate) struct ComputedLine {
     pub rate_percent: Option<String>,
     /// GTGT "không kê khai, tính nộp" (engine thuế trả `not_declared`); `rate_percent` rỗng.
     pub vat_not_declared: bool,
+    /// Chỉ thuế GTGT (và thuế khác không thuộc giá tính GTGT); TTĐB nằm trong `net`, số của nó ở `excise`.
     pub tax: Money,
+    /// Thuế tiêu thụ đặc biệt của dòng, đã nằm trong `net`.
+    pub excise: Money,
     pub total: Money,
 }
 
@@ -131,6 +134,7 @@ impl InvoicesService {
                     rate_percent: None,
                     vat_not_declared: false,
                     tax: zero,
+                    excise: zero,
                     total: zero,
                 });
                 continue;
@@ -198,6 +202,7 @@ impl InvoicesService {
                 rate_percent: None,
                 vat_not_declared: false,
                 tax: zero,
+                excise: zero,
                 total: net,
             });
         }
@@ -275,6 +280,7 @@ impl InvoicesService {
                 total_minor: item.total.minor(),
                 tax_inclusive: item.input.prices_include_tax,
                 fixed_tax_minor: item.input.fixed_tax.map(Money::minor),
+                excise_minor: item.excise.minor(),
             })
             .collect();
         // Danh sách rỗng thì `insert_many` không gửi gì.
@@ -390,16 +396,23 @@ impl InvoicesService {
                 return Ok(Submitted::Replayed(existing));
             }
             // Điều chỉnh / thay thế: chứng từ gốc phải còn sửa được (đọc trong transaction, sau replay).
-            if let Some((original, _, _)) = related {
+            if let Some((original, related_relation, direction)) = related {
                 let found = transaction
                     .find::<document::Model>()
                     .filter(document::Model::ID.eq(*original))
                     .one()
                     .await?
                     .ok_or_else(document_not_found)?;
-                if !crate::issue::CORRECTABLE.contains(&found.status.as_str()) {
-                    return Err(crate::issue::not_correctable(&found.status));
-                }
+                crate::corrections::check_correctable(&transaction, &found, related_relation)
+                    .await?;
+                crate::corrections::check_decrease_within(
+                    &transaction,
+                    &found,
+                    None,
+                    direction,
+                    computed.total.minor(),
+                )
+                .await?;
             }
             let at = now();
             let id = Uuid::now_v7();

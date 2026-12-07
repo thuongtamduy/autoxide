@@ -35,7 +35,11 @@ never JSON numbers.
   lines in one currency. A mistake is corrected with a reversing entry (`POST
   /ledger/entries/{id}/reverse`); an entry can be reversed once.
 - **Every write takes a `reference`**: sending the same reference with the same content returns the
-  first result (200); with other content it is refused (`reference_reused`).
+  first result (200); with other content it is refused (`reference_reused`). Entries and reversals
+  posted by hand (REST, MCP) carry the source module `ledger.manual`, apart from the entries `ledger`
+  writes itself.
+- **Accounts**: a floor stops a balance from going below it; an account is closed only at a zero
+  balance (`ledger.account_not_empty`).
 - **Monthly periods** can be closed (`POST /ledger/periods/{id}/close`); a closed period takes no
   entry — post an adjustment in an open period. Closed periods do not reopen.
 - **Tamper evidence**: entries are sealed into a hash chain within seconds; `autoxide doctor` reports
@@ -98,7 +102,14 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
 - A **draft** has no number; taxes are computed from the tax categories of its lines.
 - **Issuing** (`POST /invoices/documents/{id}/issue`) gives the next number of the series with **no
   gaps**, even under concurrent issues; issuing again returns the same number. Sales documents are
-  booked in the seller's ledger (receivable, revenue, output VAT).
+  booked in the seller's ledger (receivable, revenue, output VAT, and excise tax payable).
+- **Goods under excise tax** (special consumption tax, e.g. `excise.beer`): the VAT base is the price
+  with the excise tax and without VAT (Law on VAT 48/2024/QH15, Article 7.1; reviewed by AI on
+  2026-12-06). A document line shows it that way: `net` includes the excise tax, `tax` is the VAT
+  only, `excise` is the excise tax inside `net`; the VAT summary counts VAT only; the ledger credits
+  `tax.excise_payable` with the excise tax and `revenue.sales` with the price without it (when `invoices`
+  books the document; `orders` books its own sales). Beer at
+  100 000 VND with 65% excise tax: `net` 165 000, `tax` 16 500, `excise` 65 000, `total` 181 500.
 - **E-invoices** go to a provider (`EInvoiceProvider`, including invoices from cash registers) in a
   background job; a refused invoice is fixed and sent again with the same number. Issued documents
   are corrected only by an adjustment or a replacement, or cancelled. An e-invoice already sent to the tax
@@ -106,7 +117,11 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
   Decree 70/2025/ND-CP, and from 2026-07-01 Circular 91/2026/TT-BTC Article 10; tax pack rule
   `einvoice.cancel_after_submission`): `409
   invoices.einvoice_not_cancellable` with the legal basis — issue an adjustment (`direction: decrease`) or a
-  replacement. One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
+  replacement. A document sent through a provider is adjusted or replaced only once the tax authority
+  has answered (`invoices.correction_pending` before that: try again later); an adjusted document takes
+  further adjustments, not a replacement; decrease adjustments together never exceed the original plus
+  its increase adjustments (`invoices.adjustment_exceeds_original`).
+  One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
   form 04/SS; lodge it at the provider's or tax authority's portal when it is required.
 - A unit may issue for a seller under a **mandate** (`/invoices/mandates`).
 

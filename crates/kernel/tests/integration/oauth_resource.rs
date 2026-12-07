@@ -57,6 +57,13 @@ impl Module for Notes {
                 |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({"written": true})) },
             )
             .requires(NOTES_WRITE),
+            Tool::new(
+                "rotate",
+                "Rotate the notes key (signed-in sessions only).",
+                |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({"rotated": true})) },
+            )
+            .requires(NOTES_WRITE)
+            .not_for_api_keys(),
         ])?;
         Ok(())
     }
@@ -410,6 +417,24 @@ async fn thieu_scope_ma_nguoi_dung_co_quyen_thi_403_insufficient_scope() {
         assert_eq!(rest.body["reason"], "outside_grant_scope");
         assert!(rest.challenge().contains("insufficient_scope"));
         assert!(rest.challenge().contains("/.well-known/oauth-protected-resource/api/v1\""));
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool chỉ cho phiên đăng nhập (`not_for_api_keys`) mà token OAuth thiếu scope: vẫn là "không có tool", không phải 403
+/// `insufficient_scope` — xin thêm scope cũng không mở được tool, nên không được dụ người dùng duyệt thêm.
+#[tokio::test]
+async fn tool_chi_cho_phien_khong_xin_them_scope() {
+    TestDatabase::run(async |test| {
+        let app = router(test, true).await;
+        let refused = mcp(app.clone(), "/mcp", Some("mcp-read"), call("notes.rotate")).await;
+        assert_eq!(refused.status, StatusCode::OK, "{}", refused.body);
+        assert!(refused.body["error"]["message"].as_str().unwrap().contains("Unknown tool"));
+        let full = mcp(app.clone(), "/mcp", Some("mcp"), call("notes.rotate")).await;
+        assert!(full.body["error"]["message"].as_str().unwrap().contains("Unknown tool"));
+        let session = mcp(app, "/mcp", Some("session"), call("notes.rotate")).await;
+        assert_eq!(session.body["result"]["isError"], false, "{}", session.body);
     })
     .await
     .unwrap();

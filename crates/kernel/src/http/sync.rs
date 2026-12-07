@@ -284,8 +284,14 @@ fn collection(module: &str, resource: &SyncResource) -> String {
     format!("{}/{module}{}", super::API_PREFIX, resource.path)
 }
 
-/// `path` lies under the path of a syncable type, with no odd segments (`..`, `//`).
+/// `path` is a valid URI path (no space, only ASCII) under the path of a syncable type, with no odd segments
+/// (`..`, `//`).
 fn allowed(resources: &[(&'static str, SyncResource)], path: &str) -> bool {
+    // Kiểm trước khi chạy lệnh nào: đường dẫn hỏng phát hiện lúc chạy thì các lệnh trước đã ghi rồi.
+    // Chữ không ASCII phải mã hoá phần trăm (RFC 3986); `Uri` của thư viện vẫn nhận chúng.
+    if !path.is_ascii() || path.parse::<axum::http::Uri>().is_err() {
+        return false;
+    }
     let bare = path.split(['?', '#']).next().unwrap_or_default();
     if bare.contains("//") || bare.split('/').any(|segment| segment == "." || segment == "..") {
         return false;
@@ -309,7 +315,11 @@ async fn run(
     };
     let mut request = Request::new(body);
     *request.method_mut() = operation.method.method();
-    *request.uri_mut() = operation.path.parse().map_err(Error::internal)?;
+    // `check` đã kiểm đường dẫn là URI hợp lệ; lỗi ở đây chỉ còn là lỗi của lệnh này, không của cả lô.
+    *request.uri_mut() = match operation.path.parse() {
+        Ok(uri) => uri,
+        Err(_) => return Ok(failed(operation.id, &invalid_path())),
+    };
     *request.version_mut() = parts.version;
     // Danh tính, khách, ngôn ngữ đi theo request lô; thân và điều kiện là của từng lệnh.
     let headers = request.headers_mut();
@@ -357,11 +367,26 @@ async fn run(
         };
         (text(header::ETAG), text(header::LOCATION))
     };
-    let bytes = axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES)
-        .await
-        .map_err(Error::internal)?;
-    let body = if bytes.is_empty() { None } else { serde_json::from_slice(&bytes).ok() };
+    // Lệnh đã chạy: thân quá lớn (hay đọc lỗi) chỉ bỏ thân của kết quả này — trạng thái, ETag, Location vẫn trả; lỗi
+    // cả lô ở đây làm client mất kết quả của mọi lệnh đã chạy.
+    let body = match axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES).await {
+        Ok(bytes) if !bytes.is_empty() => serde_json::from_slice(&bytes).ok(),
+        Ok(_) => None,
+        Err(error) => {
+            tracing::warn!(error = %error, "sync batch result body not kept");
+            None
+        }
+    };
     Ok(BatchResult { id: operation.id, status, etag, location, body })
+}
+
+/// A command's path that is not a valid URI.
+fn invalid_path() -> Error {
+    Error::validation(vec![FieldError::new(
+        "path",
+        "invalid",
+        "must be a path under a sync resource (`GET /api/v1/kernel/sync/resources`)",
+    )])
 }
 
 /// The result of a command that failed before reaching the endpoint.
@@ -398,6 +423,8 @@ pub(super) fn sync_router(
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
+        // `%00` trong path / query của lệnh: như router chính và router GraphQL (Postgres lỗi 500, SQLite thì không).
+        .layer(axum::middleware::from_fn(super::app::refuse_nul_in_url))
         .layer(axum::middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
         .layer(axum::middleware::map_response(super::problem::normalize))
@@ -427,5 +454,7 @@ mod tests {
         assert!(!allowed(&resources, "/api/v1/notes/../kernel/sync/batch"));
         assert!(!allowed(&resources, "/api/v1/notes//x"));
         assert!(!allowed(&resources, "/api/v1/kernel/sync/batch"));
+        assert!(!allowed(&resources, "/api/v1/notes/x y"), "not a URI: space");
+        assert!(!allowed(&resources, "/api/v1/notes/é"), "not a URI: not ASCII");
     }
 }

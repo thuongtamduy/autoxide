@@ -414,6 +414,31 @@ impl RoleService {
         user_id: Uuid,
         memberships: Vec<MembershipWrite>,
     ) -> Result<Vec<Membership>, Error> {
+        // Quá số nút cho phép: báo ngay, không kiểm tiếp từng phần tử — mỗi phần tử tốn vài câu truy vấn trong transaction
+        // ghi (SQLite: giữ quyền ghi của cả máy chủ), và dò trùng là O(n²).
+        if memberships.len() > MAX_ROLES_PER_USER {
+            return Err(Error::validation(vec![
+                FieldError::new("memberships", "length", "must list at most {max} units")
+                    .with_param("max", MAX_ROLES_PER_USER),
+            ]));
+        }
+        // Như trên cho số role của từng nút.
+        let crowded: Vec<FieldError> = memberships
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.role_ids.len() > MAX_ROLES_PER_USER)
+            .map(|(index, _)| {
+                FieldError::new(
+                    format!("memberships[{index}].role_ids"),
+                    "length",
+                    "must list at most {max_roles_per_user} roles",
+                )
+                .with_param("max_roles_per_user", MAX_ROLES_PER_USER)
+            })
+            .collect();
+        if !crowded.is_empty() {
+            return Err(Error::validation(crowded));
+        }
         let mut problems = Vec::new();
         let mut wanted: Vec<(Uuid, BTreeSet<Uuid>)> = Vec::new();
         let mut conditions_of: Vec<Option<String>> = Vec::new();
@@ -436,23 +461,7 @@ impl RoleService {
                 ));
             }
             let roles: BTreeSet<Uuid> = role_ids.into_iter().collect();
-            if roles.len() > MAX_ROLES_PER_USER {
-                problems.push(
-                    FieldError::new(
-                        format!("memberships[{index}].role_ids"),
-                        "length",
-                        "must list at most {max_roles_per_user} roles",
-                    )
-                    .with_param("max_roles_per_user", MAX_ROLES_PER_USER),
-                );
-            }
             wanted.push((org_id, roles));
-        }
-        if wanted.len() > MAX_ROLES_PER_USER {
-            problems.push(
-                FieldError::new("memberships", "length", "must list at most {max} units")
-                    .with_param("max", MAX_ROLES_PER_USER),
-            );
         }
         // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần.
         let transaction = tenant.db().begin_write().await?;

@@ -118,7 +118,9 @@ struct LiveColumn {
 
 /// Columns of `table` (empty when the table does not exist).
 async fn columns(database: &Database, table: &str) -> Result<Vec<LiveColumn>, String> {
-    let connection = database.read();
+    // Database chính: ngay sau migration, bản sao đọc trễ chưa có bảng mới — máy chủ từng từ chối khởi động vì "bảng
+    // không tồn tại".
+    let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
     // SQLite: `notnull` = 1 khi NOT NULL; khoá chính `pk > 0` cũng không nhận NULL (bảng của module luôn UUID).
     let statement = match backend {

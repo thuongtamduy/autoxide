@@ -337,3 +337,71 @@ async fn module_tat_van_don_so_doi_theo_han() {
     .await
     .unwrap();
 }
+
+/// `mail.delivery_failed` mang địa chỉ email của người nhận: ai muốn nhận nó ra ngoài (webhook, quy tắc tự động)
+/// phải tự đọc được sổ dội (`mail.bounces.read`), như `auth.user_created` đòi quyền đọc dữ liệu cá nhân. Không khai
+/// thì người chỉ có `webhooks.manage` tạo được endpoint nhận email của mọi thư bị từ chối.
+#[test]
+fn event_thu_bi_tu_choi_chi_toi_nguoi_doc_duoc_email() {
+    use autoxide_kernel::event::EventScope;
+    use autoxide_kernel::module::Module as _;
+    let manifest = crate::module().manifest();
+    let info = manifest
+        .declared_events()
+        .iter()
+        .find(|info| info.name() == "mail.delivery_failed")
+        .unwrap();
+    let readers: Vec<&str> =
+        info.reader_permissions().map(|permission| permission.name()).collect();
+    assert!(readers.contains(&"mail.bounces.read"), "{readers:?}");
+    assert_eq!(info.scope(), Some(EventScope::Tenant));
+}
+
+/// Người gửi riêng của khách phải là một hộp thư: giá trị khác bị từ chối lúc lưu (422 nêu trường), không lưu
+/// được rồi làm mọi thư của khách lỗi lúc gửi.
+#[tokio::test]
+async fn nguoi_gui_rieng_phai_la_hop_thu() {
+    use autoxide_testkit::http::StatusCode;
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("admin", 1, &["kernel.settings.manage"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let put = |value: &str| {
+            app.put("/api/v1/kernel/settings/mail.connection.smtp.from")
+                .token("admin")
+                .json(serde_json::json!({"value": value}))
+                .unchecked()
+                .send()
+        };
+        let refused = put("not a mailbox").await.unwrap();
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
+        let saved = put("Shop <no-reply@shop.example>").await.unwrap();
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
+    })
+    .await
+    .unwrap();
+}
+
+/// Thư đã xếp hàng TRƯỚC khi địa chỉ bị chặn (vd một đợt gửi hàng loạt, trong lúc đó các thư đầu dội cứng) không
+/// được gửi nữa: job kiểm lại lúc gửi.
+#[tokio::test]
+async fn thu_da_xep_hang_khong_gui_toi_dia_chi_vua_bi_chan() {
+    TestDatabase::run(async |test| {
+        let (port, received) = fake_smtp_answering(b"250 ok\r\n").await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let (mailer, worker, database) =
+            setup_with_database(test, &[("AUTOXIDE_MAIL_SMTP_URL", url.as_str())]).await;
+        let tenant = DatabaseRegistry::single(database.clone()).default_tenant();
+        mailer.send(&tenant, Mail::new("ghost@example.com", "News", "Hello")).await.unwrap();
+        // Bị chặn sau khi thư đã vào hàng đợi.
+        assert!(bounce(&bounces(1), &tenant, "ghost@example.com").await);
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        let lines = received.lock().unwrap().clone();
+        assert!(!lines.iter().any(|line| line.starts_with("RCPT TO")), "{lines:?}");
+    })
+    .await
+    .unwrap();
+}

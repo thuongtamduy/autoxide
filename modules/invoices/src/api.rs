@@ -140,12 +140,19 @@ pub struct NewDocumentLine {
     /// minor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the
     /// computed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%
     /// line never keeps it. With a tax-inclusive price, the line
-    /// total stays the line amount and the tax is taken out of it; otherwise the tax is added to it.
+    /// total stays the line amount and the tax is taken out of it; otherwise the tax is added to it. It is the VAT
+    /// only: for goods under excise tax the excise tax is part of the line's amount before VAT, not of its tax.
     pub fixed_tax: Option<Money>,
 }
 
 fn goods() -> String {
     "goods".to_owned()
+}
+
+// Mặc định của `DocumentLine::excise` khi đọc JSON của bản cũ (chưa có trường này): 0. Chỉ số đơn vị nhỏ nhất có
+// nghĩa (loại tiền của số 0 không dùng tới).
+fn zero_excise() -> Money {
+    Money::zero(autoxide_kernel::money::Currency::VND)
 }
 
 impl NewDocumentLine {
@@ -305,7 +312,8 @@ pub struct DocumentLine {
     pub quantity: String,
     pub unit_price: Money,
     pub discount: Money,
-    /// Amount before taxes.
+    /// Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+    /// tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
     pub net: Money,
     pub tax_category: Option<String>,
     /// VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
@@ -314,7 +322,11 @@ pub struct DocumentLine {
     /// enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
     #[serde(default)]
     pub vat_not_declared: bool,
+    /// VAT of the line (the excise tax is in `net`, see `excise`).
     pub tax: Money,
+    /// Excise tax of the line, already included in `net`; zero for goods without excise tax.
+    #[serde(default = "zero_excise")]
+    pub excise: Money,
     pub total: Money,
     /// The line's own price mode (`true`: its price includes tax); `null`: the document's.
     pub prices_include_tax: Option<bool>,
@@ -432,7 +444,13 @@ pub trait Invoices: Send + Sync {
 
     /// Creates a draft adjustment invoice (`direction`: `increase` / `decrease`) for the issued document
     /// `original`, lines being the difference (e.g. returned goods). Same `reference` + same content →
-    /// `Replayed`. Only issuing the draft with [`Invoices::issue`] marks the original document `adjusted`.
+    /// `Replayed`. Only issuing the draft with [`Invoices::issue`] marks the original document `adjusted`. A document
+    /// can be adjusted several times; decrease adjustments together never exceed what the original and its increase
+    /// adjustments add up to.
+    ///
+    /// Errors: `invoices.not_correctable` (409, permanent: the original is not issued, or was replaced or cancelled);
+    /// `invoices.correction_pending` (409, temporary: the original is still being sent to the tax authority through
+    /// an e-invoice provider — call again later); `invoices.adjustment_exceeds_original` (409, param `remaining`).
     async fn adjust(
         &self,
         tenant: &TenantContext,
@@ -449,7 +467,8 @@ pub trait Invoices: Send + Sync {
     /// call again); `invoices.einvoice_not_cancellable` (409, param `legal_basis`) when the document was sent,
     /// or is being sent, to the tax authority through an e-invoice provider and the seller's tax jurisdiction
     /// forbids cancelling it (Vietnam since 2025-06-01) — issue an adjustment with direction `decrease`
-    /// ([`Invoices::adjust`]) or a replacement instead; `invoices.einvoice_cancel_unsupported` (409, param
+    /// ([`Invoices::adjust`]) or a replacement instead (while it is still being sent, that answers
+    /// `invoices.correction_pending`: call again later); `invoices.einvoice_cancel_unsupported` (409, param
     /// `provider`) when the provider cannot cancel a sent invoice — adjust or replace it the same way. A document
     /// the tax authority rejected is cancelled.
     async fn cancel(
