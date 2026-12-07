@@ -569,7 +569,7 @@ impl PlansService {
             problems.push(FieldError::new(
                 "limit_key",
                 "not_allowed",
-                "only a metered price has `limit_key`",
+                "is not accepted: prices by use are not billed yet",
             ));
         }
         if !problems.is_empty() {

@@ -491,3 +491,26 @@ async fn gia_theo_luong_dung_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Thuê bao không giá trên gói có giá: kỳ gia hạn được lập trước hạn như mọi thuê bao có giá (nhắc trả, hoá đơn trước).
+#[tokio::test]
+async fn thue_bao_khong_gia_tren_goi_co_gia_lap_ky_gia_han_truoc_han() {
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 0, 0).await;
+        assign(&app, &pro, false).await;
+        let price = json!({"kind": "recurring", "interval": "month", "amount": {"amount": "199000", "currency": "VND"}});
+        ok(&app, Method::POST, &format!("/plans/plans/{}/prices", pro.0), "ops", Some(price)).await;
+        let soon = Timestamp::now() + Duration::from_hours(24);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{}'", soon.to_rfc3339()))
+            .await;
+        tick(&app).await;
+        let rows = periods(&app).await;
+        let renewal = of_kind(&rows, "renewal", "open");
+        assert_eq!(renewal.len(), 1, "{rows:?}");
+        assert_eq!(renewal[0]["amount"]["amount"], "199000");
+    })
+    .await
+    .unwrap();
+}

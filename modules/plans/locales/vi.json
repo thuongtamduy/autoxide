@@ -1,6 +1,7 @@
 {
   "field:a module or feature override needs `enabled`": "ghi đè module hay tính năng cần `enabled`",
   "field:addresses cannot be checked on this server": "máy chủ này không kiểm được địa chỉ",
+  "field:is not accepted: prices by use are not billed yet": "không nhận: giá theo lượng dùng chưa được tính tiền",
   "field:is already taken": "đã có người dùng",
   "field:is not an active price of this plan": "không phải giá đang bán của gói này",
   "field:must be 1 to 200 characters long": "phải dài 1 đến 200 ký tự",
@@ -24,7 +25,6 @@
   "field:no module declares this limit": "không module nào khai hạn mức này",
   "field:no plan open to sign-up has this code": "không có gói nào mở cho tự đăng ký mang mã này",
   "field:only a base plan can be chosen at sign-up": "chỉ gói chính mới cho chọn khi tự đăng ký",
-  "field:only a metered price has `limit_key`": "chỉ giá theo lượng dùng mới có `limit_key`",
   "field:only an active base plan can be the default": "chỉ gói chính đang bán mới là gói mặc định được",
   "field:the plan keeps each tenant in its own database: name a `dedicated` placement added with `autoxide placement add`": "gói giữ mỗi khách ở database riêng: nêu một placement `dedicated` đã thêm bằng `autoxide placement add`",
   "field:the platform tenant cannot be suspended": "không thể tạm khoá khách nền tảng",

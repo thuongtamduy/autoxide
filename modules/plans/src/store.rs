@@ -366,20 +366,17 @@ impl PlansService {
                 return Ok(());
             }
         };
-        // Thông báo (hay bằng chứng) cũ của cùng chuỗi đến sau bản mới hơn: hạn của nó sớm hơn hạn đã lưu — bỏ qua, không
-        // lùi kỳ hay huỷ thuê bao theo trạng thái đã qua. Hoàn tiền / thu hồi luôn áp.
-        // Hết hạn chỉ cũ khi là giao dịch khác bản đã lưu (cửa hàng có thể báo chính giao dịch đang lưu hết hạn sớm).
         if let Some(row) = &existing
-            && let (Some(stored), Some(sent)) = (row.expires_at, bought.expires_at)
-            && sent < stored
-            && match bought.state {
-                PurchaseState::Active => true,
-                PurchaseState::Expired => row.transaction_id != bought.transaction_id,
-                PurchaseState::Refunded | PurchaseState::Revoked => false,
-            }
+            && superseded(row, bought)
         {
             transaction.commit().await?;
             tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store purchase older than the one recorded; skipped");
+            return Ok(());
+        }
+        // Giao dịch thử qua thông báo (chuỗi đã nhận lúc cờ bật, cửa hàng gia hạn thử sau khi tắt): không áp.
+        if marker.is_some() && bought.sandbox && !self.store_sandbox {
+            transaction.commit().await?;
+            tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store test-environment notification skipped: test purchases are not accepted");
             return Ok(());
         }
         let linked = find_product(&transaction, bought.store, &bought.product_id).await?;
@@ -688,6 +685,21 @@ impl PlansService {
             .page_by(purchase::Model::UPDATED_AT, |row| row.updated_at, purchase::Model::ID, page)
             .await
     }
+}
+
+/// Giao dịch `bought` đã cũ so với dòng mua `row` đang lưu của cùng chuỗi (thông báo đến trễ, gửi lại, bằng chứng cũ):
+/// - cùng giao dịch: đã hoàn tiền / thu hồi thì bản "còn hiệu lực" hay "hết hạn" của nó đến sau là cũ — không mở lại;
+/// - giao dịch khác: chỉ cũ khi dòng đang lưu còn hiệu lực, cùng sản phẩm, và hạn của `bought` sớm hơn (gia hạn cũ, hết hạn
+///   hay hoàn tiền của kỳ trước). Mua lại sau khi hoàn tiền / hết hạn, hay đổi sản phẩm (nâng / hạ gói trong cửa hàng —
+///   cùng chuỗi, hạn có thể sớm hơn) luôn áp.
+fn superseded(row: &purchase::Model, bought: &StorePurchase) -> bool {
+    if row.transaction_id == bought.transaction_id {
+        return matches!(row.state.as_str(), "refunded" | "revoked")
+            && matches!(bought.state, PurchaseState::Active | PurchaseState::Expired);
+    }
+    row.state == state_name(PurchaseState::Active)
+        && row.product_id == bought.product_id
+        && matches!((row.expires_at, bought.expires_at), (Some(stored), Some(sent)) if sent < stored)
 }
 
 /// Sản phẩm `product_id` của cửa hàng `store` đã nối, nếu có.

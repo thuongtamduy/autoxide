@@ -37,7 +37,9 @@ impl StorePurchases for SandboxStore {
         body: &[u8],
     ) -> Result<autoxide_kernel::unstable::store::StoreNotification, autoxide_kernel::error::Error>
     {
-        self.0.notification(headers, body).await
+        let mut notification = self.0.notification(headers, body).await?;
+        notification.purchase = notification.purchase.sandbox(true);
+        Ok(notification)
     }
 }
 
@@ -488,7 +490,15 @@ async fn thong_bao_hong_gui_lai_duoc_va_thong_bao_cu_khong_lui_ky() {
             Timestamp::parse_rfc3339(sub["data"]["current_period_end"].as_str().unwrap()).unwrap();
         assert!(end > Timestamp::now() + Duration::from_hours(24 * 300), "{sub}");
         // Thông báo hết hạn của kỳ cũ (hạn 30 ngày) đến muộn: bỏ qua.
-        let stale = chain(PurchaseState::Expired, 30, "orig-1", "t1");
+        // (giao dịch trước, cùng sản phẩm với bản đang lưu, hạn sớm hơn).
+        let stale = StorePurchase::new(
+            AppStore::Apple,
+            "pro_yearly",
+            "orig-1",
+            "t1",
+            PurchaseState::Expired,
+            Some(Timestamp::now() + Duration::from_hours(24 * 30)),
+        );
         assert_eq!(
             notify(&app, "app_store", store().notification_body("n-old", &stale)).await,
             StatusCode::NO_CONTENT
@@ -522,6 +532,108 @@ async fn hai_khach_gui_cung_giao_dich_dong_thoi() {
                 );
             }
         }
+    })
+    .await
+    .unwrap();
+}
+
+fn product(name: &str, state: PurchaseState, days: i64, transaction: &str) -> StorePurchase {
+    StorePurchase::new(
+        AppStore::Apple,
+        name,
+        "orig-1",
+        transaction,
+        state,
+        Some(Timestamp::now() + Duration::from_hours(24 * days)),
+    )
+}
+
+async fn period_end(app: &TestApp) -> (String, Timestamp) {
+    let sub = ok(app, Method::GET, "/plans/subscription", "owner", None).await;
+    let end =
+        Timestamp::parse_rfc3339(sub["data"]["current_period_end"].as_str().unwrap()).unwrap();
+    (sub["data"]["status"].as_str().unwrap().to_owned(), end)
+}
+
+/// Cùng chuỗi: mua lại sau khi hoàn tiền (hạn sớm hơn hạn cũ) và đổi sản phẩm trong cửa hàng (hạn sớm hơn) vẫn áp; bản
+/// "còn hiệu lực" của giao dịch đã hoàn tiền đến trễ thì không mở lại thuê bao.
+#[tokio::test]
+async fn chuoi_mua_lai_sau_hoan_tien_va_doi_san_pham_van_ap() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let plan = setup(&app).await;
+        let link = json!({"plan_id": plan});
+        ok(&app, Method::PUT, "/plans/store/products/app_store/pro_yearly", "ops", Some(link))
+            .await;
+        // Gói năm, rồi đổi sang gói tháng trong cửa hàng (hạn sớm hơn): áp.
+        let proof = store().proof(&product("pro_yearly", PurchaseState::Active, 365, "t1"));
+        assert_eq!(claim(&app, "owner", &proof).await.0, StatusCode::OK);
+        let monthly = product("pro_monthly", PurchaseState::Active, 30, "t2");
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("x-1", &monthly)).await,
+            StatusCode::NO_CONTENT
+        );
+        let (_, end) = period_end(&app).await;
+        assert!(end < Timestamp::now() + Duration::from_hours(24 * 40), "đổi sản phẩm phải áp");
+        // Hoàn tiền giao dịch đang trả: huỷ.
+        let refunded = product("pro_monthly", PurchaseState::Refunded, 30, "t2");
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("x-2", &refunded)).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(period_end(&app).await.0, "canceled");
+        // Bản "còn hiệu lực" của chính giao dịch đã hoàn tiền đến trễ: không mở lại.
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("x-3", &monthly)).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(period_end(&app).await.0, "canceled");
+        // Mua lại (giao dịch mới, hạn 20 ngày — sớm hơn hạn đã lưu): áp.
+        let again = store().proof(&product("pro_monthly", PurchaseState::Active, 20, "t3"));
+        assert_eq!(claim(&app, "owner", &again).await.0, StatusCode::OK);
+        assert_eq!(period_end(&app).await.0, "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Thông báo môi trường thử khi máy chủ không nhận giao dịch thử (chuỗi đã gắn lúc cờ bật): không cấp hay gia hạn gói.
+#[tokio::test]
+async fn thong_bao_thu_khi_khong_nhan_giao_dich_thu_bi_bo_qua() {
+    TestDatabase::run(async |test| {
+        let app = sandbox_app(test, false).await;
+        setup(&app).await;
+        // Chuỗi đã gắn với `acme` (như lúc cờ còn bật).
+        let at = Timestamp::now();
+        let row = crate::store::entity::purchase::Model {
+            id: uuid::Uuid::now_v7(),
+            tenant_id: crate::service::key(tenant(&app, "acme").await),
+            store: "app_store".to_owned(),
+            original_transaction_id: "orig-1".to_owned(),
+            transaction_id: "t1".to_owned(),
+            product_id: "pro_monthly".to_owned(),
+            state: "expired".to_owned(),
+            expires_at: Some(at),
+            sandbox: true,
+            created_at: at,
+            updated_at: at,
+        };
+        {
+            use autoxide_kernel::db::Queries as _;
+            let transaction = autoxide_testkit::all_tenants(app.registry().control())
+                .begin_write()
+                .await
+                .unwrap();
+            transaction.insert(row).exec().await.unwrap();
+            transaction.commit().await.unwrap();
+        }
+        let renewed = bought(PurchaseState::Active, 30, "t2");
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("s-1", &renewed)).await,
+            StatusCode::NO_CONTENT
+        );
+        let (status, _) = call(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "giao dịch thử không cấp gói");
     })
     .await
     .unwrap();
