@@ -160395,7 +160395,7 @@
     },
     "/api/v1/compliance/kyc/callbacks/{provider}": {
       "post": {
-        "description": "No sign-in: the provider signs every callback; the signature is checked on the raw body before\nanything is stored. The result is processed in the background.",
+        "description": "No sign-in: the provider signs every callback; the signature is checked on the raw body before\nanything is stored, and the callback must name an attempt this tenant started with this provider. The\nresult is processed in the background.",
         "operationId": "compliance_receive_kyc_callback",
         "parameters": [
           {
@@ -160444,6 +160444,16 @@
               }
             },
             "description": "The signature is not valid; code `identity_callback_invalid`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The callback names no verification attempt this tenant started with this provider; code `compliance.kyc_callback_unknown`. Nothing is stored."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

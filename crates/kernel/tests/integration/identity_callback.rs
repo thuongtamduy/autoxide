@@ -4,20 +4,22 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Headers;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::identity::{
-    IdentityVerifier, OutcomeStatus, PartyType, VerificationMethod, VerificationRequest,
+    IdentityVerifier, OutcomeStatus, PartyType, VerificationMethod, VerificationOutcome,
+    VerificationRequest, VerificationSession, verification_disabled,
 };
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 
 // Chữ ký đúng thì nhận; sai chữ ký, thiếu chữ ký, chữ ký của thân khác, hay header chữ ký đầu không đọc được (dù bản
 // trùng phía sau đúng) đều bị từ chối với `identity_callback_invalid`.
-async fn kiem_callback(verifier: &dyn IdentityVerifier) {
+async fn kiem_callback(verifier: &dyn IdentityVerifier, tenant: TenantId) {
     let (pairs, body) = FakeIdentityVerifier::callback("ref-42");
     let good = Headers::from_pairs(pairs.clone());
-    let found = verifier.verify_signed_callback(&good, &body).await.unwrap();
+    let found = verifier.verify_signed_callback(tenant, &good, &body).await.unwrap();
     assert_eq!(found.provider_reference, "ref-42");
     assert_eq!(found.status, OutcomeStatus::Pending);
 
@@ -48,16 +50,64 @@ async fn kiem_callback(verifier: &dyn IdentityVerifier) {
         ("header chữ ký đầu không đọc được", &unreadable, &body),
     ];
     for (case, headers, body) in cases {
-        let refused = verifier.verify_signed_callback(headers, body).await.unwrap_err();
+        let refused = verifier.verify_signed_callback(tenant, headers, body).await.unwrap_err();
         assert_eq!(refused.code(), "identity_callback_invalid", "{case}");
     }
+}
+
+/// Bộ nối nhà cung cấp ký kèm khách: trả mã lượt là khách nó nhận được, để test thấy lớp bọc chuyển đúng khách.
+struct EchoTenant;
+
+#[async_trait::async_trait]
+impl IdentityVerifier for EchoTenant {
+    fn provider(&self) -> &'static str {
+        "echo"
+    }
+    fn methods(&self) -> Vec<VerificationMethod> {
+        Vec::new()
+    }
+    async fn start(&self, _: VerificationRequest) -> Result<VerificationSession, Error> {
+        Err(verification_disabled())
+    }
+    async fn fetch(&self, _: TenantId, _: &str) -> Result<VerificationOutcome, Error> {
+        Err(verification_disabled())
+    }
+    async fn verify_signed_callback(
+        &self,
+        tenant: TenantId,
+        _: &Headers,
+        _: &[u8],
+    ) -> Result<VerificationOutcome, Error> {
+        Ok(VerificationOutcome::new(tenant.to_string(), OutcomeStatus::Pending))
+    }
+}
+
+/// Lớp bọc sandbox của kernel chuyển nguyên khách nhận callback xuống bộ nối: bộ nối nào ràng chữ ký với khách
+/// thì kiểm đúng khách đó.
+#[tokio::test]
+async fn lop_boc_chuyen_dung_khach_cho_bo_noi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .provide::<dyn IdentityVerifier>(Arc::new(EchoTenant))
+            .tenant("acme")
+            .build()
+            .await
+            .unwrap();
+        let guarded = app.api::<dyn IdentityVerifier>().unwrap();
+        let acme = app.tenant("acme").await.unwrap().id();
+        let found = guarded.verify_signed_callback(acme, &Headers::new(), b"{}").await.unwrap();
+        assert_eq!(found.provider_reference, acme.to_string());
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
 async fn callback_kiem_chu_ky_o_moi_ben_cai() {
     TestDatabase::run(async |test| {
         let fake = Arc::new(FakeIdentityVerifier::new());
-        kiem_callback(fake.as_ref()).await;
+        let tenant = TenantId::from_uuid(uuid::Uuid::now_v7());
+        kiem_callback(fake.as_ref(), tenant).await;
 
         // Qua `TestApp::provide` (tức `context.provide`), kernel bọc hợp đồng đối tác bằng lớp sandbox: module dùng
         // nhận lớp bọc, và lớp bọc vẫn kiểm chữ ký thật.
@@ -71,7 +121,7 @@ async fn callback_kiem_chu_ky_o_moi_ben_cai() {
             !Arc::ptr_eq(&(fake.clone() as Arc<dyn IdentityVerifier>), &guarded),
             "not wrapped"
         );
-        kiem_callback(guarded.as_ref()).await;
+        kiem_callback(guarded.as_ref(), tenant).await;
     })
     .await
     .unwrap();
