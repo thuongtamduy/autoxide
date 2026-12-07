@@ -315,8 +315,8 @@ impl McpServer {
     /// it; a temporary failure (rate limit, server error) tells the idempotency layer not to keep the answer.
     fn note_failure(&self, caller: &Caller, error: &Error) {
         // Lỗi tool đi ra với HTTP 200 (lỗi nằm trong thân JSON-RPC), nên lớp idempotency không tự thấy đây là lỗi
-        // tạm: báo cho nó, để gửi lại cùng `Idempotency-Key` khi hết giới hạn thì tool chạy thật, như REST.
-        if super::idempotency::is_retryable(error.kind()) {
+        // tạm (giới hạn, máy chủ lỗi, trạng thái gói sẽ qua): báo cho nó, để gửi lại cùng `Idempotency-Key` khi hết giới hạn thì tool chạy thật, như REST.
+        if super::idempotency::is_retryable(error) {
             caller.retry_later.store(true, Ordering::Relaxed);
         }
         if let Some(challenge) =
@@ -616,7 +616,6 @@ impl McpServer {
         caller: &Caller,
     ) -> Result<Map<String, Value>, RpcError> {
         let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-        let language = caller.language;
         let unknown = || {
             RpcError::invalid_params(format!(
                 "Unknown prompt `{name}`. Call `prompts/list` for the prompts you may use."

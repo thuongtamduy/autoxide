@@ -13,6 +13,7 @@ use autoxide_kernel::mcp::{McpResource, NoInput, Prompt, PromptMessage, Tool};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 
@@ -201,7 +202,16 @@ async fn gioi_han_theo_khach_tinh_ca_resources_read_va_prompts_get() {
 async fn loi_tam_cua_tool_khong_bi_giu_theo_idempotency_key() {
     TestDatabase::run(async |test| {
         FLAKY_RUNS.store(0, Ordering::SeqCst);
-        let app = app(test, false).await;
+        let plan: Arc<dyn Entitlements> = Arc::new(Plan { exhausted: false });
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "clerk", 2, &["shop.read"])
+            .provide::<dyn Entitlements>(plan)
+            .provide::<dyn IdempotencyStore>(Arc::new(autoxide_testkit::MemoryIdempotencyStore::default()))
+            .module(Shop)
+            .build()
+            .await
+            .unwrap();
         let key = uuid::Uuid::now_v7().to_string();
         let mcp = app.mcp("clerk").await.unwrap().with_header("Idempotency-Key", &key);
         let call = json!({"name": "shop.flaky", "arguments": {}});

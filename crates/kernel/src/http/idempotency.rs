@@ -45,11 +45,26 @@ pub(super) struct OutcomeUnknown;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RetryLater;
 
-/// Whether an error of kind `kind` is temporary for the idempotency layer: a server error or a temporary
-/// status (429, 408, 425). A run that ended so is not kept.
-pub(super) fn is_retryable(kind: crate::error::ErrorKind) -> bool {
-    StatusCode::from_u16(kind.status())
-        .is_ok_and(|status| status.is_server_error() || is_temporary(status))
+/// Refusals caused by a state of the tenant's plan that will pass (a subscription locked to read-only, a module not
+/// in the plan yet): once it changes, the same command must run, so the refusal is not kept as the result.
+const PASSING_STATES: [&str; 2] = ["tenant_read_only", "module_not_enabled"];
+
+/// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), or
+/// a refusal by a passing state of the plan. A run that ended so is not kept.
+pub(super) fn is_retryable(error: &Error) -> bool {
+    PASSING_STATES.contains(&error.code())
+        || StatusCode::from_u16(error.kind().status())
+            .is_ok_and(|status| status.is_server_error() || is_temporary(status))
+}
+
+/// `error` as a response; marked [`RetryLater`] when it [`is_retryable`] but its status alone does not say so.
+pub(super) fn passing_refusal(error: Error) -> Response {
+    let retryable = is_retryable(&error);
+    let mut response = error.into_response();
+    if retryable {
+        response.extensions_mut().insert(RetryLater);
+    }
+    response
 }
 
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
