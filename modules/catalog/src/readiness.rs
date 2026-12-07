@@ -6,11 +6,12 @@
 //! - `missing_documents`: hàng **có điều kiện** chưa đủ giấy tờ còn hạn;
 //! - `ready`: còn lại.
 //!
-//! Tính lại khi sản phẩm, danh mục của nó, thuộc tính bắt buộc của danh mục, quy tắc hàng có điều
-//! kiện hay giấy tờ đổi, và bằng job hằng ngày cho giấy tờ hết hạn. Mở bán tính lại tại chỗ để báo
-//! đúng thứ còn thiếu.
+//! Tính lại khi sản phẩm, danh mục của nó (kể cả dời danh mục), thuộc tính bắt buộc của danh mục, quy tắc hàng có
+//! điều kiện hay giấy tờ đổi, và bằng job đầu mỗi ngày Việt Nam cho thứ đổi theo ngày (giấy tờ hết hạn, quy tắc /
+//! thuộc tính tới hay hết ngày hiệu lực). Mở bán tính lại tại chỗ để báo đúng thứ còn thiếu. Ngày so là ngày Việt
+//! Nam (`legal_day`).
 
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{Date, TimeZone, Timestamp};
 use std::collections::BTreeSet;
 
 use autoxide_kernel::db::{ControlPlane, Handle, InTenant, Queries as _, TenantTx};
@@ -211,8 +212,25 @@ pub(crate) async fn compute(
     Ok(out)
 }
 
-fn today() -> Date {
-    Timestamp::now().date_utc()
+pub(crate) fn today() -> Date {
+    legal_day(Timestamp::now())
+}
+
+/// `at` thuộc giờ đầu tiên của ngày Việt Nam (00:00–00:59): lượt job hằng ngày làm việc ở giờ này.
+pub(crate) fn starts_legal_day(at: Timestamp) -> bool {
+    at.to_local(&legal_zone()).time().hour() == 0
+}
+
+/// Múi giờ của ngày luật (dữ liệu múi giờ đóng gói sẵn nên luôn có; UTC chỉ để không phải `unwrap`).
+fn legal_zone() -> TimeZone {
+    TimeZone::get("Asia/Ho_Chi_Minh").unwrap_or(TimeZone::UTC)
+}
+
+/// Ngày (theo lịch) của thời điểm `at` để so với ngày hiệu lực của quy tắc và hạn giấy tờ: ngày theo giờ Việt Nam
+/// (gói quy tắc `vn`, giấy tờ do cơ quan Việt Nam cấp), như ngày luật của `promotions` và ngày thuế của `tax` —
+/// không phải ngày UTC (trễ 7 giờ: quy tắc cấm từ 01/01 chỉ áp từ 07:00 sáng). Việt Nam không đổi giờ theo mùa.
+pub(crate) fn legal_day(at: Timestamp) -> Date {
+    at.date_in(&legal_zone())
 }
 
 impl CatalogService {

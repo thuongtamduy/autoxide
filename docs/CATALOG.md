@@ -62,7 +62,14 @@ refused (`catalog.category_cycle`). Filtering products by a category includes it
   `catalog.documents.manage`), e.g. an alcohol retail licence.
 - Every product has a **readiness**: `restricted` (prohibited goods), `missing_attributes`,
   `missing_documents` or `ready`. Only `ready` products go on sale. Filter with `?readiness=` and count
-  with `GET /products/counts?group_by=readiness`. Expired documents are noticed by a daily job.
+  with `GET /products/counts?group_by=readiness`. Readiness is recomputed when a product, its categories
+  (including moving a category), a category's required attributes or restrictions, or documents change, and
+  at the start of every day in Vietnam for what changes by date: expired documents, and rules or required
+  attributes that start or stop applying that day. A product on sale that is no longer `ready` is taken off
+  sale (`inactive`); the seller puts it back on sale once it is ready again. Dates are compared in Vietnam's
+  time zone.
+- A variant that is a component of a bundle cannot be deleted (`catalog.variant_in_bundle`); remove it from the
+  bundle first.
 - Going on sale also checks that the tax category exists in the tax engine for the unit's tax
   profile (`catalog.tax_category_unknown`).
 
