@@ -318,8 +318,12 @@ has the id of the tenant. `modules/notes` is the full example.
   empty is nobody's, so depth `own` does not reach it — the same as the list)
   and answer 404 when it fails with `org_out_of_scope` — never reveal that a record exists. Write
   with `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **inside** the write
-  transaction: it also refuses a unit that is pending, suspended or archived, or lies below one
-  (`org_frozen`). Jobs and event handlers, which have no `Principal`, call
+  transaction: depth `own` reaches the caller's own records there only inside the branch of its
+  unit (reading reaches them anywhere), and it also refuses a unit that is pending, suspended or
+  archived, or lies below one (`org_frozen`). An early check before the expensive part (an upload),
+  or a write whose transaction runs where there is no `Principal`, uses
+  `require_write_at_unlocked(&tenant.db().read(), …)` — never `require_at`, which is the
+  read rule. Jobs and event handlers, which have no `Principal`, call
   `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
 - **Creating.** The caller names the unit (`org_id`); outside their scope it is `403
   org_out_of_scope`. When they omit it, use `principal.default_unit(&NOTES_WRITE)?`: their only unit,

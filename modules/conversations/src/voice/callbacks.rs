@@ -329,6 +329,8 @@ impl ConversationsService {
         principal.require_at(&read, &CALL, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { callback_not_found(id) } else { error }
         })?;
+        // Mọi chỗ gọi (đóng, gọi lại) đều ghi: thấy được (không thì 404 ở trên) còn phải qua luật ghi.
+        principal.require_write_at_unlocked(&tenant.db().read(), &CALL, target).await?;
         Ok(row)
     }
 

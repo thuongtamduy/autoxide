@@ -54,8 +54,13 @@ impl SupportService {
         let Some(them) = authenticator.principal_of(tenant, user).await? else {
             return Ok(false);
         };
+        // Luật ghi: người được giao / định tuyến tới phải trả lời được phiếu ở nút này (độ sâu `own` chỉ trong nhánh
+        // của nó), không thì phiếu kẹt ở người bị 403 khi trả lời.
         let target = OrgTarget::new(org, Some(user));
-        Ok(them.require_at(&tenant.db().read(), &TICKETS_REPLY, target).await.is_ok())
+        Ok(them
+            .require_write_at_unlocked(&tenant.db().read(), &TICKETS_REPLY, target)
+            .await
+            .is_ok())
     }
 
     /// Người được giao bằng tay: chính người gọi, hay người làm được phiếu ở nút của phiếu.

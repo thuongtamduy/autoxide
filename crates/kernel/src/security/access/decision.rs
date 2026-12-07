@@ -125,27 +125,36 @@ impl Reach {
         condition
     }
 
-    /// Whether record `target` is inside this part, with the same meaning as [`condition`](Self::condition).
+    /// Whether record `target` is inside this part. For [`Purpose::Read`] the meaning is exactly the SQL condition
+    /// ([`condition_on`](Self::condition_on)); [`Purpose::Write`] narrows depth `own` (see there).
     pub(super) async fn covers<D: crate::db::Executor>(
         &self,
         db: &D,
         target: OrgTarget,
+        purpose: Purpose,
     ) -> Result<bool, Error> {
         // Loại có cột chủ: chỉ bản ghi của chính người gọi (chủ trống là của không ai — như điều kiện SQL có cột chủ);
         // loại không có khái niệm chủ: `own` như `unit` ở nút của grant.
-        let owned = match (target.has_owner, target.owner) {
-            (true, Some(owner)) => !self.owns.is_empty() && owner == self.user,
-            (true, None) => false,
+        let mine = target.has_owner && !self.owns.is_empty() && target.owner == Some(self.user);
+        let owned = match (target.has_owner, purpose) {
+            (true, Purpose::Read) => mine,
+            (true, Purpose::Write) => mine && self.owns.contains(&target.org),
             (false, _) => self.owns.contains(&target.org),
         };
         // `known`: đơn vị đích đã được chứng minh là một nút của khách (nằm trong grant, hay trong nhánh
-        // qua bảng closure). Quyền toàn khách, hay `own` theo chủ bản ghi, không nói gì về đơn vị — một ID
+        // qua bảng closure). Quyền toàn khách, hay `own` theo chủ bản ghi khi đọc, không nói gì về đơn vị — một ID
         // ngẫu nhiên hay của khách khác vẫn qua (PT-8): khi đó phải tra cây.
         let mut known = self.units.contains(&target.org) || self.owns.contains(&target.org);
         let mut allowed = self.everywhere || owned || self.units.contains(&target.org);
-        if !allowed && !self.subtrees.is_empty() {
-            allowed = OrgTree::is_within(db, self.tenant, target.org, &self.subtrees).await?;
-            known = allowed;
+        if !allowed {
+            // Ghi bản ghi của mình: đích phải trong nhánh của nút grant `own` — tra cùng một câu với `subtree`.
+            let own_branches: &[OrgId] =
+                if purpose == Purpose::Write && mine { &self.owns } else { &[] };
+            let branches: Vec<OrgId> = self.subtrees.iter().chain(own_branches).copied().collect();
+            if !branches.is_empty() {
+                allowed = OrgTree::is_within(db, self.tenant, target.org, &branches).await?;
+                known = allowed;
+            }
         }
         if allowed && let Some(fence) = self.fence {
             allowed = OrgTree::is_within(db, self.tenant, target.org, &[fence]).await?;
@@ -159,6 +168,16 @@ impl Reach {
         }
         Ok(allowed)
     }
+}
+
+/// What a per-record check is for. The two differ only at depth `own`: READING reaches the caller's own records
+/// wherever they sit (the list condition says the same), while WRITING (create, move, change, delete) a record of
+/// the caller's own needs the target unit inside the branch of the `own` grant — otherwise `own` at one unit would
+/// let its holder put records at any unit of the tenant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Purpose {
+    Read,
+    Write,
 }
 
 impl Principal {
@@ -183,16 +202,39 @@ impl Principal {
         })
     }
 
-    /// The single decision function for one record: whether the caller may use `permission` on `target`.
+    /// The single decision function for READING one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
-    /// [`scope`](Self::scope), generated from the same rule.
+    /// [`scope`](Self::scope), generated from the same rule. A write narrows depth `own` further
+    /// ([`require_write_at`](Self::require_write_at)).
     pub async fn check<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         db: &D,
         permission: &P,
         target: OrgTarget,
     ) -> Result<Decision, Error> {
-        let permission = permission.as_ref();
+        self.decide(db, permission.as_ref(), target, Purpose::Read).await
+    }
+
+    /// [`check`](Self::check) for WRITING the record (depth `own` only inside the branch of its unit), without the
+    /// `org_frozen` check of [`require_write_at`](Self::require_write_at): for the kernel's own decisions that are a
+    /// write on the record without writing it here (who may manage its shares).
+    pub(crate) async fn check_write<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        target: OrgTarget,
+    ) -> Result<Decision, Error> {
+        self.decide(db, permission, target, Purpose::Write).await
+    }
+
+    // Một hàm quyết định cho cả đọc và ghi; `purpose` chỉ khác ở độ sâu `own` (`Reach::covers`).
+    async fn decide<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<Decision, Error> {
         let db = &crate::db::Via::of(db);
         let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
         self.fresh_for(permission)?;
@@ -200,7 +242,11 @@ impl Principal {
         if self.fenced_out(permission) {
             return Ok(Decision::OutOfScope);
         }
-        Ok(if reach.covers(db, target).await? { Decision::Allow } else { Decision::OutOfScope })
+        Ok(if reach.covers(db, target, purpose).await? {
+            Decision::Allow
+        } else {
+            Decision::OutOfScope
+        })
     }
 
     /// The SQL condition that restricts a list to the part `permission` allows, on columns given as
@@ -245,26 +291,24 @@ impl Principal {
         Ok(crate::db::Cond::from_condition(condition))
     }
 
-    /// Checks `permission` on a record (read / edit / delete) or the target node of a create / move command:
-    /// missing permission -> `permission_denied`; outside the scope -> `org_out_of_scope`. For a read outside
-    /// the scope the service returns 404 instead of this error (the record's existence is not revealed).
+    /// Checks `permission` for READING a record: missing permission -> `permission_denied`; outside the scope ->
+    /// `org_out_of_scope` (the service usually returns 404 instead, so the record's existence is not revealed).
+    /// Depth `own` reaches the caller's own records at any unit, as the list does. A command that writes (create,
+    /// move, change, delete) checks with [`require_write_at`](Self::require_write_at).
     pub async fn require_at<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         db: &D,
         permission: &P,
         target: OrgTarget,
     ) -> Result<(), Error> {
-        let permission = permission.as_ref();
-        let db = &crate::db::Via::of(db);
-        match self.check(db, permission, target).await? {
-            Decision::Allow => Ok(()),
-            Decision::Missing => Err(self.refuse(permission)),
-            Decision::OutOfScope => Err(org_out_of_scope(target.org, permission)),
-        }
+        self.require_for(db, permission.as_ref(), target, Purpose::Read).await
     }
 
-    /// Like [`require_at`](Self::require_at), plus: the target node and all its ancestors must be active
-    /// (otherwise `org_frozen`). Call it INSIDE the module's write transaction.
+    /// Checks `permission` for WRITING a record — the record changed or deleted, or the target unit of a create /
+    /// move command: like [`require_at`](Self::require_at), except that depth `own` reaches the caller's own
+    /// records only inside the branch of the unit where it is held (otherwise `org_out_of_scope`), plus: the target
+    /// unit and all its ancestors must be active (otherwise `org_frozen`). Call it INSIDE the module's write
+    /// transaction.
     pub async fn require_write_at<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         transaction: &D,
@@ -273,8 +317,42 @@ impl Principal {
     ) -> Result<(), Error> {
         let permission = permission.as_ref();
         let transaction = &crate::db::Via::of(transaction);
-        self.require_at(transaction, permission, target).await?;
+        self.require_for(transaction, permission, target, Purpose::Write).await?;
         OrgTree::ensure_writable(transaction, self.tenant_id(), target.org).await
+    }
+
+    /// [`require_write_at`](Self::require_write_at) on a connection without a write transaction and without
+    /// locking (as [`OrgTree::ensure_writable_unlocked`]): the early check of a write before the expensive part
+    /// (an upload, a call to a provider), or the only check of a write whose transaction runs in code that has
+    /// no `Principal` (shared with a job). A read connection may be a replica that lags behind, so where the
+    /// service opens the write transaction itself it checks again with `require_write_at` inside it.
+    pub async fn require_write_at_unlocked<
+        D: crate::db::Executor,
+        P: AsRef<Permission> + ?Sized,
+    >(
+        &self,
+        db: &D,
+        permission: &P,
+        target: OrgTarget,
+    ) -> Result<(), Error> {
+        let permission = permission.as_ref();
+        let db = &crate::db::Via::of(db);
+        self.require_for(db, permission, target, Purpose::Write).await?;
+        OrgTree::ensure_writable_unlocked(db, self.tenant_id(), target.org).await
+    }
+
+    async fn require_for<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<(), Error> {
+        match self.decide(db, permission, target, purpose).await? {
+            Decision::Allow => Ok(()),
+            Decision::Missing => Err(self.refuse(permission)),
+            Decision::OutOfScope => Err(org_out_of_scope(target.org, permission)),
+        }
     }
 
     /// Checks that the caller holds `permission` at the tenant's root node: a grant held through the

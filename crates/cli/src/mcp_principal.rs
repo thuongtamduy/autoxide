@@ -31,6 +31,7 @@ const SCOPE_CALLS: &[&str] = &[
     "scope_condition(",
     "require_at(",
     "require_write_at(",
+    "require_write_at_unlocked(",
     // Bản kèm chia sẻ bản ghi (`share.rs`): cùng ý nghĩa, đọc / ghi theo nút hay theo bản ghi được chia sẻ.
     "scope_on(",
     "require_on(",

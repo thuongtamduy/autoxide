@@ -264,6 +264,9 @@ impl ConversationsService {
         call_id: Uuid,
     ) -> Result<Call, Error> {
         let row = self.scoped_call(tenant, principal, call_id, &VOICE_MANAGE).await?;
+        // Thấy được (không thì 404 ở trên) nhưng xoá là ghi: luật ghi.
+        let target = call_target(&row);
+        principal.require_write_at_unlocked(&tenant.db().read(), &VOICE_MANAGE, target).await?;
         self.erase_recording(tenant, Actor::from(principal), &row, "request").await?;
         // Cuộc trò chuyện đã bị xoá theo hạn lưu thì dòng đi cùng bản ghi (`clear_recording`): trả dòng đã xoá dấu vết.
         match self.call(tenant, call_id).await {
@@ -285,7 +288,7 @@ impl ConversationsService {
         permission: &autoxide_kernel::access::Permission,
     ) -> Result<Call, Error> {
         let row = self.call(tenant, call_id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), row.agent_user_id);
+        let target = call_target(&row);
         principal.require_at(&tenant.db().read(), permission, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { call_not_found(call_id) } else { error }
         })?;
@@ -618,4 +621,9 @@ pub(crate) async fn erase_provider_copies(
         tracing::info!(tenant_id = %tenant.id(), recordings = count, "provider call recordings deleted before tenant erasure");
     }
     Ok(count)
+}
+
+/// Đích kiểm quyền của cuộc gọi: nút của nó, chủ là nhân viên nghe máy.
+fn call_target(row: &Call) -> OrgTarget {
+    OrgTarget::new(OrgId::from_uuid(row.org_id), row.agent_user_id)
 }

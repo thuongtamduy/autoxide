@@ -15,7 +15,8 @@ matches the code on `develop`; a short list of things that are *not built yet* i
   assigned at the root unit).
 - A **membership** gives a user roles at a node of the organization tree. A permission marked *scoped* can be
   given with a **scope** (depth): `own` (records you own), `unit` (this node), `subtree` (this node and below),
-  `tenant` (everything). A permission that is not scoped is only granted at `tenant`.
+  `tenant` (everything). A permission that is not scoped is only granted at `tenant`. With `own` you read your
+  records wherever they sit, but create, move, change or delete them only at this node and below.
 - Permissions are **not** in the access token. The token carries identity only; roles, denies, conditions and
   key limits are loaded on every request, so a change applies to the next request.
 - Every endpoint declares who may call it in OpenAPI (`x-permissions` or `x-public`), and a gate test checks

@@ -21,6 +21,7 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectSt
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::decision::Purpose;
 use super::{Decision, Grants, OrgTarget, Permission, Principal, org_out_of_scope};
 use crate::error::Error;
 use crate::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
@@ -317,8 +318,8 @@ impl Principal {
         subjects
     }
 
-    /// The single decision for one shareable record `id` of kind `kind`, whose unit and owner are `target`: like
-    /// [`check`](Self::check), plus the shares of the record (and, for an API key for selected records, only
+    /// The single decision for READING one shareable record `id` of kind `kind`, whose unit and owner are `target`:
+    /// like [`check`](Self::check), plus the shares of the record (and, for an API key for selected records, only
     /// what is shared with the key).
     #[autoxide_macros::unstable_pub]
     pub async fn check_on<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
@@ -329,13 +330,25 @@ impl Principal {
         id: Uuid,
         target: OrgTarget,
     ) -> Result<Decision, Error> {
-        let permission = permission.as_ref();
+        self.decide_on(db, permission.as_ref(), (kind, id), target, Purpose::Read).await
+    }
+
+    // `check_on` cho đọc hay ghi: `purpose` chỉ đổi phần theo grant (độ sâu `own`, `Reach::covers`); chia sẻ mở bản
+    // ghi theo quan hệ đã khai như nhau ở cả hai đường.
+    async fn decide_on<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        (kind, id): (&ShareKind, Uuid),
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<Decision, Error> {
         let db = &crate::db::Via::of(db);
         let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);
         let tenant = self.tenant_id();
-        let mut allowed = reach.covers(db, target).await?;
+        let mut allowed = reach.covers(db, target, purpose).await?;
         if !allowed && !relations.is_empty() {
             allowed = is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
             if allowed && let Some(fence) = self.fence() {
@@ -362,16 +375,28 @@ impl Principal {
         id: Uuid,
         target: OrgTarget,
     ) -> Result<(), Error> {
-        let permission = permission.as_ref();
-        match self.check_on(db, permission, kind, id, target).await? {
+        self.require_on_for(db, permission.as_ref(), (kind, id), target, Purpose::Read).await
+    }
+
+    async fn require_on_for<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        record: (&ShareKind, Uuid),
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<(), Error> {
+        match self.decide_on(db, permission, record, target, purpose).await? {
             Decision::Allow => Ok(()),
             Decision::Missing => Err(self.refuse(permission)),
             Decision::OutOfScope => Err(org_out_of_scope(target.org, permission)),
         }
     }
 
-    /// [`require_on`](Self::require_on), plus the record's unit and its ancestors must be active (otherwise
-    /// `org_frozen`). Call it INSIDE the module's write transaction.
+    /// [`require_on`](Self::require_on) for WRITING the record: depth `own` reaches the caller's own records only
+    /// inside the branch of its unit, as in [`require_write_at`](Self::require_write_at) (a share still opens the
+    /// record by its relation), plus the record's unit and its ancestors must be active (otherwise `org_frozen`).
+    /// Call it INSIDE the module's write transaction.
     #[autoxide_macros::unstable_pub]
     pub async fn require_write_on<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
@@ -383,7 +408,7 @@ impl Principal {
     ) -> Result<(), Error> {
         let permission = permission.as_ref();
         let transaction = &crate::db::Via::of(transaction);
-        self.require_on(transaction, permission, kind, id, target).await?;
+        self.require_on_for(transaction, permission, (kind, id), target, Purpose::Write).await?;
         OrgTree::ensure_writable(transaction, self.tenant_id(), target.org).await
     }
 

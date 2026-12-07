@@ -500,7 +500,7 @@ pub(crate) struct AltRequest {
     responses(
         (status = 200, description = "The item after the change, with `alts`.", body = autoxide_kernel::response::Data<MediaItemResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `media.write`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `media.write` or `media.read`; code `permission_denied`. Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No media item has this id; code `media.item_not_found`.", body = Problem),
         (status = 409, description = "The item is in the trash; code `media.item_in_trash`. Restore it with `POST /api/v1/media/{id}/restore`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the item changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
@@ -539,7 +539,7 @@ pub(crate) async fn set_alt(
     responses(
         (status = 200, description = "The item after the change, with `alts`.", body = autoxide_kernel::response::Data<MediaItemResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `media.write`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `media.write` or `media.read`; code `permission_denied`. Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No media item has this id; code `media.item_not_found`.", body = Problem),
         (status = 409, description = "The item is in the trash; code `media.item_in_trash`. Restore it with `POST /api/v1/media/{id}/restore`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the item changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
@@ -628,7 +628,7 @@ pub(crate) async fn restore_item(
     responses(
         (status = 204, description = "Deleted for good."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `media.purge`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `media.purge`; code `permission_denied`. Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No media item has this id (or it was already deleted); code `media.item_not_found`.", body = Problem),
         (status = 409, description = "The item is not in the trash; code `media.item_not_in_trash`.", body = Problem),
     )

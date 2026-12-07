@@ -274,6 +274,8 @@ impl Shares {
     // Người gọi tự với tới bản ghi bằng PHẠM VI của mình (không nhờ chia sẻ) với `permission`. Chỉ người như vậy
     // quản lý chia sẻ và trao quyền: người được chia (kể cả `editor`, kể cả chia có hạn) không chia tiếp, không tự gia
     // hạn, không thu hồi chia sẻ của người khác. Key chỉ bản ghi đã chọn bị đóng ở đường này.
+    // Theo luật GHI (`check_write`): đổi ai được vào bản ghi là ghi lên bản ghi — không thì người giữ `own` ở A tự chia
+    // `editor` cho mình (hay người khác) để sửa bản ghi của mình nằm ngoài nhánh A, điều `require_write_at` chặn.
     async fn holds(
         &self,
         tenant: &TenantContext,
@@ -282,7 +284,7 @@ impl Shares {
         target: crate::access::OrgTarget,
     ) -> Result<bool, Error> {
         let read = tenant.db().read();
-        Ok(principal.check(&read, permission, target).await? == Decision::Allow)
+        Ok(principal.check_write(&read, permission, target).await? == Decision::Allow)
     }
 
     // Quản lý chia sẻ của bản ghi: permission quản lý của loại (thiếu → 403 trước khi tra bản ghi, nên không lộ bản

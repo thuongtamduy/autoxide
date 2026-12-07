@@ -187979,7 +187979,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.reply` or `conversations.manage`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.reply` or `conversations.manage`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -188107,7 +188107,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.manage`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.manage`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -188222,7 +188222,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.manage`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.manage`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -188498,7 +188498,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.reply`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -188605,7 +188605,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.reply`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -188917,7 +188917,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.reply`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -189072,7 +189072,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.reply`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -189451,7 +189451,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.reply`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -189665,7 +189665,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.call` there; code `permission_denied` or `org_out_of_scope`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `conversations.call` there; code `permission_denied`, `org_out_of_scope` or `org_frozen` (the unit is not active). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -189769,7 +189769,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.voice.manage` there; code `permission_denied` or `org_out_of_scope`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `conversations.voice.manage` there; code `permission_denied`, `org_out_of_scope` or `org_frozen` (the unit is not active). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -189884,7 +189884,7 @@
                 }
               }
             },
-            "description": "Missing permission `conversations.voice.manage` there; code `permission_denied` or `org_out_of_scope`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `conversations.voice.manage` there; code `permission_denied`, `org_out_of_scope` or `org_frozen` (the unit is not active). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "422": {
             "content": {
@@ -234122,7 +234122,7 @@
                 }
               }
             },
-            "description": "Missing permission `media.write` (code `permission_denied`), or not in the chosen unit (code `org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `media.write` (code `permission_denied`), not in the chosen unit (code `org_out_of_scope`), or the unit is not active (code `org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "409": {
             "content": {
@@ -234798,7 +234798,7 @@
                 }
               }
             },
-            "description": "Missing permission `media.write` (code `permission_denied`), or the image is private and may not be sent (code `media.ai_private_not_allowed`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `media.write` or `media.read` (code `permission_denied`), or the image is private and may not be sent (code `media.ai_private_not_allowed`). Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -234978,7 +234978,7 @@
                 }
               }
             },
-            "description": "Missing permission `media.write`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `media.write` or `media.read`; code `permission_denied`. Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -235158,7 +235158,7 @@
                 }
               }
             },
-            "description": "Missing permission `media.write`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `media.write` or `media.read`; code `permission_denied`. Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -235827,7 +235827,7 @@
                 }
               }
             },
-            "description": "Missing permission `media.purge`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `media.purge`; code `permission_denied`. Codes `org_out_of_scope` (the item's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
