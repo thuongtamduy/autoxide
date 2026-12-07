@@ -320,6 +320,11 @@ impl Tool {
         self
     }
 
+    /// Whether the tool is only for password sessions (see [`not_for_api_keys`](Self::not_for_api_keys)).
+    pub fn is_not_for_api_keys(&self) -> bool {
+        self.not_for_api_keys
+    }
+
     /// Xem [`for_any_signed_in`](Self::for_any_signed_in).
     pub fn is_for_any_signed_in(&self) -> bool {
         self.any_signed_in
