@@ -361,9 +361,11 @@ has no public fields) and for some operations types; the rest of the stable tier
 A module reaches the data of the tenant it is handed through `tenant.db()`, and the control-plane tables it owns
 through `ControlPlane`. Anything wider goes through a door with its own name:
 
-- sweeping every tenant of one database: `ControlPlane::all_tenants`, `JobContext::all_tenants` (a job of the whole
-  database), `UpgradeContext::all_tenants` (a data upgrade), each with a reason in a few words and counted in
+- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`, with a declared `CrossTenant`
+  reason (see below); of the database a job of the whole database runs on: `JobContext::all_tenants`; each counted in
   `kernel_all_tenant_queries{module}`;
+- a data upgrade (`UpgradeContext::all_tenants`) rewrites the rows of every tenant by design, like a migration, and
+  takes a reason in a few words without declaring it;
 - opening another tenant, the platform tenant, every tenant, every database or every file store:
   `unstable::tenancy::TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
   `shared_file_store`, `every_file_store`), from `context.kernel::<TenantDirectory>()` or `DormantContext::tenants()`.
@@ -378,7 +380,8 @@ feature on for its tests.
 Still open before 1.0 (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
 and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
 `JobContext::database` still reach a raw database, `Database::connect` is public and its raw connections open with the
-feature `unstable`, and the three `all_tenants` take a free-form reason rather than a declared `CrossTenant`. New code
+feature `unstable`, and `ControlPlane::all_tenants` and `JobContext::all_tenants` still take a free-form reason rather
+than a declared `CrossTenant` (`ControlPlane::sweep_all_tenants` already does). New code
 uses `TenantDirectory`; the rest leaves the module-facing API before 1.0.
 
 **What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a
