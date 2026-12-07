@@ -185,6 +185,7 @@ autoxide_kernel::i18n
 
 # ---- đa khách ----
 autoxide_kernel::tenancy::TenantContext
+autoxide_kernel::tenancy::CrossTenant
 autoxide_kernel::tenancy::TenantId
 autoxide_kernel::tenancy::OrgId
 autoxide_kernel::tenancy::OrgTree

@@ -165,6 +165,7 @@ impl Module for PlansModule {
             acceptance: context.require::<dyn autoxide_compliance::api::AcceptanceGate>().ok(),
             guard: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?,
             signup: config.signup.clone(),
+            store_sandbox: config.store_sandbox,
             // Cửa hàng ứng dụng (bước 69 P4): module kết nối đăng ký TRƯỚC `plans` góp vào.
             stores: context.contributions::<dyn autoxide_kernel::unstable::store::StorePurchases>(),
         });

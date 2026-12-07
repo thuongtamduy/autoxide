@@ -257,3 +257,24 @@ async fn migrate_luc_khoi_dong_nang_ca_placement() {
     .await
     .unwrap();
 }
+
+/// Không ghi được file mật khẩu tự sinh: không tạo quản trị viên (không thì mật khẩu mất, lần chạy sau thấy "đã có
+/// quản trị viên" và không làm gì); sửa đường dẫn rồi chạy lại là có quản trị viên và file (rà core K4).
+#[tokio::test]
+async fn khong_ghi_duoc_file_mat_khau_thi_khong_tao_quan_tri_vien() {
+    TestDatabase::run(async |test| {
+        let dir = scratch();
+        // Ở đúng đường dẫn file mật khẩu là một thư mục: không mở file để ghi được.
+        std::fs::create_dir_all(dir.join("initial-admin-password")).unwrap();
+        let failed = start_and_stop(settings_in(&dir, test.url(), &[])).await.unwrap_err();
+        assert!(failed.contains("cannot write"), "{failed}");
+
+        std::fs::remove_dir(dir.join("initial-admin-password")).unwrap();
+        start_and_stop(settings_in(&dir, test.url(), &[])).await.unwrap();
+        let written = std::fs::read_to_string(dir.join("initial-admin-password")).unwrap();
+        assert!(written.starts_with(&format!("{EMAIL}\n")), "{written}");
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}

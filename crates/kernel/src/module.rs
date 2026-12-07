@@ -163,6 +163,8 @@ pub struct StartContext<'a> {
     resource_events: &'a [crate::resource::ResourceEvent],
     verification: &'a crate::access::PostingVerification,
     tenancy: &'a crate::tenancy::DatabaseRegistry,
+    /// The cross-tenant reasons the module declares (`Manifest::cross_tenant`), for its `TenantDirectory`.
+    cross_tenant: Vec<crate::tenancy::CrossTenant>,
     org_settings: &'a crate::tenancy::OrgSettingCatalog,
     entitlements: &'a crate::entitlement::EntitlementsHandle,
     counters:
@@ -191,6 +193,15 @@ impl StartContext<'_> {
     /// through [`database`](Self::database).
     pub(crate) fn tenancy(&self) -> crate::tenancy::DatabaseRegistry {
         self.tenancy.clone()
+    }
+
+    /// The module's door to other tenants, limited to the reasons it declares.
+    pub(crate) fn tenant_directory(&self) -> crate::tenancy::TenantDirectory {
+        crate::tenancy::TenantDirectory::new(
+            self.tenancy.clone(),
+            self.module,
+            self.cross_tenant.iter().copied(),
+        )
     }
 
     /// The per-node settings that every module has declared (`Manifest::org_settings`), for modules to store
@@ -235,10 +246,9 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// The program's database (the control database: a read pool and a write pool). For things that are
-    /// truly installation-wide (e.g. the root signing key); tenant-level data goes through `TenantContext`
-    /// (step 33).
-    pub fn database(&self) -> &Database {
+    // Database điều khiển thô, không lọc khách: chỉ kernel dùng (module đi qua `ControlPlane`, `tenant.db()` hay
+    // `TenantDirectory`).
+    pub(crate) fn database(&self) -> &Database {
         self.database
     }
 

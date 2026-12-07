@@ -39,6 +39,7 @@ use crate::secret::SecretKey;
 use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage};
 
 mod chain;
+pub use chain::ChildTenant;
 
 /// Purpose (AAD of `Sealer`) of the placement connection URL; the row is the placement ID.
 pub const PLACEMENT_URL: &str = "kernel.placement_url";

@@ -43,7 +43,7 @@ Mục tiêu đo được khi xong G1 + G2:
   lọt ra `api`. `tower` (dùng trong test của module) → chỉ ở `[dev-dependencies]`, testkit có hàm gửi request thay nó.
 - **Thư viện có lớp của kernel**: `sea-orm`, `sea-query`, `sqlx`, `axum`, `axum-core`, `http`, `tower`, `utoipa`,
   `utoipa-axum`, `validator`, `jiff`, `async-trait`. Module không khai; kernel và testkit không lộ kiểu của chúng ở hạng ổn
-  định. Danh sách nằm ở **một** chỗ (`xtask/wrapped-libraries.txt`) cho cả `xtask check`, `check-module` và kiểm rustdoc.
+  định. Danh sách nằm ở **một** chỗ (`crates/cli/wrapped-libraries.txt`) cho cả `xtask check`, `check-module` và kiểm rustdoc.
 - **Thư viện riêng của module** (`reqwest`, `lettre`, `image`, `argon2`…): module tự khai, tự nâng; không lọt ra `api` của
   module. Không níu ai, nên không bọc.
 
@@ -606,7 +606,7 @@ kernel, giá trị ở bảng của `organizations`, kế thừa theo cây). Đ�
 
 | Luật                                 | Kiểm gì                                                                                    | Nơi chạy                         |
 | ------------------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------- |
-| `wrapped-libraries`                  | Module khai thư viện trong `xtask/wrapped-libraries.txt` → đỏ, trừ module trong baseline đang giảm | `xtask check`, `check-module`    |
+| `wrapped-libraries`                  | Module khai thư viện trong `crates/cli/wrapped-libraries.txt` → đỏ, trừ module trong baseline đang giảm | `xtask check`, `check-module`    |
 | `private-paths`                      | Mã viết tay chứa `__private::`                                                             | `xtask check`, `check-module`    |
 | `stable-signatures`                  | rustdoc JSON của kernel/testkit (feature mặc định): item công khai có kiểu từ thư viện bọc | `xtask check` (job riêng ở CI nếu chậm) |
 | `exhaustive`                         | enum/struct công khai mới thiếu `#[non_exhaustive]` hay không có trong danh sách cho phép  | `xtask check`                    |

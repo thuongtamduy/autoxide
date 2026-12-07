@@ -412,6 +412,33 @@ fn check_combination(options: &[OptionDetail], ids: &[Uuid]) -> Result<(), Error
     }
 }
 
+/// Biến thể trong `ids` còn là thành phần của một combo thì không xoá được (`catalog.variant_in_bundle`): combo
+/// trỏ tới biến thể không còn thì bán ra không trừ được kho, không chụp được giá thành phần.
+async fn ensure_not_in_bundle(transaction: &TenantTx, ids: &[Uuid]) -> Result<(), Error> {
+    // Khoá biến thể trước khi đọc thành phần: lệnh sửa thành phần cũng khoá biến thể thành phần, nên một combo đang
+    // được ghi thêm biến thể này thì lệnh xoá chờ nó commit rồi mới đọc (và thấy) thành phần đó.
+    transaction
+        .find::<VariantRow>()
+        .filter(VariantRow::ID.is_in(ids.iter().copied()))
+        .for_update()
+        .order_asc(VariantRow::ID)
+        .all()
+        .await?;
+    let used = transaction
+        .find::<BundleComponentRow>()
+        .filter(BundleComponentRow::COMPONENT_VARIANT_ID.is_in(ids.iter().copied()))
+        .order_asc(BundleComponentRow::ID)
+        .limit(1)
+        .all()
+        .await?;
+    match used.first() {
+        Some(part) => {
+            Err(errors::variant_in_bundle(part.component_variant_id, part.bundle_variant_id))
+        }
+        None => Ok(()),
+    }
+}
+
 /// Xoá mọi phần của sản phẩm `product_id` (khi xoá sản phẩm).
 pub(crate) async fn delete_product_parts(
     transaction: &TenantTx,
@@ -426,6 +453,7 @@ pub(crate) async fn delete_product_parts(
         .into_iter()
         .map(|(id,)| id)
         .collect();
+    ensure_not_in_bundle(transaction, &variant_ids).await?;
     transaction
         .delete::<BundleComponentRow>()
         .filter(BundleComponentRow::BUNDLE_VARIANT_ID.is_in(variant_ids))
@@ -846,6 +874,7 @@ impl CatalogService {
         if crate::preorder_stop::deleting_stops(&row) {
             crate::preorder_stop::check(&transaction, principal, product.org_id).await?;
         }
+        ensure_not_in_bundle(&transaction, &[id]).await?;
         transaction
             .delete::<BundleComponentRow>()
             .filter(BundleComponentRow::BUNDLE_VARIANT_ID.eq(id))
@@ -951,23 +980,39 @@ impl CatalogService {
         if ids.contains(&row.id) {
             return Err(errors::bundle_invalid());
         }
+        // Khoá biến thể thành phần: lệnh xoá biến thể (khoá nó rồi kiểm thành phần combo) đang chạy thì chờ nó xong
+        // và thấy biến thể đã mất, thay vì ghi combo trỏ tới biến thể vừa xoá.
         let parts = transaction
             .find::<VariantRow>()
             .filter(VariantRow::ID.is_in(ids.clone()))
+            .for_update()
+            .order_asc(VariantRow::ID)
             .all()
             .await?;
         if let Some(missing) = ids.iter().find(|id| !parts.iter().any(|part| part.id == **id)) {
             return Err(errors::variant_not_found(*missing));
         }
         let product_ids: Vec<Uuid> = parts.iter().map(|part| part.product_id).collect();
-        let kinds: HashMap<Uuid, String> = transaction
+        let products: Vec<(Uuid, String, Uuid)> = transaction
             .find::<ProductRow>()
             .filter(ProductRow::ID.is_in(product_ids))
-            .select((ProductRow::ID, ProductRow::KIND))
+            .select((ProductRow::ID, ProductRow::KIND, ProductRow::ORG_ID))
             .all()
-            .await?
-            .into_iter()
-            .collect();
+            .await?;
+        // Thành phần phải là hàng người gọi đọc được: không thì combo của nút B trỏ vào hàng của nút A, và nút A không
+        // xoá được hàng của chính mình ("đang trong combo"). Ngoài phạm vi báo như không có.
+        for part in &parts {
+            if let Some((_, _, org)) =
+                products.iter().find(|(product, _, _)| *product == part.product_id)
+            {
+                readable(principal, &transaction, &PRODUCTS_READ, *org, || {
+                    errors::variant_not_found(part.id)
+                })
+                .await?;
+            }
+        }
+        let kinds: HashMap<Uuid, String> =
+            products.into_iter().map(|(product, kind, _)| (product, kind)).collect();
         let bad = parts.iter().any(|part| {
             matches!(
                 kinds.get(&part.product_id).map(String::as_str),

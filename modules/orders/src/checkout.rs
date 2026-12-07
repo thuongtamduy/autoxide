@@ -652,7 +652,9 @@ impl OrdersService {
             let number = format!("{year}-{sequence:06}");
             insert_lines(&transaction, draft.lines(tenant)?).await?;
             let tendered = draft.holds.tendered_minor();
-            let paid_by_tenders = tendered > 0 && tendered >= draft.quote.total.minor();
+            // Tổng 0 đồng (quà miễn phí, mã giảm 100%) cũng là "đã đủ": không còn gì để thu, không để đơn chờ một
+            // lượt thu 0 đồng rồi bị job huỷ vì quá hạn thanh toán.
+            let paid_by_tenders = tendered >= draft.quote.total.minor();
             let (status, payment_status) = if draft.method == Method::Cod {
                 (OrderStatus::Confirmed, payments::COD_PENDING)
             } else if paid_by_tenders {

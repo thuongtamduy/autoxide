@@ -82,6 +82,9 @@ enum Recorded {
     Late,
     /// Khoản đã bị thay bằng lần thử mới: không tính vào đơn, hoàn qua đối tác (UT-6 L4).
     Superseded,
+    /// Nhận ít hơn số phải thu (đối soát `ledger` chấp nhận số nhận khác): không tính vào đơn, không tự hoàn trái
+    /// quyết định của người đối soát; báo `ledger` để khoản nằm ở hàng chờ đối soát.
+    Underpaid,
 }
 
 /// Mã tham chiếu của khoản thu gửi `ledger`: `orders:<order>:<purpose>:<lần>`.
@@ -405,6 +408,13 @@ impl OrdersService {
                         &stored.currency,
                     ));
                 }
+                let late = current.status == OrderStatus::Cancelled.as_str();
+                // Thu thiếu: đơn không được thành `paid` / `confirmed` với một phần tiền (giao đủ hàng khi mới thu
+                // 10%). Không ghi gì; khoản thiếu để người vận hành xử lý ở hàng chờ đối soát. Đơn đã huỷ thì đi
+                // đường "muộn" như cũ (hoàn đúng số đã nhận).
+                if !late && amount.minor() < stored.amount_minor {
+                    return Ok(Recorded::Underpaid);
+                }
                 let now = crate::service::now();
                 let purpose = stored.purpose.clone();
                 transaction
@@ -415,7 +425,6 @@ impl OrdersService {
                     .filter(Payment::ID.eq(stored.id))
                     .exec()
                     .await?;
-                let late = current.status == OrderStatus::Cancelled.as_str();
                 // Cộng có kiểm (PT-5, PT-6): tràn `i64` (hay tiền khác tiền của đơn, đã chặn ở trên) là
                 // lỗi — event vào dead-letter để người xử lý.
                 let paid_minor = autoxide_kernel::money::Money::from_columns(
@@ -508,6 +517,18 @@ impl OrdersService {
         }
         if recorded == Recorded::Superseded {
             return self.refund_superseded(tenant, &row, ledger_payment, amount).await;
+        }
+        if recorded == Recorded::Underpaid {
+            metrics::counter!("orders_payment_underpaid_total").increment(1);
+            tracing::warn!(
+                order_id = %row.order_id,
+                payment_id = %row.id,
+                "a payment arrived short of its amount; not counted, left to reconciliation"
+            );
+            if let Some(ledger) = &self.ledger {
+                ledger.report_unclaimed(tenant, ledger_payment, "underpaid").await?;
+            }
+            return Ok(());
         }
         if recorded == Recorded::Late
             && let Some(ledger) = &self.ledger

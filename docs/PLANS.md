@@ -48,7 +48,9 @@ curl -X POST https://api.example.com/api/v1/plans/plans \
 Add a price with `POST /api/v1/plans/plans/{id}/prices`
 (`{"kind": "recurring", "interval": "month", "amount": {"amount": "199000", "currency": "VND"}}`).
 A plan with an active recurring price is sold at a price: every subscription to it names one
-(`price_id`; leaving it out answers `422` on `price_id`, so nobody uses it unbilled). Prices never
+(`price_id`; leaving it out answers `422` on `price_id`, so nobody uses it unbilled; a subscription
+without a price on a plan that later gets one renews at the plan's oldest active price). Prices by
+use (`metered`) are not billed yet and cannot be added (`plans.metered_not_billed`). Prices never
 change: add a new one and deactivate the old one (`POST /prices/{id}/deactivate`);
 subscriptions keep their price until they change plan. A plan is never deleted, only retired
 (`POST /plans/{id}/retire`).
@@ -206,5 +208,6 @@ subscription that passes its retention period does this by itself.
 | `AUTOXIDE_PLANS_SIGNUP` | `false` | Let new tenants sign up by themselves |
 | `AUTOXIDE_PLANS_SIGNUP_URL` | — | Page that confirms a sign-up, with `{token}` |
 | `AUTOXIDE_PLANS_SIGNUP_RETURN_URL` | — | Page people come back to after the identity checks, `{id}` = sign-up |
+| `AUTOXIDE_PLANS_STORE_SANDBOX` | `false` | Accept app store test purchases (nobody pays for them): only while the store reviews the app |
 | `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` | `3600` | How long a job of a module the plan excludes waits |
 | `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS` | `30` | How long a tenant data export is kept |

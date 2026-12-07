@@ -271,6 +271,13 @@ fn module_name() -> Result<(String, bool), String> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     let manifest = std::fs::read_to_string(std::path::Path::new(&manifest_dir).join("Cargo.toml"))
         .unwrap_or_default();
+    // `kernel` là tiền tố bảng của chính kernel (khoá gốc, placement…): crate khác khai nó là tự cấp record trên bảng
+    // kernel. Crate `autoxide-kernel` thật đi nhánh trên, không tới đây.
+    if metadata_module(&manifest).as_deref() == Some("kernel") {
+        return Err(format!(
+            "crate `{package}` declares `module = \"kernel\"`: that name is reserved for the core's own tables"
+        ));
+    }
     metadata_module(&manifest).map(|name| (name, true)).ok_or_else(|| {
         format!(
             "crate `{package}` is not named `autoxide-<module>`: declare its module in Cargo.toml, \

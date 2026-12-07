@@ -227,6 +227,24 @@ An insert of a row of another tenant is refused; the module never names `tenant_
 `&TenantContext` too. Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the transaction of the
 change; a clean-up that sweeps every tenant uses `enqueue_database` and a `_sweep_idx` index.
 
+**Reaching other tenants.** A job of the whole database that sweeps rows of every tenant uses
+`job.all_tenants("reason")`. Anything else that crosses tenants (open the tenant a swept row belongs to, send system
+mail as the platform tenant, check every database) goes through `TenantDirectory`
+(`context.kernel::<TenantDirectory>()`, experimental tier) with a reason the module declares:
+
+```rust
+use autoxide_kernel::tenancy::CrossTenant;
+
+const EXPIRE: CrossTenant = CrossTenant::new("notes.expire", "Expire old notes of every tenant.");
+
+// In `manifest()`: Manifest::new("notes", "…").cross_tenant([EXPIRE])
+let tenant = directory.open_other_tenant(tenant_id, &EXPIRE).await?;
+```
+
+A reason not declared in `Manifest::cross_tenant` is refused when the call runs. In this repository each new reason
+also goes into `xtask/cross-tenant-baseline.txt` and needs an independent review. These rules stop mistakes; they do
+not sandbox a module ([Compatibility policy](COMPATIBILITY.md#tenant-isolation-in-the-rust-api)).
+
 **What a new tenant starts with.** Data a tenant needs before its first request (an `admin`
 role, a lock row, a counter) is created by a `TenantSeed` the module contributes in `start`
 (`context.contribute::<dyn TenantSeed>(…)`), which runs when
@@ -999,7 +1017,7 @@ Two kinds of libraries:
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
-`xtask/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
+`crates/cli/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
 (the old `Database::read()`, `StartContext::routes`, the `http` types of the test kit…) while modules move
 onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
 gone from the stable API.

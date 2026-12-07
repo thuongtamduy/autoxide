@@ -284,6 +284,76 @@ async fn sao_luu_hong_thi_khong_migrate() {
     .unwrap();
 }
 
+/// Khoá migration mất trong lúc sao lưu (Postgres: kết nối giữ khoá bị cắt — proxy, failover): `upgrade` thấy trước khi
+/// migrate và dừng, không migrate chồng với một máy chủ vừa lấy được khoá (rà core K4). SQLite: khoá là khoá file, không
+/// mất kiểu đó — nâng bình thường.
+#[tokio::test]
+async fn khoa_mat_luc_sao_luu_thi_khong_migrate() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("lock-lost");
+        let setup = settings(test.url(), &dir);
+        autoxide_testkit::prepare_from_template(
+            &setup.config.database,
+            &setup.modules.migrator().unwrap(),
+        )
+        .await;
+        let database = Database::connect(&setup.config.database).await.unwrap();
+        let migrator = setup.modules.migrator().unwrap();
+        migrator.up(&database).await.unwrap();
+        migrator.down(&database, "kernel", 1).await.unwrap();
+        let postgres = database.write().get_database_backend() == sea_orm::DatabaseBackend::Postgres;
+        database.close().await.unwrap();
+
+        let url = test.url().to_owned();
+        let reload_dir = dir.clone();
+        let backup = dir.join("backup");
+        let arguments = Arguments { backup_dir: Some(backup), ..Arguments::default() };
+        // `reload` chạy ngay trước khi sao lưu: lúc đó cắt kết nối đang giữ khoá advisory của database này.
+        let report = execute(&arguments, settings(&url, &dir), || {
+            if postgres {
+                let url = url.clone();
+                std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    runtime.block_on(async {
+                        let connection = sea_orm::Database::connect(&url).await.unwrap();
+                        let kill = "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' \
+                                    AND pid <> pg_backend_pid() AND database = \
+                                    (SELECT oid FROM pg_database WHERE datname = current_database())";
+                        let statement = autoxide_kernel::database::statement(
+                            sea_orm::DatabaseBackend::Postgres,
+                            kill,
+                            [],
+                        );
+                        connection.execute_raw(statement).await.unwrap();
+                        connection.close().await.unwrap();
+                    });
+                })
+                .join()
+                .unwrap();
+            }
+            Ok(settings(&url, &reload_dir))
+        })
+        .await
+        .unwrap();
+        if postgres {
+            assert_eq!(report.outcome, Outcome::Refused, "{report:?}");
+            let message = report.message.clone().unwrap_or_default();
+            assert!(message.contains("lock was lost"), "{message}");
+            let again =
+                upgrade(test, &dir, &Arguments { dry_run: true, ..Arguments::default() }).await;
+            assert_eq!(again.databases[0].pending, 1, "chưa migrate gì");
+        } else {
+            assert_eq!(report.outcome, Outcome::Done, "{report:?}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}
+
 #[test]
 fn bao_cao_khong_chua_dia_chi_database() {
     assert_eq!(clean("module `x`: deliberate"), "module `x`: deliberate");

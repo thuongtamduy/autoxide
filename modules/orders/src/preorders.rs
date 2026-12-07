@@ -329,9 +329,8 @@ impl OrdersService {
                         .filter(Line::CANCELLED_QUANTITY.eq(line.cancelled_quantity))
                         .exec()
                         .await?;
-                    let share = i128::from(line.total_minor) * i128::from(*units)
-                        / i128::from(line.quantity.max(1));
-                    value += i64::try_from(share).map_err(Error::internal)?;
+                    // Cùng luật với trả hàng: tổng các lần huỷ và trả của dòng đúng bằng tiền dòng.
+                    value += crate::return_refund::leaving_share(line, *units, &current.currency)?;
                     let advance = i128::from(line.advance_minor.unwrap_or(0)) * i128::from(*units)
                         / i128::from(line.quantity.max(1));
                     advance_value += i64::try_from(advance).map_err(Error::internal)?;

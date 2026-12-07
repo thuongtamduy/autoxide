@@ -140,6 +140,33 @@ async fn nhac_lich_khong_gui_hai_lan() {
     .unwrap();
 }
 
+/// Nhiều lịch tới hạn hơn một lượt đọc (test: 2 lịch mỗi lượt): job đi hết mọi lượt, lịch đã nhắc không chiếm
+/// chỗ — mọi lịch đều được nhắc, mỗi lịch một lần (trước đây lượt đọc 500 dòng không sắp, không bỏ lịch đã nhắc nên
+/// phần sau không bao giờ tới lượt).
+#[tokio::test]
+async fn nhac_lich_qua_mot_luot_doc_van_nhac_het() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let shop = &setup.shop;
+        for minutes in [30, 65, 100, 135] {
+            let body = json!({"service_id": setup.service, "starts_at": in_minutes(minutes), "customer": {"name": "Ann"}});
+            let (status, booked) =
+                call(shop, "POST", "/bookings/public/bookings", Some("ann"), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{booked}");
+        }
+        remind_now(shop).await;
+        remind_now(shop).await;
+        let sent = setup.notifier.calls();
+        assert_eq!(sent.len(), 3, "the three bookings within 2 hours: {sent:?}");
+        let mut keys: Vec<&str> = sent.iter().map(|call| call.dedupe_key.as_str()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), 3, "{keys:?}");
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn khach_vang_lai_dat_va_huy_bang_ma() {
     TestDatabase::run(async |test| {

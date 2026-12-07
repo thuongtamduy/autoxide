@@ -235,6 +235,15 @@ pub(super) async fn find(tenant: &TenantContext, id: Uuid) -> Result<CustomField
     list(tenant, None).await?.into_iter().find(|field| field.id == id).ok_or_else(|| not_found(id))
 }
 
+/// Like [`find`], from the latest commit: for changes that decide on the current state.
+async fn find_latest(tenant: &TenantContext, id: Uuid) -> Result<CustomFieldView, Error> {
+    list_latest(tenant, None)
+        .await?
+        .into_iter()
+        .find(|field| field.id == id)
+        .ok_or_else(|| not_found(id))
+}
+
 /// Get a custom field.
 ///
 /// `kernel.custom_fields.manage`, or the permission that reads its record type.
@@ -280,7 +289,7 @@ pub(super) async fn get_custom_field(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `kernel.custom_fields.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such field; code `kernel.custom_field_not_found`.", body = Problem),
-        (status = 409, description = "Changing the type of a field records already use; code `kernel.custom_field_type_locked`.", body = Problem),
+        (status = 409, description = "Changing the type of a field records already use (`kernel.custom_field_type_locked`), or turning a field back on over the plan's limit of custom fields.", body = Problem),
         (status = 422, description = "Invalid settings; see `errors`.", body = Problem),
     )
 )]
@@ -292,7 +301,7 @@ pub(super) async fn update_custom_field(
     ValidJson(settings): ValidJson<FieldSettings>,
 ) -> Result<Data<CustomFieldView>, Error> {
     principal.require(&CUSTOM_FIELDS_MANAGE)?;
-    let mut field = find(&tenant, id).await?;
+    let mut field = find_latest(&tenant, id).await?;
     let target = state.require_read(&principal, &field.target)?;
     if let Some(data_type) = settings.data_type.clone()
         && data_type != field.data_type
@@ -307,14 +316,54 @@ pub(super) async fn update_custom_field(
         }
         field.data_type = data_type;
     }
+    let was_active = field.active;
     let mut problems = Vec::new();
     apply(&mut field, settings, target, &mut problems);
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
     field.updated_at = Timestamp::now();
-    save(&tenant, &field, false).await?;
-    Ok(Data { data: find(&tenant, id).await? })
+    // Bật lại một trường đã tắt dùng lại một suất của hạn mức (tắt đã trả suất): giữ suất trước, như khi tạo — không
+    // thì tạo – tắt – tạo – bật lại vượt hạn mức của gói. Chỉ lượt thật sự đổi trạng thái (`switch_active`, có điều
+    // kiện) giữ hay trả suất: hai lượt chạy đua, hay đọc bản cũ, không giữ / trả hai lần. `save` không ghi `active`.
+    let reference = limit_reference(id);
+    if field.active && !was_active {
+        state.entitlements.reserve(tenant.id(), &CUSTOM_FIELDS_LIMIT, 1, &reference).await?;
+        let switched = match save(&tenant, &field, false).await {
+            Ok(()) => switch_active(&tenant, id, true).await,
+            Err(error) => Err(error),
+        };
+        match switched {
+            // Lượt này bật nó: chốt suất. Chốt lỗi (suất vừa bị một lượt tắt đồng thời trả, hay hết hạn giữ): tắt lại,
+            // không để trường bật mà không giữ suất.
+            Ok(true) => {
+                if let Err(error) =
+                    state.entitlements.confirm(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference).await
+                {
+                    switch_active(&tenant, id, false).await?;
+                    return Err(error);
+                }
+            }
+            // Lượt khác đã bật nó: suất (cùng reference, mỗi trường một reference) là của lượt đó — không trả.
+            Ok(false) => {}
+            Err(error) => {
+                // Chỉ trả suất khi trường vẫn tắt: đang bật là suất của lượt đã bật nó.
+                if !find_latest(&tenant, id).await?.active {
+                    state
+                        .entitlements
+                        .release(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference)
+                        .await?;
+                }
+                return Err(error);
+            }
+        }
+    } else {
+        save(&tenant, &field, false).await?;
+        if was_active && !field.active && switch_active(&tenant, id, false).await? {
+            state.entitlements.release(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference).await?;
+        }
+    }
+    Ok(Data { data: find_latest(&tenant, id).await? })
 }
 
 /// Turn a custom field off.
@@ -344,12 +393,9 @@ pub(super) async fn delete_custom_field(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Error> {
     principal.require(&CUSTOM_FIELDS_MANAGE)?;
-    let mut field = find(&tenant, id).await?;
-    let was_active = field.active;
-    field.active = false;
-    field.updated_at = Timestamp::now();
-    save(&tenant, &field, false).await?;
-    if was_active {
+    find_latest(&tenant, id).await?;
+    // Chỉ lượt thật sự tắt nó trả suất (hai lượt `DELETE` cùng lúc không trả hai lần).
+    if switch_active(&tenant, id, false).await? {
         state.entitlements.release(tenant.id(), &CUSTOM_FIELDS_LIMIT, &limit_reference(id)).await?;
     }
     Ok(StatusCode::NO_CONTENT)

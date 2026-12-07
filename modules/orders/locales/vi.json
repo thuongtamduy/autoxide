@@ -266,6 +266,7 @@
   "field:must be 1 to 400 characters long": "phải dài 1 đến 400 ký tự",
   "field:must be `business` or `enterprise`": "phải là `business` hoặc `enterprise`",
   "field:must be `enterprise` with the enterprise's tax code: the order was priced for an enterprise buyer": "phải là `enterprise` kèm mã số thuế của doanh nghiệp: đơn đã được tính thuế cho người mua là doanh nghiệp",
+  "field:each variant once; put the whole quantity on one line": "mỗi biến thể một dòng; gộp cả số lượng vào một dòng",
   "field:must be an object with `tax_code`, `name`, `address`, `email` and `kind`": "phải là object có `tax_code`, `name`, `address`, `email` và `kind`",
   "field:must be the 10- or 13-digit tax code of an enterprise or cooperative for an `enterprise` buyer": "phải là mã số thuế 10 hoặc 13 chữ số của doanh nghiệp, hợp tác xã khi người mua là `enterprise`"
 }

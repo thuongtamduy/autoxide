@@ -5,7 +5,7 @@
 //!
 //! | Nợ | Có |
 //! |---|---|
-//! | `receivable.customer` (tổng đơn) | `revenue.sales` (tiền hàng chưa thuế), `tax.vat_output` (thuế), `revenue.shipping` (phí giao chưa thuế) |
+//! | `receivable.customer` (tổng đơn) | `revenue.sales` (tiền hàng chưa thuế), `tax.vat_output` (GTGT), `tax.excise_payable` (TTĐB), `revenue.shipping` (phí giao chưa thuế) |
 //!
 //! Thu hộ / chia tại cổng: `marketplace` (bước 46) ghi phần chia khi nghe `orders.order_completed`
 //! — `orders` không ghi doanh thu của người bán. Mã tham chiếu `orders:<id>:revenue`: event giao lại
@@ -14,7 +14,7 @@
 //! Hoàn tiền (`orders.refund_completed`): cổng hoàn thì `ledger` ghi Nợ
 //! `receivable.customer` / Có `clearing.gateway`; hoàn ngoài cổng (`manual`) thì `orders` ghi Nợ
 //! `receivable.customer` / Có `cash.on_hand` (người bán trả bằng tiền của mình). Đơn đã ghi doanh thu
-//! thì thêm bút toán đảo doanh thu — Nợ `revenue.sales`, `tax.vat_output`, `revenue.shipping` (chia
+//! thì thêm bút toán đảo doanh thu — Nợ `revenue.sales`, `tax.vat_output`, `tax.excise_payable`, `revenue.shipping` (chia
 //! số hoàn theo tỉ lệ của bút toán doanh thu) / Có `receivable.customer`. Hoàn trước khi giao: bút
 //! toán đảo ghi ngay sau bút toán doanh thu, khi đơn được giao.
 
@@ -57,21 +57,48 @@ impl EventHandler for Refunded {
     }
 }
 
-/// Tiền doanh thu của đơn chia theo tài khoản: (mục đích, số tiền), bỏ dòng 0.
-fn revenue_parts(row: &order::Model, lines: &[line::Model]) -> Vec<(&'static str, i64)> {
+/// Tiền doanh thu của đơn chia theo tài khoản: (mục đích, số tiền), bỏ dòng 0. `excise`: TTĐB của các dòng
+/// (thuế dòng loại `excise`) — ghi `tax.excise_payable`, không gộp vào GTGT đầu ra (cùng quy ước với chứng từ của
+/// `invoices`: doanh thu là giá chưa có TTĐB, GTGT riêng, TTĐB riêng).
+fn revenue_parts(
+    row: &order::Model,
+    lines: &[line::Model],
+    excise: i64,
+) -> Vec<(&'static str, i64)> {
     let goods_gross: i64 = lines.iter().map(|line| line.total_minor).sum();
     let goods_tax: i64 = lines.iter().map(|line| line.tax_minor).sum();
     let shipping_gross = row.total_minor - goods_gross;
     let shipping_tax = row.tax_minor - goods_tax;
     [
         ("revenue.sales", goods_gross - goods_tax),
-        ("tax.vat_output", row.tax_minor),
+        ("tax.vat_output", row.tax_minor - excise),
+        ("tax.excise_payable", excise),
         ("revenue.shipping", shipping_gross - shipping_tax),
     ]
     .into_iter()
     .filter(|(_, minor)| *minor != 0)
     .collect()
 }
+
+/// TTĐB của các dòng `lines` (thuế dòng loại `excise`).
+async fn excise_of(tenant: &TenantContext, lines: &[line::Model]) -> Result<i64, Error> {
+    use crate::entity::line_tax::Model as LineTax;
+    if lines.is_empty() {
+        return Ok(0);
+    }
+    let taxes = tenant
+        .db()
+        .read()
+        .find::<LineTax>()
+        .filter(LineTax::LINE_ID.is_in(lines.iter().map(|line| line.id)))
+        .filter(LineTax::TAX_CODE.eq(EXCISE.to_owned()))
+        .all()
+        .await?;
+    Ok(taxes.iter().map(|tax| tax.amount_minor).sum())
+}
+
+/// Loại thuế TTĐB (`TaxComponent::tax_kind`, lưu ở `orders_line_taxes.tax_code`).
+const EXCISE: &str = "excise";
 
 /// Đơn có bút toán doanh thu do `orders` ghi không (đã giao, tự thu / kênh thu).
 fn has_revenue(row: &order::Model) -> bool {
@@ -124,7 +151,8 @@ impl OrdersService {
         let receivable = receivable_of(&row, book, currency);
         let mut entry_lines =
             vec![NewLine::debit(LineAccount::Key(receivable), money(row.total_minor)?)];
-        for (purpose, minor) in revenue_parts(&row, &lines) {
+        let excise = excise_of(tenant, &lines).await?;
+        for (purpose, minor) in revenue_parts(&row, &lines, excise) {
             let key = AccountKey::new(book, purpose, currency);
             entry_lines.push(NewLine::credit(LineAccount::Key(key), money(minor)?));
         }
@@ -191,7 +219,8 @@ impl OrdersService {
         }
         let lines =
             tenant.db().read().find::<Line>().filter(Line::ORDER_ID.eq(order_id)).all().await?;
-        let parts = revenue_parts(&row, &lines);
+        let excise = excise_of(tenant, &lines).await?;
+        let parts = revenue_parts(&row, &lines, excise);
         let ratios: Vec<u64> =
             parts.iter().map(|(_, minor)| u64::try_from(*minor).unwrap_or(0)).collect();
         if ratios.iter().all(|ratio| *ratio == 0) {
