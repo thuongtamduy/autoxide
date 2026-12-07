@@ -309,8 +309,10 @@ pub(crate) fn differs_from_order(
             .peekable();
         candidates.peek().is_some()
             && candidates.all(|(line, (tax, _))| {
-                (Decimal::from(invoice_line.tax.minor()) - *tax).abs()
-                    > Decimal::from(line.tolerance)
+                // Thuế của dòng đơn gồm mọi tầng (TTĐB + GTGT); dòng hoá đơn tách TTĐB vào thành tiền chưa thuế
+                // (`excise`, giá tính GTGT gồm TTĐB) và chỉ để GTGT ở `tax` — so tổng hai phần.
+                let invoiced = invoice_line.tax.minor().saturating_add(invoice_line.excise.minor());
+                (Decimal::from(invoiced) - *tax).abs() > Decimal::from(line.tolerance)
             })
     });
     let expected =
