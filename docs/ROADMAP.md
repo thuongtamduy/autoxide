@@ -874,9 +874,16 @@ lại) → C (gỡ `all_tenants(&str)`, `all_tenants_in`, `JobContext.database` 
 `Manifest::cross_tenant` với baseline). Chuyển kèm ~312 chỗ kiểu quyền cũ trong `xtask/scoped-baseline.txt` theo cùng cụm
 module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
 
-- [ ] A. Biên kernel (đang làm, 07/12)
-- [ ] B1–B5. Chuyển ~229 chỗ trong module
-- [ ] C. Gỡ đường cũ
+- [x] A. Biên kernel — xong 07/12: `JobContext::sweep_all_tenants` + sổ lý do theo module (worker), job có khách bị từ
+      chối, `for_tenant` / `for_database` chỉ với `testing` (`declared_by(&Manifest)`), `Database::connect/read/write` và
+      `statement` chỉ với `host`, đọc cấu hình database chỉ với `host`; luật `tenant-context` bắt `for_*` ngoài test
+- [ ] B1–B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+      + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
+      ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
+- [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
+      `ControlPlane::all_tenants` / `all_tenants_in`, trường công khai `JobContext::{tenant, database}` → riêng tư + getter,
+      `DatabaseRegistry` khỏi `unstable`, câu "Still open / Còn mở" trong COMPATIBILITY; test đường `gave_up` và module nghỉ
+      với `sweep_all_tenants`
 
 Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ liệu khách khác ngoài API đã lọc khách. Chặn 1.0.
 
@@ -901,8 +908,15 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
 - [ ] compliance KYC: test cho bộ lọc nhà cung cấp (cùng mã lượt, khác nhà cung cấp) và callback vào khách sandbox (thấp)
 - [ ] Độ sâu quyền `own` phía ghi: tạo / dời bản ghi chỉ tới nút trong cây con của nút grant; phía đọc giữ nguyên
       (đang làm, 07/12)
-- [ ] content: job AI (trang, bộ nháp chiến dịch, dịch) chạy bằng quyền hiện tại của người yêu cầu, giới hạn bởi bản chụp;
-      testkit cho module `Authenticator` giả (đang làm, 07/12)
+- [x] content: job AI (trang, bộ nháp chiến dịch, dịch) chạy bằng quyền hiện tại của người yêu cầu, giới hạn bởi bản chụp;
+      testkit `FakeUsers` — xong 07/12 (kiểm độc lập đạt)
+- [ ] auth: `background_principal` đọc `read()` (bản sao trễ) — khoá / hạ quyền ngay trước khi job chạy có thể chưa thấy;
+      đọc `read_latest()` (thấp, có từ trước)
+- [ ] content: yêu cầu dịch không lưu bản chụp quyền — rào nút / rào bản ghi của key không áp lại lúc chạy, bước ghi vẫn
+      `with_all_permissions`; đóng hẳn cần cột bản chụp (migration)
+- [ ] content: test bộ xác thực lỗi (lượt kết thúc, không kẹt `queued`) và kiểm lại trước khi ghi của trang / chiến dịch
+- [ ] Nhân sự hỗ trợ / người khách cha xin việc AI: hiện luôn `requester_gone` vì `Authenticator` chỉ biết thành viên;
+      muốn mở cần đường tra lần cấp trong trait (kernel)
 
 Kernel và vận hành:
 
@@ -918,7 +932,8 @@ Kernel và vận hành:
 - [ ] K4: soak RSS bản release
 - [ ] Phòng lỗ hổng mới công bố: `audit.yml` quét image Docker (Trivy hay Grype, đỏ khi HIGH / CRITICAL đã có bản sửa) và
       `npm audit` cho `sdk/typescript`, `scripts/mcp-oauth`; Node của CI lên 22.23.5 (`ci.yml`, `release.yml`), ghi `STACK.md`
-- [ ] `gate.sh` làm mới `examples/external-module/Cargo.lock` trước bước "module outside the repository"
+- [x] `gate.sh` làm mới `examples/external-module/Cargo.lock` trước bước "module outside the repository" — xong 07/12,
+      cùng sửa `compile-alone` chỉ dùng `--locked` khi workspace của chính module có lock (CI `main` đỏ 07/12)
 - [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
 - [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
       ghim 0.23.46), ghi `docs/DECISIONS.md`
