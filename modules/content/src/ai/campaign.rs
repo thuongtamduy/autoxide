@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use autoxide_kernel::access::{Principal, PrincipalSnapshot};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
@@ -343,9 +343,10 @@ impl ContentService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
+        // Đọc bản vừa commit: trạng thái quyết có chạy (một lần ghi) hay không.
         let Some(row) = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<CampaignDraftRow>()
             .filter(CampaignDraftRow::ID.eq(id))
             .one()
@@ -356,13 +357,24 @@ impl ContentService {
         if row.status != "queued" {
             return Ok(());
         }
-        let principal: Principal = serde_json::from_str::<PrincipalSnapshot>(&row.principal)
-            .map_err(|error| Error::internal(format!("campaign draft principal: {error}")))?
-            .restore();
+        // Quyền lúc chạy của người yêu cầu (giới hạn bởi bản chụp); không còn ai, hay mất quyền tạo bài: không chạy.
+        // Tra lỗi (database) cũng kết thúc yêu cầu: job chỉ chạy một lần, để lỗi thoát ra là yêu cầu kẹt `queued`.
+        let principal = match self.campaign_requester(tenant, &row).await {
+            Ok(principal) => principal,
+            Err(error) => {
+                return self.finish_campaign(tenant, &row, 0, Vec::new(), Some(error)).await;
+            }
+        };
         let channels: Vec<String> = serde_json::from_str(&row.channels).unwrap_or_default();
         let promotion = match self.promotion(tenant, &principal, row.promotion_id).await {
             Ok(promotion) => promotion,
             Err(error) => {
+                // Mất quyền đọc chương trình: như mọi quyền khác của yêu cầu.
+                let error = if error.kind() == ErrorKind::Forbidden {
+                    super::pages::requester_gone()
+                } else {
+                    error
+                };
                 return self.finish_campaign(tenant, &row, 0, Vec::new(), Some(error)).await;
             }
         };
@@ -372,23 +384,55 @@ impl ContentService {
         if channels.iter().any(|channel| channel == "page") {
             results.push(self.landing_page(tenant, &principal, &row, &facts).await);
         }
-        let wants_banner = channels.iter().any(|channel| channel == "banner");
-        let wants_mail = channels.iter().any(|channel| channel == "newsletter");
+        // Quyền của từng kênh như lúc yêu cầu, xét bằng quyền lúc chạy — trước khi gọi mô hình thay họ.
+        let mut wants_banner = channels.iter().any(|channel| channel == "banner");
+        if wants_banner && !principal.has(&CONTENT_BANNERS) {
+            wants_banner = false;
+            results.push(ChannelResult::failed("banner", &super::pages::requester_gone()));
+        }
+        let mut wants_mail = channels.iter().any(|channel| channel == "newsletter");
+        if wants_mail
+            && let Some(tool) = self.tools.tool(CREATE_CAMPAIGN)
+            && let Err(error) = tool.authorize(&principal)
+            && error.kind() == ErrorKind::Forbidden
+        {
+            wants_mail = false;
+            results.push(ChannelResult::failed("newsletter", &super::pages::requester_gone()));
+        }
         if wants_banner || wants_mail {
             match self.campaign_copy(tenant, &row, &facts, wants_banner, wants_mail).await {
                 Ok((used, copy)) => {
                     tries = used;
-                    if let Some(banner) = copy.banner {
-                        results.push(self.draft_banner(tenant, &principal, &row, banner).await);
-                    }
-                    if let Some(mail) = copy.newsletter {
-                        results.push(self.draft_campaign(tenant, &principal, &row, mail).await);
+                    // Kiểm lại ngay trước khi ghi: bị khoá hay thu hồi key trong lúc mô hình làm thì không tạo nháp.
+                    match self.campaign_requester(tenant, &row).await {
+                        Ok(principal) => {
+                            if let Some(banner) = copy.banner {
+                                results.push(
+                                    self.draft_banner(tenant, &principal, &row, banner).await,
+                                );
+                            }
+                            if let Some(mail) = copy.newsletter {
+                                results.push(
+                                    self.draft_campaign(tenant, &principal, &row, mail).await,
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            for (channel, wanted) in
+                                [("banner", wants_banner), ("newsletter", wants_mail)]
+                            {
+                                if wanted {
+                                    results.push(ChannelResult::failed(channel, &error));
+                                }
+                            }
+                        }
                     }
                 }
                 Err((used, error)) => {
                     tries = used;
-                    for channel in ["banner", "newsletter"] {
-                        if channels.iter().any(|item| item == channel) {
+                    for (channel, wanted) in [("banner", wants_banner), ("newsletter", wants_mail)]
+                    {
+                        if wanted {
                             results.push(ChannelResult::failed(channel, &error));
                         }
                     }
@@ -396,6 +440,18 @@ impl ContentService {
             }
         }
         self.finish_campaign(tenant, &row, tries, results, None).await
+    }
+
+    /// Người đứng sau yêu cầu `row` lúc này, còn quyền tạo bài; không thì `content.ai_requester_gone`.
+    async fn campaign_requester(
+        &self,
+        tenant: &TenantContext,
+        row: &CampaignDraft,
+    ) -> Result<Principal, Error> {
+        match self.acting_principal(tenant, &row.principal).await? {
+            Some(principal) if permissions::require_create(&principal).is_ok() => Ok(principal),
+            _ => Err(super::pages::requester_gone()),
+        }
     }
 
     /// Chương trình khuyến mại qua tool `promotions.get_promotion` (quyền của `principal`).

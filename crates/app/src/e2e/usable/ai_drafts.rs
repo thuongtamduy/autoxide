@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::ai_assist::{ai_answers, app_with_ai_and};
-use super::kit::{ADMIN, ANONYMOUS, call_tool, drain, expect, get, id, import_reference_data};
+use super::kit::{
+    ADMIN, ANONYMOUS, call_tool, drain, expect, get, id, import_reference_data, real_admin,
+};
 
 const BUYER: &str = "buyer";
 /// Đường gửi tin của eSMS (tài liệu công khai của eSMS).
@@ -229,20 +231,24 @@ async fn ai_dung_trang_sua_trang_va_soan_chien_dich_tu_khuyen_mai() {
         let app = app(test, &server, &[]).await;
         let root = json!(root_of(DEFAULT_TENANT));
 
-        // Nhờ AI dựng bố cục một trang từ mô tả, rồi sửa bằng lời. Cả hai chạy nền, kết quả là bản nháp.
+        // Nhờ AI dựng bố cục một trang từ mô tả, rồi sửa bằng lời. Cả hai chạy nền, kết quả là bản nháp. Người yêu
+        // cầu là tài khoản thật của `auth`: job chạy sau tra lại quyền hiện tại của họ.
+        let editor = real_admin(&app).await;
         let page = json!({"kind": "page", "title": "Trà Tết"});
         let page = id(&expect(&app, "POST", "/api/v1/content/entries", ADMIN, Some(page), 201).await);
         let compose = json!({"id": page, "instruction": "Trang giới thiệu bộ quà trà Tết, có ảnh lớn và nút mua."});
         let layout = json!({"type": "layout", "schema": 1, "sections": [
             {"id": "hero", "block": "content.hero", "props": {"heading": "Quà trà Tết", "text": "Bộ quà gói sẵn."}}]});
         ai_answers(&server, json!({"layout_json": layout.to_string()}));
-        let turn = call_tool(&app, ADMIN, "content.compose_page", compose).await;
+        let turn = call_tool(&app, &editor, "content.compose_page", compose).await;
         assert!(turn["id"].is_string(), "{turn}");
         drain(&app).await;
+        let thread = get(&app, &format!("/api/v1/content/entries/{page}/ai/thread")).await;
+        assert_eq!(thread["data"][0]["status"], "succeeded", "{thread}");
         let patch = json!([{"op": "replace", "path": "/sections/0/props/heading", "value": "Quà trà Tết đỏ"}]);
         ai_answers(&server, json!({"patch_json": patch.to_string()}));
         let edit = json!({"id": page, "instruction": "Đổi màu phần đầu trang sang đỏ."});
-        call_tool(&app, ADMIN, "content.edit_page", edit).await;
+        call_tool(&app, &editor, "content.edit_page", edit).await;
 
         // Soạn nháp chiến dịch (trang đích) từ một khuyến mại; đọc lại yêu cầu.
         let (starts, ends) = super::kit::promotion_window();
@@ -252,10 +258,13 @@ async fn ai_dung_trang_sua_trang_va_soan_chien_dich_tu_khuyen_mai() {
         let promotion = call_tool(&app, ADMIN, "promotions.create_promotion", json!({"promotion": promotion})).await;
         let promotion = promotion["id"].as_str().unwrap_or_else(|| panic!("{promotion}")).to_owned();
         let request = json!({"promotion_id": promotion, "channels": ["page"], "instruction": "Giọng ấm áp."});
-        let drafts = call_tool(&app, ADMIN, "content.create_campaign_drafts", request).await;
+        let drafts = call_tool(&app, &editor, "content.create_campaign_drafts", request).await;
         let drafts = drafts["id"].as_str().unwrap_or_else(|| panic!("{drafts}")).to_owned();
-        let read = call_tool(&app, ADMIN, "content.get_campaign_drafts", json!({"id": drafts})).await;
+        let read = call_tool(&app, &editor, "content.get_campaign_drafts", json!({"id": drafts})).await;
         assert_eq!(read["id"], drafts.as_str(), "{read}");
+        drain(&app).await;
+        let read = call_tool(&app, &editor, "content.get_campaign_drafts", json!({"id": drafts})).await;
+        assert_eq!(read["status"], "succeeded", "{read}");
     })
     .await
     .unwrap();
