@@ -705,3 +705,19 @@ async fn ban_tai_quay_hai_dong_cung_bien_the_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Lỗi tạm của `invoices` (chứng từ gốc đang gửi cơ quan thuế: `invoices.correction_pending`) phải để event thử lại,
+/// không bị nuốt như lỗi "không sửa được"; điều chỉnh vượt chứng từ gốc thì coi như không sửa được (có báo).
+#[test]
+fn loi_tam_cua_hoa_don_de_event_thu_lai() {
+    let order = Uuid::now_v7();
+    let conflict = |code: &str| Err(Error::conflict(code.to_owned(), "x"));
+    assert!(
+        crate::invoicing::skip_unfixable(conflict("invoices.correction_pending"), order).is_err()
+    );
+    assert!(
+        crate::invoicing::skip_unfixable(conflict("invoices.adjustment_exceeds_original"), order)
+            .is_ok()
+    );
+    assert!(crate::invoicing::skip_unfixable(conflict("invoices.not_correctable"), order).is_ok());
+}

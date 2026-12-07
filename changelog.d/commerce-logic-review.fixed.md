@@ -30,3 +30,9 @@
 - Module `orders`: cancelling part of a preorder line and returning the rest refund exactly the line's amount
   (both use one rounding rule), and a seller-fault return of everything delivered refunds the whole shipping
   fee even when part of the order was cancelled.
+- Module `orders`: the revenue entry of an order posts excise tax (TTĐB) to `tax.excise_payable` and only VAT to
+  `tax.vat_output` (they used to be summed into `tax.vat_output`), like the documents of `invoices`.
+- Module `orders`: an invoice correction refused because the original is still being sent to the tax authority
+  (`invoices.correction_pending`) is retried instead of being dropped; a correction that cannot be made
+  (`invoices.not_correctable`, `invoices.adjustment_exceeds_original`) is logged as an error and counted in
+  `orders_invoice_adjustment_refused_total`.

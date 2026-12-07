@@ -423,3 +423,63 @@ async fn job_khong_bi_ket_boi_don_chua_toi_han_cua_nut_khac() {
     .await
     .unwrap();
 }
+
+/// Doanh thu của đơn có TTĐB: GTGT ghi `tax.vat_output`, TTĐB ghi `tax.excise_payable` (cùng quy ước với hoá đơn của
+/// `invoices`); trước đây cả hai gộp vào `tax.vat_output`.
+#[tokio::test]
+async fn doanh_thu_tach_ttdb_khoi_gtgt() {
+    use autoxide_kernel::money::Currency;
+    use autoxide_ledger::api::AccountKey;
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let tenant = shop.default_tenant();
+        let id = cod_order(&shop).await;
+        let read = tenant.db().read();
+        let row = read.find::<Order>().filter(Order::ID.eq(id)).one().await.unwrap().unwrap();
+        let first = read
+            .find::<crate::entity::line::Model>()
+            .filter(crate::entity::line::Model::ORDER_ID.eq(id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // Thêm 10 000đ TTĐB vào dòng đầu (như engine thuế tính cho hàng chịu TTĐB).
+        let excise = 10_000;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .insert(crate::entity::line_tax::Model {
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                line_id: first.id,
+                tax_code: "excise".to_owned(),
+                rate: "65".to_owned(),
+                exempt: false,
+                not_declared: false,
+                base_minor: first.net_minor,
+                amount_minor: excise,
+            })
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<crate::entity::line::Model>()
+            .set(crate::entity::line::Model::TAX_MINOR, first.tax_minor + excise)
+            .filter(crate::entity::line::Model::ID.eq(first.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::TAX_MINOR, row.tax_minor + excise)
+            .filter(Order::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        super::returns::deliver(&shop, id).await;
+        let key = |purpose: &str| AccountKey::new(shop.tree.a, purpose, Currency::VND);
+        assert_eq!(shop.ledger.net_debit(&key("tax.excise_payable")), -excise);
+        assert_eq!(shop.ledger.net_debit(&key("tax.vat_output")), -row.tax_minor);
+    })
+    .await
+    .unwrap();
+}
