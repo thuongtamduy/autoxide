@@ -119,9 +119,10 @@ impl MediaService {
         else {
             return Err(Error::validation(problems));
         };
-        // Nút do người tải nêu: ngoài phạm vi thì báo ngay, khỏi để client gửi cả file.
+        // Nút do người tải nêu: ngoài phạm vi (hay đang khoá) thì báo ngay, khỏi để client gửi cả file — cùng nghĩa
+        // GHI như lúc lưu (`require_write_at`), không phải nghĩa đọc (độ sâu `own` chỉ trong nhánh của nó).
         let target = OrgTarget::new(org, Some(principal.user_id()));
-        principal.require_at(&tenant.db().read(), &MEDIA_WRITE, target).await?;
+        principal.require_write_at_unlocked(&tenant.db().read(), &MEDIA_WRITE, target).await?;
 
         let (id, version_id) = (Uuid::now_v7(), Uuid::now_v7());
         // Khoá tạm (xem đầu file): phiên bản riêng, không phải phiên bản của item.

@@ -17,8 +17,10 @@ use uuid::Uuid;
 
 use crate::entity::alt_translation::Model as AltRow;
 use crate::events::{self, ItemSnapshot};
-use crate::permissions::MEDIA_WRITE;
-use crate::service::{ALT_MAX_LENGTH, Item, MediaService, in_trash, item_not_found, now, snapshot};
+use crate::permissions::{MEDIA_READ, MEDIA_WRITE};
+use crate::service::{
+    ALT_MAX_LENGTH, Item, MediaService, in_trash, item_not_found, item_target, now, snapshot,
+};
 
 /// Bản dịch `alt` của các item `ids`: item → (ngôn ngữ → alt). Một câu query.
 pub(crate) async fn alts_of<H: Queries>(
@@ -119,6 +121,13 @@ impl MediaService {
             .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
+        // Kiểm theo item, không chỉ "có `media.write` ở đâu đó": ngoài phạm vi đọc → 404 như không có; đọc được mà
+        // không ghi được → 403 (`org_out_of_scope` / `org_frozen`).
+        let target = item_target(tenant, &before);
+        principal.require_at(&transaction, &MEDIA_READ, target).await.map_err(|error| {
+            if error.code() == "org_out_of_scope" { item_not_found(id) } else { error }
+        })?;
+        principal.require_write_at(&transaction, &MEDIA_WRITE, target).await?;
         if before.trashed_at.is_some() {
             return Err(in_trash(id));
         }

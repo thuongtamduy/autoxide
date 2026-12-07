@@ -91,7 +91,10 @@ impl ConversationsService {
     ) -> Result<(Message, bool), Error> {
         let thread = self.get(tenant, viewer, thread_id).await?;
         if let Viewer::Staff(principal) = viewer {
-            principal.require_at(&tenant.db().read(), &REPLY, target(&thread)).await?;
+            // Gửi tin là ghi: luật ghi (độ sâu `own` chỉ trong nhánh của nó; nút đang khoá → `org_frozen`).
+            principal
+                .require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&thread))
+                .await?;
         }
         let mut problems = Vec::new();
         let new = self.check_message(&new, &mut problems);

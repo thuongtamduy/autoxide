@@ -312,7 +312,9 @@ impl ConversationsService {
             && before.assignee_user_id.is_none_or(|current| Some(current) == me))
             || (assignee.is_none() && before.assignee_user_id == me);
         let permission = if own { &REPLY } else { &MANAGE };
-        principal.require_at(&tenant.db().read(), permission, target(&before)).await?;
+        principal
+            .require_write_at_unlocked(&tenant.db().read(), permission, target(&before))
+            .await?;
         if let Some(assignee) = assignee
             && assignee != principal.user_id()
         {
@@ -371,8 +373,9 @@ impl ConversationsService {
             OrgId::from_uuid(thread.org_id),
             Some(assignee),
         );
+        // Người được giao phải trả lời được cuộc ở đây: luật ghi, không thì cuộc kẹt ở người bị 403 khi trả lời.
         other
-            .require_at(&tenant.db().read(), &REPLY, target)
+            .require_write_at_unlocked(&tenant.db().read(), &REPLY, target)
             .await
             .map_err(|_| assignee_out_of_scope(assignee))
     }
@@ -387,7 +390,9 @@ impl ConversationsService {
     ) -> Result<Thread, Error> {
         let before = self.get(tenant, viewer, id).await?;
         if let Viewer::Staff(principal) = viewer {
-            principal.require_at(&tenant.db().read(), &REPLY, target(&before)).await?;
+            principal
+                .require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&before))
+                .await?;
         }
         if before.status == CLOSED {
             return Ok(before);

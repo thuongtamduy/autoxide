@@ -191,7 +191,7 @@ pub(crate) async fn list_messages(
         (status = 201, description = "Sent.", body = Data<MessageResponse>),
         (status = 200, description = "A message with this `client_id` was already sent; this is it.", body = Data<MessageResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
         (status = 409, description = "The conversation is closed; code `conversations.thread_closed`.", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or an image is not in the media library (`conversations.attachment_not_owned`).", body = Problem),
@@ -292,7 +292,7 @@ pub(crate) async fn typing(
     responses(
         (status = 200, description = "Recalled.", body = Data<MessageResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No such conversation in your scope (`conversations.thread_not_found`) or no such message of yours (`conversations.message_not_found`).", body = Problem),
         (status = 409, description = "More than 2 minutes have passed; code `conversations.recall_expired`.", body = Problem),
     )
@@ -333,7 +333,7 @@ pub(crate) struct AssignRequest {
     responses(
         (status = 200, description = "Assigned.", body = Data<ThreadResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.reply` or `conversations.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.reply` or `conversations.manage`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
         (status = 409, description = "Someone else changed who handles the conversation at the same time; code `conversations.assignment_changed`. Get it again.", body = Problem),
         (status = 422, description = "The colleague cannot answer conversations of this unit; code `conversations.assignee_out_of_scope`.", body = Problem),
@@ -365,7 +365,7 @@ pub(crate) async fn assign(
     responses(
         (status = 200, description = "Closed.", body = Data<ThreadResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
     )
 )]
@@ -395,7 +395,7 @@ pub(crate) async fn close(
     responses(
         (status = 200, description = "The ticket.", body = Data<EscalatedResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
         (status = 409, description = "The customer deleted their account; code `conversations.customer_deleted`.", body = Problem),
         (status = 503, description = "Module `support` is not installed; code `conversations.support_unavailable`.", body = Problem),
@@ -432,7 +432,7 @@ pub(crate) async fn escalate(
     responses(
         (status = 200, description = "The conversation with its new draft.", body = Data<ThreadResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.reply`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
         (status = 503, description = "AI is not set up; code `conversations.ai_unavailable`.", body = Problem),
     )
@@ -473,7 +473,7 @@ pub(crate) struct BlockRequest {
     responses(
         (status = 200, description = "Blocked.", body = Data<BlockResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.manage`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
         (status = 422, description = "The reason is too long; see `errors`.", body = Problem),
     )
@@ -503,7 +503,7 @@ pub(crate) async fn block(
     responses(
         (status = 200, description = "Not blocked any more.", body = Data<BlockResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.manage`; code `permission_denied`. Codes `org_out_of_scope` (the conversation's unit is outside the scope you may write in) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No conversation with this id in your scope; code `conversations.thread_not_found`.", body = Problem),
     )
 )]

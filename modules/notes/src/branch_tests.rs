@@ -133,6 +133,75 @@ async fn do_sau_quyet_dinh_ai_thay_ghi_chu() {
     .unwrap();
 }
 
+/// Độ sâu `own` khi ghi: người giữ `notes.write` ở A với độ sâu `own` tạo ghi chú trong nhánh A (A, A1) được, ở nhánh
+/// anh em B thì 403 `org_out_of_scope`. Ghi chú của chính họ nằm ở B (vd người khác dời tới) vẫn đọc được (danh sách và
+/// theo ID) nhưng sửa, xoá thì 403 — đọc theo chủ bản ghi ở mọi nơi, ghi chỉ trong nhánh của grant.
+#[tokio::test]
+async fn own_tao_va_sua_chi_trong_nhanh_cua_grant() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        create(&app, "own", "own in A1", Some(tree.a1)).await;
+        let body = json!({"title": "own in B", "org_id": tree.b.as_uuid()});
+        let (status, problem) = call(&app, "POST", "", "own", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
+            "{problem}"
+        );
+
+        let moved = create(&app, "own", "moved to B", Some(tree.a)).await;
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE notes_note SET org_id = :org WHERE title = 'moved to B'")
+            .bind("org", tree.b.as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(titles(&app, "own").await, ["own in A1", "moved to B"]);
+        let (status, _) = call(&app, "GET", &format!("/{moved}"), "own", None).await;
+        assert_eq!(status, StatusCode::OK, "đọc bản ghi của mình ở B");
+        for (method, body) in [("PATCH", Some(json!({"body": "x"}))), ("DELETE", None)] {
+            let (status, problem) = call(&app, method, &format!("/{moved}"), "own", body).await;
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
+                "{method}: {problem}"
+            );
+        }
+        // Tự chia `editor` cho mình (hay cho người khác) để mở lại quyền ghi: quản lý chia sẻ cũng là ghi lên ghi chú
+        // nên theo cùng luật ghi — ghi chú ngoài nhánh coi như không có (404), không tạo chia sẻ nào.
+        for subject in [4, 1] {
+            let body = json!({
+                "object_kind": "notes.note", "object_id": moved, "subject_kind": "user",
+                "subject_id": Uuid::from_u128(subject), "relation": "editor",
+            });
+            let answer = app
+                .request(Method::POST, "/api/v1/kernel/shares")
+                .token("own")
+                .json(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.json());
+        }
+        let (status, _) =
+            call(&app, "PATCH", &format!("/{moved}"), "own", Some(json!({"body": "x"}))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        // Ghi chú của mình trong nhánh: vẫn chia được.
+        let inside = create(&app, "own", "own in A", Some(tree.a)).await;
+        let body = json!({
+            "object_kind": "notes.note", "object_id": inside, "subject_kind": "user",
+            "subject_id": Uuid::from_u128(1), "relation": "editor",
+        });
+        let answer =
+            app.request(Method::POST, "/api/v1/kernel/shares").token("own").json(body).send().await;
+        assert_eq!(answer.unwrap().status_code(), StatusCode::CREATED);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn nut_khoa_khong_ghi_duoc_va_nut_mac_dinh() {
     TestDatabase::run(async |test| {

@@ -34,7 +34,7 @@ impl ConversationsService {
         reason: &str,
     ) -> Result<bool, Error> {
         let thread = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(&tenant.db().read(), &MANAGE, target(&thread)).await?;
+        principal.require_write_at_unlocked(&tenant.db().read(), &MANAGE, target(&thread)).await?;
         let reason = reason.trim();
         if reason.chars().count() > BLOCK_REASON_MAX {
             return Err(Error::validation(vec![

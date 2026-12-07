@@ -158,6 +158,110 @@ async fn quyet_dinh_theo_do_sau_va_chu_ban_ghi() {
     .unwrap();
 }
 
+// Độ sâu `own` khi GHI (`require_write_at`, `require_write_on`): bản ghi của mình chỉ trong nhánh của nút grant — tạo
+// hay dời tới đơn vị ngoài nhánh là `org_out_of_scope`. Khi ĐỌC (`check`, `require_at`) vẫn thấy bản ghi của mình ở
+// mọi đơn vị, như danh sách.
+#[tokio::test]
+async fn own_ghi_chi_trong_nhanh_doc_moi_noi() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let own = holding(&[(WRITE, tree.a, Scope::Own)]);
+        let other = Uuid::from_u128(2);
+        let out = || Err::<(), _>("org_out_of_scope".to_owned());
+        let write = tree.tenant.db().begin_write().await.unwrap();
+        let writes = async |principal: &Principal, target: OrgTarget| {
+            principal
+                .require_write_at(&write, &WRITE, target)
+                .await
+                .map_err(|error| error.code().to_owned())
+        };
+        // Trong nhánh A: nút của grant và nút con.
+        assert_eq!(writes(&own, OrgTarget::owned(tree.a, Some(user()))).await, Ok(()));
+        assert_eq!(writes(&own, OrgTarget::owned(tree.a1, Some(user()))).await, Ok(()));
+        // Nhánh anh em B, nút gốc, đơn vị bịa: ngoài nhánh.
+        let root = root_of(DEFAULT_TENANT);
+        for org in [tree.b, root, org()] {
+            assert_eq!(writes(&own, OrgTarget::owned(org, Some(user()))).await, out(), "{org:?}");
+        }
+        // Của người khác, hay không chủ: không qua dù trong nhánh.
+        assert_eq!(writes(&own, OrgTarget::owned(tree.a1, Some(other))).await, out());
+        assert_eq!(writes(&own, OrgTarget::owned(tree.a, None)).await, out());
+        // Loại không có chủ: `own` như `unit` ở A, cả khi ghi.
+        assert_eq!(writes(&own, OrgTarget::unowned(tree.a)).await, Ok(()));
+        assert_eq!(writes(&own, OrgTarget::unowned(tree.a1)).await, out());
+        // Dạng cũ `OrgTarget::new` có chủ đi cùng đường.
+        assert_eq!(writes(&own, OrgTarget::new(tree.b, Some(user()))).await, out());
+        // Nhiều grant `own`: hợp các nhánh.
+        let two = holding(&[(WRITE, tree.a1, Scope::Own), (WRITE, tree.b, Scope::Own)]);
+        assert_eq!(writes(&two, OrgTarget::owned(tree.b, Some(user()))).await, Ok(()));
+        assert_eq!(writes(&two, OrgTarget::owned(tree.a1, Some(user()))).await, Ok(()));
+        assert_eq!(
+            writes(&two, OrgTarget::owned(tree.a, Some(user()))).await,
+            out(),
+            "nút cha của grant không nằm trong nhánh"
+        );
+        // Cộng với grant khác: `subtree` ở B mở B cho mọi bản ghi; rào của key vẫn áp.
+        let mixed = holding(&[(WRITE, tree.a, Scope::Own), (WRITE, tree.b, Scope::Subtree)]);
+        assert_eq!(writes(&mixed, OrgTarget::owned(tree.b, Some(other))).await, Ok(()));
+        assert_eq!(writes(&mixed, OrgTarget::owned(tree.a1, Some(user()))).await, Ok(()));
+        let fenced = own.clone().with_fence(tree.a1);
+        assert_eq!(writes(&fenced, OrgTarget::owned(tree.a1, Some(user()))).await, Ok(()));
+        assert_eq!(writes(&fenced, OrgTarget::owned(tree.a, Some(user()))).await, out());
+        // Toàn khách: không đổi.
+        let whole = holding(&[(WRITE, tree.a, Scope::Tenant)]);
+        assert_eq!(writes(&whole, OrgTarget::owned(tree.b, Some(other))).await, Ok(()));
+        write.rollback().await.unwrap();
+
+        // Đọc: bản ghi của mình ở B vẫn thấy (cả `require_at`), như danh sách lọc bằng `scope`.
+        let read = tree.tenant.db().read();
+        let mine_at_b = OrgTarget::owned(tree.b, Some(user()));
+        assert_eq!(own.check(&read, &WRITE, mine_at_b).await.unwrap(), Decision::Allow);
+        own.require_at(&read, &WRITE, mine_at_b).await.unwrap();
+        // Kiểm sớm không khoá (trước upload…): cùng nghĩa ghi.
+        own.require_write_at_unlocked(&read, &WRITE, OrgTarget::owned(tree.a1, Some(user())))
+            .await
+            .unwrap();
+        let error = own.require_write_at_unlocked(&read, &WRITE, mine_at_b).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+    })
+    .await
+    .unwrap();
+}
+
+// `require_write_on` (bản ghi chia sẻ được) dùng cùng nghĩa ghi; chia sẻ `editor` vẫn mở bản ghi ngoài nhánh.
+#[tokio::test]
+async fn own_ghi_ban_ghi_chia_se_duoc() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let (note, shared) = (Uuid::now_v7(), Uuid::now_v7());
+        share(&tree, &NOTE_SHARES, shared, ShareSubject::User(user()), "editor", None).await;
+        let own = holding(&[(READ, tree.a, Scope::Own), (WRITE, tree.a, Scope::Own)]);
+        let mine_at_b = OrgTarget::owned(tree.b, Some(user()));
+        let read = tree.tenant.db().read();
+        // Đọc được, sửa thì không: 403 chứ không 404.
+        own.require_on(&read, &READ, &NOTE_SHARES, note, mine_at_b).await.unwrap();
+        own.require_on(&read, &WRITE, &NOTE_SHARES, note, mine_at_b).await.unwrap();
+        let write = tree.tenant.db().begin_write().await.unwrap();
+        let error =
+            own.require_write_on(&write, &WRITE, &NOTE_SHARES, note, mine_at_b).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+        own.require_write_on(
+            &write,
+            &WRITE,
+            &NOTE_SHARES,
+            note,
+            OrgTarget::owned(tree.a1, Some(user())),
+        )
+        .await
+        .unwrap();
+        // Chia sẻ `editor` cho người gọi: sửa được ở B.
+        own.require_write_on(&write, &WRITE, &NOTE_SHARES, shared, mine_at_b).await.unwrap();
+        write.rollback().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn gioi_han_theo_ban_chup_voi_nhanh() {
     TestDatabase::run(async |test| {
