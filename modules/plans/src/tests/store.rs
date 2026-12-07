@@ -4,6 +4,7 @@
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::unstable::entitlement::TenantAccess;
@@ -82,7 +83,6 @@ async fn notify(app: &TestApp, store: &str, body: Vec<u8>) -> StatusCode {
 }
 
 pub(super) async fn events(app: &TestApp, name: &str) -> usize {
-    use autoxide_kernel::db::Queries as _;
     let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.registry().control())
         .read()
         .sql("SELECT COUNT(*) FROM plans_events WHERE name = :name")

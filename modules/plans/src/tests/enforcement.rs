@@ -2,6 +2,7 @@
 //! của khách không có bị chặn; khách chỉ đọc vì thuê bao: ghi bị chặn, đọc vẫn qua; quyền dùng đổi
 //! có hiệu lực sau thời gian của bộ nhớ đệm.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -303,7 +304,6 @@ async fn chi_doc_chan_ghi_cho_doc_va_tool_read_only_van_chay() {
         put_on(&app, "full", &["gated"]).await;
         // Thuê bao tạm khoá (vòng đời ở phần E): sửa thẳng trạng thái.
         {
-            use autoxide_kernel::db::Queries as _;
             let all = autoxide_testkit::all_tenants(app.registry().control());
             let transaction = all.begin_write().await.unwrap();
             let sql = "UPDATE plans_subscription SET status = 'suspended'";
@@ -339,7 +339,6 @@ async fn doi_quyen_dung_co_hieu_luc_sau_cache() {
         assert_eq!(call(&app, "GET", "/gated/items", "owner", None).await.0, StatusCode::OK);
         // Máy chủ khác tắt module (sửa thẳng database, máy chủ này không biết).
         {
-            use autoxide_kernel::db::Queries as _;
             let all = autoxide_testkit::all_tenants(app.registry().control());
             let transaction = all.begin_write().await.unwrap();
             transaction.sql("DELETE FROM plans_plan_module").execute().await.unwrap();

@@ -3,14 +3,13 @@
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Expr, Queries as _, Record, TenantKey, all_tenants_for_tests, is_unique_violation,
-    register_tenant_tables_for_tests,
-};
+use autoxide_kernel::db::{Expr, Queries as _, Record, TenantKey, is_unique_violation};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 // Bốn cột: một câu mang tối đa 2 500 dòng (10 000 giá trị), nên 10 000 dòng là bốn câu, 40 000 giá trị.
@@ -30,8 +29,8 @@ async fn open(test: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    register_tenant_tables_for_tests(&["kernel_t_bulk"]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    register_tenant_tables(&["kernel_t_bulk"]);
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     // Khoá unique KHÔNG có tenant_id: va chạm giữa hai khách thành lỗi unique.
     tx.sql("CREATE TABLE kernel_t_bulk (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, code varchar(40) NOT NULL, amount bigint NOT NULL)")
         .execute()

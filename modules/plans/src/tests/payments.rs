@@ -2,6 +2,7 @@
 //! trả. `ledger` ghi nhận cả khoản thu thiếu (đối soát `accept_received`), nên event có thể mang số
 //! nhỏ hơn số của kỳ.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::money::Money;
@@ -55,7 +56,6 @@ async fn renewal(app: &TestApp) -> Value {
 
 /// Câu SQL không tham số trên database của khách vận hành (bảng hàng đợi của kernel).
 async fn sql_tenant(app: &TestApp, text: &str) {
-    use autoxide_kernel::db::Queries as _;
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();
     transaction.commit().await.unwrap();
@@ -63,7 +63,6 @@ async fn sql_tenant(app: &TestApp, text: &str) {
 
 /// Lượt giao event chưa thành công (chờ thử lại hay đã vào dead-letter) của module `plans` ở khách vận hành.
 async fn failed_deliveries(app: &TestApp) -> i64 {
-    use autoxide_kernel::db::Queries as _;
     // Qua đường ghi (transaction ngắn chỉ đọc), như trước.
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     let rows: Vec<(i64,)> = transaction

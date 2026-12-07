@@ -2,6 +2,7 @@
 
 use super::*;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;

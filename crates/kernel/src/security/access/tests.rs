@@ -131,3 +131,7 @@ fn grants_dong_voi_key_chi_ban_ghi_da_chon() {
     let fenced_user = owner.clone().with_record_fence(["notes.read".to_owned()]);
     assert_eq!(fenced_user.grants(&READ), owner.grants(&READ));
 }
+
+mod principal;
+mod tree;
+mod values;

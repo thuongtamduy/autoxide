@@ -338,7 +338,7 @@ Queries, side by side:
 | `Entity::delete_many().filter(…).scoped(tenant).exec(&tx)` (`rows_affected`) | `tx.delete::<Bookmark>().filter(…).exec().await` (the count) |
 | `rows::lock_one`, `rows::adjust` | `Find::for_update`, `Tx::lock_key`, `Update::adjust` |
 | A database-wide job: `Entity::delete_many()….exec(job.database.write())` | `let sweep = job.all_tenants("<why>"); let tx = sweep.begin_write().await?; …; tx.commit().await?` |
-| Hand-written SQL: `ConnectionTrait::query_all_raw(Statement::from_string(…))` | `let rows: Vec<(String,)> = handle.sql("SELECT …").all().await?` (on both databases) |
+| Hand-written SQL: `ConnectionTrait::query_all_raw(Statement::from_string(…))` | `let rows: Vec<(String,)> = handle.sql("SELECT …").all().await?` (on both databases; experimental: `use autoxide_kernel::unstable::db::SqlQueries as _;`, kernel feature `unstable`) |
 
 The `tenant_id` column is a `TenantKey` (`TenantKey::new(tenant.id())`). Kernel functions that join your
 transaction (`Outbox::record`, `Principal::require_write_at`, `JobQueue::enqueue_database`…) take the handle,
@@ -526,7 +526,7 @@ has the name of the field), and add a `_ =>` arm that takes the safe choice for 
 | `TestRequest::body(Body)` | `bytes(…)` / `chunks(…)`; a body that never ends: `open_stream()` |
 | `TestDatabase::connect()` (a SeaORM connection) | the kernel's `Database` |
 | `schema_snapshot(app.database().write())` | `schema_snapshot(app.database())` |
-| SQL across tenants in a test: `app.database().read().query_all_raw(…)` | `autoxide_testkit::all_tenants(app.database()).read().sql("…").all().await` |
+| SQL across tenants in a test: `app.database().read().query_all_raw(…)` | `autoxide_testkit::all_tenants(app.database()).read().sql("…").all().await` (with `SqlQueries`, above), or `find::<Record>()` |
 | `JobQueue::enqueue_database(app.database().write(), …)` | `let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await?; …enqueue_database(&tx, …); tx.commit()` |
 | `db::executor_for_tests` | `autoxide_testkit::all_tenants(&database)` |
 | `bench_seed::insert_all` (SeaORM entities) | `bench_seed::insert_records` |

@@ -7,6 +7,7 @@ use autoxide_catalog::api::SaleMode;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};

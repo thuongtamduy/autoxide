@@ -6,16 +6,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::db::{
-    Cond, Queries as _, Record, TenantKey, all_tenants_for_tests, register_tenant_tables_for_tests,
-};
+use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::custom_fields::{CustomFieldTarget, CustomFields};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tags::TagIndex;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -87,7 +87,7 @@ async fn seed_boxes(tenant: &TenantContext, base: u128) {
 
 /// Gắn nhãn `tag` cho bản ghi `record_id` (ghi thẳng vào bảng của kernel, như `PUT …/tags` để lại).
 async fn tag(app: &TestApp, tenant: &TenantContext, record_id: Uuid, tag: Uuid) {
-    let tx = all_tenants_for_tests(app.database()).begin_write().await.unwrap();
+    let tx = all_tenants(app.database()).begin_write().await.unwrap();
     tx.sql(
         "INSERT INTO kernel_record_tags (id, tenant_id, kind, record_id, record_uuid, tag_id, created_by, created_at) \
          VALUES (:id, :owner, :kind, :record, :uuid, :tag, :by, :at)",
@@ -146,8 +146,8 @@ async fn app(test: &TestDatabase) -> TestApp {
         .build()
         .await
         .unwrap();
-    register_tenant_tables_for_tests(&["kernel_t_box", "kernel_t_custom_index"]);
-    let tx = all_tenants_for_tests(app.database()).begin_write().await.unwrap();
+    register_tenant_tables(&["kernel_t_box", "kernel_t_custom_index"]);
+    let tx = all_tenants(app.database()).begin_write().await.unwrap();
     for ddl in DDL {
         tx.sql(ddl).execute().await.unwrap();
     }

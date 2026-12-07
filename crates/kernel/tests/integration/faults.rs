@@ -11,6 +11,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +19,7 @@ use std::time::Duration;
 
 use autoxide_kernel::config::{ConfigReader, DatabaseBackend};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{AllTenantsTx, Queries as _};
+use autoxide_kernel::db::AllTenantsTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,

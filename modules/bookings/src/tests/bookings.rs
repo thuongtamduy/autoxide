@@ -86,7 +86,8 @@ async fn expire_now(app: &TestApp) {
 }
 
 async fn sql(app: &TestApp, statement: &str) {
-    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     transaction.sql(statement).execute().await.unwrap();
     transaction.commit().await.unwrap();

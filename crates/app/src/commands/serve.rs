@@ -332,7 +332,7 @@ where
     let drain = config.http.drain;
     // Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
     // máy chủ khác bằng `Last-Event-ID` (bước 40 P5).
-    let streams = modules.api::<autoxide_kernel::event::StreamHub>();
+    let streams = modules.api::<autoxide_kernel::unstable::event::StreamHub>();
     // Lúc máy chủ bắt đầu tắt (hết `drain`): hạn `shutdown_grace` tính từ đó cho cả request lẫn task tách ra.
     let (closing_tx, closing) = tokio::sync::oneshot::channel();
     let shutdown = async move {

@@ -40,11 +40,12 @@ use uuid::Uuid;
 /// Migration tạo bảng `stack_probe`.
 mod migration {
     use autoxide_kernel::database::Database;
+    use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::migration::schema::{
         big_integer, pk_uuid, string, timestamp_with_time_zone,
     };
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::unstable::migration::Migrator;
 
     pub struct CreateProbe;
 
