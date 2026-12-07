@@ -46,6 +46,32 @@ const MAX_LINES: usize = 20_000;
 /// Độ dài tối đa của mã bảng kê (cột `statement_reference`).
 const REFERENCE_MAX: usize = 100;
 
+/// Số tiền nguyên (đơn vị nhỏ nhất, ≥ 0) của một ô CSV: chữ số, cho phép dấu nhóm nghìn — khoảng trắng, hay một
+/// loại dấu `.` / `,` mà mọi nhóm sau nhóm đầu đúng 3 chữ số (`15.000`, `1,500,000`). Mọi dạng khác (`15000.00`,
+/// `15,5`, số âm) là `None`: bỏ hết dấu từng biến `15000.00` thành 1 500 000.
+fn whole_amount(raw: &str) -> Option<i64> {
+    let compact: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    let separators: Vec<char> = compact.chars().filter(|c| matches!(c, '.' | ',')).collect();
+    if let Some(&separator) = separators.first() {
+        if separators.iter().any(|c| *c != separator) {
+            return None;
+        }
+        let mut groups = compact.split(separator);
+        let first = groups.next()?;
+        if first.is_empty() || first.len() > 3 {
+            return None;
+        }
+        if groups.any(|group| group.len() != 3) {
+            return None;
+        }
+    }
+    let digits: String = compact.chars().filter(|c| *c != '.' && *c != ',').collect();
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 /// Đọc bảng kê CSV chung: cột `tracking_number`, `cod_amount`, `fee` (đơn vị nhỏ nhất).
 pub(crate) fn parse_csv(
     text: &str,
@@ -78,9 +104,9 @@ pub(crate) fn parse_csv(
     let mut problems = Vec::new();
     for (index, row) in rows.enumerate() {
         let cell = |at: usize| row.get(at).map(|value| value.trim().to_owned()).unwrap_or_default();
-        let number = |at: usize| cell(at).replace([',', '.', ' '], "").parse::<i64>();
+        let number = |at: usize| whole_amount(&cell(at));
         match (cell(tracking), number(cod), number(fee)) {
-            (code, Ok(cod), Ok(fee)) if !code.is_empty() && cod >= 0 && fee >= 0 => {
+            (code, Some(cod), Some(fee)) if !code.is_empty() => {
                 lines.push(CodStatementLine::new(
                     code,
                     Money::new(cod, currency),
