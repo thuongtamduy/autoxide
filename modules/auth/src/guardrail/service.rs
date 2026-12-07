@@ -72,8 +72,8 @@ impl GuardrailService {
     }
 
     /// Handle quét rào của mọi khách (database nền tảng, nơi lưu rào).
-    fn rails(&self) -> autoxide_kernel::db::AllTenants<'_> {
-        self.control.all_tenants("guardrails are kept for child tenants")
+    fn rails(&self) -> Result<autoxide_kernel::db::AllTenants<'_>, Error> {
+        self.control.sweep_all_tenants(&crate::cross_tenant::GUARDRAILS)
     }
 
     /// Thu `principal` về trong rào của khách nó đang làm việc.
@@ -106,7 +106,7 @@ impl GuardrailService {
 
     /// Mọi rào áp cho khách `tenant`: đặt cho chính nó hay cho một khách cấp trên của nó.
     async fn rails_over(&self, tenant: TenantId) -> Result<Vec<GuardrailRow>, Error> {
-        let read = self.rails().read();
+        let read = self.rails()?.read();
         self.rails_over_in(&read, tenant).await
     }
 
@@ -136,7 +136,7 @@ impl GuardrailService {
     /// cho tổ tiên của nó), giữ nguyên khách đặt rào. Không có bước này, khách mới tách ra làm
     /// khách gốc sẽ thoát mọi rào. Chạy lại được: cặp đã có thì giữ nguyên.
     pub(crate) async fn carry_on_split(&self, source: Uuid, target: Uuid) -> Result<(), Error> {
-        let transaction = self.rails().begin_write().await?;
+        let transaction = self.rails()?.begin_write().await?;
         self.carry_on_split_in(&transaction, source, target).await?;
         transaction.commit().await
     }
@@ -185,7 +185,7 @@ impl GuardrailService {
         // Khách đã đặt rào luôn sửa / gỡ được rào của mình, kể cả khi khách bị rào đã tách ra khỏi
         // nhánh của nó (rào được chép theo khi tách, xem `carry_on_split`).
         let own = self
-            .rails()
+            .rails()?
             .read()
             .find::<GuardrailRow>()
             .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
@@ -230,7 +230,7 @@ impl GuardrailService {
             updated_at: now,
         };
         // Đặt lại cùng cặp (khách con, khách đặt) thì thay, không thêm dòng.
-        let transaction = self.rails().begin_write().await?;
+        let transaction = self.rails()?.begin_write().await?;
         transaction
             .insert(row)
             .on_conflict_update(
@@ -269,7 +269,7 @@ impl GuardrailService {
         child: Uuid,
     ) -> Result<(), Error> {
         self.require_parent_of(caller, child).await?;
-        let transaction = self.rails().begin_write().await?;
+        let transaction = self.rails()?.begin_write().await?;
         let deleted = transaction
             .delete::<GuardrailRow>()
             .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
@@ -298,7 +298,7 @@ impl GuardrailService {
     ) -> Result<Page<GuardrailView>, Error> {
         caller.require(&GUARDRAILS_MANAGE)?;
         let page = self
-            .rails()
+            .rails()?
             .read()
             .find::<GuardrailRow>()
             .filter(GuardrailRow::SET_BY_TENANT_ID.eq(caller.tenant_id().as_uuid()))
@@ -438,7 +438,7 @@ impl EventHandler for ForgetDeletedTenant {
         let Some(service) = &self.0 else {
             return Err(Error::internal("guardrails are not started yet"));
         };
-        let transaction = service.rails().begin_write().await?;
+        let transaction = service.rails()?.begin_write().await?;
         transaction
             .delete::<GuardrailRow>()
             .filter(

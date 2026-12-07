@@ -134,7 +134,8 @@ async fn kich_hoat_role_du_dieu_kien_roi_ket_thuc() {
             crate::role::activation::SWEEP,
             Value::Null,
             1,
-        );
+        )
+        .declared_by(&crate::testing::manifest());
         autoxide_kernel::job::JobHandler::run(&sweep, &job).await.unwrap();
         let path = format!("/me/role-activations/{id}");
         let (_, _, seen) = call(&app, "GET", &path, Some(&ada), None).await;

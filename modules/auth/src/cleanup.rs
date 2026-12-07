@@ -33,7 +33,7 @@ impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let now = Timestamp::now();
         let day_ago = now - Duration::from_hours(24);
-        let sweep = job.all_tenants("expired sign-in data of every tenant");
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
         let mut removed = 0;
         // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel).
         let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
@@ -175,7 +175,8 @@ mod tests {
             transaction.commit().await.unwrap();
 
             let context =
-                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1);
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
+                    .declared_by(&crate::testing::manifest());
             Cleanup.run(&context).await.unwrap();
 
             let mut left: Vec<String> = tenant
@@ -242,7 +243,8 @@ mod tests {
             assert_eq!(count(&database, "auth_refresh_token").await, 3);
 
             let context =
-                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1);
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
+                    .declared_by(&crate::testing::manifest());
             Cleanup.run(&context).await.unwrap();
 
             // Còn token mới nhất (chưa hết hạn) và hai số đếm vừa ghi của bob (cặp email + địa

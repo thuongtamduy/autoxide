@@ -51,7 +51,8 @@ const SWEEP_LIMIT: u64 = 500;
 #[autoxide_kernel::async_trait]
 impl JobHandler for ActivationSweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep: AllTenants<'_> = job.all_tenants("expired role activations of every tenant");
+        let sweep: AllTenants<'_> =
+            job.sweep_all_tenants(&crate::cross_tenant::ROLE_ACTIVATIONS)?;
         // tenant-scope: job định kỳ của cả database, ghi từng dòng ở đúng khách của nó.
         let now = now();
         let mut due = sweep

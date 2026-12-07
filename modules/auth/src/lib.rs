@@ -25,6 +25,7 @@ mod client_config;
 mod config;
 #[cfg(test)]
 mod credential_key_tests;
+mod cross_tenant;
 mod delegation;
 #[cfg(test)]
 mod delegation_tests;
@@ -156,6 +157,8 @@ impl Module for AuthModule {
         .tenant_settings(tenant_settings())
         .retention(self.retention())
         .permissions(permissions::all())
+        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
         .events(events::all())
         .schedules([
             cleanup::schedule(),

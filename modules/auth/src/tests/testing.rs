@@ -39,6 +39,13 @@ pub async fn database(test: &TestDatabase) -> Database {
     database
 }
 
+/// Manifest của module, cho `JobContext::declared_by`: job của test chỉ nhận lý do xuyên khách module khai, như lúc
+/// chạy thật.
+pub fn manifest() -> autoxide_kernel::module::Manifest {
+    use autoxide_kernel::module::Module as _;
+    crate::AuthModule::default().manifest()
+}
+
 /// Khoá ký access token cố định của test (`AUTOXIDE_AUTH_TOKEN_SECRET`).
 pub const TOKEN_SECRET: &str = "test-key-test-key-test-key-test-key";
 /// Passkey của test: tên miền và origin (`AUTOXIDE_AUTH_PASSKEY_RP_ID`, `…_ORIGINS`).

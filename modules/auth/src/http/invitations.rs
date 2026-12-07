@@ -147,7 +147,7 @@ async fn list_invitations(
     Query(filter): Query<InvitationQuery>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<InvitationResponse>, Error> {
-    principal.require(&INVITATIONS_MANAGE)?;
+    principal.may_attempt(&INVITATIONS_MANAGE)?;
     let page = PageRequest::try_from(query)?;
     let found =
         state.invitations.list(&tenant, &principal, filter.status.as_deref(), &page).await?;
@@ -181,7 +181,7 @@ async fn create_invitation(
     language: Language,
     ValidJson(input): ValidJson<InvitationRequest>,
 ) -> Result<Created<InvitationResponse>, Error> {
-    principal.require(&INVITATIONS_MANAGE)?;
+    principal.may_attempt(&INVITATIONS_MANAGE)?;
     let input = NewInvitation {
         email: input.email,
         name: input.name,
@@ -218,7 +218,7 @@ async fn revoke_invitation(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<InvitationResponse>, Error> {
-    principal.require(&INVITATIONS_MANAGE)?;
+    principal.may_attempt(&INVITATIONS_MANAGE)?;
     let row = state.invitations.revoke(&tenant, &principal, id).await?;
     Ok(Data { data: row.into() })
 }
@@ -248,7 +248,7 @@ async fn resend_invitation(
     language: Language,
     Path(id): Path<Uuid>,
 ) -> Result<Data<InvitationResponse>, Error> {
-    principal.require(&INVITATIONS_MANAGE)?;
+    principal.may_attempt(&INVITATIONS_MANAGE)?;
     let row = state.invitations.resend(&tenant, &principal, id, language).await?;
     Ok(Data { data: row.into() })
 }

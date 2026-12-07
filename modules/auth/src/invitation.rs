@@ -189,11 +189,7 @@ impl Invitations {
         let read = &tenant.db().read();
         if let Some(actor) = principal {
             actor
-                .require_at(
-                    read,
-                    &INVITATIONS_MANAGE,
-                    OrgTarget::new(OrgId::from_uuid(org_id), None),
-                )
+                .require_at(read, &INVITATIONS_MANAGE, OrgTarget::unowned(OrgId::from_uuid(org_id)))
                 .await?;
             problems.extend(
                 crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
@@ -253,7 +249,7 @@ impl Invitations {
         id: Uuid,
     ) -> Result<Invitation, Error> {
         let row = self.find(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal
             .require_at(&tenant.db().read(), &INVITATIONS_MANAGE, target)
             .await
@@ -542,7 +538,7 @@ impl Invitations {
             return Err(refused());
         }
         let read = &tenant.db().read();
-        let target = OrgTarget::new(OrgId::from_uuid(invitation.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
         }
