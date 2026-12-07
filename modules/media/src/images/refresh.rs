@@ -276,16 +276,7 @@ mod tests {
             let wider = with_widths(&media, &[100, 150, 200]);
             assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (1, 1));
             // Worker chạy xong mọi job làm ảnh thu nhỏ (ảnh vẫn lệch, ví dụ cấu hình đổi lại giữa chừng).
-            use autoxide_kernel::unstable::db::SqlQueries as _;
-            let all = autoxide_testkit::all_tenants(&database);
-            let tx = all.begin_write().await.unwrap();
-            tx.sql(
-                "UPDATE media_jobs SET completed_at = run_at WHERE kind = 'media.make_variants'",
-            )
-            .execute()
-            .await
-            .unwrap();
-            tx.commit().await.unwrap();
+            crate::tests::finish_variant_jobs(&database).await;
             assert_eq!(queued(&database).await, 0);
             assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (1, 1));
             assert_eq!(queued(&database).await, 1, "the image is queued again");
