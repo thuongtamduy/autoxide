@@ -72,6 +72,28 @@ async fn price_of<H: Handle>(
     }
 }
 
+/// Giá tính cho thuê bao trên gói `plan`: giá đã chọn; chưa chọn mà gói có giá định kỳ đang bán (thuê bao từ trước khi
+/// giá bắt buộc, hay gói có giá về sau) thì giá đang bán đầu tiên của gói (cũ nhất) — không gia hạn "không giá" miễn phí
+/// mãi trên gói có giá. Gói không giá nào: `None` (miễn phí).
+pub(crate) async fn billed_price<H: Handle>(
+    connection: &H,
+    plan: Uuid,
+    chosen: Option<Uuid>,
+) -> Result<Option<Uuid>, Error> {
+    if chosen.is_some() {
+        return Ok(chosen);
+    }
+    Ok(connection
+        .find::<price::Model>()
+        .filter(price::Model::PLAN_ID.eq(plan))
+        .filter(price::Model::ACTIVE.eq(true))
+        .filter(price::Model::KIND.eq("recurring".to_owned()))
+        .order_asc(price::Model::ID)
+        .one()
+        .await?
+        .map(|row| row.id))
+}
+
 /// Có kỳ đầu / kỳ tỉ lệ chưa trả đã tới hạn không.
 async fn overdue(
     connection: &AllTenantsTx,
@@ -360,6 +382,7 @@ impl PlansService {
         let plan_id = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
         let price_id =
             if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
+        let price_id = billed_price(connection, plan_id, price_id).await?;
         let chosen = price_of(connection, price_id).await?;
         let start = sub.current_period_end;
         let mut end = period_end(start, chosen.as_ref())?;

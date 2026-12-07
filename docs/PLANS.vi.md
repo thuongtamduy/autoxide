@@ -44,7 +44,9 @@ curl -X POST https://api.example.com/api/v1/plans/plans \
 Thêm giá bằng `POST /api/v1/plans/plans/{id}/prices`
 (`{"kind": "recurring", "interval": "month", "amount": {"amount": "199000", "currency": "VND"}}`).
 Gói có giá định kỳ đang bán là gói có giá: mọi thuê bao lên gói đó phải chọn một giá (`price_id`; bỏ trống
-trả `422` ở `price_id`, để không ai dùng mà không bị tính tiền). Giá không sửa: thêm giá mới rồi tắt giá cũ (`POST /prices/{id}/deactivate`); thuê bao giữ giá cũ tới
+trả `422` ở `price_id`, để không ai dùng mà không bị tính tiền; thuê bao không giá trên gói về sau mới có giá
+thì gia hạn theo giá đang bán cũ nhất của gói). Giá theo lượng dùng (`metered`) chưa được tính tiền nên không thêm
+được (`plans.metered_not_billed`). Giá không sửa: thêm giá mới rồi tắt giá cũ (`POST /prices/{id}/deactivate`); thuê bao giữ giá cũ tới
 khi đổi gói. Gói không bao giờ bị xoá, chỉ ngừng bán (`POST /plans/{id}/retire`).
 
 ## Tạo khách theo gói
@@ -190,5 +192,6 @@ quá thời hạn lưu tự làm việc này.
 | `AUTOXIDE_PLANS_SIGNUP` | `false` | Cho khách mới tự đăng ký |
 | `AUTOXIDE_PLANS_SIGNUP_URL` | — | Trang xác nhận đăng ký, có `{token}` |
 | `AUTOXIDE_PLANS_SIGNUP_RETURN_URL` | — | Trang người dùng quay về sau xác thực danh tính, `{id}` = lượt đăng ký |
+| `AUTOXIDE_PLANS_STORE_SANDBOX` | `false` | Nhận giao dịch thử của cửa hàng ứng dụng (không ai trả tiền): chỉ bật lúc cửa hàng duyệt app |
 | `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` | `3600` | Job của module gói không có phải chờ bao lâu |
 | `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS` | `30` | Giữ bản xuất dữ liệu khách bao lâu |

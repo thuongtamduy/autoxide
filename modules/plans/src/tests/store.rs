@@ -18,6 +18,46 @@ use super::{Demo, handle, tenant};
 
 const KEY: &str = "store-test-key";
 
+/// Cửa hàng giả mà mọi giao dịch đều ở môi trường thử (bộ giả chung không mang cờ `sandbox` qua bằng chứng).
+struct SandboxStore(FakeStorePurchases);
+
+#[autoxide_kernel::async_trait]
+impl StorePurchases for SandboxStore {
+    fn store(&self) -> AppStore {
+        self.0.store()
+    }
+
+    async fn verify(&self, proof: &str) -> Result<StorePurchase, autoxide_kernel::error::Error> {
+        Ok(self.0.verify(proof).await?.sandbox(true))
+    }
+
+    async fn notification(
+        &self,
+        headers: &autoxide_kernel::http::Headers,
+        body: &[u8],
+    ) -> Result<autoxide_kernel::unstable::store::StoreNotification, autoxide_kernel::error::Error>
+    {
+        self.0.notification(headers, body).await
+    }
+}
+
+/// App thử với cửa hàng chỉ có giao dịch thử; `accept`: nhận giao dịch thử (`AUTOXIDE_PLANS_STORE_SANDBOX`).
+async fn sandbox_app(test: &TestDatabase, accept: bool) -> TestApp {
+    let apple: Arc<dyn StorePurchases> = Arc::new(SandboxStore(store()));
+    TestApp::builder(test)
+        .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+        .setting("AUTOXIDE_PLANS_STORE_SANDBOX", if accept { "true" } else { "false" })
+        .contribute::<dyn StorePurchases>(apple)
+        .module(Demo::default())
+        .module(crate::module())
+        .tenant("acme")
+        .user("ops", 1, &["plans.plans.manage", "plans.plans.read"])
+        .user_in("acme", "owner", 2, &["plans.billing.read", "plans.billing.manage"])
+        .build()
+        .await
+        .unwrap()
+}
+
 async fn app(test: &TestDatabase) -> TestApp {
     let apple: Arc<dyn StorePurchases> = Arc::new(FakeStorePurchases::new(AppStore::Apple, KEY));
     TestApp::builder(test)
@@ -385,6 +425,103 @@ async fn mua_qua_cua_hang_huy_ky_con_mo_cua_nha_van_hanh() {
         tick(&app).await;
         let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
         assert_eq!(sub["data"]["status"], "active", "{sub}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Giao dịch ở môi trường thử của cửa hàng (không ai trả tiền) không cấp gói, trừ khi nhà vận hành bật nhận giao dịch
+/// thử (lúc cửa hàng duyệt app).
+#[tokio::test]
+async fn giao_dich_thu_cua_cua_hang_chi_nhan_khi_bat() {
+    TestDatabase::run(async |test| {
+        let app = sandbox_app(test, false).await;
+        setup(&app).await;
+        let proof = store().proof(&bought(PurchaseState::Active, 30, "t1"));
+        let (status, refused) = claim(&app, "owner", &proof).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::CONFLICT, Some("plans.store_sandbox_purchase")),
+            "{refused}"
+        );
+        let (status, _) = call(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "không có thuê bao nào được tạo");
+    })
+    .await
+    .unwrap();
+    TestDatabase::run(async |test| {
+        let app = sandbox_app(test, true).await;
+        setup(&app).await;
+        let proof = store().proof(&bought(PurchaseState::Active, 30, "t1"));
+        assert_eq!(claim(&app, "owner", &proof).await.0, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Dấu "đã nhận" ghi cùng việc áp: áp hỏng (sản phẩm chưa nối gói) thì gửi lại cùng thông báo vẫn được xử lý. Thông báo
+/// cũ của cùng chuỗi (hạn sớm hơn hạn đã lưu) đến sau không lùi kỳ hay huỷ thuê bao.
+#[tokio::test]
+async fn thong_bao_hong_gui_lai_duoc_va_thong_bao_cu_khong_lui_ky() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let plan = setup(&app).await;
+        let proof = store().proof(&chain(PurchaseState::Active, 30, "orig-1", "t1"));
+        assert_eq!(claim(&app, "owner", &proof).await.0, StatusCode::OK);
+        // Gia hạn bằng sản phẩm chưa nối gói: lần đầu hỏng.
+        let renewed = StorePurchase::new(
+            AppStore::Apple,
+            "pro_yearly",
+            "orig-1",
+            "t2",
+            PurchaseState::Active,
+            Some(Timestamp::now() + Duration::from_hours(24 * 365)),
+        );
+        let body = store().notification_body("n-renew", &renewed);
+        assert!(!notify(&app, "app_store", body.clone()).await.is_success());
+        let link = json!({"plan_id": plan});
+        ok(&app, Method::PUT, "/plans/store/products/app_store/pro_yearly", "ops", Some(link))
+            .await;
+        assert_eq!(notify(&app, "app_store", body).await, StatusCode::NO_CONTENT);
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        let end =
+            Timestamp::parse_rfc3339(sub["data"]["current_period_end"].as_str().unwrap()).unwrap();
+        assert!(end > Timestamp::now() + Duration::from_hours(24 * 300), "{sub}");
+        // Thông báo hết hạn của kỳ cũ (hạn 30 ngày) đến muộn: bỏ qua.
+        let stale = chain(PurchaseState::Expired, 30, "orig-1", "t1");
+        assert_eq!(
+            notify(&app, "app_store", store().notification_body("n-old", &stale)).await,
+            StatusCode::NO_CONTENT
+        );
+        let after = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(after["data"]["current_period_end"], sub["data"]["current_period_end"]);
+        assert_eq!(after["data"]["status"], "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai khách gửi cùng một giao dịch cùng lúc: một khách nhận, khách kia `store_purchase_taken` — không 500.
+#[tokio::test]
+async fn hai_khach_gui_cung_giao_dich_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let app = Arc::new(app(test).await);
+        setup(&app).await;
+        // Nhiều lượt (mỗi lượt một chuỗi mới) để hai lần chèn thật sự chạy chồng nhau.
+        for round in 0..20 {
+            let original = format!("race-{round}");
+            let proof = store().proof(&chain(PurchaseState::Active, 30, &original, "t1"));
+            let (one, two) =
+                tokio::join!(claim(&app, "owner", &proof), claim(&app, "other", &proof));
+            for answer in [&one, &two] {
+                assert!(
+                    answer.0 == StatusCode::OK || answer.1["code"] == "plans.store_purchase_taken",
+                    "{} {}",
+                    answer.0,
+                    answer.1
+                );
+            }
+        }
     })
     .await
     .unwrap();

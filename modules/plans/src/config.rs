@@ -35,6 +35,14 @@ pub(crate) const REMINDER_DAYS: Setting = Setting::new(
 )
 .with_default("7,1");
 
+pub(crate) const STORE_SANDBOX: Setting = Setting::new(
+    "AUTOXIDE_PLANS_STORE_SANDBOX",
+    "`true` accepts app store purchases made in the store's test environment (sandbox, TestFlight, \
+     license testing), which nobody pays for: turn it on only while the store reviews the app. \
+     `false` (the default) answers `plans.store_sandbox_purchase`.",
+)
+.with_default("false");
+
 pub(crate) const SIGNUP: Setting = Setting::new(
     "AUTOXIDE_PLANS_SIGNUP",
     "`true` lets new tenants sign up by themselves (`POST /api/v1/plans/signups`) on plans marked \
@@ -75,6 +83,8 @@ pub(crate) struct PlansConfig {
     pub hold: time::Duration,
     pub reminder_days: Vec<u32>,
     pub signup: SignupConfig,
+    /// Nhận giao dịch thử của cửa hàng (`AUTOXIDE_PLANS_STORE_SANDBOX`).
+    pub store_sandbox: bool,
 }
 
 impl PlansConfig {
@@ -99,6 +109,7 @@ impl PlansConfig {
                 Err("must be a tax category code, e.g. `vat.standard`".to_owned())
             }
         });
+        let store_sandbox = reader.get::<bool>(&STORE_SANDBOX);
         let enabled = reader.get::<bool>(&SIGNUP);
         let url = reader.optional_with(&SIGNUP_URL, |raw| http_url(raw, Some("{token}")));
         let return_url = reader.optional_with(&SIGNUP_RETURN_URL, |raw| http_url(raw, None));
@@ -108,6 +119,7 @@ impl PlansConfig {
             hold: time::Duration::from_mins(hold?),
             reminder_days: reminder_days?,
             signup: SignupConfig { enabled: enabled?, url: url?, return_url: return_url? },
+            store_sandbox: store_sandbox?,
         })
     }
 }
