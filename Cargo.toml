@@ -97,6 +97,8 @@ axum = { version = "0.8", features = ["ws"] }
 # để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
 # Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.
 matchit = "0.8"
+# Hằng `O_NONBLOCK` đúng cho từng hệ điều hành (restore mở file backup không chặn, để FIFO bị tráo vào không treo).
+libc = "0.2"
 # Bộ cấp phát bộ nhớ của binary `autoxide` (không của kernel hay module): jemalloc ít tranh lock giữa các thread
 # hơn bộ cấp phát của glibc khi tải cao. Không có cho Windows MSVC — binary đó dùng bộ cấp phát của hệ điều hành.
 # `background_threads`: một luồng nền trả trang nhớ đã giải phóng về hệ điều hành; không có thì máy chủ rảnh giữ mãi
