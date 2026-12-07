@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::unstable::ai::TextModel;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::{Method, StatusCode};

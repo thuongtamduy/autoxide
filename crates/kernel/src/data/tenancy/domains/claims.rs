@@ -3,7 +3,7 @@
 //! `verified` row per domain (a partial unique index, `WHERE status = 'verified'`, on both SQLite and
 //! PostgreSQL).
 
-use crate::db::{MigrationDb, Queries as _};
+use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
 use crate::migration::{DataStep, Index, Migration, Plan};
 

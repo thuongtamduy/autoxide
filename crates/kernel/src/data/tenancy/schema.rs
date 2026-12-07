@@ -6,7 +6,7 @@
 //! The migration seeds the placement `main` (the control database) and the default tenant; the data of an
 //! older installation belongs to this tenant.
 
-use crate::db::{MigrationDb, Queries as _};
+use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
 use crate::migration::{DataStep, Index, Migration, Plan, Table, schema};
 use crate::time::Timestamp;

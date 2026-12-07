@@ -2,12 +2,13 @@
 //! phẩy; NULL là mọi địa chỉ) và hạn bắt buộc — key cũ chưa có hạn được đặt hạn 365 ngày kể từ lúc
 //! nâng cấp (CHANGELOG báo trước), để không key nào sống mãi.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, DataStep, Plan};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 pub(crate) struct Migration;
 

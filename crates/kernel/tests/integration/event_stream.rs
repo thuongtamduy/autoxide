@@ -14,9 +14,10 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{Permission, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox, StreamHub};
+use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::event::StreamHub;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};

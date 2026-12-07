@@ -3,9 +3,10 @@
 //! một nhánh chỉ thấy hoạt động về bản ghi của nhánh mình. Index `(tenant_id, org_id, id)` cho bộ lọc đó; dòng có sẵn
 //! được điền từ dữ liệu đã lưu (`details` / `after` / `before`).
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, schema};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;

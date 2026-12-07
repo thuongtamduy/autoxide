@@ -2,6 +2,7 @@
 //! cần giấy tờ còn hạn, `readiness` và số liệu đầu trang.
 
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -288,7 +289,6 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
 
 /// `after.readiness` của event `catalog.product_updated` ghi sau cùng.
 async fn last_updated_readiness(app: &autoxide_testkit::TestApp) -> String {
-    use autoxide_kernel::db::Queries as _;
     let sql = "SELECT payload FROM catalog_events WHERE name = 'catalog.product_updated' \
                ORDER BY id DESC LIMIT 1";
     let rows = autoxide_testkit::all_tenants(app.database())

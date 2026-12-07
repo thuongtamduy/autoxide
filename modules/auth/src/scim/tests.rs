@@ -1,8 +1,8 @@
 //! Đồng bộ nhân viên qua SCIM (bước 66) qua REST với module `auth` thật, cả SQLite và Postgres:
 //! token SCIM, `Users` (lọc, tạo, thay, PATCH, xoá), khoá và thu hồi khi `active = false`.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
