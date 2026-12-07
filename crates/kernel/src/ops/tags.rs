@@ -928,11 +928,9 @@ async fn set_record_tags(
                 now().into(),
             ])
             .on_conflict(
-                OnConflict::columns(
-                    ["tenant_id", "kind", "record_id", "tag_id"].map(|column| Alias::new(column)),
-                )
-                .do_nothing()
-                .to_owned(),
+                OnConflict::columns(["tenant_id", "kind", "record_id", "tag_id"].map(Alias::new))
+                    .do_nothing()
+                    .to_owned(),
             )
             .to_owned();
         // Lượt khác vừa gắn đúng nhãn này (khoá duy nhất): không lỗi, không tính là "thêm" của lượt này.
@@ -1095,11 +1093,9 @@ async fn apply_tag(
                 now().into(),
             ])
             .on_conflict(
-                OnConflict::columns(
-                    ["tenant_id", "kind", "record_id", "tag_id"].map(|column| Alias::new(column)),
-                )
-                .do_nothing()
-                .to_owned(),
+                OnConflict::columns(["tenant_id", "kind", "record_id", "tag_id"].map(Alias::new))
+                    .do_nothing()
+                    .to_owned(),
             )
             .to_owned();
         // Lượt khác vừa gắn nhãn này cho bản ghi (khoá duy nhất): bỏ qua như đã có.

@@ -212,7 +212,7 @@ impl Entitlements for Slots {
         if held.contains_key(reference) {
             return Ok(());
         }
-        if held.len() >= 1 {
+        if !held.is_empty() {
             return Err(Error::conflict("plans.limit_reached", "The plan allows one field."));
         }
         held.insert(reference.to_owned(), false);
