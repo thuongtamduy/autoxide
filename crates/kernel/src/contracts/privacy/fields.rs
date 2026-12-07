@@ -16,29 +16,6 @@ use crate::error::Error;
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::tenancy::TenantContext;
 
-/// The class of a field holding personal data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum DataClass {
-    /// Basic personal data: email, phone number, address.
-    Personal,
-    /// Sensitive personal data: identity documents, health… Reading it unmasked is audited.
-    Sensitive,
-    /// Financial data: cost prices, balances.
-    Financial,
-}
-
-impl DataClass {
-    /// The value of the `x-data-class` OpenAPI extension.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DataClass::Personal => "personal",
-            DataClass::Sensitive => "sensitive",
-            DataClass::Financial => "financial",
-        }
-    }
-}
-
 /// What a masked value reads as.
 pub const MASK: &str = "•••";
 
@@ -250,6 +227,5 @@ mod tests {
         assert_eq!(mask_url("https://shop.example"), "https://shop.example");
         assert_eq!(mask_url("/relative?x=1"), "•••");
         assert_eq!(mask_url("https://?q=1"), "•••");
-        assert_eq!(DataClass::Sensitive.as_str(), "sensitive");
     }
 }

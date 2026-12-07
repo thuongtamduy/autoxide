@@ -294,3 +294,43 @@ async fn khong_co_module_cap_token_thi_503() {
     .await
     .unwrap();
 }
+
+/// Nhiều tài khoản chỉ có số cùng có email rỗng: kiểm mật khẩu hiện tại theo ĐÚNG tài khoản (không theo
+/// email), và đăng nhập / tra bằng email rỗng không rơi vào tài khoản nào trong số đó.
+#[tokio::test]
+async fn tai_khoan_chi_co_so_kiem_mat_khau_dung_nguoi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let codes = Arc::new(FakeCodes::default());
+        app.api::<dyn AuthExtensions>().unwrap().set_phone_codes(codes).unwrap();
+        let mut ids = Vec::new();
+        for phone in ["0912345678", "0987654321"] {
+            let (status, answer) = login(&app, phone, None).await;
+            assert_eq!(status, StatusCode::CREATED, "{answer}");
+            ids.push(Uuid::parse_str(me(&app, &answer).await["id"].as_str().unwrap()).unwrap());
+        }
+        let tenant = &services.tenant;
+        let passwords = ["first phone password", "second phone password"];
+        for (id, password) in ids.iter().zip(passwords) {
+            let actor = autoxide_kernel::event::Actor::system();
+            services
+                .users
+                .set_initial_password(tenant, actor, *id, password.to_owned())
+                .await
+                .unwrap();
+        }
+        for (id, password) in ids.iter().zip(passwords) {
+            let (user, _) = services.sessions.check_password(tenant, *id, password).await.unwrap();
+            assert_eq!(user.id, *id);
+        }
+        let realm = autoxide_kernel::access::Realm::Customer;
+        for password in passwords {
+            let refused =
+                services.sessions.login_in(tenant, realm, " ", password, None, None).await;
+            assert_eq!(refused.unwrap_err().code(), "auth.invalid_credentials");
+        }
+        assert!(services.users.find_by_email_in(tenant, realm, "").await.unwrap().is_none());
+    })
+    .await
+    .unwrap();
+}

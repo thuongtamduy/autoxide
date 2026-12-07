@@ -3,8 +3,8 @@
 //! trả chỗ, chỗ trống mở lại sau 24 giờ tính từ tin cũ nhất (lần thử lại dời mốc tới lúc gửi thật), gọi đồng thời không
 //! vượt trần, khách này đủ trần không chặn khách khác cùng địa chỉ. Cả SQLite và Postgres.
 
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 
 use crate::api::{MarketingAllowance, MarketingLimits};

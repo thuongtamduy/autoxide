@@ -359,3 +359,36 @@ async fn nhan_vien_tra_luot_giu_bang_tay() {
     .await
     .unwrap();
 }
+
+/// Khoá người mua dài nhất được nhận phải vừa mã bộ đếm (`counter_id`, 200 ký tự) của suất giá sốc mỗi người
+/// (`<chương trình>|<biến thể>|lifetime|<khoá>`): trước đây nhận khoá 128 ký tự, Postgres báo "value too long"
+/// (500) còn SQLite vẫn ghi. Nay khoá tối đa 64 ký tự (khoá của `orders` dài ~51), dài hơn là lỗi đầu vào.
+#[tokio::test]
+async fn khoa_nguoi_mua_dai_nhat_vua_bo_dem_suat_moi_nguoi() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let variant = setup.catalog.add(setup.tree.a, 200_000, &[]);
+        let id = super::create(&setup, body(setup.tree.a, json!({"kind": "flash_sale", "value_bp": null}))).await;
+        let (status, items) = call(
+            &setup.app,
+            "PUT",
+            &format!("/promotions/{id}/flash-items"),
+            "boss",
+            Some(json!({"items": [{"variant_id": variant, "sale_price_minor": 120000, "quantity_limit": 5,
+                "per_customer_quantity_limit": 1}]})),
+        )
+        .await;
+        assert!(status.is_success(), "{items}");
+        super::activate(&setup, &id).await;
+        let mut cart = setup.cart(&[(variant, 1)]);
+        cart.buyer_keys = vec!["k".repeat(64)];
+        let held = setup.promotions().reserve(&setup.tenant(), &hold(cart)).await.unwrap();
+        assert_eq!(held.into_inner().evaluation.applied.len(), 1);
+        let mut cart = setup.cart(&[(variant, 1)]);
+        cart.buyer_keys = vec!["k".repeat(65)];
+        let error = setup.promotions().reserve(&setup.tenant(), &hold(cart)).await.unwrap_err();
+        assert_eq!(error.code(), "validation_failed", "{error}");
+    })
+    .await
+    .unwrap();
+}

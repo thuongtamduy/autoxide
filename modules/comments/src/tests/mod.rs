@@ -18,6 +18,7 @@ mod posting;
 mod questions;
 mod tenancy;
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::net::IpAddr;
 
 use autoxide_kernel::access::Principal;
@@ -26,8 +27,8 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
 use crate::config::{CommentsConfig, Mode};
 use crate::entity::{comment, target};

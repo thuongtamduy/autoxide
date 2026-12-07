@@ -5,15 +5,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Expr, Having, Queries as _, Record, TenantKey, all_tenants_for_tests, count,
-    register_tenant_tables_for_tests, sum,
-};
+use autoxide_kernel::db::{Expr, Having, Queries as _, Record, TenantKey, count, sum};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, PageRequest, text_key_cursor};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 #[derive(Record, Debug, Clone, PartialEq)]
@@ -32,8 +33,8 @@ async fn open(test: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    register_tenant_tables_for_tests(&["kernel_t_sale"]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    register_tenant_tables(&["kernel_t_sale"]);
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     tx.sql(
         "CREATE TABLE kernel_t_sale (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, product_id uuid NOT NULL, \
          channel varchar(20) NOT NULL, amount_minor bigint NOT NULL)",

@@ -3,7 +3,7 @@
 //! liệu, lưu vết, thông báo) đi theo chương trình; số phiên bản bộ nhớ và bộ đếm chống dò là dữ
 //! liệu tạm.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     let mut relocation =

@@ -6,6 +6,7 @@ use super::CatalogExt as _;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_ledger::api::Side;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -60,6 +61,18 @@ pub(super) async fn etag(shop: &Shop, id: Uuid) -> String {
     answer.header("etag").to_owned()
 }
 
+async fn order_row(shop: &Shop, id: Uuid) -> Order {
+    shop.default_tenant()
+        .db()
+        .read_latest()
+        .find::<Order>()
+        .filter(Order::ID.eq(id))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
 pub(super) async fn status_of(shop: &Shop, id: Uuid) -> String {
     let (_, found) = Call::as_user(shop, "boss").send("GET", &format!("/{id}"), None).await;
     found["data"]["status"].as_str().unwrap().to_owned()
@@ -84,9 +97,34 @@ async fn staff_moves_order_with_if_match_and_table_rejects_others() {
         let (status, error) = transition(&shop, id, "preparing", None).await;
         assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{error}");
         let stale = etag(&shop, id).await;
+        let placed = order_row(&shop, id).await;
         let (status, moved) = transition(&shop, id, "preparing", Some(&stale)).await;
         assert_eq!(status, StatusCode::OK, "{moved}");
         assert_eq!(moved["data"]["status"], "preparing");
+        // Mỗi lần chuyển tăng phiên bản đúng một; mốc xác nhận của đơn mới giữ nguyên.
+        let after = order_row(&shop, id).await;
+        assert_eq!(after.version, placed.version + 1);
+        assert!(placed.confirmed_at.is_some(), "COD xác nhận ngay khi đặt");
+        assert_eq!(after.confirmed_at, placed.confirmed_at);
+        // Lịch sử: dòng tạo đơn (không có trạng thái trước) rồi dòng chuyển của nhân viên.
+        let history: Vec<(Option<String>, String, String)> =
+            autoxide_testkit::all_tenants(shop.database())
+                .read()
+                .sql(
+                    "SELECT from_status, to_status, cause FROM orders_status_history \
+                     WHERE order_id = :order ORDER BY id",
+                )
+                .bind("order", id)
+                .all()
+                .await
+                .unwrap();
+        assert_eq!(history.len(), 2, "{history:?}");
+        assert_eq!(history[0].0, None);
+        assert_eq!(history[0].1, placed.status);
+        assert_eq!(
+            history[1],
+            (Some(placed.status.clone()), "preparing".to_owned(), "staff".to_owned())
+        );
         // Bản đã đọc cũ rồi: 412.
         let (status, _) = transition(&shop, id, "shipping", Some(&stale)).await;
         assert_eq!(status, StatusCode::PRECONDITION_FAILED);
@@ -315,6 +353,132 @@ async fn cod_khong_ung_lan_giao_nao_gui_lai_khong_cong_hai_lan() {
         let (_, found) = Call::as_user(&shop, "boss").send("GET", &format!("/{id}"), None).await;
         assert_eq!(super::minor(&found["data"]["totals"]["paid"]), 100_000);
         assert_eq!(found["data"]["payment_status"], "partially_paid");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đơn chưa tới hạn (nút khác có hạn đổi trả / hạn nhận đơn dài hơn) không được chặn job: trước đây job chỉ đọc
+/// `BATCH` (100) đơn cũ nhất, nên 100 đơn cũ của một nút hạn 30 ngày làm đơn đã quá hạn của nút khác không bao
+/// giờ được hoàn tất / huỷ.
+#[tokio::test]
+async fn job_khong_bi_ket_boi_don_chua_toi_han_cua_nut_khac() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let tenant = shop.default_tenant();
+        shop.orgs.set(shop.tree.a, "orders.return_window_days", json!(7));
+        shop.orgs.set(shop.tree.b, "orders.return_window_days", json!(30));
+        shop.orgs.set(shop.tree.a, "orders.acceptance_hours", json!(4));
+        shop.orgs.set(shop.tree.b, "orders.acceptance_hours", json!(0));
+        let delivered = cod_order(&shop).await;
+        super::returns::deliver(&shop, delivered).await;
+        let waiting = cod_order(&shop).await;
+        let template = tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::ID.eq(delivered))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // 2 × 101 đơn cũ hơn ở nút B: đã giao 20 ngày (hạn 30), đã xác nhận 20 ngày (B tắt hạn nhận).
+        let old = Timestamp::now() - Span::from_hours(24 * 20);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        for index in 0..202 {
+            let mut copy = template.clone();
+            copy.id = Uuid::now_v7();
+            copy.number = format!("X-{index:06}");
+            copy.org_id = shop.tree.b.as_uuid();
+            if index % 2 == 0 {
+                copy.status = "delivered".to_owned();
+                copy.delivered_at = Some(old);
+            } else {
+                copy.status = "confirmed".to_owned();
+                copy.delivered_at = None;
+                copy.confirmed_at = Some(old);
+            }
+            transaction.insert(copy).exec().await.unwrap();
+        }
+        transaction
+            .update::<Order>()
+            .set(Order::DELIVERED_AT, Some(Timestamp::now() - Span::from_hours(24 * 10)))
+            .filter(Order::ID.eq(delivered))
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::CONFIRMED_AT, Some(Timestamp::now() - Span::from_hours(10)))
+            .filter(Order::ID.eq(waiting))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        run_job(&shop, crate::jobs::COMPLETE_DELIVERED).await;
+        assert_eq!(status_of(&shop, delivered).await, "completed");
+        run_job(&shop, crate::jobs::EXPIRE_UNACCEPTED).await;
+        assert_eq!(status_of(&shop, waiting).await, "cancelled");
+    })
+    .await
+    .unwrap();
+}
+
+/// Doanh thu của đơn có TTĐB: GTGT ghi `tax.vat_output`, TTĐB ghi `tax.excise_payable` (cùng quy ước với hoá đơn của
+/// `invoices`); trước đây cả hai gộp vào `tax.vat_output`.
+#[tokio::test]
+async fn doanh_thu_tach_ttdb_khoi_gtgt() {
+    use autoxide_kernel::money::Currency;
+    use autoxide_ledger::api::AccountKey;
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let tenant = shop.default_tenant();
+        let id = cod_order(&shop).await;
+        let read = tenant.db().read();
+        let row = read.find::<Order>().filter(Order::ID.eq(id)).one().await.unwrap().unwrap();
+        let first = read
+            .find::<crate::entity::line::Model>()
+            .filter(crate::entity::line::Model::ORDER_ID.eq(id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // Thêm 10 000đ TTĐB vào dòng đầu (như engine thuế tính cho hàng chịu TTĐB).
+        let excise = 10_000;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .insert(crate::entity::line_tax::Model {
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                line_id: first.id,
+                tax_code: "excise".to_owned(),
+                rate: "65".to_owned(),
+                exempt: false,
+                not_declared: false,
+                base_minor: first.net_minor,
+                amount_minor: excise,
+            })
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<crate::entity::line::Model>()
+            .set(crate::entity::line::Model::TAX_MINOR, first.tax_minor + excise)
+            .filter(crate::entity::line::Model::ID.eq(first.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::TAX_MINOR, row.tax_minor + excise)
+            .filter(Order::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        super::returns::deliver(&shop, id).await;
+        let key = |purpose: &str| AccountKey::new(shop.tree.a, purpose, Currency::VND);
+        assert_eq!(shop.ledger.net_debit(&key("tax.excise_payable")), -excise);
+        assert_eq!(shop.ledger.net_debit(&key("tax.vat_output")), -row.tax_minor);
     })
     .await
     .unwrap();

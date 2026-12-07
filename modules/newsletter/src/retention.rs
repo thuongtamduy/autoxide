@@ -11,12 +11,13 @@ use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use autoxide_kernel::db::{AllTenants, Queries};
+use autoxide_kernel::db::{AllTenants, Cond, Queries};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
@@ -174,12 +175,25 @@ impl Sweep<'_> {
     ) -> Result<Cleaned, Error> {
         let before = now - Span::from_hours(24 * (i64::from(self.config.unconfirmed_days)));
         let transaction = tenant.db().begin_write().await?;
-        let subscriptions = transaction
-            .delete::<SubscriptionRow>()
-            .filter(SubscriptionRow::STATUS.eq(SubscriptionStatus::Unconfirmed.as_str().to_owned()))
-            .filter(SubscriptionRow::REQUESTED_AT.lt(before))
+        let unconfirmed = || {
+            Cond::all()
+                .with(
+                    SubscriptionRow::STATUS.eq(SubscriptionStatus::Unconfirmed.as_str().to_owned()),
+                )
+                .with(SubscriptionRow::REQUESTED_AT.lt(before))
+        };
+        // Yêu cầu đăng ký lại của người đã huỷ mà không ai xác nhận: về lại "đã huỷ", giữ dấu từ chối (xoá dòng là
+        // mất nó, lần nhập danh sách sau sẽ đăng ký lại người đó).
+        transaction
+            .update::<SubscriptionRow>()
+            .set(SubscriptionRow::STATUS, SubscriptionStatus::Unsubscribed.as_str().to_owned())
+            .set(SubscriptionRow::UPDATED_AT, now)
+            .filter(unconfirmed())
+            .filter(SubscriptionRow::UNSUBSCRIBED_AT.is_not_null())
             .exec()
             .await?;
+        let subscriptions =
+            transaction.delete::<SubscriptionRow>().filter(unconfirmed()).exec().await?;
         // Người không còn đăng ký nào, chưa từng được gửi gì, tạo trước mốc. Câu con cũng chỉ
         // xét dòng của khách này (handle của khách tự thêm bộ lọc).
         let subscribers = transaction

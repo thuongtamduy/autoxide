@@ -2,6 +2,7 @@
 //! cần giấy tờ còn hạn, `readiness` và số liệu đầu trang.
 
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -286,9 +287,92 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
     .unwrap();
 }
 
+/// Hàng đang bán trở thành không đạt SAU khi mở bán (danh mục bị gắn quy tắc hàng cấm, giấy tờ bị gỡ): hệ thống
+/// dừng bán (`inactive`) trong cùng lệnh — không còn ở website, `dyn Catalog` không còn báo `active` nên đơn hàng
+/// không bán được.
+#[tokio::test]
+async fn hang_dang_ban_thanh_khong_dat_thi_dung_ban() {
+    use super::public::{drain, names, on_sale, price_list, public};
+    use crate::api::{Catalog, ProductStatus};
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let list = price_list(&app, tree.chain).await;
+        let fireworks = category(&app, "Pháo").await;
+        let (product, variant) =
+            on_sale(&app, &list, tree.chain, "BANG-2", "Pháo hoa", 100_000).await;
+        in_category(&app, &product, &fireworks).await;
+        drain(&app).await;
+        let site = tree.chain.as_uuid();
+        let uri = format!("/products?locale=vi&site={site}");
+        let (_, listed, _) = public(&app, &uri, None).await;
+        assert_eq!(names(&listed), vec!["Pháo hoa"]);
+
+        // Danh mục bị gắn quy tắc hàng cấm khi sản phẩm đang bán.
+        let body = json!({"rule_codes": ["firecrackers"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{fireworks}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, got) = call(&app, "GET", &format!("/products/{product}"), "boss", None).await;
+        assert_eq!(
+            (got["data"]["readiness"].as_str(), got["data"]["status"].as_str()),
+            (Some("restricted"), Some("inactive")),
+            "{got}"
+        );
+        drain(&app).await;
+        let (_, listed, _) = public(&app, &uri, None).await;
+        assert_eq!(names(&listed), Vec::<String>::new());
+        let (status, _, _) =
+            public(&app, &format!("/products/by-slug/phao-hoa?locale=vi&site={site}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let catalog = app.api::<dyn Catalog>().unwrap();
+        let id: uuid::Uuid = variant.parse().unwrap();
+        let snapshot = catalog.variants(&app.default_tenant(), &[id], None).await.unwrap();
+        assert_eq!(snapshot[0].status, ProductStatus::Inactive);
+        // Mở bán lại vẫn bị chặn.
+        let (status, problem) = publish(&app, &product).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("catalog.prohibited_goods"))
+        );
+
+        // Hàng có điều kiện đang bán mà giấy tờ bị gỡ: cũng dừng bán.
+        let drugs = category(&app, "Thuốc").await;
+        let body = json!({"rule_codes": ["medicines"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{drugs}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (medicine, _) = create_product(&app, "boss", tree.a, "DRUG-2", "Thuốc ho").await;
+        in_category(&app, &medicine, &drugs).await;
+        let today = Timestamp::now().date_utc();
+        let documents = format!("/products/{medicine}/documents");
+        let valid = json!({
+            "document_type": "pharmacy_business_certificate", "number": "03/ĐKKDD", "issued_by": "Sở Y tế",
+            "issued_on": today.checked_sub_days(10).unwrap(), "expires_on": today.checked_add_days(365).unwrap(),
+        });
+        let (status, made) = call(&app, "POST", &documents, "boss", Some(valid)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let (status, sold) = publish(&app, &medicine).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        let id = made["data"]["id"].as_str().unwrap();
+        let (status, _) = call(&app, "DELETE", &format!("{documents}/{id}"), "boss", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, got) = call(&app, "GET", &format!("/products/{medicine}"), "boss", None).await;
+        assert_eq!(
+            (got["data"]["readiness"].as_str(), got["data"]["status"].as_str()),
+            (Some("missing_documents"), Some("inactive")),
+            "{got}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
 /// `after.readiness` của event `catalog.product_updated` ghi sau cùng.
 async fn last_updated_readiness(app: &autoxide_testkit::TestApp) -> String {
-    use autoxide_kernel::db::Queries as _;
     let sql = "SELECT payload FROM catalog_events WHERE name = 'catalog.product_updated' \
                ORDER BY id DESC LIMIT 1";
     let rows = autoxide_testkit::all_tenants(app.database())
@@ -394,6 +478,270 @@ async fn nap_goi_dong_ban_cu_them_ban_moi() {
                 ("2025-01-01".to_owned(), json!("2026-03-01")),
                 ("2026-03-01".to_owned(), Value::Null)
             ]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[derive(serde::Serialize)]
+struct RefreshNow {
+    any_hour: bool,
+}
+
+impl autoxide_kernel::job::Job for RefreshNow {
+    const KIND: &'static str = crate::rules_pack::REFRESH_DOCUMENTS;
+}
+
+/// Chạy job hằng ngày `catalog.refresh_document_readiness` ngay.
+async fn refresh_daily(app: &TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    autoxide_kernel::job::JobQueue::new("catalog")
+        .enqueue_database(&write_tx, &RefreshNow { any_hour: true }, Default::default())
+        .await
+        .unwrap();
+    write_tx.commit().await.unwrap();
+    super::public::drain(app).await;
+}
+
+async fn status_and_readiness(app: &TestApp, product: &str) -> (String, String) {
+    let (_, got) = call(app, "GET", &format!("/products/{product}"), "boss", None).await;
+    (
+        got["data"]["status"].as_str().unwrap().to_owned(),
+        got["data"]["readiness"].as_str().unwrap().to_owned(),
+    )
+}
+
+/// Quy tắc hàng cấm và thuộc tính bắt buộc có ngày hiệu lực trong tương lai (gói `vn`: bóng cười cấm từ 01/01/2027,
+/// thuốc lá đổi luật 01/03/2027 và 01/07/2027): tới ngày đó, job hằng ngày tính lại và dừng bán hàng không đạt —
+/// không chờ ai sửa danh mục. Trước đây job chỉ quét sản phẩm có giấy tờ.
+#[tokio::test]
+async fn toi_ngay_hieu_luc_job_hang_ngay_dung_ban() {
+    use crate::entity::category_attribute::CategoryAttributeRow;
+    use crate::entity::restriction_rule::RestrictionRuleRow;
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let today = crate::readiness::legal_day(Timestamp::now());
+        // Bóng cười: quy tắc cấm gắn từ trước, chưa tới ngày hiệu lực → mở bán được.
+        let balloons = category(&app, "Bóng cười").await;
+        let body = json!({"rule_codes": ["nitrous_oxide"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{balloons}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (gas, _) = create_product(&app, "boss", tree.a, "N2O-1", "Bình khí").await;
+        in_category(&app, &gas, &balloons).await;
+        let (status, sold) = publish(&app, &gas).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        // Thuộc tính bắt buộc của danh mục, hiệu lực từ ngày mai → mở bán được hôm nay.
+        let body = json!({"code": "origin_x", "data_type": "text", "names": {"vi": "Xuất xứ"}});
+        let (status, made) = call(&app, "POST", "/attributes", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let origin = made["data"]["id"].as_str().unwrap().to_owned();
+        let food = category(&app, "Thực phẩm").await;
+        let body = json!({"attributes": [{"attribute_id": origin, "required": true,
+            "effective_from": today.checked_add_days(1).unwrap()}]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{food}/attributes"), "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (rice, _) = create_product(&app, "boss", tree.a, "RICE-1", "Gạo").await;
+        in_category(&app, &rice, &food).await;
+        let (status, sold) = publish(&app, &rice).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+
+        // Tới ngày hiệu lực (dời ngày hiệu lực về hôm nay thay cho chờ lịch).
+        let control = autoxide_testkit::control_plane(app.database(), "catalog");
+        let write = control.begin_write().await.unwrap();
+        write
+            .update::<RestrictionRuleRow>()
+            .set(RestrictionRuleRow::EFFECTIVE_FROM, today)
+            .filter(RestrictionRuleRow::CODE.eq("nitrous_oxide".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let tenant = app.default_tenant();
+        let write = tenant.db().begin_write().await.unwrap();
+        write
+            .update::<CategoryAttributeRow>()
+            .set(CategoryAttributeRow::EFFECTIVE_FROM, today)
+            .filter(CategoryAttributeRow::CATEGORY_ID.eq(food.parse::<uuid::Uuid>().unwrap()))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        refresh_daily(&app).await;
+        assert_eq!(
+            status_and_readiness(&app, &gas).await,
+            ("inactive".to_owned(), "restricted".to_owned())
+        );
+        assert_eq!(
+            status_and_readiness(&app, &rice).await,
+            ("inactive".to_owned(), "missing_attributes".to_owned())
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Dời một danh mục (cả nhánh) xuống dưới danh mục hàng cấm: sản phẩm trong nhánh không đạt nữa → tính lại và dừng
+/// bán ngay, như khi gắn quy tắc trực tiếp.
+#[tokio::test]
+async fn doi_danh_muc_xuong_duoi_hang_cam_thi_dung_ban() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let banned = category(&app, "Hàng cấm").await;
+        let body = json!({"rule_codes": ["firecrackers"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{banned}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let toys = category(&app, "Đồ chơi").await;
+        let (toy, _) = create_product(&app, "boss", tree.a, "TOY-1", "Đồ chơi nổ").await;
+        in_category(&app, &toy, &toys).await;
+        let (status, sold) = publish(&app, &toy).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        let (status, moved) = call(
+            &app,
+            "POST",
+            &format!("/categories/{toys}/move"),
+            "boss",
+            Some(json!({"parent_id": banned})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{moved}");
+        assert_eq!(
+            status_and_readiness(&app, &toy).await,
+            ("inactive".to_owned(), "restricted".to_owned())
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Ngày hiệu lực của luật Việt Nam theo giờ Việt Nam: 00:00 ngày 01/01/2027 giờ Việt Nam (17:00 UTC ngày 31/12) đã là
+/// ngày 01/01/2027 — quy tắc cấm từ ngày đó áp ngay, không trễ 7 giờ.
+#[test]
+fn ngay_hieu_luc_theo_gio_viet_nam() {
+    let at = |text: &str| Timestamp::parse_rfc3339(text).unwrap();
+    assert_eq!(
+        crate::readiness::legal_day(at("2026-12-31T16:59:59Z")),
+        Date::new(2026, 12, 31).unwrap()
+    );
+    assert_eq!(
+        crate::readiness::legal_day(at("2026-12-31T17:00:00Z")),
+        Date::new(2027, 1, 1).unwrap()
+    );
+}
+
+/// Job hằng ngày làm việc ngay đầu ngày Việt Nam (00:00–00:59 giờ Việt Nam = 17:00–17:59 UTC), không ở 00:00 UTC
+/// (07:00 giờ Việt Nam) — hàng bị cấm từ 01/01 không còn bán tới 7 giờ sáng.
+#[test]
+fn job_hang_ngay_chay_dau_ngay_viet_nam() {
+    let at = |text: &str| Timestamp::parse_rfc3339(text).unwrap();
+    assert!(crate::readiness::starts_legal_day(at("2026-12-31T17:00:00Z")));
+    assert!(crate::readiness::starts_legal_day(at("2026-12-31T17:59:59Z")));
+    assert!(!crate::readiness::starts_legal_day(at("2026-12-31T16:59:59Z")));
+    assert!(!crate::readiness::starts_legal_day(at("2027-01-01T00:00:00Z")));
+}
+
+/// Nạp lại gói luật đổi một quy tắc đang áp (mức `conditional` → `prohibited`, hay dòng mới có ngày hiệu lực đã qua
+/// từ lâu — gói nạp trễ): danh mục gắn mã đó được tính lại ngay bằng job, hàng đang bán không còn đạt thì dừng bán
+/// — không chờ ai sửa danh mục (cửa sổ 7 ngày của job hằng ngày không bắt được thay đổi này).
+#[tokio::test]
+async fn nap_lai_goi_doi_quy_tac_thi_tinh_lai_danh_muc() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let wine = category(&app, "Rượu").await;
+        let body = json!({"rule_codes": ["alcohol"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{wine}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (bottle, _) = create_product(&app, "boss", tree.a, "WINE-9", "Rượu vang").await;
+        in_category(&app, &bottle, &wine).await;
+        let (status, sold) = publish(&app, &bottle).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        super::public::drain(&app).await;
+
+        // Gói mới: dòng `alcohol` đang áp hôm nay thành hàng cấm.
+        let today = crate::readiness::legal_day(Timestamp::now()).to_string();
+        let mut pack: Value =
+            serde_json::from_str(include_str!("../../data/vn/restrictions.json")).unwrap();
+        let mut changed = 0;
+        for rule in pack["rules"].as_array_mut().unwrap() {
+            let applies = rule["code"] == "alcohol"
+                && rule["effective_from"].as_str().unwrap() <= today.as_str()
+                && rule["effective_to"].as_str().is_none_or(|to| to > today.as_str());
+            if applies {
+                rule["level"] = json!("prohibited");
+                rule["required_documents"] = json!([]);
+                changed += 1;
+            }
+        }
+        assert_eq!(changed, 1);
+        let path =
+            std::env::temp_dir().join(format!("autoxide-catalog-{}.json", uuid::Uuid::now_v7()));
+        std::fs::write(&path, pack.to_string()).unwrap();
+        let tasks = app.modules().tasks().unwrap();
+        let (_, task) = tasks.iter().find(|(name, _)| name == "catalog.load_restrictions").unwrap();
+        let arguments = [format!("path={}", path.display())];
+        task.run(&task.parse(&arguments).unwrap()).await.unwrap();
+        std::fs::remove_file(&path).unwrap();
+        super::public::drain(&app).await;
+        assert_eq!(
+            status_and_readiness(&app, &bottle).await,
+            ("inactive".to_owned(), "restricted".to_owned())
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt xếp job lúc nạp gói bị lỡ (lỗi giữa chừng, placement mà tiến trình nạp không phục vụ, bản sao đọc trễ): job
+/// hằng ngày của mỗi database vẫn tính lại danh mục gắn mã có `changed_on` trong cửa sổ — hàng đang bán không còn đạt
+/// không bán tiếp mãi.
+#[tokio::test]
+async fn job_hang_ngay_bu_lan_nap_goi_bi_lo() {
+    use crate::entity::restriction_rule::RestrictionRuleRow;
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let wine = category(&app, "Rượu").await;
+        let body = json!({"rule_codes": ["alcohol"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{wine}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (bottle, _) = create_product(&app, "boss", tree.a, "WINE-8", "Rượu vang").await;
+        in_category(&app, &bottle, &wine).await;
+        let (status, sold) = publish(&app, &bottle).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        super::public::drain(&app).await;
+
+        // Như lần nạp gói đã ghi quy tắc mới (rượu thành hàng cấm, `changed_on` hôm nay) mà job tính lại không chạy.
+        let today = crate::readiness::legal_day(Timestamp::now());
+        let control = autoxide_testkit::control_plane(app.database(), "catalog");
+        let write = control.begin_write().await.unwrap();
+        write
+            .update::<RestrictionRuleRow>()
+            .set(RestrictionRuleRow::LEVEL, "prohibited".to_owned())
+            .set(RestrictionRuleRow::CHANGED_ON, Some(today))
+            .filter(RestrictionRuleRow::CODE.eq("alcohol".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        refresh_daily(&app).await;
+        assert_eq!(
+            status_and_readiness(&app, &bottle).await,
+            ("inactive".to_owned(), "restricted".to_owned())
         );
     })
     .await

@@ -2,6 +2,7 @@
 //! `Range`, 304, `If-Match`, permission của từng endpoint và từng tool. Gate chạy trên cả
 //! SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
@@ -116,7 +117,7 @@ async fn tai_len_tai_ve_va_header_an_toan() {
         assert_eq!(got.header("content-length"), png.len().to_string());
         assert!(got.header("content-disposition").starts_with("inline; "));
         assert_eq!(got.header("x-content-type-options"), "nosniff");
-        assert_eq!(got.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+        assert_eq!(got.header("content-security-policy"), autoxide_kernel::unstable::http::API_CSP);
         assert_eq!(got.header("etag"), format!("\"{}\"", item["sha256"].as_str().unwrap()));
         assert_eq!(got.header("accept-ranges"), "bytes");
         assert_eq!(got.header("cache-control"), "private, max-age=31536000, immutable");
@@ -136,7 +137,10 @@ async fn tai_len_tai_ve_va_header_an_toan() {
                 send(&app, "GET", &path, &[("authorization", reader.as_str())], Vec::new()).await;
             assert_eq!(got.body(), bytes);
             assert!(got.header("content-disposition").starts_with("attachment; "), "{name}");
-            assert_eq!(got.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+            assert_eq!(
+                got.header("content-security-policy"),
+                autoxide_kernel::unstable::http::API_CSP
+            );
             assert_eq!(got.header("x-content-type-options"), "nosniff");
         }
 

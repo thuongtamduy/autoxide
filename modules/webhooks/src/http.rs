@@ -7,12 +7,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Accepted, Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::NoStore;
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -477,8 +478,8 @@ async fn delete_endpoint(
 
 /// Replace the signing secret of an endpoint.
 ///
-/// Requires `webhooks.manage`. The old secret stops working at once: update the
-/// receiver right after. The new secret is shown only once.
+/// Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old
+/// secret stops working at once: update the receiver right after. The new secret is shown only once.
 #[endpoint(
     post,
     path = "/{id}/secret",
@@ -487,7 +488,7 @@ async fn delete_endpoint(
     params(("id" = Uuid, Path, description = "Id of the endpoint.")),
     responses(
         (status = 200, description = "The new secret.", body = Data<SecretResponse>),
-        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
     )
@@ -498,6 +499,9 @@ async fn rotate_secret(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoStore<Data<SecretResponse>>, Error> {
+    // Như tạo endpoint: secret mới trả cho người gọi và secret cũ thôi dùng ngay (mọi lần gửi hỏng tới khi bên
+    // nhận đổi) — một phiên cũ bị chiếm không được làm.
+    principal.require_fresh(&WEBHOOKS_MANAGE)?;
     let secret = service.rotate_secret(&tenant, &principal, id).await?;
     Ok(NoStore(Data { data: SecretResponse { secret } }))
 }

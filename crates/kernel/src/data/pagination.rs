@@ -52,7 +52,7 @@ pub(crate) use raw::{
 };
 pub use sort_choice::SortChoicePageQuery;
 /// Number of rows per page when the client gives no `limit`.
-pub const DEFAULT_LIMIT: u32 = 50;
+pub(crate) const DEFAULT_LIMIT: u32 = 50;
 /// Maximum number of rows per page.
 pub const MAX_LIMIT: u32 = 200;
 
@@ -573,5 +573,38 @@ mod tests {
                 proptest::prop_assert_eq!(error.fields()[0].field.as_str(), "cursor");
             }
         }
+    }
+
+    // Con trỏ của `Find::page_by` (cột + id): đọc lại đúng giá trị; con trỏ của cột khác, giá trị không hợp kiểu cột,
+    // hay con trỏ theo id đều là 422 trên `cursor` — giá trị bị sửa không được tới database.
+    #[test]
+    fn con_tro_theo_cot_tu_choi_cot_khac_va_gia_tri_sai_kieu() {
+        let id = Uuid::from_u128(7);
+        let raw = key_cursor("size", SortValue::Integer(42), id);
+        assert_eq!(KeyCursor::decode(&raw).map(|cursor| cursor.column), Some("size".to_owned()));
+        let request = PageRequest::try_from(query(None, Some(&raw), None)).unwrap();
+        let integer = |value: &SortValue| matches!(value, SortValue::Integer(_));
+        let text = |value: &SortValue| matches!(value, SortValue::Text(_));
+        assert_eq!(request.key_after("size", integer).unwrap(), Some((SortValue::Integer(42), id)));
+        assert_eq!(request.key_after("name", integer).unwrap_err().fields()[0].field, "cursor");
+        assert_eq!(request.key_after("size", text).unwrap_err().fields()[0].field, "cursor");
+        assert_eq!(request.key_after("name", text).unwrap_err().fields()[0].field, "cursor");
+        assert_eq!(PageRequest::default().key_after("size", integer).unwrap(), None);
+        let by_id = PageRequest::default().after(id);
+        assert!(by_id.key_after("size", integer).is_err());
+        // Danh sách sắp theo id: con trỏ id đọc lại; con trỏ theo cột là 422.
+        assert_eq!(PageRequest::default().id_cursor().unwrap(), None);
+        assert_eq!(by_id.id_cursor().unwrap(), Some(id));
+        assert_eq!(request.id_cursor().unwrap_err().fields()[0].field, "cursor");
+    }
+
+    #[tokio::test]
+    async fn trang_tra_ve_json() {
+        let page = Page { data: vec![1, 2], pagination: Pagination::new(50, None) };
+        let response = page.into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["data"], serde_json::json!([1, 2]));
     }
 }

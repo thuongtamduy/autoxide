@@ -131,9 +131,12 @@ impl Reach {
         db: &D,
         target: OrgTarget,
     ) -> Result<bool, Error> {
-        let owned = match target.owner {
-            Some(owner) => !self.owns.is_empty() && owner == self.user,
-            None => self.owns.contains(&target.org),
+        // Loại có cột chủ: chỉ bản ghi của chính người gọi (chủ trống là của không ai — như điều kiện SQL có cột chủ);
+        // loại không có khái niệm chủ: `own` như `unit` ở nút của grant.
+        let owned = match (target.has_owner, target.owner) {
+            (true, Some(owner)) => !self.owns.is_empty() && owner == self.user,
+            (true, None) => false,
+            (false, _) => self.owns.contains(&target.org),
         };
         // `known`: đơn vị đích đã được chứng minh là một nút của khách (nằm trong grant, hay trong nhánh
         // qua bảng closure). Quyền toàn khách, hay `own` theo chủ bản ghi, không nói gì về đơn vị — một ID
@@ -183,12 +186,13 @@ impl Principal {
     /// The single decision function for one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
     /// [`scope`](Self::scope), generated from the same rule.
-    pub async fn check<D: crate::db::Executor>(
+    pub async fn check<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         db: &D,
-        permission: &Permission,
+        permission: &P,
         target: OrgTarget,
     ) -> Result<Decision, Error> {
+        let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
         let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
         self.fresh_for(permission)?;
@@ -220,9 +224,9 @@ impl Principal {
 
     /// The rows of `R` that `permission` lets the caller see (a list filter; [`check`](Self::check) gives the same
     /// answer for one record), by node column `org` and (optionally) owner column `owner`.
-    pub fn scope<R, T, U>(
+    pub fn scope<R, T, U, P: AsRef<Permission> + ?Sized>(
         &self,
-        permission: &Permission,
+        permission: &P,
         org: crate::db::Col<R, T>,
         owner: Option<crate::db::Col<R, U>>,
     ) -> Result<crate::db::Cond<R>, Error>
@@ -231,6 +235,7 @@ impl Principal {
         T: crate::db::DbValue,
         U: crate::db::DbValue,
     {
+        let permission = permission.as_ref();
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
         if self.fenced_out(permission) {
@@ -243,12 +248,13 @@ impl Principal {
     /// Checks `permission` on a record (read / edit / delete) or the target node of a create / move command:
     /// missing permission -> `permission_denied`; outside the scope -> `org_out_of_scope`. For a read outside
     /// the scope the service returns 404 instead of this error (the record's existence is not revealed).
-    pub async fn require_at<D: crate::db::Executor>(
+    pub async fn require_at<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         db: &D,
-        permission: &Permission,
+        permission: &P,
         target: OrgTarget,
     ) -> Result<(), Error> {
+        let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
         match self.check(db, permission, target).await? {
             Decision::Allow => Ok(()),
@@ -259,12 +265,13 @@ impl Principal {
 
     /// Like [`require_at`](Self::require_at), plus: the target node and all its ancestors must be active
     /// (otherwise `org_frozen`). Call it INSIDE the module's write transaction.
-    pub async fn require_write_at<D: crate::db::Executor>(
+    pub async fn require_write_at<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         transaction: &D,
-        permission: &Permission,
+        permission: &P,
         target: OrgTarget,
     ) -> Result<(), Error> {
+        let permission = permission.as_ref();
         let transaction = &crate::db::Via::of(transaction);
         self.require_at(transaction, permission, target).await?;
         OrgTree::ensure_writable(transaction, self.tenant_id(), target.org).await
@@ -275,7 +282,11 @@ impl Principal {
     /// tenant that has no node (tenant settings): a permission that is not `scoped` held through a
     /// branch membership counts across the tenant for records, but must not change what the whole
     /// tenant shares. Missing -> `permission_denied`; held only below the root -> `org_out_of_scope`.
-    pub fn require_at_root(&self, permission: &Permission) -> Result<(), Error> {
+    pub fn require_at_root<P: AsRef<Permission> + ?Sized>(
+        &self,
+        permission: &P,
+    ) -> Result<(), Error> {
+        let permission = permission.as_ref();
         self.require(permission)?;
         let root = root_of(self.tenant_id());
         // Nhân sự nền tảng vào khách bằng `kernel.tenants.operate` giữ grant ở nút gốc của khách nền
@@ -453,5 +464,112 @@ mod tests {
         // Job không mang ghi chú chờ MFA (khôi phục thì không thành `denied_by_role`).
         let restored = waiting.snapshot().restore();
         assert!(!restored.is_denied(WRITE.name));
+    }
+
+    // Bộ nhớ đơn vị đã thấy: nhớ tới trần rồi thôi, không phải danh tính.
+    #[test]
+    fn bo_nho_don_vi_co_tran() {
+        let known = KnownUnits::default();
+        let unit = |n: u128| OrgId::from_uuid(Uuid::from_u128(n));
+        assert!(!known.contains(tenant(1), unit(1)));
+        known.remember(tenant(1), unit(1));
+        assert!(known.contains(tenant(1), unit(1)));
+        assert!(!known.contains(tenant(2), unit(1)), "theo khách");
+        for n in 2..=MAX_KNOWN_UNITS as u128 {
+            known.remember(tenant(1), unit(n));
+        }
+        assert!(known.contains(tenant(1), unit(MAX_KNOWN_UNITS as u128)));
+        known.remember(tenant(1), unit(10_000));
+        assert!(!known.contains(tenant(1), unit(10_000)), "quá trần không nhớ thêm");
+        assert_eq!(known, KnownUnits::default());
+        assert_eq!(format!("{known:?}"), "KnownUnits");
+    }
+
+    const SCOPED: Permission = Permission::new("notes.read", "Read notes.").scoped();
+
+    fn org(n: u128) -> OrgId {
+        OrgId::from_uuid(Uuid::from_u128(0x0A00 + n))
+    }
+
+    fn holding(grants: &[(OrgId, Scope)]) -> Principal {
+        Principal::with_grants(
+            Uuid::from_u128(1),
+            grants.iter().map(|(org, scope)| (SCOPED.name.to_owned(), Grant::new(*org, *scope))),
+        )
+        .in_tenant(tenant(7))
+    }
+
+    #[test]
+    fn phan_quyen_cho_phep_chia_theo_do_sau() {
+        assert!(holding(&[]).reach(&SCOPED).is_none());
+        let reach = holding(&[
+            (org(1), Scope::Unit),
+            (org(2), Scope::Subtree),
+            (org(3), Scope::Own),
+            (org(4), Scope::Unit),
+        ])
+        .with_fence(org(9))
+        .reach(&SCOPED)
+        .unwrap();
+        assert!(!reach.everywhere());
+        assert_eq!(reach.units, [org(1), org(4)]);
+        assert_eq!(reach.subtrees, [org(2)]);
+        assert_eq!(reach.owns, [org(3)]);
+        assert_eq!(reach.fence, Some(org(9)));
+        assert_eq!(reach.tenant, tenant(7));
+        assert_eq!(reach.user, Uuid::from_u128(1));
+        let whole =
+            holding(&[(org(1), Scope::Unit), (org(2), Scope::Tenant)]).reach(&SCOPED).unwrap();
+        assert!(whole.everywhere());
+        assert_eq!(whole.units, [org(1)]);
+    }
+
+    // Điều kiện SQL của danh sách, in ra để so (SQLite; Postgres dùng cùng cây điều kiện).
+    fn sql(principal: &Principal, owner: bool) -> String {
+        use sea_orm::sea_query::{Alias, Query, SqliteQueryBuilder};
+        let condition = principal.reach(&SCOPED).unwrap().condition_on(
+            Expr::col(Alias::new("org_id")),
+            owner.then(|| Expr::col(Alias::new("owner_id"))),
+        );
+        Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("t"))
+            .cond_where(condition)
+            .to_string(SqliteQueryBuilder)
+    }
+
+    #[test]
+    fn dieu_kien_danh_sach_theo_tung_do_sau() {
+        let whole = holding(&[(org(1), Scope::Tenant)]);
+        assert_eq!(sql(&whole, true), r#"SELECT "id" FROM "t" WHERE TRUE"#);
+        let fenced = sql(&whole.with_fence(org(9)), true);
+        assert!(fenced.contains("kernel_org_closure"), "{fenced}");
+        assert!(fenced.contains(&org(9).as_uuid().to_string()), "{fenced}");
+
+        let unit = sql(&holding(&[(org(1), Scope::Unit)]), true);
+        assert!(unit.contains(&format!("\"org_id\" IN ('{}')", org(1).as_uuid())), "{unit}");
+        assert!(!unit.contains("kernel_org_closure") && !unit.contains("owner_id"), "{unit}");
+
+        let branch = sql(&holding(&[(org(2), Scope::Subtree)]), true);
+        assert!(
+            branch.contains("kernel_org_closure") && !branch.contains("\"org_id\" IN ('"),
+            "{branch}"
+        );
+
+        // `own` theo cột chủ bản ghi; bảng không có cột chủ thì như `unit` ở các nút đó.
+        let own = holding(&[(org(3), Scope::Own)]);
+        let by_owner = sql(&own, true);
+        assert!(
+            by_owner.contains(&format!("\"owner_id\" = '{}'", Uuid::from_u128(1))),
+            "{by_owner}"
+        );
+        assert!(!by_owner.contains("org_id"), "{by_owner}");
+        let no_owner = sql(&own, false);
+        assert!(
+            no_owner.contains(&format!("\"org_id\" IN ('{}')", org(3).as_uuid())),
+            "{no_owner}"
+        );
+        // Không có `own`: cột chủ không được xét.
+        assert!(!sql(&holding(&[(org(1), Scope::Unit)]), true).contains("owner_id"));
     }
 }

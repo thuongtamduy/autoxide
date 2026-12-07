@@ -65,6 +65,8 @@ pub struct Dep {
     pub kind: DepKind,
     /// Khai `optional = true` (chỉ có khi bật một feature).
     pub optional: bool,
+    /// Feature bật cho phụ thuộc này (đã gộp phần kế thừa từ `[workspace.dependencies]`).
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -121,16 +123,32 @@ struct RawDep {
     /// `optional = true`: chỉ bật qua feature.
     #[serde(default)]
     optional: bool,
+    #[serde(default)]
+    features: Vec<String>,
 }
 
 /// Chạy `cargo metadata` cho workspace hiện tại.
 pub fn load() -> Result<Workspace, String> {
-    // Khi chạy qua `cargo xtask`, cargo đặt biến CARGO trỏ tới chính nó — dùng lại
-    // để chắc chắn cùng toolchain đang ghim.
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    metadata(&[])
+}
+
+/// Như [`load`], cho workspace chứa `manifest` (`Cargo.toml` của một crate ở repo khác: `cargo autoxide check`).
+pub fn load_at(manifest: &Path) -> Result<Workspace, String> {
+    metadata(&["--manifest-path".as_ref(), manifest.as_os_str()])
+}
+
+/// Lệnh `cargo` đang chạy: khi chạy qua `cargo xtask` / `cargo autoxide`, cargo đặt biến CARGO trỏ tới chính nó —
+/// dùng lại để chắc chắn cùng toolchain đang ghim.
+pub fn cargo() -> String {
+    std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
+}
+
+fn metadata(extra: &[&std::ffi::OsStr]) -> Result<Workspace, String> {
+    let cargo = cargo();
     let output = Command::new(&cargo)
         // --no-deps: chỉ liệt kê crate của workspace, không tải cây phụ thuộc.
         .args(["metadata", "--format-version", "1", "--no-deps"])
+        .args(extra)
         .output()
         .map_err(|error| format!("cannot run `{cargo} metadata`: {error}"))?;
     if !output.status.success() {
@@ -162,6 +180,7 @@ pub fn parse(json: &str) -> Result<Workspace, String> {
                     _ => DepKind::Normal,
                 },
                 optional: dep.optional,
+                features: dep.features,
             })
             .collect();
         packages.push(Package {

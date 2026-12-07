@@ -17,9 +17,10 @@ use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_immutable, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::search::fold;
+use autoxide_kernel::unstable::tenancy::root_immutable;
 
 use uuid::Uuid;
 
@@ -32,6 +33,7 @@ use crate::permissions::{UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 // Phần của `OrgService` tách ra file riêng cho file ngắn (module con thấy được phần riêng tư ở đây).
 mod directory;
 mod types;
+mod widening;
 
 pub(crate) use directory::UnitCounter;
 
@@ -80,21 +82,21 @@ pub(crate) struct OrgService {
     pub(crate) outbox: Outbox,
     config: OrganizationsConfig,
     /// Cài đặt theo nút mọi module đã khai (bước 34 mục 4).
-    pub(crate) catalog: autoxide_kernel::tenancy::OrgSettingCatalog,
+    pub(crate) catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     /// Kiểm địa chỉ của hồ sơ công khai (module `address`); `None`: app không có module đó.
     pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hạn mức số nút theo gói (bước 35).
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
-    pub(crate) settings: Option<autoxide_kernel::tenancy::SettingSystem>,
+    pub(crate) settings: Option<autoxide_kernel::unstable::tenancy::SettingSystem>,
 }
 
 impl OrgService {
     pub(crate) fn new(
         outbox: Outbox,
         config: OrganizationsConfig,
-        catalog: autoxide_kernel::tenancy::OrgSettingCatalog,
+        catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     ) -> Self {
         OrgService {
             outbox,
@@ -448,6 +450,8 @@ impl OrgService {
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
+        let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));
+        widening::require_no_widening(&transaction, tenant, principal, unit, parent).await?;
         // Dời nhánh làm đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
         // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó. Chỉ khi giá
         // trị thật sự đổi: nút tự đặt giá trị (cả nhánh theo nút) hay hai nút cha cùng giá trị thì dời không đổi gì.

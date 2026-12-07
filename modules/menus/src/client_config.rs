@@ -2,7 +2,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::module::ClientSection;
+use autoxide_kernel::unstable::module::ClientSection;
 use serde::Serialize;
 
 use crate::config::MenusConfig;
@@ -33,7 +33,7 @@ pub(crate) fn section(config: &MenusConfig) -> Result<Option<ClientSection>, Err
 pub(crate) struct TenantLanguages(pub(crate) std::sync::Arc<crate::service::MenuService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::module::TenantClientSection for TenantLanguages {
+impl autoxide_kernel::unstable::module::TenantClientSection for TenantLanguages {
     async fn overrides(
         &self,
         tenant: &autoxide_kernel::tenancy::TenantContext,

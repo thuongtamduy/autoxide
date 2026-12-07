@@ -27,9 +27,9 @@ use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::MailConfig;
 use crate::service::{MailService, Sender};
@@ -81,7 +81,10 @@ impl Module for MailModule {
              5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the \
              enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, \
              5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true.",
-            ),
+            )
+            // Payload mang địa chỉ email: ai nhận nó ra ngoài (webhook, quy tắc tự động) phải đọc được sổ dội.
+            .personal(bounces::BOUNCES_READ)
+            .about_tenant(),
         ])
         .tenant_settings([service::TENANT_SMTP_URL, service::TENANT_FROM])
         .translation("vi", include_str!("../locales/vi.json"))

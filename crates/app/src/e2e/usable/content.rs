@@ -2,8 +2,9 @@
 //! chuyển hướng, lịch đăng, duyệt bài, di chuyển trang, loại nội dung riêng, biến thể giao diện, vị trí
 //! hiển thị và banner, vùng đầu / chân trang, tìm kiếm, trang mẫu bắt buộc, SEO.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 

@@ -1,17 +1,19 @@
 //! Đồ dùng chung cho test trong crate này.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 /// Bên gửi mail giả dùng chung (testkit).
 pub use autoxide_testkit::FakeMailer;
 
 use std::sync::Arc;
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::TestDatabase;
 
 /// Kết nối tới database trống của test và áp dụng mọi migration của module.
@@ -22,7 +24,7 @@ pub async fn database(test: &TestDatabase) -> Database {
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
     // Bảng của kernel (`kernel_secrets`: khoá gốc mã hoá secret TOTP).
-    autoxide_kernel::module::Modules::new(Vec::new())
+    autoxide_kernel::unstable::module::Modules::new(Vec::new())
         .unwrap()
         .migrator()
         .unwrap()
@@ -65,7 +67,7 @@ pub struct Services {
 pub async fn services(test: &TestDatabase) -> Services {
     let database = database(test).await;
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
-    let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone());
+    let registry = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
     let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
     let users =
         Arc::new(crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone()));
@@ -91,7 +93,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         )
         .unwrap(),
     );
-    let catalog = autoxide_kernel::access::PermissionCatalog::new(vec![
+    let catalog = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
         ("auth", crate::permissions::all()),
         (
             "notes",

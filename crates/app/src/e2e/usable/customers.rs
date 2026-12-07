@@ -1,7 +1,8 @@
 //! Khách hàng dùng được như nhân viên cửa hàng thật (cả SQLite và Postgres): đăng ký khách tại quầy,
 //! xem hồ sơ và điểm, nhóm khách, quy tắc tích điểm, hạng, đổi điểm lấy voucher, giới thiệu, nhắc giỏ.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 

@@ -3,8 +3,8 @@
 //! từ chối, huỷ, tắt hẳn; lần cấp chỉ đọc; lần cấp giữ kín theo văn bản của cơ quan có thẩm quyền; nhận lại kết quả
 //! duyệt đồng thời chỉ cấp một lần.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -711,6 +711,47 @@ async fn duyet_vao_ho_tro_theo_quyen_luc_bam_duyet() {
         let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
         assert_eq!(request["data"]["status"], "rejected", "{request}");
         assert_eq!(request["data"]["reject_reason"], "approver_out_of_scope");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân sự nền tảng chỉ giữ một permission ở phạm vi hẹp (một nút của khách nền tảng) không xin được vào khách bằng
+/// role cho permission đó cả khách: so cả phạm vi, không chỉ tên.
+#[tokio::test]
+async fn quyen_hep_o_khach_nen_tang_khong_xin_duoc_role_rong() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let platform = services.tenant.clone();
+        let role = |name: &str, permissions: &[&str], grants| RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: name.to_owned(),
+            description: String::new(),
+            permissions: permissions.iter().map(|permission| (*permission).to_owned()).collect(),
+            grants,
+        };
+        let narrow = vec![("notes.read".to_owned(), autoxide_kernel::access::Scope::Unit)];
+        let requester = role("narrow_requester", &["auth.support.request"], narrow);
+        let requester = services.roles.create(&platform, Actor::system(), requester).await.unwrap();
+        let wide = role("notes_reader", &["notes.read"], Vec::new());
+        let wide = services.roles.create(&platform, Actor::system(), wide).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&platform, Actor::system(), setup.agent_id, vec![requester.id])
+            .await
+            .unwrap();
+        let body = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "role_id": wide.id,
+            "scope": "read",
+            "hours": 2,
+            "reason": "Customer cannot see their notes",
+        });
+        let (status, refused) =
+            call(&setup, "POST", "/support-requests", &setup.agent, None, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"][0]["code"], "exceeds_own", "{refused}");
     })
     .await
     .unwrap();

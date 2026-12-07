@@ -46,10 +46,11 @@ use crate::tenancy::TenantContext;
 
 mod sms_codes;
 
-pub use sms_codes::{SmsCodeBudget, SmsCodeLimits, SmsCodeUse};
+pub(crate) use sms_codes::SmsCodeLimits;
+pub use sms_codes::{SmsCodeBudget, SmsCodeUse};
 
 /// The longest counting window a [`Throttle`] accepts.
-pub const MAX_WINDOW: Duration = Duration::from_secs(24 * 3600);
+pub(crate) const MAX_WINDOW: Duration = Duration::from_secs(24 * 3600);
 
 /// Rows are kept this long after their window started (when not blocked): longer than [`MAX_WINDOW`].
 const KEEP_AFTER_WINDOW: Duration = Duration::from_secs(25 * 3600);
@@ -70,7 +71,7 @@ pub fn address_key(kind: &str, ip: std::net::IpAddr) -> String {
 /// The key of a limit counted per network, looser than [`address_key`]: `kind` plus the /48 block of an IPv6
 /// address or the /24 block of an IPv4 address ([`crate::ip_hash::network`]). A client that rotates through the
 /// many /64 blocks of its /48 gets past a per-/64 limit; this second limit still counts it as one.
-pub fn network_key(kind: &str, ip: std::net::IpAddr) -> String {
+pub(crate) fn network_key(kind: &str, ip: std::net::IpAddr) -> String {
     format!("{kind}:{}", crate::ip_hash::network(ip))
 }
 

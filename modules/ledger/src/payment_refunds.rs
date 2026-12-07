@@ -78,7 +78,7 @@ impl LedgerService {
             Err(error) => {
                 let details = json!({"payment_id": found.id, "reference": reference.as_str(),
                     "amount": input.amount, "reason": reason, "code": error.code()});
-                self.open_refund_failed(tenant, found.id, reference.as_str(), &details).await?;
+                self.refund_by_hand(tenant, found.id, &input, reference.as_str(), &details).await?;
                 return Err(error);
             }
         };
@@ -478,22 +478,82 @@ impl LedgerService {
         .await
     }
 
-    /// [`open_refund_failed`] trong transaction riêng (lượt hoàn bị từ chối trước khi có dòng hoàn).
-    async fn open_refund_failed(
+    /// Không đối tác nào hoàn được `input` (lượt hoàn bị từ chối trước khi có dòng hoàn): mở mục `refund_failed` để
+    /// người vận hành hoàn tay — chỉ khi chính yêu cầu hợp lệ: thanh toán đã thu, số hoàn không vượt phần còn lại
+    /// (số đã thu trừ số đã hoàn trừ các mục hoàn tay còn mở của thanh toán). Không kiểm thì một khoản chưa thu, hay
+    /// nhiều mã hoàn cùng đủ số, đều mở mục bảo hoàn tay — trả người mua nhiều hơn số đã thu. Gửi lại cùng mã (mục của
+    /// mã đó đã có) thì không kiểm lại, không mở thêm. Khoá dòng thanh toán: hai lệnh cùng lúc không cùng thấy còn đủ.
+    async fn refund_by_hand(
         &self,
         tenant: &TenantContext,
         payment_id: Uuid,
+        input: &NewRefund,
         reference: &str,
         details: &Value,
     ) -> Result<(), Error> {
         // Handle `tenant.db()` của kernel (luật raw-database); lỗi tạm thì bên gọi gửi lại cùng mã.
         let db = tenant.db();
-        let transaction = db.begin_write().await?;
-        open_refund_failed(&transaction, tenant, &self.outbox, payment_id, reference, details)
-            .await?;
-        transaction.commit().await?;
-        Ok(())
+        let outbox = &self.outbox;
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let row = transaction
+                .find::<PaymentRow>()
+                .filter(PaymentRow::ID.eq(payment_id))
+                .for_update()
+                .one()
+                .await?
+                .ok_or_else(payment_not_found)?;
+            let replayed = transaction
+                .find::<Exception>()
+                .filter(
+                    Exception::DEDUPE_KEY
+                        .eq(crate::reconcile::refund_failed_key(payment_id, reference)),
+                )
+                .exists()
+                .await?;
+            if replayed {
+                return Ok(());
+            }
+            if row.status != "succeeded" {
+                return Err(payment_state(&row.status));
+            }
+            let promised = open_by_hand(&transaction, payment_id).await?;
+            let remaining =
+                collected(&row).saturating_sub(row.refunded_minor).saturating_sub(promised);
+            if input.amount.minor() > remaining {
+                return Err(refund_exceeds(money(remaining.max(0), &row.amount_currency)?));
+            }
+            open_refund_failed(&transaction, tenant, outbox, payment_id, reference, details)
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
+}
+
+/// Tổng số tiền của các mục `refund_failed` còn mở của thanh toán `payment_id` (đã bảo người vận hành hoàn tay mà
+/// chưa ghi xong), trong `transaction`. Mục không đọc được số tiền thì không tính.
+async fn open_by_hand(transaction: &TenantTx, payment_id: Uuid) -> Result<i64, Error> {
+    let open = transaction
+        .find::<Exception>()
+        .filter(Exception::STATUS.eq("open".to_owned()))
+        .filter(Exception::SUBJECT.eq(format!("ledger.payment:{payment_id}")))
+        .filter(Exception::KIND.eq(crate::reconcile::REFUND_FAILED.to_owned()))
+        .all()
+        .await?;
+    Ok(open
+        .iter()
+        .map(|item| promised_amount(&item.details).unwrap_or(0))
+        .fold(0, i64::saturating_add))
+}
+
+/// Số tiền (đơn vị nhỏ nhất) mục `refund_failed` bảo hoàn tay, đọc từ `details` (`amount` dạng `Money`).
+pub(crate) fn promised_amount(details: &str) -> Option<i64> {
+    let details: Value = serde_json::from_str(details).ok()?;
+    let amount: autoxide_kernel::money::Money =
+        serde_json::from_value(details.get("amount")?.clone()).ok()?;
+    Some(amount.minor())
 }
 
 /// Trong `transaction`: lượt hoàn mã `reference` của thanh toán `payment_id` bị từ chối — mở mục

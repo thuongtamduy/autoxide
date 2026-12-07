@@ -1,14 +1,16 @@
 //! Test của module `mail` trên database gate đang chọn: mail vào job queue, job gửi qua
 //! file hoặc qua một máy chủ SMTP giả chạy ngay trong test.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -35,15 +37,19 @@ impl Drop for TempDir {
 async fn setup(
     test: &TestDatabase,
     pairs: &[(&str, &str)],
-) -> (Arc<dyn Mailer>, autoxide_kernel::job::Worker, TenantContext) {
+) -> (Arc<dyn Mailer>, autoxide_kernel::unstable::job::Worker, TenantContext) {
     let (mailer, worker, database) = setup_with_database(test, pairs).await;
-    (mailer, worker, autoxide_kernel::tenancy::DatabaseRegistry::single(database).default_tenant())
+    (
+        mailer,
+        worker,
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database).default_tenant(),
+    )
 }
 
 pub(crate) async fn setup_with_database(
     test: &TestDatabase,
     pairs: &[(&str, &str)],
-) -> (Arc<dyn Mailer>, autoxide_kernel::job::Worker, Database) {
+) -> (Arc<dyn Mailer>, autoxide_kernel::unstable::job::Worker, Database) {
     let mut all = vec![("DATABASE_URL", test.url())];
     all.extend_from_slice(pairs);
     let source = ConfigSource::from_pairs(all);
@@ -221,7 +227,7 @@ async fn reply_to_header_rieng_va_chong_trung() {
 
 pub(crate) async fn failures(database: &Database) -> Vec<String> {
     let sql = "SELECT payload FROM mail_events WHERE name = 'mail.delivery_failed'";
-    use autoxide_kernel::db::Queries as _;
+
     let rows: Vec<(String,)> =
         autoxide_testkit::all_tenants(database).read().sql(sql).all().await.unwrap();
     rows.into_iter().map(|(payload,)| payload).collect()
@@ -240,7 +246,7 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
         mail.dedupe_key = Some("delivery-9".to_owned());
         mailer
             .send(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant(),
                 mail,
             )
@@ -269,7 +275,7 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
             setup_with_database(test, &[("AUTOXIDE_MAIL_SMTP_URL", url.as_str())]).await;
         mailer
             .send(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant(),
                 welcome("ada@example.com"),
             )
@@ -391,6 +397,45 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
             .await
             .unwrap();
         assert_eq!(untestable.status_code(), StatusCode::NOT_FOUND);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách chưa đặt máy chủ SMTP riêng: thư đi qua SMTP của người vận hành với người gửi của người vận hành, không với
+/// `mail.connection.smtp.from` của khách. Không thì quản trị của một khách gửi thư mang địa chỉ bất kỳ — kể cả tên
+/// miền của chính người vận hành, mà máy chủ SMTP của người vận hành ký hợp lệ — tới bất kỳ ai.
+#[tokio::test]
+async fn nguoi_gui_rieng_chi_di_qua_smtp_rieng_cua_khach() {
+    TestDatabase::run(async |test| {
+        use autoxide_testkit::http::{Method, StatusCode};
+        let (port, received) = fake_smtp().await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let app = autoxide_testkit::TestApp::builder(test)
+            .setting("AUTOXIDE_MAIL_SMTP_URL", &url)
+            .setting("AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS", "true")
+            .tenant("shop")
+            .user_in("shop", "owner", 1, &["kernel.settings.manage"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let answer = app
+            .request(Method::PUT, "/api/v1/kernel/settings/mail.connection.smtp.from")
+            .token("owner")
+            .json(serde_json::json!({"value": "Security <security@operator.example>"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        let mailer = app.modules().api::<dyn Mailer>().unwrap();
+        let shop = app.tenant("shop").await.unwrap();
+        mailer.send(&shop, welcome("ada@example.com")).await.unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let lines = received.lock().unwrap().clone();
+        assert!(lines.iter().any(|line| line.starts_with("MAIL FROM:")), "{lines:?}");
+        assert!(!lines.iter().any(|line| line.contains("operator.example")), "{lines:?}");
     })
     .await
     .unwrap();

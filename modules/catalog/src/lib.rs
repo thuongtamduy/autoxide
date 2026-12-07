@@ -61,9 +61,9 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::http::BodyLimit;
 
 use crate::config::CatalogConfig;
 use crate::service::CatalogService;
@@ -82,8 +82,10 @@ struct CatalogModule {
 
 impl Module for CatalogModule {
     fn manifest(&self) -> Manifest {
-        // Giấy tờ hết hạn theo ngày: tính lại `readiness` mỗi ngày.
         let day = std::time::Duration::from_secs(24 * 3600);
+        // Thứ đổi theo ngày (giấy tờ hết hạn, quy tắc tới / hết hiệu lực): lịch mỗi giờ, job chỉ làm ở giờ đầu tiên của
+        // ngày Việt Nam (lịch của kernel chia khung theo UTC).
+        let hour = std::time::Duration::from_secs(3600);
         // Giá hẹn giờ bắt đầu / hết hạn: dựng lại storefront mỗi phút.
         let minute = std::time::Duration::from_secs(60);
         Manifest::new(
@@ -151,7 +153,7 @@ impl Module for CatalogModule {
         .control_plane_tables(["catalog_restriction_rules"])
         .org_settings([bulk::SECOND_PERSON])
         .schedules([
-            Schedule::new(rules_pack::REFRESH_DOCUMENTS, rules_pack::REFRESH_DOCUMENTS, day),
+            Schedule::new(rules_pack::REFRESH_DOCUMENTS, rules_pack::REFRESH_DOCUMENTS, hour),
             Schedule::new(storefront::SCHEDULED_PRICES, storefront::SCHEDULED_PRICES, minute),
             // Số bán và mua cùng tính trong 90 ngày: bỏ dòng cũ mỗi ngày.
             Schedule::new(recommend::REFRESH_SALES, recommend::REFRESH_SALES, day),

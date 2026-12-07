@@ -148,13 +148,11 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
 mod list;
 mod placement_list;
 mod rest;
-mod view;
+pub(crate) mod view;
 pub(crate) use rest::{routes, tools};
 use view::describe;
 pub(super) use view::describe_placement;
-pub use view::{
-    NewTenant, Placement, PlacementStorage, Tenant, TenantChanges, TenantExpanded, TenantFilter,
-};
+pub use view::{NewTenant, Placement, Tenant, TenantChanges, TenantExpanded, TenantFilter};
 
 /// A row of `kernel_tenants` (control plane): the tenant register. The sandbox columns are read through
 /// [`SandboxRow`](super::sandbox::entity::SandboxRow).

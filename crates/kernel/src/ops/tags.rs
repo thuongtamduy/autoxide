@@ -14,12 +14,12 @@
 //!   Event `kernel.record_tags_changed`.
 
 use crate::time::Timestamp;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use sea_orm::sea_query::{Alias, Condition, Expr, Order, Query as SqlQuery};
+use sea_orm::sea_query::{Alias, Condition, Expr, OnConflict, Order, Query as SqlQuery};
 use sea_orm::{ColumnTrait, ConnectionTrait};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -31,8 +31,6 @@ use crate::access::{Permission, Principal, Realm};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::resource::ResourceDirectory;
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
@@ -259,6 +257,7 @@ pub(crate) struct NewTag {
     /// A color of the fixed palette; `gray` by default.
     #[serde(default)]
     pub color: Option<String>,
+    /// At most 500 characters.
     #[serde(default)]
     pub description: Option<String>,
 }
@@ -269,7 +268,7 @@ pub(crate) struct NewTag {
 pub(crate) struct TagChanges {
     pub name: Option<String>,
     pub color: Option<String>,
-    /// `""` clears it.
+    /// At most 500 characters; `""` clears it.
     pub description: Option<String>,
 }
 
@@ -293,6 +292,9 @@ pub(crate) struct RecordTagsInput {
     pub new_tags: Vec<String>,
 }
 
+mod migration;
+pub(crate) use migration::CreateTags;
+
 #[derive(Clone)]
 pub(crate) struct TagsState {
     pub taggables: Taggables,
@@ -304,6 +306,18 @@ pub(crate) struct TagsState {
 fn check_name(name: &str, problems: &mut Vec<FieldError>, field: &str) {
     if !(1..=50).contains(&name.trim().chars().count()) {
         problems.push(FieldError::new(field, "invalid", "must be 1 to 50 characters long"));
+    }
+}
+
+/// The longest description, in characters (the column holds 500).
+const MAX_DESCRIPTION: usize = 500;
+
+fn check_description(description: Option<&str>, problems: &mut Vec<FieldError>) {
+    if description.is_some_and(|text| text.trim().chars().count() > MAX_DESCRIPTION) {
+        problems.push(
+            FieldError::new("description", "invalid", "must be at most {max} characters long")
+                .with_param("max", MAX_DESCRIPTION),
+        );
     }
 }
 
@@ -332,6 +346,12 @@ fn tag_select(tenant: &TenantContext) -> sea_orm::sea_query::SelectStatement {
     let uses = SqlQuery::select()
         .expr(Expr::col(Alias::new("tag_id")).count())
         .from(Alias::new(RECORD_TAGS))
+        // `tenant_id` trước: index `kernel_record_tags_tag_idx` bắt đầu bằng nó, nên đếm là một lần dò index chứ
+        // không quét bảng cho mỗi nhãn.
+        .and_where(
+            Expr::col((Alias::new(RECORD_TAGS), Alias::new("tenant_id")))
+                .equals((Alias::new(TAGS), Alias::new("tenant_id"))),
+        )
         .and_where(
             Expr::col((Alias::new(RECORD_TAGS), Alias::new("tag_id")))
                 .equals((Alias::new(TAGS), Alias::new("id"))),
@@ -365,14 +385,6 @@ fn tag_view(row: &sea_orm::QueryResult) -> Result<TagView, Error> {
     })
 }
 
-async fn list_views(tenant: &TenantContext) -> Result<Vec<TagView>, Error> {
-    let select = tag_select(tenant)
-        .order_by((Alias::new(TAGS), Alias::new("normalized")), Order::Asc)
-        .to_owned();
-    let rows = tenant.database().read().query_all(&select).await?;
-    rows.iter().map(tag_view).collect()
-}
-
 /// One page of the tags, by normalized name (lower case, without accents; unique in the tenant), keyset in
 /// the database on the unique index `(tenant_id, normalized)`.
 async fn tags_page(
@@ -395,7 +407,14 @@ async fn tags_page(
 }
 
 async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<TagView, Error> {
-    list_views(tenant).await?.into_iter().find(|tag| tag.id == id).ok_or_else(|| tag_not_found(id))
+    let select = tag_select(tenant)
+        .and_where(Expr::col((Alias::new(TAGS), Alias::new("id"))).eq(id))
+        .to_owned();
+    // Bản vừa commit: gọi ngay sau khi tạo / đổi / gộp, bản sao đọc chưa kịp thì báo 404 oan.
+    match tenant.database().fresh_connection().query_one(&select).await? {
+        Some(row) => tag_view(&row),
+        None => Err(tag_not_found(id)),
+    }
 }
 
 /// Creates the tag `name` (or returns the existing tag with the same normalized name when `reuse`). Runs on
@@ -443,15 +462,21 @@ async fn create<C: ConnectionTrait>(
             principal.user_id().into(),
             now().into(),
         ])
+        // Hai người tạo cùng tên một lúc: khoá duy nhất giữ một dòng, bên thua không chèn gì rồi đọc dòng đó. Không để
+        // lệnh lỗi: trên Postgres một lệnh lỗi huỷ cả transaction đang mở (câu đọc sau đó cũng lỗi — trả 500).
+        .on_conflict(
+            OnConflict::columns([Alias::new("tenant_id"), Alias::new("normalized")])
+                .do_nothing()
+                .to_owned(),
+        )
         .to_owned();
-    match connection.execute(&insert).await {
-        Ok(_) => Ok(id),
-        // Hai người tạo cùng tên một lúc: khoá duy nhất giữ một dòng; bên thua dùng dòng đó.
-        Err(error) => match connection.query_one(&existing).await? {
-            Some(row) if reuse => Ok(row.try_get("", "id")?),
-            Some(_) => Err(name_taken(name)),
-            None => Err(error.into()),
-        },
+    if connection.execute(&insert).await?.rows_affected() > 0 {
+        return Ok(id);
+    }
+    match connection.query_one(&existing).await? {
+        Some(row) if reuse => Ok(row.try_get("", "id")?),
+        Some(_) => Err(name_taken(name)),
+        None => Err(Error::internal("the tag was neither inserted nor found")),
     }
 }
 
@@ -506,7 +531,7 @@ async fn list_tags(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tags.manage`; code `permission_denied`.", body = Problem),
         (status = 409, description = "The name is taken (ignoring case and accents); code `kernel.tag_name_taken`.", body = Problem),
-        (status = 422, description = "Invalid name or color; see `errors`.", body = Problem),
+        (status = 422, description = "Invalid name, color or description; see `errors`.", body = Problem),
     )
 )]
 async fn create_tag(
@@ -518,6 +543,7 @@ async fn create_tag(
     let mut problems = Vec::new();
     check_name(&input.name, &mut problems, "name");
     check_color(input.color.as_deref(), &mut problems);
+    check_description(input.description.as_deref(), &mut problems);
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
@@ -553,7 +579,7 @@ async fn create_tag(
         (status = 403, description = "Missing permission `kernel.tags.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such tag; code `kernel.tag_not_found`.", body = Problem),
         (status = 409, description = "The name is taken; code `kernel.tag_name_taken`.", body = Problem),
-        (status = 422, description = "Invalid name or color; see `errors`.", body = Problem),
+        (status = 422, description = "Invalid name, color or description; see `errors`.", body = Problem),
     )
 )]
 async fn update_tag(
@@ -569,9 +595,11 @@ async fn update_tag(
         check_name(name, &mut problems, "name");
     }
     check_color(changes.color.as_deref(), &mut problems);
+    check_description(changes.description.as_deref(), &mut problems);
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
+    let mut renamed = None;
     let mut update = SqlQuery::update();
     update
         .table(Alias::new(TAGS))
@@ -581,20 +609,33 @@ async fn update_tag(
     if let Some(name) = changes.name {
         let name = name.trim().to_owned();
         let normalized = crate::search::fold(&name);
-        let taken = list_views(&tenant)
-            .await?
-            .iter()
-            .any(|tag| tag.id != id && crate::search::fold(&tag.name) == normalized);
-        if taken {
+        let same_name = SqlQuery::select()
+            .column(Alias::new("id"))
+            .from(Alias::new(TAGS))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("normalized")).eq(normalized.as_str()))
+            .and_where(Expr::col(Alias::new("id")).ne(id))
+            .to_owned();
+        if tenant.database().fresh_connection().query_one(&same_name).await?.is_some() {
             return Err(name_taken(&name));
         }
+        renamed = Some(name.clone());
         update.value(Alias::new("name"), name).value(Alias::new("normalized"), normalized);
     }
     if let Some(description) = changes.description {
         let description = description.trim().to_owned();
         update.value(Alias::new("description"), (!description.is_empty()).then_some(description));
     }
-    tenant.database().write().execute(&update).await?;
+    match tenant.database().write().execute(&update).await {
+        Ok(_) => {}
+        // Hai lượt đổi sang cùng một tên một lúc: khoá duy nhất giữ một bên; bên kia nhận 409 như khi tên đã có.
+        Err(error)
+            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) =>
+        {
+            return Err(name_taken(renamed.as_deref().unwrap_or_default()));
+        }
+        Err(error) => return Err(error.into()),
+    }
     Ok(Data { data: find_view(&tenant, id).await? })
 }
 
@@ -678,27 +719,31 @@ async fn merge_tag(
     find_view(&tenant, input.into).await?;
     let transaction = tenant.database().begin_write().await?;
     let tenant_id = tenant.id().as_uuid();
-    // Bản ghi đã có cả hai nhãn: bỏ dòng của nhãn bị gộp trước, rồi chuyển phần còn lại.
-    let both = SqlQuery::select()
-        .column(Alias::new("record_id"))
-        .from(Alias::new(RECORD_TAGS))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id))
-        .and_where(Expr::col(Alias::new("tag_id")).eq(input.into))
+    // Bản ghi đã có cả hai nhãn: bỏ dòng của nhãn bị gộp trước, rồi chuyển phần còn lại. Một câu với subquery theo
+    // đúng bản ghi (cùng `kind` VÀ `record_id`): không nạp danh sách id về bộ nhớ (vượt trần tham số của database khi
+    // nhãn dùng nhiều), không xoá nhầm bản ghi loại khác trùng id.
+    let both = Alias::new("both_tags");
+    let carrying_into = SqlQuery::select()
+        .expr(Expr::val(1))
+        .from_as(Alias::new(RECORD_TAGS), both.clone())
+        .and_where(Expr::col((both.clone(), Alias::new("tenant_id"))).eq(tenant_id))
+        .and_where(Expr::col((both.clone(), Alias::new("tag_id"))).eq(input.into))
+        .and_where(
+            Expr::col((both.clone(), Alias::new("kind")))
+                .equals((Alias::new(RECORD_TAGS), Alias::new("kind"))),
+        )
+        .and_where(
+            Expr::col((both, Alias::new("record_id")))
+                .equals((Alias::new(RECORD_TAGS), Alias::new("record_id"))),
+        )
         .to_owned();
-    let rows = transaction.query_all(&both).await?;
-    let mut already = BTreeSet::new();
-    for row in rows {
-        already.insert(row.try_get::<String>("", "record_id")?);
-    }
-    if !already.is_empty() {
-        let delete = SqlQuery::delete()
-            .from_table(Alias::new(RECORD_TAGS))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id))
-            .and_where(Expr::col(Alias::new("tag_id")).eq(id))
-            .and_where(Expr::col(Alias::new("record_id")).is_in(already))
-            .to_owned();
-        transaction.execute(&delete).await?;
-    }
+    let delete = SqlQuery::delete()
+        .from_table(Alias::new(RECORD_TAGS))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id))
+        .and_where(Expr::col(Alias::new("tag_id")).eq(id))
+        .and_where(Expr::exists(carrying_into))
+        .to_owned();
+    transaction.execute(&delete).await?;
     let moved = SqlQuery::update()
         .table(Alias::new(RECORD_TAGS))
         .value(Alias::new("tag_id"), input.into)
@@ -718,7 +763,8 @@ async fn merge_tag(
 
 /// Set the tags of a record.
 ///
-/// Requires the permission that writes the record (each taggable type declares it). Replaces the
+/// Requires the permission that writes the record (each taggable type declares it), across the whole
+/// tenant: a permission held only at some units is answered 404. Replaces the
 /// record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
 /// creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
 /// tags per record. Emits `kernel.record_tags_changed`.
@@ -756,6 +802,10 @@ async fn set_record_tags(
     };
     let write = state.taggables.write_permission(&kind).ok_or_else(missing)?;
     principal.require(&write)?;
+    // Nhánh của bản ghi không biết được: permission chỉ giữ ở vài nhánh không đủ (404 như không có bản ghi).
+    if !crate::ops::holds_tenant_wide(&principal, &write) {
+        return Err(missing());
+    }
     if !state.resources.knows(&kind)
         || state.resources.resolve(&tenant, &kind, &id).await?.is_none()
     {
@@ -783,13 +833,40 @@ async fn set_record_tags(
             ));
         }
     }
-    let known: BTreeSet<Uuid> = list_views(&tenant).await?.into_iter().map(|tag| tag.id).collect();
-    if let Some(unknown) = input.tag_ids.iter().find(|tag| !known.contains(tag)) {
+    let mut wanted: BTreeSet<Uuid> = input.tag_ids.iter().copied().collect();
+    // Trần kiểm trước khi tạo nhãn mới (mỗi tên khác nhau sau chuẩn hoá là một nhãn): không tạo hàng loạt nhãn rồi mới
+    // từ chối. Tên mới có thể trùng nhãn đã chọn nên tổng chính xác chỉ biết sau khi tạo (kiểm lại bên dưới).
+    // Theo tên đã chuẩn hoá (thứ tự cố định): hai lượt cùng tạo "X", "Y" theo thứ tự ngược nhau không giữ khoá duy
+    // nhất theo thứ tự ngược nhau (Postgres báo deadlock, một lượt nhận 500).
+    let mut new_names: BTreeMap<String, &str> = BTreeMap::new();
+    for name in &input.new_tags {
+        new_names.entry(crate::search::fold(name.trim())).or_insert(name.as_str());
+    }
+    if wanted.len() > MAX_PER_RECORD || new_names.len() > MAX_PER_RECORD {
+        return Err(Error::conflict(
+            "kernel.tag_limit_reached",
+            "A record carries at most {max} tags.",
+        )
+        .with_param("max", MAX_PER_RECORD));
+    }
+    // Chỉ đọc đúng các nhãn được chọn (tối đa 50), không nạp mọi nhãn của khách.
+    let known_query = SqlQuery::select()
+        .column(Alias::new("id"))
+        .from(Alias::new(TAGS))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).is_in(wanted.iter().copied()))
+        .to_owned();
+    let mut known = BTreeSet::new();
+    if !wanted.is_empty() {
+        for row in tenant.database().fresh_connection().query_all(&known_query).await? {
+            known.insert(row.try_get::<Uuid>("", "id")?);
+        }
+    }
+    if let Some(unknown) = wanted.iter().find(|tag| !known.contains(tag)) {
         return Err(tag_not_found(*unknown));
     }
     let transaction = tenant.database().begin_write().await?;
-    let mut wanted: BTreeSet<Uuid> = input.tag_ids.iter().copied().collect();
-    for name in &input.new_tags {
+    for name in new_names.values() {
         wanted.insert(create(&transaction, &tenant, &principal, name, "gray", None, true).await?);
     }
     if wanted.len() > MAX_PER_RECORD {
@@ -826,6 +903,7 @@ async fn set_record_tags(
     }
     // ID bản ghi dạng UUID thì giữ thêm ở cột UUID, để module lọc bằng subquery cùng kiểu cột.
     let record_uuid = id.parse::<Uuid>().ok();
+    let mut inserted = Vec::with_capacity(added.len());
     for tag in &added {
         let insert = SqlQuery::insert()
             .into_table(Alias::new(RECORD_TAGS))
@@ -849,9 +927,18 @@ async fn set_record_tags(
                 principal.user_id().into(),
                 now().into(),
             ])
+            .on_conflict(
+                OnConflict::columns(["tenant_id", "kind", "record_id", "tag_id"].map(Alias::new))
+                    .do_nothing()
+                    .to_owned(),
+            )
             .to_owned();
-        transaction.execute(&insert).await?;
+        // Lượt khác vừa gắn đúng nhãn này (khoá duy nhất): không lỗi, không tính là "thêm" của lượt này.
+        if transaction.execute(&insert).await?.rows_affected() > 0 {
+            inserted.push(*tag);
+        }
     }
+    let added = inserted;
     if !added.is_empty() || !removed.is_empty() {
         state
             .outbox
@@ -900,7 +987,8 @@ const MAX_APPLY: usize = 500;
 
 /// Tag or untag many records at once.
 ///
-/// Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds
+/// Requires the write permission of the record type across the whole tenant (as for
+/// `PUT /records/{kind}/{id}/tags`). Adds
 /// the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
 /// in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
 /// already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
@@ -916,7 +1004,7 @@ const MAX_APPLY: usize = 500;
     responses(
         (status = 200, description = "What changed.", body = Data<ApplyTagResult>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not write records of this type; code `permission_denied`.", body = Problem),
+        (status = 403, description = "You may not write records of this type (`permission_denied`), or hold that permission only at some units (`kernel.tags_scope_too_narrow`).", body = Problem),
         (status = 404, description = "No such tag (`kernel.tag_not_found`) or taggable type (`kernel.record_not_found`).", body = Problem),
         (status = 422, description = "No records, or more than 500; see `errors`.", body = Problem),
     )
@@ -942,13 +1030,25 @@ async fn apply_tag(
         ]));
     }
     find_view(&tenant, tag).await?;
+    // Nhánh của từng bản ghi không biết được: đòi permission ở độ sâu cả khách.
     principal.require(&write)?;
+    if !crate::ops::holds_tenant_wide(&principal, &write) {
+        return Err(Error::forbidden(
+            "kernel.tags_scope_too_narrow",
+            "Tagging records needs `{permission}` across the whole tenant, not only at some units.",
+        )
+        .with_param("permission", write.name()));
+    }
     // Tra bản ghi NGOÀI transaction ghi (có thể gọi module khác).
     let found = state.resources.resolve_many(&tenant, &kind, &input.add, None).await?;
     let tenant_id = tenant.id().as_uuid();
     let mut result = ApplyTagResult { added: Vec::new(), removed: Vec::new(), skipped: Vec::new() };
+    // Bản ghi theo thứ tự cố định (và không lặp): hai lượt gắn cùng nhãn cho cùng các bản ghi theo thứ tự ngược nhau
+    // không giữ khoá theo thứ tự ngược nhau (deadlock trên Postgres).
+    let add: BTreeSet<&String> = input.add.iter().collect();
+    let remove: BTreeSet<&String> = input.remove.iter().collect();
     let transaction = tenant.database().begin_write().await?;
-    for id in &input.add {
+    for id in add {
         if !found.contains_key(id) {
             result.skipped.push(id.clone());
             continue;
@@ -992,8 +1092,17 @@ async fn apply_tag(
                 principal.user_id().into(),
                 now().into(),
             ])
+            .on_conflict(
+                OnConflict::columns(["tenant_id", "kind", "record_id", "tag_id"].map(Alias::new))
+                    .do_nothing()
+                    .to_owned(),
+            )
             .to_owned();
-        transaction.execute(&insert).await?;
+        // Lượt khác vừa gắn nhãn này cho bản ghi (khoá duy nhất): bỏ qua như đã có.
+        if transaction.execute(&insert).await?.rows_affected() == 0 {
+            result.skipped.push(id.clone());
+            continue;
+        }
         state
             .outbox
             .record(
@@ -1011,7 +1120,7 @@ async fn apply_tag(
             .await?;
         result.added.push(id.clone());
     }
-    for id in &input.remove {
+    for id in remove {
         let delete = SqlQuery::delete()
             .from_table(Alias::new(RECORD_TAGS))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id))
@@ -1052,59 +1161,4 @@ pub(crate) fn routes(state: TagsState) -> OpenApiRouter {
         .routes(routes!(merge_tag))
         .routes(routes!(set_record_tags))
         .with_state(Arc::new(state))
-}
-
-/// Migration that creates `kernel_tags` and `kernel_record_tags` (tenant level, every data database).
-pub(crate) struct CreateTags;
-
-impl crate::migration::Migration for CreateTags {
-    fn name(&self) -> &'static str {
-        "m0027_create_tags"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TAGS)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("name", 200))
-                .column(schema::string_len("normalized", 200))
-                .column(schema::string_len("color", 16))
-                .column(schema::string_len_null("description", 500))
-                .column(schema::uuid("created_by"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        plan.create_index(
-            Index::unique("kernel_tags_normalized").on(TAGS, ["tenant_id", "normalized"]),
-        );
-        plan.create_table(
-            Table::new(RECORD_TAGS)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("kind", 128))
-                .column(schema::string_len("record_id", 200))
-                .column(schema::uuid_null("record_uuid"))
-                .column(schema::uuid("tag_id"))
-                .column(schema::uuid("created_by"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        for (name, columns, unique) in [
-            ("kernel_record_tags_record", vec!["tenant_id", "kind", "record_id", "tag_id"], true),
-            (
-                "kernel_record_tags_tag_idx",
-                vec!["tenant_id", "tag_id", "kind", "record_uuid"],
-                false,
-            ),
-        ] {
-            plan.create_index(
-                (if unique { Index::unique(name) } else { Index::new(name) })
-                    .on(RECORD_TAGS, columns),
-            );
-        }
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(RECORD_TAGS);
-        plan.drop_table(TAGS);
-    }
 }

@@ -3,8 +3,10 @@
 //! chia cho role, cho nút; API key "chỉ bản ghi đã chọn" chỉ thấy ghi chú chia cho key. Danh sách (`scope_on`)
 //! và đọc từng ghi chú (`require_on`) luôn khớp. Chạy trên SQLite và Postgres.
 
-use autoxide_kernel::access::{Principal, Scope, Shares};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::access::{Principal, Scope};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::access::Shares;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -86,7 +88,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .principal(
             "stale",
             member(10, tree.a, &full).with_step_up(
-                autoxide_kernel::access::StepUp::new(
+                autoxide_kernel::unstable::access::StepUp::new(
                     None,
                     autoxide_kernel::time::Duration::from_mins(15),
                 )
@@ -439,7 +441,7 @@ async fn key_chi_ban_ghi_dong_o_moi_duong_khac() {
 
         // Luật tự động hoá lưu bằng key: quyền lúc chạy dựng lại từ chủ key, giới hạn bởi bản chụp — rào vẫn còn.
         let tenant = app.default_tenant();
-        let catalog = autoxide_kernel::access::PermissionCatalog::new(vec![(
+        let catalog = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![(
             "notes",
             crate::permissions::all(),
         )])
@@ -632,6 +634,40 @@ async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
         let (status, created) =
             share(&app, "north", &other, "user", Uuid::from_u128(2), "viewer").await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá tài khoản xoá ghi chú của người đó cùng các dòng chia sẻ của chúng (như xoá từng ghi chú), không để
+/// dòng chia sẻ mồ côi trỏ tới ghi chú đã mất.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
+    use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let (status, _) = share(&app, "north", &note, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED);
+        let service = crate::service::NoteService::new(
+            Outbox::standalone("notes", crate::events::all()),
+            Default::default(),
+            autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
+        );
+        let deleted = Delivered::new(
+            app.default_tenant(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": Uuid::from_u128(1)}}),
+        );
+        service.handle(&deleted).await.unwrap();
+        service.handle(&deleted).await.unwrap();
+        let sql = "SELECT object_id FROM kernel_shares WHERE object_kind = 'notes.note'";
+        let rows: Vec<(Uuid,)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+        let note: Uuid = note.parse().unwrap();
+        assert!(!rows.iter().any(|(id,)| *id == note), "{rows:?}");
     })
     .await
     .unwrap();

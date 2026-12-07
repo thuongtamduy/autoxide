@@ -386,7 +386,7 @@ pub struct EntitlementsHandle {
 }
 
 /// Monthly API request limit of each tenant (declared by the kernel, counted at the HTTP layer).
-pub const API_REQUESTS: Limit = Limit::metered(
+pub(crate) const API_REQUESTS: Limit = Limit::metered(
     "kernel.api_requests",
     "API requests (REST and MCP) a tenant can make each month.",
     Period::Month,
@@ -815,7 +815,7 @@ fn key_problem(module: &str, key: &str, what: &str) -> Option<String> {
 }
 
 /// `module_not_enabled` (403): the tenant's plan does not include this module.
-pub fn module_not_enabled(module: &str) -> Error {
+pub(crate) fn module_not_enabled(module: &str) -> Error {
     Error::forbidden(
         "module_not_enabled",
         "Your current plan does not include the module `{module}`. Upgrade the plan to use it.",
@@ -824,7 +824,7 @@ pub fn module_not_enabled(module: &str) -> Error {
 }
 
 /// `feature_not_enabled` (403): the tenant's plan does not include this feature.
-pub fn feature_not_enabled(feature: &str) -> Error {
+pub(crate) fn feature_not_enabled(feature: &str) -> Error {
     Error::forbidden(
         "feature_not_enabled",
         "Your current plan does not include the feature `{feature}`.",

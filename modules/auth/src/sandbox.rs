@@ -21,7 +21,8 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::pagination::PageRequest;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients;
 use uuid::Uuid;
 

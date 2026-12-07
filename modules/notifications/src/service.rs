@@ -14,11 +14,12 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantAdmin, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, TenantAdmin};
 use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_kernel::unstable::zns::ZnsSender;
 use serde::{Deserialize, Serialize};
@@ -81,7 +82,7 @@ pub(crate) struct NotificationsService {
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
     pub test_throttle: Throttle,
     /// Link trong thư theo khách (`kernel.public_url`, `notifications.link.unsubscribe`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 // ---- Lỗi -----------------------------------------------------------------------------------------

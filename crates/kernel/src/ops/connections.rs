@@ -184,7 +184,7 @@ pub(crate) struct ConnectionsState {
 
 /// Test a connection.
 ///
-/// Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to
+/// Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to
 /// (e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the
 /// server's, for the ones not set — and records the result as `last_used_at` / `last_error`.
 /// Gives up after 15 seconds.
@@ -198,7 +198,7 @@ pub(crate) struct ConnectionsState {
     responses(
         (status = 200, description = "The result, whether the connection works or not.", body = Data<ConnectionTest>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.settings.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `kernel.settings.manage` (`permission_denied`), or holding it only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "The setting belongs to no connection that can be tested; code `kernel.connection_untestable`.", body = Problem),
     )
 )]
@@ -208,7 +208,8 @@ async fn test_tenant_connection(
     principal: Principal,
     Path(name): Path<String>,
 ) -> Result<Data<ConnectionTest>, Error> {
-    principal.require(&crate::tenancy::SETTINGS_MANAGE)?;
+    // Ở nút gốc như khi đổi cấu hình đó: bộ thử dùng secret của cả khách và ghi trạng thái kết nối chung.
+    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
     Ok(Data { data: test(&state.probes, &tenant, &name).await? })
 }
 
@@ -257,9 +258,12 @@ pub(crate) fn tools(probes: ConnectionProbes) -> Vec<crate::mcp::Tool> {
             "Test the partner connection a setting belongs to (e.g. `mail.connection.smtp.url` \
              tests the mail server) with the current tenant's settings, and record the result. \
              Answers `ok` and, when it failed, why. Gives up after 15 seconds.",
-            move |tenant: TenantContext, _principal: Principal, input: TestConnection| {
+            move |tenant: TenantContext, principal: Principal, input: TestConnection| {
                 let probes = probes.clone();
-                async move { test(&probes, &tenant, &input.name).await }
+                async move {
+                    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
+                    test(&probes, &tenant, &input.name).await
+                }
             },
         )
         .open_world()

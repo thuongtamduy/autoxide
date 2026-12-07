@@ -2,19 +2,23 @@
 //! cáo, bộ lọc thuộc tính của catalog), khoá, upsert, SQL viết tay — và cách ly khách — chạy giống nhau trên
 //! SQLite và Postgres. Bảng tên `kernel_…` vì crate đang biên dịch là `autoxide-kernel` (derive kiểm tiền tố).
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::HashMap;
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
-    Bounds, Cond, Expr, Queries as _, Record, TenantKey, all_tenants_for_tests,
-    control_plane_for_tests, is_unique_violation, max, register_control_plane_for_tests,
-    register_tenant_tables_for_tests, sum,
+    Bounds, Cond, Expr, Queries as _, Record, TenantKey, is_unique_violation, max, sum,
 };
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{
+    all_tenants, control_plane, register_control_plane, register_tenant_tables,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -136,9 +140,9 @@ async fn open(test: &TestDatabase) -> Database {
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
     // Bảng control-plane của file này (trong app thật: `Manifest::control_plane_tables`).
-    register_control_plane_for_tests(&["kernel_t_plan"]);
+    register_control_plane(&["kernel_t_plan"]);
     // Bảng cấp khách cho chốt chặn lúc chạy (trong app thật: record `scope = tenant` của `Manifest::records`).
-    register_tenant_tables_for_tests(&[
+    register_tenant_tables(&[
         "kernel_t_line",
         "kernel_t_period",
         "kernel_t_reservation_line",
@@ -149,7 +153,7 @@ async fn open(test: &TestDatabase) -> Database {
         "kernel_t_translation",
         "kernel_t_counter",
     ]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     for ddl in DDL {
         tx.sql(ddl).execute().await.unwrap();
     }
@@ -603,7 +607,7 @@ async fn khach_khong_cham_duoc_dong_cua_khach_khac() {
             per_tenant.insert(ctx.id(), ctx.db().read().find::<Line>().count().await.unwrap());
         }
         assert!(per_tenant.values().all(|n| *n == 3));
-        let everyone = all_tenants_for_tests(&database);
+        let everyone = all_tenants(&database);
         assert_eq!(everyone.read().find::<Line>().count().await.unwrap(), 6);
         assert_eq!(everyone.read().find::<Plan>().count().await.unwrap(), 0);
     })
@@ -672,7 +676,7 @@ async fn loi_thoat_da_dong_upsert_nhieu_dong_subquery_la_hoa_thuong() {
         let error =
             read_a.find::<Entry>().filter(Entry::PRODUCT_ID.in_sub(of_b)).all().await.unwrap_err();
         assert!(error.to_string().contains("another handle"), "{error:?}");
-        let everyone = all_tenants_for_tests(&database);
+        let everyone = all_tenants(&database);
         let all_reads = everyone.read();
         let of_all = all_reads.sub(ProductAttr::PRODUCT_ID);
         assert!(
@@ -722,7 +726,7 @@ async fn record_global_tren_bang_cua_khach_bi_tu_choi_luc_chay() {
         assert!(read.find::<LevelAsGlobal>().count().await.is_err());
         let sub = read.sub(LevelAsGlobal::ID);
         assert!(read.find::<Level>().filter(Level::ID.in_sub(sub)).all().await.is_err());
-        let everyone = all_tenants_for_tests(&database);
+        let everyone = all_tenants(&database);
         assert!(everyone.read().find::<LevelAsGlobal>().all().await.is_err());
         let tx = a.db().begin_write().await.unwrap();
         assert!(
@@ -1077,7 +1081,7 @@ async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
         snapshot.finish().await.unwrap();
         assert_eq!(a.db().read().find::<Counter>().count().await.unwrap(), 1);
 
-        let control = control_plane_for_tests(&database, "kernel");
+        let control = control_plane(&database, "kernel");
         let everyone =
             control.all_tenants_in(&database, "test: every tenant").begin_snapshot().await.unwrap();
         assert_eq!(everyone.find::<Counter>().count().await.unwrap(), 2);
@@ -1130,7 +1134,9 @@ async fn chon_bieu_thuc_co_subquery_trong_mot_cau() {
 
 // Tìm chữ trên cột cho phép NULL (`Text`): tách riêng để file này không vượt giới hạn độ dài.
 mod control_tenant;
+mod frozen;
 mod latest;
+mod long_in;
 mod session;
 mod text;
 mod tiers;

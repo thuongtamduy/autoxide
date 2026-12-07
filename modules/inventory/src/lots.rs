@@ -13,8 +13,9 @@
 
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{OrgSetting, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use uuid::Uuid;
 
 use crate::entity::{lot, serial};
@@ -146,8 +147,14 @@ pub(crate) async fn lots_out(
 ) -> Result<Vec<(Option<Uuid>, i64)>, Error> {
     let today = now().date_utc();
     let expired = |row: &lot::Model| row.expires_on.is_some_and(|day| day < today);
+    // Khoá MỌI lô của dòng tồn (theo id, cùng thứ tự ở mọi lần xuất qua đây: không deadlock giữa chúng; đường khoá dòng
+    // tồn trước — chuyển kho, trả nhà cung cấp — có thể gặp deadlock, Postgres báo 40P01 và `write_with_retry` chạy lại) trước khi
+    // chọn: Postgres READ COMMITTED không khoá thì hai lần xuất cùng đọc "lô A còn 5", bên sau trừ lô A đã hết và báo
+    // `lot_unavailable` dù lô B còn đủ (event giao hàng nuốt lỗi 4xx: hàng đã giao không bị trừ kho). Có khoá, bên
+    // sau chờ rồi đọc số mới nhất. SQLite đã nối tiếp mọi transaction ghi nên không đổi gì.
     let all = transaction
         .find::<lot::Model>()
+        .for_update()
         .filter(lot::Model::LEVEL_ID.eq(level))
         .order_asc(lot::Model::ID)
         .all()
@@ -481,38 +488,52 @@ impl crate::service::InventoryService {
     }
 
     /// Trừ các lô đã quá hạn dùng khỏi tồn (dòng sổ `expiry`, event `inventory.lot_expired`) trong
-    /// database của `all` (mọi khách), tối đa `EXPIRE_BATCH` lô một lượt; mỗi lô một transaction (của đúng
+    /// database của `all` (mọi khách), đọc từng trang `EXPIRE_BATCH` lô; mỗi lô một transaction (của đúng
     /// khách, qua `tenant.db()`).
     pub(crate) async fn expire_lots(
         &self,
         all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         let today = now().date_utc();
-        // Quét mọi khách của database: job lịch chạy một lần cho cả database.
-        let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = all
-            .read()
-            .find::<lot::Model>()
-            .filter(lot::Model::EXPIRES_ON.lt(Some(today)))
-            .filter(lot::Model::ON_HAND.gt(0))
-            .limit(self.config.expire_batch)
-            .select((lot::Model::TENANT_ID, lot::Model::ID))
-            .all()
-            .await?;
         let mut expired = 0;
-        for (tenant, id) in due {
-            let tenant = self
-                .databases
-                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant.as_uuid()))
+        // Duyệt theo id từng trang `expire_batch`: lô trừ không được (dữ liệu lệch, lỗi) chỉ bị bỏ qua lần này chứ
+        // không đứng đầu mọi lượt sau và chặn lô của mọi khách khác.
+        let mut after: Option<Uuid> = None;
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database.
+        let read = all.read();
+        loop {
+            let mut query = read
+                .find::<lot::Model>()
+                .filter(lot::Model::EXPIRES_ON.lt(Some(today)))
+                .filter(lot::Model::ON_HAND.gt(0));
+            if let Some(after) = after {
+                query = query.filter(lot::Model::ID.gt(after));
+            }
+            let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = query
+                .order_asc(lot::Model::ID)
+                .limit(self.config.expire_batch)
+                .select((lot::Model::TENANT_ID, lot::Model::ID))
+                .all()
                 .await?;
-            match self.expire_lot(&tenant, id).await {
-                Ok(true) => expired += 1,
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(lot_id = %id, error = %error, "cannot write off an expired lot")
+            let full = u64::try_from(due.len()).is_ok_and(|len| len >= self.config.expire_batch);
+            after = due.last().map(|(_, id)| *id);
+            for (tenant, id) in due {
+                let tenant = self
+                    .databases
+                    .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant.as_uuid()))
+                    .await?;
+                match self.expire_lot(&tenant, id).await {
+                    Ok(true) => expired += 1,
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(lot_id = %id, error = %error, "cannot write off an expired lot")
+                    }
                 }
             }
+            if !full {
+                return Ok(expired);
+            }
         }
-        Ok(expired)
     }
 
     async fn expire_lot(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {

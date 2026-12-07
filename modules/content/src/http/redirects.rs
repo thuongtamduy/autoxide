@@ -23,6 +23,8 @@ use crate::service::ContentService;
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct RedirectResponse {
     id: Uuid,
+    /// The organization unit whose website (and those of the units below it) the redirect serves.
+    org_id: Option<Uuid>,
     locale: String,
     #[schema(example = "/old-page")]
     from_path: String,
@@ -45,6 +47,7 @@ impl From<Redirect> for RedirectResponse {
     fn from(row: Redirect) -> Self {
         RedirectResponse {
             id: row.id,
+            org_id: row.org_id,
             locale: row.locale,
             from_path: row.from_path,
             to_entry_id: row.to_entry_id,
@@ -62,6 +65,9 @@ impl From<Redirect> for RedirectResponse {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RedirectRequest {
+    /// Organization unit whose website gets the redirect (it also applies to the websites of the units
+    /// below it); omitted: the root, every website of the tenant.
+    org_id: Option<Uuid>,
     /// Language; omitted: the default language.
     locale: Option<String>,
     /// The old address, a path starting with `/`.
@@ -82,6 +88,7 @@ fn permanent() -> i32 {
 impl From<RedirectRequest> for RedirectInput {
     fn from(input: RedirectRequest) -> Self {
         RedirectInput {
+            org_id: input.org_id,
             locale: input.locale,
             from_path: input.from_path,
             to_entry_id: input.to_entry_id,

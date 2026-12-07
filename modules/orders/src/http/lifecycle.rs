@@ -281,7 +281,7 @@ pub(crate) async fn guest_payment_link(
     headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PaymentLinkRequest>,
-) -> Result<autoxide_kernel::http::Replayed<Data<Vec<PaymentActionResponse>>>, Error> {
+) -> Result<autoxide_kernel::unstable::http::Replayed<Data<Vec<PaymentActionResponse>>>, Error> {
     let access = super::guests::access(&service, &tenant, &headers).await?;
     let key =
         super::guests::idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
@@ -325,7 +325,7 @@ pub(crate) async fn my_payment_link(
     headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PaymentLinkRequest>,
-) -> Result<autoxide_kernel::http::Replayed<Data<Vec<PaymentActionResponse>>>, Error> {
+) -> Result<autoxide_kernel::unstable::http::Replayed<Data<Vec<PaymentActionResponse>>>, Error> {
     let key =
         super::guests::idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
     let submitted =

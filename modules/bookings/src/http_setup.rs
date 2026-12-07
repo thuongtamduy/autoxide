@@ -392,7 +392,7 @@ async fn list_services(
         (status = 201, description = "Created; `Location` is the new service.", body = Data<BookingService>),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Missing permission `bookings.services.manage` at the unit (`permission_denied`, `org_out_of_scope`).", body = Problem),
-        (status = 422, description = "Invalid values; see `errors`. Code `bookings.org_required` when you work in several units and gave no `org_id`.", body = Problem),
+        (status = 422, description = "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `bookings.org_required` when you work in several units and gave no `org_id`.", body = Problem),
     )
 )]
 async fn create_service(
@@ -467,7 +467,7 @@ async fn get_service(
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Missing permission `bookings.services.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such service in your units; code `bookings.service_not_found`.", body = Problem),
-        (status = 422, description = "Invalid values; see `errors`.", body = Problem),
+        (status = 422, description = "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field).", body = Problem),
     )
 )]
 async fn update_service(

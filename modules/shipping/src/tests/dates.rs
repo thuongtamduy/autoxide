@@ -38,13 +38,13 @@ fn tee_shop(org: OrgId) -> FakeCatalog {
 async fn dated_shop(test: &TestDatabase) -> (TestApp, Tree, String, String) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { chain: org(), a: org(), b: org() };
-    let staff = ["shipping.settings.manage", "shipping.read"]
+    let staff = ["shipping.settings.manage", "shipping.read", "shipping.carriers.manage"]
         .map(|name| (name, autoxide_kernel::access::Scope::Tenant));
     let app = TestApp::builder(test)
         .member(
             "boss",
             1,
-            autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT),
+            autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT),
             &staff,
         )
         .provide::<dyn AdministrativeUnits>(Arc::new(FakeAdministrativeUnits::sample()))
@@ -180,6 +180,102 @@ async fn nhan_tai_cua_hang_gio_san_sang_va_han_giu() {
         assert_eq!(option["hold_days"], 3);
         let ready: Timestamp = serde_json::from_value(option["ready_at"].clone()).unwrap();
         assert!(ready >= Timestamp::now() + Duration::from_mins(119), "{option}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Ước tính công khai chỉ tính cho cửa hàng bán sản phẩm (nút của sản phẩm hay nút con của nó): `org_id` của
+/// tổ chức khác (cửa hàng bên cạnh, nút cha) không lộ phương thức và giá của tổ chức đó.
+#[tokio::test]
+async fn uoc_tinh_cong_khai_khong_lo_to_chuc_khac() {
+    TestDatabase::run(async |test| {
+        let (app, tree, _, _) = dated_shop(test).await;
+        let variant = Uuid::from_u128(0xA1);
+        let ask = |org: OrgId| {
+            app.get(&format!(
+                "/api/v1/shipping/public/estimate?variant_id={variant}&province_code=79&org_id={}",
+                org.as_uuid()
+            ))
+            .unchecked()
+            .send()
+        };
+        assert_eq!(ask(tree.a).await.unwrap().status_code(), StatusCode::OK);
+        // Cửa hàng con của nút sản phẩm (website của chuỗi bán ở một cửa hàng): được.
+        let store = OrgId::from_uuid(Uuid::now_v7());
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        autoxide_kernel::tenancy::OrgTree::insert(
+            &write,
+            autoxide_kernel::unstable::tenancy::DEFAULT_TENANT,
+            store,
+            tree.a,
+            8,
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(ask(store).await.unwrap().status_code(), StatusCode::OK);
+        for other in [tree.b, tree.chain, OrgId::from_uuid(Uuid::now_v7())] {
+            let answer = ask(other).await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.text());
+            assert_eq!(answer.json()["code"], "shipping.variant_not_for_sale");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ước tính công khai (không đăng nhập) không biến thành đường gọi API báo giá của hãng không giới hạn bằng tài
+/// khoản của khách: cùng câu hỏi dùng lại giá vừa hỏi, và mỗi client chỉ được vài lần hỏi hãng mỗi phút — quá thì
+/// phương thức của hãng báo không có, phương thức bảng giá vẫn trả.
+#[tokio::test]
+async fn uoc_tinh_cong_khai_khong_goi_hang_tuy_y() {
+    TestDatabase::run(async |test| {
+        let (app, tree, _, _) = dated_shop(test).await;
+        let counting = Arc::new(super::CountingCarrier::new("count", true));
+        app.api::<dyn crate::api::CarrierRegistry>().unwrap().register(counting.clone()).unwrap();
+        let body = json!({"org_id": tree.chain.as_uuid(), "carrier_code": "count", "name": "Count",
+                          "credentials": {"token": "t", "webhook_secret": "s"}});
+        let (status, account) = call(&app, "POST", "/carrier-accounts", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{account}");
+        method(
+            &app,
+            "boss",
+            tree.chain,
+            "express",
+            json!({"kind": "carrier", "carrier_account_id": account["data"]["id"], "service_code": "standard"}),
+        )
+        .await;
+        let variant = Uuid::from_u128(0xA1);
+        let ask = |quantity: i64| {
+            app.get(&format!(
+                "/api/v1/shipping/public/estimate?variant_id={variant}&province_code=79&quantity={quantity}"
+            ))
+            .send()
+        };
+        let quoted = || counting.quoted.load(std::sync::atomic::Ordering::SeqCst);
+        let first = ask(1).await.unwrap().json();
+        assert!(first["data"]["options"].as_array().unwrap().iter().any(|o| o["method_code"] == "express"), "{first}");
+        ask(1).await.unwrap();
+        assert_eq!(quoted(), 1, "the same question reuses the carrier's answer");
+        for quantity in 2..=100 {
+            ask(quantity).await.unwrap();
+        }
+        assert!(quoted() <= 30, "{} carrier calls from one client", quoted());
+        let last = ask(500).await.unwrap();
+        assert_eq!(last.header("cache-control"), "public, max-age=0", "a busy answer is not cached");
+        let last = last.json();
+        let options = last["data"]["options"].as_array().unwrap();
+        assert!(options.iter().any(|o| o["method_code"] == "standard"), "{last}");
+        assert_eq!(last["data"]["unavailable"][0]["reason_code"], "shipping.estimate_busy", "{last}");
+        // Báo giá lúc đặt hàng không bị giới hạn này: vẫn hỏi hãng.
+        let before = quoted();
+        let body = json!({"org_id": tree.a.as_uuid(),
+            "destination": {"country": "VN", "province_code": "79", "commune_code": "26734", "line": "1"},
+            "items": [{"variant_id": variant, "quantity": 777, "weight_grams": 300}], "order_value": vnd(1)});
+        let (status, quote) = call(&app, "POST", "/quote", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{quote}");
+        assert_eq!(quoted(), before + 1, "{quote}");
     })
     .await
     .unwrap();

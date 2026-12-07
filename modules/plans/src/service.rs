@@ -18,10 +18,11 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{MAX_LIMIT, NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::entitlement::{
     EntitlementsHandle, TenantAccess, TenantEntitlements,
 };
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 use uuid::Uuid;
 
 use crate::entity::{
@@ -150,14 +151,14 @@ pub(crate) struct PlansService {
     /// Hạn của một chỗ giữ chưa xác nhận.
     pub hold: time::Duration,
     /// Sổ khách của kernel: khoá hẳn khách (`suspend`, xoá sau thời hạn lưu).
-    pub tenants: Option<Arc<autoxide_kernel::tenancy::TenantAdmin>>,
+    pub tenants: Option<Arc<autoxide_kernel::unstable::tenancy::TenantAdmin>>,
     /// Gửi mail nhắc thanh toán (module `mail`); `None` thì không nhắc.
     pub mailer: Option<Arc<dyn autoxide_kernel::unstable::mail::Mailer>>,
     pub translations: autoxide_kernel::i18n::Translations,
     /// `AUTOXIDE_PLANS_REMINDER_DAYS`: nhắc trước hạn chừng này ngày.
     pub reminder_days: Vec<u32>,
     /// Xuất dữ liệu khách của kernel: tự xin một lượt khi thuê bao bị huỷ.
-    pub exports: Option<Arc<autoxide_kernel::tenancy::TenantExports>>,
+    pub exports: Option<Arc<autoxide_kernel::unstable::tenancy::TenantExports>>,
     /// Kiểm địa chỉ của hồ sơ xuất hoá đơn (module `address`); `None` thì không nhận địa chỉ.
     pub units: Option<Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hàng đợi job của module (cấp phát khách chạy nền).
@@ -181,6 +182,8 @@ pub(crate) struct PlansService {
     pub guard: Arc<autoxide_kernel::unstable::antispam::SpamGuard>,
     /// `AUTOXIDE_PLANS_SIGNUP*`.
     pub signup: crate::config::SignupConfig,
+    /// Nhận giao dịch thử của cửa hàng ứng dụng (`AUTOXIDE_PLANS_STORE_SANDBOX`).
+    pub store_sandbox: bool,
     /// Kết nối tới cửa hàng ứng dụng (bước 69 P4), module kết nối góp; rỗng: không mua trong app.
     pub stores: Vec<std::sync::Arc<dyn autoxide_kernel::unstable::store::StorePurchases>>,
 }
@@ -454,6 +457,9 @@ impl PlansService {
         if current.kind != input.kind && in_use(&transaction, id).await? {
             return Err(plan_in_use());
         }
+        if input.kind == "addon" && plan_has_prices(&transaction, id).await? {
+            return Err(addon_not_priced());
+        }
         if input.is_default {
             clear_default(&transaction).await?;
         }
@@ -538,9 +544,14 @@ impl PlansService {
         plan_id: Uuid,
         input: PriceInput,
     ) -> Result<PlanRow, Error> {
+        // Giá theo lượng dùng chưa có đường tính tiền (không kỳ thanh toán nào lập từ lượng dùng): bán theo giá đó là
+        // cho dùng miễn phí — từ chối, không để giá nằm trên trang bán mà không ai thu.
+        if input.kind == "metered" {
+            return Err(metered_not_billed());
+        }
         let mut problems = Vec::new();
-        if !["recurring", "metered"].contains(&input.kind.as_str()) {
-            problems.push(one_of("kind", &["recurring", "metered"]));
+        if input.kind != "recurring" {
+            problems.push(one_of("kind", &["recurring"]));
         }
         if !["month", "year"].contains(&input.interval.as_str()) {
             problems.push(one_of("interval", &["month", "year"]));
@@ -554,39 +565,21 @@ impl PlansService {
         if input.included < 0 {
             problems.push(range("included", 0, i64::MAX));
         }
-        match (&input.kind[..], &input.limit_key) {
-            ("metered", Some(key)) => {
-                let metered = self.entitlements.catalog().limit(key).is_some_and(|found| {
-                    matches!(
-                        found.limit.kind(),
-                        autoxide_kernel::unstable::entitlement::LimitKind::Metered { .. }
-                    )
-                });
-                if !metered {
-                    problems.push(FieldError::new(
-                        "limit_key",
-                        "unknown",
-                        "must be a metered limit a module declares",
-                    ));
-                }
-            }
-            ("metered", None) => problems.push(FieldError::new(
-                "limit_key",
-                "required",
-                "a metered price needs `limit_key`",
-            )),
-            (_, Some(_)) => problems.push(FieldError::new(
+        if input.limit_key.is_some() {
+            problems.push(FieldError::new(
                 "limit_key",
                 "not_allowed",
-                "only a metered price has `limit_key`",
-            )),
-            _ => {}
+                "is not accepted: prices by use are not billed yet",
+            ));
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
         let transaction = self.control.begin_write().await?;
         let current = lock_plan(&transaction, plan_id).await?;
+        if current.kind == "addon" {
+            return Err(addon_not_priced());
+        }
         let id = Uuid::now_v7();
         transaction
             .insert(price::Model {

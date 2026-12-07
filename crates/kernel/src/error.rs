@@ -447,12 +447,30 @@ impl Error {
     }
 }
 
-/// Replaces each `{name}` in `template` with the corresponding value.
+/// Replaces each `{name}` in `template` with the corresponding value, in one pass: a value (often typed by a user)
+/// that itself contains `{other}` stays as written, like in the translated messages (`i18n::fill_all`). A
+/// placeholder with no value stays as is.
 fn fill(template: &str, params: &[(Cow<'static, str>, String)]) -> String {
-    let mut text = template.to_owned();
-    for (name, value) in params {
-        text = text.replace(&format!("{{{name}}}"), value);
+    let mut text = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        text.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let value = after.split_once('}').and_then(|(name, _)| {
+            params.iter().find(|(key, _)| key.as_ref() == name).map(|(_, value)| (name, value))
+        });
+        match value {
+            Some((name, value)) => {
+                text.push_str(value);
+                rest = &after[name.len() + 1..];
+            }
+            None => {
+                text.push('{');
+                rest = after;
+            }
+        }
     }
+    text.push_str(rest);
     text
 }
 
@@ -601,6 +619,16 @@ mod tests {
     use super::*;
     use crate::http::Validate;
     use std::error::Error as _;
+
+    // Giá trị (người dùng gõ) chứa `{tên}` của tham số khác không bị điền lần hai; tham số thiếu giữ nguyên chỗ trống.
+    #[test]
+    fn dien_tham_so_mot_luot() {
+        let error = Error::conflict("x", "Title `{title}` used by {id} {missing}")
+            .with_param("title", "{id}")
+            .with_param("id", "7");
+        assert_eq!(error.message(), "Title `{id}` used by 7 {missing}");
+        assert_eq!(Error::conflict("x", "{ a } {{b}} {").message(), "{ a } {{b}} {");
+    }
 
     #[test]
     fn moi_loai_loi_co_mot_ma_trang_thai() {

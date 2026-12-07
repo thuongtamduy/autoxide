@@ -72,7 +72,7 @@ pub(super) async fn measure(
     let (before, after, shrunk, unmeasured) = match backend {
         DbBackend::Sqlite if limits.servers_stopped => {
             // Máy chủ đã dừng: đo thẳng trong transaction rồi huỷ, không chép lại database.
-            let transaction = database.write().begin().await?;
+            let transaction = database.begin_write().await?;
             let outcome = run_downs(&transaction, steps, &modules).await;
             transaction.rollback().await?;
             outcome?
@@ -100,7 +100,7 @@ pub(super) async fn measure(
     for (table, columns) in &before {
         match after.get(table) {
             None => {
-                let rows = count(database.read(), backend, table, None).await?;
+                let rows = count(database.fresh_connection(), backend, table, None).await?;
                 lost.push(LostData { table: table.clone(), column: None, rows, dropped: true });
             }
             Some(remaining) => {
@@ -108,9 +108,13 @@ pub(super) async fn measure(
                     if remaining.contains_key(column) {
                         continue;
                     }
-                    let rows =
-                        count(database.read(), backend, table, Some((column, default.as_deref())))
-                            .await?;
+                    let rows = count(
+                        database.fresh_connection(),
+                        backend,
+                        table,
+                        Some((column, default.as_deref())),
+                    )
+                    .await?;
                     if rows > 0 {
                         lost.push(LostData {
                             table: table.clone(),

@@ -54,7 +54,7 @@ pub(crate) struct CatalogService {
     pub(crate) tax: Option<Arc<dyn autoxide_tax::api::TaxEngine>>,
     pub(crate) config: CatalogConfig,
     /// Sổ database: database điều khiển (dữ liệu luật dùng chung) và ngữ cảnh khách cho job.
-    pub(crate) databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    pub(crate) databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     /// Bảng dùng chung mọi khách của module (`catalog_restriction_rules`).
     pub(crate) control: autoxide_kernel::db::ControlPlane,
     /// Hàng đợi job: ghi giá suy ra, ghi giá của lần đổi hàng loạt.

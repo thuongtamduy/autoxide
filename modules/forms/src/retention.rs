@@ -20,9 +20,10 @@ use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, TenantSettings};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::storage::Storage;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::throttle::Throttle;
 use uuid::Uuid;
 

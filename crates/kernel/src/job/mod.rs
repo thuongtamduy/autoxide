@@ -17,14 +17,16 @@
 //! Runs **at least once**: if a process dies mid-run, the job is run again when its hold expires. Runners
 //! must tolerate being run again.
 
-pub mod backlog;
+// Số đo hàng đợi (`backlog`), `runs`, `Worker`: hạng thử nghiệm (`crate::unstable::job`); lấy job bằng tay
+// (`claim`): hạng nội bộ (`crate::host::job`).
+pub(crate) mod backlog;
 pub(crate) mod backlog_api;
-mod claim;
+pub(crate) mod claim;
 mod execute;
 mod migration;
 pub(crate) mod queue;
-pub mod runs;
-mod worker;
+pub(crate) mod runs;
+pub(crate) mod worker;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,10 +39,12 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
-pub use claim::{Claim, ClaimRequest, ClaimedJob, PostgresClaim, SqliteClaim, claim_for};
+pub(crate) use claim::ClaimedJob;
+pub(crate) use claim::{ClaimRequest, claim_for};
 pub use migration::{jobs_migration, tenant_table};
-pub use queue::{EnqueueOptions, JobQueue, JobRecord, JobStatus};
-pub use worker::{DEFAULT_MAX_ATTEMPTS, Worker};
+pub(crate) use queue::JobRecord;
+pub use queue::{EnqueueOptions, JobQueue, JobStatus};
+pub(crate) use worker::{DEFAULT_MAX_ATTEMPTS, Worker};
 
 /// The content of a job: a type convertible to JSON, tied to a job kind.
 ///

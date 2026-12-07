@@ -60,7 +60,12 @@ Mỗi khách một cây, sâu tối đa 7 tầng (`/categories`, permission `cat
   `catalog.documents.manage`), vd giấy phép bán lẻ rượu.
 - Mỗi sản phẩm có **readiness**: `restricted` (hàng cấm), `missing_attributes`, `missing_documents` hay
   `ready`. Chỉ sản phẩm `ready` mới mở bán được. Lọc bằng `?readiness=`, đếm bằng
-  `GET /products/counts?group_by=readiness`. Giấy tờ hết hạn được một job hằng ngày phát hiện.
+  `GET /products/counts?group_by=readiness`. Readiness được tính lại khi sản phẩm, danh mục của nó (kể cả dời
+  danh mục), thuộc tính bắt buộc hay quy tắc của danh mục, hoặc giấy tờ đổi, và vào đầu mỗi ngày theo giờ Việt
+  Nam cho những thứ đổi theo ngày: giấy tờ hết hạn, quy tắc hay thuộc tính bắt buộc bắt đầu hoặc thôi áp dụng
+  hôm đó. Sản phẩm đang bán không còn `ready` bị dừng bán (`inactive`); người bán mở bán lại khi đã đạt. Ngày
+  được so theo giờ Việt Nam.
+- Biến thể đang là thành phần của combo không xoá được (`catalog.variant_in_bundle`); gỡ khỏi combo trước.
 - Mở bán còn kiểm nhóm thuế có trong engine thuế theo hồ sơ thuế của nút
   (`catalog.tax_category_unknown`).
 

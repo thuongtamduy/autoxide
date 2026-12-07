@@ -195,7 +195,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl DatabaseRegistry {
-    /// Registry of `single` mode: every request is the default tenant on `control`.
+    /// Registry of `single` mode: every request is the default tenant on `control`. Kernel and test kit only: a
+    /// module receives the program's registry (`context.kernel()`), it never builds one (its default tenant is the
+    /// platform tenant).
+    #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn single(control: Database) -> Self {
         Self::build(control, None, TenancyConfig::default())
     }

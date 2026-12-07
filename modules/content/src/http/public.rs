@@ -2,8 +2,9 @@
 //! đăng, không bao giờ trả bản nháp. Có `ETag` (→ 304) và `Cache-Control: public, no-cache`:
 //! cache được nhưng hỏi lại máy chủ — website làm mới ngay nhờ webhook.
 
-use autoxide_kernel::http::{NoStore, Params, Path, PublicCache, Query, Schema, State, endpoint};
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::{NoStore, PublicCache};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;

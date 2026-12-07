@@ -120,12 +120,14 @@ impl StepUp {
 impl Principal {
     /// Requires re-confirmation for sensitive actions according to `step_up`.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn with_step_up(mut self, step_up: StepUp) -> Self {
         self.step_up = Some(step_up);
         self
     }
 
     /// The attached authentication time and window, if any.
+    #[autoxide_macros::unstable_pub]
     pub fn step_up(&self) -> Option<StepUp> {
         self.step_up.clone()
     }
@@ -159,7 +161,7 @@ impl Principal {
 
     /// Requires re-confirmation for ONE specific action even though its `permission` is not high-risk, e.g.
     /// setting a provider account (changes where money goes) under `kernel.settings.manage`.
-    /// A caller without [`StepUp`] attached (API key, job) is not asked,
+    /// A caller without a `StepUp` attached (API key, job) is not asked,
     /// like [`require`](Self::require). An action of an automation rule is refused (403
     /// `step_up_not_automatable`): the rule was checked against the permissions its tools declare when it was
     /// saved, not against this check inside the service, so it must not become a way around it.

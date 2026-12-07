@@ -1,7 +1,7 @@
 //! Puts jobs into the queue, and operations for operators (view, rerun a failed job).
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Order, Query};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, OnConflict, Order, Query};
 use uuid::Uuid;
 
 use super::{Job, foreign_kind, module_of, table_name};
@@ -17,9 +17,19 @@ pub struct EnqueueOptions {
     pub run_at: Option<Timestamp>,
     /// Maximum number of runs; `None`: [`DEFAULT_MAX_ATTEMPTS`](super::DEFAULT_MAX_ATTEMPTS).
     pub max_attempts: Option<i32>,
-    /// Deduplication key: if a job with this key already exists, no new job is added.
+    /// Deduplication key (at most 200 characters): if the tenant has a job with this key, no new
+    /// job is added. By default the key stays taken after the job ends, until the finished job is deleted (7 days
+    /// after it completed; a job in the dead-letter queue keeps it while it stays there): for work that must happen
+    /// once (an event received twice must not send two mails). See [`unique_while_pending`](Self::unique_while_pending).
     pub unique_key: Option<String>,
+    /// With [`unique_key`](Self::unique_key): the key is taken only while the job waits or runs. Once the job
+    /// completed or went to the dead-letter queue, putting a job with the same key on the queue adds it again (it
+    /// replaces the finished row, under a new id).
+    pub unique_while_pending: bool,
 }
+
+/// The longest [`EnqueueOptions::unique_key`], in characters (the column is `VARCHAR(200)`).
+pub(crate) const UNIQUE_KEY_MAX: usize = 200;
 
 impl EnqueueOptions {
     /// Runs the job no earlier than `run_at`.
@@ -34,9 +44,19 @@ impl EnqueueOptions {
         self
     }
 
-    /// Adds no job when one with this key already exists.
+    /// Adds no job when the tenant has a job with this key, finished or not (see [`EnqueueOptions::unique_key`]).
     pub fn unique_key(mut self, unique_key: impl Into<String>) -> Self {
         self.unique_key = Some(unique_key.into());
+        self.unique_while_pending = false;
+        self
+    }
+
+    /// Adds no job while the tenant has a job with this key waiting or running; after that job ended (completed or
+    /// dead-letter), a new one is added. For work to redo when asked again (regenerate an image variant), not
+    /// work that must happen once.
+    pub fn unique_while_pending(mut self, unique_key: impl Into<String>) -> Self {
+        self.unique_key = Some(unique_key.into());
+        self.unique_while_pending = true;
         self
     }
 }
@@ -115,6 +135,15 @@ impl JobQueue {
         if module_of(kind) != Some(self.module) {
             return Err(foreign_kind(self.module, kind));
         }
+        // Cột `VARCHAR(200)`: Postgres từ chối khoá dài hơn (lỗi database), SQLite thì nhận — kiểm ở đây để hai
+        // database cùng một lỗi rõ ràng.
+        if let Some(key) = &options.unique_key
+            && key.chars().count() > UNIQUE_KEY_MAX
+        {
+            return Err(Error::internal(format!(
+                "job `{kind}`: the unique key is longer than {UNIQUE_KEY_MAX} characters"
+            )));
+        }
         let now = now();
         let id = Uuid::now_v7();
         let mut columns = vec![
@@ -139,27 +168,60 @@ impl JobQueue {
             options.unique_key.into(),
             now.into(),
         ];
-        // Trace của request đang xếp job: lần chạy nối span vào đó. Bảng chưa có cột: bỏ qua.
-        if crate::telemetry::carries_trace(&self.table)
-            && let Some(traceparent) = crate::telemetry::current_traceparent()
-        {
+        // Trace của request đang xếp job: lần chạy nối span vào đó. Bảng chưa có cột: bỏ qua. Ghi cả khi không có
+        // trace (`NULL`), để job dựng lại từ dòng đã xong (`unique_while_pending`) không mang trace cũ.
+        let traced = crate::telemetry::carries_trace(&self.table);
+        if traced {
             columns.push(Alias::new(crate::telemetry::TRACEPARENT));
-            values.push(traceparent.into());
+            values.push(crate::telemetry::current_traceparent().into());
         }
         let mut insert = Query::insert();
         insert
             .into_table(Alias::new(&self.table))
             .columns(columns)
             .values(values)
-            .map_err(|error| Error::internal(format!("job insert: {error}")))?
-            // Trùng `unique_key` thì không chèn — bằng `ON CONFLICT DO NOTHING`, KHÔNG để lệnh
-            // lỗi rồi bắt lỗi: trong transaction, Postgres đánh dấu cả transaction là hỏng sau
-            // một lệnh lỗi (lệnh sau lỗi, `COMMIT` thành `ROLLBACK`), SQLite thì không.
-            .on_conflict(
-                OnConflict::columns([Alias::new("tenant_id"), Alias::new("unique_key")])
-                    .do_nothing()
-                    .to_owned(),
-            );
+            .map_err(|error| Error::internal(format!("job insert: {error}")))?;
+        // Trùng `unique_key` thì không chèn — bằng `ON CONFLICT`, KHÔNG để lệnh lỗi rồi bắt lỗi: trong
+        // transaction, Postgres đánh dấu cả transaction là hỏng sau một lệnh lỗi (lệnh sau lỗi, `COMMIT` thành
+        // `ROLLBACK`), SQLite thì không.
+        let mut conflict = OnConflict::columns([Alias::new("tenant_id"), Alias::new("unique_key")]);
+        if options.unique_while_pending {
+            // Job cũ đã xong / vào dead-letter: dòng đó thành job mới (id mới, chạy lại từ đầu) — cùng một câu nên
+            // hai lần đưa vào đồng thời vẫn chỉ ra một job. Job cũ còn chờ / đang chạy: `WHERE` sai, không đổi gì.
+            let table = Alias::new(&self.table);
+            let mut reset =
+                vec!["id", "kind", "payload", "run_at", "attempts", "max_attempts", "created_at"];
+            if traced {
+                reset.push(crate::telemetry::TRACEPARENT);
+            }
+            conflict
+                .update_columns(reset.into_iter().map(Alias::new))
+                .value(Alias::new("claimed_by"), Option::<String>::None)
+                .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
+                .value(Alias::new("completed_at"), Option::<Timestamp>::None)
+                .value(Alias::new("failed_at"), Option::<Timestamp>::None)
+                .value(Alias::new("last_error"), Option::<String>::None)
+                .action_cond_where(
+                    Condition::all()
+                        // Dòng trùng khoá luôn của cùng khách (khoá duy nhất có `tenant_id`); nêu ra để bộ gác khách
+                        // của handle thấy câu lệnh lọc theo khách.
+                        .add(
+                            Expr::col((table.clone(), Alias::new("tenant_id")))
+                                .eq(tenant.as_uuid()),
+                        )
+                        .add(
+                            Condition::any()
+                                .add(
+                                    Expr::col((table.clone(), Alias::new("completed_at")))
+                                        .is_not_null(),
+                                )
+                                .add(Expr::col((table, Alias::new("failed_at"))).is_not_null()),
+                        ),
+                );
+        } else {
+            conflict.do_nothing();
+        }
+        insert.on_conflict(conflict.to_owned());
         let inserted = connection.execute(&insert).await?.rows_affected();
         Ok((inserted == 1).then_some(id))
     }

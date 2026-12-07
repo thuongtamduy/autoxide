@@ -6,6 +6,7 @@
 
 pub mod api;
 mod buyer;
+mod corrections;
 mod documents;
 mod entity;
 mod events;
@@ -26,6 +27,8 @@ mod tools;
 mod vat;
 
 #[cfg(test)]
+mod flow_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
@@ -33,9 +36,9 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
-use autoxide_kernel::tenancy::{Relocation, TablePolicy};
+use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+use autoxide_kernel::unstable::tenancy::{Relocation, TablePolicy};
 
 use crate::service::InvoicesService;
 

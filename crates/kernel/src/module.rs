@@ -21,7 +21,6 @@
 //! The contract grows by adding builder functions to [`Manifest`] and registration functions to
 //! [`StartContext`], so existing modules keep compiling.
 
-pub use crate::ops::client_config::{ClientSection, TenantClientSection};
 use jiff::SignedDuration;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -40,21 +39,25 @@ mod contribute;
 mod dormant;
 mod later;
 mod manifest;
-pub mod navigation;
-mod registry;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod navigation;
+pub(crate) mod registry;
 mod started;
 
-mod selection;
+pub(crate) mod selection;
 
 use apis::Apis;
 pub use dormant::DormantContext;
 pub(crate) use dormant::installed;
 pub use later::Later;
 pub(crate) use later::{WeakSlot, stopped};
-pub use manifest::{Manifest, UnstableManifest};
-pub use registry::{ModuleError, Modules};
-pub use selection::{DormantModule, InactiveModule, MODULES, Selection, SelectionError, Stability};
-pub use started::KernelHandle;
+pub use manifest::Manifest;
+pub(crate) use registry::ModuleError;
+// `Modules` (sổ module, thử nghiệm) mở ở `crate::unstable::module`; `Selection`… (chọn module bật, chỉ binary dùng)
+// ở `crate::host::module`.
+pub(crate) use registry::Modules;
+pub(crate) use selection::InactiveModule;
+pub use selection::Stability;
 pub(crate) use started::Loaded;
 
 /// What a module declares to the core.
@@ -160,6 +163,8 @@ pub struct StartContext<'a> {
     resource_events: &'a [crate::resource::ResourceEvent],
     verification: &'a crate::access::PostingVerification,
     tenancy: &'a crate::tenancy::DatabaseRegistry,
+    /// The cross-tenant reasons the module declares (`Manifest::cross_tenant`), for its `TenantDirectory`.
+    cross_tenant: Vec<crate::tenancy::CrossTenant>,
     org_settings: &'a crate::tenancy::OrgSettingCatalog,
     entitlements: &'a crate::entitlement::EntitlementsHandle,
     counters:
@@ -180,7 +185,11 @@ impl StartContext<'_> {
     /// The control-plane handles of this module (`crate::db`): global records only; sweeping every tenant
     /// is `all_tenants("reason")`. Tenant data goes through `tenant.db()`.
     pub(crate) fn control_plane(&self) -> crate::db::ControlPlane {
-        crate::db::ControlPlane::new(self.database.clone(), self.module)
+        crate::db::ControlPlane::declared(
+            self.database.clone(),
+            self.module,
+            self.cross_tenant.iter().copied(),
+        )
     }
 
     /// The database registry (step 33): the installation's mode and each tenant's database. A service gets
@@ -188,6 +197,15 @@ impl StartContext<'_> {
     /// through [`database`](Self::database).
     pub(crate) fn tenancy(&self) -> crate::tenancy::DatabaseRegistry {
         self.tenancy.clone()
+    }
+
+    /// The module's door to other tenants, limited to the reasons it declares.
+    pub(crate) fn tenant_directory(&self) -> crate::tenancy::TenantDirectory {
+        crate::tenancy::TenantDirectory::new(
+            self.tenancy.clone(),
+            self.module,
+            self.cross_tenant.iter().copied(),
+        )
     }
 
     /// The per-node settings that every module has declared (`Manifest::org_settings`), for modules to store
@@ -232,15 +250,15 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// The program's database (the control database: a read pool and a write pool). For things that are
-    /// truly installation-wide (e.g. the root signing key); tenant-level data goes through `TenantContext`
-    /// (step 33).
-    pub fn database(&self) -> &Database {
+    // Database điều khiển thô, không lọc khách: chỉ kernel dùng (module đi qua `ControlPlane`, `tenant.db()` hay
+    // `TenantDirectory`).
+    pub(crate) fn database(&self) -> &Database {
         self.database
     }
 
     /// Every permission of every registered module (e.g. to check that a role is only granted permissions
     /// that exist).
+    #[autoxide_macros::unstable_pub]
     pub fn permissions(&self) -> &PermissionCatalog {
         self.permissions
     }
@@ -251,7 +269,13 @@ impl StartContext<'_> {
     }
 
     /// Every event kind of every registered module (e.g. to validate event names a client sends).
+    #[cfg(feature = "unstable")]
     pub fn events(&self) -> &EventCatalog {
+        self.events
+    }
+
+    // Cho chính kernel (luồng SSE của module dựng sẵn): `events` chỉ có khi bật feature `unstable`.
+    pub(crate) fn event_catalog(&self) -> &EventCatalog {
         self.events
     }
 
@@ -353,6 +377,7 @@ impl StartContext<'_> {
     /// Lets records of the module's kind `kind` be shared (step 54): `target` finds a record's unit and owner.
     /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
     /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
+    #[autoxide_macros::unstable_pub]
     pub fn shareable(
         &mut self,
         kind: crate::access::ShareKind,

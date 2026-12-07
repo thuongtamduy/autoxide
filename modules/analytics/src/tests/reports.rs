@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::{CHROME, Harness, SAFARI, at, browser, harness, page};
 use crate::api::Analytics;
+use autoxide_kernel::event::Delivered;
 
 /// Một ngày (10/11) trên website `org`: ba khách.
 /// - khách 1 (Chrome, 203.0.113.x): vào từ Google xem `/` rồi `/p/1` (xem sản phẩm, thêm giỏ);
@@ -222,6 +223,60 @@ async fn tool_mcp_chi_doc_va_theo_quyen() {
         let result = client.call_tool(tool(&funnel, input)).await.unwrap();
         assert_ne!(result.is_error, Some(true), "{:?}", result.content);
         assert!(format!("{:?}", result.content).contains("steps"), "{:?}", result.content);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event phía máy chủ tới muộn cho một ngày đã quá hạn lưu sự kiện thô: không được làm mất số gộp
+/// của ngày đó (gộp lại từ một sự kiện thô duy nhất sẽ xoá số cũ).
+#[tokio::test]
+async fn su_kien_may_chu_toi_muon_khong_xoa_so_gop_cu() {
+    TestDatabase::run(async |test| {
+        let h = harness(test).await;
+        one_day(&h, None).await;
+        h.service.rollup_tenant(&h.tenant, at(10, 12)).await.unwrap();
+        assert_eq!(rows(&h, "total").await, [(String::new(), 4, 3, 7, 2)]);
+        // Mười ngày sau: sự kiện thô và dấu "đã gộp" của ngày 10 bị dọn, số gộp còn.
+        h.cleanup(at(20, 0)).await;
+        assert!(h.raw().await.is_empty());
+        let declared = *h.service.catalog.event("shop.purchased").unwrap();
+        let mut delivered = Delivered::new(
+            h.tenant.clone(),
+            "shop",
+            "shop.order_paid",
+            json!({"product_id": "p-1"}),
+        );
+        delivered.occurred_at = at(10, 15);
+        let hit = super::paid(&delivered).unwrap().unwrap();
+        h.service.record_server_hit(&declared, &delivered, hit, at(20, 1)).await.unwrap();
+        h.service.rollup_tenant(&h.tenant, at(20, 2)).await.unwrap();
+        assert_eq!(rows(&h, "total").await, [(String::new(), 4, 3, 7, 2)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event phía máy chủ tới muộn vài ngày (ngày đã gộp, ngoài cửa sổ gộp lại) vẫn được cộng.
+#[tokio::test]
+async fn su_kien_may_chu_toi_muon_vai_ngay_van_duoc_cong() {
+    TestDatabase::run(async |test| {
+        let h = harness(test).await;
+        one_day(&h, None).await;
+        h.service.rollup_tenant(&h.tenant, at(10, 12)).await.unwrap();
+        h.service.rollup_tenant(&h.tenant, at(14, 0)).await.unwrap();
+        let declared = *h.service.catalog.event("shop.purchased").unwrap();
+        let mut delivered = Delivered::new(
+            h.tenant.clone(),
+            "shop",
+            "shop.order_paid",
+            json!({"product_id": "p-1"}),
+        );
+        delivered.occurred_at = at(10, 15);
+        let hit = super::paid(&delivered).unwrap().unwrap();
+        h.service.record_server_hit(&declared, &delivered, hit, at(14, 1)).await.unwrap();
+        h.service.rollup_tenant(&h.tenant, at(14, 2)).await.unwrap();
+        assert_eq!(rows(&h, "total").await, [(String::new(), 4, 3, 8, 2)]);
     })
     .await
     .unwrap();

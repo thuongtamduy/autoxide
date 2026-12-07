@@ -1,7 +1,8 @@
 //! Nền dùng được như người dùng gọi: địa chỉ hành chính, trạng thái AI, thuế, báo cáo (cả SQLite và
 //! Postgres), đơn vị tổ chức, file — mỗi endpoint và tool MCP được gọi thành công ít nhất một lần.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 

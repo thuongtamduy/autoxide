@@ -192,7 +192,10 @@ async fn keo_giao_dich_theo_con_tro_bang_token_cua_tung_khach() {
         set(&app, "two", "api_token", "token-of-two").await;
         let feed = feed(&app, &server);
         let (one, two) = (app.tenant("one").await.unwrap(), app.tenant("two").await.unwrap());
-        let account = BankAccountRef::new("970436", ACCOUNT);
+        let account = BankAccountRef::new(
+            autoxide_kernel::unstable::payment::BankBin::parse("970436").unwrap(),
+            ACCOUNT,
+        );
 
         server.reply(
             "GET",
@@ -254,7 +257,7 @@ async fn keo_giao_dich_theo_con_tro_bang_token_cua_tung_khach() {
         let second = feed.fetch(one.id(), &account, Some(cursor)).await.unwrap();
         assert!(!second.has_more);
         assert_eq!(second.transactions.len(), 2);
-        // Không có mã tham chiếu thì mã chống trùng là `id` của SePay.
+        // Không có mã tham chiếu, ngân hàng không báo số dư: mã chống trùng là `id` của SePay.
         assert_eq!(second.transactions[1].provider_txn_id, "tx:t-3");
         assert_eq!(second.next_cursor.as_deref(), Some("since|t-3|1"));
         assert_eq!(server.take_requests()[1].query_param("page"), Some("2"));
@@ -323,7 +326,10 @@ async fn loi_cua_sepay_va_thu_ket_noi() {
         let feed = feed(&app, &server);
         let one = app.tenant("one").await.unwrap();
         let two = app.tenant("two").await.unwrap();
-        let account = BankAccountRef::new("970436", ACCOUNT);
+        let account = BankAccountRef::new(
+            autoxide_kernel::unstable::payment::BankBin::parse("970436").unwrap(),
+            ACCOUNT,
+        );
         // Khách hai chỉ dùng webhook (không có token): lịch kéo không lỗi, không gọi ra ngoài.
         server.take_requests();
         let nothing = feed.fetch(two.id(), &account, Some("since|t-9|1".to_owned())).await.unwrap();
@@ -345,6 +351,36 @@ async fn loi_cua_sepay_va_thu_ket_noi() {
         let _ = feed.fetch(one.id(), &account, None).await;
         let busy = feed.fetch(one.id(), &account, None).await.unwrap_err();
         assert_eq!(busy.code(), "payment.provider_unavailable");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai tài khoản cùng số ở hai ngân hàng trong công ty SePay (SePay không trả BIN): không đoán tài khoản nào để đọc —
+/// trước đây lấy tài khoản đầu tiên, giao dịch của ngân hàng này ghi cho tài khoản ngân hàng kia.
+#[tokio::test]
+async fn hai_tai_khoan_cung_so_khong_doan() {
+    TestDatabase::run(async |test| {
+        let server = FakeProviderServer::start().await.unwrap();
+        let app = app(test, &server).await;
+        set(&app, "one", "api_token", "token-of-one").await;
+        let feed = feed(&app, &server);
+        let one = app.tenant("one").await.unwrap();
+        let account = BankAccountRef::new(
+            autoxide_kernel::unstable::payment::BankBin::parse("970436").unwrap(),
+            ACCOUNT,
+        );
+        server.reply(
+            "GET",
+            "/v2/bank-accounts",
+            200,
+            json!({"status": "success", "data": [
+                {"id": "00000000-0000-0000-0000-00000000aaaa", "account_number": ACCOUNT},
+                {"id": "00000000-0000-0000-0000-00000000bbbb", "account_number": ACCOUNT}]}),
+        );
+        let twice = feed.fetch(one.id(), &account, None).await.unwrap_err();
+        assert_eq!(twice.code(), "payment.provider_rejected");
+        assert!(twice.message().contains("several bank accounts"), "{twice:?}");
     })
     .await
     .unwrap();

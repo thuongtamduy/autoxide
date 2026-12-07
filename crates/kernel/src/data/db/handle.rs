@@ -18,6 +18,7 @@ mod migration;
 
 pub use latest::{AllTenantsLatest, GlobalLatest, Latest, TenantLatest};
 pub use migration::MigrationDb;
+#[cfg(feature = "host")]
 pub(crate) use migration::backend_of;
 
 mod sealed {
@@ -431,6 +432,9 @@ impl<'a> TenantDb<'a> {
 pub struct ControlPlane {
     database: Database,
     module: &'static str,
+    // Lý do xuyên khách module khai (`Manifest::cross_tenant`), kiểm ở `sweep_all_tenants`. Handle của chính kernel và
+    // handle test dựng tay nhận mọi lý do.
+    reasons: crate::tenancy::directory::DeclaredReasons,
 }
 
 impl std::fmt::Debug for ControlPlane {
@@ -441,7 +445,24 @@ impl std::fmt::Debug for ControlPlane {
 
 impl ControlPlane {
     pub(crate) fn new(database: Database, module: &'static str) -> Self {
-        ControlPlane { database, module }
+        ControlPlane {
+            database,
+            module,
+            reasons: crate::tenancy::directory::DeclaredReasons::any(),
+        }
+    }
+
+    // Handle của một module: chỉ nhận lý do module khai.
+    pub(crate) fn declared(
+        database: Database,
+        module: &'static str,
+        reasons: impl IntoIterator<Item = crate::tenancy::CrossTenant>,
+    ) -> Self {
+        ControlPlane {
+            database,
+            module,
+            reasons: crate::tenancy::directory::DeclaredReasons::of(reasons),
+        }
     }
 
     /// Control-plane reads.
@@ -469,9 +490,23 @@ impl ControlPlane {
 
     /// Handles that read and write tenant records of **every** tenant, without the tenant filter: jobs that
     /// sweep all tenants, platform reports. `reason` says why, in a few words; each use is counted in the
-    /// metric `kernel_all_tenant_queries{module}`, so the sweeps of a module are visible.
+    /// metric `kernel_all_tenant_queries{module}`, so the sweeps of a module are visible. Being replaced by
+    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason; removed before 1.0.
     pub fn all_tenants(&self, reason: &'static str) -> AllTenants<'_> {
         AllTenants::counted(&self.database, self.module, reason)
+    }
+
+    /// Handles that read and write tenant records of **every** tenant on the control database, without the tenant
+    /// filter: jobs that sweep all tenants' control-plane rows, platform reports. `reason` is one the module declares in
+    /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant); another reason is refused (`internal_error`).
+    /// Each use is counted in `kernel_cross_tenant_access_total{module, kind = "sweep"}` and
+    /// `kernel_all_tenant_queries{module}`. Replaces [`all_tenants`](Self::all_tenants), which goes before 1.0.
+    pub fn sweep_all_tenants(
+        &self,
+        reason: &crate::tenancy::CrossTenant,
+    ) -> Result<AllTenants<'_>, Error> {
+        self.reasons.admit(self.module, reason, crate::tenancy::directory::Kind::Sweep)?;
+        Ok(AllTenants::counted(&self.database, self.module, reason.key()))
     }
 
     /// Handles of one tenant on the control-plane database: the rows of `tenant` in the control-plane tables that
@@ -502,7 +537,8 @@ impl ControlPlane {
 /// See [`ControlPlane::all_tenants`].
 #[derive(Debug, Clone, Copy)]
 pub struct AllTenants<'a> {
-    database: &'a Database,
+    // `pub(crate)`: bộ dựng cho test kit (`host::testing::all_tenants`) mở handle không qua đếm số đo.
+    pub(crate) database: &'a Database,
 }
 
 impl<'a> AllTenants<'a> {
@@ -549,22 +585,6 @@ impl<'a> AllTenants<'a> {
             access: EveryTenant,
         })
     }
-}
-
-/// Only for tests: handles across every tenant of `database`, used by the test kit to look at tables
-/// directly. Turned on by `autoxide-testkit` (feature `testing`); never in an application.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn all_tenants_for_tests(database: &Database) -> AllTenants<'_> {
-    AllTenants { database }
-}
-
-/// Only for tests: the control-plane handle module `module` gets at start, for a test that builds a service by
-/// hand. Turned on by `autoxide-testkit` (feature `testing`); never in an application.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn control_plane_for_tests(database: &Database, module: &'static str) -> ControlPlane {
-    ControlPlane::new(database.clone(), module)
 }
 
 /// Whether the handle accepts records of `R` (always true where it compiles; the bound is the check).

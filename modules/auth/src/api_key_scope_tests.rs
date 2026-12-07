@@ -180,8 +180,8 @@ async fn quan_ly_key_khong_thu_hoi_key_cua_nguoi_quyen_cao_hon() {
 #[tokio::test]
 async fn token_oauth_va_api_key_quan_ly_khong_vuot_pham_vi() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::access::OAuthAccess;
         use autoxide_kernel::pagination::{Order, PageRequest};
+        use autoxide_kernel::unstable::access::OAuthAccess;
         let (app, services) = app(test).await;
         let tenant = services.tenant.clone();
         let boss = NewUser {

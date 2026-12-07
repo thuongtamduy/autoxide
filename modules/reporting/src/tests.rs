@@ -2,6 +2,7 @@
 //! chính, con ở database khác (testkit cấp hai database trống cùng loại).
 
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;

@@ -1,7 +1,7 @@
 //! `autoxide upgrade` trên cả SQLite và Postgres (bước 71 G3).
 
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 
@@ -191,7 +191,7 @@ async fn nhieu_khach_nang_ca_placement() {
             placements
                 .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
                 ))
                 .await
@@ -284,6 +284,76 @@ async fn sao_luu_hong_thi_khong_migrate() {
     .unwrap();
 }
 
+/// Khoá migration mất trong lúc sao lưu (Postgres: kết nối giữ khoá bị cắt — proxy, failover): `upgrade` thấy trước khi
+/// migrate và dừng, không migrate chồng với một máy chủ vừa lấy được khoá (rà core K4). SQLite: khoá là khoá file, không
+/// mất kiểu đó — nâng bình thường.
+#[tokio::test]
+async fn khoa_mat_luc_sao_luu_thi_khong_migrate() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("lock-lost");
+        let setup = settings(test.url(), &dir);
+        autoxide_testkit::prepare_from_template(
+            &setup.config.database,
+            &setup.modules.migrator().unwrap(),
+        )
+        .await;
+        let database = Database::connect(&setup.config.database).await.unwrap();
+        let migrator = setup.modules.migrator().unwrap();
+        migrator.up(&database).await.unwrap();
+        migrator.down(&database, "kernel", 1).await.unwrap();
+        let postgres = database.write().get_database_backend() == sea_orm::DatabaseBackend::Postgres;
+        database.close().await.unwrap();
+
+        let url = test.url().to_owned();
+        let reload_dir = dir.clone();
+        let backup = dir.join("backup");
+        let arguments = Arguments { backup_dir: Some(backup), ..Arguments::default() };
+        // `reload` chạy ngay trước khi sao lưu: lúc đó cắt kết nối đang giữ khoá advisory của database này.
+        let report = execute(&arguments, settings(&url, &dir), || {
+            if postgres {
+                let url = url.clone();
+                std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    runtime.block_on(async {
+                        let connection = sea_orm::Database::connect(&url).await.unwrap();
+                        let kill = "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' \
+                                    AND pid <> pg_backend_pid() AND database = \
+                                    (SELECT oid FROM pg_database WHERE datname = current_database())";
+                        let statement = autoxide_kernel::database::statement(
+                            sea_orm::DatabaseBackend::Postgres,
+                            kill,
+                            [],
+                        );
+                        connection.execute_raw(statement).await.unwrap();
+                        connection.close().await.unwrap();
+                    });
+                })
+                .join()
+                .unwrap();
+            }
+            Ok(settings(&url, &reload_dir))
+        })
+        .await
+        .unwrap();
+        if postgres {
+            assert_eq!(report.outcome, Outcome::Refused, "{report:?}");
+            let message = report.message.clone().unwrap_or_default();
+            assert!(message.contains("lock was lost"), "{message}");
+            let again =
+                upgrade(test, &dir, &Arguments { dry_run: true, ..Arguments::default() }).await;
+            assert_eq!(again.databases[0].pending, 1, "chưa migrate gì");
+        } else {
+            assert_eq!(report.outcome, Outcome::Done, "{report:?}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}
+
 #[test]
 fn bao_cao_khong_chua_dia_chi_database() {
     assert_eq!(clean("module `x`: deliberate"), "module `x`: deliberate");
@@ -344,10 +414,11 @@ fn thu_muc_sao_luu_mac_dinh() {
 /// Module chỉ có trong test: `m0002` hỏng khi database có bảng `trap_block` — để thử nhánh database hỏng giữa chừng.
 mod trap {
     use autoxide_kernel::config::DatabaseBackend;
-    use autoxide_kernel::db::{MigrationDb, Queries as _};
+    use autoxide_kernel::db::MigrationDb;
     use autoxide_kernel::error::Error;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::module::{Manifest, Module};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
 
     struct CreateItems;
 
@@ -449,7 +520,7 @@ async fn trap_upgrade(test: &TestDatabase, dir: &std::path::Path, mode: &'static
 /// Đưa `database` về "bản trước": gỡ `trap/m0002`, và (nếu `block`) đặt bẫy để lần nâng sau hỏng.
 async fn prepare_trap(
     database: &Database,
-    migrator: &autoxide_kernel::migration::Migrator,
+    migrator: &autoxide_kernel::unstable::migration::Migrator,
     block: bool,
 ) {
     migrator.up(database).await.unwrap();
@@ -515,7 +586,7 @@ async fn mot_placement_hong() {
             placements
                 .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
                 ))
                 .await
@@ -573,7 +644,7 @@ async fn nhieu_khach_song_song_luot_upgrade() {
             placements
                 .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
                 ))
                 .await

@@ -2,10 +2,10 @@
 //! `EInvoice` của kernel. Không có I/O ở đây.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::money::Currency;
-use autoxide_kernel::unstable::decimal::{self, Rounding};
+use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::unstable::einvoice::{
-    EInvoice, EInvoiceKind, EInvoiceLine, Party, Relation, not_supported, rejected,
+    AdjustmentDirection, EInvoice, EInvoiceKind, EInvoiceLine, Party, Relation, not_supported,
+    rejected,
 };
 use serde_json::{Map, Number, Value, json};
 
@@ -65,10 +65,16 @@ pub(crate) fn endpoint(invoice: &EInvoice) -> Result<(&'static str, Map<String, 
     }
 }
 
-/// `increase` / `decrease` / `combined` theo dấu tiền của các dòng; không dòng nào đổi tiền: `info`.
+/// `adjustment_type` của SePay (tài liệu "Create Adjustment Invoice API": `increase`, `decrease`, `combined` — mỗi dòng
+/// mang dấu riêng, `info` — không đổi tiền) suy từ hướng của từng dòng trong hợp đồng: mọi dòng tăng / mọi dòng giảm /
+/// lẫn cả hai; không dòng nào có tiền: `info`. Trước đây đoán theo dấu tiền, mà hợp đồng ghi độ lớn (không âm) nên điều
+/// chỉnh giảm thành tăng.
 fn adjustment_type(lines: &[EInvoiceLine]) -> &'static str {
-    let up = lines.iter().any(|line| line.total.is_positive());
-    let down = lines.iter().any(|line| line.total.is_negative());
+    let money = |line: &&EInvoiceLine| !line.total.is_zero() || !line.net.is_zero();
+    let up =
+        lines.iter().filter(money).any(|line| line.adjustment == AdjustmentDirection::Increase);
+    let down =
+        lines.iter().filter(money).any(|line| line.adjustment == AdjustmentDirection::Decrease);
     match (up, down) {
         (true, true) => "combined",
         (true, false) => "increase",
@@ -130,7 +136,10 @@ fn buyer(party: &Party) -> Value {
     Value::Object(buyer)
 }
 
-fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
+/// Dòng `line` thành phần tử `items`. `negate`: dòng giảm của hoá đơn điều chỉnh — đơn giá, chiết khấu và tiền thuế gửi
+/// số âm như mẫu "decrease" của SePay (với `decrease` SePay nhận cả hai dấu; với `combined` dấu là hướng của dòng).
+fn item(line: &EInvoiceLine, sales: bool, negate: bool) -> Result<Value, Error> {
+    let sign = |minor: i64| if negate { minor.saturating_neg() } else { minor };
     let mut item = Map::new();
     item.insert("line_number".to_owned(), json!(line.line_no));
     item.insert("line_type".to_owned(), json!(1));
@@ -139,14 +148,11 @@ fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
         item.insert("unit".to_owned(), json!(unit));
     }
     item.insert("quantity".to_owned(), Value::Number(quantity(&line.quantity)?));
-    item.insert("unit_price".to_owned(), json!(line.unit_price.minor()));
-    // Thành tiền chưa thuế của dòng là `net`: phần đơn giá × số lượng vượt `net` (chiết khấu của dòng, và phần làm
-    // tròn lên đơn giá chưa thuế của dòng nhập giá gồm thuế — kiểm độc lập #733) gửi là chiết khấu theo số tiền, để
-    // SePay không tự lấy đơn giá × số lượng làm tiền trước thuế.
-    let gross = line.unit_price.apply_rate(decimal::parse(&line.quantity)?, Rounding::HalfUp)?;
-    let discount = gross.checked_sub(line.net)?;
-    if !line.net.is_negative() && discount.minor() > 0 {
-        item.insert("discount_amount".to_owned(), json!(discount.minor()));
+    item.insert("unit_price".to_owned(), json!(sign(line.unit_price.minor())));
+    // Chiết khấu theo số tiền của hợp đồng (`net` = đơn giá × số lượng − chiết khấu, `EInvoice::check` đã kiểm), để
+    // SePay tính lại đúng tiền trước thuế — không suy lại từ đơn giá (trước đây bỏ mất khi tiền âm: lệch 1 đồng).
+    if line.discount.is_positive() {
+        item.insert("discount_amount".to_owned(), json!(sign(line.discount.minor())));
     }
     // Hoá đơn bán hàng (mẫu 2): SePay bỏ qua thuế suất và tiền thuế, nên không gửi.
     if !sales {
@@ -154,7 +160,7 @@ fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
             "tax_rate".to_owned(),
             json!(tax_rate(line.rate_percent.as_deref(), line.not_declared)?),
         );
-        item.insert("tax_amount".to_owned(), json!(line.tax.minor()));
+        item.insert("tax_amount".to_owned(), json!(sign(line.tax.minor())));
     }
     Ok(Value::Object(item))
 }
@@ -173,10 +179,36 @@ pub(crate) fn request_body(
         return Err(not_supported(PROVIDER));
     }
     let template = template_code(invoice.kind)?;
+    // Hoá đơn sai (số âm, `net` lệch đơn giá × số lượng − chiết khấu, tổng theo thuế suất lệch dòng…): từ chối ở đây,
+    // không để cơ quan thuế nhận chứng từ sai; `einvoice.rejected` để người sửa rồi gửi lại cùng số.
+    invoice.check().map_err(|error| {
+        let problems: Vec<String> = error
+            .fields()
+            .iter()
+            .map(|field| format!("{} {}", field.field, field.message))
+            .collect();
+        rejected(problems.join("; "))
+    })?;
     let sales = invoice.kind == EInvoiceKind::Sales;
-    let items =
-        invoice.lines.iter().map(|line| item(line, sales)).collect::<Result<Vec<_>, _>>()?;
-    let total: i64 = invoice.totals.iter().map(|total| total.net.minor() + total.tax.minor()).sum();
+    let adjustment =
+        invoice.related.as_ref().is_some_and(|related| related.relation == Relation::Adjustment);
+    let kind = adjustment.then(|| adjustment_type(&invoice.lines));
+    let items = invoice
+        .lines
+        .iter()
+        .map(|line| {
+            item(line, sales, adjustment && line.adjustment == AdjustmentDirection::Decrease)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // Tổng: cộng có kiểm tràn; điều chỉnh giảm mang dấu âm như các dòng. Điều chỉnh `combined`: tổng theo thuế suất trộn
+    // hai hướng nên không gửi — SePay tự tính từ các dòng (tài liệu: thiếu `total_amount` thì tính từ dòng).
+    let mut total = Money::zero(invoice.currency);
+    for rate in &invoice.totals {
+        total = total.checked_add(rate.net)?.checked_add(rate.tax)?;
+    }
+    let total =
+        if kind == Some("decrease") { total.minor().saturating_neg() } else { total.minor() };
+    let combined = kind == Some("combined");
     let payment_method = match invoice.payment_method.as_str() {
         known @ ("TM" | "CK" | "TM/CK") => known,
         _ => "KHAC",
@@ -196,7 +228,7 @@ pub(crate) fn request_body(
         body.insert("template_code".to_owned(), json!(template));
         body.insert("invoice_series".to_owned(), json!(series));
     }
-    if !invoice.totals.is_empty() {
+    if !invoice.totals.is_empty() && !combined {
         body.insert("total_amount".to_owned(), json!(total));
     }
     body.extend(extra);
@@ -241,27 +273,55 @@ mod tests {
         }
     }
 
-    /// Thành tiền chưa thuế của dòng là `net`: phần đơn giá × số lượng vượt `net` gửi là `discount_amount`
-    /// (kiểm độc lập #733); không vượt thì không gửi.
+    // Chiết khấu gửi đi là chiết khấu của hợp đồng (không suy lại từ đơn giá); dòng giảm của điều chỉnh `combined` đổi
+    // dấu đơn giá, chiết khấu, tiền thuế.
     #[test]
-    fn chiet_khau_theo_so_tien_khop_thanh_tien_chua_thue() {
+    fn chiet_khau_lay_tu_hop_dong_va_dau_theo_huong() {
         use autoxide_kernel::money::Money;
         let vnd = |minor| Money::new(minor, Currency::VND);
-        let sent = |quantity: &str, unit: i64, net: i64, tax: i64| {
-            item(&EInvoiceLine::new(1, "A", quantity, vnd(unit), vnd(net), vnd(tax)), false)
+        let line = |quantity: &str, unit: i64, net: i64, tax: i64, discount: i64| {
+            EInvoiceLine::new(1, "A", quantity, vnd(unit), vnd(net), vnd(tax))
                 .unwrap()
+                .discount(vnd(discount))
         };
-        // Chiết khấu 10.000 của dòng giá chưa thuế.
-        assert_eq!(sent("2", 100_000, 190_000, 19_000)["discount_amount"], json!(10_000));
-        // Dòng nhập giá gồm thuế: đơn giá chưa thuế làm tròn lên, phần dư 1 đồng là chiết khấu.
-        let rounded = sent("3", 9_092, 27_275, 2_728);
+        let sent = item(&line("2", 100_000, 190_000, 19_000, 10_000), false, false).unwrap();
+        assert_eq!(sent["discount_amount"], json!(10_000));
+        // Dòng nhập giá gồm thuế: phần làm tròn lên đơn giá chưa thuế (1 đồng) là chiết khấu, đúng như bên lập gửi.
+        let rounded = item(&line("3", 9_092, 27_275, 2_728, 1), false, false).unwrap();
         assert_eq!(
             (&rounded["unit_price"], &rounded["discount_amount"]),
             (&json!(9_092), &json!(1))
         );
-        // Khớp đúng: không gửi chiết khấu.
-        assert!(sent("1", 27_778, 27_778, 2_222).get("discount_amount").is_none());
-        assert!(sent("-1", 50_000, -50_000, -5_000).get("discount_amount").is_none());
+        assert!(
+            item(&line("1", 27_778, 27_778, 2_222, 0), false, false)
+                .unwrap()
+                .get("discount_amount")
+                .is_none()
+        );
+        // Dòng giảm của điều chỉnh lẫn hướng: đổi dấu, số lượng giữ dương.
+        let down = item(&line("2", 100_000, 190_000, 19_000, 10_000), false, true).unwrap();
+        assert_eq!(
+            (&down["quantity"], &down["unit_price"], &down["discount_amount"], &down["tax_amount"]),
+            (&json!(2), &json!(-100_000), &json!(-10_000), &json!(-19_000))
+        );
+    }
+
+    #[test]
+    fn huong_dieu_chinh_theo_dong() {
+        use autoxide_kernel::money::Money;
+        let vnd = |minor| Money::new(minor, Currency::VND);
+        let line = |direction, amount| {
+            EInvoiceLine::new(1, "A", "1", vnd(amount), vnd(amount), vnd(0))
+                .unwrap()
+                .adjustment(direction)
+        };
+        let (up, down) = (AdjustmentDirection::Increase, AdjustmentDirection::Decrease);
+        assert_eq!(adjustment_type(&[line(up, 1)]), "increase");
+        assert_eq!(adjustment_type(&[line(down, 1), line(down, 2)]), "decrease");
+        assert_eq!(adjustment_type(&[line(up, 1), line(down, 2)]), "combined");
+        assert_eq!(adjustment_type(&[line(down, 0)]), "info");
+        // Dòng không có tiền không quyết định hướng.
+        assert_eq!(adjustment_type(&[line(down, 5), line(up, 0)]), "decrease");
     }
 
     #[test]

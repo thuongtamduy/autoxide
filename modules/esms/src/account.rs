@@ -2,8 +2,9 @@
 //! Khách đặt bằng `PUT /api/v1/kernel/settings/{name}`.
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{CONNECTION_GROUP, SettingValue, TenantContext, TenantSetting};
+use autoxide_kernel::tenancy::{SettingValue, TenantContext, TenantSetting};
 use autoxide_kernel::unstable::provider::{Environment, ProviderAccounts};
+use autoxide_kernel::unstable::tenancy::CONNECTION_GROUP;
 
 /// Kết nối mà bốn cấu hình dưới thuộc về (tên của `ConnectionProbe` và của trạng thái lần dùng cuối).
 pub(crate) const CONNECTION: &str = "esms.connection.sms";

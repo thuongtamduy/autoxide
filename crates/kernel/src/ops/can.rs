@@ -92,9 +92,10 @@ pub(crate) struct CanState {
 ///
 /// Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
 /// you may use it there and, when not, the reason — the same checks a real request makes, in the
-/// same order: the module must be in the tenant's plan, then the `feature` (when sent), then one
-/// more of the counted `limit` must fit (when sent), then one of your roles must grant the
-/// permission at that unit. Plan reasons come with `upgrade_to`. Use it to show why a button is
+/// same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
+/// your roles must grant the permission at that unit, then one more of the counted `limit` must fit
+/// (when sent and it is a limit of the same module; usage is shown only to callers who hold the
+/// permission). Plan reasons come with `upgrade_to`. Use it to show why a button is
 /// disabled, and what unlocks it, instead of hiding it.
 #[utoipa::path(
     post,
@@ -124,6 +125,8 @@ async fn check_my_permissions(
     let read = tenant.database().read();
     let snapshot = state.entitlements.snapshot(tenant.id()).await?;
     let mut answers = Vec::with_capacity(input.checks.len());
+    let mut counted: std::collections::HashMap<String, Option<i64>> =
+        std::collections::HashMap::new();
     for check in input.checks {
         let mut answer = CanAnswer {
             permission: check.permission.clone(),
@@ -163,13 +166,33 @@ async fn check_my_permissions(
             answers.push(answer);
             continue;
         }
+        // Permission trước hạn mức, như endpoint thật (handler kiểm quyền rồi mới giữ suất): người không có quyền
+        // nhận `missing_permission`, không thấy lượng đang dùng của khách.
+        let target =
+            OrgTarget::new(check.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
+        if principal.require_at(&crate::db::Raw::of(read), &permission, target).await.is_err() {
+            answer.reason = Some("missing_permission".to_owned());
+            answers.push(answer);
+            continue;
+        }
+        // Chỉ hạn mức của chính module đó (`<module>.…`): hạn mức khác không gắn với permission này, nên người có một
+        // permission bất kỳ không đọc được lượng dùng của mọi hạn mức qua câu hỏi này.
         if let Some(limit) = check.limit.as_deref()
+            && limit.strip_prefix(module).is_some_and(|rest| rest.starts_with('.'))
             && let Some(max) = snapshot.limit(limit)
         {
-            // Lượng đang dùng thật do module của hạn mức đếm; không có bộ đếm thì không kết luận.
-            let used = match state.entitlements.catalog().counter(limit) {
-                Some(counter) => Some(counter.count(&tenant).await?),
-                None => None,
+            // Lượng đang dùng thật do module của hạn mức đếm; không có bộ đếm thì không kết luận. Mỗi hạn mức đếm
+            // một lần cho cả request (mỗi lần đếm có thể là một câu `COUNT`).
+            let used = match counted.get(limit) {
+                Some(used) => *used,
+                None => {
+                    let used = match state.entitlements.catalog().counter(limit) {
+                        Some(counter) => Some(counter.count(&tenant).await?),
+                        None => None,
+                    };
+                    counted.insert(limit.to_owned(), used);
+                    used
+                }
             };
             if let Some(used) = used
                 && used >= max
@@ -186,12 +209,7 @@ async fn check_my_permissions(
                 continue;
             }
         }
-        let target =
-            OrgTarget::new(check.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
-        match principal.require_at(&crate::db::Raw::of(read), &permission, target).await {
-            Ok(()) => answer.allowed = true,
-            Err(_) => answer.reason = Some("missing_permission".to_owned()),
-        }
+        answer.allowed = true;
         answers.push(answer);
     }
     Ok(Data { data: answers })

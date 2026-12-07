@@ -794,13 +794,63 @@ Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surfa
       — xong 05/12 (dd2ba6b6): semver chỉ kernel, testkit, autoxide; baseline `stable-surface-baseline.txt` chỉ giảm
 - [x] G. Cấu hình: `Setting::stable()`, `docs/config.json` + `api-diff`, luật hạng biến, tách mục Advanced trong
       `.env.example` và DEPLOY (EN + VI) — xong 05/12 (3b660290): 60 ổn định / 301 advanced, gate `setting-tier`
-- [ ] B. ~430 mục `pub` không ai ngoài kernel dùng → `pub(crate)` (sau A)
-- [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
-- [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)
-- [ ] E. http + access + mcp (kiểm độc lập: phân quyền)
+- [x] B. Mục `pub` không ai ngoài kernel dùng → `pub(crate)` — xong 06/12 (4110bbd6): baseline 500 → 363; ~430 không đạt vì
+      phần còn lại nằm trong chữ ký công khai hay module dùng thật (thuộc C/D/E)
+- [x] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách) — xong 06/12 (eb683a38):
+      baseline 299 → 175; vá cờ read-only của `TenantContext` làm tiếp ở vòng 2
+- [x] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`) — xong 06/12 (c4792ccd):
+      baseline 175 → 113
+- [x] C vòng 2: hàm dựng `TenantContext` và `DatabaseRegistry::single` chỉ mở với feature `testing`; luật `tenant-context`
+      trong `cargo autoxide check`; e2e khách read-only bị chặn ghi qua REST và MCP — xong 06/12 (09eafb5c)
+- [x] E. http + access + mcp (kiểm độc lập: phân quyền) — xong 06/12 (a9fdfb1d): baseline 363 → 299; macro
+      `unstable_pub` cho phương thức của kiểu ổn định lộ kiểu thử nghiệm
 - [x] F. ~30 đường nhỏ chuyển nguyên đường sang `unstable::` — xong 06/12 (32e27499): 27 đường; baseline 737 → 500
 - [ ] H. Tài liệu module + `examples/external-module` sau C–F
 - [ ] Giảm thời gian build (bản rà soát core: 14,5 phút, 641 crate) — đo lại sau C–F, cắt feature / phụ thuộc thừa
+
+### G19 — Rà logic và thuật toán toàn bộ module (chủ dự án 06/12/2026)
+
+Thước đo: đúng, lưu ít, xử lý nhanh, không lặp lỗi đã gặp. Mỗi lỗi có test đỏ trước; phần chạm tiền / thuế / phân quyền /
+cách ly khách qua kiểm độc lập. Chủ dự án chốt: **core (kernel, testkit, host, `autoxide`) phải không lỗi — chặn 1.0**;
+module thu gọn: gộp lỗi đã sửa, lỗi bảo mật mức cao vẫn sửa trước 1.0, phần nghi vấn còn lại ghi ở mục "Module sau 1.0".
+
+Core (chặn 1.0):
+
+- [ ] K1 tầng dữ liệu (`data/` trừ tenancy; gồm `Col::is_in` chia lô)
+- [ ] K2 event, job, values, contracts, config (gồm `unique_key` của job, quy ước điều chỉnh giảm của hợp đồng einvoice,
+      BIN của `BankTransaction`)
+- [ ] K3 http, graphql, mcp, security (gồm API kiểm quyền buộc đúng nút)
+- [ ] K4 ops, host, binary `autoxide`, testkit (gồm soak RSS bản phát hành)
+- [ ] Mutation: kernel-access, tax, orders-lifecycle về dưới ngưỡng
+
+Module (gộp phần đã sửa):
+
+- [ ] Tiền, thuế, chứng từ (ledger, invoices, tax, einvoice_sepay); gồm tách TTĐB khỏi thuế GTGT trên dòng hoá đơn
+- [ ] Gói dịch vụ và thuê bao (plans)
+- [ ] Kết nối nhà cung cấp (sepay, momo, ghn, esms, shipping, webhooks, mail)
+- [ ] Thương mại (orders, inventory, promotions, bookings, catalog)
+- [ ] Danh tính và bảo mật (auth, organizations, idempotency, audit, files)
+- [ ] Dữ liệu cá nhân và giao tiếp (customers, compliance, conversations, support, newsletter, notifications, comments,
+      forms, address)
+- [ ] Nội dung, phân tích, AI (content, media, menus, notes, analytics, reporting, ai, automations)
+- [ ] Quét chéo mọi module: quyền phải kiểm ở đúng nút của dữ liệu, không chỉ "có quyền ở đâu đó" (đã gặp 3 lần ở
+      content, bookings, promotions) — bảo mật, làm trước 1.0; thêm gate nếu kiểm tự động được
+- [ ] Module sau 1.0: ghi các nghi vấn còn lại từ báo cáo từng phiên (bảng phình, index, N+1, cô lập lỗi theo khách…)
+
+### G20 — Module không chạm database thô (chủ dự án 06/12/2026)
+
+Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ liệu khách khác ngoài API đã lọc khách. Chặn 1.0.
+
+- [x] Thiết kế + kiểm kê (06/12): 229 chỗ trong module; mô hình đe doạ: chặn lỗi vô ý, việc cố ý xuyên khách phải có tên,
+      lý do khai trong Manifest, số đo, baseline; không hứa chặn module thù địch cùng tiến trình (việc của G5)
+- [ ] 2a. Biên kernel: `Database` mờ với module, cửa `TenantDirectory`, gỡ `DatabaseRegistry` khỏi `unstable`; `cargo
+      autoxide check` đọc Cargo.toml của module ngoài; `bench-seed` không mở `testing`; chuyển 229 chỗ trong module
+- [ ] 2b. Service kernel và `api` của module nhận `&TenantContext` thay `TenantId`; `files` không publish `Storage` thô;
+      trait bộ nối nhận `&TenantContext`
+- [ ] 2c. `db::Sql` từ chối bảng ngoài tiền tố của module gọi
+- [ ] Quyền theo nút bằng kiểu: `ScopedPermission` không có `require` / `has` (chỉ `require_at` / `scope`), gate báo
+      `require` với quyền scoped; ghi chú / nhãn bản ghi biết nút của bản ghi (`ResourceDirectory`, `taggable` trả
+      `OrgTarget`); `Credential` riêng cho job và luật tự động
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

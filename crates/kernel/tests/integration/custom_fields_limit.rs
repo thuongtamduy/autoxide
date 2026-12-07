@@ -133,6 +133,198 @@ async fn han_muc_truong_tu_dinh_nghia_theo_goi() {
     .unwrap();
 }
 
+/// Bật lại trường đã tắt (`PATCH active=true`) giữ lại một suất: không vượt hạn mức bằng tạo – xoá – tạo – bật lại;
+/// tắt bằng `PATCH active=false` trả suất như `DELETE` (rà core K4).
+#[tokio::test]
+async fn bat_lai_truong_da_tat_giu_suat_han_muc() {
+    TestDatabase::run(async |test| {
+        let plan: Arc<dyn Entitlements> = Arc::new(OneField::default());
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "admin", 1, &["shop.read", "kernel.custom_fields.manage"])
+            .provide::<dyn Entitlements>(plan)
+            .module(Shop)
+            .build()
+            .await
+            .unwrap();
+        let define = async |key: &str| {
+            app.post("/api/v1/kernel/custom-fields")
+                .token("admin")
+                .header("autoxide-tenant", "acme")
+                .json(json!({"target": "shop.item", "key": key, "data_type": "text", "labels": {"en": key}}))
+                .send()
+                .await
+                .unwrap()
+        };
+        let active = async |id: &str, on: bool| {
+            app.patch(&format!("/api/v1/kernel/custom-fields/{id}"))
+                .token("admin")
+                .header("autoxide-tenant", "acme")
+                .json(json!({"active": on}))
+                .unchecked()
+                .send()
+                .await
+                .unwrap()
+        };
+        let first = define("color").await;
+        assert_eq!(first.status_code(), StatusCode::CREATED, "{}", first.json());
+        let first = first.json()["data"]["id"].as_str().unwrap().to_owned();
+        let removed =
+            app.delete(&format!("/api/v1/kernel/custom-fields/{first}"))
+                .token("admin")
+                .header("autoxide-tenant", "acme")
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
+        let second = define("size").await;
+        assert_eq!(second.status_code(), StatusCode::CREATED, "{}", second.json());
+        let second = second.json()["data"]["id"].as_str().unwrap().to_owned();
+        // Gói cho một trường, `size` đang giữ nó: bật lại `color` bị từ chối.
+        let again = active(&first, true).await;
+        assert_eq!(
+            (again.status_code(), again.json()["code"].as_str()),
+            (StatusCode::CONFLICT, Some("plans.limit_reached")),
+            "{}",
+            again.text()
+        );
+        // Tắt `size` bằng PATCH trả suất; bật lại `color` được.
+        assert_eq!(active(&second, false).await.status_code(), StatusCode::OK);
+        let back = active(&first, true).await;
+        assert_eq!(back.status_code(), StatusCode::OK, "{}", back.text());
+    })
+    .await
+    .unwrap();
+}
+
+/// Gói như `plans`: mỗi reference một suất; giữ lại cùng reference là không đổi gì; chốt cần suất đang giữ.
+#[derive(Default)]
+struct Slots(Mutex<std::collections::BTreeMap<String, bool>>);
+
+#[async_trait::async_trait]
+impl Entitlements for Slots {
+    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
+        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
+    }
+
+    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, reference: &str) -> Result<(), Error> {
+        let mut held = self.0.lock().unwrap();
+        if held.contains_key(reference) {
+            return Ok(());
+        }
+        if !held.is_empty() {
+            return Err(Error::conflict("plans.limit_reached", "The plan allows one field."));
+        }
+        held.insert(reference.to_owned(), false);
+        Ok(())
+    }
+
+    async fn confirm(&self, _: TenantId, _: &Limit, reference: &str) -> Result<(), Error> {
+        match self.0.lock().unwrap().get_mut(reference) {
+            Some(confirmed) => {
+                *confirmed = true;
+                Ok(())
+            }
+            None => Err(Error::conflict("plans.limit_hold_missing", "No hold.")),
+        }
+    }
+
+    async fn release(&self, _: TenantId, _: &Limit, reference: &str) -> Result<(), Error> {
+        self.0.lock().unwrap().remove(reference);
+        Ok(())
+    }
+
+    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Hai lượt `PATCH active=true` cùng lúc trên một trường đã tắt: trường bật và vẫn giữ đúng một suất (lượt thua không
+/// trả suất mà lượt thắng vừa chốt — cùng một reference; kiểm độc lập K4).
+#[tokio::test]
+async fn bat_lai_song_song_van_giu_suat() {
+    TestDatabase::run(async |test| {
+        let slots = Arc::new(Slots::default());
+        let plan: Arc<dyn Entitlements> = slots.clone();
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "admin", 1, &["shop.read", "kernel.custom_fields.manage"])
+            .provide::<dyn Entitlements>(plan)
+            .module(Shop)
+            .build()
+            .await
+            .unwrap();
+        let made = app
+            .post("/api/v1/kernel/custom-fields")
+            .token("admin")
+            .header("autoxide-tenant", "acme")
+            .json(json!({"target": "shop.item", "key": "color", "data_type": "text", "labels": {"en": "color"}}))
+            .send()
+            .await
+            .unwrap();
+        let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/api/v1/kernel/custom-fields/{id}");
+        for round in 0..6 {
+            let removed =
+                app.delete(&path).token("admin").header("autoxide-tenant", "acme").send().await.unwrap();
+            assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
+            assert!(slots.0.lock().unwrap().is_empty(), "round {round}: the slot is given back");
+            let on = || {
+                app.patch(&path)
+                    .token("admin")
+                    .header("autoxide-tenant", "acme")
+                    .json(json!({"active": true}))
+                    .unchecked()
+                    .send()
+            };
+            let (first, second) = tokio::join!(on(), on());
+            assert_eq!(first.unwrap().status_code(), StatusCode::OK);
+            assert_eq!(second.unwrap().status_code(), StatusCode::OK);
+            let now = app.get(&path).token("admin").header("autoxide-tenant", "acme").send().await.unwrap();
+            assert_eq!(now.json()["data"]["active"], true, "round {round}");
+            assert_eq!(slots.0.lock().unwrap().len(), 1, "round {round}: the active field holds its slot");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `DELETE` chạy cùng lúc một `PATCH` đổi nhãn: trường vẫn tắt (PATCH không ghi đè `active` bằng bản đọc cũ — trước
+/// đây nó bật lại trường mà suất đã trả, kiểm độc lập K4).
+#[tokio::test]
+async fn tat_cung_luc_doi_nhan_van_tat() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("admin", 1, &["shop.read", "kernel.custom_fields.manage"])
+            .module(Shop)
+            .build()
+            .await
+            .unwrap();
+        for round in 0..8 {
+            let key = format!("f{round}");
+            let made = app
+                .post("/api/v1/kernel/custom-fields")
+                .token("admin")
+                .json(json!({"target": "shop.item", "key": key, "data_type": "text", "labels": {"en": key}}))
+                .send()
+                .await
+                .unwrap();
+            let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
+            let path = format!("/api/v1/kernel/custom-fields/{id}");
+            let (removed, patched) = tokio::join!(
+                app.delete(&path).token("admin").send(),
+                app.patch(&path).token("admin").json(json!({"labels": {"en": "renamed"}})).send(),
+            );
+            assert_eq!(removed.unwrap().status_code(), StatusCode::NO_CONTENT);
+            assert_eq!(patched.unwrap().status_code(), StatusCode::OK);
+            let now = app.get(&path).token("admin").send().await.unwrap().json();
+            assert_eq!(now["data"]["active"], false, "round {round}: {now}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 // Danh sách trường phân trang theo `position` (keyset trong database), chỉ trường của loại bản ghi người gọi
 // đọc được: trường của loại khác bị bỏ khi đọc từng lô, trang vẫn đủ `limit` và con trỏ đi tiếp đúng chỗ.
 #[tokio::test]
@@ -201,7 +393,8 @@ async fn insert_fields(app: &TestApp, rows: &[(String, &str, i32)]) {
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Query};
     let tenant =
-        autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone()).default_tenant();
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+            .default_tenant();
     let write = tenant.database().write();
     for chunk in rows.chunks(200) {
         let mut insert = Query::insert();

@@ -76,7 +76,7 @@ type Entry = (&'static str, Arc<dyn SetupStep>);
 
 /// Registry of every module's setup steps. Cheap to clone.
 #[derive(Clone, Default)]
-pub struct SetupSteps {
+pub(crate) struct SetupSteps {
     entries: Arc<RwLock<Vec<Entry>>>,
 }
 

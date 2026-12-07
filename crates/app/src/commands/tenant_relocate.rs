@@ -6,7 +6,7 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::tenancy::{
+use autoxide_kernel::unstable::tenancy::{
     RelocationInput, RelocationKind, RelocationPlan, TenantRelocation, TenantRelocations,
 };
 use uuid::Uuid;
@@ -156,10 +156,11 @@ fn describe(relocation: &TenantRelocation) -> String {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Actor;
-    use autoxide_kernel::tenancy::{NewTenant, OrgId, OrgTree, TenantAdmin};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::config::ConfigSource;
+    use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin};
     use autoxide_testkit::TestDatabase;
 
     use super::*;
@@ -190,7 +191,7 @@ mod tests {
             // Bước đóng băng không chờ TTL cache + thời gian tối đa của request.
             runtime
                 .modules
-                .api::<autoxide_kernel::tenancy::TenantRelocations>()
+                .api::<autoxide_kernel::unstable::tenancy::TenantRelocations>()
                 .unwrap()
                 .skip_settle();
             let registry = runtime.modules.tenancy().unwrap();
@@ -199,7 +200,7 @@ mod tests {
             let url = test.extra_database().await.unwrap();
             let new = autoxide_host::tenancy::NewPlacement::new(
                 "spare",
-                autoxide_kernel::tenancy::PlacementKind::Dedicated,
+                autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
                 url.parse().unwrap(),
             );
             placements.add(new).await.unwrap();

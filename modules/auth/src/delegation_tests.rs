@@ -1,7 +1,7 @@
 //! Uỷ quyền theo cây khách hàng (bước 34 mục 10), qua REST với module `auth` thật trên
 //! hai khách cha – con (cả SQLite và Postgres).
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
@@ -316,6 +316,65 @@ async fn nguoi_co_gioi_han_khong_uy_quyen_role_minh_giu() {
         let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
         let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{granted}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Role cấm người dùng giữ ở khách nhà (ngoài role được uỷ quyền) cũng áp khi họ vào khách con: cấm thắng mọi role
+/// cấp, ở mọi đường vào — không thì uỷ quyền là đường vòng qua lệnh cấm.
+#[tokio::test]
+async fn cam_o_khach_nha_ap_ca_khi_vao_khach_con() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let ban = RoleInput {
+            denies: vec!["auth.customers.read".to_owned()],
+            requires_mfa: false,
+            name: "no_customer_reads".to_owned(),
+            description: String::new(),
+            permissions: Vec::new(),
+            grants: Vec::new(),
+        };
+        let ban = services.roles.create(&chain.parent, Actor::system(), ban).await.unwrap();
+        let agent = services.users.find_by_email(&chain.parent, "agent@parent.example").await.unwrap().unwrap();
+        let support = uuid::Uuid::parse_str(&chain.role_id).unwrap();
+        services.roles.set_user_roles(&chain.parent, Actor::system(), agent.id, vec![support, ban.id]).await.unwrap();
+        let (status, _) = call(&chain, "GET", "/customers", &chain.agent, None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "cấm ở khách nhà");
+
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, refused) = call(&chain, "GET", "/customers", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Uỷ quyền là trao quyền ở khách con cho những người giữ role: người cấp phải có mọi quyền của role, ít nhất rộng bằng
+/// (như khi gán role) — người chỉ có `auth.delegations.manage` không mở được quyền mình không có.
+#[tokio::test]
+async fn nguoi_cap_uy_quyen_phai_bao_role() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let delegator = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "delegator".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.delegations.manage".to_owned()],
+            grants: Vec::new(),
+        };
+        let delegator = services.roles.create(&chain.parent, Actor::system(), delegator).await.unwrap();
+        let clerk = person(&services, &chain.parent, "clerk@parent.example").await;
+        services.roles.set_user_roles(&chain.parent, Actor::system(), clerk, vec![delegator.id]).await.unwrap();
+        let clerk = sign_in(&chain.app, "parent", "clerk@parent.example").await;
+
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Customer care"});
+        let (status, refused) = call(&chain, "POST", "/delegations", &clerk, None, Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "auth.role_beyond_you", "{refused}");
     })
     .await
     .unwrap();

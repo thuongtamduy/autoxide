@@ -1,5 +1,5 @@
 //! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Redirect`], [`Download`],
-//! [`PublicCache`] and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::StreamedDownload).
+//! [`PublicCache`] and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::upload::StreamedDownload).
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -72,6 +72,7 @@ impl IntoResponse for Queued {
 /// flag from a [`Submitted`](crate::reference::Submitted).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub struct Replayed<T> {
     /// The answer.
     pub body: T,
@@ -79,6 +80,7 @@ pub struct Replayed<T> {
     pub replayed: bool,
 }
 
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 impl<T> Replayed<T> {
     /// `body`, marked when `replayed`.
     pub fn new(body: T, replayed: bool) -> Self {
@@ -112,6 +114,7 @@ impl<T: IntoResponse> IntoResponse for Replayed<T> {
 /// store it in the database - a retry with the same `Idempotency-Key` gets `409 idempotency_result_not_kept`
 /// instead of the secret again. `Ok(NoStore(Created::new(path, data)))`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub struct NoStore<T>(pub T);
 
 impl<T: IntoResponse> IntoResponse for NoStore<T> {
@@ -154,7 +157,7 @@ impl Download {
         }
     }
 
-    /// Also sends the API's `Content-Security-Policy` ([`API_CSP`](super::API_CSP), with `sandbox`) whether or not
+    /// Also sends the API's `Content-Security-Policy` (`unstable::http::API_CSP`, with `sandbox`) whether or not
     /// the server's security headers are on: for HTML holding text the tenant wrote (a print template), so a browser
     /// opening it runs no script.
     #[must_use]
@@ -200,6 +203,7 @@ impl IntoResponse for Download {
 /// `Vary: Accept-Language` is added: use it only for bodies that do not depend on the language and that may be
 /// kept that long. Content that can change at any time uses [`PublicCache::revalidate`] instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub struct PublicCache<T> {
     body: T,
     etag: Option<String>,
@@ -207,6 +211,7 @@ pub struct PublicCache<T> {
     max_age: Option<u32>,
 }
 
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 impl<T> PublicCache<T> {
     /// `body`, cacheable for `max_age` seconds.
     pub fn new(body: T, max_age: u32) -> Self {

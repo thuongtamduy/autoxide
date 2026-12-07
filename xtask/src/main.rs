@@ -62,6 +62,7 @@ mod arazzo;
 mod baseline;
 mod changelog;
 mod coverage;
+mod cross_tenant;
 mod deploy_metrics;
 mod deps;
 mod doc_language;
@@ -82,6 +83,7 @@ mod publish;
 mod regen;
 mod rust_free;
 mod scaffold;
+mod scoped_check;
 mod sdk;
 mod sdk_python;
 mod semver;
@@ -445,8 +447,17 @@ fn check() -> ExitCode {
         // Biến cấu hình ổn định: một tập giữa `Setting::stable()` và bảng của COMPATIBILITY, ≤ 60, mô tả đủ.
         violations.extend(setting_tier::check(&workspace.root)?);
         violations.extend(deploy_metrics::check(&workspace.root)?);
+        // Lý do xuyên khách của module: mỗi lý do mới hiện ra trong diff của danh sách (G20).
+        violations.extend(cross_tenant::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
+        // Permission theo nút phải được kiểm theo nút của dữ liệu; đường cũ chờ chuyển ở `scoped-baseline.txt`, chỉ giảm.
+        let scoped = scoped_check::check(&workspace.root)?;
+        let scoped = baseline::apply_file(&workspace.root, scoped_check::BASELINE, scoped)?;
+        for warning in &scoped.warnings {
+            eprintln!("{warning}");
+        }
+        violations.extend(scoped.violations);
         violations.extend(toolchain::check(&workspace.root)?);
         // Khuôn nhúng của `cargo autoxide new` khớp `examples/external-module` (rẻ: chỉ đọc file).
         if regen::template_bundle(&workspace.root, true)? {

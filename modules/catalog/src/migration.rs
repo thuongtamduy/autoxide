@@ -15,6 +15,7 @@ mod list_indexes;
 mod media_alts;
 mod net_content;
 mod recommend;
+mod rule_changed_on;
 mod search;
 mod suggestions;
 mod transfers;
@@ -70,6 +71,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Ngày nạp gói đổi quy tắc: job hằng ngày tính lại danh mục gắn mã vừa đổi.
+        Box::new(rule_changed_on::AddRuleChangedOn),
     ]
 }
 

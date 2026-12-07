@@ -27,7 +27,8 @@ use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::tenancy::{PlacementKind, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::PlacementKind;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use sea_orm::sea_query::{Alias, Expr, Query};
@@ -590,7 +591,7 @@ async fn job_doi_khach_het_luot_thu_danh_dau_bo_cuoc() {
             .unwrap();
         let last = Query::update()
             .table(Alias::new("kernel_jobs"))
-            .value(Alias::new("attempts"), autoxide_kernel::job::DEFAULT_MAX_ATTEMPTS - 1)
+            .value(Alias::new("attempts"), autoxide_kernel::host::job::DEFAULT_MAX_ATTEMPTS - 1)
             .value(Alias::new("failed_at"), Option::<Timestamp>::None)
             .value(Alias::new("run_at"), Timestamp::now() - SignedDuration::from_secs(1))
             .and_where(Expr::col(Alias::new("kind")).eq("kernel.move_tenant"))

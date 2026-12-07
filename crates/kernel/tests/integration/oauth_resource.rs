@@ -6,18 +6,21 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{
-    Authenticator, AuthorizationServer, OAuthAccess, Permission, PermissionCatalog, Principal,
-};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http;
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::module::Module;
 use autoxide_kernel::response::Data;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::{
+    Authenticator, AuthorizationServer, OAuthAccess, PermissionCatalog,
+};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
@@ -54,6 +57,13 @@ impl Module for Notes {
                 |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({"written": true})) },
             )
             .requires(NOTES_WRITE),
+            Tool::new(
+                "rotate",
+                "Rotate the notes key (signed-in sessions only).",
+                |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({"rotated": true})) },
+            )
+            .requires(NOTES_WRITE)
+            .not_for_api_keys(),
         ])?;
         Ok(())
     }
@@ -110,7 +120,7 @@ impl Authenticator for FakeAuthenticator {
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         match authorization {
             Some("Bearer mcp") => Ok(granted(&["notes.*"], &format!("{PUBLIC}/mcp"))),
@@ -135,7 +145,7 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
     let database = Database::connect(&database).await.unwrap();
     let mut modules = Modules::new(vec![Box::new(Notes)]).unwrap();
     modules.start(&database).unwrap();
-    let mut extras = http::Extras::default()
+    let mut extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
@@ -145,7 +155,7 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
             .authorization_server(Some(Arc::new(FakeServer)));
     }
     let notes = OpenApiRouter::new().routes(routes!(write_note));
-    let api = http::build(
+    let api = autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
         vec![("notes", notes.into())],
@@ -184,7 +194,7 @@ async fn send(router: axum::Router, request: Request<Body>) -> Answer {
 
 #[test]
 fn token_oauth_khong_phai_phien_dang_nhap() {
-    use autoxide_kernel::access::Credential;
+    use autoxide_kernel::unstable::access::Credential;
     let oauth = granted(&["notes.*"], &format!("{PUBLIC}/mcp"));
     assert!(!oauth.is_session());
     assert!(matches!(oauth.credential(), Credential::OAuthGrant(_)));
@@ -407,6 +417,24 @@ async fn thieu_scope_ma_nguoi_dung_co_quyen_thi_403_insufficient_scope() {
         assert_eq!(rest.body["reason"], "outside_grant_scope");
         assert!(rest.challenge().contains("insufficient_scope"));
         assert!(rest.challenge().contains("/.well-known/oauth-protected-resource/api/v1\""));
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool chỉ cho phiên đăng nhập (`not_for_api_keys`) mà token OAuth thiếu scope: vẫn là "không có tool", không phải 403
+/// `insufficient_scope` — xin thêm scope cũng không mở được tool, nên không được dụ người dùng duyệt thêm.
+#[tokio::test]
+async fn tool_chi_cho_phien_khong_xin_them_scope() {
+    TestDatabase::run(async |test| {
+        let app = router(test, true).await;
+        let refused = mcp(app.clone(), "/mcp", Some("mcp-read"), call("notes.rotate")).await;
+        assert_eq!(refused.status, StatusCode::OK, "{}", refused.body);
+        assert!(refused.body["error"]["message"].as_str().unwrap().contains("Unknown tool"));
+        let full = mcp(app.clone(), "/mcp", Some("mcp"), call("notes.rotate")).await;
+        assert!(full.body["error"]["message"].as_str().unwrap().contains("Unknown tool"));
+        let session = mcp(app, "/mcp", Some("session"), call("notes.rotate")).await;
+        assert_eq!(session.body["result"]["isError"], false, "{}", session.body);
     })
     .await
     .unwrap();

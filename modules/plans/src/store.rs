@@ -17,12 +17,13 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::db::{AllTenantsTx, Executor, Handle, Queries as _};
+use autoxide_kernel::db::{AllTenantsTx, Executor, Handle, Queries as _, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::Uuid;
 
 use crate::entity::{plan, subscription};
@@ -139,6 +140,14 @@ fn purchase_taken() -> Error {
     Error::conflict(
         "plans.store_purchase_taken",
         "This purchase already pays for another tenant's subscription.",
+    )
+}
+
+fn sandbox_purchase() -> Error {
+    Error::conflict(
+        "plans.store_sandbox_purchase",
+        "This purchase was made in the store's test environment, which nobody pays for; this server does not \
+         accept test purchases. The operator sets `AUTOXIDE_PLANS_STORE_SANDBOX=true` while the store reviews the app.",
     )
 }
 
@@ -266,7 +275,19 @@ impl PlansService {
         {
             return Err(purchase_inactive());
         }
-        self.apply_store_purchase(actor, Some(tenant), &purchase).await
+        // Giao dịch ở môi trường thử của cửa hàng (TestFlight, tài khoản thử) không ai trả tiền: chỉ nhận khi nhà vận
+        // hành bật `AUTOXIDE_PLANS_STORE_SANDBOX` (lúc cửa hàng duyệt app) — không thì là gói trả tiền miễn phí.
+        if purchase.sandbox && !self.store_sandbox {
+            return Err(sandbox_purchase());
+        }
+        match self.apply_store_purchase(actor, Some(tenant), &purchase, None).await {
+            // Hai lần gửi cùng chuỗi đồng thời: lần sau chèn trùng dòng mua (unique) — chạy lại, giờ thấy dòng đã có
+            // (cùng khách: như gửi lại; khách khác: `store_purchase_taken`), không trả 500.
+            Err(error) if is_unique_violation(&error) => {
+                self.apply_store_purchase(actor, Some(tenant), &purchase, None).await
+            }
+            other => other,
+        }
     }
 
     /// Thông báo máy chủ của cửa hàng `store` (đã kiểm chữ ký): áp trạng thái mới. Thông báo đã xử
@@ -281,40 +302,10 @@ impl PlansService {
         if notification.purchase.store != store {
             return Err(autoxide_kernel::unstable::store::signature_invalid());
         }
-        // Đánh dấu đã nhận trong transaction ghi ngắn (trước đây câu autocommit), commit trước khi xử lý.
-        let transaction = self.control.begin_write().await?;
-        let fresh = transaction
-            .insert(notification::Model {
-                id: Uuid::now_v7(),
-                store: store.as_str().to_owned(),
-                notification_id: notification.id.clone(),
-                received_at: now(),
-            })
-            .on_conflict_do_nothing([
-                notification::Model::STORE.key(),
-                notification::Model::NOTIFICATION_ID.key(),
-            ])
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        if fresh == 0 {
-            tracing::info!(store = store.as_str(), "store notification received again; skipped");
-            return Ok(());
-        }
-        let applied =
-            self.apply_store_purchase(Actor::system(), None, &notification.purchase).await;
-        if applied.is_err() {
-            // Xử lý hỏng: quên thông báo để cửa hàng gửi lại thì làm lại.
-            let transaction = self.control.begin_write().await?;
-            transaction
-                .delete::<notification::Model>()
-                .filter(notification::Model::STORE.eq(store.as_str().to_owned()))
-                .filter(notification::Model::NOTIFICATION_ID.eq(notification.id))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-        }
-        applied
+        // Dấu "đã nhận" ghi trong cùng transaction với việc áp thông báo: hỏng giữa chừng thì cả hai cùng mất, cửa
+        // hàng gửi lại thì làm lại (trước đây dấu commit trước, chết giữa chừng là mất thông báo mãi).
+        let marker = (store, notification.id.as_str());
+        self.apply_store_purchase(Actor::system(), None, &notification.purchase, Some(marker)).await
     }
 
     /// Ghi giao dịch và đặt thuê bao theo nó. `tenant`: khách gửi bằng chứng (lần đầu gắn chuỗi);
@@ -324,10 +315,34 @@ impl PlansService {
         actor: Actor,
         tenant: Option<TenantId>,
         bought: &StorePurchase,
+        marker: Option<(AppStore, &str)>,
     ) -> Result<(), Error> {
         let at = now();
         // Chuỗi thuê bao của cửa hàng có thể đã gắn với khách khác: tìm trên mọi khách.
         let transaction = self.every("apply a store purchase").begin_write().await?;
+        if let Some((store, id)) = marker {
+            let fresh = transaction
+                .insert(notification::Model {
+                    id: Uuid::now_v7(),
+                    store: store.as_str().to_owned(),
+                    notification_id: id.to_owned(),
+                    received_at: at,
+                })
+                .on_conflict_do_nothing([
+                    notification::Model::STORE.key(),
+                    notification::Model::NOTIFICATION_ID.key(),
+                ])
+                .exec()
+                .await?;
+            if fresh == 0 {
+                transaction.rollback().await?;
+                tracing::info!(
+                    store = store.as_str(),
+                    "store notification received again; skipped"
+                );
+                return Ok(());
+            }
+        }
         let existing = transaction
             .find::<purchase::Model>()
             .for_update()
@@ -351,6 +366,19 @@ impl PlansService {
                 return Ok(());
             }
         };
+        if let Some(row) = &existing
+            && superseded(row, bought)
+        {
+            transaction.commit().await?;
+            tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store purchase older than the one recorded; skipped");
+            return Ok(());
+        }
+        // Giao dịch thử qua thông báo (chuỗi đã nhận lúc cờ bật, cửa hàng gia hạn thử sau khi tắt): không áp.
+        if marker.is_some() && bought.sandbox && !self.store_sandbox {
+            transaction.commit().await?;
+            tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store test-environment notification skipped: test purchases are not accepted");
+            return Ok(());
+        }
         let linked = find_product(&transaction, bought.store, &bought.product_id).await?;
         let plan_id = match (&linked, bought.state) {
             (Some(row), _) => Some(row.plan_id),
@@ -400,11 +428,56 @@ impl PlansService {
                     .await?;
             }
         }
-        self.set_store_subscription(&transaction, actor, owner, bought, plan_id, at).await?;
+        let mut voided = Vec::new();
+        if self.governs_subscription(&transaction, owner, tenant.is_none(), bought, at).await? {
+            voided = self
+                .set_store_subscription(&transaction, actor, owner, bought, plan_id, at)
+                .await?;
+        } else {
+            tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store purchase recorded; it does not pay for the current subscription");
+        }
         transaction.commit().await?;
         self.cache.forget(owner);
+        for period in voided {
+            self.cancel_period_payments(period).await;
+        }
         tracing::info!(tenant_id = %owner, store = bought.store.as_str(), state = state_name(bought.state), "store purchase applied");
         Ok(())
+    }
+
+    /// Giao dịch `bought` có đang trả tiền cho thuê bao của `tenant` không (thuê bao không lưu chuỗi nào trả cho nó):
+    /// - thông báo của cửa hàng (`notified`) mà thuê bao đang do nhà vận hành thu tiền (có `price_id`) → không: chuỗi cũ
+    ///   hoàn tiền / hết hạn / gia hạn không được huỷ hay đổi thuê bao khách đang trả qua cổng;
+    /// - khách còn một chuỗi khác đang hiệu lực, hết hạn muộn hơn → không: chuỗi đó trả cho thuê bao (đổi máy, mua lại).
+    async fn governs_subscription(
+        &self,
+        connection: &AllTenantsTx,
+        tenant: TenantId,
+        notified: bool,
+        bought: &StorePurchase,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        // Khoá thuê bao trước khi đọc các chuỗi khác (cả khi khách tự gửi): thông báo của chuỗi khác chạy song song đợi.
+        let sub = crate::lifecycle::lock_subscription(connection, tenant).await?;
+        if notified && sub.is_some_and(|sub| sub.price_id.is_some()) {
+            return Ok(false);
+        }
+        // Chuỗi không còn hiệu lực (hết hạn, hoàn tiền, thu hồi) chỉ trả tới bây giờ, dù hạn cũ của nó muộn hơn.
+        let mine = match bought.state {
+            PurchaseState::Active => bought.expires_at.unwrap_or(at),
+            _ => at,
+        };
+        let others = connection
+            .find::<purchase::Model>()
+            .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
+            .filter(purchase::Model::STATE.eq(state_name(PurchaseState::Active).to_owned()))
+            .all()
+            .await?;
+        Ok(!others.iter().any(|row| {
+            !(row.store == bought.store.as_str()
+                && row.original_transaction_id == bought.original_transaction_id)
+                && row.expires_at.is_none_or(|end| end > mine && end > at)
+        }))
     }
 
     /// Đặt thuê bao của `tenant` theo giao dịch `bought` (trong transaction của bên gọi).
@@ -416,13 +489,14 @@ impl PlansService {
         bought: &StorePurchase,
         plan_id: Option<Uuid>,
         at: Timestamp,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Uuid>, Error> {
         let subject = format!("plans.subscription:{tenant}");
+        let mut voided = Vec::new();
         let current = crate::lifecycle::lock_subscription(connection, tenant).await?;
         let active = bought.state == PurchaseState::Active;
         let end = bought.expires_at.unwrap_or(at + Duration::from_hours(24 * 36500));
         match (current, active) {
-            (None, false) => return Ok(()),
+            (None, false) => return Ok(voided),
             (None, true) => {
                 let plan_id =
                     plan_id.ok_or_else(|| Error::internal("active purchase without a plan"))?;
@@ -465,6 +539,9 @@ impl PlansService {
                 if plan_id != sub.plan_id {
                     check_store_plan(connection, plan_id).await?;
                 }
+                // Cửa hàng thu tiền từ nay: kỳ còn mở của nhà vận hành (kỳ đầu, gia hạn, tỉ lệ) không còn đòi — không
+                // để job coi là nợ (khoá khách đã trả cửa hàng) hay nhắc trả lần hai.
+                voided = self.void_open_periods(connection, &sub).await?;
                 let before = SubscriptionSnapshot::of(&sub);
                 let from = sub.status.clone();
                 let renewing =
@@ -507,7 +584,7 @@ impl PlansService {
                 let revoke =
                     matches!(bought.state, PurchaseState::Refunded | PurchaseState::Revoked);
                 if from == "canceled" || !(revoke || sub.price_id.is_none()) {
-                    return Ok(());
+                    return Ok(voided);
                 }
                 let retention = connection
                     .find::<plan::Model>()
@@ -542,7 +619,8 @@ impl PlansService {
             }
         }
         let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
-        self.record(connection, actor, subject, &event).await
+        self.record(connection, actor, subject, &event).await?;
+        Ok(voided)
     }
 
     async fn status_event<C: Executor>(
@@ -607,6 +685,21 @@ impl PlansService {
             .page_by(purchase::Model::UPDATED_AT, |row| row.updated_at, purchase::Model::ID, page)
             .await
     }
+}
+
+/// Giao dịch `bought` đã cũ so với dòng mua `row` đang lưu của cùng chuỗi (thông báo đến trễ, gửi lại, bằng chứng cũ):
+/// - cùng giao dịch: đã hoàn tiền / thu hồi thì bản "còn hiệu lực" hay "hết hạn" của nó đến sau là cũ — không mở lại;
+/// - giao dịch khác: chỉ cũ khi dòng đang lưu còn hiệu lực, cùng sản phẩm, và hạn của `bought` sớm hơn (gia hạn cũ, hết hạn
+///   hay hoàn tiền của kỳ trước). Mua lại sau khi hoàn tiền / hết hạn, hay đổi sản phẩm (nâng / hạ gói trong cửa hàng —
+///   cùng chuỗi, hạn có thể sớm hơn) luôn áp.
+fn superseded(row: &purchase::Model, bought: &StorePurchase) -> bool {
+    if row.transaction_id == bought.transaction_id {
+        return matches!(row.state.as_str(), "refunded" | "revoked")
+            && matches!(bought.state, PurchaseState::Active | PurchaseState::Expired);
+    }
+    row.state == state_name(PurchaseState::Active)
+        && row.product_id == bought.product_id
+        && matches!((row.expires_at, bought.expires_at), (Some(stored), Some(sent)) if sent < stored)
 }
 
 /// Sản phẩm `product_id` của cửa hàng `store` đã nối, nếu có.

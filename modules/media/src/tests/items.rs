@@ -520,7 +520,8 @@ async fn job_don_thung_rac_va_mo_coi() {
         media.trash(&tenant, &ada, kept.id).await.unwrap();
 
         // Hôm nay: chưa quá hạn.
-        let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone());
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
         assert_eq!(
             media
                 .purge_expired(
@@ -685,8 +686,8 @@ async fn khoa_file_co_tien_to_khach() {
             autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
             "other",
             "Other",
-            autoxide_kernel::tenancy::TenantStatus::Active,
-            autoxide_kernel::tenancy::MAIN_PLACEMENT,
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let ada = editor();
@@ -743,7 +744,8 @@ async fn khoa_file_co_tien_to_khach() {
         let old = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 1_700_000_000, 0));
         let orphan = format!("tenants/{}/media/{}/{old}", other.id(), Uuid::now_v7());
         storage.put(&orphan, body(b"x")).await.unwrap();
-        let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone());
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
         assert_eq!(media.clean_orphans(&registry, Timestamp::now()).await.unwrap(), 0);
         assert!(storage.get(&orphan).await.unwrap().is_some());
         assert!(storage.get(&prefixed).await.unwrap().is_some());
@@ -757,7 +759,8 @@ async fn khoa_file_co_tien_to_khach() {
 #[tokio::test]
 async fn nguoi_ban_chi_thay_media_cua_minh() {
     use autoxide_kernel::access::{Grant, Principal, Scope};
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
     TestDatabase::run(async |test| {
         let (media, _, database) = service(test, limits()).await;
@@ -783,8 +786,11 @@ async fn nguoi_ban_chi_thay_media_cua_minh() {
         let of_a =
             media.upload(&tenant, &a, upload("a.png", "image/png"), body(&png)).await.unwrap().item;
         assert_eq!(of_a.org_id, Some(seller_a.as_uuid()));
-        let of_b =
-            media.upload(&tenant, &b, upload("b.png", "image/png"), body(&png)).await.unwrap().item;
+        let uploaded_b =
+            media.upload(&tenant, &b, upload("b.png", "image/png"), body(&png)).await.unwrap();
+        // Cùng nội dung với file của gian hàng A: không lộ file của A qua danh sách trùng.
+        assert!(uploaded_b.duplicates.is_empty(), "{:?}", uploaded_b.duplicates);
+        let of_b = uploaded_b.item;
         // Tải vào gian hàng người khác: 403.
         let mut elsewhere = upload("x.png", "image/png");
         elsewhere.org_id = Some(seller_a.as_uuid());

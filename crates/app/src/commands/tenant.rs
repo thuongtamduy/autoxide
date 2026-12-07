@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
-use autoxide_kernel::tenancy::{
+use autoxide_kernel::unstable::tenancy::{
     NewTenant, Tenant, TenantAdmin, TenantChanges, TenantFilter, TenantRelocations,
 };
 use autoxide_kernel::unstable::tenancy::{TenantMove, TenantMovePlan, TenantMoves};
@@ -198,8 +198,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             }
             None => Err("the kernel did not start its tenant services".to_owned()),
         };
-        runtime.close().await?;
-        Ok(outcome)
+        runtime.close_after(Ok(outcome)).await
     });
     match outcome {
         Ok(Ok(report)) => {
@@ -410,7 +409,7 @@ async fn set_read_only(
 /// Bản ghi gắn đơn vị ngoài cây, cho người đọc; `attached`: đã gắn về đơn vị này.
 fn describe_stray(
     tenant: &str,
-    units: &[autoxide_kernel::tenancy::StrayUnit],
+    units: &[autoxide_kernel::unstable::tenancy::StrayUnit],
     attached: Option<autoxide_kernel::tenancy::OrgId>,
 ) -> String {
     if units.is_empty() {
@@ -517,8 +516,8 @@ fn line(tenant: &Tenant) -> String {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::database::Database;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     use super::*;
@@ -593,7 +592,7 @@ mod tests {
             let url = test.extra_database().await.unwrap();
             let new = autoxide_host::tenancy::NewPlacement::new(
                 "spare",
-                autoxide_kernel::tenancy::PlacementKind::Dedicated,
+                autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
                 url.parse().unwrap(),
             );
             placements.add(new).await.unwrap();

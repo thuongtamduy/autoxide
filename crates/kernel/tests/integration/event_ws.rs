@@ -11,12 +11,15 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox, SignalTopics};
+use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantHint};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::event::SignalTopics;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantHint};
 use autoxide_testkit::{TestApp, TestDatabase};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde::Serialize;
@@ -538,6 +541,38 @@ async fn mat_quyen_thi_roi_chu_de_tin_hieu() {
         // Bob gõ: Ada không còn nhận.
         send(&mut bob, json!({"type": "typing", "topic": "notes.room:open"})).await;
         assert!(next(&mut ada, SHORT).await.is_none());
+    })
+    .await
+    .unwrap();
+}
+
+/// Đổi đăng ký liên tục không bắt máy chủ đọc bù liên tục: gửi lại đúng tập đang có thì giữ luồng (trả lời ngay); đổi tập
+/// thật thì mỗi lần mở luồng mới cách nhau ít nhất một giây (client gửi dồn phải chờ).
+#[tokio::test]
+async fn doi_dang_ky_lien_tuc_bi_gian_cach() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut ada = server.connect("ada", "names=notes.note_created").await.unwrap();
+        let started = std::time::Instant::now();
+        // Mười lần gửi lại đúng tập: không mở luồng mới nên không chờ (nếu mở, ít nhất chín quãng chờ một giây).
+        for _ in 0..10 {
+            send(&mut ada, json!({"type": "subscribe", "names": "notes.note_created"})).await;
+            assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "subscribed");
+        }
+        assert!(started.elapsed() < Duration::from_secs(5), "same set: {:?}", started.elapsed());
+
+        let started = std::time::Instant::now();
+        for _ in 0..2 {
+            send(&mut ada, json!({"type": "subscribe", "names": "notes.secret_created"})).await;
+            assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "subscribed");
+            send(&mut ada, json!({"type": "unsubscribe", "names": "notes.secret_created"})).await;
+            assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "subscribed");
+        }
+        // Bốn lần mở luồng mới: ít nhất ba quãng chờ một giây.
+        assert!(started.elapsed() >= Duration::from_secs(3), "changes: {:?}", started.elapsed());
+        // Vẫn nhận event bình thường sau đó.
+        server.note("after").await;
+        assert_eq!(titles(&mut ada, SHORT * 2).await, ["after"]);
     })
     .await
     .unwrap();

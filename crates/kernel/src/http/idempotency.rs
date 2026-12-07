@@ -39,6 +39,44 @@ const KEPT_HEADERS: [HeaderName; 6] = [
 #[derive(Debug, Clone, Copy)]
 pub(super) struct OutcomeUnknown;
 
+/// Marker on a response whose HTTP status reads as success but which carries a failure that will pass (an MCP
+/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC): the
+/// idempotency layer drops the run as for a 429 or 5xx, so sending again with the same key does the work.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RetryLater;
+
+/// Refusals caused by a state of the tenant's plan that will pass (a subscription locked to read-only, a module not
+/// in the plan yet): once it changes, the same command must run, so the refusal is not kept as the result.
+const PASSING_STATES: [&str; 2] = ["tenant_read_only", "module_not_enabled"];
+
+/// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
+/// refusal by a passing state of the plan, or a challenge the caller answers and retries (`step_up_required`,
+/// `insufficient_scope`). A run that ended so is not kept.
+pub(super) fn is_retryable(error: &Error) -> bool {
+    PASSING_STATES.contains(&error.code())
+        || error.challenge().is_some_and(answerable)
+        || StatusCode::from_u16(error.kind().status())
+            .is_ok_and(|status| status.is_server_error() || is_temporary(status))
+}
+
+/// A `WWW-Authenticate` challenge the caller answers and then retries the same command: a recent sign-in (RFC
+/// 9470 `insufficient_user_authentication`, our `step_up_required`) or a wider OAuth scope (`insufficient_scope`).
+/// Nothing ran; keeping the refusal would answer the retry with it for a day.
+fn answerable(challenge: &str) -> bool {
+    challenge.contains("insufficient_user_authentication")
+        || challenge.contains("insufficient_scope")
+}
+
+/// `error` as a response; marked [`RetryLater`] when it [`is_retryable`] but its status alone does not say so.
+pub(super) fn passing_refusal(error: Error) -> Response {
+    let retryable = is_retryable(&error);
+    let mut response = error.into_response();
+    if retryable {
+        response.extensions_mut().insert(RetryLater);
+    }
+    response
+}
+
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
 /// bloat from large responses (file reads over MCP...).
 const MAX_STORED_BODY: usize = 256 * 1024;
@@ -329,7 +367,13 @@ async fn settle(
     }
     // Lệnh chờ người duyệt (bước 51 P12): không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
-    if status.is_server_error() || is_temporary(status) || pending {
+    let retry_later = response.extensions().get::<RetryLater>().is_some()
+        || response
+            .headers()
+            .get_all(header::WWW_AUTHENTICATE)
+            .iter()
+            .any(|value| value.to_str().is_ok_and(answerable));
+    if status.is_server_error() || is_temporary(status) || pending || retry_later {
         // Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
         // được với cùng key khi hết giới hạn.
         return (response, abandon(settings, tenant, id, save_by).await);
@@ -552,6 +596,24 @@ fn hash(parts: &[&[u8]]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Lỗi tạm và lời từ chối người gọi trả lời được (xác nhận lại, xin thêm scope) không được giữ; lỗi cuối thì giữ.
+    #[test]
+    fn loi_tam_va_thach_thuc_khong_giu() {
+        assert!(is_retryable(&Error::unavailable("x", "Busy.")));
+        assert!(is_retryable(&Error::forbidden("tenant_read_only", "Locked.")));
+        let step_up = Error::unauthenticated("step_up_required", "Again.")
+            .with_challenge("Bearer error=\"insufficient_user_authentication\", max_age=900");
+        assert!(is_retryable(&step_up));
+        let scope = Error::forbidden("permission_denied", "No.")
+            .with_challenge("Bearer error=\"insufficient_scope\", scope=\"notes.write\"");
+        assert!(is_retryable(&scope));
+        assert!(!is_retryable(&Error::forbidden("permission_denied", "No.")));
+        assert!(!is_retryable(
+            &Error::unauthenticated("invalid_token", "Bad.").with_challenge("Bearer")
+        ));
+        assert!(!is_retryable(&Error::conflict("x.taken", "Taken.")));
+    }
 
     #[tokio::test]
     async fn thu_lai_khong_bat_dau_lan_nao_sau_han() {

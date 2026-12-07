@@ -209,10 +209,13 @@ pub(crate) async fn list_for(
             "must be `pending`, `approved`, `rejected`, `expired` or `used`",
         )]));
     }
+    // Lọc người xem trong SQL (`visible_to`, như trang danh sách): đọc 500 dòng mới nhất của khách rồi mới lọc trong bộ
+    // nhớ thì 500 yêu cầu mới hơn mà người gọi không thấy (một agent lặp mãi một lệnh) che hết yêu cầu của họ.
     let mut select = SqlQuery::select()
         .columns(COLUMNS)
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .cond_where(visible_to(principal))
         .order_by(Alias::new("id"), Order::Desc)
         .limit(500)
         .to_owned();

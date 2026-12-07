@@ -273,6 +273,12 @@ impl Modules {
             ));
             declared_settings.extend(declared);
         }
+        for module in &modules {
+            problems.extend(crate::tenancy::directory::reason_problems(
+                module.name(),
+                &module.manifest().cross_tenant,
+            ));
+        }
         // Một khoá chỉ ở một phạm vi của hệ cài đặt: tên cấu hình cấp khách không trùng khoá
         // cài đặt theo cây.
         let tenant_names: Vec<&'static str> =

@@ -41,9 +41,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
 
 use crate::service::BookingsService;
 use crate::settings::Settings;

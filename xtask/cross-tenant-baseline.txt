@@ -1,0 +1,4 @@
+# Lý do xuyên khách mà module khai (`CrossTenant::new("<module>.<lý do>", …)` trong `Manifest::cross_tenant`), luật
+# `cross-tenant` của `cargo xtask check` (xtask/src/cross_tenant.rs). Mỗi lý do cho module mở khách khác, quét mọi khách
+# hay mọi database: thêm một dòng ở đây là thay đổi chạm cách ly khách, phải qua kiểm độc lập (CLAUDE.md). Một khoá mỗi
+# dòng; khoá không còn module nào khai thì xoá dòng.

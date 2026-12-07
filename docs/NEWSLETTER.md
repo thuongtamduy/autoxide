@@ -226,7 +226,9 @@ confirmed before this version are written into the ledger by the hourly job
 - `GET /subscribers?email=&list_id=&status=&blocked=` — search by part of the address, list,
   subscription status, blocked or not.
 - `POST /subscribers/import` — up to 1000 people into lists as `confirmed`, with a required
-  `consent_source` (where they agreed). Someone who unsubscribed from a list stays unsubscribed.
+  `consent_source` (where they agreed). Someone who unsubscribed from a list stays unsubscribed, even
+  after a new sign-up request for that address that nobody confirmed (such a request that expires goes back
+  to `unsubscribed`).
 - `PATCH /subscribers/{id}` (`If-Match`) — name, language, attributes, `blocked`,
   `unsubscribe_list_ids`. `DELETE /subscribers/{id}` deletes them for good.
 

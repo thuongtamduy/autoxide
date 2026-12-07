@@ -15,9 +15,10 @@ use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::{Executor, Queries as _, TenantDb};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::unstable::reasons::ReasonCodes;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_organizations::api::OrgDirectory;
 use uuid::Uuid;
 
@@ -77,7 +78,7 @@ pub(crate) struct Parts {
     /// Chống spam cho form công khai (đăng ký báo có hàng lại).
     pub guard: Arc<autoxide_kernel::unstable::antispam::SpamGuard>,
     /// Link trong thư theo khách (`kernel.public_url`, `inventory.link.restock_confirm`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 /// Mọi việc của module. Không giữ database: database là của khách, đi theo `TenantContext` của
@@ -92,7 +93,7 @@ pub(crate) struct InventoryService {
     pub(crate) ledger: Option<Arc<dyn autoxide_ledger::api::Ledger>>,
     pub(crate) notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     pub(crate) guard: Arc<autoxide_kernel::unstable::antispam::SpamGuard>,
-    pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
+    pub(crate) links: autoxide_kernel::unstable::tenancy::SiteLinks,
     pub(crate) config: InventoryConfig,
 }
 

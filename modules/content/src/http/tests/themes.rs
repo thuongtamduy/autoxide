@@ -4,7 +4,8 @@
 
 use super::*;
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+use autoxide_kernel::tenancy::{OrgId, OrgTree};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
 #[tokio::test]
 async fn theme_ke_thua_theo_nut_va_kiem_token() {

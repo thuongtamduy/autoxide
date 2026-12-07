@@ -8,6 +8,7 @@
 use autoxide_compliance::api::testing::FakeConsentLedger;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::{Duration as Span, TimeUnit, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::FakeMailer;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -17,10 +18,11 @@ use autoxide_auth::api::{TenantAdmins, User, Users};
 use autoxide_compliance::api::{ComplianceRules, ConsentKey, ConsentLedger, ConsentSubject, Rule};
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::all_tenants;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{
@@ -425,6 +427,39 @@ async fn quang_cao_can_dong_y_kiem_lai_truoc_khi_gui_va_link_huy_nhan() {
         assert_eq!(answer.status_code(), StatusCode::NO_CONTENT);
         let ledger: &dyn ConsentLedger = fx.ledger.as_ref();
         let key = ConsentKey::new("marketing", "", "email");
+        assert!(!ledger.is_granted(DEFAULT_TENANT, &subject, &key).await.unwrap());
+        // Đồng ý lại rồi bấm lại đúng link cũ: vẫn rút được (mỗi lần bấm là một lần rút, không bị coi là gọi lại).
+        fx.ledger.allow(subject.clone(), key.clone());
+        let answer = fx.app.post("/api/v1/notifications/public/unsubscribe").json(json!({"token": token})).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT);
+        assert!(!ledger.is_granted(DEFAULT_TENANT, &subject, &key).await.unwrap());
+        // Lượt gửi chạy lại (lần trước đã đưa thư cho bộ gửi nhưng chưa kịp ghi kết quả): thư đầu đã đi với link cũ,
+        // link đó phải còn dùng được — không thay token mỗi lần thử.
+        fx.ledger.allow(subject.clone(), key.clone());
+        let tenant = fx.app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let message = transaction
+            .update::<crate::entity::Message>()
+            .set(crate::entity::Message::STATUS, "queued".to_owned())
+            .filter(crate::entity::Message::DEDUPE_KEY.eq("promo-3".to_owned()))
+            .returning()
+            .await
+            .unwrap()
+            .remove(0);
+        autoxide_kernel::job::JobQueue::new("notifications")
+            .enqueue(
+                &transaction,
+                &tenant,
+                &crate::service::Deliver { message_id: message.id },
+                autoxide_kernel::job::EnqueueOptions::default().unique_key("retry".to_owned()),
+            )
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(statuses(&fx.app, "promo-3").await["email"].0, "sent", "the retry ran");
+        let answer = fx.app.post("/api/v1/notifications/public/unsubscribe").json(json!({"token": token})).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
         assert!(!ledger.is_granted(DEFAULT_TENANT, &subject, &key).await.unwrap());
 
         // Gửi tay: quảng cáo cần thêm `notifications.send_marketing`.
@@ -892,8 +927,9 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
 
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(fx.app.database().clone())
-            .default_tenant();
+        let tenant =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(fx.app.database().clone())
+                .default_tenant();
         let outbox = autoxide_kernel::event::Outbox::standalone("kernel", []);
         let alice = Uuid::from_u128(2);
         let transaction = tenant.db().begin_write().await.unwrap();

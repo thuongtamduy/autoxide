@@ -23,7 +23,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::Registry;
 
-use autoxide_kernel::config::{LogConfig, LogFormat, LogLevel};
+use autoxide_kernel::host::config::{LogConfig, LogFormat, LogLevel};
 
 /// Error when enabling logging.
 #[derive(Debug)]

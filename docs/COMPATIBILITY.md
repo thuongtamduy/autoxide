@@ -235,18 +235,18 @@ more:
 | ---- | ------------ |
 | `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
 | `autoxide_kernel::error` | `Error` and its constructors |
-| `autoxide_kernel::access` | `Principal`, `Permission` and the scope types used to check a permission |
-| `autoxide_kernel::db` | `Record` (derive), `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants`, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations` |
+| `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
+| `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
-| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors and response types |
-| `autoxide_kernel::event` | `Outbox`, `EventInfo`, `Subscription`, `outbox_migration` |
-| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions` |
-| `autoxide_kernel::mcp` | declaring tools, prompts and resources |
-| `autoxide_kernel::config` | `Setting`, `ConfigReader` |
+| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
+| `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
+| `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `TenantSeed`, `TenantSetting` |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (upgrading a table to per-tenant keys) |
 | `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
 | `autoxide` | `Autoxide` |
@@ -297,17 +297,26 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 | ---- | ----- | ------- |
 | **Stable** | The items listed in [Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release, `#[deprecated]` for at least one minor release first |
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and the test kit | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
-| **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, transfer, migration, tenancy}`: backup and restore, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades). The last four are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
+| **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
 The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`, `voice`, `sms`, `push`,
 `payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
 `custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
-the advanced multi-tenant parts (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`)
-and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
+everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, distribution, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
+and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
 `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
 `numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,
 `phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`; the testkit fakes
-of `ai` are `autoxide_testkit::ai` behind the testkit feature `unstable`). The
+of `ai` are `autoxide_testkit::ai` behind the testkit feature `unstable`). Of `http`, `access` and `mcp` only the
+parts above are stable: `unstable::http` holds assembling the app (`build`, `Extras`, `AppRouter`, `lint`), cache and
+download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, dual control, the
+`Authenticator` a sign-in module publishes, OAuth access, step-up, sharing and `PostingVerifier`; `unstable::mcp`
+background tools and tool deprecations. Serving the app (`serve`, the health routes) is internal
+(`autoxide_host::http`). The data paths keep their stable part in
+place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`; `Sql`,
+`FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), the event catalog,
+dispatcher and stream hub (`unstable::event`), and the job worker, `JobRecord`, `runs` and `backlog`
+(`unstable::job`); the test-only handles are `autoxide_testkit::{all_tenants, control_plane}`. The
 full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có)
 (§2.1); before 1.0 every other item outside the stable list moves there too (the inventory is in
 [`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md), in Vietnamese). Moving an item to
@@ -334,7 +343,7 @@ Without the feature these paths do not exist, and the stable items that take or 
 (`Manifest::unstable`, the `StartContext` getters of experimental registries…) are not compiled either. Since
 0.22, `cargo semver-checks` runs with the default features, so the unstable tier is outside its report; `cargo
 xtask stable-signatures` checks that no stable item exposes an experimental type or a type of a library the kernel
-wraps (`xtask/wrapped-libraries.txt`) in the listed paths. The helpers of the benchmark data commands moved from
+wraps (`crates/cli/wrapped-libraries.txt`) in the listed paths. The helpers of the benchmark data commands moved from
 `autoxide_kernel::bench_seed` to `autoxide_testkit::bench_seed`. The old paths are listed in the changelog under
 **Breaking (Rust)**.
 
@@ -346,6 +355,40 @@ their constructor, add a `_ =>` arm when matching enums); adding a variant or a 
 this is done for the module contract (`Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `Manifest`
 has no public fields) and for some operations types; the rest of the stable tier gets it, with a check in
 `cargo xtask check`, before 1.0.
+
+#### Tenant isolation in the Rust API
+
+A module reaches the data of the tenant it is handed through `tenant.db()`, and the control-plane tables it owns
+through `ControlPlane`. Anything wider goes through a door with its own name:
+
+- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`, with a declared `CrossTenant`
+  reason (see below); of the database a job of the whole database runs on: `JobContext::all_tenants`; each counted in
+  `kernel_all_tenant_queries{module}`;
+- a data upgrade (`UpgradeContext::all_tenants`) rewrites the rows of every tenant by design, like a migration, and
+  takes a reason in a few words without declaring it;
+- opening another tenant, the platform tenant, every tenant, every database or every file store:
+  `unstable::tenancy::TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
+  `shared_file_store`, `every_file_store`), from `context.kernel::<TenantDirectory>()` or `DormantContext::tenants()`.
+  Each call takes a `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`, a key `<module>.<reason>` and a
+  sentence) that the module declares in `Manifest::cross_tenant`; a reason the module did not declare is refused when
+  the call runs, and every use is counted in `kernel_cross_tenant_access_total{module, kind}`.
+
+Building or changing a `TenantContext` is open only to the test kit (feature `testing`). `cargo autoxide check` builds
+each module on its own (`cargo check --lib`), so a module that uses such an item fails even when a workspace turns the
+feature on for its tests.
+
+Still open before 1.0 (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
+and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
+`JobContext::database` still reach a raw database, `Database::connect` is public and its raw connections open with the
+feature `unstable`, and `ControlPlane::all_tenants` and `JobContext::all_tenants` still take a free-form reason rather
+than a declared `CrossTenant` (`ControlPlane::sweep_all_tenants` already does). New code
+uses `TenantDirectory`; the rest leaves the module-facing API before 1.0.
+
+**What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a
+deliberate cross-tenant access visible (a named call, a declared reason, a metric, a list reviewed with every change).
+They are not a sandbox: a module runs inside the server process with the server's permissions, so a module written to
+do harm can get around them (read the process environment, open its own connection). Run only modules you trust.
+Running untrusted code in isolation is planned as WebAssembly plugins, after 1.0.
 
 ### TypeScript and Python SDKs
 

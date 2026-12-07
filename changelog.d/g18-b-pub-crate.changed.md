@@ -1,0 +1,1 @@
+- Narrowed the visibility of public items in `autoxide-kernel` that nothing outside the kernel uses to `pub(crate)`, and removed the ones that became dead code. This shrinks the Rust surface that the 1.0 stable-surface gate has to track; no runtime behavior changes.

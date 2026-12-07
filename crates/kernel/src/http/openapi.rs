@@ -27,6 +27,7 @@ mod document;
 mod lint;
 
 pub use document::OpenApiDocument;
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use lint::lint;
 pub(crate) use lint::{schema_conflicts, untranslated_text};
 

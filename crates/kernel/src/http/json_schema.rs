@@ -8,7 +8,7 @@ use serde_json::Value;
 /// type says less than the API promises — a `serde_json::Value` that is always one of a few shapes:
 ///
 /// ```
-/// use autoxide_kernel::http::JsonSchema;
+/// use autoxide_kernel::unstable::http::JsonSchema;
 ///
 /// fn answer() -> JsonSchema {
 ///     JsonSchema::new(serde_json::json!({

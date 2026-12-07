@@ -552,8 +552,8 @@ export type AssignRequest = {
   /** An active base plan. */
   plan_id: string;
   /**
-   * An active recurring price of that plan; without it, periods last a month and nothing is
-   * charged.
+   * An active recurring price of that plan; required when the plan is sold at a price (a plan
+   * without prices bills nothing, and its periods last a month).
    */
   price_id?: string | null;
   /** Start with the plan's free trial when the tenant never had one; default `true`. */
@@ -2910,13 +2910,11 @@ export type ChangePasswordRequest = {
 
 /** Move your tenant to another plan. */
 export type ChangeRequest = {
-  /** Replace the add-ons with these; leave out to keep them. */
-  addons?: AddonItem[] | null;
   /** Where billing reminders go. */
   billing_email?: string | null;
   /** An active base plan. */
   plan_id: string;
-  /** An active recurring price of that plan. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
 };
 
@@ -12702,6 +12700,8 @@ export type Data_RedirectResponse = {
     from_path: string;
     id: string;
     locale: string;
+    /** The organization unit whose website (and those of the units below it) the redirect serves. */
+    org_id?: string | null;
     /**
      * `auto` (made when a published address changed), `gone` (made when an entry was taken
      * down for good) or `manual`.
@@ -12964,7 +12964,8 @@ export type Data_RuleResponse = {
      * Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
      * `credential_revoked` (the API key that created or enabled it was revoked), or
      * `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-     * disabled or deleted; a person must check the rule and enable it again).
+     * disabled or deleted; a person must check the rule and enable it again), or
+     * `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
      */
     status_reason?: string | null;
     /** IANA time zone of the schedule. */
@@ -15322,7 +15323,7 @@ export type DayCount = {
   visitors: number;
 };
 
-/** A decimal number written as a string, like "12.5" or "-0.08": a dot before the fraction, no thousands separators, no exponent, at most 28 digits. */
+/** A decimal number written as a string, like "12.5" or "-0.08": a dot before the fraction, no thousands separators, no exponent, at most 28 significant digits. */
 export type DecimalString = string;
 
 /** A new delegation to a child tenant. */
@@ -16222,6 +16223,11 @@ export type GraphqlResponse = {
   data?: unknown;
   /** What failed. */
   errors?: GraphqlError[];
+  /**
+   * `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+   * name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+   */
+  extensions?: Record<string, unknown> | null;
 };
 
 /** A unit in a group. */
@@ -17184,17 +17190,23 @@ export type InvoicesExportRequest = {
 export type InvoicesLine = {
   description: string;
   discount: Money;
+  /** Excise tax of the line, already included in `net`; zero for goods without excise tax. */
+  excise?: Money;
   fixed_tax?: Money | null;
   item_ref?: string | null;
   kind: string;
   line_no: number;
-  /** Amount before taxes. */
+  /**
+   * Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+   * tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
+   */
   net: Money;
   /** The line's own price mode (`true`: its price includes tax); `null`: the document's. */
   prices_include_tax?: boolean | null;
   quantity: string;
   /** VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`. */
   rate_percent?: string | null;
+  /** VAT of the line (the excise tax is in `net`, see `excise`). */
   tax: Money;
   tax_category?: string | null;
   total: Money;
@@ -18088,14 +18100,17 @@ export type LedgerResolveRequest = {
    * due), `accept_received` (record the amount the partner collected for `payment_id`, even
    * when it differs from the amount due; a module that cannot use a short amount, such as a
    * subscription billing period, does not refund it on its own but reopens it as a
-   * `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+   * `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+   * `refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+   * payment, so no later refund pays it twice).
    */
   action: string;
   /** Up to 500 characters. */
   note?: string | null;
   /**
    * With `match` and `accept_received`: the payment the item is about (the one it names, if
-   * any), still waiting for its money and in the same currency.
+   * any), still waiting for its money where the money arrived (same bank account or payment
+   * partner) and in the same currency.
    */
   payment_id?: string | null;
 };
@@ -19258,6 +19273,7 @@ export type NewShippingZone = {
 export type NewTag = {
   /** A color of the fixed palette; `gray` by default. */
   color?: string | null;
+  /** At most 500 characters. */
   description?: string | null;
   /** 1 to 50 characters; unique in the tenant, ignoring case and accents. */
   name: string;
@@ -26351,6 +26367,8 @@ export type Page_RedirectResponse = {
     from_path: string;
     id: string;
     locale: string;
+    /** The organization unit whose website (and those of the units below it) the redirect serves. */
+    org_id?: string | null;
     /**
      * `auto` (made when a published address changed), `gone` (made when an entry was taken
      * down for good) or `manual`.
@@ -26551,7 +26569,8 @@ export type Page_RuleResponse = {
      * Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
      * `credential_revoked` (the API key that created or enabled it was revoked), or
      * `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-     * disabled or deleted; a person must check the rule and enable it again).
+     * disabled or deleted; a person must check the rule and enable it again), or
+     * `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
      */
     status_reason?: string | null;
     /** IANA time zone of the schedule. */
@@ -28757,17 +28776,20 @@ export type PreviewToken = {
 
 /** A new price of a plan. */
 export type PriceRequest = {
-  /** Amount per period (`recurring`) or per unit above `included` (`metered`); not negative. */
+  /** Amount per period; not negative. */
   amount: Money;
-  /** With `metered`: use included each period; default 0. */
+  /** Use included each period: only meaningful for a price by use (not billed yet); default 0. */
   included?: number;
   /** `month` or `year`. */
   interval: string;
   /** 1 to 12; default 1. */
   interval_count?: number;
-  /** `recurring` or `metered`. */
+  /**
+   * `recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused
+   * (`plans.metered_not_billed`).
+   */
   kind: string;
-  /** With `metered`: the metered limit charged for, e.g. `kernel.api_requests`. */
+  /** Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit. */
   limit_key?: string | null;
   /** Tax category, when known. */
   tax_category?: string | null;
@@ -29892,7 +29914,7 @@ export type ProvisioningRequest = {
   placement?: string | null;
   /** An active base plan. */
   plan_id: string;
-  /** An active recurring price of that plan. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
   /** Add the sample data of the modules the plan turns on; default: the plan's `sample_data`. */
   sample_data?: boolean | null;
@@ -30724,6 +30746,11 @@ export type RedirectRequest = {
   from_path: string;
   /** Language; omitted: the default language. */
   locale?: string | null;
+  /**
+   * Organization unit whose website gets the redirect (it also applies to the websites of the units
+   * below it); omitted: the root, every website of the tenant.
+   */
+  org_id?: string | null;
   /** 301 (default), 302, 307, 308, or 410. */
   status_code?: number;
   /** Target entry; give this or `to_url` (neither for 410). */
@@ -30739,6 +30766,8 @@ export type RedirectResponse = {
   from_path: string;
   id: string;
   locale: string;
+  /** The organization unit whose website (and those of the units below it) the redirect serves. */
+  org_id?: string | null;
   /**
    * `auto` (made when a published address changed), `gone` (made when an entry was taken
    * down for good) or `manual`.
@@ -31388,7 +31417,8 @@ export type RuleResponse = {
    * Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
    * `credential_revoked` (the API key that created or enabled it was revoked), or
    * `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-   * disabled or deleted; a person must check the rule and enable it again).
+   * disabled or deleted; a person must check the rule and enable it again), or
+   * `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
    */
   status_reason?: string | null;
   /** IANA time zone of the schedule. */
@@ -32664,7 +32694,7 @@ export type SignupBody = {
   party_type?: string | null;
   /** Code of an active base plan open to sign-up (`self_signup` in `GET /catalog`). */
   plan_code: string;
-  /** An active recurring price of that plan; default: none chosen yet. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
   /** Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`. */
   slug: string;
@@ -33786,7 +33816,7 @@ export type SyncResourceView = {
 /** Changes to a tag; omitted fields stay. */
 export type TagChanges = {
   color?: string | null;
-  /** `""` clears it. */
+  /** At most 500 characters; `""` clears it. */
   description?: string | null;
   name?: string | null;
 };
@@ -44136,6 +44166,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -48291,6 +48322,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -52530,6 +52562,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

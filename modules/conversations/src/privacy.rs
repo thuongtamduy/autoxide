@@ -55,7 +55,7 @@ impl EventHandler for ConversationsService {
 /// cấp cho job dọn theo hạn.
 pub(crate) struct DormantPrivacy {
     /// Kho dùng chung (của `files` đang bật, hay `files` "nghỉ" tự mở) — đọc lúc xử lý.
-    pub tenancy: autoxide_kernel::tenancy::DatabaseRegistry,
+    pub tenancy: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     /// Bộ nối thoại của module đang bật, để xoá bản ghi ở nhà cung cấp.
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
 }
@@ -87,7 +87,7 @@ pub(crate) struct ProviderCopies {
 }
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::tenancy::BeforeTenantErased for ProviderCopies {
+impl autoxide_kernel::unstable::tenancy::BeforeTenantErased for ProviderCopies {
     async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
         crate::voice::recordings::erase_provider_copies(&self.voice, tenant).await.map(|_| ())
     }

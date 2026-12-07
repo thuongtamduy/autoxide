@@ -2,7 +2,8 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::config::{Origin, SettingValue, render_config_manifest, render_env_example};
+use autoxide_host::config::{render_config_manifest, render_env_example};
+use autoxide_kernel::unstable::config::{Origin, SettingValue};
 
 use super::report_invalid_configuration;
 use crate::settings;
@@ -79,7 +80,7 @@ fn render_values(values: &[SettingValue]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     fn values(pairs: &[(&str, &str)]) -> Vec<SettingValue> {
         settings::read(&ConfigSource::from_pairs(pairs.iter().copied())).unwrap().values

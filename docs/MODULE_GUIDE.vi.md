@@ -85,9 +85,9 @@ Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`
 
 | Đóng góp `dyn …` |
 | --- |
-| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
-| `tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
-| `privacy::PersonalData`, `access::PostingVerifier` |
+| `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
+| `unstable::tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
+| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
 | `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
 | `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
@@ -224,6 +224,23 @@ Insert dòng của khách khác bị từ chối; module không tự viết `ten
 job vào hàng đợi bằng `JobQueue::enqueue(…, tenant, …)` trong transaction của thay đổi; việc dọn
 dẹp quét mọi khách dùng `enqueue_database` và một index `_sweep_idx`.
 
+**Chạm khách khác.** Job của cả database quét dòng của mọi khách dùng `job.all_tenants("lý do")`. Mọi việc xuyên
+khách khác (mở khách mà một dòng vừa quét thuộc về, gửi thư hệ thống dưới khách nền tảng, kiểm mọi database) đi qua
+`TenantDirectory` (`context.kernel::<TenantDirectory>()`, hạng thử nghiệm) với lý do module khai:
+
+```rust
+use autoxide_kernel::tenancy::CrossTenant;
+
+const EXPIRE: CrossTenant = CrossTenant::new("notes.expire", "Expire old notes of every tenant.");
+
+// Trong `manifest()`: Manifest::new("notes", "…").cross_tenant([EXPIRE])
+let tenant = directory.open_other_tenant(tenant_id, &EXPIRE).await?;
+```
+
+Lý do không khai trong `Manifest::cross_tenant` bị từ chối khi lời gọi chạy. Trong repo này mỗi lý do mới còn phải ghi
+vào `xtask/cross-tenant-baseline.txt` và qua kiểm độc lập. Các luật này chặn sơ ý, không cô lập module
+([Chính sách tương thích](COMPATIBILITY.vi.md#cách-ly-khách-trong-rust-api)).
+
 **Khách mới bắt đầu với gì.** Dữ liệu khách cần trước request đầu tiên (role `admin`, dòng khoá,
 bộ đếm) do một `TenantSeed` module đóng góp trong `start` tạo (`context.contribute::<dyn TenantSeed>(…)`), chạy khi tạo
 khách. Nó phải chạy lại được:
@@ -272,9 +289,13 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 
 - **Cột.** Thêm `org_id` (UUID) vào bảng, kèm index `(tenant_id, org_id, id)`; dòng có sẵn thuộc nút
   gốc: `UPDATE … SET org_id = tenant_id` trong migration.
-- **Permission.** Khai permission bằng `.scoped()`:
-  `Permission::new("notes.read", "…").scoped()`. Chỉ permission theo nút mới cấp được hẹp hơn toàn
-  khách; permission không theo nút (cài đặt, danh mục) luôn có hiệu lực toàn khách.
+- **Permission.** Khai bằng `ScopedPermission`:
+  `pub const NOTES_READ: ScopedPermission = ScopedPermission::new("notes.read", "…");` (liệt kê trong
+  manifest bằng `NOTES_READ.permission()`). Chỉ permission theo nút mới cấp được hẹp hơn toàn khách;
+  permission không theo nút (cài đặt, danh mục) luôn có hiệu lực toàn khách. `ScopedPermission` không có
+  `require` / `has`: có quyền ở một nút nào đó không nói gì về bản ghi đang xét. Handler có thể từ chối
+  sớm bằng `principal.may_attempt(&NOTES_WRITE)?`; service vẫn kiểm nút của bản ghi (bên dưới).
+  `cargo xtask check` (luật `scoped-check`) báo crate chỉ kiểm "có ở đâu đó".
 - **Danh sách.** Giới hạn truy vấn theo phạm vi của người gọi:
 
   ```rust
@@ -283,14 +304,17 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
   ```
 
   Truyền `None` cho cột người sở hữu khi bản ghi không có người sở hữu; `own` khi đó hiểu như `unit`.
-- **Một bản ghi.** Đọc bằng `principal.require_at(read, &NOTES_READ, OrgTarget::new(org, owner))` và
+- **Một bản ghi.** Đọc bằng `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))`
+  (`OrgTarget::unowned(org)` cho loại không có cột người sở hữu; với `owned`, bản ghi không có người sở
+  hữu là của không ai, nên độ sâu `own` không với tới — giống danh sách) và
   trả 404 khi nó báo `org_out_of_scope` — không bao giờ lộ bản ghi tồn tại. Ghi bằng
   `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **trong** transaction ghi: nó còn
   từ chối nút đang chờ duyệt, tạm khoá, lưu trữ hay nằm dưới một nút như vậy (`org_frozen`). Job và
   bộ nhận event, vốn không có `Principal`, gọi `OrgTree::ensure_writable(&transaction, tenant.id(),
   org)`.
-- **Tạo mới.** Người gọi nêu nút (`org_id`); ngoài phạm vi là `403 org_out_of_scope`. Không nêu thì
-  lấy nút duy nhất của họ (hay gốc khi phạm vi là toàn khách), và bắt họ chọn khi họ làm ở nhiều nút.
+- **Tạo mới.** Người gọi nêu nút (`org_id`); ngoài phạm vi là `403 org_out_of_scope`. Không nêu thì dùng
+  `principal.default_unit(&NOTES_WRITE)?`: nút duy nhất của họ, gốc khi phạm vi là toàn khách (nút rào
+  của API key gắn một nhánh), và 422 `org_required` khi họ làm ở nhiều nút.
 - **Cài đặt kế thừa theo cây** (múi giờ, tiền tệ, ngôn ngữ, chính sách của module): khai trong
   `Manifest::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
   .with_schema(r#"{"type":"integer","minimum":0}"#).checked(check)`, key mang tiền tố của module,
@@ -301,7 +325,7 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
   trị này vào bảng của mình.
 - **Dữ liệu riêng mà nút ghi đè** (giá do chuỗi đặt, một cửa hàng đổi): giữ một dòng cho mỗi nút có
   đặt, đọc chuỗi tổ tiên của nút bằng `OrgTree::ancestors` (gần nhất trước) và lấy giá trị gần nhất
-  bằng `tenancy::nearest` — một câu đọc chuỗi, một câu đọc các dòng.
+  bằng `unstable::tenancy::nearest` — một câu đọc chuỗi, một câu đọc các dòng.
 - **Bài rò rỉ giữa hai nhánh.** Cho hai người độ sâu `subtree` ở hai nút anh em bằng
   `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])`, dựng cây bằng
   `OrgTree`, ghi dữ liệu ở một nhánh, và kiểm nhánh kia không thấy gì:
@@ -317,13 +341,13 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 
 Nhân sự nền tảng tách được một nhánh của khách thành khách riêng, hoặc gộp khách
 (`autoxide tenant split|merge`, [DEPLOY.vi.md](DEPLOY.vi.md#tách-một-nhánh-thành-khách-riêng-và-gộp-khách)).
-Khai cách từng bảng cấp khách của module đi theo trong `Manifest::relocation`; bảng quên khai được
+Khai cách từng bảng cấp khách của module đi theo trong `Manifest::relocation` (hạng thử nghiệm: crate bật feature `unstable` của kernel); bảng quên khai được
 suy từ cột (có `org_id`: theo nút; không thì ở lại) và test đầu-cuối của binary hỏng cho tới khi
 bạn khai.
 
 ```rust
-fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-    autoxide_kernel::tenancy::Relocation::new()
+fn relocation(&self) -> autoxide_kernel::unstable::tenancy::Relocation {
+    autoxide_kernel::unstable::tenancy::Relocation::new()
         .by_org(&["shop_orders"])                          // đi theo nút ở `org_id`
         .follow("shop_order_lines", "order_id", "shop_orders") // đi theo dòng cha
         .copy_on_split(&["shop_settings"])                 // cấu hình: khách mới nhận bản sao
@@ -531,7 +555,7 @@ module), các loại số liệu nó sinh (`FactKind::new("notes.created_count",
 hay ID người dùng.
 
 **Gửi bản ghi xuống khách con.** Khách cha (trụ sở của chuỗi) đẩy được một bản ghi (danh mục, bảng giá) xuống các khách
-con, kể cả khách ở database khác: thêm `tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
+con, kể cả khách ở database khác: thêm `unstable::tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
 `start`, `publish` trong transaction ghi bản ghi của khách cha, và khai `distributor.job("<module>.distribute", apply)` ở
 `StartContext::job`. `DistributionApply` của module ghi bản sao ở khách con qua service của chính module và phải chạy lại
 được: tìm bản sao bằng `item.reference()`, chỉ cập nhật khi `item.version` mới hơn phiên bản bản sao đang giữ.
@@ -563,7 +587,8 @@ Trả một giá trị có kiểu (struct derive `Schema`, `Page<T>`, hay `autox
 (`mcp-tool-contract`).
 
 Tool bắt đầu việc chạy nền (xuất, nhập dữ liệu) khai cách theo dõi bằng
-`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` cùng các trạng thái
+`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` (thử nghiệm:
+`unstable::mcp::Background`, feature `unstable` của kernel) cùng các trạng thái
 `working`, `completed`, `cancelled` (`cancel_with("<tool huỷ>")` khi dừng được): client MCP nhận task rồi hỏi bằng
 `tasks/get`. Tool có thể hỏi người dùng các trường phẳng mà lần gọi bỏ trống bằng
 `.asks_for(&["title"], "What should the note be called?")` — không bao giờ hỏi mật khẩu, key hay thông tin thanh toán.
@@ -796,7 +821,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
   `cargo run -p autoxide -- config --env-example > .env.example`.
 - Việc nền: `StartContext::job` (bộ chạy), `Manifest::schedules` (job định kỳ), và
   `context.kernel::<JobQueue>()?` để đưa job vào hàng đợi.
-- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits`.
+- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits` (thử nghiệm: `unstable::http::BodyLimit`, feature `unstable` của kernel).
 - Cấu hình giao diện cần (ngôn ngữ, giới hạn tải lên…) khai trong `StartContext::client_config`: một
   `ClientSection::new(&value)` của struct `Serialize + ToSchema` có trường đơn giản. Nó hiện dưới
   tên module trong `GET /api/v1/kernel/client-config`, endpoint không cần đăng nhập — chỉ đưa giá
@@ -896,7 +921,9 @@ let client = app.mcp("ada").await.unwrap();             // một client MCP th�
 let result = client.call_tool(tool("notes.list_notes", json!({}))).await.unwrap();
 ```
 
-`app.database()`, `app.modules()` và `app.api::<dyn Trait>()` cho truy cập phần còn lại.
+`app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()` (chạy job tới hạn một lượt), `app.module_names()` và
+`app.control_plane_tables()` cho truy cập phần còn lại; `app.modules()` và `app.registry()` cần feature `unstable` của
+testkit.
 `modules/notes/src/tests.rs` là ví dụ đầy đủ. Thứ gì ghi đồng thời (tên không trùng, token
 dùng một lần, bộ đếm) cần một test đồng thời.
 
@@ -960,7 +987,7 @@ Hai loại thư viện:
 
 Thư viện khác (`reqwest`, `image`, `argon2`…) là việc riêng của module: module tự khai, tự nâng, và
 không để kiểu của chúng lọt ra `api`. Danh sách thư viện đã bọc nằm ở một file,
-`xtask/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
+`crates/cli/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
 (`Database::read()` cũ, `StartContext::routes`, kiểu `http` của testkit…) trong lúc các module chuyển sang
 lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch, và 1.0 chỉ phát hành khi chúng đã ra khỏi phần
 công khai hạng ổn định.
@@ -999,7 +1026,7 @@ Luật core tự giữ:
       hậu quả lâu dài chống trùng bằng `reference`
 - [ ] Bảng cấp khách hàng có `tenant_id` đứng đầu mọi khoá và index; mọi truy vấn qua `tenant.db()`;
       `seed_tenant` chạy lại được; có bài rò rỉ (`leak_check`)
-- [ ] Dữ liệu theo nút: `org_id`, permission `.scoped()`, danh sách bằng `principal.scope`, ghi bằng
+- [ ] Dữ liệu theo nút: `org_id`, `ScopedPermission`, danh sách bằng `principal.scope`, ghi bằng
       `require_write_at` trong transaction; có bài rò rỉ giữa hai nhánh (`branch_leak_check`)
 - [ ] Khai tính năng và hạn mức; hạn mức giữ chỗ trước khi ghi, xác nhận hay trả lại sau
 - [ ] Test trên cả hai database, kể cả ghi đồng thời

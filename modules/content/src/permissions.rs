@@ -152,6 +152,53 @@ pub(crate) fn not_owner() -> Error {
     )
 }
 
+/// Người gọi có thấy trang cha `parent` không: trang đang công khai (ai cũng thấy; vd trang của nút cấp
+/// trên hiện trên website của người gọi), trang của chính họ, hay trong phạm vi `content.read` theo nút
+/// (không có `content.read`: phạm vi viết của họ).
+pub(crate) async fn parent_visible(
+    principal: &Principal,
+    tenant: &TenantContext,
+    parent: &Entry,
+) -> Result<bool, Error> {
+    if parent.status == "published" || owns(principal, parent) {
+        return Ok(true);
+    }
+    // Không có `content.read`: thấy được thứ mình viết được (phạm vi của chính việc viết quyết).
+    let need = if principal.has(&CONTENT_READ) { Need::Read } else { Need::Write };
+    match require_org(principal, tenant, parent, need).await {
+        Ok(()) => Ok(true),
+        // Nút đang khoá: vẫn thấy, chỉ không viết được — việc viết báo lỗi riêng.
+        Err(error) if error.code() == "org_frozen" => Ok(true),
+        Err(error)
+            if error.code() == "content.not_found"
+                || error.code() == "org_out_of_scope"
+                || error.code() == "content.not_owner" =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Kiểm trang cha `parent` khi đặt một trang dưới nó: `Ok(false)` khi người gọi không được thấy nó (báo
+/// như không có, không lộ nó tồn tại), `Err(not_owner)` khi thấy mà không được đặt trang dưới nó.
+pub(crate) async fn check_parent_access(
+    principal: &Principal,
+    tenant: &TenantContext,
+    parent: &Entry,
+) -> Result<bool, Error> {
+    if !parent_visible(principal, tenant, parent).await? {
+        return Ok(false);
+    }
+    match require_parent(principal, parent) {
+        Ok(()) => Ok(true),
+        // Người không có `content.read` chỉ thấy bài của mình và bài đang công khai: bản nháp của
+        // người khác như không có.
+        Err(_) if !principal.has(&CONTENT_READ) && parent.status != "published" => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Việc cần làm trên một mục, để chọn permission khi kiểm phạm vi theo nút.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Need {
@@ -165,6 +212,19 @@ pub(crate) enum Need {
 pub(crate) fn target(tenant: &TenantContext, entry: &Entry) -> OrgTarget {
     let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
     OrgTarget::new(org, entry.created_by)
+}
+
+/// Nút của website nút `org` và các nút cấp trên (gần nhất trước): thứ một trang của nút `org` được dùng
+/// (trang cha, khu dùng chung). Nút không còn trong cây: rỗng.
+pub(crate) async fn website_lineage(
+    tenant: &TenantContext,
+    org: OrgId,
+) -> Result<Vec<uuid::Uuid>, Error> {
+    match autoxide_kernel::unstable::tenancy::Site::of(tenant, org).await {
+        Ok(site) => Ok(site.lineage_ids()),
+        Err(error) if error.code() == "site_not_found" => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Permission dùng cho việc `need` của `principal` (bản `_own` khi chỉ có bản đó).

@@ -2,9 +2,10 @@
 //! cả hai chiều, trên database test đang chọn (gate chạy cả SQLite và Postgres).
 
 use super::*;
-use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::all_tenants;
 
 const INSERT_OLD: &str = "INSERT INTO shipping_carrier_accounts \
@@ -45,14 +46,13 @@ async fn tai_khoan_cu_chuyen_dung_sandbox_sang_environment_va_nguoc_lai() {
         let app = app(test).await;
         let database = app.database();
         let all = crate::migration::all();
-        assert_eq!(
-            all.last().map(|m| m.name().to_owned()).as_deref(),
-            Some("m0007_carrier_environment")
-        );
+        // Các migration sau m0007 (index, bảng giới hạn) nằm sau: lùi / tiến tới trước m0007, đi qua cả chúng.
+        let at = all.iter().position(|m| m.name() == "m0007_carrier_environment").unwrap();
+        let back = u32::try_from(all.len() - at).unwrap();
         let migrator = Migrator::new(vec![ModuleMigrations::new("shipping", all)]).unwrap();
 
-        // Lùi một bước: schema cũ có `sandbox`, chưa có `environment`.
-        migrator.down(database, "shipping", 1).await.unwrap();
+        // Lùi tới trước m0007: schema cũ có `sandbox`, chưa có `environment`.
+        migrator.down(database, "shipping", back).await.unwrap();
         insert_old(&app, "a-live", false).await;
         insert_old(&app, "b-test", true).await;
 
@@ -68,7 +68,7 @@ async fn tai_khoan_cu_chuyen_dung_sandbox_sang_environment_va_nguoc_lai() {
         );
 
         // Lùi lại: khôi phục đúng cờ.
-        migrator.down(database, "shipping", 1).await.unwrap();
+        migrator.down(database, "shipping", back).await.unwrap();
         let flags = column_of(&app, "sandbox").await;
         let truthy = |value: &str| matches!(value, "1" | "true" | "t");
         assert_eq!(

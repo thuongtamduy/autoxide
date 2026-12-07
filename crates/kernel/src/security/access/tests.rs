@@ -131,3 +131,47 @@ fn grants_dong_voi_key_chi_ban_ghi_da_chon() {
     let fenced_user = owner.clone().with_record_fence(["notes.read".to_owned()]);
     assert_eq!(fenced_user.grants(&READ), owner.grants(&READ));
 }
+
+// Vào chỉ đọc ("xem như", hỗ trợ chỉ đọc): mọi method ghi bị từ chối trước handler, kể cả endpoint chỉ đòi quyền
+// đọc; method đọc vẫn qua. Người vào bình thường không bị chặn.
+#[test]
+fn vao_chi_doc_chan_moi_method_ghi() {
+    use axum::http::Method;
+    let normal = Principal::new(Uuid::now_v7(), ["notes.read".to_owned()]);
+    let viewer = normal.clone().viewed_by(Uuid::now_v7());
+    assert!(viewer.is_read_only());
+    for method in [Method::GET, Method::HEAD, Method::OPTIONS] {
+        assert!(viewer.ensure_may_write(&method).is_ok(), "{method} must pass");
+    }
+    for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+        let error = viewer.ensure_may_write(&method).unwrap_err();
+        assert_eq!(error.code(), "read_only_access", "{method} must be refused");
+        assert!(normal.ensure_may_write(&method).is_ok(), "{method} by a normal caller passes");
+    }
+    // Bản chụp cho job giữ cờ chỉ đọc.
+    assert!(viewer.snapshot().restore().ensure_may_write(&Method::POST).is_err());
+}
+
+mod principal;
+mod tree;
+mod values;
+
+// Luật tự động và việc chạy sau từ bản chụp không phải phiên đăng nhập của người: chỗ "chỉ phiên của chính người"
+// (duyệt, tạo credential) từ chối chúng mà không phải tự nhớ loại từng đường vào.
+#[test]
+fn luat_tu_dong_va_job_khong_phai_phien() {
+    use crate::access::oauth::Credential;
+    let person = Principal::new(Uuid::now_v7(), ["notes.read".to_owned()]);
+    assert!(person.is_session());
+    let run = Uuid::now_v7();
+    let rule = person.clone().with_access(AccessPath::Automation(run));
+    assert_eq!(rule.credential(), Credential::Automation(run));
+    assert!(!rule.is_session());
+    assert_eq!(rule.credential_id(), None);
+    let job = person.snapshot().restore();
+    assert_eq!(job.credential(), Credential::Job);
+    assert!(!job.is_session());
+    assert!(!job.snapshot().restore().is_session(), "a job queued by a job is still a job");
+    let key = Uuid::now_v7();
+    assert_eq!(person.via_api_key(key).snapshot().restore().credential(), Credential::ApiKey(key));
+}

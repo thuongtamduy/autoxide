@@ -183,9 +183,10 @@ impl NewsletterService {
     }
 
     pub(crate) async fn find_list(&self, tenant: &TenantContext, id: Uuid) -> Result<List, Error> {
+        // Bản mới nhất: gửi chiến dịch, job gửi và trả về sau khi sửa dựa vào nó; danh sách vừa tạo phải thấy ngay.
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<ListRow>()
             .filter(ListRow::ID.eq(id))
             .one()

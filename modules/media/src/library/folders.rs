@@ -276,17 +276,26 @@ impl MediaService {
         }
         let folders =
             transaction.find::<FolderRow>().filter(FolderRow::PARENT_ID.eq(id)).count().await?;
-        let items =
-            transaction.find::<item::Model>().filter(item::Model::FOLDER_ID.eq(id)).count().await?;
+        let in_folder = || transaction.find::<item::Model>().filter(item::Model::FOLDER_ID.eq(id));
+        let items = in_folder().count().await?;
         if folders + items > 0 {
+            // Số item chỉ đếm item người gọi được thấy: không lộ thư viện của đơn vị khác.
+            let visible = match principal.scope(
+                &MEDIA_READ,
+                item::Model::ORG_ID,
+                Some(item::Model::UPLOADED_BY),
+            ) {
+                Ok(scope) => in_folder().filter(scope).count().await?,
+                Err(_) => 0,
+            };
             transaction.rollback().await?;
             return Err(Error::conflict(
                 "media.folder_not_empty",
-                "The folder still holds {folders} folders and {items} items (items in the trash \
-                 count too). Move or delete them first.",
+                "The folder still holds {folders} folders and {items} items you can see (items in \
+                 the trash, and items of other units, count too). Move or delete them first.",
             )
             .with_param("folders", folders)
-            .with_param("items", items));
+            .with_param("items", visible));
         }
         let event = events::FolderDeleted(Change::deleted(snapshot(&folder)));
         let actor = Actor::from(principal);

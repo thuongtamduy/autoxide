@@ -319,9 +319,14 @@ impl ContentService {
                 .check_body(tenant, "page", &candidate, &mut problems)
                 .await
                 .map_err(|error| (tries, error))?;
-            self.check_records(tenant, &info.records, &mut problems)
-                .await
-                .map_err(|error| (tries, error))?;
+            self.check_records(
+                tenant,
+                crate::permissions::target(tenant, &current).org,
+                &info.records,
+                &mut problems,
+            )
+            .await
+            .map_err(|error| (tries, error))?;
             let media = info.media_ids.iter().map(|id| ("body".to_owned(), *id)).collect();
             self.check_media_ids(tenant, media, false, &mut problems)
                 .await

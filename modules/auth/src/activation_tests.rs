@@ -4,6 +4,7 @@
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -485,8 +486,9 @@ async fn khong_sua_role_minh_giu_va_kich_hoat_dong_thoi() {
 /// Cặp quyền xung đột do module khai (bước 54 P7): lưu role giữ cả hai thì vẫn lưu, câu trả lời cảnh báo.
 #[tokio::test]
 async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
-    use autoxide_kernel::access::{Permission, PermissionConflict};
+    use autoxide_kernel::access::Permission;
     use autoxide_kernel::module::{Manifest, Module};
+    use autoxide_kernel::unstable::access::PermissionConflict;
     const SUPPLIERS: Permission =
         Permission::new("buying.suppliers", "Create suppliers for buying.");
     const PAY: Permission =
@@ -729,7 +731,8 @@ async fn xoa_tai_khoan_rut_yeu_cau_kich_hoat_dang_cho() {
 /// dù sau đó dựng lại quyền ngoài request (không biết địa chỉ) sẽ coi điều kiện là thoả.
 #[tokio::test]
 async fn nguoi_duyet_xet_theo_quyen_luc_bam_duyet() {
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
     TestDatabase::run(async |test| {
         let (app, services) = crate::http::test_support::app_built(test, false, |builder| {
             builder

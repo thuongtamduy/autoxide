@@ -4,10 +4,11 @@
 //! xác nhận lại xong thì làm được; luật tự động bị chặn (`step_up_not_automatable`); người gọi không gắn `StepUp`
 //! (API key, job) không bị hỏi.
 
-use autoxide_kernel::access::{AccessPath, Principal, Scope, StepUp};
+use autoxide_kernel::access::{AccessPath, Principal, Scope};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::StepUp;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};

@@ -3,6 +3,7 @@
 use super::*;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 /// Loại của mọi job đang có trong hàng đợi của module.
 async fn job_kinds(database: &Database) -> Vec<String> {
@@ -82,7 +83,7 @@ async fn anh_thu_nho_theo_phien_ban() {
         assert_eq!(
             media
                 .clean_orphans(
-                    &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                     Timestamp::now() + Duration::from_hours(24 * 2),
                 )
                 .await

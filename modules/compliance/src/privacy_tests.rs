@@ -8,6 +8,7 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::Serialize;
@@ -402,7 +403,7 @@ async fn so_yeu_cau_chu_the_han_la_du_lieu_va_xoa_gia_tri() {
         };
         ledger
             .grant(
-                autoxide_kernel::tenancy::DEFAULT_TENANT,
+                autoxide_kernel::unstable::tenancy::DEFAULT_TENANT,
                 email.clone(),
                 ConsentKey::new("marketing", "", "email"),
                 evidence,
@@ -439,6 +440,12 @@ async fn so_yeu_cau_chu_the_han_la_du_lieu_va_xoa_gia_tri() {
             .await
             .unwrap();
         assert!(rows.iter().all(|row| row.subject_value.is_none()), "{rows:?}");
+        // Xoá / rút qua kênh khác phải rút luôn đồng ý (giữ khoá băm làm bằng chứng): không thì quảng cáo vẫn gửi
+        // tới địa chỉ đó, vì bên gửi hỏi sổ bằng chính địa chỉ nó còn giữ.
+        let marketing = ConsentKey::new("marketing", "", "email");
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+        assert!(!ledger.is_granted(tenant, &email, &marketing).await.unwrap());
+        assert_eq!(events(app.database(), "compliance.consent_withdrawn").await, 1);
         let (status, problem) =
             call(&app, "POST", &format!("/subject-requests/{id}/fulfil"), "admin", Some(json!({}))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -473,7 +480,7 @@ async fn muc_dich_kem_so_nguoi_dong_y_va_da_rut() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let ledger = app.api::<dyn ConsentLedger>().unwrap();
-        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let evidence = || ConsentEvidence {
             text: "Send me news".to_owned(),
             text_version: "1".to_owned(),

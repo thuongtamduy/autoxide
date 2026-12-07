@@ -6,13 +6,14 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    Headers, Params, Path, Query, RawBody, Routes, Schema, State, ValidJson, Validate, endpoint,
+    Headers, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::http::RawBody;
 use autoxide_kernel::unstable::provider::WebhookReply;
 use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
@@ -547,10 +548,13 @@ pub(crate) struct ResolveRequest {
     /// due), `accept_received` (record the amount the partner collected for `payment_id`, even
     /// when it differs from the amount due; a module that cannot use a short amount, such as a
     /// subscription billing period, does not refund it on its own but reopens it as a
-    /// `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+    /// `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+    /// `refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+    /// payment, so no later refund pays it twice).
     action: String,
     /// With `match` and `accept_received`: the payment the item is about (the one it names, if
-    /// any), still waiting for its money and in the same currency.
+    /// any), still waiting for its money where the money arrived (same bank account or payment
+    /// partner) and in the same currency.
     payment_id: Option<Uuid>,
     /// Up to 500 characters.
     note: Option<String>,

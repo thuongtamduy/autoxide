@@ -5,7 +5,7 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::module::Modules;
+use autoxide_kernel::unstable::module::Modules;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
@@ -39,8 +39,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
         let outcome = reseal(&runtime.modules).await;
-        runtime.close().await?;
-        Ok(outcome)
+        runtime.close_after(Ok(outcome)).await
     });
     match outcome {
         Ok(Ok(report)) => {

@@ -1636,7 +1636,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan; without it, periods last a month and nothing is\ncharged.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price (a plan\nwithout prices bills nothing, and its periods last a month).",
             "format": "uuid",
             "type": [
               "string",
@@ -8981,16 +8981,6 @@
         "additionalProperties": false,
         "description": "Move your tenant to another plan.",
         "properties": {
-          "addons": {
-            "description": "Replace the add-ons with these; leave out to keep them.",
-            "items": {
-              "$ref": "#/components/schemas/AddonItem"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "billing_email": {
             "description": "Where billing reminders go.",
             "type": [
@@ -9005,7 +8995,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -40059,6 +40049,14 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "org_id": {
+                "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source": {
                 "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
                 "type": "string",
@@ -40773,7 +40771,7 @@
                 "x-autoxide-untrusted": true
               },
               "status_reason": {
-                "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again).",
+                "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again), or\n`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).",
                 "type": [
                   "string",
                   "null"
@@ -48134,7 +48132,7 @@
         "type": "object"
       },
       "DecimalString": {
-        "description": "A decimal number written as a string, like \"12.5\" or \"-0.08\": a dot before the fraction, no thousands separators, no exponent, at most 28 digits.",
+        "description": "A decimal number written as a string, like \"12.5\" or \"-0.08\": a dot before the fraction, no thousands separators, no exponent, at most 28 significant digits.",
         "examples": [
           "0.08"
         ],
@@ -50702,6 +50700,13 @@
               "$ref": "#/components/schemas/GraphqlError"
             },
             "type": "array"
+          },
+          "extensions": {
+            "description": "`etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field\nname). Send it back in the field's `if_match` to change the record only if nobody changed it since.",
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -53951,6 +53956,10 @@
           "discount": {
             "$ref": "#/components/schemas/Money"
           },
+          "excise": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+          },
           "fixed_tax": {
             "oneOf": [
               {
@@ -53979,7 +53988,7 @@
           },
           "net": {
             "$ref": "#/components/schemas/Money",
-            "description": "Amount before taxes."
+            "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
           },
           "prices_include_tax": {
             "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -54001,7 +54010,8 @@
             "x-autoxide-untrusted": true
           },
           "tax": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
           },
           "tax_category": {
             "type": [
@@ -54064,7 +54074,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Money",
-                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
+                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it. It is the VAT\nonly: for goods under excise tax the excise tax is part of the line's amount before VAT, not of its tax."
               },
               {
                 "type": "null"
@@ -56838,7 +56848,7 @@
         "description": "How to resolve an item.",
         "properties": {
           "action": {
-            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.",
+            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a\n`refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the\npayment, so no later refund pays it twice).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -56851,7 +56861,7 @@
             "x-autoxide-untrusted": true
           },
           "payment_id": {
-            "description": "With `match` and `accept_received`: the payment the item is about (the one it names, if\nany), still waiting for its money and in the same currency.",
+            "description": "With `match` and `accept_received`: the payment the item is about (the one it names, if\nany), still waiting for its money where the money arrived (same bank account or payment\npartner) and in the same currency.",
             "format": "uuid",
             "type": [
               "string",
@@ -60104,6 +60114,7 @@
             "x-autoxide-untrusted": true
           },
           "description": {
+            "description": "At most 500 characters.",
             "type": [
               "string",
               "null"
@@ -84082,6 +84093,14 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "org_id": {
+                  "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "source": {
                   "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
                   "type": "string",
@@ -84634,7 +84653,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "status_reason": {
-                  "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again).",
+                  "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again), or\n`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).",
                   "type": [
                     "string",
                     "null"
@@ -91784,10 +91803,10 @@
         "properties": {
           "amount": {
             "$ref": "#/components/schemas/Money",
-            "description": "Amount per period (`recurring`) or per unit above `included` (`metered`); not negative."
+            "description": "Amount per period; not negative."
           },
           "included": {
-            "description": "With `metered`: use included each period; default 0.",
+            "description": "Use included each period: only meaningful for a price by use (not billed yet); default 0.",
             "format": "int64",
             "type": "integer"
           },
@@ -91802,12 +91821,12 @@
             "type": "integer"
           },
           "kind": {
-            "description": "`recurring` or `metered`.",
+            "description": "`recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused\n(`plans.metered_not_billed`).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "limit_key": {
-            "description": "With `metered`: the metered limit charged for, e.g. `kernel.api_requests`.",
+            "description": "Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit.",
             "type": [
               "string",
               "null"
@@ -95701,7 +95720,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -98235,6 +98254,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "org_id": {
+            "description": "Organization unit whose website gets the redirect (it also applies to the websites of the units\nbelow it); omitted: the root, every website of the tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status_code": {
             "description": "301 (default), 302, 307, 308, or 410.",
             "format": "int32",
@@ -98288,6 +98315,14 @@
           "locale": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "source": {
             "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
@@ -99940,7 +99975,7 @@
             "x-autoxide-untrusted": true
           },
           "status_reason": {
-            "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again).",
+            "description": "Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,\n`credential_revoked` (the API key that created or enabled it was revoked), or\n`owner_access_revoked` (the account it runs as was locked out, recovered by email,\ndisabled or deleted; a person must check the rule and enable it again), or\n`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).",
             "type": [
               "string",
               "null"
@@ -104038,7 +104073,7 @@
             "x-autoxide-untrusted": true
           },
           "price_id": {
-            "description": "An active recurring price of that plan; default: none chosen yet.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -107429,7 +107464,7 @@
             "x-autoxide-untrusted": true
           },
           "description": {
-            "description": "`\"\"` clears it.",
+            "description": "At most 500 characters; `\"\"` clears it.",
             "type": [
               "string",
               "null"
@@ -117255,7 +117290,7 @@
         ]
       },
       "post": {
-        "description": "Requires `auth.delegations.manage` in the parent tenant. People holding the role at this\ntenant's root unit then call the API with their usual credentials and the header\n`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the\nchild. Every change they make there is recorded with the delegation as the way in.\nRevoking takes effect at their next request.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at\nleast as widely as the role gives it (as for giving the role). People holding the role at this\ntenant's root unit then call the API with their usual credentials and the header\n`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the\nchild. Every change they make there is recorded with the delegation as the way in.\nRevoking takes effect at their next request.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_grant_delegation",
         "parameters": [
           {
@@ -117341,7 +117376,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.delegations.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.delegations.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`)."
           },
           "422": {
             "content": {
@@ -139981,7 +140016,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors`. Code `bookings.org_required` when you work in several units and gave no `org_id`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `bookings.org_required` when you work in several units and gave no `org_id`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -140200,7 +140235,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -146622,7 +146657,7 @@
                 }
               }
             },
-            "description": "The product was on sale before; archive it instead; code `catalog.product_not_deletable`."
+            "description": "The product was on sale before; archive it instead; code `catalog.product_not_deletable`. One of its variants is a component of a bundle; code `catalog.variant_in_bundle`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -152268,7 +152303,7 @@
                 }
               }
             },
-            "description": "It is the last variant of the product; code `catalog.last_variant`."
+            "description": "It is the last variant of the product (`catalog.last_variant`), or a component of a bundle (`catalog.variant_in_bundle`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -187856,7 +187891,7 @@
     },
     "/api/v1/conversations/threads/{id}/assign": {
       "post": {
-        "description": "Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a\ncolleague requires `conversations.manage` — the colleague needs `conversations.reply` at the\nunit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;\nassigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague\nneeds `conversations.reply` at the unit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "conversations_assign_conversation",
         "parameters": [
           {
@@ -187945,6 +187980,16 @@
               }
             },
             "description": "No conversation with this id in your scope; code `conversations.thread_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Someone else changed who handles the conversation at the same time; code `conversations.assignment_changed`. Get it again."
           },
           "422": {
             "content": {
@@ -195738,7 +195783,7 @@
     },
     "/api/v1/customers/{id}/points/adjustments": {
       "post": {
-        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice; every change is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice to the same customer, also when sent twice at once; every\nchange is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "customers_adjust_customer_points",
         "parameters": [
           {
@@ -196699,7 +196744,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.upload` (or `files.manage`); code `permission_denied`."
           },
           "404": {
             "content": {
@@ -207034,7 +207079,7 @@
                 }
               }
             },
-            "description": "The document is not issued; code `invoices.not_correctable`."
+            "description": "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`)."
           },
           "422": {
             "content": {
@@ -207876,7 +207921,7 @@
                 }
               }
             },
-            "description": "The document is not issued; code `invoices.not_correctable`."
+            "description": "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`)."
           },
           "422": {
             "content": {
@@ -211842,7 +211887,7 @@
                 }
               }
             },
-            "description": "Changing the type of a field records already use; code `kernel.custom_field_type_locked`."
+            "description": "Changing the type of a field records already use (`kernel.custom_field_type_locked`), or turning a field back on over the plan's limit of custom fields."
           },
           "422": {
             "content": {
@@ -215789,7 +215834,7 @@
     },
     "/api/v1/kernel/records/types": {
       "get": {
-        "description": "Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of\na type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`\nreverses it); paged with `limit` / `cursor`.",
+        "description": "Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole\ntenant (the types whose notes you can open). To find records of\na type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`\nreverses it); paged with `limit` / `cursor`.",
         "operationId": "kernel_list_record_types",
         "parameters": [
           {
@@ -216069,7 +216114,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/notes": {
       "get": {
-        "description": "Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest\nfirst unless `order=asc`; paged with `limit` / `cursor`.",
+        "description": "Requires being able to read the record (`<module>.read` of the module that owns `kind`, across\nthe whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.",
         "operationId": "kernel_list_record_notes",
         "parameters": [
           {
@@ -216467,7 +216512,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/tags": {
       "put": {
-        "description": "Requires the permission that writes the record (each taggable type declares it). Replaces the\nrecord's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;\ncreating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50\ntags per record. Emits `kernel.record_tags_changed`.",
+        "description": "Requires the permission that writes the record (each taggable type declares it), across the whole\ntenant: a permission held only at some units is answered 404. Replaces the\nrecord's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;\ncreating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50\ntags per record. Emits `kernel.record_tags_changed`.",
         "operationId": "kernel_set_record_tags",
         "parameters": [
           {
@@ -216609,7 +216654,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/usages": {
       "get": {
-        "description": "Requires being able to read the record. The records of every module that point to it — posts\nusing an image, menu items linking to a page… — limited to modules whose `<module>.read` you\nhold. Use it before deleting or making a record private. Ordered by when each pointing row was\ncreated (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`\nadds the total on the first page). Exception: a module that has no paged usage lookup of its own\norders its records by a stable key derived from their fields instead of creation time, and such\nrecords are interleaved with the others by that key.",
+        "description": "Requires being able to read the record. The records of every module that point to it — posts\nusing an image, menu items linking to a page… — limited to modules whose `<module>.read` you\nhold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was\ncreated (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`\nadds the total on the first page). Exception: a module that has no paged usage lookup of its own\norders its records by a stable key derived from their fields instead of creation time, and such\nrecords are interleaved with the others by that key.",
         "operationId": "kernel_get_record_usages",
         "parameters": [
           {
@@ -218141,7 +218186,7 @@
     },
     "/api/v1/kernel/settings/{name}/test": {
       "post": {
-        "description": "Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to\n(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the\nserver's, for the ones not set — and records the result as `last_used_at` / `last_error`.\nGives up after 15 seconds.",
+        "description": "Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to\n(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the\nserver's, for the ones not set — and records the result as `last_used_at` / `last_error`.\nGives up after 15 seconds.",
         "operationId": "kernel_test_tenant_connection",
         "parameters": [
           {
@@ -218208,7 +218253,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage`; code `permission_denied`."
+            "description": "Missing permission `kernel.settings.manage` (`permission_denied`), or holding it only below the root unit (`org_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -219369,7 +219414,7 @@
                 }
               }
             },
-            "description": "Invalid name or color; see `errors`."
+            "description": "Invalid name, color or description; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -219613,7 +219658,7 @@
                 }
               }
             },
-            "description": "Invalid name or color; see `errors`."
+            "description": "Invalid name, color or description; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -219641,7 +219686,7 @@
     },
     "/api/v1/kernel/tags/{id}/apply": {
       "post": {
-        "description": "Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds\nthe tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,\nin one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,\nalready in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask\n`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.",
+        "description": "Requires the write permission of the record type across the whole tenant (as for\n`PUT /records/{kind}/{id}/tags`). Adds\nthe tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,\nin one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,\nalready in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask\n`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.",
         "operationId": "kernel_apply_tag",
         "parameters": [
           {
@@ -219719,7 +219764,7 @@
                 }
               }
             },
-            "description": "You may not write records of this type; code `permission_denied`."
+            "description": "You may not write records of this type (`permission_denied`), or hold that permission only at some units (`kernel.tags_scope_too_narrow`)."
           },
           "404": {
             "content": {
@@ -224011,6 +224056,16 @@
               }
             },
             "description": "No such account in your scope; code `ledger.account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Closing an account that still has a balance (`ledger.account_not_empty`, param `balance`): post an entry that brings it to zero first."
           },
           "422": {
             "content": {
@@ -230490,7 +230545,7 @@
     },
     "/api/v1/me/can": {
       "post": {
-        "description": "Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether\nyou may use it there and, when not, the reason — the same checks a real request makes, in the\nsame order: the module must be in the tenant's plan, then the `feature` (when sent), then one\nmore of the counted `limit` must fit (when sent), then one of your roles must grant the\npermission at that unit. Plan reasons come with `upgrade_to`. Use it to show why a button is\ndisabled, and what unlocks it, instead of hiding it.",
+        "description": "Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether\nyou may use it there and, when not, the reason — the same checks a real request makes, in the\nsame order: the module must be in the tenant's plan, then the `feature` (when sent), then one of\nyour roles must grant the permission at that unit, then one more of the counted `limit` must fit\n(when sent and it is a limit of the same module; usage is shown only to callers who hold the\npermission). Plan reasons come with `upgrade_to`. Use it to show why a button is\ndisabled, and what unlocks it, instead of hiding it.",
         "operationId": "me_check_my_permissions",
         "parameters": [
           {
@@ -258584,7 +258639,7 @@
     },
     "/api/v1/organizations/units/{id}/move": {
       "post": {
-        "description": "Requires `organizations.units.write` covering the unit and the new parent; both must be active.",
+        "description": "Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move\nmust not give you a permission on the unit that you do not have now (for example one you hold only in\nthe new parent's branch): ask someone who already has it on the unit to move it.",
         "operationId": "organizations_move_unit",
         "parameters": [
           {
@@ -258662,7 +258717,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), or a unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`)."
           },
           "404": {
             "content": {
@@ -261311,6 +261366,16 @@
             },
             "description": "No such plan; code `plans.plan_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The plan is an add-on, which is not billed (`plans.addon_not_priced`), or the price is by use (`metered`), which is not billed yet (`plans.metered_not_billed`)."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -263171,7 +263236,7 @@
                 }
               }
             },
-            "description": "The purchase pays for another tenant (`plans.store_purchase_taken`), is no longer active (`plans.store_purchase_inactive`), or the plan is not sold (`plans.plan_not_active`)."
+            "description": "The purchase pays for another tenant (`plans.store_purchase_taken`), is no longer active (`plans.store_purchase_inactive`), was made in the store's test environment while the server does not accept test purchases (`plans.store_sandbox_purchase`), or the plan is not sold (`plans.plan_not_active`)."
           },
           "422": {
             "content": {
@@ -263537,7 +263602,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`), or an add-on is of the wrong kind (`plans.addon_not_allowed`)."
+            "description": "A value is invalid (see `errors`); `price_id` is required when the plan is sold at a price."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -269208,7 +269273,7 @@
     },
     "/api/v1/promotions/promotions/{id}/simulate": {
       "post": {
-        "description": "Requires `promotions.read`. Each cart is computed with the promotion (even while it is a\ndraft or paused) and without it. Nothing is written or held.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each\ncart is computed with the promotion (even while it is a draft or paused) and without it.\nNothing is written or held.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "promotions_simulate_promotion",
         "parameters": [
           {
@@ -269286,7 +269351,7 @@
                 }
               }
             },
-            "description": "Missing `promotions.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `promotions.read` (code `permission_denied`), or a cart sells at a unit outside your scope (code `org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -275902,7 +275967,7 @@
     },
     "/api/v1/shipping/public/estimate": {
       "get": {
-        "description": "Public. Fees and expected delivery dates to a province for a quantity of one variant, from the\nsame rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only\nan estimate: the fee is computed again for the real cart.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Public. Fees and expected delivery dates to a province for a quantity of one variant, from the\nsame rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only\nan estimate: the fee is computed again for the real cart. `org_id` must be the product's unit or a unit\nbelow it. Carrier fees are reused for a few minutes, and one client may ask the carriers only a few times a\nminute: past that a carrier method is listed under `unavailable` with `shipping.estimate_busy`.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "shipping_estimate_shipping",
         "parameters": [
           {
@@ -276023,7 +276088,7 @@
                 }
               }
             },
-            "description": "No variant on sale with this id; code `shipping.variant_not_for_sale`."
+            "description": "No variant on sale with this id, or `org_id` is not the product's unit nor below it; code `shipping.variant_not_for_sale`."
           },
           "422": {
             "content": {
@@ -277283,7 +277348,7 @@
     },
     "/api/v1/shipping/shipments/{id}/status": {
       "post": {
-        "description": "Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup\n(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup\n(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with\n`POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked\nyet moves only by booking it.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "shipping_set_shipping_shipment_status",
         "parameters": [
           {
@@ -277381,7 +277446,7 @@
                 }
               }
             },
-            "description": "The status cannot go there from the current one; code `shipping.invalid_transition`."
+            "description": "The status cannot go there from the current one; codes `shipping.invalid_transition`, `shipping.use_cancel` (cancel with the cancel endpoint), `shipping.carrier_managed_status` (a carrier shipment not booked yet)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -287182,7 +287247,7 @@
     },
     "/api/v1/webhooks/{id}/secret": {
       "post": {
-        "description": "Requires `webhooks.manage`. The old secret stops working at once: update the\nreceiver right after. The new secret is shown only once.",
+        "description": "Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old\nsecret stops working at once: update the receiver right after. The new secret is shown only once.",
         "operationId": "webhooks_rotate_webhook_secret",
         "parameters": [
           {
@@ -287240,7 +287305,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

@@ -166,3 +166,46 @@ async fn tim_xuyen_phan_he_tim_bai_khong_dau() {
     .await
     .unwrap();
 }
+
+/// Kiểm sức khoẻ website báo bản ghi nhúng không còn công khai (đang ẩn), không chỉ bản ghi đã mất.
+#[tokio::test]
+async fn suc_khoe_bao_ban_ghi_nhung_dang_an() {
+    TestDatabase::run(async |test| {
+        let media: Arc<dyn Media> = Arc::new(FakeMedia::new().tagging_locale());
+        let text: Arc<dyn TextModel> = Arc::new(FakeTextModel::disabled());
+        let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::disabled());
+        let app = TestApp::builder(test)
+            .user("admin", 1, &["content.read", "content.write", "content.publish"])
+            .provide::<dyn Media>(media)
+            .provide::<dyn TextModel>(text)
+            .provide::<dyn Embedder>(embedder)
+            .module(Shop)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let body = json!({"kind": "post", "title": "Nhúng", "meta_description": "x",
+            "body": embed_body(&[("shop.item", "p1"), ("shop.item", "h1")])});
+        let created = send(&app, "POST", "/entries", Some("admin"), &[], Some(body)).await;
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
+        let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
+        let read = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
+        let etag = read.header("etag").to_owned();
+        let path = format!("/entries/{id}/publish");
+        let done = send(&app, "POST", &path, Some("admin"), &[("if-match", &etag)], None).await;
+        assert_eq!(done.status_code(), StatusCode::OK, "{}", done.json());
+        let root = autoxide_kernel::tenancy::root_of(app.default_tenant().id()).as_uuid();
+        let ran =
+            send(&app, "POST", &format!("/site-health/{root}/run"), Some("admin"), &[], None).await;
+        assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.json());
+        let findings = ran.json()["data"]["findings"].as_array().unwrap().clone();
+        let flagged: Vec<&str> = findings
+            .iter()
+            .filter(|item| item["kind"] == "record_not_public")
+            .filter_map(|item| item["detail"].as_str())
+            .collect();
+        assert_eq!(flagged, ["shop.item:h1"], "{findings:#?}");
+    })
+    .await
+    .unwrap();
+}

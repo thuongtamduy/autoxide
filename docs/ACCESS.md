@@ -31,7 +31,8 @@ For each request the kernel builds a `Principal`:
 2. Drop the grants of a membership whose **conditions** (IP, hours) do not hold, of a role that
    `requires_mfa` when the account has no MFA, and of a role the user is only *eligible* for and has not
    activated (see "Just-in-time roles").
-3. Subtract the role **denies** (a deny beats every allow, `admin` included).
+3. Subtract the role **denies** (a deny beats every allow, `admin` included). A person entering another tenant
+   (delegation, support grant) keeps the denies of every role they hold in their own tenant.
 4. For an API key: intersect with the key's own permissions, then apply its unit fence, record fence and IP list.
 5. Subtract what is outside the **guardrail** of the parent tenants.
 
@@ -61,7 +62,9 @@ A role body has `permissions`, `grants` (permission + scope) and `denies`; one p
 of the three. A role name is lowercase letters, digits, `_` and `-`, starting with a letter. You can only give
 a role whose permissions you hold yourself at least as widely (403 `auth.role_beyond_you`); to act on another
 account (lock it, reset its MFA, revoke its keys) you must cover all of its permissions (403
-`auth.target_has_more_permissions`). Removing a deny needs that permission at `tenant` depth.
+`auth.target_has_more_permissions`). Removing a deny needs that permission at `tenant` depth. Moving a unit
+(`POST /api/v1/organizations/units/{id}/move`) must not give the person moving it a permission on that unit or the
+units below it that they do not hold there now (403 `organizations.move_widens_access`).
 
 **Conditions.** A membership can carry `conditions`: `allowed_ips` (IPs or CIDR ranges, at most 50) and `hours`
 (`days` 1–7, `from`, `to`, IANA `time_zone`). Every declared condition must hold, checked on each request
@@ -81,7 +84,8 @@ A parent tenant holding `auth.guardrails.manage` sets `max_permissions` for a ch
 shows what applies to you. The effective guardrail is the intersection of every guardrail on the path from
 the root. A permission outside it cannot be given by any role of the child, `admin` included
 (`permission_denied`, `reason: outside_guardrail`). It applies to every way in: sessions, API keys, delegation,
-support access. Single-tenant installs have no guardrails.
+support access, and the viewer of an open "view as" session (checked again on each request). Single-tenant installs
+have no guardrails. Granting a delegation needs the right to give its role (403 `auth.role_beyond_you`).
 
 ### API keys and scope
 
@@ -242,7 +246,9 @@ authority's order). The tenant chooses the mode (table `auth_support_policy`, on
   before the latest change never comes back.
 - **Request**: `POST /api/v1/auth/support-requests` (`auth.support.request`, platform tenant only)
   `{tenant_id, role_id, scope, hours (1–4, fixed), reason (10–500), ticket_reference? (≤ 64)}`. The requester
-  can only ask for a role whose permissions they all hold. It waits 24 hours; `GET /support-requests[/{id}]`,
+  can only ask for a role whose permissions they all hold at the root of the platform tenant, at least as widely
+  as the role gives them (a permission held only in one branch is not enough; the same rule for a direct grant). It
+  waits 24 hours; `GET /support-requests[/{id}]`,
   `POST /support-requests/{id}/cancel` (only the requester; 409 `auth.support_request_closed`).
 - **Approval**: the tenant sees an approval request of kind `auth.support_access` in `/kernel/approvals`;
   deciding needs `auth.support_access.approve` at the root and step-up. Approved → a grant with the asked
@@ -338,7 +344,7 @@ up a code).
 | `idempotency_key_required` | 400 | `POST` without `Idempotency-Key` |
 | `auth.api_key_expired` / `auth.api_key_pending` / `auth.invalid_api_key` | 401 | key expired / awaiting approval / unknown |
 | `auth.api_key_cannot_create_keys` / `…cannot_approve_keys` | 403 | a key tried to manage keys |
-| `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions` | 403 | giving or acting beyond what you hold |
+| `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions`, `organizations.move_widens_access` | 403 | giving or acting beyond what you hold |
 | `auth.role_not_eligible`, `auth.role_activation_exists`, `auth.own_eligible_role` | 403 / 409 | role activation rules |
 | `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | approval rules (also the two-person command) |
 | `kernel.share_escalation`, `…_self_temporary`, `…_kind_unknown`, `…_object_not_found`, `…_not_found`, `…_busy` | 403 / 404 / 409 | sharing |

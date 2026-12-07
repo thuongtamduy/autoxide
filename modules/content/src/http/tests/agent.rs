@@ -336,7 +336,8 @@ async fn truong_tu_dinh_nghia_tren_bai_viet() {
 #[tokio::test]
 async fn viec_va_tim_khong_lo_sang_nhanh_anh_em() {
     use autoxide_kernel::access::Scope;
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
     TestDatabase::run(async |test| {
         let (a, b) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
         let grants = [

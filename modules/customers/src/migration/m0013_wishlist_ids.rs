@@ -12,9 +12,10 @@
 //! - Index trang (`tenant_id`, `profile_id`, `id`) cho keyset của danh sách một hồ sơ.
 
 use autoxide_kernel::config::DatabaseBackend;
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, schema};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;
@@ -99,11 +100,13 @@ impl DataStep for FillIds {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::time::Duration as Span;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_testkit::TestDatabase;
 
     use super::*;

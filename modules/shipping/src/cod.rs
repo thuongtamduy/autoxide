@@ -29,7 +29,9 @@ use uuid::Uuid;
 
 use crate::api::{CodStatement, CodStatementLine, ShipmentStatus};
 use crate::carriers::within;
-use crate::entity::{CodDiscrepancyRow, CodStatementLineRow, CodStatementRow, ShipmentRow};
+use crate::entity::{
+    CarrierAccountRow, CodDiscrepancyRow, CodStatementLineRow, CodStatementRow, ShipmentRow,
+};
 use crate::errors;
 use crate::jobs::SettleCod;
 use crate::ledger::Account;
@@ -41,6 +43,36 @@ use autoxide_kernel::event::Change;
 pub(crate) const RESOLUTION_LIST: &str = "shipping.cod_resolution";
 /// Số dòng tối đa của một bảng kê.
 const MAX_LINES: usize = 20_000;
+/// Độ dài tối đa của mã bảng kê (cột `statement_reference`).
+const REFERENCE_MAX: usize = 100;
+
+/// Số tiền nguyên (đơn vị nhỏ nhất, ≥ 0) của một ô CSV: chữ số, cho phép dấu nhóm nghìn — một loại trong `.`, `,`,
+/// khoảng trắng — khi nhóm đầu có 1–3 chữ số không bắt đầu bằng `0` và mọi nhóm sau đúng 3 chữ số (`15.000`,
+/// `1,500,000`, `520 000`). Mọi dạng khác (`15000.00`, `15,5`, `0.500`, `12 3456`, số âm) là `None`: bỏ hết dấu từng
+/// biến `15000.00` thành 1 500 000.
+fn whole_amount(raw: &str) -> Option<i64> {
+    let text = raw.trim();
+    let is_separator = |c: char| matches!(c, '.' | ',' | ' ');
+    let separators: Vec<char> = text.chars().filter(|c| is_separator(*c)).collect();
+    if let Some(&separator) = separators.first() {
+        if separators.iter().any(|c| *c != separator) {
+            return None;
+        }
+        let mut groups = text.split(separator);
+        let first = groups.next()?;
+        if first.is_empty() || first.len() > 3 || first.starts_with('0') {
+            return None;
+        }
+        if groups.any(|group| group.len() != 3) {
+            return None;
+        }
+    }
+    let digits: String = text.chars().filter(|c| !is_separator(*c)).collect();
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
 
 /// Đọc bảng kê CSV chung: cột `tracking_number`, `cod_amount`, `fee` (đơn vị nhỏ nhất).
 pub(crate) fn parse_csv(
@@ -74,9 +106,9 @@ pub(crate) fn parse_csv(
     let mut problems = Vec::new();
     for (index, row) in rows.enumerate() {
         let cell = |at: usize| row.get(at).map(|value| value.trim().to_owned()).unwrap_or_default();
-        let number = |at: usize| cell(at).replace([',', '.', ' '], "").parse::<i64>();
+        let number = |at: usize| whole_amount(&cell(at));
         match (cell(tracking), number(cod), number(fee)) {
-            (code, Ok(cod), Ok(fee)) if !code.is_empty() && cod >= 0 && fee >= 0 => {
+            (code, Some(cod), Some(fee)) if !code.is_empty() => {
                 lines.push(CodStatementLine::new(
                     code,
                     Money::new(cod, currency),
@@ -86,7 +118,7 @@ pub(crate) fn parse_csv(
             _ => problems.push(FieldError::new(
                 format!("csv[{}]", index + 2),
                 "row",
-                "needs a tracking number and two amounts of 0 or more",
+                "needs a tracking number and two whole amounts of 0 or more in the smallest unit, without decimals (like `15000` or `15.000`)",
             )),
         }
     }
@@ -152,22 +184,91 @@ impl ShippingService {
         account_id: Uuid,
         statement: CodStatement,
     ) -> Result<(CodStatementRow, bool), Error> {
+        // Mã bảng kê là khoá chống nhập trùng: dài hơn cột thì từ chối, không cắt (cắt rồi so mã đầy đủ thì lần nhập
+        // lại không thấy bản cũ và đụng index unique).
+        let mut statement = statement;
+        statement.reference = statement.reference.trim().to_owned();
+        let length = statement.reference.chars().count();
+        let mut problems = Vec::new();
+        if length == 0 || length > REFERENCE_MAX {
+            problems.push(
+                FieldError::new("reference", "length", "must be 1 to {max} characters long")
+                    .with_param("max", REFERENCE_MAX),
+            );
+        }
+        // Bảng kê lấy qua API của hãng (bộ nối ở repo khác) không qua bộ đọc CSV: số âm thì bút toán không cân và
+        // tổng có thể tràn.
+        for (position, line) in statement.lines.iter().enumerate() {
+            if line.tracking_number.trim().is_empty()
+                || line.cod.minor() < 0
+                || line.fee.minor() < 0
+            {
+                problems.push(FieldError::new(
+                    format!("lines[{position}]"),
+                    "row",
+                    "needs a tracking number and two whole amounts of 0 or more in the smallest unit, without decimals (like `15000` or `15.000`)",
+                ));
+            }
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
         let read = tenant.db().read();
         let account = crate::carriers::find_account(&read, account_id).await?;
         let hash = content_hash(&statement);
-        if let Some(existing) = read
+        if let Some(found) = self.imported(tenant, account_id, &statement, &hash).await? {
+            return found;
+        }
+        match self
+            .insert_statement(tenant, principal, account_id, &account, &statement, hash.clone())
+            .await
+        {
+            // Hai lần nhập cùng mã cùng lúc: lần sau đụng index unique — trả bảng kê lần trước đã ghi, như nhập lại.
+            Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
+                match self.imported(tenant, account_id, &statement, &hash).await? {
+                    Some(found) => found,
+                    None => Err(error),
+                }
+            }
+            outcome => outcome,
+        }
+    }
+
+    /// Bảng kê cùng mã đã nhập: cùng nội dung → nó (không tạo mới); khác nội dung → `shipping.statement_duplicate`.
+    async fn imported(
+        &self,
+        tenant: &TenantContext,
+        account_id: Uuid,
+        statement: &CodStatement,
+        hash: &str,
+    ) -> Result<Option<Result<(CodStatementRow, bool), Error>>, Error> {
+        let existing = tenant
+            .db()
+            .read_latest()
             .find::<CodStatementRow>()
             .filter(CodStatementRow::CARRIER_ACCOUNT_ID.eq(account_id))
             .filter(CodStatementRow::STATEMENT_REFERENCE.eq(statement.reference.clone()))
             .one()
-            .await?
-        {
-            return if existing.content_hash == hash {
+            .await?;
+        Ok(existing.map(|existing| {
+            if existing.content_hash == hash {
                 Ok((existing, false))
             } else {
                 Err(errors::statement_duplicate(&statement.reference))
-            };
-        }
+            }
+        }))
+    }
+
+    /// Ghi bảng kê mới cùng các dòng, chênh lệch và việc chốt vận đơn, trong một transaction.
+    async fn insert_statement(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        account_id: Uuid,
+        account: &CarrierAccountRow,
+        statement: &CodStatement,
+        hash: String,
+    ) -> Result<(CodStatementRow, bool), Error> {
         let currency = statement
             .lines
             .first()
@@ -184,6 +285,9 @@ impl ShippingService {
         for (position, line) in statement.lines.iter().enumerate() {
             let found = transaction
                 .find::<ShipmentRow>()
+                // Chỉ vận đơn đặt qua đúng tài khoản hãng của bảng kê (như webhook, rà soát bảo mật 2026-11): bảng
+                // kê của người bán này không chốt vận đơn của người bán khác dùng cùng hãng.
+                .filter(ShipmentRow::CARRIER_ACCOUNT_ID.eq(Some(account_id)))
                 .filter(ShipmentRow::CARRIER_CODE.eq(Some(account.carrier_code.clone())))
                 .filter(ShipmentRow::TRACKING_NUMBER.eq(Some(line.tracking_number.clone())))
                 .one()
@@ -242,12 +346,13 @@ impl ShippingService {
             id,
             tenant_id: TenantKey::new(tenant.id()),
             carrier_account_id: account_id,
-            statement_reference: statement.reference.chars().take(100).collect(),
+            statement_reference: statement.reference.clone(),
             content_hash: hash,
             period_from: statement.period_from,
             period_to: statement.period_to,
             total_cod_minor: total_cod,
             total_fee_minor: total_fee,
+            // Hai tổng đều ≥ 0 (đã kiểm từng dòng): hiệu không tràn `i64`.
             net_paid_minor: total_cod - total_fee,
             currency: currency.code().to_owned(),
             status: if mismatches > 0 { "has_mismatch" } else { "reconciled" }.to_owned(),
@@ -355,6 +460,9 @@ impl ShippingService {
         let cod = Money::new(line.cod_minor, currency);
         let fee = Money::new(line.fee_minor, currency);
         let net = cod.checked_sub(fee)?;
+        // Nợ = Có ở mọi trường hợp: hãng trả `cod - fee`. Phí lớn hơn tiền thu hộ (đơn COD nhỏ, đơn không COD
+        // mà hãng vẫn kê phí) thì phần vượt là người bán nợ lại hãng — bên Có của tiền đang chuyển về. Sổ cái
+        // từ chối dòng 0 nên dòng bằng 0 bị bỏ.
         let mut lines = Vec::new();
         if net.is_positive() {
             lines.push((Side::Debit, Account::InTransit(account), net));
@@ -362,7 +470,16 @@ impl ShippingService {
         if fee.is_positive() {
             lines.push((Side::Debit, Account::CarrierFee, fee));
         }
-        lines.push((Side::Credit, Account::CarrierCod(account), cod));
+        if cod.is_positive() {
+            lines.push((Side::Credit, Account::CarrierCod(account), cod));
+        }
+        let owed = net.checked_neg()?;
+        if owed.is_positive() {
+            lines.push((Side::Credit, Account::InTransit(account), owed));
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
         crate::ledger::post(
             ledger.as_ref(),
             tenant,
@@ -417,14 +534,15 @@ impl ShippingService {
             created_at: now(),
         };
         transaction.insert(row.clone()).exec().await?;
-        if let Some(shipment) = shipment
-            && shipment.cod_status != "mismatch"
-            && shipment.cod_status != "settled"
-        {
+        // Chỉ đánh `mismatch` khi tiền đã thu (`collected`) hay vận đơn không COD (`none`), xét trên dòng hiện tại
+        // của database (bản `shipment` có thể đã cũ): vận đơn chưa giao (`pending`) giữ `pending` để lúc giao xong
+        // vẫn ghi "đã thu" và phải thu hãng; vận đơn vừa được bảng kê chốt (`settled`) không bị ghi đè.
+        if let Some(shipment) = shipment {
             transaction
                 .update::<ShipmentRow>()
                 .set(ShipmentRow::COD_STATUS, "mismatch".to_owned())
                 .filter(ShipmentRow::ID.eq(shipment.id))
+                .filter(ShipmentRow::COD_STATUS.is_in(["collected".to_owned(), "none".to_owned()]))
                 .exec()
                 .await?;
         }
@@ -465,24 +583,38 @@ impl ShippingService {
             .await?;
         let mut opened = 0;
         for row in rows {
-            let transaction = tenant.db().begin_write().await?;
-            let created = self
-                .open_discrepancy(
-                    &transaction,
-                    tenant,
-                    format!("overdue:{}", row.id),
-                    None,
-                    Some(&row),
-                    "overdue",
-                    row.cod_minor.unwrap_or(0),
-                    0,
-                    &row.currency,
-                )
-                .await?;
-            transaction.commit().await?;
-            opened += u64::from(created);
+            opened += u64::from(self.open_overdue(tenant, &row).await?);
         }
         Ok(opened)
+    }
+
+    /// Mở chênh lệch `overdue` cho vận đơn `row` (bản đọc của lịch). `false` khi đã mở rồi.
+    pub(crate) async fn open_overdue(
+        &self,
+        tenant: &TenantContext,
+        row: &ShipmentRow,
+    ) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        // Lịch đọc danh sách ngoài transaction: khoá vận đơn rồi xét lại, bảng kê có thể vừa chốt nó.
+        let row = &crate::shipments::lock_shipment(&transaction, row.id).await?;
+        if row.cod_status != "collected" {
+            return Ok(false);
+        }
+        let created = self
+            .open_discrepancy(
+                &transaction,
+                tenant,
+                format!("overdue:{}", row.id),
+                None,
+                Some(row),
+                "overdue",
+                row.cod_minor.unwrap_or(0),
+                0,
+                &row.currency,
+            )
+            .await?;
+        transaction.commit().await?;
+        Ok(created)
     }
 
     pub(crate) async fn list_discrepancies(

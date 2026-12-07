@@ -586,6 +586,7 @@ impl Worker {
                     run_at: Timestamp::from_unix_seconds(slot * every),
                     max_attempts: None,
                     unique_key: Some(format!("schedule:{}:{slot}", schedule.name)),
+                    unique_while_pending: false,
                 };
                 let queued = JobQueue::new(module)
                     .enqueue_value(
@@ -626,15 +627,24 @@ impl Worker {
         let ending = Ending { registry: &self.databases, handlers: &self.handlers };
         for (placement, _, database) in databases {
             for module in &self.modules {
-                cleanup_table(*placement, database, module, ending).await?;
+                let long = self.long_schedules(module);
+                cleanup_table(*placement, database, module, &long, ending).await?;
             }
             for module in self.dormant_on(*placement, database).await? {
-                if let Err(error) = cleanup_table(*placement, database, module, ending).await {
+                let long = self.long_schedules(module);
+                if let Err(error) = cleanup_table(*placement, database, module, &long, ending).await
+                {
                     self.forget(*placement, module, &error);
                 }
             }
             for log in &self.sync {
                 log.purge(database).await?;
+            }
+            // Lịch sử job người dùng theo dõi (`kernel_job_runs`): dọn theo hạn. Lỗi chỉ ghi log như bộ đếm bên dưới.
+            match super::runs::purge(database).await {
+                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old tracked jobs purged"),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(error = %error, "purging old tracked jobs failed"),
             }
             // Mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ dọn. Lỗi chỉ ghi
             // log: bộ đếm cũ còn lại không chặn việc dọn job.
@@ -645,6 +655,21 @@ impl Worker {
             }
         }
         Ok(())
+    }
+}
+
+impl Worker {
+    /// The schedules of `module` whose period is longer than [`KEEP_COMPLETED`](super::execute::KEEP_COMPLETED):
+    /// (schedule name, period).
+    fn long_schedules(&self, module: &str) -> Vec<(&'static str, SignedDuration)> {
+        self.schedules
+            .iter()
+            .filter(|schedule| module_of(schedule.kind) == Some(module))
+            .filter_map(|schedule| {
+                let every = SignedDuration::try_from(schedule.every).ok()?;
+                (every > super::execute::KEEP_COMPLETED).then_some((schedule.name, every))
+            })
+            .collect()
     }
 }
 

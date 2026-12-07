@@ -10,7 +10,7 @@ use super::*;
 /// cùng một database khi `same_database`), đã migrate.
 struct Multi {
     database: Database,
-    migrator: autoxide_kernel::migration::Migrator,
+    migrator: autoxide_kernel::unstable::migration::Migrator,
     urls: Vec<String>,
 }
 
@@ -39,7 +39,7 @@ async fn multi(
         placements
             .add(autoxide_host::tenancy::NewPlacement::new(
                 *name,
-                autoxide_kernel::tenancy::PlacementKind::Shared,
+                autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                 url.parse().unwrap(),
             ))
             .await
@@ -384,7 +384,7 @@ async fn trap_with_failing_placement(test: &TestDatabase, dir: &std::path::Path)
     placements
         .add(autoxide_host::tenancy::NewPlacement::new(
             "p1",
-            autoxide_kernel::tenancy::PlacementKind::Shared,
+            autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
             url.parse().unwrap(),
         ))
         .await

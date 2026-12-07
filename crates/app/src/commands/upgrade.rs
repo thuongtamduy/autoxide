@@ -24,8 +24,10 @@ use std::process::ExitCode;
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::{Placements, UpgradeRun};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::Migrator;
-use autoxide_kernel::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenancyMode};
+use autoxide_kernel::unstable::migration::Migrator;
+use autoxide_kernel::unstable::tenancy::{
+    DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenancyMode,
+};
 use serde::Serialize;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
@@ -273,7 +275,7 @@ pub(crate) async fn execute_with(
     let reload = || reload().map(super::command_pools);
     let releases = MigrationReleases::embedded()?;
     let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
-    let main_lock = MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
+    let mut main_lock = MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
         .await
         .map_err(|error| error.to_string())?;
     let database =
@@ -294,7 +296,7 @@ pub(crate) async fn execute_with(
                 multi: registry.mode() == TenancyMode::Multi,
                 steps,
             };
-            locked(arguments, &context, &main_lock, &reload).await
+            locked(arguments, &context, &mut main_lock, &reload).await
         }
         Err(error) => Err(error.to_string()),
     };
@@ -337,7 +339,7 @@ struct Context<'a> {
 async fn locked(
     arguments: &Arguments,
     context: &Context<'_>,
-    main_lock: &MigrationLock,
+    main_lock: &mut MigrationLock,
     reload: &impl Fn() -> Result<Settings, String>,
 ) -> Result<Report, String> {
     let current = env!("CARGO_PKG_VERSION");
@@ -474,6 +476,15 @@ async fn locked(
         report.backup = Some(directory.display().to_string());
     }
 
+    // Bản sao lưu có thể chạy hàng giờ: trên Postgres kết nối giữ khoá rớt (proxy cắt kết nối rỗi, failover) thì khoá
+    // tự nhả mà không ai báo, và một máy chủ khởi động có thể migrate cùng lúc. Kiểm lại ngay trước khi migrate.
+    if let Err(error) = main_lock.verify().await {
+        return Ok(Report {
+            outcome: Outcome::Refused,
+            message: Some(format!("{error}; nothing was migrated")),
+            ..report
+        });
+    }
     // Database chính trước, riêng: biết chắc nó đã nâng hay chưa, dù phần placement hỏng sau đó.
     let migrated = context.migrator.up(context.database).await;
     // Bản định kỳ làm đường lui: ghim ngay khi database chính có cột (sau migration của nó), trước khi lượt định kỳ kế

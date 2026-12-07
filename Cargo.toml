@@ -101,7 +101,7 @@ matchit = "0.8"
 # hơn bộ cấp phát của glibc khi tải cao. Không có cho Windows MSVC — binary đó dùng bộ cấp phát của hệ điều hành.
 # `background_threads`: một luồng nền trả trang nhớ đã giải phóng về hệ điều hành; không có thì máy chủ rảnh giữ mãi
 # phần đã dùng lúc khởi động (đo RSS lúc rảnh 246 → 171 MB trên SQLite).
-tikv-jemallocator = { version = "0.7", features = ["background_threads"] }
+tikv-jemallocator = { version = "0.8", features = ["background_threads"] }
 tower-http = { version = "0.7", features = [
   "catch-panic",
   "compression-br",

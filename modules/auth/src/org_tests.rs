@@ -1,12 +1,14 @@
 //! Quyền theo nút của `auth` (bước 34 mục 2): role cấp permission kèm độ sâu, membership gắn
 //! nút, API key gắn nút (hàng rào). Chạy trên SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -560,7 +562,6 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
         transaction.insert_many(rows).exec().await.unwrap();
         transaction.commit().await.unwrap();
         for _ in 0..2 {
-            use autoxide_kernel::db::Queries as _;
             let tx = autoxide_testkit::all_tenants(tenant.database()).begin_write().await.unwrap();
             for sql in crate::migration::m0047_list_page_indexes::ROOT_NULL_MEMBERSHIPS {
                 tx.sql(sql).execute().await.unwrap();
@@ -576,6 +577,25 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
         }
         let counts = services.roles.role_member_counts(tenant).await.unwrap();
         assert!(counts.contains(&(reader.id, 2)), "{counts:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Quá số nút cho phép thì từ chối NGAY, trước khi mở transaction ghi và tra từng nút: một thân lớn không giữ được
+/// khoá ghi cho hàng nghìn câu truy vấn (lỗi duy nhất là độ dài danh sách).
+#[tokio::test]
+async fn qua_nhieu_membership_bi_tu_choi_ngay() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let ann = user(&services, "ann@example.com").await;
+        let reader = role(&services, "reader", &[], &[("notes.read", Scope::Subtree)]).await;
+        let admin = Principal::with_all_permissions(Uuid::now_v7());
+        let wanted: Vec<_> = (0..2_000).map(|_| (org().as_uuid(), vec![reader.id])).collect();
+        let error = services.roles.set_memberships(tenant, &admin, ann, wanted).await.unwrap_err();
+        let fields: Vec<_> = error.fields().iter().map(|field| field.field.clone()).collect();
+        assert_eq!(fields, ["memberships"], "{error:?}");
     })
     .await
     .unwrap();

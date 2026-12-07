@@ -86,9 +86,9 @@ right registry:
 
 | Contribute `dyn …` |
 | --- |
-| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
-| `tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
-| `privacy::PersonalData`, `access::PostingVerifier` |
+| `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
+| `unstable::tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
+| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
 | `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
 | `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
@@ -227,6 +227,24 @@ An insert of a row of another tenant is refused; the module never names `tenant_
 `&TenantContext` too. Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the transaction of the
 change; a clean-up that sweeps every tenant uses `enqueue_database` and a `_sweep_idx` index.
 
+**Reaching other tenants.** A job of the whole database that sweeps rows of every tenant uses
+`job.all_tenants("reason")`. Anything else that crosses tenants (open the tenant a swept row belongs to, send system
+mail as the platform tenant, check every database) goes through `TenantDirectory`
+(`context.kernel::<TenantDirectory>()`, experimental tier) with a reason the module declares:
+
+```rust
+use autoxide_kernel::tenancy::CrossTenant;
+
+const EXPIRE: CrossTenant = CrossTenant::new("notes.expire", "Expire old notes of every tenant.");
+
+// In `manifest()`: Manifest::new("notes", "…").cross_tenant([EXPIRE])
+let tenant = directory.open_other_tenant(tenant_id, &EXPIRE).await?;
+```
+
+A reason not declared in `Manifest::cross_tenant` is refused when the call runs. In this repository each new reason
+also goes into `xtask/cross-tenant-baseline.txt` and needs an independent review. These rules stop mistakes; they do
+not sandbox a module ([Compatibility policy](COMPATIBILITY.md#tenant-isolation-in-the-rust-api)).
+
 **What a new tenant starts with.** Data a tenant needs before its first request (an `admin`
 role, a lock row, a counter) is created by a `TenantSeed` the module contributes in `start`
 (`context.contribute::<dyn TenantSeed>(…)`), which runs when
@@ -279,10 +297,14 @@ has the id of the tenant. `modules/notes` is the full example.
 
 - **Column.** Add `org_id` (a UUID) to the table, with an index `(tenant_id, org_id, id)`; existing
   rows belong to the root: `UPDATE … SET org_id = tenant_id` in the migration.
-- **Permission.** Declare the permission with `.scoped()`:
-  `Permission::new("notes.read", "…").scoped()`. Only a scoped permission can be given for less
-  than the whole tenant; a permission that is not scoped (settings, catalogues) always reaches the
-  whole tenant.
+- **Permission.** Declare it as a `ScopedPermission`:
+  `pub const NOTES_READ: ScopedPermission = ScopedPermission::new("notes.read", "…");` (list it in
+  the manifest with `NOTES_READ.permission()`). Only a scoped permission can be given for less than the
+  whole tenant; a permission that is not scoped (settings, catalogues) always reaches the whole tenant.
+  A `ScopedPermission` has no `require` / `has`: holding it at some unit says nothing about the record
+  at hand. A handler may refuse early with `principal.may_attempt(&NOTES_WRITE)?`; the service still
+  checks the record's unit (below). `cargo xtask check` (rule `scoped-check`) flags a crate that only
+  checks "somewhere".
 - **List.** Limit the query with the caller's scope:
 
   ```rust
@@ -291,15 +313,18 @@ has the id of the tenant. `modules/notes` is the full example.
   ```
 
   Pass `None` for the owner column when records have no owner; `own` then means `unit`.
-- **One record.** Read with `principal.require_at(read, &NOTES_READ, OrgTarget::new(org, owner))`
+- **One record.** Read with `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))`
+  (`OrgTarget::unowned(org)` for a kind without an owner column; with `owned`, a record whose owner is
+  empty is nobody's, so depth `own` does not reach it — the same as the list)
   and answer 404 when it fails with `org_out_of_scope` — never reveal that a record exists. Write
   with `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **inside** the write
   transaction: it also refuses a unit that is pending, suspended or archived, or lies below one
   (`org_frozen`). Jobs and event handlers, which have no `Principal`, call
   `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
 - **Creating.** The caller names the unit (`org_id`); outside their scope it is `403
-  org_out_of_scope`. When they omit it, pick their only unit (or the root when their scope is the
-  whole tenant) and ask them to choose when they work in several.
+  org_out_of_scope`. When they omit it, use `principal.default_unit(&NOTES_WRITE)?`: their only unit,
+  the root when their scope is the whole tenant (the fence unit of an API key bound to a branch), and
+  422 `org_required` when they work in several.
 - **Settings that units inherit** (time zone, currency, language, a module's policy): declare
   them in `Manifest::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
   .with_schema(r#"{"type":"integer","minimum":0}"#).checked(check)`, key prefixed with the module,
@@ -310,7 +335,7 @@ has the id of the tenant. `modules/notes` is the full example.
   Do not keep a copy of these values in your own tables.
 - **Your own data that units override** (a price set by the chain, changed by one store): keep a
   row per unit that sets it, read the unit's chain with `OrgTree::ancestors` (nearest first) and
-  take the nearest value with `tenancy::nearest` — one query for the chain, one for the rows.
+  take the nearest value with `unstable::tenancy::nearest` — one query for the chain, one for the rows.
 - **Branch leak test.** Give two people `subtree` scopes on sibling units with
   `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])`, build the tree
   with `OrgTree`, write data in one branch, and check the other sees nothing:
@@ -326,13 +351,13 @@ has the id of the tenant. `modules/notes` is the full example.
 
 Platform staff can split a branch of a tenant into a tenant of its own, or merge tenants
 (`autoxide tenant split|merge`, [DEPLOY.md](DEPLOY.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)).
-Declare how each of your tenant-level tables moves in `Manifest::relocation`; a table you forget is
+Declare how each of your tenant-level tables moves in `Manifest::relocation` (experimental tier: the crate turns on the kernel feature `unstable`); a table you forget is
 treated by its columns (with `org_id`: by unit; otherwise it stays) and the end-to-end test of the
 binary fails until you declare it.
 
 ```rust
-fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-    autoxide_kernel::tenancy::Relocation::new()
+fn relocation(&self) -> autoxide_kernel::unstable::tenancy::Relocation {
+    autoxide_kernel::unstable::tenancy::Relocation::new()
         .by_org(&["shop_orders"])                          // goes with the unit in `org_id`
         .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row
         .copy_on_split(&["shop_settings"])                 // settings: the new tenant gets a copy
@@ -546,7 +571,7 @@ reports of the whole customer tree (`/api/v1/reporting`, also from tenants on ot
 into `Fact`s (helpers `org_field`, `money_field`). Facts never hold personal data: no names, emails or user ids.
 
 **Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
-list) to its child tenants, also those on other databases: add `tenancy::distribution::distribution_migration`, call
+list) to its child tenants, also those on other databases: add `unstable::tenancy::distribution::distribution_migration`, call
 `context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
 `distributor.job("<module>.distribute", apply)` in `StartContext::job`. Your `DistributionApply` writes the child's copy
 through your own service and must be safe to run again: find the copy by `item.reference()` and update it only when
@@ -581,7 +606,8 @@ deletion), never `serde_json::json!`: the tool's `outputSchema` is generated fro
 `cargo xtask check` rejects a free-form result (`mcp-tool-contract`).
 
 A tool that starts work in the background (an export, an import) declares how to follow it with
-`.runs_in_background(Background::new("<status tool>", "<state field>", |result| …))` and its `working`,
+`.runs_in_background(Background::new("<status tool>", "<state field>", |result| …))` (experimental:
+`unstable::mcp::Background`, kernel feature `unstable`) and its `working`,
 `completed` and `cancelled` states (`cancel_with("<cancel tool>")` when it can stop): MCP clients that take
 tasks then poll it with `tasks/get`. A tool may ask the user for plain input fields a call leaves out with
 `.asks_for(&["title"], "What should the note be called?")` — never for a password, key or payment detail.
@@ -822,7 +848,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 - Background work: `StartContext::job` (handlers), `Manifest::schedules` (recurring jobs), and
   `context.kernel::<JobQueue>()?` to enqueue.
 - A route that needs a larger request body than the default declares it in
-  `Manifest::body_limits`.
+  `Manifest::body_limits` (experimental: `unstable::http::BodyLimit`, kernel feature `unstable`).
 - Settings an interface needs (languages, upload limits…) go in `StartContext::client_config`: a
   `ClientSection::new(&value)` of a `Serialize + ToSchema` struct with plain fields. They appear
   under the module's name in `GET /api/v1/kernel/client-config`, which needs no sign-in — put
@@ -924,7 +950,9 @@ let client = app.mcp("ada").await.unwrap();             // a real MCP client
 let result = client.call_tool(tool("notes.list_notes", json!({}))).await.unwrap();
 ```
 
-`app.database()`, `app.modules()` and `app.api::<dyn Trait>()` give access to the rest.
+`app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()` (run the due jobs once), `app.module_names()` and
+`app.control_plane_tables()` give access to the rest; `app.modules()` and `app.registry()` need the test kit feature
+`unstable`.
 `modules/notes/src/tests.rs` is the full example. Anything written concurrently (unique
 names, single-use tokens, counters) needs a concurrency test.
 
@@ -989,7 +1017,7 @@ Two kinds of libraries:
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
-`xtask/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
+`crates/cli/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
 (the old `Database::read()`, `StartContext::routes`, the `http` types of the test kit…) while modules move
 onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
 gone from the stable API.
@@ -1029,7 +1057,7 @@ Rules the core follows:
       lasting commands deduplicated by `reference`
 - [ ] Tenant-level tables have `tenant_id` first in every key and index; every query on `tenant.db()`;
       `seed_tenant` safe to run again; a leak test (`leak_check`)
-- [ ] Data of a unit: `org_id`, permissions `.scoped()`, lists with `principal.scope`, writes with
+- [ ] Data of a unit: `org_id`, `ScopedPermission`, lists with `principal.scope`, writes with
       `require_write_at` in the transaction; a branch leak test (`branch_leak_check`)
 - [ ] Features and limits declared; limits reserved before the write, confirmed or released after
 - [ ] Tests on both databases, including concurrent writes

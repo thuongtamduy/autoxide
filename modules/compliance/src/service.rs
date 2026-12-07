@@ -11,8 +11,9 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::identity::IdentityVerifier;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -81,7 +82,7 @@ pub(crate) struct ComplianceService {
     /// bộ nhớ ở mỗi lần đọc, kể cả trang công khai).
     pub purposes_tenant_max: u64,
     /// Link trong thư theo khách (`kernel.public_url`, `compliance.link.case_tracking`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 /// Duyệt hay quyết định cần phiên đăng nhập của người, không nhận API key.
@@ -270,7 +271,7 @@ impl ComplianceService {
         principal: &Principal,
         text: &str,
     ) -> Result<u64, Error> {
-        autoxide_kernel::tenancy::require_platform(principal)?;
+        autoxide_kernel::unstable::tenancy::require_platform(principal)?;
         principal.require(&RULES_MANAGE)?;
         self.import_rules(Actor::from(principal), text, "import").await
     }

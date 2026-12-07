@@ -299,6 +299,8 @@ pub(crate) struct AuthorSnapshot {
 /// A redirect, as events tell it.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct RedirectSnapshot {
+    /// The organization unit whose website (and those of the units below it) the redirect serves.
+    pub org_id: Option<Uuid>,
     pub locale: String,
     /// The old address.
     pub from_path: String,

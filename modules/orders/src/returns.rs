@@ -216,7 +216,9 @@ pub(crate) fn plan_lines(
             );
             continue;
         }
+        // Đơn vị đã huỷ (đặt trước, đã hoàn riêng) không bao giờ được giao: không trả được.
         let left = line.quantity
+            - line.cancelled_quantity
             - line.returned_quantity
             - open.get(&line.id).copied().unwrap_or(0)
             - wanted.get(&line.id).copied().unwrap_or(0);
@@ -744,7 +746,10 @@ impl OrdersService {
                 )
                 .filter(Line::ID.eq(line.line_id))
                 .filter(
-                    (Line::RETURNED_QUANTITY.expr() + Expr::value(quantity)).lte(Line::QUANTITY),
+                    (Line::RETURNED_QUANTITY.expr()
+                        + Line::CANCELLED_QUANTITY.expr()
+                        + Expr::value(quantity))
+                    .lte(Line::QUANTITY),
                 )
                 .exec()
                 .await?;

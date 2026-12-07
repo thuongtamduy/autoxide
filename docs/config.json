@@ -2674,6 +2674,15 @@
       "tier": "advanced"
     },
     {
+      "default": "false",
+      "description": "`true` accepts app store purchases made in the store's test environment (sandbox, TestFlight, license testing), which nobody pays for: turn it on only while the store reviews the app. `false` (the default) answers `plans.store_sandbox_purchase`.",
+      "name": "AUTOXIDE_PLANS_STORE_SANDBOX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "vat.standard",
       "description": "Tax category of the subscription line on the invoices the operator issues to tenants (`GET /api/v1/tax/categories`). Plan prices include this tax.",
       "name": "AUTOXIDE_PLANS_TAX_CATEGORY",
@@ -3098,7 +3107,7 @@
     },
     {
       "default": "1000",
-      "description": "Most interface texts (`ui.*` keys) a tenant may replace (1 to 100000).",
+      "description": "Most interface texts (`ui.*` keys) a tenant may replace, each key in each language counting once (1 to 100000).",
       "name": "AUTOXIDE_TEXT_OVERRIDES_UI_MAX",
       "old_names": [],
       "required": false,

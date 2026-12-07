@@ -1,12 +1,13 @@
 //! Thuộc tính của danh mục và của sản phẩm, hàng cấm / có điều kiện và giấy tờ:
 //! mọi thay đổi ảnh hưởng tới `readiness` tính lại cột đó cho đúng các sản phẩm bị ảnh hưởng, trong
-//! cùng transaction; job hằng ngày tính lại sản phẩm có giấy tờ (giấy tờ hết hạn theo ngày).
+//! cùng transaction; job đầu mỗi ngày Việt Nam tính lại thứ đổi theo ngày (giấy tờ hết hạn, quy tắc / thuộc tính
+//! tới hay hết hiệu lực — xem `rules_pack::RefreshDocuments`).
 //!
 //! Quy tắc hàng cấm / có điều kiện là dữ liệu dùng chung mọi khách (`catalog_restriction_rules`,
 //! mặt điều khiển), nạp bằng `autoxide task catalog.load_restrictions` từ gói
 //! `data/vn/restrictions.json` — căn cứ ghi trong từng quy tắc, cần đối chiếu văn bản gốc.
 
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
@@ -34,7 +35,7 @@ use crate::entity::product_document::ProductDocumentRow;
 use crate::entity::restriction_rule::RestrictionRuleRow;
 use crate::errors;
 use crate::permissions::{CATEGORIES_MANAGE, DOCUMENTS_MANAGE, PRODUCTS_READ, PRODUCTS_WRITE};
-use crate::readiness::{self, Readiness};
+use crate::readiness;
 use crate::service::{
     CatalogService, check_length, fail_if_any, now, readable, texts_json, writable,
 };
@@ -68,10 +69,6 @@ pub(crate) struct NewDocument {
     pub file_key: Option<String>,
 }
 
-fn today() -> Date {
-    Timestamp::now().date_utc()
-}
-
 fn document_not_found(id: Uuid) -> Error {
     Error::not_found("catalog.document_not_found", "There is no document `{id}` on this product.")
         .with_param("id", id)
@@ -87,46 +84,8 @@ fn rule_unknown(code: &str) -> Error {
 }
 
 impl CatalogService {
-    /// Tính lại và ghi `readiness` của các sản phẩm `ids` (bỏ ID không có).
-    pub(crate) async fn refresh_readiness(
-        &self,
-        transaction: &TenantTx,
-        ids: &[Uuid],
-    ) -> Result<(), Error> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let rows = transaction
-            .find::<ProductRow>()
-            .filter(ProductRow::ID.is_in(ids.iter().copied()))
-            .all()
-            .await?;
-        for row in rows {
-            let computed = readiness::compute(transaction, &self.control, &row, today()).await?;
-            let value = computed.value();
-            if row.readiness != value {
-                transaction
-                    .update::<ProductRow>()
-                    .set(ProductRow::READINESS, value.to_owned())
-                    .filter(ProductRow::ID.eq(row.id))
-                    .exec()
-                    .await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// `readiness` mới nhất của sản phẩm (để mở bán báo đúng thứ còn thiếu).
-    pub(crate) async fn readiness_of(
-        &self,
-        connection: &impl Handle<Access = InTenant>,
-        product: &ProductRow,
-    ) -> Result<Readiness, Error> {
-        readiness::compute(connection, &self.control, product, today()).await
-    }
-
     /// Sản phẩm thuộc danh mục `category` hay một danh mục con của nó.
-    async fn products_below(
+    pub(crate) async fn products_below(
         &self,
         connection: &impl Handle<Access = InTenant>,
         category: Uuid,
@@ -393,7 +352,7 @@ impl CatalogService {
             .collect();
         transaction.insert_many(rows).exec().await?;
         let affected = self.products_below(&transaction, id).await?;
-        self.refresh_readiness(&transaction, &affected).await?;
+        self.refresh_readiness(&transaction, tenant, &affected).await?;
         self.record_category_change(&transaction, tenant, actor, id).await?;
         transaction.commit().await?;
         self.category_attributes(tenant, id).await
@@ -467,7 +426,7 @@ impl CatalogService {
             .collect();
         transaction.insert_many(rows).exec().await?;
         let affected = self.products_below(&transaction, id).await?;
-        self.refresh_readiness(&transaction, &affected).await?;
+        self.refresh_readiness(&transaction, tenant, &affected).await?;
         self.record_category_change(&transaction, tenant, actor, id).await?;
         transaction.commit().await?;
         Ok(codes)
@@ -581,7 +540,7 @@ impl CatalogService {
             })
             .collect();
         transaction.insert_many(rows).exec().await?;
-        self.refresh_readiness(&transaction, &[id]).await?;
+        self.refresh_readiness(&transaction, tenant, &[id]).await?;
         self.touch(&transaction, tenant, actor, &before, None).await?;
         let saved = self.product_attributes(&transaction, id).await?;
         transaction.commit().await?;
@@ -664,7 +623,7 @@ impl CatalogService {
             created_at: now(),
         };
         transaction.insert(row.clone()).exec().await?;
-        self.refresh_readiness(&transaction, &[id]).await?;
+        self.refresh_readiness(&transaction, tenant, &[id]).await?;
         self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
         Ok(row)
@@ -695,7 +654,7 @@ impl CatalogService {
         if deleted == 0 {
             return Err(document_not_found(document));
         }
-        self.refresh_readiness(&transaction, &[id]).await?;
+        self.refresh_readiness(&transaction, tenant, &[id]).await?;
         self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
         Ok(())

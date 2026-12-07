@@ -176,10 +176,8 @@ async fn create(
             (None, _) => Err("no registered module manages user accounts (`auth`)".to_owned()),
             (_, Err(error)) => Err(error),
         };
-    // Đóng kết nối cả khi tạo hỏng; lỗi tạo quan trọng hơn lỗi lúc đóng.
-    let closed = runtime.close().await;
-    let user = outcome?;
-    closed?;
+    // Đóng kết nối cả khi tạo hỏng; lỗi lúc đóng không che kết quả (mật khẩu tự sinh vẫn được in).
+    let user = runtime.close_after(outcome).await?;
     let role = if admin { " with the `admin` role" } else { " without any role" };
     Ok(format!(
         "Created user {} (id {}){role}.\nSign in with `POST /api/v1/auth/login`.\n",
@@ -217,9 +215,7 @@ async fn invite(
         (None, _) => Err("no registered module manages invitations (`auth`)".to_owned()),
         (_, Err(error)) => Err(error),
     };
-    let closed = runtime.close().await;
-    let summary = outcome?;
-    closed?;
+    let summary = runtime.close_after(outcome).await?;
     Ok(format!(
         "Invited {} (invitation {}); it can be accepted until {}.\n",
         summary.email, summary.id, summary.expires_at
@@ -280,9 +276,7 @@ async fn recover(
         (None, _) => Err("no registered module manages user accounts (`auth`)".to_owned()),
         (_, Err(error)) => Err(error),
     };
-    let closed = runtime.close().await;
-    let report = outcome?;
-    closed?;
+    let report = runtime.close_after(outcome).await?;
     Ok(report)
 }
 

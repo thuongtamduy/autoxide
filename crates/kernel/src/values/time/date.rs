@@ -166,10 +166,13 @@ impl fmt::Debug for Date {
 impl FromStr for Date {
     type Err = ParseError;
 
+    /// `YYYY-MM-DD`, year 0001 to 9999: Postgres has no year 0 (and SQLite would store it), so both databases
+    /// keep the same dates.
     fn from_str(input: &str) -> Result<Self, ParseError> {
         format::parse_date(input)
+            .filter(|date| date.year() >= 1)
             .map(Date)
-            .ok_or_else(|| ParseError::new(input, "a date (YYYY-MM-DD)"))
+            .ok_or_else(|| ParseError::new(input, "a date (YYYY-MM-DD, year 0001 to 9999)"))
     }
 }
 

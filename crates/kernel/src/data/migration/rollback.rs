@@ -11,7 +11,9 @@
 mod loss;
 pub use loss::DryRunLimits;
 
-use super::{Entry, MigrationError, MigrationState, Migrator, applied_names, failure};
+use super::migrator::{
+    Direction, Entry, MigrationError, MigrationState, Migrator, applied_names, failure,
+};
 use crate::database::Database;
 
 /// One migration (or data upgrade) to revert.
@@ -103,7 +105,7 @@ pub async fn rollback(
     for (set, entry) in steps {
         let table = set.history_table();
         entry
-            .run(set.module, &table, database, &context, super::Direction::Down)
+            .run(set.module, &table, database, &context, Direction::Down)
             .await
             .map_err(|error| failure(set.module, "cannot revert migrations", &error))?;
         reverted.push(MigrationState {
@@ -124,7 +126,7 @@ impl Migrator {
     ) -> Result<Vec<(&super::ModuleMigrations, Entry)>, MigrationError> {
         let mut steps = Vec::new();
         for set in self.modules.iter().rev() {
-            let applied = applied_names(set, database.read()).await?;
+            let applied = applied_names(set, database.fresh_connection()).await?;
             if applied.is_empty() {
                 continue;
             }

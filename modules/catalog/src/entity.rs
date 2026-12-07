@@ -475,6 +475,8 @@ pub(crate) mod restriction_rule {
         pub effective_from: Date,
         pub effective_to: Option<Date>,
         pub pack_version: String,
+        /// Ngày (Việt Nam) lần nạp gói gần nhất thêm dòng hay đổi điều ảnh hưởng `readiness`.
+        pub changed_on: Option<Date>,
     }
 }
 

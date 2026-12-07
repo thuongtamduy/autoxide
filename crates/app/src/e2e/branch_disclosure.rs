@@ -5,7 +5,8 @@
 //! - Tạo khách hàng với số đã có hồ sơ ở nhánh khác: vẫn 409 nhưng không nêu id hồ sơ người gọi không đọc được.
 
 use autoxide_kernel::access::{Principal, Scope};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

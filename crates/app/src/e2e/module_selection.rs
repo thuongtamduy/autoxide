@@ -2,9 +2,9 @@
 //! database: tập tối thiểu chạy được; mỗi module khởi động được với đúng những module nó khai là
 //! cần; database còn bảng của module đang tắt vẫn khởi động và dữ liệu còn nguyên.
 
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::module::Stability;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
 use serde_json::json;
 
@@ -192,7 +192,7 @@ async fn moi_module_khoi_dong_duoc_voi_dung_phu_thuoc_da_khai() {
             let runtime = runtime::start(settings, Migrations::Ignore)
                 .await
                 .unwrap_or_else(|error| panic!("AUTOXIDE_MODULES={name}: {error}"));
-            let problems = autoxide_kernel::http::lint(&runtime.api.openapi);
+            let problems = autoxide_kernel::unstable::http::lint(&runtime.api.openapi);
             assert!(problems.is_empty(), "AUTOXIDE_MODULES={name}: {problems:?}");
             assert!(runtime.api.schema_conflicts.is_empty(), "AUTOXIDE_MODULES={name}");
             runtime.database.close().await.unwrap();
@@ -547,7 +547,7 @@ async fn catalog_co_du_lieu_ma_ban_moi_khong_chon_thi_bao_loi_va_khong_mat_du_li
 #[tokio::test]
 async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
     use autoxide_host::tenancy::NewPlacement;
-    use autoxide_kernel::tenancy::PlacementKind;
+    use autoxide_kernel::unstable::tenancy::PlacementKind;
     TestDatabase::run(async |test| {
         let multi = [
             ("AUTOXIDE_TENANCY_MODE", "multi"),

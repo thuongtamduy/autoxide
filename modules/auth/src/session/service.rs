@@ -34,11 +34,13 @@ use crate::api::User;
 use crate::token::{self, AccessTokens};
 use crate::user::UserService;
 
+use super::throttle::{account_key, throttle_key};
 use super::{LoginThrottle, challenge};
 use crate::events;
 use crate::mfa::MfaService;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::link_token;
 
 mod devices;
@@ -358,11 +360,11 @@ impl SessionService {
             .get(tenant, user_id)
             .await?
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
-        // Đếm theo tài khoản (không theo email: người mua chỉ có số điện thoại có email rỗng), và
-        // kiểm mật khẩu trong đúng loại tài khoản của người dùng.
+        // Đếm và kiểm theo tài khoản (không theo email: người mua chỉ có số điện thoại có email rỗng, nhiều tài khoản
+        // cùng email rỗng).
         let key = account_key(user.id);
         self.throttle.reserve(tenant, &key).await?;
-        match self.users.verify_credentials_in(tenant, user.realm, &user.email, current).await {
+        match self.users.verify_password_of(tenant, user.id, current).await {
             Ok(verified) => {
                 self.throttle.clear(tenant, &key).await?;
                 Ok(verified)
@@ -725,9 +727,9 @@ fn new_refresh_token(
 /// Giá trị cột `authenticated_acr` / claim `acr`.
 pub(crate) fn acr(multi_factor: bool) -> &'static str {
     if multi_factor {
-        autoxide_kernel::access::ACR_MULTI_FACTOR
+        autoxide_kernel::unstable::access::ACR_MULTI_FACTOR
     } else {
-        autoxide_kernel::access::ACR_SINGLE_FACTOR
+        autoxide_kernel::unstable::access::ACR_SINGLE_FACTOR
     }
 }
 
@@ -751,20 +753,6 @@ fn now() -> Timestamp {
 
 /// Khoá của login throttling: email của nhân sự giữ nguyên (bộ đếm cũ còn hiệu lực), của người
 /// mua có tiền tố — sai mật khẩu ở cửa hàng không khoá đăng nhập của nhân sự cùng email.
-/// Khoá đếm lần sai của một tài khoản đã biết (mật khẩu hiện tại, mã MFA): theo ID, không theo
-/// email — không ghi email thô làm khoá, và người mua chỉ có số điện thoại (email rỗng) không dùng
-/// chung một bộ đếm.
-fn account_key(user_id: Uuid) -> String {
-    format!("account:{user_id}")
-}
-
-fn throttle_key(realm: Realm, email: &str) -> String {
-    match realm {
-        Realm::Staff => email.to_owned(),
-        Realm::Customer => format!("customer:{email}"),
-    }
-}
-
 #[cfg(test)]
 mod tests;
 

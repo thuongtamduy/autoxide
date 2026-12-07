@@ -3,15 +3,19 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, DatabaseConfig};
+use autoxide_kernel::config::{ConfigReader, DatabaseBackend};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{MigrationDb, Queries as _, all_tenants_for_tests};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{
-    Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Migrator, ModuleMigrations,
-    Plan, Table, schema,
+    Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, ModuleMigrations, Plan, Table,
+    schema,
 };
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::all_tenants;
 use uuid::Uuid;
 
 const FIRST: &str = "0198a000-0000-7000-8000-000000000001";
@@ -162,7 +166,7 @@ async fn connect(database: &TestDatabase) -> Database {
 }
 
 async fn tables(database: &Database) -> Vec<String> {
-    let read = all_tenants_for_tests(database).read();
+    let read = all_tenants(database).read();
     let text = match database.backend() {
         DatabaseBackend::Sqlite => {
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND name LIKE 'plan_%' ORDER BY name"
@@ -193,7 +197,7 @@ async fn plan_tao_bang_index_va_chay_buoc_du_lieu_tren_ca_hai_database() {
         ] {
             assert!(found.iter().any(|table| table == name), "{name} missing in {found:?}");
         }
-        let rows = all_tenants_for_tests(&db)
+        let rows = all_tenants(&db)
             .read()
             .sql("SELECT title, note FROM plan_item")
             .all::<(String, Option<String>)>()
@@ -205,7 +209,7 @@ async fn plan_tao_bang_index_va_chay_buoc_du_lieu_tren_ca_hai_database() {
         };
         assert_eq!(rows, vec![("first".to_owned(), Some(expected.to_owned()))]);
         // Index unique của `Plan` có hiệu lực.
-        let duplicate = all_tenants_for_tests(&db)
+        let duplicate = all_tenants(&db)
             .begin_write()
             .await
             .unwrap()
@@ -241,7 +245,7 @@ async fn buoc_du_lieu_hong_thi_ca_migration_khong_de_lai_gi() {
         let error = migrator.up(&db).await.unwrap_err();
 
         assert!(error.to_string().contains("deliberate failure"), "{error}");
-        let read = all_tenants_for_tests(&db).read();
+        let read = all_tenants(&db).read();
         let text = match db.backend() {
             DatabaseBackend::Sqlite => {
                 "SELECT COUNT(*) FROM sqlite_master WHERE name = 'broken_plan'"

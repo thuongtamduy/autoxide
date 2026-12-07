@@ -10,8 +10,9 @@ use autoxide_inventory::api::{
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use serde_json::json;
 use uuid::Uuid;
 

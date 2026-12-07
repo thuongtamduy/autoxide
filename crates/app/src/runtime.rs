@@ -4,15 +4,15 @@
 
 use autoxide_host::metrics::{self, Metrics};
 use autoxide_host::telemetry;
-use autoxide_kernel::access::Authenticator;
-use autoxide_kernel::config::Config;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::event::Dispatcher;
-use autoxide_kernel::http::{self, Api};
-use autoxide_kernel::job::Worker;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::Config;
+use autoxide_kernel::unstable::event::Dispatcher;
+use autoxide_kernel::unstable::http::Api;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
+use autoxide_kernel::unstable::job::Worker;
+use autoxide_kernel::unstable::module::Modules;
 
 use crate::settings::Settings;
 
@@ -28,7 +28,7 @@ pub struct Runtime {
     /// Worker chạy job; `serve` chạy nó nền; `autoxide jobs` dùng nó để xem, chạy lại.
     pub worker: Worker,
     /// Cờ "đang tắt" mà `/health/ready` đọc; `serve` bật nó khi nhận tín hiệu dừng.
-    pub draining: http::Draining,
+    pub draining: autoxide_host::http::Draining,
     /// Router chỉ có `/metrics`, khi số đo có port riêng (`AUTOXIDE_HTTP_METRICS_ADDRESS`):
     /// `serve` mở port đó; `/metrics` khi ấy không có trên port của API.
     pub metrics: Option<axum::Router>,
@@ -44,6 +44,24 @@ impl Runtime {
         }
         self.database.close().await.map_err(|error| format!("database: {error}"))
     }
+
+    /// Like [`close`](Self::close), at the end of a command whose result is already known: a failure while closing
+    /// is only logged and never replaces that result — the work is committed, and a generated password or key shown
+    /// only once must still be printed.
+    pub async fn close_after<T>(self, outcome: Result<T, String>) -> Result<T, String> {
+        outcome_after_close(outcome, self.close().await)
+    }
+}
+
+/// [`Runtime::close_after`] without the runtime: the command's `outcome` stays, a `closed` error is logged.
+fn outcome_after_close<T>(
+    outcome: Result<T, String>,
+    closed: Result<(), String>,
+) -> Result<T, String> {
+    if let Err(error) = closed {
+        tracing::warn!(error = %error, "the command finished, but closing the database connections failed");
+    }
+    outcome
 }
 
 /// Có đòi database đã áp dụng đủ migration trước khi khởi động không.
@@ -109,8 +127,8 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
             return Err(error.to_string());
         }
     };
-    let draining = http::Draining::default();
-    let mut root = http::health_routes(database.clone(), draining.clone());
+    let draining = autoxide_host::http::Draining::default();
+    let mut root = autoxide_host::http::health_routes(database.clone(), draining.clone());
     let mut metrics_router = None;
     // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
     // hay cả hai (mỗi số đo đi tới cả hai nơi).
@@ -161,9 +179,11 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     let public_url = modules
         .api::<autoxide_kernel::unstable::public_url::PublicUrl>()
         .and_then(|url| url.base().ok().map(str::to_owned));
-    let mut extras = http::Extras::default()
+    let mut extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(authenticator)
-        .authorization_server(modules.api::<dyn autoxide_kernel::access::AuthorizationServer>())
+        .authorization_server(
+            modules.api::<dyn autoxide_kernel::unstable::access::AuthorizationServer>(),
+        )
         .idempotency(modules.api::<dyn IdempotencyStore>())
         .translations(modules.translations().clone())
         .permissions(modules.permissions().clone())
@@ -181,7 +201,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     if let Some(registry) = modules.tenancy() {
         extras = extras.tenancy(registry);
     }
-    let api = http::build(&config.http, root, routes, extras);
+    let api = autoxide_kernel::unstable::http::build(&config.http, root, routes, extras);
     Ok(Runtime {
         config,
         database,
@@ -208,4 +228,20 @@ pub(crate) async fn require_applied(modules: &Modules, database: &Database) -> R
         return Ok(());
     }
     Err(autoxide_host::migration::pending_error(&pending).message())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lỗi lúc đóng kết nối không thay kết quả đã có của lệnh (rà core K4 vòng 2).
+    #[test]
+    fn loi_luc_dong_khong_che_ket_qua() {
+        let done =
+            outcome_after_close(Ok::<_, String>("created"), Err("database: busy".to_owned()));
+        assert_eq!(done, Ok("created"));
+        let failed =
+            outcome_after_close(Err::<(), _>("refused".to_owned()), Err("busy".to_owned()));
+        assert_eq!(failed, Err("refused".to_owned()));
+    }
 }

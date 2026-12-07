@@ -2,7 +2,7 @@
 //! nháp, cache (`Cache-Control`, `ETag`, 304), `If-Match` bắt buộc, link xem trước, tool MCP
 //! với tham số `version`. Gate chạy trên cả SQLite và Postgres.
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -32,6 +32,7 @@ mod list_pages;
 mod ops;
 mod page_templates;
 mod public_site;
+mod ra_soat_vong2;
 mod shared_sections;
 mod theme_variants;
 mod themes;

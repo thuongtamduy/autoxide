@@ -11,7 +11,7 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
@@ -22,11 +22,13 @@ use autoxide_kernel::job::{
     jobs_migration,
 };
 use autoxide_kernel::migration::Plan;
-use autoxide_kernel::module::{Module, Modules, StartContext};
+use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext,
-    TenantId,
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{Config, ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode,
 };
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
@@ -203,8 +205,8 @@ async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -
             .await
             .unwrap()
             .seal(
-                autoxide_kernel::tenancy::NO_TENANT,
-                autoxide_kernel::tenancy::PLACEMENT_URL,
+                autoxide_kernel::unstable::tenancy::NO_TENANT,
+                autoxide_kernel::unstable::tenancy::PLACEMENT_URL,
                 &id.to_string(),
                 url.as_bytes(),
             )
@@ -425,6 +427,175 @@ async fn dispatcher_giao_event_tren_moi_database() {
         assert_eq!(setup.modules.worker(4).unwrap().run_once().await.unwrap(), 1 + KERNEL_JOBS);
         let runs = setup.recorder.runs.lock().unwrap().clone();
         assert_eq!(runs, [(Some(far.id()), "p1".to_owned(), "far".to_owned())]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chèn thẳng một dòng event `reports.made` của khách `tenant` (không qua sổ khách), `failed_at` nếu có.
+async fn raw_event(setup: &Setup, tenant: Uuid, failed_at: Option<Timestamp>) -> Uuid {
+    let id = Uuid::now_v7();
+    let now = Timestamp::now();
+    let insert = Query::insert()
+        .into_table(Alias::new("reports_events"))
+        .columns(
+            [
+                "tenant_id",
+                "id",
+                "name",
+                "payload",
+                "occurred_at",
+                "attempts",
+                "next_attempt_at",
+                "failed_at",
+            ]
+            .map(Alias::new),
+        )
+        .values_panic([
+            tenant.into(),
+            id.into(),
+            "reports.made".into(),
+            r#"{"title":"raw"}"#.into(),
+            now.into(),
+            0i32.into(),
+            now.into(),
+            failed_at.into(),
+        ])
+        .to_owned();
+    setup.control.write().execute(&insert).await.unwrap();
+    id
+}
+
+/// (failed_at, next_attempt_at) của event `id`; `None` khi dòng đã bị xoá.
+async fn event_state(setup: &Setup, id: Uuid) -> Option<(Option<Timestamp>, Timestamp)> {
+    let select = Query::select()
+        .columns(["failed_at", "next_attempt_at"].map(Alias::new))
+        .from(Alias::new("reports_events"))
+        .and_where(sea_orm::sea_query::Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    let row = setup.control.read().query_one(&select).await.unwrap()?;
+    Some((row.try_get("", "failed_at").unwrap(), row.try_get("", "next_attempt_at").unwrap()))
+}
+
+/// Khách của event chưa đọc được (ở đây: dòng khách mang trạng thái lạ — như database điều khiển chập chờn hay
+/// placement chưa mở được): event được hoãn, KHÔNG bị đánh dấu hỏng hẳn; đọc được khách rồi thì giao. Trước đây mọi
+/// lỗi khi tra khách đều làm event vào dead-letter: mất event vì một lỗi tạm.
+#[tokio::test]
+async fn tra_khach_loi_tam_thi_hoan_khong_bo_event() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, Vec::new(), false).await;
+        let tenant = Uuid::now_v7();
+        let now = Timestamp::now();
+        let insert = Query::insert()
+            .into_table(Alias::new("kernel_tenants"))
+            .columns(
+                ["id", "slug", "name", "status", "placement_id", "created_at", "updated_at"]
+                    .map(Alias::new),
+            )
+            .values_panic([
+                tenant.into(),
+                "odd".into(),
+                "odd".into(),
+                "not_a_status".into(),
+                MAIN_PLACEMENT.as_uuid().into(),
+                now.into(),
+                now.into(),
+            ])
+            .to_owned();
+        setup.control.write().execute(&insert).await.unwrap();
+        let event = raw_event(&setup, tenant, None).await;
+        // Khách không tồn tại: event đó không bao giờ giao được, vào dead-letter như trước.
+        let orphan = raw_event(&setup, Uuid::now_v7(), None).await;
+
+        let dispatcher = setup.modules.dispatcher().unwrap();
+        dispatcher.run_once().await.unwrap();
+        let (failed_at, next) = event_state(&setup, event).await.unwrap();
+        assert_eq!(failed_at, None, "the event was dropped over a tenant it could not read now");
+        assert!(next > Timestamp::now(), "the event waits before the next try");
+        assert!(event_state(&setup, orphan).await.unwrap().0.is_some());
+
+        // Khách đọc được rồi: tới lượt thì giao.
+        let fix = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("status"), "active")
+            .and_where(sea_orm::sea_query::Expr::col(Alias::new("id")).eq(tenant))
+            .to_owned();
+        setup.control.write().execute(&fix).await.unwrap();
+        let due = Query::update()
+            .table(Alias::new("reports_events"))
+            .value(Alias::new("next_attempt_at"), Timestamp::now())
+            .and_where(sea_orm::sea_query::Expr::col(Alias::new("id")).eq(event))
+            .to_owned();
+        setup.control.write().execute(&due).await.unwrap();
+        assert_eq!(dispatcher.run_once().await.unwrap(), 1);
+        let events = setup.recorder.events.lock().unwrap().clone();
+        assert_eq!(events, [(TenantId::from_uuid(tenant), "raw".to_owned())]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event và lượt thử lại theo bên nhận đã hỏng hẳn (dead-letter) giữ 90 ngày cho người vận hành xem rồi bị dọn.
+#[tokio::test]
+async fn event_dead_letter_qua_han_bi_don() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, Vec::new(), false).await;
+        let day = jiff::SignedDuration::from_hours(24);
+        let now = Timestamp::now();
+        let old = raw_event(&setup, DEFAULT_TENANT.as_uuid(), Some(now - day * 91)).await;
+        let recent = raw_event(&setup, DEFAULT_TENANT.as_uuid(), Some(now - day * 89)).await;
+        let retry = |event: Uuid, failed: Timestamp| {
+            Query::insert()
+                .into_table(Alias::new("kernel_event_deliveries"))
+                .columns(
+                    [
+                        "id",
+                        "tenant_id",
+                        "module",
+                        "event_id",
+                        "subscriber",
+                        "attempts",
+                        "next_attempt_at",
+                        "failed_at",
+                        "created_at",
+                    ]
+                    .map(Alias::new),
+                )
+                .values_panic([
+                    Uuid::now_v7().into(),
+                    DEFAULT_TENANT.as_uuid().into(),
+                    "reports".into(),
+                    event.into(),
+                    "reports".into(),
+                    10i32.into(),
+                    failed.into(),
+                    failed.into(),
+                    failed.into(),
+                ])
+                .to_owned()
+        };
+        for (event, failed) in [(old, now - day * 91), (recent, now - day * 89)] {
+            setup.control.write().execute(&retry(event, failed)).await.unwrap();
+        }
+
+        // Bộ phát mới: lượt dọn đầu tiên chạy ngay.
+        setup.modules.dispatcher().unwrap().run_once().await.unwrap();
+        assert!(event_state(&setup, old).await.is_none());
+        assert!(event_state(&setup, recent).await.is_some());
+        let select = Query::select()
+            .column(Alias::new("event_id"))
+            .from(Alias::new("kernel_event_deliveries"))
+            .to_owned();
+        let left: Vec<Uuid> = setup
+            .control
+            .read()
+            .query_all(&select)
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.try_get("", "event_id").unwrap())
+            .collect();
+        assert_eq!(left, [recent]);
     })
     .await
     .unwrap();

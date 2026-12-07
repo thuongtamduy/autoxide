@@ -6,8 +6,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::connections::ConnectionStatus;
 use autoxide_kernel::unstable::einvoice::{
-    EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceProvider,
-    EInvoiceStatus, EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
+    AdjustmentDirection, EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine,
+    EInvoiceProvider, EInvoiceStatus, EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
 };
 use autoxide_kernel::unstable::provider::ProviderAccounts;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -56,6 +56,7 @@ fn vnd(minor: i64) -> Money {
 
 fn invoice(id: Uuid, kind: EInvoiceKind) -> EInvoice {
     let line = EInvoiceLine::new(1, "Sản phẩm A", "2", vnd(100_000), vnd(200_000), vnd(20_000))
+        .unwrap()
         .unit(Some("cái".to_owned()))
         .rate_percent(Some("10".to_owned()));
     let buyer = Party::new("Công ty ABC")
@@ -284,14 +285,37 @@ async fn thay_the_dieu_chinh_va_loi() {
         // Thay thế dùng mẫu và ký hiệu của hoá đơn gốc.
         assert!(body.get("template_code").is_none() && body.get("adjustment_type").is_none());
 
+        // Điều chỉnh giảm: hợp đồng ghi độ lớn (không âm) và hướng ở dòng — SePay nhận `decrease`, đúng số.
         let mut decrease = invoice(Uuid::now_v7(), EInvoiceKind::Vat).related(Some(related(Relation::Adjustment)));
-        decrease.lines = vec![EInvoiceLine::new(1, "Giảm giá", "1", vnd(-50_000), vnd(-50_000), vnd(-5_000))
+        decrease.lines = vec![EInvoiceLine::new(1, "Giảm giá", "1", vnd(50_000), vnd(50_000), vnd(5_000))
+            .unwrap()
+            .adjustment(AdjustmentDirection::Decrease)
             .rate_percent(Some("10.00".to_owned()))];
-        decrease.totals = vec![EInvoiceTaxTotal::new(Some("10".to_owned()), vnd(-50_000), vnd(-5_000))];
+        decrease.totals = vec![EInvoiceTaxTotal::new(Some("10.00".to_owned()), vnd(50_000), vnd(5_000))];
         provider.issue(one.id(), &decrease).await.unwrap();
         let body = server.take_requests().last().unwrap().json();
         assert_eq!((&body["adjustment_type"], &body["total_amount"]), (&json!("decrease"), &json!(-55_000)));
-        assert_eq!(body["items"][0]["tax_rate"], 10);
+        assert_eq!((&body["items"][0]["tax_rate"], &body["items"][0]["unit_price"]), (&json!(10), &json!(-50_000)));
+        assert_eq!(body["items"][0]["tax_amount"], -5_000);
+
+        // Một dòng tăng, một dòng giảm: `combined`, dòng giảm mang dấu âm, không gửi tổng (SePay tự tính).
+        let mut both = decrease.clone();
+        both.document_id = Uuid::now_v7();
+        let more = EInvoiceLine::new(2, "Thêm", "1", vnd(20_000), vnd(20_000), vnd(2_000))
+            .unwrap()
+            .rate_percent(Some("10.00".to_owned()));
+        both.lines.push(more);
+        both.totals = vec![EInvoiceTaxTotal::new(Some("10.00".to_owned()), vnd(70_000), vnd(7_000))];
+        provider.issue(one.id(), &both).await.unwrap();
+        let body = server.take_requests().last().unwrap().json();
+        assert_eq!(body["adjustment_type"], "combined");
+        assert_eq!((&body["items"][0]["unit_price"], &body["items"][1]["unit_price"]), (&json!(-50_000), &json!(20_000)));
+        assert!(body.get("total_amount").is_none(), "{body}");
+
+        // Hợp đồng bị vi phạm (dòng âm): từ chối trước khi gọi ra ngoài.
+        let mut signed = decrease.clone();
+        signed.lines[0].unit_price = vnd(-50_000);
+        assert_eq!(provider.issue(one.id(), &signed).await.unwrap_err().code(), "einvoice.rejected");
 
         // Hoá đơn gốc không do bộ nối này gửi; tiền không phải đồng; thuế suất SePay không nhận.
         let mut unknown = invoice(Uuid::now_v7(), EInvoiceKind::Vat);

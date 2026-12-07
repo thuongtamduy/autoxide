@@ -2,8 +2,8 @@
 //!
 //! - Each module declares its permissions through `Manifest::permissions`. Names are written
 //!   `<module>.<action>` (e.g. `notes.write`, `auth.roles.manage`); the core validates names at
-//!   startup and collects them into one catalog ([`PermissionCatalog`]).
-//! - One module (usually `auth`) publishes the trait [`Authenticator`]: it reads the
+//!   startup and collects them into one catalog (`PermissionCatalog`, experimental).
+//! - One module (usually `auth`) publishes the trait `Authenticator` (experimental): it reads the
 //!   `Authorization` header and returns the [`Principal`]. The kernel attaches it to every request.
 //! - A handler that needs sign-in takes `principal: Principal` as a parameter, then calls
 //!   `principal.require(&NOTES_WRITE)?`. A missing permission returns 403 `permission_denied`.
@@ -26,32 +26,48 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod any_of;
-mod authenticator;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod authenticator;
 mod bound;
-mod catalog;
-mod decision;
+pub(crate) mod catalog;
+pub(crate) mod decision;
 mod limits;
-mod oauth;
-mod posting;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod oauth;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod posting;
 #[cfg(test)]
 mod properties;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod share;
-mod step_up;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod step_up;
 mod stopped;
 mod types;
 
-pub use crate::ops::shares::{KeyShares, Shares};
-pub use authenticator::Authenticator;
+// Phần ngoài tập ổn định (G18 cụm E): trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
+// `autoxide_kernel::unstable::access::…` (feature `unstable`). Tắt feature thì phần chỉ module dùng thành "không ai
+// gọi": `allow` là vì thế, không phải mã chết.
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use crate::ops::shares::Shares;
+pub(crate) use authenticator::Authenticator;
 pub(crate) use bound::{covered, within_fence};
-pub use catalog::{DualControl, PermissionCatalog, PermissionConflict};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use catalog::{DualControl, PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub(crate) use limits::read_only_access;
-pub use oauth::{AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows};
-pub use posting::{PostingVerification, PostingVerifier};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use posting::{PostingVerification, PostingVerifier};
 pub(crate) use share::SelfShare;
-pub use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
-pub use step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
-pub use types::{AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use step_up::StepUp;
+pub use types::{
+    AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope, ScopedPermission,
+};
 
 use crate::error::Error;
 
@@ -97,6 +113,9 @@ pub struct Principal {
     viewer: Option<Uuid>,
     /// The OAuth grant when the request arrived with an OAuth access token (step 71 G4).
     oauth: Option<Arc<OAuthAccess>>,
+    /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
+    /// [`Credential::Job`](oauth::Credential::Job), never the person's session.
+    restored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +201,7 @@ impl PrincipalSnapshot {
             oauth: self.oauth.as_ref().map(|(grant, client)| {
                 Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
             }),
+            restored: true,
         }
     }
 
@@ -304,6 +324,7 @@ impl Principal {
             concealed: false,
             viewer: None,
             oauth: None,
+            restored: false,
         }
     }
 
@@ -369,6 +390,7 @@ impl Principal {
     /// person with every permission of `catalog` (depth `tenant`) except the banned part; permissions are
     /// reloaded on every request, so a permission added later is still present on the next request.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn without(
         self,
         denied: impl IntoIterator<Item = String>,
@@ -382,6 +404,7 @@ impl Principal {
     /// platform sets the maximum permissions for a child tenant, and no role of the child tenant — including
     /// `admin` — can exceed it. `allowed`: `None` when the tenant has no guardrail.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn within(self, allowed: Option<&BTreeSet<String>>, catalog: &PermissionCatalog) -> Self {
         let Some(allowed) = allowed else { return self };
         self.remove(|name| !allowed.contains(name), OUTSIDE_GUARDRAIL, catalog)
@@ -435,9 +458,11 @@ impl Principal {
         self
     }
 
+    // `IpRange` là kiểu thử nghiệm (`unstable::config`): chỉ module dựng `Principal` (auth) gọi hàm này.
     /// Accepts requests only from the ranges `networks` (the API key declares `allowed_ips`). An empty list
     /// means no restriction.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn with_networks(mut self, networks: Vec<crate::config::IpRange>) -> Self {
         self.networks = (!networks.is_empty()).then(|| Arc::new(networks));
         self
@@ -473,7 +498,7 @@ impl Principal {
     /// Records that the permissions `pending` come from a role requiring two-step sign-in that the caller has
     /// not set up yet (so the role is held back). Nothing is granted or removed: a missing permission among them
     /// is then refused with 403 `mfa_enrollment_required` instead of `permission_denied`, telling the caller to
-    /// turn on two-step sign-in. Apply after [`without`](Self::without) and before narrowing to an API key or an
+    /// turn on two-step sign-in. Apply after `without` and before narrowing to an API key or an
     /// OAuth grant ([`only`](Self::only), `within_scope`); a ban or the guardrail still wins.
     #[must_use]
     pub fn awaiting_mfa(mut self, pending: impl IntoIterator<Item = String>) -> Self {
@@ -515,13 +540,19 @@ impl Principal {
     }
 
     /// Default node for a new record when the creator does not choose one (step 34): the root node if they
-    /// have `permission` for the whole tenant; the only node if all their grants are at one node; `None` when
+    /// have `permission` for the whole tenant (the fence node of an API key bound to a branch); the only node if all their grants are at one node; `None` when
     /// they work at several nodes (they must choose) or do not have `permission`.
-    pub fn home_org(&self, tenant: TenantId, permission: &Permission) -> Option<OrgId> {
+    pub fn home_org<P: AsRef<Permission> + ?Sized>(
+        &self,
+        tenant: TenantId,
+        permission: &P,
+    ) -> Option<OrgId> {
+        let permission = permission.as_ref();
         let grants = self.role_grants(permission);
         let first = grants.first()?;
         if grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-            return Some(root_of(tenant));
+            // API key rào ở một nút: gốc khách nằm ngoài rào (ghi ở đó bị từ chối), nút rào là chỗ duy nhất phủ cả nhánh.
+            return Some(self.fence().unwrap_or_else(|| root_of(tenant)));
         }
         grants.iter().all(|grant| grant.org == first.org).then_some(first.org)
     }
@@ -535,10 +566,17 @@ impl Principal {
     }
 
     /// Whether the caller works at node `org`: any grant (any permission) at depth
-    /// `tenant`, or `unit` / `subtree` covering that node. Used when the caller names a node for something not
-    /// tied to one particular permission (e.g. a node-bound API key).
+    /// `tenant`, or `unit` / `subtree` covering that node, and `org` inside the fence of a node-bound API key. Used
+    /// when the caller names a node for something not tied to one particular permission (e.g. a node-bound API key).
     pub async fn reaches<D: crate::db::Executor>(&self, db: &D, org: OrgId) -> Result<bool, Error> {
         let db = &crate::db::Via::of(db);
+        // Rào nút của API key: mọi grant chỉ có hiệu lực trong nhánh rào, như `check` / `scope`.
+        if let Some(fence) = self.fence()
+            && fence != org
+            && !OrgTree::is_within(db, self.tenant, org, &[fence]).await?
+        {
+            return Ok(false);
+        }
         let Grants::Only(map) = &self.grants else { return Ok(true) };
         let mut subtrees = Vec::new();
         for grant in map.values().flatten() {
@@ -560,11 +598,12 @@ impl Principal {
     ///
     /// For an API key "for selected records only" ([`has_record_fence`](Self::has_record_fence)) a permission of a
     /// shareable kind has NO grant here: a module that filters by these grants itself reaches none of those records
-    /// (it fails closed), and only [`check_on`](Self::check_on) / [`scope_on`](Self::scope_on) open the records
+    /// (it fails closed), and only `check_on` / `scope_on` (experimental) open the records
     /// shared with the key. The unit fence of an API key ([`fence`](Self::fence)) is NOT applied: a module filtering
     /// by these grants intersects with it itself. Prefer [`check`](Self::check), [`scope`](Self::scope) and their
     /// `*_on` forms, which apply both fences.
-    pub fn grants(&self, permission: &Permission) -> Vec<Grant> {
+    pub fn grants<P: AsRef<Permission> + ?Sized>(&self, permission: &P) -> Vec<Grant> {
+        let permission = permission.as_ref();
         // Key chỉ-bản-ghi-đã-chọn: module tự lọc theo grant không phải tự nhớ xét rào bản ghi — kernel đóng sẵn.
         if self.fenced_out(permission) {
             return Vec::new();
@@ -669,6 +708,52 @@ impl Principal {
         }
         Err(self.refuse(permission))
     }
+}
+
+impl Principal {
+    /// The early check of a [`ScopedPermission`]: `Ok` if the caller holds it at some unit (and, for a sensitive
+    /// one, re-confirmed recently); otherwise the error [`require`](Self::require) gives. NOT enough to touch a
+    /// record: the service then checks the record's unit with [`require_at`](Self::require_at) /
+    /// [`require_write_at`](Self::require_write_at) or filters with [`scope`](Self::scope).
+    pub fn may_attempt(&self, permission: &ScopedPermission) -> Result<(), Error> {
+        self.require(permission.as_ref())
+    }
+
+    /// The unit of a new record when the creator does not name one: the tenant's root for a caller who holds
+    /// `permission` across the tenant (the fence unit of an API key bound to a branch); the only unit when every
+    /// grant is at one unit. Errors: `permission_denied` without a grant (also an API key for selected records
+    /// only, for a kind it shares), and 422 `org_required` (field `org_id`) when the caller works at several units
+    /// and must choose. The write still checks the unit with [`require_write_at`](Self::require_write_at).
+    pub fn default_unit<P: AsRef<Permission> + ?Sized>(
+        &self,
+        permission: &P,
+    ) -> Result<OrgId, Error> {
+        let permission = permission.as_ref();
+        if self.fenced_out(permission) {
+            return Err(self.refuse(permission));
+        }
+        self.home_org(self.tenant, permission).ok_or_else(|| {
+            if self.role_grants(permission).is_empty() {
+                self.refuse(permission)
+            } else {
+                org_required()
+            }
+        })
+    }
+}
+
+/// 422 `org_required`: the caller works at several units, so the request must name the unit (`org_id`).
+fn org_required() -> Error {
+    Error::new(
+        crate::error::ErrorKind::Validation,
+        "org_required",
+        "You work in several organization units: give `org_id` for the new record.",
+    )
+    .with_field(crate::error::FieldError::new(
+        "org_id",
+        "required",
+        "is required: you work in several organization units",
+    ))
 }
 
 /// Reason of `permission_denied`: a role of the caller bans the permission.

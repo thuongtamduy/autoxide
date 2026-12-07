@@ -32,7 +32,17 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
         let connection = handle.connection();
         let index = text_index(connection.backend());
         let indexed = match connection.read_pool() {
-            Some(pool) => index.narrow(pool, &mut self.statement, target, key, scope.inner).await?,
+            Some(pool) => {
+                index
+                    .narrow(
+                        pool,
+                        &mut self.statement,
+                        target,
+                        key,
+                        scope.render(connection.backend()),
+                    )
+                    .await?
+            }
             None => false,
         };
         Ok((self, Cond::wrap(index.contains(target, key, indexed)), indexed))

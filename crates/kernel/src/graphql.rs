@@ -29,13 +29,16 @@ pub(crate) use limits::{
     written_parts,
 };
 pub(crate) use project::project;
-pub(crate) use prune::{merge_cost, prune, spread_depth, variable_copies, variable_weights};
+pub(crate) use prune::{
+    AbsentMasks, absent_masks, drop_absent, merge_cost, prune, spread_depth, variable_copies,
+    variable_weights,
+};
 pub use relation::Relation;
 pub(crate) use settings::{GraphqlConfig, read_settings};
 
 /// What the GraphQL endpoint is built from: the configuration the `kernel` module read and the relations modules
 /// declared. Opaque: the binary passes [`Modules::graphql`](crate::module::Modules::graphql) to
-/// [`Extras::graphql`](crate::http::Extras::graphql).
+/// `unstable::http::Extras::graphql`.
 #[derive(Clone, Default)]
 pub struct GraphqlSetup {
     pub(crate) config: GraphqlConfig,

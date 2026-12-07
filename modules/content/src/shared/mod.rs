@@ -205,7 +205,8 @@ impl ContentService {
         }
         let media = info.media_ids.iter().map(|id| ("layout".to_owned(), *id)).collect();
         self.check_media_ids(tenant, media, false, &mut problems).await?;
-        self.check_records(tenant, &info.records, &mut problems).await?;
+        let org = input.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
+        self.check_records(tenant, org, &info.records, &mut problems).await?;
         // Lỗi của bộ kiểm bố cục mang tiền tố `body`: khu gọi trường là `layout`.
         for problem in &mut problems {
             if let Some(rest) = problem.field.strip_prefix("body") {
@@ -219,10 +220,13 @@ impl ContentService {
         Ok((name, text))
     }
 
-    /// Khu `ids` (chuỗi) có thật trong khách không; khu thiếu vào `problems`.
+    /// Khu `ids` (chuỗi) có thật và thuộc website của nút `org` (nút đó hay nút cấp trên) không; khu
+    /// thiếu vào `problems`. Khu của cửa hàng khác như không có: không đem bố cục của nút này lên
+    /// website của nút kia.
     pub(crate) async fn check_shared_ids(
         &self,
         tenant: &TenantContext,
+        org: OrgId,
         ids: &[String],
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
@@ -235,6 +239,10 @@ impl ContentService {
                 .read()
                 .find::<SharedSection>()
                 .filter(SharedSection::ID.is_in(parsed))
+                .filter(
+                    SharedSection::ORG_ID
+                        .is_in(crate::permissions::website_lineage(tenant, org).await?),
+                )
                 .select((SharedSection::ID,))
                 .all()
                 .await?

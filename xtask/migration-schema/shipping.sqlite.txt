@@ -464,3 +464,96 @@
     UNIQUE index (auto) (id)
     UNIQUE index shipping_carrier_accounts_webhook_unique (tenant_id, webhook_token_hash)
     index shipping_carrier_accounts_code_idx (tenant_id, carrier_code)
+
+## m0008_sweep_indexes
+~ table shipping_parcels
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column shipment_id uuid_text NOT NULL
+    column position integer NOT NULL
+    column weight_grams integer NOT NULL
+    column length_mm integer NULL
+    column width_mm integer NULL
+    column height_mm integer NULL
+    column tracking_number varchar(100) NULL
+    UNIQUE index (auto) (id)
+    index shipping_parcels_shipment_idx (tenant_id, shipment_id)
+    index shipping_parcels_tracking_idx (tenant_id, tracking_number)
+~ table shipping_shipments
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column origin_org_id uuid_text NOT NULL
+    column order_id uuid_text NOT NULL
+    column order_number varchar(64) NOT NULL
+    column request_key varchar(100) NOT NULL
+    column request_fingerprint varchar(64) NOT NULL
+    column direction varchar(16) NOT NULL
+    column buyer_id uuid_text NULL
+    column method_id uuid_text NOT NULL
+    column method_kind varchar(16) NOT NULL
+    column carrier_account_id uuid_text NULL
+    column carrier_code varchar(64) NULL
+    column service_code varchar(64) NULL
+    column tracking_number varchar(100) NULL
+    column status varchar(32) NOT NULL
+    column status_at timestamp_with_timezone_text NOT NULL
+    column recipient_name varchar(200) NOT NULL
+    column recipient_phone varchar(32) NOT NULL
+    column country varchar(2) NOT NULL
+    column province_code varchar(64) NOT NULL
+    column province_name varchar(200) NOT NULL
+    column commune_code varchar(64) NOT NULL
+    column commune_name varchar(200) NOT NULL
+    column line varchar(300) NOT NULL
+    column postal_code varchar(20) NULL
+    column declared_value_minor integer NOT NULL
+    column cod_minor integer NULL
+    column currency varchar(3) NOT NULL
+    column quoted_fee_minor integer NULL
+    column actual_fee_minor integer NULL
+    column cod_status varchar(16) NOT NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column attempts integer NOT NULL
+    column last_error_code varchar(100) NULL
+    column note varchar(1000) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index shipping_shipments_request_unique (tenant_id, order_id, request_key)
+    UNIQUE index shipping_shipments_tracking_unique (tenant_id, carrier_code, tracking_number)
+    index shipping_shipments_due_sweep_idx (status, status_at)
+    index shipping_shipments_org_idx (tenant_id, org_id, created_at, id)
+    index shipping_shipments_status_idx (tenant_id, status, status_at)
+    index shipping_shipments_tracking_idx (tenant_id, tracking_number)
+~ table shipping_webhook_inbox
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column carrier_account_id uuid_text NOT NULL
+    column received_at timestamp_with_timezone_text NOT NULL
+    column headers text NOT NULL
+    column body text NOT NULL
+    column status varchar(16) NOT NULL
+    column error varchar(500) NULL
+    UNIQUE index (auto) (id)
+    index shipping_webhook_inbox_status_idx (tenant_id, status, received_at)
+    index shipping_webhook_inbox_sweep_idx (received_at)
+
+## m0009_create_throttle
++ table shipping_throttle
+    column key varchar(64) NOT NULL
+    column count integer NOT NULL
+    column window_started_at timestamp_with_timezone_text NOT NULL
+    column locked_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (key)
+    index shipping_throttle_window_sweep_idx (window_started_at)
+
+## m0010_tenancy_throttle
+~ table shipping_throttle
+    column tenant_id uuid_text NOT NULL
+    column key varchar(64) NOT NULL
+    column count integer NOT NULL
+    column window_started_at timestamp_with_timezone_text NOT NULL
+    column locked_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (tenant_id, key)
+    index shipping_throttle_window_sweep_idx (window_started_at)

@@ -34,7 +34,9 @@ uses `/api/v1/conversations/me/threads`.
   message within 2 minutes (its text and images are removed, its place stays).
 - Staff list the inbox at `GET /threads` (filters `status`, `assignee=me|none|<id>`, `unread`, `needs_agent`,
   `org_id`, `subject`), mark a conversation read (`POST /threads/{id}/read`; read cursors are shown to the other
-  side), take or assign it (`POST /threads/{id}/assign`) and close it. A closed conversation takes no more messages; the
+  side), take or assign it (`POST /threads/{id}/assign`; taking one a colleague already has needs
+  `conversations.manage`, and when two people assign at once the later gets 409
+  `conversations.assignment_changed`) and close it. A closed conversation takes no more messages; the
   customer's next message starts a new one.
 
 ## Real time and notices

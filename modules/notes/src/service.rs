@@ -13,7 +13,7 @@
 //! `require_at`, ghi bằng `require_write_at` TRONG transaction ghi (nút đang khoá thì từ chối).
 //! Ghi chú ngoài phạm vi báo như không có (404).
 
-use autoxide_kernel::access::{OrgTarget, Principal, Scope, ShareTarget, Shares};
+use autoxide_kernel::access::{OrgTarget, Principal, Scope};
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
@@ -21,6 +21,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -309,7 +310,12 @@ impl PersonalData for NoteService {
 #[autoxide_kernel::async_trait]
 impl EventHandler for NoteService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        forget_user(&self.sync, event).await
+        let removed = forget_user(&self.sync, event).await?;
+        // Trả lại hạn mức như xoá từng ghi chú (không chờ job đối soát `NoteCounter`).
+        for id in removed {
+            self.entitlements.release(event.tenant.id(), &NOTES_LIMIT, &note_reference(id)).await?;
+        }
+        Ok(())
     }
 }
 
@@ -329,7 +335,8 @@ impl PersonalData for DormantNotes {
 #[autoxide_kernel::async_trait]
 impl EventHandler for DormantNotes {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        forget_user(&self.sync, event).await
+        // Module tắt: không có sổ hạn mức; job đối soát đếm lại khi bật.
+        forget_user(&self.sync, event).await.map(|_| ())
     }
 }
 
@@ -358,10 +365,10 @@ async fn export_notes(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Er
 }
 
 /// Xoá mọi ghi chú của người bị xoá tài khoản — trong khách của event (cùng người ở khách khác là tài
-/// khoản khác). Nhận lại event cũng không sao: lần sau không còn gì để xoá.
-async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<(), Error> {
+/// khoản khác). Nhận lại event cũng không sao: lần sau không còn gì để xoá. Trả ID các ghi chú đã xoá.
+async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Error> {
     let Some(user_id) = deleted_user(event) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let tenant = &event.tenant;
     let transaction = tenant.db().begin_write().await?;
@@ -370,10 +377,12 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<(), Error> {
     // App ngoại tuyến của người khác (vd quản lý thấy ghi chú cả nút) nhận dấu xoá.
     for note in &notes {
         sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, target(tenant, note)).await?;
+        // Chia sẻ của ghi chú đi cùng ghi chú, như `delete`.
+        Shares::forget_object(&transaction, tenant, &NOTE_SHARES, note.id).await?;
     }
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, notes = deleted, "notes of a deleted user removed");
-    Ok(())
+    Ok(notes.into_iter().map(|note| note.id).collect())
 }
 
 /// Nút và người sở hữu của một ghi chú, để kernel kiểm người chia sẻ có quyền trên nó (bước 54).

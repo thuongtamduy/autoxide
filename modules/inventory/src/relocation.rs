@@ -1,7 +1,7 @@
 //! Chính sách tách / gộp khách của các bảng của `inventory` (bước 38):
 //! tồn, sổ biến động và chứng từ kho đi theo nút kho (`org_id`); bảng con đi theo dòng cha.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()
@@ -21,11 +21,11 @@ pub(crate) fn relocation() -> Relocation {
         // Kho phục vụ đi theo nút bán; chỗ giữ theo nút bán của đơn.
         .table(
             "inventory_sources",
-            autoxide_kernel::tenancy::TablePolicy::ByOrg { column: "selling_org_id" },
+            autoxide_kernel::unstable::tenancy::TablePolicy::ByOrg { column: "selling_org_id" },
         )
         .table(
             "inventory_reservations",
-            autoxide_kernel::tenancy::TablePolicy::ByOrg { column: "selling_org_id" },
+            autoxide_kernel::unstable::tenancy::TablePolicy::ByOrg { column: "selling_org_id" },
         )
         .follow("inventory_reservation_lines", "reservation_id", "inventory_reservations")
         .follow("inventory_fulfilments", "reservation_id", "inventory_reservations")
@@ -39,7 +39,7 @@ pub(crate) fn relocation() -> Relocation {
         // Phiếu chuyển kho đi theo kho gửi.
         .table(
             "inventory_transfers",
-            autoxide_kernel::tenancy::TablePolicy::ByOrg { column: "from_org_id" },
+            autoxide_kernel::unstable::tenancy::TablePolicy::ByOrg { column: "from_org_id" },
         )
         .follow("inventory_transfer_lines", "transfer_id", "inventory_transfers")
         .follow("inventory_count_lines", "count_id", "inventory_counts")
@@ -53,6 +53,6 @@ pub(crate) fn relocation() -> Relocation {
         // Serial: ở kho nào đi theo kho đó; serial đã bán (không kho) ở lại khách gốc.
         .table(
             "inventory_serials",
-            autoxide_kernel::tenancy::TablePolicy::ByOrg { column: "org_id" },
+            autoxide_kernel::unstable::tenancy::TablePolicy::ByOrg { column: "org_id" },
         )
 }

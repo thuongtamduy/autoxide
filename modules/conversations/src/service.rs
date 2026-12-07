@@ -9,10 +9,11 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::access::{OrgTarget, PostingVerification, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::access::PostingVerification;
 use autoxide_media::api::Media;
 use autoxide_notifications::api::Notifier;
 
@@ -48,7 +49,7 @@ pub(crate) struct Parts {
     /// Mô hình soạn bản nháp (module `ai`); `None` khi không cài.
     pub ai: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được cuộc trò chuyện.
-    pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
+    pub authenticator: Option<Arc<dyn autoxide_kernel::unstable::access::Authenticator>>,
     /// Sổ đối tượng: kiểm bản ghi được hỏi; `None` trong test dựng tay.
     pub resources: Option<autoxide_kernel::unstable::resource::ResourceDirectory>,
     /// Nhà cung cấp thoại các bộ nối đã góp; rỗng thì không gọi điện được.

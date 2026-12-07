@@ -3,9 +3,9 @@
 //! thật, idempotency, audit log.
 
 use autoxide_auth::api::{Accounts, NewAccount};
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;

@@ -1129,7 +1129,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 13799
+file: bookmarks/src/tests.rs 14089
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1183,10 +1183,25 @@ async fn create(app: &TestApp, token: &str, url: &str, title: &str) -> (StatusCo
 /// The names of the events in the outbox table of the module, oldest first. A test reads a table
 /// across every tenant with `autoxide_testkit::all_tenants`; a service never does.
 async fn events(app: &TestApp) -> Vec<String> {
-    let sql = "SELECT name FROM bookmarks_events ORDER BY id";
-    let rows: Vec<(String,)> =
-        autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
-    rows.into_iter().map(|(name,)| name).collect()
+    let rows = autoxide_testkit::all_tenants(app.database())
+        .read()
+        .find::<OutboxRow>()
+        .order_asc(OutboxRow::ID)
+        .all()
+        .await
+        .unwrap();
+    rows.into_iter().map(|row| row.name).collect()
+}
+
+/// The columns of the outbox table (`HelperTable::Events`) these tests read. Test code only, so
+/// it is not declared in `Manifest::records`.
+#[derive(autoxide_kernel::db::Record, Clone, Debug)]
+#[record(table = "bookmarks_events", scope = tenant)]
+struct OutboxRow {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    name: String,
 }
 
 /// Puts a bookmark created `age_days` ago into the table of `tenant`.
@@ -1362,13 +1377,13 @@ async fn tables_follow_the_rules() {
         let app = app(test).await;
         let connection = test.connect().await.unwrap();
         let ownership =
-            autoxide_testkit::schema_ownership_violations(&connection, &app.modules().names())
+            autoxide_testkit::schema_ownership_violations(&connection, &app.module_names())
                 .await
                 .unwrap();
         assert_eq!(ownership, Vec::<String>::new());
 
         let snapshot = autoxide_testkit::schema_snapshot(app.database()).await.unwrap();
-        let control_plane = app.modules().control_plane_tables();
+        let control_plane = app.control_plane_tables();
         let tenancy = autoxide_testkit::schema_tenancy_violations(&snapshot, &control_plane);
         assert_eq!(tenancy, Vec::<String>::new());
     })
@@ -1407,8 +1422,7 @@ async fn the_retention_job_deletes_old_bookmarks() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        let worker = app.modules().worker(1).unwrap();
-        assert_eq!(worker.run_once().await.unwrap(), 1);
+        assert_eq!(app.run_jobs().await.unwrap(), 1);
 
         let list = app.get("/api/v1/bookmarks").token("ada").send().await.unwrap();
         let urls: Vec<Value> =
@@ -1596,7 +1610,7 @@ allow-panic-in-tests = true
 file: rust-toolchain.toml 131
 # The toolchain of the Autoxide release this example builds on.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 
 file: rustfmt.toml 62

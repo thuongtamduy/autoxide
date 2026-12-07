@@ -25,11 +25,10 @@ mod index;
 pub(crate) mod text_index;
 
 pub use backend::{
-    OrgScope, SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest,
-    SearchSource,
+    SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest, SearchSource,
 };
-pub use database::DatabaseSearch;
-pub use index::{DATABASE_BACKEND, SearchIndex};
+pub(crate) use index::DATABASE_BACKEND;
+pub use index::SearchIndex;
 pub(crate) use index::{SEARCH_BACKEND, SEARCH_SYNC, SyncRunner, reindex_task};
 
 use unicode_normalization::UnicodeNormalization as _;
@@ -87,7 +86,7 @@ pub fn exact_key(text: &str) -> String {
 
 /// Escapes `\`, `%` and `_` for use in a `LIKE … ESCAPE '\'` pattern. Every `LIKE` pattern built from user
 /// data goes through here.
-pub fn escape_like(text: &str) -> String {
+pub(crate) fn escape_like(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         if matches!(character, '\\' | '%' | '_') {

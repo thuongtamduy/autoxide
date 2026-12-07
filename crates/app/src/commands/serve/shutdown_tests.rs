@@ -1,19 +1,21 @@
 //! Tắt máy chủ đầu-cuối qua `run_server`: lệnh có `Idempotency-Key` mà client đã ngắt vẫn chạy tiếp trong task tách
 //! ra; máy chủ chờ nó chạy xong (đọc được database) và lưu kết quả rồi mới đóng database.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::access::{Authenticator, Principal};
-use autoxide_kernel::config::ConfigSource;
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
-use autoxide_kernel::tenancy::{TenantContext, TenantHint};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
+use autoxide_kernel::unstable::tenancy::TenantHint;
 use autoxide_testkit::{MemoryIdempotencyStore, TestDatabase};
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Notify;
@@ -163,4 +165,109 @@ async fn tat_may_cho_lenh_tach_ra_luu_xong_roi_moi_dong_database() {
     })
     .await
     .unwrap();
+}
+
+mod job_treo {
+    //! Tắt máy khi một job nền còn chạy quá `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (rà core K4): máy chủ không chờ job mãi
+    //! (job hẹn giờ tới vài giờ, orchestrator SIGKILL trước khi database đóng và log được đẩy đi) — hết hạn thì dừng
+    //! việc nền, đóng database, trả về. Job bị dừng giữa chừng được chạy lại sau khi hết lease, như mọi lần máy chết.
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use autoxide_kernel::database::Database;
+    use autoxide_kernel::error::Error;
+    use autoxide_kernel::job::{
+        EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
+        tenant_table,
+    };
+    use autoxide_kernel::module::{Manifest, Module, StartContext};
+    use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::tenancy::migration::adopt;
+    use autoxide_kernel::unstable::config::ConfigSource;
+    use autoxide_testkit::TestDatabase;
+    use tokio::sync::Notify;
+
+    use super::super::{prepare, run_server};
+    use crate::settings;
+
+    #[derive(serde::Serialize)]
+    struct Stuck;
+
+    impl Job for Stuck {
+        const KIND: &'static str = "stuck.run";
+    }
+
+    struct Forever(Arc<Notify>);
+
+    #[async_trait::async_trait]
+    impl JobHandler for Forever {
+        async fn run(&self, _: &JobContext) -> Result<(), Error> {
+            self.0.notify_one();
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            Ok(())
+        }
+    }
+
+    struct StuckModule(Arc<Notify>);
+
+    impl Module for StuckModule {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("stuck", "").migrations(|| {
+                vec![
+                    jobs_migration("m0001_create_jobs", "stuck"),
+                    adopt("m0002_tenancy", vec![tenant_table("stuck")]),
+                ]
+            })
+        }
+
+        fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+            context.job(JobRegistration::new("stuck.run", Arc::new(Forever(self.0.clone()))))
+        }
+    }
+
+    #[tokio::test]
+    async fn tat_may_khong_cho_job_treo_qua_han() {
+        TestDatabase::run(async |database| {
+            let started = Arc::new(Notify::new());
+            let source = ConfigSource::from_pairs([
+                ("DATABASE_URL", database.url()),
+                ("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"),
+                ("AUTOXIDE_HTTP_SHUTDOWN_SECONDS", "1"),
+            ]);
+            let settings =
+                settings::read_with(&source, vec![Box::new(StuckModule(started.clone()))]).unwrap();
+            autoxide_testkit::prepare_from_template(
+                &settings.config.database,
+                &settings.modules.migrator().unwrap(),
+            )
+            .await;
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            settings.modules.migrator().unwrap().up(&db).await.unwrap();
+            let tenant = TenantContext::default_on(db.clone());
+            let write = tenant.db().begin_write().await.unwrap();
+            JobQueue::new("stuck")
+                .enqueue(&write, &tenant, &Stuck, EnqueueOptions::default())
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+            db.close().await.unwrap();
+
+            let (runtime, listeners) = prepare(settings).await.unwrap();
+            let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+            let server = tokio::spawn(run_server(runtime, listeners, async {
+                let _ = stopped.await;
+            }));
+            tokio::time::timeout(Duration::from_secs(30), started.notified())
+                .await
+                .expect("the job starts");
+            stop.send(()).unwrap();
+            let outcome = tokio::time::timeout(Duration::from_secs(15), server)
+                .await
+                .expect("the server stops without waiting for the stuck job");
+            assert_eq!(outcome.unwrap(), Ok(()));
+        })
+        .await
+        .unwrap();
+    }
 }

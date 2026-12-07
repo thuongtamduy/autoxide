@@ -2,13 +2,14 @@
 //! một lần, sai thì đếm, hai lần nhập cùng lúc chỉ một bên được; gắn số vào tài khoản theo quy tắc số
 //! tài khoản mỗi số. Cả SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::{Arc, Mutex};
 
 use autoxide_auth::api::{AuthExtensions, PhoneCodes};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -259,7 +260,8 @@ async fn doan_sai_tu_khoi_khac_khong_khoa_chu_so() {
 /// NIST SP 800-63B-4 §3.1.3.2: mã chỉ có hiệu lực tối đa 10 phút — cấu hình dài hơn bị từ chối khi khởi động.
 #[test]
 fn ma_khong_song_qua_muoi_phut() {
-    use autoxide_kernel::config::{ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
+    use autoxide_kernel::unstable::config::ConfigSource;
     let read = |ttl: &str| {
         let source = ConfigSource::from_pairs([("AUTOXIDE_COMPLIANCE_OTP_TTL_SECONDS", ttl)]);
         crate::config::read(&mut ConfigReader::new(&source)).map(|config| config.otp.ttl_seconds)
@@ -508,7 +510,6 @@ async fn job_don_client_quen_cu_va_bo_dem_cu() {
 
 /// Số event `compliance.phone_unlocked` đã ghi (audit).
 async fn unlock_events(app: &TestApp) -> i64 {
-    use autoxide_kernel::db::Queries as _;
     let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
         .read()
         .sql("SELECT COUNT(*) FROM compliance_events WHERE name = :name")
@@ -701,7 +702,8 @@ async fn xac_minh_so_co_han_muc_ma_sai_moi_ngay() {
 // riêng và lần sai ở khách này không bao giờ thành `unique_violation` (không suy ra được số có ở khách kia).
 #[tokio::test]
 async fn cung_so_o_hai_khach_dem_rieng() {
-    use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+    use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
     TestDatabase::run(async |test| {
         let (app, _, _) = app(test).await;
         let a = app.default_tenant();

@@ -17,6 +17,7 @@ mod dormant;
 mod folders;
 mod images;
 mod items;
+mod ra_soat_vong2;
 mod tags;
 
 use autoxide_kernel::database::Database;
@@ -25,6 +26,7 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
 use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::TestDatabase;
 use futures_util::TryStreamExt as _;
@@ -62,6 +64,17 @@ pub(crate) async fn queued_variant_jobs(database: &Database) -> i64 {
     let all = autoxide_testkit::all_tenants(database);
     let rows: Vec<(i64,)> = all.read().sql(sql).all().await.unwrap();
     rows[0].0
+}
+
+/// Đánh dấu mọi job làm ảnh thu nhỏ là đã xong (như worker vừa chạy xong).
+pub(crate) async fn finish_variant_jobs(database: &Database) {
+    let all = autoxide_testkit::all_tenants(database);
+    let tx = all.begin_write().await.unwrap();
+    tx.sql("UPDATE media_jobs SET completed_at = run_at WHERE kind = 'media.make_variants'")
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// Xoá mọi bản WebP (như ảnh làm trước khi có WebP); trả số dòng đã xoá.

@@ -23,7 +23,9 @@ fn invitations(services: &Services) -> Invitations {
         mailer: services.mails.clone(),
         translations: autoxide_kernel::i18n::Translations::default(),
         outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        databases: autoxide_kernel::tenancy::DatabaseRegistry::single(services.database.clone()),
+        databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
+            services.database.clone(),
+        ),
         url: None,
         days: 7,
         entitlements: Default::default(),
@@ -269,7 +271,8 @@ async fn nguoi_moi_khong_cap_duoc_quyen_minh_khong_co() {
 #[tokio::test]
 async fn nguoi_moi_o_nhanh_khong_cap_duoc_role_ca_khach() {
     use autoxide_kernel::access::Scope;
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
     TestDatabase::run(async |test| {
         let services = services(test).await;
         let tenant = &services.tenant;

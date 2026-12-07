@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::{PlacementFailure, PlacementMigrations, Placements, SchemaState};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{MigrationState, Migrator};
-use autoxide_kernel::tenancy::TenancyMode;
+use autoxide_kernel::unstable::migration::{MigrationState, Migrator};
+use autoxide_kernel::unstable::tenancy::TenancyMode;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::settings;
@@ -71,15 +71,14 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let config = settings.config.clone();
     let outcome = run_with_observability(&config, async move {
         let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
-        // `up` lấy khoá migration: máy chủ đang tự migrate lúc khởi động (hay một `migrate up`
-        // khác) thì chờ nó xong, không chạy chồng.
-        let lock = match &action {
-            Action::Up { .. } => Some(
+        let lock = if changes_schema(&action) {
+            Some(
                 MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
                     .await
                     .map_err(|error| error.to_string())?,
-            ),
-            _ => None,
+            )
+        } else {
+            None
         };
         let database = Database::connect(&settings.config.database)
             .await
@@ -125,6 +124,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         }
         Err(error) => report_failure(&error),
     }
+}
+
+/// Hành động đổi schema (`up`, `down`) lấy khoá migration: máy chủ đang tự migrate lúc khởi động (hay một lệnh migrate
+/// khác) thì chờ nó xong, không chạy chồng — `down` chen giữa một lượt `up` gỡ bảng mà bên kia đang tạo hay nâng dữ liệu.
+fn changes_schema(action: &Action) -> bool {
+    matches!(action, Action::Up { .. } | Action::Down { .. })
 }
 
 /// Kết quả của lệnh: phần in ra stdout, và placement hỏng (chỉ `up --all`) in ra stderr.
@@ -313,7 +318,7 @@ fn render_lines(changed: &[(&str, &str)], verb: &str, nothing: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::migration::prelude::*;
@@ -333,6 +338,15 @@ mod tests {
         assert!(!text.contains("m0001"), "{text}");
         let few = render_lines(&lines[..2], "Applied", "none");
         assert!(few.contains("  auth/m0000\n"), "{few}");
+    }
+
+    /// `down` lấy khoá migration như `up` (rà core K4: trước đây chỉ `up`), `status` thì không.
+    #[test]
+    fn down_cung_lay_khoa_migration() {
+        let down = Action::Down { module: "notes".to_owned(), steps: 1 };
+        assert!(changes_schema(&down));
+        assert!(changes_schema(&Action::Up { all: false }));
+        assert!(!changes_schema(&Action::Status { all: true }));
     }
 
     #[test]
@@ -470,7 +484,7 @@ mod tests {
             let url = test.extra_database().await.unwrap();
             let new = autoxide_host::tenancy::NewPlacement::new(
                 "p1",
-                autoxide_kernel::tenancy::PlacementKind::Shared,
+                autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                 url.parse().unwrap(),
             );
             placements.add(new).await.unwrap();
@@ -525,7 +539,7 @@ mod tests {
             for (name, url) in [("a-broken", &broken), ("b-good", &good)] {
                 let new = autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Dedicated,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
                     url.parse().unwrap(),
                 );
                 placements.add(new).await.unwrap();

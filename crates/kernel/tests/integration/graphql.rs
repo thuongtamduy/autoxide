@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+// Biến vắng trong object đầu vào.
+mod absent;
 // Trần đầu ra, ngân sách byte và introspection: tách riêng cho file ngắn.
 mod budget;
 
@@ -162,6 +164,14 @@ async fn read_controls(
     Ok(autoxide_kernel::response::Data { data: Blob { text: "\u{1}".repeat(100_000) } })
 }
 
+/// Read a page larger than GraphQL takes from one REST call.
+#[autoxide_kernel::http::endpoint(get, path = "/huge", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<String>)))]
+async fn read_huge(principal: Principal) -> Result<autoxide_kernel::response::Data<String>, Error> {
+    principal.require(&PROBE_READ)?;
+    Ok(autoxide_kernel::response::Data { data: "x".repeat(4_500_000) })
+}
+
 /// Số lần lệnh ghi trả chữ dài chạy (đo field gốc bị bỏ vì hết ngân sách không chạy).
 static TEXT_WRITES: AtomicUsize = AtomicUsize::new(0);
 
@@ -211,6 +221,7 @@ impl Module for Probe {
             list_posts,
             read_blob,
             read_controls,
+            read_huge,
             read_many,
             run_slow,
             write_blob,

@@ -35,12 +35,17 @@ pub(super) async fn enforce_timeout(limit: Duration, mut request: Request, next:
 }
 
 /// The deadline of the internal calls of a request whose extensions are `extensions`: the request's deadline (or
-/// `limit` from now, outside the timeout layer) minus a margin (2 seconds, or a quarter of `limit` when it is
-/// short), so the idempotency layer can store "outcome unknown" and the request can answer before it is cut.
+/// `limit` from now, outside the timeout layer) — or the request's own [`CallDeadline`] when it is itself an internal
+/// call and that comes first (the sync batch run as a GraphQL field) — minus a margin (2 seconds, or a quarter of
+/// `limit` when it is short), so the idempotency layer can store "outcome unknown" and the request can answer before
+/// it is cut.
 pub(super) fn inner_deadline(extensions: &Extensions, limit: Duration) -> Instant {
     let end = extensions
         .get::<RequestDeadline>()
         .map_or_else(|| Instant::now() + limit, |deadline| deadline.0);
+    // Lời gọi bên trong (field GraphQL) chỉ mang hạn của chính nó: lệnh con phải xong trước hạn đó, không phải trước một
+    // hạn tính lại từ bây giờ (muộn hơn) — nếu không lớp cắt của field cắt cả lô thành "không rõ kết quả".
+    let end = extensions.get::<CallDeadline>().map_or(end, |call| end.min(call.0));
     let margin = Duration::from_secs(2).min(limit / 4);
     end.checked_sub(margin).unwrap_or(end)
 }
@@ -105,6 +110,25 @@ mod tests {
         assert_eq!(
             inner_deadline(&extensions, Duration::from_secs(1)),
             end - Duration::from_millis(250)
+        );
+    }
+
+    #[test]
+    fn loi_goi_ben_trong_lay_han_som_hon() {
+        let mut extensions = Extensions::new();
+        let call = Instant::now() + Duration::from_secs(10);
+        extensions.insert(CallDeadline(call));
+        // Không có hạn của request (lời gọi bên trong): hạn của lời gọi đến trước `limit` tính từ bây giờ.
+        assert_eq!(
+            inner_deadline(&extensions, Duration::from_secs(30)),
+            call - Duration::from_secs(2)
+        );
+        // Hạn của request đến trước: giữ hạn đó.
+        let end = Instant::now() + Duration::from_secs(5);
+        extensions.insert(RequestDeadline(end));
+        assert_eq!(
+            inner_deadline(&extensions, Duration::from_secs(30)),
+            end - Duration::from_secs(2)
         );
     }
 

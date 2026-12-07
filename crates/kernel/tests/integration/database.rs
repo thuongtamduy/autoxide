@@ -10,9 +10,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, DatabaseConfig};
+use autoxide_kernel::config::{ConfigReader, DatabaseBackend};
 use autoxide_kernel::database::{Database, is_transient};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_testkit::TestDatabase;
 use sea_orm::sea_query::{ColumnDef, Expr, ExprTrait as _, ForeignKey, Query, Table};
 use sea_orm::{ConnectionTrait, DbBackend};

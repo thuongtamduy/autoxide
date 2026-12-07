@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_ledger::api::{AccountKey, Ledger};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestAppBuilder, TestDatabase, tool};

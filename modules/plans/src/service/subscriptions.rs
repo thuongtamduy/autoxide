@@ -144,6 +144,9 @@ impl PlansService {
                     .ok_or_else(|| price_not_found(price_id))?;
                 Some(found)
             }
+            None if plan_has_prices(&transaction, chosen.id).await? => {
+                return Err(price_required());
+            }
             None => None,
         };
         if let Some(addons) = &input.addons {
@@ -209,6 +212,10 @@ impl PlansService {
                     store: None,
                 };
                 self.record(&transaction, actor, subject.clone(), &event).await?;
+                // Không dùng thử: kỳ đầu có giá phải trả ngay (không có kỳ này thì kỳ đầu miễn phí).
+                if !trial {
+                    self.open_initial(&transaction, &row, chosen_price.as_ref()).await?;
+                }
                 row
             }
             Some(current) if current.status == "deleted" => {
@@ -247,6 +254,18 @@ impl PlansService {
                         .set(subscription::Model::CANCELED_AT, None)
                         .set(subscription::Model::DELETE_AFTER, None)
                         .set(subscription::Model::CANCEL_AT_PERIOD_END, false);
+                } else if current.price_id.is_none()
+                    && chosen_price.is_some()
+                    && current.cancel_at_period_end
+                    && transaction
+                        .find::<crate::store::entity::purchase::Model>()
+                        .filter(crate::store::entity::purchase::Model::TENANT_ID.eq(key(tenant)))
+                        .exists()
+                        .await?
+                {
+                    // Thuê bao cửa hàng thu tiền (luôn hẹn huỷ cuối kỳ, cửa hàng gia hạn) sang nhà vận hành thu: bỏ hẹn
+                    // huỷ đó — không thì hết kỳ cửa hàng là huỷ, thay vì gia hạn theo giá vừa gán.
+                    update = update.set(subscription::Model::CANCEL_AT_PERIOD_END, false);
                 }
                 let row = saved_subscription(
                     update
@@ -264,7 +283,10 @@ impl PlansService {
                     scheduled: None,
                 };
                 self.record(&transaction, actor, subject.clone(), &event).await?;
-                if from_status != "canceled" {
+                if from_status == "canceled" {
+                    // Đăng ký lại: kỳ mới bắt đầu từ bây giờ, kỳ đầu có giá phải trả (như `resume`).
+                    self.open_initial(&transaction, &row, chosen_price.as_ref()).await?;
+                } else {
                     voided = self
                         .rebill_renewal(&transaction, &row, chosen.id, chosen_price.as_ref())
                         .await?;
@@ -308,6 +330,18 @@ impl PlansService {
         tracing::info!(tenant_id = %tenant, plan_id = %row.plan_id, status = %row.status, "subscription assigned");
         self.subscription(tenant).await?.ok_or_else(subscription_not_found)
     }
+}
+
+/// Gói `plan` có giá định kỳ đang bán: thuê bao lên gói này phải chọn một giá — bỏ trống thì `renew` thấy "không
+/// giá" và gia hạn miễn phí mãi. Gói không có giá nào (gói miễn phí) thì không cần.
+pub(crate) async fn plan_has_prices<H: Handle>(connection: &H, plan: Uuid) -> Result<bool, Error> {
+    connection
+        .find::<price::Model>()
+        .filter(price::Model::PLAN_ID.eq(plan))
+        .filter(price::Model::ACTIVE.eq(true))
+        .filter(price::Model::KIND.eq("recurring".to_owned()))
+        .exists()
+        .await
 }
 
 /// Mốc hết kỳ đầu từ `start` theo giá `price` (lịch dương; ngày 31 → cuối tháng sau); không có giá

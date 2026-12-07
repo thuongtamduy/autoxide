@@ -5,12 +5,13 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::identity::IdentityVerifier;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -495,15 +496,36 @@ async fn so_dong_y_rut_o_khoa_rong_hon_thang() {
         let again = ledger.grant(DEFAULT_TENANT, who.clone(), any.clone(), evidence.clone(), "form:1").await.unwrap();
         assert_eq!(again.granted_at, granted.granted_at);
         // Rút ở khoá rộng hơn thắng mọi đồng ý hẹp hơn trước đó.
-        ledger.grant(DEFAULT_TENANT, who.clone(), email.clone(), evidence, "form:2").await.unwrap();
+        ledger.grant(DEFAULT_TENANT, who.clone(), email.clone(), evidence.clone(), "form:2").await.unwrap();
         ledger.withdraw(DEFAULT_TENANT, who.clone(), any.clone(), "unsubscribe", "link:1").await.unwrap();
         assert!(!ledger.is_granted(DEFAULT_TENANT, &who, &email).await.unwrap());
         assert!(!ledger.is_granted(DEFAULT_TENANT, &who, &any).await.unwrap());
+        // Bản mới nhất thắng cả khi rút ở khoá hẹp hơn: đồng ý chung rồi rút riêng kênh email thì không gửi email.
+        ledger.grant(DEFAULT_TENANT, who.clone(), any.clone(), evidence.clone(), "form:3").await.unwrap();
+        assert!(ledger.is_granted(DEFAULT_TENANT, &who, &email).await.unwrap());
+        ledger.withdraw(DEFAULT_TENANT, who.clone(), email.clone(), "unsubscribe", "link:2").await.unwrap();
+        assert!(!ledger.is_granted(DEFAULT_TENANT, &who, &email).await.unwrap());
+        assert!(ledger.is_granted(DEFAULT_TENANT, &who, &any).await.unwrap());
+        // Đồng ý lại ở khoá hẹp sau đó: có hiệu lực lại.
+        ledger.grant(DEFAULT_TENANT, who.clone(), email.clone(), evidence.clone(), "form:4").await.unwrap();
+        assert!(ledger.is_granted(DEFAULT_TENANT, &who, &email).await.unwrap());
+        // Hỏi cả lô: cùng câu trả lời với từng người, đúng thứ tự (kể cả người lặp, người chưa có gì, loại khác).
+        let withdrawn = ConsentSubject::Email("rut@example.com".to_owned());
+        ledger.grant(DEFAULT_TENANT, withdrawn.clone(), any.clone(), evidence.clone(), "form:5").await.unwrap();
+        ledger.withdraw(DEFAULT_TENANT, withdrawn.clone(), email.clone(), "unsubscribe", "link:3").await.unwrap();
+        let nobody = ConsentSubject::Phone("+84912345678".to_owned());
+        let batch = [who.clone(), withdrawn, nobody, who.clone()];
+        assert_eq!(ledger.granted_many(DEFAULT_TENANT, &batch, &email).await.unwrap(), [true, false, false, true]);
 
         // Qua REST: cho đồng ý cần câu đã hiển thị; rút thì không.
         let (status, problem) =
             call(&app, "PUT", "/me/consents", "alice", Some(json!({"purpose": "marketing", "granted": true}))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        // Bằng chứng giữ mãi: câu quá dài bị từ chối, báo mọi trường một lần.
+        let long = json!({"purpose": "marketing", "granted": true, "text": "x".repeat(5001), "text_version": "v".repeat(101)});
+        let (status, problem) = call(&app, "PUT", "/me/consents", "alice", Some(long)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"].as_array().unwrap().len(), 2, "{problem}");
         let body = json!({"purpose": "marketing", "channel": "email", "granted": true, "text": "Đồng ý", "text_version": "1"});
         let (status, mine) = call(&app, "PUT", "/me/consents", "alice", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{mine}");
@@ -634,7 +656,6 @@ async fn ho_so_kyc_kem_ten_chu_the_co_thieu_giay_to_va_ghi_chu_duyet() {
 
 #[tokio::test]
 async fn hai_callback_cung_luot_chi_phat_mot_event() {
-    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, verifier) = app(test).await;
         let (_, reference) = start(&app, "alice").await;

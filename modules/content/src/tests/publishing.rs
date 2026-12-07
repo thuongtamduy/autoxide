@@ -339,6 +339,7 @@ async fn chuyen_huong_lam_tay() {
         content.publish(&tenant, &ada, target.id, None, None, false).await.unwrap();
         let input =
             |from: &str, to_entry: Option<Uuid>, to_url: Option<&str>, status: i32| RedirectInput {
+                org_id: None,
                 locale: None,
                 from_path: from.to_owned(),
                 to_entry_id: to_entry,

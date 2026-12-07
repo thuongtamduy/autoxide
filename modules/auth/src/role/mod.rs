@@ -10,8 +10,8 @@ pub(crate) use service::{
     AdminRoleSeed, MEMBERS_LIMIT, MORE_THAN_YOU_HAVE, MemberCount, MemberCounter, Membership,
     MembershipFilter, MembershipRow, MembershipWrite, Role, RoleInput, RoleService, ScimLink,
     ScimTarget, active_admin_ids, add_roles, count_active_admins, count_active_admins_unlocked,
-    forget_scim_grants, grant_admin, grant_problems, grantable, has_membership,
-    has_second_factor_condition, holds_any_role, holds_mfa_role, last_admin, member_reference,
-    passkey_required, passkey_required_error, passkey_required_on, refuse_grants,
-    require_grantable, role_by_name, role_grants, roles_blocked_by_mfa,
+    covers_all, covers_at_root, forget_scim_grants, grant_admin, grant_problems, grantable,
+    has_membership, has_second_factor_condition, holds_any_role, holds_mfa_role, last_admin,
+    member_reference, passkey_required, passkey_required_error, passkey_required_on, refuse_grants,
+    require_grantable, role_beyond_you, role_by_name, role_grants, roles_blocked_by_mfa,
 };

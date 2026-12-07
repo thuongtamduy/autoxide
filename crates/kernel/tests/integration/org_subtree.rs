@@ -3,15 +3,14 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::BTreeSet;
 
-use autoxide_kernel::db::{
-    Queries as _, Record, TenantKey, all_tenants_for_tests, register_tenant_tables_for_tests,
-};
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, OrgTree, TenantContext, TenantId, TenantStatus,
-};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 #[derive(Record, Debug, Clone, PartialEq)]
@@ -28,8 +27,8 @@ async fn loc_theo_nhanh_va_tu_choi_handle_khach_khac() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).build().await.unwrap();
         let database = app.database().clone();
-        register_tenant_tables_for_tests(&["kernel_t_branch_row"]);
-        let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+        register_tenant_tables(&["kernel_t_branch_row"]);
+        let tx = all_tenants(&database).begin_write().await.unwrap();
         tx.sql(
             "CREATE TABLE kernel_t_branch_row (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, \
              org_id uuid NOT NULL, name varchar(20) NOT NULL)",

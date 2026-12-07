@@ -32,8 +32,9 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
-use autoxide_kernel::tenancy::{NewTenant, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::tenancy::NewTenant;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -233,6 +234,8 @@ impl PlansService {
             {
                 return Err(price_not_found(price_id));
             }
+        } else if crate::service::plan_has_prices(&read, plan.id).await? {
+            problems.push(crate::service::price_required_field());
         }
         let placement =
             request.placement.map(|name| name.trim().to_owned()).filter(|n| !n.is_empty());
@@ -265,7 +268,7 @@ impl PlansService {
         }
         // Một slug một lượt cấp phát, và không trùng khách đã có (kể cả khách đã xoá: slug không
         // dùng lại). Hai lượt cùng slug chạy cùng lúc thì không bao giờ cùng nhận một khách.
-        let taken = || autoxide_kernel::tenancy::errors::tenant_slug_taken(&request.slug);
+        let taken = || autoxide_kernel::unstable::tenancy::errors::tenant_slug_taken(&request.slug);
         let sample_data = request.sample_data.unwrap_or(plan.sample_data);
         // Gọi lại sau khi mất phản hồi (REST, MCP): lượt cấp phát của slug này có đúng nội dung này → trả lượt đó (có
         // id để theo dõi), không phải `tenant_slug_taken`. Nội dung khác → slug đã dùng. Đường tự đăng ký có luật riêng.
@@ -417,7 +420,9 @@ impl PlansService {
         select.page(entity::Model::ID, page).await
     }
 
-    pub(crate) fn tenant_admin(&self) -> Result<Arc<autoxide_kernel::tenancy::TenantAdmin>, Error> {
+    pub(crate) fn tenant_admin(
+        &self,
+    ) -> Result<Arc<autoxide_kernel::unstable::tenancy::TenantAdmin>, Error> {
         self.tenants
             .clone()
             .ok_or_else(|| Error::internal("the kernel did not provide the tenant service"))
@@ -770,7 +775,7 @@ pub(crate) struct ProvisioningRequest {
     name: String,
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Parent tenant, for chains.
     parent_id: Option<Uuid>,

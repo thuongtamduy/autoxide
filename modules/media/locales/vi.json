@@ -27,7 +27,7 @@
   "media.direct_upload_unavailable": "Nơi lưu hiện tại không nhận tải thẳng. Hãy tải lên qua `POST /api/v1/media`.",
   "media.folder_cycle": "Không thể chuyển một thư mục vào chính nó hay vào thư mục con của nó.",
   "media.folder_name_taken": "Thư mục này đã có thư mục con tên `{name}` (tên không phân biệt hoa thường). Hãy chọn tên khác.",
-  "media.folder_not_empty": "Thư mục vẫn còn {folders} thư mục và {items} item (kể cả item trong thùng rác). Hãy chuyển hay xoá chúng trước.",
+  "media.folder_not_empty": "Thư mục vẫn còn {folders} thư mục và {items} item bạn thấy được (item trong thùng rác và item của đơn vị khác cũng tính). Hãy chuyển hay xoá chúng trước.",
   "media.folder_not_found": "Không có thư mục media `{id}`.",
   "media.invalid_content_type": "Header `Content-Type` phải là một loại nội dung, vd `image/png`.",
   "media.invalid_image": "Không đọc được ảnh: ảnh bị hỏng, hoặc không phải file `{type}`.",

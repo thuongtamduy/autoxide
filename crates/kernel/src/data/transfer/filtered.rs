@@ -419,14 +419,16 @@ pub(crate) async fn unique_indexes<C: ConnectionTrait>(
                     ))
                     .await?;
                 let mut names = Vec::new();
+                let mut expression = false;
                 for column in columns {
                     match column.try_get::<Option<String>>("", "name")? {
                         Some(name) => names.push(name),
-                        // Cột là biểu thức.
-                        None => names.clear(),
+                        // Cột là biểu thức: bỏ cả index (như Postgres, `indexprs IS NULL`). Chỉ bỏ phần trước thì
+                        // `(lower(email), tenant_id)` thành "unique trên `tenant_id`" — xung đột giả khi tách khách.
+                        None => expression = true,
                     }
                 }
-                if !names.is_empty() {
+                if !expression && !names.is_empty() {
                     indexes.push(names);
                 }
             }

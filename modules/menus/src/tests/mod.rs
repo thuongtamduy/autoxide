@@ -11,12 +11,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::resource::{
     Resource, ResourceDirectory, ResourceRef, ResourceResolver,
 };
@@ -154,7 +156,7 @@ pub(crate) async fn harness(test: &TestDatabase) -> Harness {
     let (kernel, _) = reader.finish(kernel).unwrap();
     let database = Database::connect(&kernel.database).await.unwrap();
     // Bảng của kernel: cây tổ chức (bước 34) mà kiểm quyền theo nút đọc tới.
-    autoxide_kernel::module::Modules::new(Vec::new())
+    autoxide_kernel::unstable::module::Modules::new(Vec::new())
         .unwrap()
         .migrator()
         .unwrap()

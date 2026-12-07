@@ -20,8 +20,9 @@ use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Event, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::events;
@@ -98,7 +99,7 @@ pub(crate) struct SupportService {
     /// `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`.
     pub max_hours: u32,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
-    pub catalog: autoxide_kernel::access::PermissionCatalog,
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
     /// Hàng job của `auth`: mở yêu cầu duyệt ở khách (bước 54 P12).
     pub jobs: autoxide_kernel::job::JobQueue,
 }
@@ -543,7 +544,9 @@ impl SupportService {
         let entered = entered
             .in_tenant(platform.id())
             .operating(target.id())
-            .without(rules.denies.iter().cloned(), &self.catalog);
+            .without(rules.denies.iter().cloned(), &self.catalog)
+            // Lệnh cấm của các role khác nhân sự giữ ở khách nền tảng cũng đi theo (như uỷ quyền).
+            .without(crate::delegation::home_bans(principal, &self.catalog), &self.catalog);
         // Chỉ những gì đã cấp / duyệt; lần cấp sinh từ yêu cầu của chính nhân sự còn giao với quyền họ đang có ở khách
         // nền tảng (bị hạ quyền sau khi xin thì mất phần đó).
         let approved: Option<Vec<String>> =
@@ -555,12 +558,23 @@ impl SupportService {
             if everything && (grant.request_id.is_none() || principal.has_all_permissions()) {
                 entered
             } else {
+                // Lần cấp sinh từ yêu cầu: còn giao với quyền nhân sự đang có ở gốc khách nền tảng, cả độ sâu (như lúc
+                // xin, `requests::check_role`).
+                let root = root_of(platform.id());
+                let depth = |name: &str| {
+                    rules
+                        .grants
+                        .iter()
+                        .find(|(granted, _)| granted == name)
+                        .map_or(autoxide_kernel::access::Scope::Tenant, |(_, scope)| *scope)
+                };
                 let names: Vec<&str> = self
                     .catalog
                     .iter()
                     .map(autoxide_kernel::access::Permission::name)
                     .filter(|name| {
-                        (grant.request_id.is_none() || principal.allows(name))
+                        (grant.request_id.is_none()
+                            || crate::role::covers_at_root(principal, root, name, depth(name)))
                             && approved.as_ref().is_none_or(|approved| {
                                 everything || approved.iter().any(|kept| kept == name)
                             })

@@ -1,14 +1,15 @@
 //! `insert_many` chia danh sách dài thành nhiều câu: vượt trần tham số một câu của
 //! SQLite (32 766) vẫn chạy, giống Postgres; các lô nguyên tử (savepoint); upsert nhiều lô; cách ly khách ở lô sau.
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Expr, Queries as _, Record, TenantKey, all_tenants_for_tests, is_unique_violation,
-    register_tenant_tables_for_tests,
-};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::db::{Expr, Queries as _, Record, TenantKey, is_unique_violation};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 // Bốn cột: một câu mang tối đa 2 500 dòng (10 000 giá trị), nên 10 000 dòng là bốn câu, 40 000 giá trị.
@@ -28,8 +29,8 @@ async fn open(test: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    register_tenant_tables_for_tests(&["kernel_t_bulk"]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    register_tenant_tables(&["kernel_t_bulk"]);
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     // Khoá unique KHÔNG có tenant_id: va chạm giữa hai khách thành lỗi unique.
     tx.sql("CREATE TABLE kernel_t_bulk (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, code varchar(40) NOT NULL, amount bigint NOT NULL)")
         .execute()
@@ -262,6 +263,68 @@ async fn bien_mot_cau_day_cong_mot_dong() {
         assert_eq!(again.unwrap(), 0);
         tx.commit().await.unwrap();
         assert_eq!(count(&a).await, 2_501);
+    })
+    .await
+    .unwrap();
+}
+
+/// Upsert `DO UPDATE` có hai dòng cùng khoá đích trong một lệnh: cùng một lỗi rõ trên cả hai database, không gửi gì
+/// (Postgres từng báo lỗi riêng của nó, SQLite thì cập nhật hai lần) — kể cả khi hai dòng nằm ở hai lô khác nhau.
+/// `DO NOTHING` vẫn nhận (dòng sau bị bỏ qua như va chạm thường).
+#[tokio::test]
+async fn upsert_hai_dong_cung_khoa_trong_mot_lenh_bi_tu_choi_nhu_nhau() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        let key = TenantKey::new(a.id());
+        let row = |n: u128, code: &str, amount: i64| Bulk {
+            id: Uuid::from_u128(0xA0 + n),
+            tenant_id: key,
+            code: code.to_owned(),
+            amount,
+        };
+        let tx = a.db().begin_write().await.unwrap();
+        let twice = vec![row(1, "x", 1), row(2, "y", 1), row(3, "x", 5)];
+        let error = tx
+            .insert_many(twice.clone())
+            .on_conflict_set(
+                [Bulk::CODE.key()],
+                [Bulk::AMOUNT.set_to(Bulk::AMOUNT.expr() + Expr::value(1))],
+            )
+            .exec()
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("same (code)"), "{error}");
+        let error = tx
+            .insert_many(twice.clone())
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .exec()
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("same (code)"), "{error}");
+        // Hai lô: 2 500 dòng mỗi câu, dòng trùng ở câu thứ hai.
+        let mut long: Vec<Bulk> = rows(&a, "l", 1).into_iter().take(3_000).collect();
+        long.push(Bulk { id: Uuid::from_u128(0xFFFF_0000), ..long[0].clone() });
+        let split = tx
+            .insert_many(long)
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .exec()
+            .await;
+        assert!(split.unwrap_err().to_string().contains("same (code)"));
+        // Mệnh đề sau thay mệnh đề trước: `DO UPDATE` rồi `DO NOTHING` là `DO NOTHING` (khoá trùng được nhận).
+        let replaced = tx
+            .insert_many(vec![row(7, "z", 1), row(8, "z", 2)])
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .on_conflict_do_nothing([Bulk::CODE.key()])
+            .exec()
+            .await;
+        assert_eq!(replaced.unwrap(), 1);
+        assert_eq!(
+            tx.insert_many(twice).on_conflict_do_nothing([Bulk::CODE.key()]).exec().await.unwrap(),
+            2
+        );
+        tx.commit().await.unwrap();
+        assert_eq!(count(&a).await, 3, "nothing of the refused upserts was written");
     })
     .await
     .unwrap();

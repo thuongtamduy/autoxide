@@ -103,8 +103,8 @@ async fn moi_khach_chi_thay_bai_cua_minh() {
             autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
             "b".to_owned(),
             "B".to_owned(),
-            autoxide_kernel::tenancy::TenantStatus::Active,
-            autoxide_kernel::tenancy::MAIN_PLACEMENT,
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let ada = editor();
@@ -308,8 +308,8 @@ async fn bai_rat_dai_van_dang_va_tim_duoc() {
 /// Lùi migration của `content` về ngay trước `m0036_word_index` rồi chạy lại tới cuối: `up` của nó chạy trên dữ liệu
 /// đang có. `leftover`: trước khi chạy lại, để sót một bảng `content_published_words` (lần chạy cũ hỏng giữa chừng).
 async fn rerun_word_index(database: &autoxide_kernel::database::Database, leftover: bool) {
-    use autoxide_kernel::db::Queries as _;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
+    use autoxide_kernel::unstable::migration::Migrator;
     let all = crate::migration::all();
     let at = all.iter().position(|migration| migration.name() == "m0036_word_index").unwrap();
     let steps = u32::try_from(all.len() - at).unwrap();

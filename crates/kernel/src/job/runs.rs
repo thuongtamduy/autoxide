@@ -33,10 +33,10 @@ use crate::tenancy::TenantContext;
 pub(crate) const TABLE: &str = "kernel_job_runs";
 
 /// View every trackable job of the tenant (not only one's own jobs).
-pub const JOBS_READ: Permission =
+pub(crate) const JOBS_READ: Permission =
     Permission::new("kernel.jobs.read", "See every tracked background job of the tenant.");
 /// Re-run a failed job.
-pub const JOBS_MANAGE: Permission =
+pub(crate) const JOBS_MANAGE: Permission =
     Permission::new("kernel.jobs.manage", "Run a failed background job of the tenant again.");
 
 /// Event: a staff member re-runs a failed job.
@@ -102,7 +102,7 @@ pub async fn track<C: crate::db::Executor>(
 }
 
 /// The progress of job `id` (called by the job runner): `done` out of `total`.
-pub async fn progress<C: crate::db::Executor>(
+pub(crate) async fn progress<C: crate::db::Executor>(
     connection: &C,
     id: Uuid,
     done: u64,
@@ -128,7 +128,7 @@ pub async fn progress<C: crate::db::Executor>(
 }
 
 /// The result of job `id` (JSON, e.g. row count, file code, per-record results of a bulk operation).
-pub async fn set_result<C: crate::db::Executor>(
+pub(crate) async fn set_result<C: crate::db::Executor>(
     connection: &C,
     id: Uuid,
     result: &Value,
@@ -219,7 +219,9 @@ pub(crate) async fn announce(tenant: &TenantContext, id: Uuid, failed: bool) -> 
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
-    let Some(row) = tenant.database().read().query_one(&select).await? else {
+    // Đọc ngay sau khi ghi kết quả job: `fresh_connection` thấy bản vừa commit; pool đọc có thể là bản sao đọc còn trễ
+    // (không thấy dòng → bỏ lỡ thông báo cho người yêu cầu).
+    let Some(row) = tenant.database().fresh_connection().query_one(&select).await? else {
         return Ok(());
     };
     let Some(requested_by) = row.try_get::<Option<Uuid>>("", "requested_by")? else {
@@ -465,7 +467,9 @@ pub(crate) async fn find(
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id));
-    let row = tenant.database().read().query_one(&select).await?;
+    // Gọi ngay sau khi tạo / đặt lại job (xuất, thao tác hàng loạt, chạy lại): `fresh_connection` thấy bản vừa commit,
+    // bản sao đọc còn trễ thì không — trả 404 cho chính job vừa tạo.
+    let row = tenant.database().fresh_connection().query_one(&select).await?;
     let found = row.as_ref().map(view).transpose()?;
     // Job của người khác mà không có `kernel.jobs.read`: như không có (không lộ sự tồn tại).
     found
@@ -636,5 +640,163 @@ impl crate::migration::Migration for AddJobFiles {
         for column in ["file_expires_at", "file_size", "file_name"] {
             plan.alter_table(Alter::table(TABLE).drop_column(column));
         }
+    }
+}
+
+/// Finished tracked jobs are kept this long (the requester's history of exports and bulk operations), then deleted.
+const KEEP_FINISHED: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 * 90);
+/// Rows deleted per statement of [`purge`], and statements per pass.
+const PURGE_BATCH: u64 = 1000;
+const PURGE_ROUNDS: usize = 10;
+
+/// Deletes on `database` the tracked jobs finished more than [`KEEP_FINISHED`] ago whose file is already gone (a row
+/// still naming a file is what the file cleanup finds it by), in batches; returns how many. Run by the worker's hourly
+/// cleanup.
+pub(crate) async fn purge(database: &crate::database::Database) -> Result<u64, Error> {
+    let before = crate::job::queue::now() - KEEP_FINISHED;
+    let mut deleted = 0;
+    for _ in 0..PURGE_ROUNDS {
+        // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
+        let batch = SqlQuery::select()
+            .column(Alias::new("id"))
+            .from(Alias::new(TABLE))
+            .and_where(Expr::col(Alias::new("finished_at")).lt(before))
+            .and_where(Expr::col(Alias::new("file_name")).is_null())
+            .limit(PURGE_BATCH)
+            .to_owned();
+        let delete = SqlQuery::delete()
+            .from_table(Alias::new(TABLE))
+            .and_where(Expr::col(Alias::new("id")).in_subquery(batch))
+            .to_owned();
+        let count = database.write().execute(&delete).await?.rows_affected();
+        deleted += count;
+        if count < PURGE_BATCH {
+            break;
+        }
+    }
+    Ok(deleted)
+}
+
+/// Migration that adds the index the cleanup of old tracked jobs ([`purge`]) reads by.
+pub(crate) struct AddJobRunFinishedIndex;
+
+impl crate::migration::Migration for AddJobRunFinishedIndex {
+    fn name(&self) -> &'static str {
+        "k0012_job_run_finished_index"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(
+            Index::new("kernel_job_runs_finished_sweep_idx").on(TABLE, ["finished_at"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_job_runs_finished_sweep_idx", TABLE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
+    use crate::database::Database;
+    use crate::migration::{Migrator, ModuleMigrations};
+    use autoxide_testkit::TestDatabase;
+
+    async fn migrated(url: &str) {
+        let database = connect(&[("DATABASE_URL", url)]).await;
+        let migrations: Vec<Box<dyn crate::migration::Migration>> =
+            vec![Box::new(CreateJobRuns), Box::new(AddJobFiles), Box::new(AddJobRunFinishedIndex)];
+        Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
+            .unwrap()
+            .up(&database)
+            .await
+            .unwrap();
+    }
+
+    async fn connect(pairs: &[(&str, &str)]) -> Database {
+        let source = ConfigSource::from_pairs(pairs.iter().copied());
+        let mut reader = ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
+    }
+
+    // Job vừa tạo đọc lại được ngay cả khi pool đọc là bản sao đọc còn trễ (Postgres; ở đây: một database khác chưa
+    // có dòng nào — trễ mãi). Trước đây `find` đọc trên pool đọc nên trả 404 cho chính job vừa tạo.
+    #[tokio::test]
+    async fn job_vua_tao_doc_lai_duoc_khi_ban_sao_doc_tre() {
+        TestDatabase::run(async |test| {
+            migrated(test.url()).await;
+            let database = if test.url().starts_with("postgres") {
+                let replica = test.extra_database().await.unwrap();
+                migrated(&replica).await;
+                connect(&[("DATABASE_URL", test.url()), ("DATABASE_READ_URL", &replica)]).await
+            } else {
+                connect(&[("DATABASE_URL", test.url())]).await
+            };
+            let tenant = TenantContext::default_on(database.clone());
+            let user = Uuid::now_v7();
+            let id = Uuid::now_v7();
+            let transaction = tenant.db().begin_write().await.unwrap();
+            track(&transaction, &tenant, "notes", id, "notes.export", "Export", Some(user), None)
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+
+            let found = find(&tenant, &Principal::new(user, []), id).await.unwrap();
+            assert_eq!(found.id, id);
+        })
+        .await
+        .unwrap();
+    }
+
+    // Job đã xong quá hạn lưu và không còn file thì bị dọn; còn file (bộ dọn file tìm theo dòng) hay còn hạn thì giữ.
+    #[tokio::test]
+    async fn job_xong_qua_han_bi_don() {
+        TestDatabase::run(async |test| {
+            migrated(test.url()).await;
+            let database = connect(&[("DATABASE_URL", test.url())]).await;
+            let tenant = TenantContext::default_on(database.clone());
+            let day = jiff::SignedDuration::from_hours(24);
+            let now = crate::job::queue::now();
+            let mut ids = Vec::new();
+            for (finished, file) in [
+                (Some(now - day * 91), None),
+                (Some(now - day * 91), Some("a.csv")),
+                (Some(now - day * 89), None),
+                (None, None),
+            ] {
+                let id = Uuid::now_v7();
+                let transaction = tenant.db().begin_write().await.unwrap();
+                track(&transaction, &tenant, "notes", id, "notes.export", "Export", None, None)
+                    .await
+                    .unwrap();
+                let update = SqlQuery::update()
+                    .table(Alias::new(TABLE))
+                    .value(Alias::new("finished_at"), finished)
+                    .value(Alias::new("file_name"), file)
+                    .and_where(Expr::col(Alias::new("id")).eq(id))
+                    .to_owned();
+                crate::db::Via::of(&transaction).execute(&update).await.unwrap();
+                transaction.commit().await.unwrap();
+                ids.push(id);
+            }
+            assert_eq!(purge(&database).await.unwrap(), 1);
+            let select =
+                SqlQuery::select().column(Alias::new("id")).from(Alias::new(TABLE)).to_owned();
+            let mut left: Vec<Uuid> = database
+                .read()
+                .query_all(&select)
+                .await
+                .unwrap()
+                .iter()
+                .map(|row| row.try_get("", "id").unwrap())
+                .collect();
+            left.sort();
+            assert_eq!(left, ids[1..]);
+        })
+        .await
+        .unwrap();
     }
 }

@@ -129,7 +129,7 @@ impl CatalogService {
         let mut row = before.clone();
         row.primary_category_id = categories.first().copied();
         self.save_product(&transaction, tenant, actor, &before, row, None).await?;
-        self.refresh_readiness(&transaction, &[id]).await?;
+        self.refresh_readiness(&transaction, tenant, &[id]).await?;
         transaction.commit().await?;
         self.get_row(tenant, id).await
     }

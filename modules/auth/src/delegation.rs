@@ -11,10 +11,9 @@ use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::events;
@@ -56,7 +55,7 @@ pub(crate) struct DelegationService {
     pub databases: DatabaseRegistry,
     pub outbox: Outbox,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
-    pub catalog: autoxide_kernel::access::PermissionCatalog,
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
 fn now() -> Timestamp {
@@ -132,6 +131,26 @@ impl DelegationService {
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));
+        }
+        // Uỷ quyền trao quyền của role ở khách con cho mọi người giữ role đó: người cấp phải có mọi permission của role ở
+        // gốc khách mình, ít nhất rộng bằng role cho (như khi gán role), không thì 403 `auth.role_beyond_you`. Phần nằm
+        // ngoài rào của khách mình coi như có: không ai trong khách có nó, và rào của khách con đã gồm rào này nên nó
+        // không lọt sang (admin của khách có rào vẫn uỷ quyền được role `admin`).
+        let parent_root = root_of(parent.id());
+        let covers = |name: &str, scope: autoxide_kernel::access::Scope| {
+            principal.outside_guardrail(name)
+                || crate::role::covers_at_root(principal, parent_root, name, scope)
+        };
+        let granted = crate::role::role_grants(parent, &[input.role_id]).await?;
+        let covered = match granted.get(&input.role_id) {
+            Some((true, _)) => self.catalog.iter().all(|permission| {
+                covers(permission.name(), autoxide_kernel::access::Scope::Tenant)
+            }),
+            Some((false, rules)) => rules.grants.iter().all(|(name, scope)| covers(name, *scope)),
+            None => false,
+        };
+        if !covered {
+            return Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id));
         }
         let row = DelegationRow {
             tenant_id: TenantKey::new(parent.id()),
@@ -315,7 +334,8 @@ impl DelegationService {
         // giữ).
         let blocked = crate::role::roles_blocked_by_mfa(&home, principal.user_id(), &roles).await?;
         let mut grants = Vec::new();
-        let mut denied = Vec::new();
+        // Lệnh cấm của mọi role người này giữ ở khách nhà, không chỉ của role được uỷ quyền.
+        let mut denied = home_bans(principal, &self.catalog);
         let mut everything = false;
         for delegation in &delegations {
             let org = OrgId::from_uuid(delegation.org_id);
@@ -343,6 +363,21 @@ impl DelegationService {
             .with_access(access);
         Ok(Some(entered))
     }
+}
+
+/// Permission mà một role của người `principal` CẤM ở khách nhà của họ. Cấm thắng mọi role cấp ở mọi đường vào: người vào
+/// khách khác (uỷ quyền, cấp hỗ trợ) mang theo lệnh cấm đó — không thì vào khách con là đường vòng qua lệnh cấm. Phần
+/// nằm ngoài rào của khách nhà không tính: rào đó là của khách nhà, khách được vào có rào riêng.
+pub(crate) fn home_bans(
+    principal: &Principal,
+    catalog: &autoxide_kernel::unstable::access::PermissionCatalog,
+) -> Vec<String> {
+    catalog
+        .iter()
+        .map(autoxide_kernel::access::Permission::name)
+        .filter(|name| principal.is_denied(name) && !principal.outside_guardrail(name))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request

@@ -31,8 +31,9 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::tenancy::resolve_link_token;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 
 /// Giá trị `iss` của mọi token Autoxide cấp.
 const ISSUER: &str = "autoxide";
@@ -252,7 +253,8 @@ impl AccessTokens {
             user: claims.sub,
             session: claims.sid,
             authenticated_at: claims.auth_time.and_then(Timestamp::from_unix_seconds),
-            multi_factor: claims.acr.as_deref() == Some(autoxide_kernel::access::ACR_MULTI_FACTOR),
+            multi_factor: claims.acr.as_deref()
+                == Some(autoxide_kernel::unstable::access::ACR_MULTI_FACTOR),
             // Chỉ nhận khi có đủ cả hai: thiếu một trong hai là token hỏng, không phải token thường.
             view_as: match (claims.vas, claims.act, claims.sid) {
                 (Some(session), Some(act), None) => Some(ViewAsClaim { session, actor: act.sub }),

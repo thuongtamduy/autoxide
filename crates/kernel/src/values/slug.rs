@@ -53,7 +53,7 @@ pub fn with_suffix(base: &str, n: u32) -> String {
 }
 
 /// How many slugs [`candidates`] gives per window.
-pub const WINDOW: u32 = 20;
+pub(crate) const WINDOW: u32 = 20;
 
 /// The `window`th group of slugs to try for `base` (from 0): `base`, `base-2` … `base-20`, then `base-21` …
 /// `base-40`, and so on. A module looks the whole group up with one `slug IN (…)` query, which uses its unique index

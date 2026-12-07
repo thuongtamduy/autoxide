@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::{
     SchemaSnapshot, TableSnapshot, TestDatabase, check_text_snapshot, schema_snapshot,
     schema_snapshot_where,

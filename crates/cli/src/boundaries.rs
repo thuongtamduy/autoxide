@@ -24,6 +24,8 @@
 //! 9. `entity-tenant` — entity là bảng cấp khách hàng, có `tenant_id` (bước 33; ở `tenancy.rs`).
 //! 10. `raw-statement` — câu SQL viết tay dựng bằng `autoxide_kernel::database::statement` (ở
 //!     `raw_statement.rs`): nó thêm kiểu cho giá trị thời gian mà Postgres cần.
+//! 11. `tenant-context` — code module ngoài test không dựng hay sửa `TenantContext` (`new`, `default_on`,
+//!     `with_read_only`…; ở `tenant_context.rs`): module dùng ngữ cảnh kernel trao.
 //!
 //! Luật 4–6 đọc mã nguồn theo dòng, dựa vào việc `cargo fmt` đã chuẩn hoá định
 //! dạng (gate chạy fmt trước). Đây là lưới chặn lỗi vô ý, không phải bộ phân
@@ -35,7 +37,11 @@ use std::path::Path;
 
 use crate::workspace::{DepKind, Package, Role, Workspace};
 
+pub use external_deps::check_external_dependencies;
+
+mod external_deps;
 mod raw_statement;
+mod tenant_context;
 mod test_layout;
 
 /// License mọi crate phải khai.
@@ -99,6 +105,7 @@ pub fn check_workspace(workspace: &Workspace) -> Result<Vec<Violation>, String> 
         for file in rust_files(&crate_dir.join("src"))? {
             let text = read(&crate_dir.join(&file))?;
             violations.extend(check_module_source(module, &file, &text, &other_idents));
+            violations.extend(tenant_context::check_source(module, &file, &text));
         }
     }
 
@@ -119,6 +126,7 @@ pub fn check_external_module(workspace: &Workspace) -> Result<Vec<Violation>, St
             violations.extend(check_lint_allows(package, &file, &text));
             violations.extend(check_env_access(package, &file, &text));
             violations.extend(check_module_source(package, &file, &text, &[]));
+            violations.extend(tenant_context::check_source(package, &file, &text));
         }
     }
     Ok(violations)
@@ -330,7 +338,7 @@ fn only_bench_seed_enables(manifest: &str, dependency: &str) -> bool {
 }
 
 /// Trả lý do nếu crate vai `from` không được phụ thuộc crate vai `to`.
-fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static str> {
+pub(super) fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static str> {
     match (from, to) {
         // Vị trí lạ đã bị luật `layout` báo; không báo chồng.
         (Role::Unknown, _) | (_, Role::Unknown) => None,
@@ -542,7 +550,12 @@ mod tests {
             role: Role::from_dir(dir),
             deps: deps
                 .iter()
-                .map(|(name, kind)| Dep { name: (*name).to_owned(), kind: *kind, optional: false })
+                .map(|(name, kind)| Dep {
+                    name: (*name).to_owned(),
+                    kind: *kind,
+                    optional: false,
+                    features: Vec::new(),
+                })
                 .collect(),
         }
     }

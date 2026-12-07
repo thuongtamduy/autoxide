@@ -9,8 +9,8 @@ use autoxide_kernel::time::Timestamp;
 use std::future::Future;
 use std::process::ExitCode;
 
-use autoxide_kernel::http::{self, Shutdown};
-use autoxide_kernel::tenancy::TenancyMode;
+use autoxide_host::http::Shutdown;
+use autoxide_kernel::unstable::tenancy::TenancyMode;
 use tokio::net::TcpListener;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
@@ -41,7 +41,17 @@ pub fn run() -> ExitCode {
         for (old, new, warning) in settings::rename_warnings(&settings.values) {
             tracing::warn!(variable = old, renamed_to = new, "{warning}");
         }
-        serve(settings, http::shutdown_signal()).await
+        let shutdown = async {
+            autoxide_host::http::shutdown_signal().await;
+            // Tín hiệu thứ hai (Ctrl-C lần nữa, SIGTERM lại) trong lúc đang tắt êm: người vận hành muốn dừng ngay — không
+            // nuốt nó (tokio đã giữ bộ bắt tín hiệu, nên tín hiệu mặc định của hệ điều hành không còn tác dụng).
+            tokio::spawn(async {
+                autoxide_host::http::shutdown_signal().await;
+                tracing::warn!("second stop signal: exiting now, without finishing the shutdown");
+                std::process::exit(130);
+            });
+        };
+        serve(settings, shutdown).await
     };
     match run_with_observability(&config, task) {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,14 +62,14 @@ pub fn run() -> ExitCode {
 /// Tệp SQLite (và các thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
 /// `serve` rồi từ chối chạy (còn migration chưa áp dụng, cổng bận…), để lại tệp 4 KB không có bảng nào.
 struct CreatedByThisRun {
-    config: autoxide_kernel::config::DatabaseConfig,
+    config: autoxide_kernel::unstable::config::DatabaseConfig,
     file: Option<std::path::PathBuf>,
     /// Thư mục chưa có lúc bắt đầu, từ sâu nhất lên (xoá theo thứ tự này, thư mục nào còn gì thì dừng).
     directories: Vec<std::path::PathBuf>,
 }
 
 impl CreatedByThisRun {
-    fn watch(config: &autoxide_kernel::config::DatabaseConfig) -> Self {
+    fn watch(config: &autoxide_kernel::unstable::config::DatabaseConfig) -> Self {
         let Some(file) = config.url.sqlite_path().filter(|path| !path.exists()) else {
             return Self { config: config.clone(), file: None, directories: Vec::new() };
         };
@@ -207,6 +217,9 @@ fn listen_error(address: &str, variable: &str, error: &std::io::Error) -> String
 /// Khoảng giữa hai lần kiểm migration của các placement.
 const PLACEMENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Thời gian tối thiểu việc nền có để dừng khi tắt máy, dù request đã dùng hết `shutdown_grace`.
+const BACKGROUND_FLOOR: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Phục vụ tới khi `shutdown` hoàn thành, rồi đóng kết nối database.
 async fn run_server<F>(runtime: Runtime, listeners: Listeners, shutdown: F) -> Result<(), String>
 where
@@ -243,9 +256,9 @@ where
             let stop = async move {
                 let _ = stopped.wait_for(|stop| *stop).await;
             };
-            if let Err(error) = http::serve(
+            if let Err(error) = autoxide_host::http::serve(
                 listener,
-                autoxide_kernel::http::AppRouter::from_axum(router),
+                autoxide_kernel::unstable::http::AppRouter::from_axum(router),
                 stop,
                 grace,
             )
@@ -327,12 +340,12 @@ where
 
     // Tín hiệu dừng tới thì chưa ngừng nhận kết nối ngay: bật cờ để `/health/ready` trả 503, vẫn
     // phục vụ thêm `drain` để bộ cân bằng tải kịp chuyển request sang tiến trình khác. Hết khoảng
-    // đó future này mới xong, và `http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
+    // đó future này mới xong, và `autoxide_host::http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
     open_files::warn_if_over_open_files(config.http.max_connections);
     let drain = config.http.drain;
     // Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
     // máy chủ khác bằng `Last-Event-ID` (bước 40 P5).
-    let streams = modules.api::<autoxide_kernel::event::StreamHub>();
+    let streams = modules.api::<autoxide_kernel::unstable::event::StreamHub>();
     // Lúc máy chủ bắt đầu tắt (hết `drain`): hạn `shutdown_grace` tính từ đó cho cả request lẫn task tách ra.
     let (closing_tx, closing) = tokio::sync::oneshot::channel();
     let shutdown = async move {
@@ -347,7 +360,7 @@ where
         }
         let _ = closing_tx.send(tokio::time::Instant::now());
     };
-    let outcome = http::serve_with_limit(
+    let outcome = autoxide_host::http::serve_with_limit(
         listener,
         router,
         shutdown,
@@ -372,11 +385,28 @@ where
     detached.close();
     let finished = detached::wait(&detached, deadline).await;
     let _ = stop_background.send(true);
-    while let Some(result) = background.join_next().await {
-        if let Err(error) = result {
-            tracing::error!(error = %error, "background work stopped abnormally");
+    // Việc nền (worker chờ job đang chạy xong, có job hẹn tới vài giờ) cũng có hạn: cùng hạn `shutdown_grace`, tối thiểu
+    // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Quá hạn thì dừng chúng — job bị dừng được chạy lại khi hết
+    // lease, như khi máy chết — để còn đóng database và đẩy log/trace trước khi orchestrator SIGKILL.
+    let background_deadline = deadline.max(tokio::time::Instant::now() + BACKGROUND_FLOOR);
+    let background_finished = loop {
+        match tokio::time::timeout_at(background_deadline, background.join_next()).await {
+            Ok(Some(Ok(()))) => {}
+            Ok(Some(Err(error))) => {
+                tracing::error!(error = %error, "background work stopped abnormally");
+            }
+            Ok(None) => break true,
+            Err(_) => {
+                tracing::warn!(
+                    grace_seconds = config.http.shutdown_grace.as_secs(),
+                    "stopped background work still running (jobs run again once their lease ends)"
+                );
+                background.abort_all();
+                while background.join_next().await.is_some() {}
+                break false;
+            }
         }
-    }
+    };
     // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
     // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
     // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
@@ -384,6 +414,7 @@ where
     // Task tách ra chưa xong cũng có thể giữ kết nối placement: như request bị cắt.
     if matches!(outcome, Ok(Shutdown::Graceful))
         && finished
+        && background_finished
         && let Some(registry) = modules.tenancy()
     {
         autoxide_host::tenancy::close_placements(&registry).await;
@@ -398,16 +429,18 @@ where
 mod tests {
     use super::CreatedByThisRun;
 
-    fn config_for(path: &std::path::Path) -> autoxide_kernel::config::DatabaseConfig {
+    fn config_for(path: &std::path::Path) -> autoxide_kernel::unstable::config::DatabaseConfig {
         let url = format!("sqlite://{}", path.display());
-        let source =
-            autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([(
+            "DATABASE_URL",
+            url.as_str(),
+        )]);
         crate::settings::read_with(&source, Vec::new()).unwrap().config.database
     }
 
     fn sqlite_settings(file: &std::path::Path, address: &str) -> crate::settings::Settings {
         let url = format!("sqlite://{}", file.display());
-        let source = autoxide_kernel::config::ConfigSource::from_pairs([
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([
             ("DATABASE_URL", url.as_str()),
             ("AUTOXIDE_HTTP_ADDRESS", address),
         ]);
@@ -523,10 +556,10 @@ mod tests {
     use autoxide_kernel::module::Manifest;
     use std::io::{Read, Write};
 
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::module::Module;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     struct CreateNote;

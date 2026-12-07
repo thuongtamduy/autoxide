@@ -2,12 +2,14 @@
 //! `KycGate` khi khách là sàn (`kernel.business_model = marketplace`). Ở đây `KycGate` giả ghi lại ai bị hỏi;
 //! đường chặn thật với `compliance` (REST và MCP) ở test đầu-cuối `crates/app/src/e2e/seller_kyc.rs`.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_compliance::api::{Activity, KycGate, KycSession, KycStatus, Subject};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::identity::PartyType;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -16,7 +18,6 @@ use super::{app_with, call, create_product};
 
 /// Đặt `kernel.business_model` của khách mặc định (trước lần đọc cài đặt đầu tiên: có bộ nhớ đệm).
 async fn business_model(app: &TestApp, value: &str) {
-    use autoxide_kernel::db::Queries as _;
     let sql = "INSERT INTO kernel_tenant_settings (tenant_id, name, value, secret, updated_by, updated_at) \
                VALUES (:tenant_id, 'kernel.business_model', :value, FALSE, NULL, :at)";
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
@@ -199,7 +200,6 @@ async fn san_dung_hang_cua_nguoi_ban_khong_con_dinh_danh() {
             }
             assert_eq!(status_of(&app, &own).await, "active", "{model}");
             let changes = || async {
-                use autoxide_kernel::db::Queries as _;
                 let sql =
                     "SELECT id FROM catalog_events WHERE name = 'catalog.product_status_changed'";
                 autoxide_testkit::all_tenants(app.database())

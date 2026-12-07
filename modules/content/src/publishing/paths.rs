@@ -170,7 +170,13 @@ pub(crate) async fn path_used(
         .await
 }
 
-/// Ở `path` (ngôn ngữ `locale`) có chuyển hướng làm tay (`manual`) không.
+/// Nút sở hữu chuyển hướng của mục ở nút `org` (`None`: nút gốc của khách).
+pub(crate) fn redirect_org(tenant: &TenantContext, org: Option<Uuid>) -> Uuid {
+    org.unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid())
+}
+
+/// Ở `path` (ngôn ngữ `locale`) có chuyển hướng làm tay (`manual`) không — của website nào cũng tính: bản
+/// công khai ở một nút che chuyển hướng ở website của nút đó, của nút cấp trên lẫn nút cấp dưới.
 pub(crate) async fn manual_redirect_at(
     connection: &impl Handle<Access = InTenant>,
     locale: &str,
@@ -186,7 +192,7 @@ pub(crate) async fn manual_redirect_at(
 }
 
 /// Ghi chuyển hướng 301 tự động từ đường dẫn cũ tới mục (theo ID) cho mỗi thay đổi trong
-/// `moved`; bỏ chuyển hướng tự động / "đã gỡ" đang chiếm đường dẫn mới.
+/// `moved`, ở website của chính mục đó; bỏ chuyển hướng tự động / "đã gỡ" đang chiếm đường dẫn mới.
 pub(crate) async fn redirect_moved(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -195,9 +201,23 @@ pub(crate) async fn redirect_moved(
     by: Option<Uuid>,
     at: Timestamp,
 ) -> Result<(), Error> {
+    if moved.is_empty() {
+        return Ok(());
+    }
+    // Trang con có thể ở nút cấp dưới của trang được chuyển: nút của từng mục, một câu truy vấn.
+    let orgs: HashMap<Uuid, Option<Uuid>> = transaction
+        .find::<Published>()
+        .filter(Published::ENTRY_ID.is_in(moved.iter().map(|(id, _, _)| *id)))
+        .select((Published::ENTRY_ID, Published::ORG_ID))
+        .all()
+        .await?
+        .into_iter()
+        .collect();
     for (entry_id, old, new) in moved {
-        clear_automatic(transaction, locale, new).await?;
+        let org = redirect_org(tenant, orgs.get(entry_id).copied().flatten());
+        clear_automatic(transaction, org, locale, new).await?;
         let row = Generated {
+            org,
             locale,
             from: old,
             to_entry: Some(*entry_id),
@@ -211,14 +231,17 @@ pub(crate) async fn redirect_moved(
     Ok(())
 }
 
-/// Bỏ chuyển hướng tự động hay "đã gỡ" ở `path` (chuyển hướng làm tay thì giữ).
+/// Bỏ chuyển hướng tự động hay "đã gỡ" ở `path` của website nút `org` (chuyển hướng làm tay thì
+/// giữ).
 pub(crate) async fn clear_automatic(
     transaction: &TenantTx,
+    org: Uuid,
     locale: &str,
     path: &str,
 ) -> Result<(), Error> {
     transaction
         .delete::<RedirectRow>()
+        .filter(RedirectRow::ORG_ID.eq(Some(org)))
         .filter(RedirectRow::LOCALE.eq(locale.to_owned()))
         .filter(RedirectRow::FROM_PATH.eq(path.to_owned()))
         .filter(RedirectRow::SOURCE.is_in(["auto".to_owned(), "gone".to_owned()]))
@@ -227,8 +250,9 @@ pub(crate) async fn clear_automatic(
     Ok(())
 }
 
-/// Một chuyển hướng máy chủ tự ghi (`auto`: 301 tới mục; `gone`: 410).
+/// Một chuyển hướng máy chủ tự ghi (`auto`: 301 tới mục; `gone`: 410) ở website nút `org`.
 pub(crate) struct Generated<'a> {
+    pub org: Uuid,
     pub locale: &'a str,
     pub from: &'a str,
     pub to_entry: Option<Uuid>,
@@ -244,11 +268,12 @@ pub(crate) async fn put_redirect(
     tenant: &TenantContext,
     row: Generated<'_>,
 ) -> Result<(), Error> {
-    clear_automatic(transaction, row.locale, row.from).await?;
+    clear_automatic(transaction, row.org, row.locale, row.from).await?;
     transaction
         .insert(RedirectRow {
             id: Uuid::now_v7(),
             tenant_id: tenant.id().into(),
+            org_id: Some(row.org),
             locale: row.locale.to_owned(),
             from_path: row.from.to_owned(),
             to_entry_id: row.to_entry,
@@ -262,6 +287,7 @@ pub(crate) async fn put_redirect(
         })
         .on_conflict_do_nothing([
             RedirectRow::TENANT_ID.key(),
+            RedirectRow::ORG_ID.key(),
             RedirectRow::LOCALE.key(),
             RedirectRow::FROM_PATH.key(),
         ])

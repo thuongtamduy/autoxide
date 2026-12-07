@@ -321,7 +321,7 @@ pub(crate) fn tenant_locales(raw: &str) -> Result<Vec<String>, FieldError> {
 /// Luật chéo lúc lưu: `content.default_locale` đã đặt phải thuộc `content.locales` (chưa đặt thì danh sách của máy
 /// chủ). Mặc định chưa đặt thì không kiểm — đổi bộ ngôn ngữ: bỏ mặc định, đổi danh sách, đặt lại mặc định.
 pub(crate) fn locales_fit(
-    view: &autoxide_kernel::tenancy::SettingsView<'_>,
+    view: &autoxide_kernel::unstable::tenancy::SettingsView<'_>,
     server_locales: &[String],
 ) -> Result<(), FieldError> {
     let Some(Ok(default)) = view.text(TENANT_DEFAULT_LOCALE.name()).map(tenant_default_locale)
@@ -390,7 +390,7 @@ pub(crate) fn canonical_locale(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     #[test]
     fn ngon_ngu_theo_khach_ghep_voi_may_chu() {

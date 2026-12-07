@@ -5,10 +5,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::unstable::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply, TestDatabase};
 use serde_json::{Value, json};
 
@@ -137,8 +139,8 @@ async fn anthropic_dang_request_va_ket_qua() {
         )
         .await;
         let database = database(test).await;
-        let tenant =
-            autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
         let book = Arc::new(UsageBook::new(0));
         let model = text(
             Box::new(Anthropic::new(&text_config(Provider::Anthropic, &url)).unwrap()),
@@ -183,8 +185,8 @@ async fn anthropic_dang_request_va_ket_qua() {
 async fn anthropic_cac_nhanh_loi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let tenant =
-            autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
         let book = Arc::new(UsageBook::new(0));
         let answers = vec![
             ok(anthropic_answer("", "refusal")),
@@ -229,7 +231,7 @@ async fn anthropic_cac_nhanh_loi() {
 async fn openai_dang_request_va_cac_nhanh() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
         let book = Arc::new(UsageBook::new(0));
         let refusal = json!({"model": "m", "choices": [{"finish_reason": "stop", "message": {"content": null, "refusal": "I can't."}}]});
         let answers = vec![
@@ -284,7 +286,7 @@ async fn openai_dang_request_va_cac_nhanh() {
 async fn embedding_chia_lo_va_kiem_so_chieu() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
         let book = Arc::new(UsageBook::new(0));
         let answers = vec![
             ok(json!({"data": [{"index": 1, "embedding": [0.0, 1.0]}, {"index": 0, "embedding": [1.0, 0.0]}], "usage": {"prompt_tokens": 4}})),
@@ -325,8 +327,8 @@ async fn embedding_chia_lo_va_kiem_so_chieu() {
 async fn tat_khong_doc_anh_va_het_han_muc() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let tenant =
-            autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
         let book = Arc::new(UsageBook::new(0));
         let off = Text {
             provider: None,
@@ -377,8 +379,8 @@ async fn tat_khong_doc_anh_va_het_han_muc() {
 async fn cong_token_dong_thoi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let tenant =
-            autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
         let book = Arc::new(UsageBook::new(0));
         let tasks: Vec<_> = (0..12)
             .map(|_| {

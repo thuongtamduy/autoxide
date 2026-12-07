@@ -309,10 +309,13 @@ struct Controls;
 impl autoxide_kernel::module::Module for Controls {
     fn manifest(&self) -> autoxide_kernel::module::Manifest {
         autoxide_kernel::module::Manifest::new("controls", "").org_settings([
-            autoxide_kernel::tenancy::OrgSetting::new("controls.second_person", "Two people.")
-                .with_default("false")
-                .with_schema(r#"{"type":"boolean"}"#)
-                .needs_step_up(),
+            autoxide_kernel::unstable::tenancy::OrgSetting::new(
+                "controls.second_person",
+                "Two people.",
+            )
+            .with_default("false")
+            .with_schema(r#"{"type":"boolean"}"#)
+            .needs_step_up(),
         ])
     }
 }
@@ -321,8 +324,9 @@ impl autoxide_kernel::module::Module for Controls {
 /// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi (bước 54 P5).
 #[tokio::test]
 async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
-    use autoxide_kernel::access::{AccessPath, Principal, StepUp};
+    use autoxide_kernel::access::{AccessPath, Principal};
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::access::StepUp;
 
     TestDatabase::run(async |test| {
         let window = Duration::from_mins(15);
@@ -394,7 +398,7 @@ struct Guarded;
 impl autoxide_kernel::module::Module for Guarded {
     fn manifest(&self) -> autoxide_kernel::module::Manifest {
         autoxide_kernel::module::Manifest::new("guarded", "").permissions([GUARD]).org_settings([
-            autoxide_kernel::tenancy::OrgSetting::new("guarded.threshold", "Threshold.")
+            autoxide_kernel::unstable::tenancy::OrgSetting::new("guarded.threshold", "Threshold.")
                 .with_default("100")
                 .with_schema(r#"{"type":"integer"}"#)
                 .guarded_by(&GUARD),

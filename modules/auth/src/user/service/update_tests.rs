@@ -1,5 +1,6 @@
 use super::*;
 use autoxide_kernel::error::ErrorKind;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 
 const PASSWORD: &str = "correct horse battery staple";

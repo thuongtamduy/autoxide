@@ -15,6 +15,7 @@
 //! Gọi nhà cung cấp luôn ở NGOÀI transaction ghi; gọi xong mới mở transaction tạo liên kết.
 
 mod client;
+mod configurer;
 #[cfg(test)]
 mod configurer_tests;
 pub(crate) mod identity;
@@ -36,7 +37,8 @@ use autoxide_kernel::access::Realm;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::{SecretKey, random_token};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use base64::Engine as _;
@@ -588,94 +590,6 @@ impl OidcService {
                 self.signup(tenant, provider, external, realm, email).await
             }
         }
-    }
-
-    /// Người cấu hình nhà cung cấp `provider` có mọi permission của tài khoản `user` không. Người
-    /// mua không có permission; tài khoản nhân sự không có permission nào thì luôn được.
-    async fn configurer_covers(
-        &self,
-        tenant: &TenantContext,
-        provider: &Provider,
-        user: &crate::api::User,
-    ) -> Result<bool, Error> {
-        if user.realm == Realm::Customer {
-            return Ok(true);
-        }
-        let target = self.roles.principal(tenant, user.id).await?;
-        if !target.has_all_permissions() && target.permissions().is_empty() {
-            return Ok(true);
-        }
-        let Some(configured_by) = provider.configured_by else { return Ok(false) };
-        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
-            return Ok(false);
-        };
-        // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
-        // quản lý nhà cung cấp thì nhà cung cấp không tự gộp vào tài khoản có quyền nào.
-        if !by.is_active()
-            || by.realm != Realm::Staff
-            || !actor.has(&crate::permissions::OIDC_MANAGE)
-        {
-            return Ok(false);
-        }
-        Ok(if target.has_all_permissions() {
-            actor.has_all_permissions()
-        } else {
-            target.permissions().iter().all(|permission| actor.allows(permission))
-        })
-    }
-
-    /// Người cấu hình `user_id` và quyền LÂU DÀI của họ (bỏ role đủ điều kiện, kể cả đang kích hoạt): nhà cung cấp
-    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
-    /// (như luật nhóm SCIM).
-    async fn configurer(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<Option<(crate::api::User, autoxide_kernel::access::Principal)>, Error> {
-        let Some((user, _)) = self.roles.user_principal(tenant, user_id).await? else {
-            return Ok(None);
-        };
-        Ok(self.roles.lasting_principal(tenant, user_id).await?.map(|principal| (user, principal)))
-    }
-
-    /// Người cấu hình nhà cung cấp `provider` hiện tại còn trao được role mặc định của nó không; không
-    /// thì 403 `auth.oidc_default_role_unavailable`.
-    async fn require_configurer_grants_default(
-        &self,
-        tenant: &TenantContext,
-        provider: &Provider,
-    ) -> Result<(), Error> {
-        let refused = || {
-            Error::forbidden(
-                "auth.oidc_default_role_unavailable",
-                "This sign-in provider gives new accounts a role that the person who configured it \
-                 cannot give now. Ask an administrator to save the sign-in provider's settings again.",
-            )
-        };
-        let (Some(role), Some(configured_by)) = (provider.default_role_id, provider.configured_by)
-        else {
-            return Err(refused());
-        };
-        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
-            return Err(refused());
-        };
-        if !by.is_active()
-            || by.realm != Realm::Staff
-            || !actor.has(&crate::permissions::OIDC_MANAGE)
-        {
-            return Err(refused());
-        }
-        let org = provider
-            .default_org_id
-            .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
-        let roles = std::collections::BTreeSet::from([role]);
-        let read = tenant.db().read();
-        let problems = crate::role::grant_problems(&read, tenant, &actor, "", org, &roles).await?;
-        if !problems.is_empty() {
-            tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
-            return Err(refused());
-        }
-        Ok(())
     }
 
     /// Thêm liên kết cho người dùng `user_id` và ghi event.

@@ -30,11 +30,12 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::unstable::identity::PartyType;
 use autoxide_kernel::unstable::mail::MailTemplate;
 use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::throttle::Throttle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -353,6 +354,8 @@ impl PlansService {
                             "is not an active price of this plan",
                         ));
                     }
+                } else if crate::service::plan_has_prices(&read, plan.id).await? {
+                    problems.push(crate::service::price_required_field());
                 }
             }
         }
@@ -852,7 +855,12 @@ impl PlansService {
         let before = at - time::Duration::from_hours(24 * KEEP_DAYS);
         transaction
             .delete::<entity::Model>()
-            .filter(entity::Model::STATUS.is_in(["expired", "rejected"].map(str::to_owned)))
+            // Mọi đăng ký đã kết thúc, kể cả đã xong: dòng giữ email, tên người đăng ký (Nghị định 13/2023: không
+            // giữ quá mục đích); chấp nhận điều khoản đã lưu ở `compliance`, khách đã tạo ở sổ khách.
+            .filter(
+                entity::Model::STATUS
+                    .is_in(["expired", "rejected", "completed"].map(str::to_owned)),
+            )
             .filter(entity::Model::UPDATED_AT.lt(before))
             .exec()
             .await?;

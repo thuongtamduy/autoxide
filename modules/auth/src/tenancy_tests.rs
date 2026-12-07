@@ -2,8 +2,8 @@
 //! khách mới, secret TOTP lưu mã hoá (upgrade `u0001_seal_totp`), không rò rỉ giữa khách qua REST
 //! và MCP.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -12,8 +12,9 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantSeed, TenantStatus};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
 use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

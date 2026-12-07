@@ -13,17 +13,18 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use autoxide_kernel::access::PostingVerification;
 use autoxide_kernel::db::{AcceptedBy, Expr, Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::i18n::Translations;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantSettings, parsed_setting};
+use autoxide_kernel::tenancy::{TenantContext, TenantSettings, parsed_setting};
+use autoxide_kernel::unstable::access::PostingVerification;
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::resource::ResourceDirectory;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use serde::{Deserialize, Serialize};
 
@@ -50,7 +51,7 @@ pub(crate) struct CommentsService {
     /// Cấu hình theo khách (từ cấm, chế độ duyệt…) của kernel.
     pub(crate) settings: Arc<dyn TenantSettings>,
     /// Link trong thư theo khách (`kernel.public_url`, `comments.link.*`).
-    pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
+    pub(crate) links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 /// Thứ service cần từ kernel và module khác.
@@ -64,7 +65,7 @@ pub(crate) struct Parts {
     pub resources: ResourceDirectory,
     pub verification: PostingVerification,
     pub settings: Arc<dyn TenantSettings>,
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 impl CommentsService {

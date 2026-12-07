@@ -54,8 +54,16 @@ impl Language {
             let mut parts = entry.split(';');
             let tag = parts.next().unwrap_or_default().trim();
             // q từ 0 tới 1, ba chữ số thập phân: đổi ra số nguyên phần nghìn để so.
-            let quality =
-                parts.find_map(|part| part.trim().strip_prefix("q=")).map_or(1000, parse_quality);
+            // Tên tham số `q` không phân biệt hoa thường (RFC 9110 mục 12.4.2).
+            let quality = parts
+                .find_map(|part| {
+                    let part = part.trim();
+                    // `get`: phần đầu có thể là chữ nhiều byte, cắt thẳng `[..2]` sẽ panic.
+                    part.get(..2)
+                        .filter(|name| name.eq_ignore_ascii_case("q="))
+                        .and_then(|_| part.get(2..))
+                })
+                .map_or(1000, parse_quality);
             let Some(language) = Language::from_tag(tag) else {
                 continue;
             };
@@ -351,6 +359,8 @@ mod tests {
         assert_eq!(Language::negotiate(Some("vi;q=0, en;q=0.1")), Language::En);
         assert_eq!(Language::negotiate(Some("*")), Language::En);
         assert_eq!(Language::negotiate(Some("vi;q=abc")), Language::En);
+        assert_eq!(Language::negotiate(Some("vi;Q=0, en;q=0.5")), Language::En);
+        assert_eq!(Language::negotiate(Some("vi;ệ=1")), Language::Vi);
     }
 
     #[test]

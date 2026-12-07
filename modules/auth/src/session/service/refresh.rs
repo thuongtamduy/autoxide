@@ -43,7 +43,7 @@ impl SessionService {
         }
         let user = self.users.get(tenant, row.user_id).await?.ok_or_else(invalid_refresh_token)?;
         if !user.is_active() {
-            end_family(tenant, row.family_id).await?;
+            end_family(tenant, row.user_id, row.family_id).await?;
             return Err(crate::user::user_disabled());
         }
 
@@ -51,8 +51,8 @@ impl SessionService {
         // Token mới mang theo thông tin của phiên.
         let started_at = row.session_started_at.unwrap_or(row.created_at);
         let authenticated_at = row.authenticated_at.unwrap_or(started_at);
-        let multi_factor =
-            row.authenticated_acr.as_deref() == Some(autoxide_kernel::access::ACR_MULTI_FACTOR);
+        let multi_factor = row.authenticated_acr.as_deref()
+            == Some(autoxide_kernel::unstable::access::ACR_MULTI_FACTOR);
         let session = SessionDetails {
             started_at,
             authenticated_at,
@@ -70,7 +70,7 @@ impl SessionService {
         // khoá thì dừng ở đây.
         if !lock_active_user(&transaction, user.id).await? {
             transaction.rollback().await?;
-            end_family(tenant, row.family_id).await?;
+            end_family(tenant, row.user_id, row.family_id).await?;
             return Err(crate::user::user_disabled());
         }
         // Đánh dấu "đã dùng" CÓ ĐIỀU KIỆN: hai request cùng đổi một token thì chỉ một
@@ -137,7 +137,7 @@ impl SessionService {
         );
         let ended = async {
             let transaction = tenant.db().begin_write().await?;
-            revoke_family(&transaction, row.family_id).await?;
+            revoke_family_locked(&transaction, row.user_id, row.family_id).await?;
             let event = events::RefreshTokenReused::default();
             let subject = events::user_subject(row.user_id);
             self.outbox
@@ -162,9 +162,24 @@ pub(super) fn invalid_refresh_token() -> Error {
     Error::unauthenticated("auth.invalid_refresh_token", "Your session has ended. Sign in again.")
 }
 
-/// Thu hồi họ `family_id` trong một transaction riêng (lệnh ghi lẻ, như trước trên kết nối ghi).
-async fn end_family(tenant: &TenantContext, family_id: Uuid) -> Result<(), Error> {
+/// Thu hồi họ `family_id` của người dùng `user_id` trong một transaction riêng, sau khi khoá dòng người dùng (xem
+/// [`revoke_family_locked`]).
+async fn end_family(tenant: &TenantContext, user_id: Uuid, family_id: Uuid) -> Result<(), Error> {
     let transaction = tenant.db().begin_write().await?;
-    revoke_family(&transaction, family_id).await?;
+    revoke_family_locked(&transaction, user_id, family_id).await?;
     transaction.commit().await
+}
+
+/// Thu hồi họ `family_id` SAU KHI khoá dòng người dùng `user_id`. Refresh cũng khoá dòng này trước khi đánh dấu token cũ
+/// và ghi token mới, nên thu hồi chạy đồng thời với một lượt refresh của cùng họ đợi lượt đó commit rồi mới chạy câu
+/// thu hồi — thấy luôn token lượt đó vừa ghi. Không khoá thì trên Postgres (READ COMMITTED) câu thu hồi chỉ chờ dòng
+/// token cũ rồi xét lại nó; token mới không có trong ảnh chụp của câu, sống sót, và phiên vừa đăng xuất (hay vừa bị
+/// phát hiện dùng lại) vẫn dùng được. SQLite vốn chỉ một bên ghi nên không gặp.
+pub(super) async fn revoke_family_locked(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    family_id: Uuid,
+) -> Result<(), Error> {
+    lock_user(transaction, user_id).await?;
+    revoke_family(transaction, family_id).await
 }

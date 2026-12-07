@@ -574,6 +574,12 @@ mod tests {
     use crate::user::NewUser;
 
     fn state(services: &crate::testing::Services) -> Arc<HttpState> {
+        let guardrails = Arc::new(crate::guardrail::GuardrailService::new(
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(services.database.clone()),
+            autoxide_testkit::control_plane(&services.database, "auth"),
+            services.roles.catalog().clone(),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        ));
         Arc::new(HttpState {
             oauth: None,
             oidc: Arc::new(crate::oidc::OidcService {
@@ -594,7 +600,7 @@ mod tests {
                 sessions: services.sessions.clone(),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
                 orgs: None,
@@ -602,7 +608,7 @@ mod tests {
                 self_registration: false,
             }),
             scim: Arc::new(crate::scim::ScimService {
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
@@ -621,7 +627,7 @@ mod tests {
             reauth: services.reauth.clone(),
             orgs: None,
             support: Arc::new(crate::support::SupportService {
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
@@ -632,8 +638,9 @@ mod tests {
             view_as: Arc::new(crate::view_as::ViewAsService {
                 roles: services.roles.clone(),
                 sessions: services.sessions.clone(),
+                guardrails: guardrails.clone(),
                 support: Arc::new(crate::support::SupportService {
-                    databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                    databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                         services.database.clone(),
                     ),
                     outbox: autoxide_kernel::event::Outbox::standalone(
@@ -654,7 +661,7 @@ mod tests {
                 mailer: services.mails.clone(),
                 translations: autoxide_kernel::i18n::Translations::default(),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
                 links: Default::default(),
@@ -673,23 +680,18 @@ mod tests {
                 links: Default::default(),
                 url: None,
                 minutes: 15,
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
             }),
             delegations: Arc::new(crate::delegation::DelegationService {
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+                databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 catalog: services.roles.catalog().clone(),
             }),
-            guardrails: Arc::new(crate::guardrail::GuardrailService::new(
-                autoxide_kernel::tenancy::DatabaseRegistry::single(services.database.clone()),
-                autoxide_testkit::control_plane(&services.database, "auth"),
-                services.roles.catalog().clone(),
-                autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            )),
+            guardrails,
             personal_data: services.personal_data.clone(),
             phone: services.phone.clone(),
             self_registration: false,

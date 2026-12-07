@@ -7,7 +7,7 @@
 #   docker run --rm -p 8080:8080 -v autoxide-data:/var/lib/autoxide/data autoxide
 
 # Cùng phiên bản với rust-toolchain.toml — và với thẻ của image `rust` ở `FROM … AS chef` dưới đây.
-ARG RUST_VERSION=1.100.0
+ARG RUST_VERSION=1.100.1
 
 # --- công cụ ------------------------------------------------------------------
 # cargo-chef tách "build thư viện ngoài" khỏi "build code của mình" thành hai lớp Docker riêng, để cache
@@ -15,7 +15,7 @@ ARG RUST_VERSION=1.100.0
 # làm build lại phần thư viện ngoài (phần lớn thời gian build).
 # Image nền ghim theo digest (thẻ chỉ để người đọc và Dependabot): thẻ bị đẩy lại không đổi được build.
 # Dependabot (`.github/dependabot.yml`, docker) đề xuất digest mới mỗi tuần.
-FROM rust:1.100.0-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS chef
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS chef
 # ARG khai trước `FROM` chỉ dùng được trong `FROM`; muốn dùng trong stage phải khai lại.
 ARG RUST_VERSION
 # Build tái lập (docs/COMPATIBILITY.md, "Reproducible builds"): luôn build trong /src và xoá đường dẫn build, đường dẫn

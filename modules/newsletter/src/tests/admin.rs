@@ -263,7 +263,8 @@ async fn don_dang_ky_chua_xac_nhan() {
         let weekly = list(&h, "weekly", true).await;
         subscribe(&h, "ada@example.com", &["weekly"], "203.0.113.9").await.unwrap();
         import(&h, weekly.row.id, &["bob@example.com".to_owned()]).await;
-        let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(h.database.clone());
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(h.database.clone());
         let all = || autoxide_testkit::all_tenants(&h.database);
         assert_eq!(
             h.service.cleanup(&registry, all(), Timestamp::now()).await.unwrap().subscriptions,
@@ -277,6 +278,54 @@ async fn don_dang_ky_chua_xac_nhan() {
             h.service.cleanup(&registry, all(), later).await.unwrap(),
             crate::retention::Cleaned::default()
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Người đã huỷ: người lạ gửi lại form đăng ký bằng email đó (không cần chứng minh gì) không được xoá dấu huỷ —
+/// nhập danh sách sau đó vẫn giữ "đã huỷ", và hết hạn chờ xác nhận thì về lại "đã huỷ", không bị xoá mất.
+#[tokio::test]
+async fn dang_ky_lai_chua_xac_nhan_khong_xoa_dau_huy() {
+    TestDatabase::run(async |test| {
+        let h = service(test, config()).await;
+        let weekly = list(&h, "weekly", false).await;
+        import(&h, weekly.row.id, &["ada@example.com".to_owned()]).await;
+        let ada = &subscriptions(&h.database).await[0];
+        let change = SubscriberChange {
+            unsubscribe_list_ids: vec![weekly.row.id],
+            ..SubscriberChange::default()
+        };
+        h.service
+            .update_subscriber(&h.tenant, &admin(), ada.subscriber_id, change, None)
+            .await
+            .unwrap();
+        subscribe(&h, "ada@example.com", &["weekly"], "203.0.113.9").await.unwrap();
+        let row = &subscriptions(&h.database).await[0];
+        assert_eq!(row.status, "unconfirmed", "{row:?}");
+        assert!(row.unsubscribed_at.is_some(), "{row:?}");
+        let input = ImportInput {
+            people: vec![ImportPerson {
+                email: "ada@example.com".to_owned(),
+                ..ImportPerson::default()
+            }],
+            list_ids: vec![weekly.row.id],
+            consent_source: Some("event-2026".to_owned()),
+            ..ImportInput::default()
+        };
+        let report = h.service.import_subscribers(&h.tenant, &admin(), input).await.unwrap();
+        assert_eq!((report.subscribed, report.kept_unsubscribed), (0, 1));
+        assert_eq!(subscriptions(&h.database).await[0].status, "unconfirmed");
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(h.database.clone());
+        let later = Timestamp::now() + Duration::from_hours(24 * 31);
+        h.service
+            .cleanup(&registry, autoxide_testkit::all_tenants(&h.database), later)
+            .await
+            .unwrap();
+        let rows = subscriptions(&h.database).await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].status, "unsubscribed", "{rows:?}");
     })
     .await
     .unwrap();

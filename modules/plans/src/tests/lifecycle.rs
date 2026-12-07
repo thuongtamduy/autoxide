@@ -4,6 +4,7 @@
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::tenancy::TenantId;
@@ -86,14 +87,37 @@ async fn acme(app: &TestApp) -> TenantId {
     app.tenant("acme").await.unwrap().id()
 }
 
+/// Gán gói `plan` cho `acme`; không dùng thử mà gói có giá thì trả luôn kỳ đầu (test xét các bước sau kỳ đầu).
 pub(super) async fn assign(app: &TestApp, plan: &(String, Option<String>), trial: bool) -> Value {
+    let assigned = assign_unpaid(app, plan, trial).await;
+    let periods = ok(app, Method::GET, "/plans/billing-periods", "owner", None).await;
+    let initial = periods["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kind"] == "initial" && row["status"] == "open")
+        .filter_map(|row| row["id"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    for id in initial {
+        let body = json!({"provider_reference": format!("TEST-INITIAL-{id}")});
+        ok(app, Method::POST, &format!("/plans/billing-periods/{id}/mark-paid"), "ops", Some(body))
+            .await;
+    }
+    assigned
+}
+
+/// Gán gói `plan` cho `acme`, để kỳ đầu (nếu có) chưa trả.
+pub(super) async fn assign_unpaid(
+    app: &TestApp,
+    plan: &(String, Option<String>),
+    trial: bool,
+) -> Value {
     let tenant = acme(app).await;
     let body = json!({"plan_id": plan.0, "price_id": plan.1, "trial": trial});
     ok(app, Method::PUT, &format!("/plans/tenants/{tenant}/subscription"), "ops", Some(body)).await
 }
 
 pub(super) async fn sql(app: &TestApp, text: &str) {
-    use autoxide_kernel::db::Queries as _;
     let transaction =
         autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();

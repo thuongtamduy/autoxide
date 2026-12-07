@@ -277,6 +277,8 @@ impl StreamHub {
     /// Closes every open stream and accepts no new ones - called when the process starts shutting down
     /// (graceful shutdown), so the server does not wait for connections that never end on their own. Clients
     /// reconnect to another server with `Last-Event-ID`.
+    // Chỉ binary gọi (qua `crate::unstable::event`): tắt feature `unstable` thì không ai gọi.
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub fn close(&self) {
         let _ = self.0.closed.send(true);
     }
@@ -291,6 +293,8 @@ impl StreamHub {
     }
 
     /// Number of streams open in this process.
+    // Chỉ binary gọi (qua `crate::unstable::event`): tắt feature `unstable` thì không ai gọi.
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub fn open_streams(&self) -> usize {
         lock(&self.0.counts).total
     }
@@ -599,8 +603,9 @@ impl StreamHub {
                 if let Some(tenant) = tenant {
                     select.and_where(Expr::col(Alias::new("tenant_id")).eq(tenant));
                 }
-                // Kết nối ghi: dòng vừa commit chưa tới read replica thì vẫn thấy.
-                let rows = database.write().query_all(&select).await?;
+                // Kết nối thấy mọi dòng đã commit (bản sao đọc có thể trễ) nhưng KHÔNG lấy từ pool ghi: đọc bù của nhiều
+                // client cùng lúc không chiếm kết nối ghi (SQLite chỉ có một), không chặn lệnh ghi của cả máy chủ.
+                let rows = database.fresh_connection().query_all(&select).await?;
                 let count = rows.len();
                 for row in rows {
                     let event = streamed(&row)?;

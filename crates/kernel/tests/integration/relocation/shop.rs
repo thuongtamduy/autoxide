@@ -1,14 +1,15 @@
 //! Module mẫu `shop` của test tách / gộp: bảng, chính sách cho từng bảng, hook của bước chuyển (tách khỏi
 //! `relocation.rs`, chỉ di chuyển code).
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::outbox_migration;
 use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{ForeignKey, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::tenancy::{Relocation, RelocationKind, TablePolicy, TenantId};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::{Relocation, RelocationKind, TablePolicy};
 
 /// Bảng của module mẫu `shop`.
 struct CreateShop;
@@ -91,11 +92,11 @@ pub(super) struct Gate {
 }
 
 #[async_trait::async_trait]
-impl autoxide_kernel::tenancy::SwitchHook for Gate {
+impl autoxide_kernel::unstable::tenancy::SwitchHook for Gate {
     async fn switch(
         &self,
         control: &autoxide_kernel::db::AllTenantsTx,
-        relocation: &autoxide_kernel::tenancy::RelocationSwitch,
+        relocation: &autoxide_kernel::unstable::tenancy::RelocationSwitch,
     ) -> Result<(), autoxide_kernel::error::Error> {
         // Ghi qua handle được trao: đi cùng transaction của bước chuyển (lỗi thì gỡ cùng, xong thì commit cùng).
         control
@@ -142,8 +143,8 @@ impl Module for Shop {
                     .table(
                         "shop_buyers",
                         TablePolicy::TenantWide {
-                            on_split: autoxide_kernel::tenancy::Split::Stay,
-                            on_merge: autoxide_kernel::tenancy::Merge::Import,
+                            on_split: autoxide_kernel::unstable::tenancy::Split::Stay,
+                            on_merge: autoxide_kernel::unstable::tenancy::Merge::Import,
                         },
                     ),
             )
@@ -154,9 +155,8 @@ impl Module for Shop {
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), autoxide_kernel::error::Error> {
         match &self.hook {
-            Some(hook) => {
-                context.contribute::<dyn autoxide_kernel::tenancy::SwitchHook>(hook.clone())
-            }
+            Some(hook) => context
+                .contribute::<dyn autoxide_kernel::unstable::tenancy::SwitchHook>(hook.clone()),
             None => Ok(()),
         }
     }

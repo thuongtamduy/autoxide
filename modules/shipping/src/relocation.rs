@@ -1,8 +1,8 @@
 //! Chính sách tách / gộp khách của các bảng của `shipping` (bước 38):
 //! vùng, phương thức, lịch giao, tài khoản hãng và vận đơn theo nút; bảng con đi theo dòng cha; sổ
-//! địa chỉ người mua và chênh lệch COD là dữ liệu cả khách, ở lại khách nguồn khi tách.
+//! địa chỉ người mua và chênh lệch COD là dữ liệu cả khách, ở lại khách nguồn khi tách; bộ đếm giới hạn là dữ liệu tạm.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()
@@ -24,4 +24,6 @@ pub(crate) fn relocation() -> Relocation {
         .follow("shipping_cod_statements", "carrier_account_id", "shipping_carrier_accounts")
         .follow("shipping_cod_statement_lines", "statement_id", "shipping_cod_statements")
         .stay(&["shipping_addresses", "shipping_cod_discrepancies"])
+        // Bộ đếm giới hạn ước tính công khai: sống một phút, không mang sang khách khác.
+        .ephemeral(&["shipping_throttle"])
 }

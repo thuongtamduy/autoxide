@@ -2,13 +2,15 @@
 //! của bảng nối nằm trong `ON` (dòng của khách khác không bao giờ khớp), chọn cột của bảng nối (`joined()` /
 //! `left_joined()`), đọc cả dòng kèm cột thêm (`with`), và `ends_with_verbatim` — giống nhau trên SQLite và Postgres.
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Expr, Queries as _, Record, TenantKey, all_tenants_for_tests, register_tenant_tables_for_tests,
-};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::db::{Expr, Queries as _, Record, TenantKey};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
 /// Người (bảng gốc của câu).
@@ -59,8 +61,8 @@ async fn open(test: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    register_tenant_tables_for_tests(&["kernel_t_person", "kernel_t_membership", "kernel_t_club"]);
-    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    register_tenant_tables(&["kernel_t_person", "kernel_t_membership", "kernel_t_club"]);
+    let tx = all_tenants(&database).begin_write().await.unwrap();
     for ddl in DDL {
         tx.sql(ddl).execute().await.unwrap();
     }
@@ -265,7 +267,7 @@ async fn handle_moi_khach_chi_noi_dong_cung_khach() {
         let database = open(test).await;
         let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
         seed(&a, &b).await;
-        let every = all_tenants_for_tests(&database);
+        let every = all_tenants(&database);
         let read = every.read();
         let mut rows: Vec<MemberRow> = read
             .find::<Person>()

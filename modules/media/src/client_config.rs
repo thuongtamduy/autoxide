@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::module::{ClientSection, TenantClientSection};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::module::{ClientSection, TenantClientSection};
 use serde::Serialize;
 
 use crate::config::MediaConfig;

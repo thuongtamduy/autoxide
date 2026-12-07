@@ -37,16 +37,20 @@
 //! .read_only();
 //! ```
 
-mod background;
+pub(crate) mod background;
+pub(crate) mod deprecation;
 mod elicit;
 mod output;
 mod prompts;
-mod resources;
+pub(crate) mod resources;
 
-pub use background::{Background, TaskStatus};
-pub use elicit::Elicitation;
+pub(crate) use background::Background;
+pub(crate) use background::TaskStatus;
+pub(crate) use deprecation::ToolDeprecation;
+pub(crate) use elicit::Elicitation;
 pub use prompts::{Prompt, PromptArgument, PromptArguments, PromptMessage};
-pub use resources::{McpResource, RESOURCE_SCHEME, SCHEMA_MIME, schema_document};
+pub use resources::McpResource;
+pub(crate) use resources::schema_document;
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -146,40 +150,13 @@ impl PageInput {
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait` (xem `api.rs` của module auth).
 #[async_trait::async_trait]
-pub trait ToolHandler: Send + Sync {
+pub(crate) trait ToolHandler: Send + Sync {
     async fn call(
         &self,
         tenant: TenantContext,
         principal: Principal,
         arguments: Value,
     ) -> Result<Value, Error>;
-}
-
-/// A deprecated tool (declared with `Deprecation::tool` in `Manifest::deprecations`): the date,
-/// the removal date and the replacement tool, full names.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ToolDeprecation {
-    /// `YYYY-MM-DD` (UTC).
-    pub since: String,
-    /// Date the tool is removed, `YYYY-MM-DD` (UTC), if decided.
-    pub sunset: Option<String>,
-    /// The replacement tool, full name `<module>.<name>`.
-    pub successor: Option<String>,
-}
-
-impl ToolDeprecation {
-    /// The English sentence appended to the tool's description and to the warning in the result.
-    pub fn sentence(&self, tool: &str) -> String {
-        let mut text = format!("Tool `{tool}` is deprecated since {}.", self.since);
-        if let Some(sunset) = &self.sunset {
-            text.push_str(&format!(" It will be removed on {sunset}."));
-        }
-        if let Some(successor) = &self.successor {
-            text.push_str(&format!(" Use `{successor}` instead."));
-        }
-        text
-    }
 }
 
 /// An MCP tool declared by a module.
@@ -285,12 +262,16 @@ impl Tool {
     /// The tool starts work in the background (an export, a move, an import) and returns its first state:
     /// a client that takes MCP tasks gets a task it follows with `tasks/get` and may stop with `tasks/cancel`
     /// (see [`Background`]). The status and cancel tools must be tools of the same module.
+    /// Experimental tier: feature `unstable`.
+    // Kiểu `Background` ở hạng thử nghiệm nên hàm nhắc nó chỉ `pub` khi bật feature (`#[unstable_pub]`).
+    #[autoxide_macros::unstable_pub]
     pub fn runs_in_background(mut self, background: Background) -> Self {
         self.background = Some(background);
         self
     }
 
-    /// Xem [`runs_in_background`](Self::runs_in_background).
+    /// Xem [`runs_in_background`](Self::runs_in_background). Experimental tier: feature `unstable`.
+    #[autoxide_macros::unstable_pub]
     pub fn background(&self) -> Option<&Background> {
         self.background.as_ref()
     }
@@ -308,17 +289,18 @@ impl Tool {
         self.approval_for_agent
     }
 
-    /// Only people with `permission` can see and call the tool.
-    pub fn requires(mut self, permission: Permission) -> Self {
-        self.permission = Some(permission);
+    /// Only people with `permission` can see and call the tool (a [`ScopedPermission`](crate::access::ScopedPermission)
+    /// too: the service still checks the record's unit).
+    pub fn requires(mut self, permission: impl Into<Permission>) -> Self {
+        self.permission = Some(permission.into());
         self
     }
 
     /// People with this `permission` (in place of the permission of [`requires`](Self::requires)) can also
     /// see and call the tool. Use when a narrower permission (e.g. "only my own entries") is enough to call it;
     /// the service still checks the scope.
-    pub fn or_requires(mut self, permission: Permission) -> Self {
-        self.alternative = Some(permission);
+    pub fn or_requires(mut self, permission: impl Into<Permission>) -> Self {
+        self.alternative = Some(permission.into());
         self
     }
 
@@ -452,6 +434,8 @@ impl Tool {
     }
 
     /// Present when the tool is deprecated (set by `Modules::tools` from `Manifest::deprecations`).
+    /// Experimental tier: feature `unstable`.
+    #[autoxide_macros::unstable_pub]
     pub fn deprecation(&self) -> Option<&ToolDeprecation> {
         self.deprecation.as_ref()
     }
@@ -473,11 +457,17 @@ impl Tool {
 
     /// Whether the caller may see and call the tool.
     pub fn allows(&self, principal: &Principal) -> bool {
-        if self.not_for_api_keys && !principal.is_session() {
+        if self.session_only_for(principal) {
             return false;
         }
         self.permission.is_none_or(|permission| principal.has(&permission))
             || self.alternative.is_some_and(|permission| principal.has(&permission))
+    }
+
+    /// The tool is only for password sessions ([`not_for_api_keys`](Self::not_for_api_keys)) and `principal` came
+    /// with an API key or an OAuth token: no permission or scope would open it.
+    pub(crate) fn session_only_for(&self, principal: &Principal) -> bool {
+        self.not_for_api_keys && !principal.is_session()
     }
 
     /// Like [`allows`](Self::allows) but as complete as REST: also checks the re-confirmation (step-up) of a

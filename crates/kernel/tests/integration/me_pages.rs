@@ -2,8 +2,8 @@
 //! theo thứ tự hiển thị, `/me/views` mới nhất trước, `/me/permissions` theo tên — theo `next_cursor` tới hết
 //! không trùng không sót, hai chiều; lỗi `prefix` và lỗi tham số trang báo một lần. Cả SQLite và Postgres.
 
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;

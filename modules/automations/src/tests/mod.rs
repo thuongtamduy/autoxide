@@ -17,13 +17,14 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use autoxide_kernel::access::{Authenticator, Grant, OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::report::{Fact, FactKind, FactSource, Measure, money_field};
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
@@ -83,7 +84,7 @@ impl autoxide_organizations::api::OrgDirectory for TreeOrgs {
 
 /// Người dùng `id` với các permission `permissions` cho cả khách.
 pub(crate) fn person(id: u128, permissions: &[&str]) -> Principal {
-    let root = root_of(autoxide_kernel::tenancy::DEFAULT_TENANT);
+    let root = root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
     Principal::with_grants(
         Uuid::from_u128(id),
         permissions
@@ -462,6 +463,16 @@ let tag = |tag: &str| {
                     )
                     .requires(SHOP_REFUND)
                     .destructive(),
+                    // Tool chỉ cho phiên đăng nhập của chính người (như tạo API key): luật không bao giờ dùng được.
+                    Tool::new(
+                        "rotate_key",
+                        "Rotate the shop's key.",
+                        move |_: TenantContext, _: Principal, _: Nothing| async move {
+                            Ok::<_, Error>(json!({"rotated": true}))
+                        },
+                    )
+                    .requires(SHOP_WRITE)
+                    .not_for_api_keys(),
                     // Tool đòi permission `money` mà module không gắn cờ duyệt.
                     Tool::new(
                         "charge",
@@ -526,7 +537,7 @@ let tag = |tag: &str| {
         async fn authenticate(
             &self,
             authorization: Option<&str>,
-            _: &autoxide_kernel::tenancy::TenantHint,
+            _: &autoxide_kernel::unstable::tenancy::TenantHint,
         ) -> Result<Principal, Error> {
             let id = authorization
                 .and_then(|value| value.strip_prefix("Bearer "))

@@ -10,10 +10,11 @@
 //! cột NOT NULL không `DEFAULT` cho bảng có dữ liệu cần dựng lại bảng, không đáng cho một giá trị
 //! mà ứng dụng luôn đặt.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, DataStep, Index, Plan};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 pub(crate) struct Migration;
 
@@ -83,11 +84,13 @@ impl DataStep for RefuseBelowRoot {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
-    use autoxide_kernel::db::Queries as _;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_testkit::TestDatabase;
     use uuid::Uuid;
 
@@ -107,7 +110,7 @@ mod tests {
             let migrator = Migrator::new(vec![ModuleMigrations::new("auth", upto)]).unwrap();
             migrator.up(&database).await.unwrap();
 
-            let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT.as_uuid();
+            let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT.as_uuid();
             let user = Uuid::now_v7();
             let now = Timestamp::now();
             let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();

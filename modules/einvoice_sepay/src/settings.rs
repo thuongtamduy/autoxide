@@ -1,7 +1,8 @@
 //! Tài khoản SePay eInvoice của một khách: cấu hình nhóm `connection`, khách tự đặt qua
 //! `PUT /api/v1/kernel/settings/{name}`. Client secret không bao giờ được trả lại.
 
-use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantSetting};
+use autoxide_kernel::tenancy::TenantSetting;
+use autoxide_kernel::unstable::tenancy::CONNECTION_GROUP;
 
 pub(crate) const CLIENT_ID: TenantSetting = TenantSetting::new(
     "einvoice_sepay.connection.api.client_id",

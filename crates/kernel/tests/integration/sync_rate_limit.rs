@@ -17,7 +17,8 @@ use uuid::Uuid;
 const TALLY_WRITE: Permission = Permission::new("tally.write", "Count things.");
 
 /// Số lần lệnh ghi chạy, theo bài test (các bài chạy song song).
-static RUNS: [AtomicUsize; 3] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+static RUNS: [AtomicUsize; 4] =
+    [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
 
 /// Count one thing.
 #[autoxide_kernel::http::endpoint(post, path = "/marks/{slot}", permission = "tally.write",
@@ -168,6 +169,41 @@ async fn moi_lenh_ghi_tinh_vao_gioi_han_theo_dia_chi() {
         let third = batch(&app, "ann", &json!([operations[2], operations[3]])).await;
         assert_eq!(statuses(&third), [200, 200], "{third:?}");
         assert_eq!(RUNS[2].load(Ordering::SeqCst) - before, 4);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh trong lô qua cùng các chốt như request REST: `%00` trong URL bị từ chối (`invalid_character`) như ở router
+/// chính; đường dẫn không phải URI hợp lệ (dấu cách, chữ không ASCII) làm cả lô 422 trước khi chạy lệnh nào, không
+/// phải 500 sau khi các lệnh trước đã chạy.
+#[tokio::test]
+async fn lenh_trong_lo_qua_cung_chot_url_nhu_rest() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &[], |builder| builder.tenant("a").user_in("a", "ann", 1, &["tally.write"])).await;
+        let key = || Uuid::now_v7().to_string();
+        let operations = json!([
+            {"id": "nul", "method": "POST", "path": "/api/v1/tally/marks/9?x=%00", "idempotency_key": key()},
+        ]);
+        let results = batch(&app, "ann", &operations).await;
+        assert_eq!(results, [(400, "invalid_character".to_owned())], "{results:?}");
+
+        for path in ["/api/v1/tally/marks/3 x", "/api/v1/tally/marks/é"] {
+            let operations = json!([
+                {"id": "ok", "method": "POST", "path": "/api/v1/tally/marks/3", "idempotency_key": key()},
+                {"id": "bad", "method": "POST", "path": path, "idempotency_key": key()},
+            ]);
+            let answer = app
+                .post("/api/v1/kernel/sync/batch")
+                .token("ann")
+                .json(json!({ "operations": operations }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{path}: {}", answer.text());
+            assert_eq!(answer.json()["errors"][0]["field"], "operations[1].path", "{}", answer.text());
+            assert_eq!(RUNS[3].load(Ordering::SeqCst), 0, "{path}: no write ran");
+        }
     })
     .await
     .unwrap();

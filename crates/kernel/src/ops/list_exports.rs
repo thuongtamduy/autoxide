@@ -359,6 +359,9 @@ async fn export_list(
         ));
         return Err(Error::validation(problems));
     };
+    // Permission trước khi kiểm tham số: lỗi 422 liệt kê mọi cột, kể cả khoá của trường tự định nghĩa — người không
+    // được xuất danh sách này không được thấy chúng.
+    principal.require(&source.permission())?;
     let info = source.info();
     match state.lists.get().parameters(info.resource) {
         Some(parameters) => {
@@ -384,7 +387,6 @@ async fn export_list(
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
-    principal.require(&source.permission())?;
     // Không có nơi lưu thì báo ngay, không xếp job chắc chắn hỏng.
     storage(&state.registry, &tenant)?;
     let job = ExportJob {
@@ -510,7 +512,11 @@ impl JobHandler for ExportRunner {
         let id = job.id;
         let database = tenant.database().clone();
         let header: Vec<String> = payload.columns.clone();
-        let producer = async {
+        // Bản sao của đầu gửi cho phần đọc nguồn; `sender` gốc ở lại để báo lỗi vào luồng khi phần đọc hỏng.
+        let pages = sender.clone();
+        let progress = database.clone();
+        let producer = async move {
+            let sender = pages;
             let mut text = String::from(crate::csv::BOM);
             text.push_str(&crate::csv::line(&header));
             sender.send(Ok(bytes::Bytes::from(text))).await.map_err(Error::internal)?;
@@ -537,20 +543,40 @@ impl JobHandler for ExportRunner {
                     written += 1;
                 }
                 sender.send(Ok(bytes::Bytes::from(chunk))).await.map_err(Error::internal)?;
-                runs::progress(&crate::db::Raw::of(database.write()), id, written, written).await?;
+                runs::progress(&crate::db::Raw::of(progress.write()), id, written, written).await?;
                 match page.next {
                     Some(next) if !truncated => cursor = Some(next),
                     _ => break,
                 }
             }
-            // Đóng kênh: nơi lưu biết đã hết nội dung.
-            drop(sender);
             Ok::<_, Error>((written, truncated))
+        };
+        // Nguồn lỗi giữa chừng: báo lỗi vào luồng (nơi lưu không coi nội dung là đủ) thay vì chỉ đóng kênh — đóng kênh
+        // nghĩa là "hết", nơi lưu sẽ ghi trọn một file cụt.
+        let producer = async {
+            let produced = producer.await;
+            if produced.is_err() {
+                let _ = sender.send(Err(Error::internal("the export stopped"))).await;
+            }
+            // Đóng kênh (đầu gửi cuối cùng): nơi lưu biết đã hết nội dung.
+            drop(sender);
+            produced
         };
         let file_key = key(id);
         let (stored, produced) = tokio::join!(store.put(&file_key, Box::pin(stream)), producer);
-        let (rows, truncated) = produced?;
-        let size = stored?;
+        // Cả hai cùng lỗi: lỗi của nơi lưu là gốc (nó bỏ luồng, phần đọc chỉ thấy "kênh đã đóng").
+        let outcome = match (produced, stored) {
+            (Ok(produced), Ok(size)) => Ok((produced, size)),
+            (_, Err(error)) | (Err(error), Ok(_)) => Err(error),
+        };
+        let Ok(((rows, truncated), size)) = outcome else {
+            // Phần đã ghi (nếu nơi lưu vẫn giữ) không bao giờ được trỏ tới — job không ghi `file`, nên job dọn file
+            // hết hạn cũng không thấy nó: xoá ngay, không để nằm mãi.
+            if let Err(error) = store.delete(&file_key).await {
+                tracing::warn!(job_id = %id, error = %error, "cannot delete the file of a failed export");
+            }
+            return outcome.map(|_| ());
+        };
         let expires_at = now() + SignedDuration::from_hours(24 * (i64::from(self.retention_days)));
         let file = runs::JobFile {
             url: format!("{}/kernel/jobs/{id}/file", crate::http::API_PREFIX),

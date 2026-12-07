@@ -19,7 +19,7 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::payment::{
-    BankAccountRef, BankDirection, BankFeed, BankTransaction,
+    BankAccountRef, BankBin, BankDirection, BankFeed, BankTransaction,
 };
 use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde::{Deserialize, Serialize};
@@ -525,6 +525,11 @@ impl LedgerService {
     /// Lưu biến động (gửi lại không ghi hai lần) và xếp job khớp, trong một transaction; kiểu kéo
     /// thì cập nhật con trỏ của tài khoản `account` cùng lúc. Biến động của tài khoản không đăng ký
     /// bị bỏ qua.
+    ///
+    /// Tài khoản nhận: kiểu kéo là đúng tài khoản `account` đang đọc; kiểu đẩy là tài khoản có cùng số và (khi đối tác
+    /// nêu) cùng BIN ngân hàng — cùng một số tài khoản có thể có ở hai ngân hàng. Đối tác không nêu BIN mà có hơn một
+    /// tài khoản cùng số: không đoán, biến động lưu ở trạng thái `ambiguous` và job khớp mở mục chờ đối soát cho
+    /// người quyết.
     async fn store_bank_transactions(
         &self,
         tenant: &TenantContext,
@@ -540,6 +545,8 @@ impl LedgerService {
             .read()
             .find::<BankAccount>()
             .filter(BankAccount::ACCOUNT_NUMBER.is_in(numbers))
+            // Thứ tự cố định (cả SQLite và Postgres): tài khoản lưu kèm biến động mơ hồ là cùng một tài khoản ở mọi lần.
+            .order_asc(BankAccount::ID)
             .all()
             .await?;
         let (db, jobs, accounts, cursor) = (&db, &self.jobs, &accounts, &cursor);
@@ -547,12 +554,23 @@ impl LedgerService {
             let transaction = db.begin_write().await?;
             let mut stored = 0;
             for txn in transactions {
-                let Some(owner) =
-                    accounts.iter().find(|found| found.account_number == txn.account_number)
-                else {
+                let candidates: Vec<&BankAccount> = accounts
+                    .iter()
+                    .filter(|found| {
+                        // Kiểu kéo: chỉ tài khoản đang đọc — biến động của tài khoản khác đối tác trả kèm không ghi vào đó.
+                        account.is_none_or(|id| found.id == id)
+                            && found.account_number == txn.account_number
+                            && txn
+                                .bank_bin
+                                .as_ref()
+                                .is_none_or(|bin| found.bank_bin == bin.as_str())
+                    })
+                    .collect();
+                let Some(owner) = candidates.first() else {
                     tracing::warn!(provider, "bank transaction for an unknown account skipped");
                     continue;
                 };
+                let status = if candidates.len() > 1 { "ambiguous" } else { "pending" };
                 let id = Uuid::now_v7();
                 // Unique (khách, nguồn, mã giao dịch): biến động gửi lại không chèn gì (0 dòng), không xếp job.
                 let inserted = transaction
@@ -567,7 +585,7 @@ impl LedgerService {
                         amount_currency: txn.amount.currency().code().to_owned(),
                         memo: txn.memo.chars().take(500).collect(),
                         booked_at: txn.booked_at,
-                        match_status: "pending".to_owned(),
+                        match_status: status.to_owned(),
                         payment_id: None,
                         received_at: now(),
                     })
@@ -642,7 +660,8 @@ impl LedgerService {
     ) -> Result<u64, Error> {
         let Some(provider) = account.feed_provider.as_deref() else { return Ok(0) };
         let feed = self.bank_feed(provider)?;
-        let reference = BankAccountRef::new(&account.bank_bin, &account.account_number);
+        let reference =
+            BankAccountRef::new(BankBin::parse(&account.bank_bin)?, &account.account_number);
         let mut cursor = account.feed_cursor.clone();
         let mut stored = 0;
         // Tối đa 10 trang một lượt: tài khoản nhiều giao dịch không chiếm cả lịch.
@@ -676,11 +695,57 @@ impl LedgerService {
         let Some(txn) = fresh(tenant, BankTxnRow::ID.eq(id)).await? else {
             return Ok(());
         };
+        let amount = Money::from_columns(txn.amount_minor, &txn.amount_currency)?;
+        let subject = format!("ledger.bank_transaction:{id}");
+        if txn.match_status == "ambiguous" {
+            // Đối tác không nêu ngân hàng mà có nhiều tài khoản cùng số: không tự khớp vào thanh toán nào (tiền có thể
+            // nằm ở ngân hàng khác). Tiền ra: bỏ qua như mọi khoản ra. Tiền vào: mục chờ đối soát nêu mọi tài khoản ứng
+            // viên — người quyết ghi cho thanh toán chờ ở đúng tài khoản tiền đã vào (`reconcile::same_place`).
+            let status = if txn.direction == BankDirection::Credit.as_str() {
+                let read = tenant.db().read();
+                let stored_on = read
+                    .find::<BankAccount>()
+                    .filter(BankAccount::ID.eq(txn.bank_account_id))
+                    .one()
+                    .await?
+                    .map(|found| found.account_number)
+                    .unwrap_or_default();
+                let candidates: Vec<String> = read
+                    .find::<BankAccount>()
+                    .filter(BankAccount::ACCOUNT_NUMBER.eq(stored_on))
+                    .order_asc(BankAccount::ID)
+                    .all()
+                    .await?
+                    .into_iter()
+                    .map(|found| found.id.to_string())
+                    .collect();
+                self.open_exception(
+                    tenant,
+                    "unmatched_credit",
+                    &subject,
+                    json!({"bank_transaction_id": id, "provider": txn.provider, "amount": amount,
+                           "received_minor": amount.minor(), "reason": "ambiguous_account",
+                           "candidate_bank_account_ids": candidates}),
+                    &format!("unmatched_credit:bank:{id}"),
+                )
+                .await?;
+                "exception"
+            } else {
+                "ignored"
+            };
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<BankTxnRow>()
+                .set(BankTxnRow::MATCH_STATUS, status.to_owned())
+                .filter(BankTxnRow::ID.eq(id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            return Ok(());
+        }
         if txn.match_status != "pending" {
             return Ok(());
         }
-        let amount = Money::from_columns(txn.amount_minor, &txn.amount_currency)?;
-        let subject = format!("ledger.bank_transaction:{id}");
         let (status, payment_id) = if txn.direction != BankDirection::Credit.as_str() {
             ("ignored", None)
         } else {

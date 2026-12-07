@@ -36,11 +36,11 @@ use std::time::Duration;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
-use autoxide_kernel::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::http::BodyLimit;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::work::WorkSource;
 
 use crate::config::ConversationsConfig;
@@ -152,7 +152,9 @@ impl Module for ConversationsModule {
             intake: context.require::<dyn autoxide_support::api::SupportIntake>().ok(),
             responder: context.require::<dyn autoxide_support::api::AutoResponder>().ok(),
             ai: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>().ok(),
-            authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            authenticator: context
+                .require::<dyn autoxide_kernel::unstable::access::Authenticator>()
+                .ok(),
             resources: Some(context.kernel()?),
             // Bộ nối nhà cung cấp thoại đăng ký TRƯỚC module này; không có thì không gọi điện.
             voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
@@ -168,7 +170,9 @@ impl Module for ConversationsModule {
         let databases: DatabaseRegistry = context.kernel()?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         let copies = privacy::ProviderCopies { voice: service.parts.voice.clone() };
-        context.contribute::<dyn autoxide_kernel::tenancy::BeforeTenantErased>(Arc::new(copies))?;
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::BeforeTenantErased>(
+            Arc::new(copies),
+        )?;
         // Cuộc trò chuyện là một loại đối tượng: phiếu hỗ trợ chuyển từ chat trỏ về nó.
         context.resource_type("conversations.thread", Arc::new(resource::ThreadResolver))?;
         // Hộp việc (bước 51): yêu cầu gọi lại đang mở.

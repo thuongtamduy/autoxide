@@ -4,12 +4,13 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::access::{ActorKind, DualControl, Permission, PermissionCatalog, Principal};
+use autoxide_kernel::access::{ActorKind, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Routes, endpoint};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::{DualControl, PermissionCatalog};
 use autoxide_kernel::unstable::approvals::{
     NamedApprovals, SecondPerson, SecondPersonCheck, second_person, waiting,
 };

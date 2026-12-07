@@ -17,7 +17,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
@@ -142,35 +143,44 @@ impl SupportService {
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let rows = tenant
-            .db()
-            .read()
-            .find::<Ticket>()
-            .filter(Ticket::STATUS.eq(Status::Solved.as_str().to_owned()))
-            .filter(Ticket::SOLVED_AT.lt(Some(at - Duration::from_hours(24))))
-            .limit(BATCH)
-            .all()
-            .await?;
         let mut policies: HashMap<Uuid, Policy> = HashMap::new();
         let mut closed = 0;
-        for before in rows {
-            let policy = match policies.get(&before.org_id) {
-                Some(policy) => policy.clone(),
-                None => {
-                    let policy = self.policy(tenant, before.org_id).await?.policy;
-                    policies.insert(before.org_id, policy.clone());
-                    policy
-                }
-            };
-            // Lọc sơ trên ảnh chụp (khỏi mở transaction cho phiếu chưa tới hạn); `close_solved` xét lại trên dòng khoá.
-            if !due_to_close(&before, &policy, at) {
-                continue;
+        // Đi hết các phiếu ứng viên theo lô (con trỏ theo `id`): chỉ lấy một lô thì phiếu chưa tới hạn (đơn vị đặt
+        // hạn dài) chiếm chỗ mãi, phiếu đã tới hạn phía sau không bao giờ được đóng.
+        let mut after: Option<Uuid> = None;
+        let read = tenant.db().read();
+        loop {
+            let mut query = read
+                .find::<Ticket>()
+                .filter(Ticket::STATUS.eq(Status::Solved.as_str().to_owned()))
+                .filter(Ticket::SOLVED_AT.lt(Some(at - Duration::from_hours(24))));
+            if let Some(last) = after {
+                query = query.filter(Ticket::ID.gt(last));
             }
-            if self.close_solved(tenant, &before, &policy, at).await? {
-                closed += 1;
+            let rows = query.order_asc(Ticket::ID).limit(BATCH).all().await?;
+            let full = rows.len() as u64 == BATCH;
+            after = rows.last().map(|row| row.id);
+            for before in rows {
+                let policy = match policies.get(&before.org_id) {
+                    Some(policy) => policy.clone(),
+                    None => {
+                        let policy = self.policy(tenant, before.org_id).await?.policy;
+                        policies.insert(before.org_id, policy.clone());
+                        policy
+                    }
+                };
+                // Lọc sơ trên ảnh chụp (khỏi mở transaction cho phiếu chưa tới hạn); `close_solved` xét lại trên dòng khoá.
+                if !due_to_close(&before, &policy, at) {
+                    continue;
+                }
+                if self.close_solved(tenant, &before, &policy, at).await? {
+                    closed += 1;
+                }
+            }
+            if !full {
+                return Ok(closed);
             }
         }
-        Ok(closed)
     }
 
     /// Đóng phiếu `seen` (đọc ngoài transaction, ở lô của [`auto_close`](Self::auto_close)) nếu nó vẫn `solved` và đã
@@ -220,6 +230,13 @@ pub(crate) struct Sweep {
 #[autoxide_kernel::async_trait]
 impl JobHandler for Sweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        if self.kind == AUTO_CLOSE {
+            // Nonce của token form (phiếu của khách vãng lai) không gắn một khách: dọn phần hết hạn trên handle quét
+            // mọi khách, mỗi giờ một lần cùng lịch tự đóng — không thì bảng lớn mãi.
+            let sweep = job.all_tenants("expired form nonces").begin_write().await?;
+            self.service.parts.guard.purge_nonces(&sweep, "support").await?;
+            sweep.commit().await?;
+        }
         let statuses: Vec<String> = if self.kind == AUTO_CLOSE {
             vec![Status::Solved.as_str().to_owned()]
         } else {

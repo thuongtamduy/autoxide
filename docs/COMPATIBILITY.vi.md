@@ -221,18 +221,18 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 | ----- | ----------- |
 | `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
 | `autoxide_kernel::error` | `Error` và các hàm tạo |
-| `autoxide_kernel::access` | `Principal`, `Permission` và các kiểu phạm vi dùng khi kiểm permission |
-| `autoxide_kernel::db` | `Record` (derive), `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants`, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations` |
+| `autoxide_kernel::access` | `Principal` (và `PrincipalSnapshot`), `Permission`, `Risk` và các kiểu phạm vi dùng khi kiểm permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
+| `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, hàm tổng hợp (`count`, `sum`…), các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` và thứ chúng trả, `Executor` |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, nâng cấp dữ liệu (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
-| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, derive `Schema`, `Params`, `Validate`, `ValidJson`, các extractor và kiểu trả |
-| `autoxide_kernel::event` | `Outbox`, `EventInfo`, `Subscription`, `outbox_migration` |
-| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions` |
-| `autoxide_kernel::mcp` | khai tool, prompt, resource |
-| `autoxide_kernel::config` | `Setting`, `ConfigReader` |
+| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, derive `Schema`, `Params`, `Validate`, `ValidJson`, các extractor (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) và kiểu trả (`NoContent`, `Download`, `Redirect`, `Queued`) |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
+| `autoxide_kernel::mcp` | khai tool, prompt, resource (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
+| `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | khai bản dịch |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `TenantSeed`, `TenantSetting` |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (nâng bảng lên khoá theo khách) |
 | `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETag (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, bộ dựng request, bản giả của hợp đồng ổn định |
 | `autoxide` | `Autoxide` |
@@ -280,12 +280,12 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 | ---- | ----- | ------- |
 | **Ổn định** | Các mục liệt kê ở [Rust API cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
 | **Không ổn định** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định): mọi mục công khai khác của kernel và testkit | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
-| **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, transfer, migration, tenancy}`: sao lưu và khôi phục, chép dữ liệu giữa các database, khoá và rollback migration, quản lý placement cùng migration và nâng cấp của chúng). Bốn phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật (cùng testkit, qua feature `testing`, cho riêng nó) | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
+| **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: sao lưu và khôi phục, cấu hình log / trace của binary và `.env.example` sinh ra, chọn module cho một tiến trình, chép dữ liệu giữa các database, khoá và rollback migration, quản lý placement cùng migration và nâng cấp của chúng, phục vụ app HTTP). Bảy phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật (cùng testkit, qua feature `testing`, cho riêng nó) | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
 Hạng không ổn định gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
 năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, các công cụ vận hành như
-`find`, `suggest`, `summary`, `work`, `tags`, `bulk`…) và phần đa khách mở rộng
-(`tenancy::{sandbox, distribution, moves, domains, site, link_token}`) và các dịch vụ dùng chung chưa chốt hình dạng: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `numbering`, `reference`, `task`, `doctor` và các giá trị dùng chung `template`, `decimal`, `csv`, `email`, `slug`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`; bản giả của `ai` là `autoxide_testkit::ai`, sau feature `unstable` của testkit). Danh sách đủ ở
+`find`, `suggest`, `summary`, `work`, `tags`, `bulk`…) và
+(mọi phần đa khách ngoài danh sách ổn định — `unstable::tenancy`: quản trị khách và trạng thái khách, `DEFAULT_TENANT`, placement, `DatabaseRegistry`, tách / gộp khách (`Relocation`), thiết lập theo cây tổ chức, `SiteLinks`, sandbox, phân phối, dời khách, tên miền, site, link token; `TenantDirectory` — cửa sang khách khác, xem [Cách ly khách](#cách-ly-khách-trong-rust-api); của hợp đồng module — `unstable::module`: sổ `Modules`, phần cấu hình client, `navigation`; của cấu hình — `unstable::config`: `Config` của kernel, `ConfigSource`, lỗi cấu hình và kiểu giá trị như `IpRange`) và các dịch vụ dùng chung chưa chốt hình dạng: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `numbering`, `reference`, `task`, `doctor` và các giá trị dùng chung `template`, `decimal`, `csv`, `email`, `slug`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`; bản giả của `ai` là `autoxide_testkit::ai`, sau feature `unstable` của testkit). Của `http`, `access` và `mcp` chỉ phần ở bảng trên là ổn định: `unstable::http` giữ phần dựng app (`build`, `Extras`, `AppRouter`, `lint`), header cache và tải xuống, upload, thân thô và webhook; `unstable::access` giữ danh mục permission, dual control, `Authenticator` mà module đăng nhập công bố, truy cập OAuth, step-up, chia sẻ và `PostingVerifier`; `unstable::mcp` giữ tool chạy nền và tool cũ. Phần phục vụ app (`serve`, route health) là nội bộ (`autoxide_host::http`). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Danh sách đủ ở
 [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có) (§2.1); trước 1.0 mọi mục khác ngoài danh sách ổn định cũng chuyển vào đây (kiểm kê ở
 [`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md)). Đưa một mục lên hạng ổn định là một quyết
 định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
@@ -310,7 +310,7 @@ use autoxide_kernel::unstable::tenancy::Site;
 Không bật feature thì các đường này không có, và các mục ổn định nhận hay trả kiểu thử nghiệm (`Manifest::unstable`, các
 hàm lấy registry thử nghiệm của `StartContext`…) cũng không được biên dịch. Từ 0.22, `cargo semver-checks` chạy với
 feature mặc định nên hạng không ổn định nằm ngoài báo cáo của nó; `cargo xtask stable-signatures` kiểm không mục ổn định nào
-lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`) ở các mục thuộc `xtask/stable-surface.txt`. Phần dùng chung của các lệnh sinh dữ
+lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`crates/cli/wrapped-libraries.txt`) ở các mục thuộc `xtask/stable-surface.txt`. Phần dùng chung của các lệnh sinh dữ
 liệu đo chuyển từ `autoxide_kernel::bench_seed` sang `autoxide_testkit::bench_seed`. Đường cũ liệt kê trong changelog ở
 mục **Breaking (Rust)**.
 
@@ -321,6 +321,36 @@ Enum và struct công khai của hạng ổn định có thể còn lớn thêm 
 nhánh `_ =>` khi `match` enum); thêm biến thể hay trường cho chúng không phải phá vỡ. Hiện đã làm cho hợp đồng module
 (`Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `Manifest` không có trường công khai) và một số kiểu
 vận hành; phần còn lại của hạng ổn định được gắn, kèm phép kiểm trong `cargo xtask check`, trước 1.0.
+
+#### Cách ly khách trong Rust API
+
+Module chạm dữ liệu của khách nó được trao qua `tenant.db()`, và bảng control-plane của chính nó qua `ControlPlane`. Mọi
+thứ rộng hơn đi qua một cửa có tên riêng:
+
+- quét mọi khách trên database điều khiển: `ControlPlane::sweep_all_tenants`, với lý do `CrossTenant` đã khai (xem dưới);
+  trên database mà job của cả database đang chạy: `JobContext::all_tenants`; mỗi lần được đếm ở
+  `kernel_all_tenant_queries{module}`;
+- data upgrade (`UpgradeContext::all_tenants`) viết lại dòng của mọi khách theo thiết kế, như migration, và nhận lý do
+  vài chữ mà không cần khai;
+- mở khách khác, khách nền tảng, mọi khách, mọi database hay mọi kho file: `unstable::tenancy::TenantDirectory`
+  (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`, `shared_file_store`, `every_file_store`),
+  lấy bằng `context.kernel::<TenantDirectory>()` hay `DormantContext::tenants()`. Mỗi lời gọi nhận một lý do `CrossTenant`
+  (`autoxide_kernel::tenancy::CrossTenant`: khoá `<module>.<lý do>` và một câu) mà module khai trong
+  `Manifest::cross_tenant`; lý do chưa khai bị từ chối khi lời gọi chạy, và mỗi lần dùng được đếm ở
+  `kernel_cross_tenant_access_total{module, kind}`.
+
+Dựng hay sửa `TenantContext` chỉ mở cho test kit (feature `testing`). `cargo autoxide check` build từng module một mình
+(`cargo check --lib`), nên module dùng các mục đó sẽ hỏng cả khi workspace bật feature cho test.
+
+Còn mở trước 1.0 (đang làm, xong thì các dòng này bỏ đi): `unstable::tenancy::DatabaseRegistry` và
+`DormantContext::tenancy()` còn trao cả sổ khách, `ControlPlane::all_tenants_in` và `JobContext::database` còn chạm database
+thô, `Database::connect` còn công khai và kết nối thô của nó mở với feature `unstable`, `ControlPlane::all_tenants` và `JobContext::all_tenants` còn nhận lý do tự do thay vì `CrossTenant` đã khai
+(`ControlPlane::sweep_all_tenants` đã nhận). Code mới dùng `TenantDirectory`; phần còn lại rời API cho module trước 1.0.
+
+**Điều này không hứa.** Các luật trên giữ module không chạm dữ liệu khách khác do sơ ý, và làm việc cố ý xuyên khách hiện
+rõ (lời gọi có tên, lý do đã khai, số đo, danh sách được rà ở mỗi thay đổi). Chúng không phải sandbox: module chạy trong
+tiến trình máy chủ với quyền của máy chủ, nên module viết ra để phá vẫn đi vòng được (đọc biến môi trường của tiến trình,
+tự mở kết nối). Chỉ chạy module bạn tin. Chạy mã không tin cậy trong vùng cách ly là plugin WebAssembly, dự kiến sau 1.0.
 
 ### SDK TypeScript và Python
 

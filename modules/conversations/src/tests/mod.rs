@@ -10,12 +10,14 @@ mod stream;
 mod voice;
 
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_notifications::api::Notifier;
 use autoxide_support::api::{AutoResponder, InboundQuestion, ReplyDecision};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -155,7 +157,7 @@ pub(crate) async fn run_jobs(app: &TestApp) {
 /// Đưa mọi job đang hẹn giờ của module về tới hạn ngay (thay cho chờ thật).
 pub(crate) async fn due_now(app: &TestApp) {
     let past = Timestamp::now() - Duration::from_mins(1);
-    use autoxide_kernel::db::Queries as _;
+
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     transaction
         .sql("UPDATE conversations_jobs SET run_at = :past WHERE completed_at IS NULL")
@@ -180,7 +182,7 @@ pub(crate) fn service_of() -> Arc<crate::service::ConversationsService> {
         outbox: autoxide_kernel::event::Outbox::standalone("conversations", crate::events::all()),
         jobs: autoxide_kernel::job::JobQueue::new("conversations"),
         settings: crate::settings::Settings::default(),
-        verification: autoxide_kernel::access::PostingVerification::default(),
+        verification: autoxide_kernel::unstable::access::PostingVerification::default(),
         notifier: None,
         media: None,
         intake: None,

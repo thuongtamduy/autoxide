@@ -1022,8 +1022,8 @@ input AssignRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan; without it, periods last a month and nothing is
-	charged.
+	An active recurring price of that plan; required when the plan is sold at a price (a plan
+	without prices bills nothing, and its periods last a month).
 	"""
 	price_id: ID
 	"""
@@ -5322,10 +5322,6 @@ Move your tenant to another plan.
 """
 input ChangeRequestInput {
 	"""
-	Replace the add-ons with these; leave out to keep them.
-	"""
-	addons: [AddonItemInput]
-	"""
 	Where billing reminders go.
 	"""
 	billing_email: String
@@ -5334,7 +5330,7 @@ input ChangeRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 }
@@ -14171,12 +14167,17 @@ One line of a document.
 type InvoicesLine {
 	description: String
 	discount: Money
+	"""
+	Excise tax of the line, already included in `net`; zero for goods without excise tax.
+	"""
+	excise: Money
 	fixed_tax: Money
 	item_ref: String
 	kind: String
 	line_no: Int
 	"""
-	Amount before taxes.
+	Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+	tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
 	"""
 	net: Money
 	"""
@@ -14188,6 +14189,9 @@ type InvoicesLine {
 	VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
 	"""
 	rate_percent: String
+	"""
+	VAT of the line (the excise tax is in `net`, see `excise`).
+	"""
 	tax: Money
 	tax_category: String
 	total: Money
@@ -15999,7 +16003,9 @@ input LedgerResolveRequestInput {
 	due), `accept_received` (record the amount the partner collected for `payment_id`, even
 	when it differs from the amount due; a module that cannot use a short amount, such as a
 	subscription billing period, does not refund it on its own but reopens it as a
-	`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+	`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+	`refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+	payment, so no later refund pays it twice).
 	"""
 	action: String!
 	"""
@@ -16008,7 +16014,8 @@ input LedgerResolveRequestInput {
 	note: String
 	"""
 	With `match` and `accept_received`: the payment the item is about (the one it names, if
-	any), still waiting for its money and in the same currency.
+	any), still waiting for its money where the money arrived (same bank account or payment
+	partner) and in the same currency.
 	"""
 	payment_id: ID
 }
@@ -18406,7 +18413,8 @@ type Mutation {
 	"""
 	Let holders of a role work in a child tenant.
 	
-	Requires `auth.delegations.manage` in the parent tenant. People holding the role at this
+	Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at
+	least as widely as the role gives it (as for giving the role). People holding the role at this
 	tenant's root unit then call the API with their usual credentials and the header
 	`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the
 	child. Every change they make there is recorded with the delegation as the way in.
@@ -23865,9 +23873,9 @@ type Mutation {
 	"""
 	Assign a conversation.
 	
-	Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a
-	colleague requires `conversations.manage` — the colleague needs `conversations.reply` at the
-	unit of the conversation.
+	Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;
+	assigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague
+	needs `conversations.reply` at the unit of the conversation.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -24470,7 +24478,8 @@ type Mutation {
 	Add or remove points of a customer by hand.
 	
 	Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The
-	same `reference` never applies twice; every change is in the history with its reason.
+	same `reference` never applies twice to the same customer, also when sent twice at once; every
+	change is in the history with its reason.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
@@ -26155,7 +26164,8 @@ type Mutation {
 	"""
 	Tag or untag many records at once.
 	
-	Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds
+	Requires the write permission of the record type across the whole tenant (as for
+	`PUT /records/{kind}/{id}/tags`). Adds
 	the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
 	in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
 	already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
@@ -26912,7 +26922,8 @@ type Mutation {
 	"""
 	Set the tags of a record.
 	
-	Requires the permission that writes the record (each taggable type declares it). Replaces the
+	Requires the permission that writes the record (each taggable type declares it), across the whole
+	tenant: a permission held only at some units is answered 404. Replaces the
 	record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
 	creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
 	tags per record. Emits `kernel.record_tags_changed`.
@@ -27040,7 +27051,7 @@ type Mutation {
 	"""
 	Test a connection.
 	
-	Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to
+	Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to
 	(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the
 	server's, for the ones not set — and records the result as `last_used_at` / `last_error`.
 	Gives up after 15 seconds.
@@ -27777,9 +27788,10 @@ type Mutation {
 	
 	Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
 	you may use it there and, when not, the reason — the same checks a real request makes, in the
-	same order: the module must be in the tenant's plan, then the `feature` (when sent), then one
-	more of the counted `limit` must fit (when sent), then one of your roles must grant the
-	permission at that unit. Plan reasons come with `upgrade_to`. Use it to show why a button is
+	same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
+	your roles must grant the permission at that unit, then one more of the counted `limit` must fit
+	(when sent and it is a limit of the same module; usage is shown only to callers who hold the
+	permission). Plan reasons come with `upgrade_to`. Use it to show why a button is
 	disabled, and what unlocks it, instead of hiding it.
 	
 	REST: `POST /api/v1/me/can`.
@@ -30517,7 +30529,9 @@ type Mutation {
 	"""
 	Move an organization unit, with everything below it, under another parent.
 	
-	Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+	Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+	must not give you a permission on the unit that you do not have now (for example one you hold only in
+	the new parent's branch): ask someone who already has it on the unit to move it.
 	
 	REST: `POST /api/v1/organizations/units/{id}/move`. Permission: `organizations.units.write`.
 	"""
@@ -31684,8 +31698,9 @@ type Mutation {
 	"""
 	Try a promotion on sample carts.
 	
-	Requires `promotions.read`. Each cart is computed with the promotion (even while it is a
-	draft or paused) and without it. Nothing is written or held.
+	Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each
+	cart is computed with the promotion (even while it is a draft or paused) and without it.
+	Nothing is written or held.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -32223,7 +32238,9 @@ type Mutation {
 	Set the status of a shipment by hand.
 	
 	Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
-	(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
+	(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with
+	`POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked
+	yet moves only by booking it.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -33217,8 +33234,8 @@ type Mutation {
 	"""
 	Replace the signing secret of an endpoint.
 	
-	Requires `webhooks.manage`. The old secret stops working at once: update the
-	receiver right after. The new secret is shown only once.
+	Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old
+	secret stops working at once: update the receiver right after. The new secret is shown only once.
 	
 	REST: `POST /api/v1/webhooks/{id}/secret`. Permission: `webhooks.manage`.
 	"""
@@ -33609,6 +33626,9 @@ input NewTagInput {
 	A color of the fixed palette; `gray` by default.
 	"""
 	color: String
+	"""
+	At most 500 characters.
+	"""
 	description: String
 	"""
 	1 to 50 characters; unique in the tenant, ignoring case and accents.
@@ -38114,11 +38134,11 @@ A new price of a plan.
 """
 input PriceRequestInput {
 	"""
-	Amount per period (`recurring`) or per unit above `included` (`metered`); not negative.
+	Amount per period; not negative.
 	"""
 	amount: MoneyInput!
 	"""
-	With `metered`: use included each period; default 0.
+	Use included each period: only meaningful for a price by use (not billed yet); default 0.
 	"""
 	included: Int64
 	"""
@@ -38130,11 +38150,12 @@ input PriceRequestInput {
 	"""
 	interval_count: Int
 	"""
-	`recurring` or `metered`.
+	`recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused
+	(`plans.metered_not_billed`).
 	"""
 	kind: String!
 	"""
-	With `metered`: the metered limit charged for, e.g. `kernel.api_requests`.
+	Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit.
 	"""
 	limit_key: String
 	"""
@@ -40175,7 +40196,7 @@ input ProvisioningRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 	"""
@@ -49367,7 +49388,7 @@ type Query {
 	
 	Requires being able to read the record. The records of every module that point to it — posts
 	using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-	hold. Use it before deleting or making a record private. Ordered by when each pointing row was
+	hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
 	created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
 	adds the total on the first page). Exception: a module that has no paged usage lookup of its own
 	orders its records by a stable key derived from their fields instead of creation time, and such
@@ -49948,8 +49969,8 @@ type Query {
 	"""
 	List the notes of a record.
 	
-	Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest
-	first unless `order=asc`; paged with `limit` / `cursor`.
+	Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
+	the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/kernel/records/{kind}/{id}/notes`.
 	"""
@@ -49982,7 +50003,8 @@ type Query {
 	"""
 	List the types of record that menus, embeds and notes can point to.
 	
-	Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of
+	Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
+	tenant (the types whose notes you can open). To find records of
 	a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
 	reverses it); paged with `limit` / `cursor`.
 	
@@ -54405,7 +54427,9 @@ type Query {
 	
 	Public. Fees and expected delivery dates to a province for a quantity of one variant, from the
 	same rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only
-	an estimate: the fee is computed again for the real cart.
+	an estimate: the fee is computed again for the real cart. `org_id` must be the product's unit or a unit
+	below it. Carrier fees are reused for a few minutes, and one client may ask the carriers only a few times a
+	minute: past that a carrier method is listed under `unavailable` with `shipping.estimate_busy`.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -55972,6 +55996,11 @@ input RedirectRequestInput {
 	"""
 	locale: String
 	"""
+	Organization unit whose website gets the redirect (it also applies to the websites of the units
+	below it); omitted: the root, every website of the tenant.
+	"""
+	org_id: ID
+	"""
 	301 (default), 302, 307, 308, or 410.
 	"""
 	status_code: Int
@@ -55994,6 +56023,10 @@ type RedirectResponse {
 	from_path: String
 	id: ID
 	locale: String
+	"""
+	The organization unit whose website (and those of the units below it) the redirect serves.
+	"""
+	org_id: ID
 	"""
 	`auto` (made when a published address changed), `gone` (made when an entry was taken
 	down for good) or `manual`.
@@ -57087,7 +57120,8 @@ type RuleResponse {
 	Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
 	`credential_revoked` (the API key that created or enabled it was revoked), or
 	`owner_access_revoked` (the account it runs as was locked out, recovered by email,
-	disabled or deleted; a person must check the rule and enable it again).
+	disabled or deleted; a person must check the rule and enable it again), or
+	`trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
 	"""
 	status_reason: String
 	"""
@@ -59331,7 +59365,7 @@ input SignupBodyInput {
 	"""
 	plan_code: String!
 	"""
-	An active recurring price of that plan; default: none chosen yet.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 	"""
@@ -61309,7 +61343,7 @@ Changes to a tag; omitted fields stay.
 input TagChangesInput {
 	color: String
 	"""
-	`""` clears it.
+	At most 500 characters; `""` clears it.
 	"""
 	description: String
 	name: String

@@ -8,6 +8,7 @@ mod m0010_macros;
 mod m0011_drafts;
 mod m0012_auto_replies;
 mod m0013_list_indexes;
+mod m0014_solved_index;
 
 use autoxide_kernel::migration::Migration;
 
@@ -54,5 +55,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Index cho job tự đóng phiếu đi theo lô (`status`, con trỏ `id`).
+        Box::new(m0014_solved_index::Migration),
     ]
 }

@@ -1,0 +1,407 @@
+//! The one door a module has to the data of a tenant other than the one it was handed (G20): opening another
+//! tenant, the platform tenant, every tenant, every database of the installation, every file store. Each door is a
+//! method with its own name and takes a [`CrossTenant`] reason that the module declares in
+//! [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant): a reason the module did not declare is
+//! refused, and each use is counted in `kernel_cross_tenant_access_total{module, kind}`. The registry under it
+//! (connection pools, raw databases) never reaches the module.
+//!
+//! What it does not promise: a module runs in the same process as the kernel, so a module written to do harm has
+//! other ways out (see `docs/COMPATIBILITY.md`). The door makes a deliberate cross-tenant access visible — a name,
+//! a declared reason, a metric, a baseline in review — and keeps an accidental one from compiling.
+
+use std::sync::Arc;
+
+use super::registry::{ChildTenant, FileStore};
+use super::{DatabaseRegistry, OrgId, PlacementId, TenancyMode, TenantContext, TenantId};
+use crate::database::Database;
+use crate::error::Error;
+use crate::storage::Storage;
+
+/// Why a module reaches data of other tenants: a key `<module>.<reason>` and one sentence for people. Declared in
+/// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant) and passed to every cross-tenant call, so each
+/// access names its reason and the list of reasons of a module is in one place.
+///
+/// ```
+/// use autoxide_kernel::tenancy::CrossTenant;
+///
+/// /// The nightly job that expires unpaid orders of every tenant.
+/// const EXPIRE_UNPAID: CrossTenant =
+///     CrossTenant::new("orders.expire_unpaid", "Expire unpaid orders of every tenant.");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CrossTenant {
+    key: &'static str,
+    why: &'static str,
+}
+
+impl CrossTenant {
+    /// A reason with key `key` (`<module>.<reason>`, lowercase letters, digits and `_`) and the sentence `why`.
+    pub const fn new(key: &'static str, why: &'static str) -> Self {
+        CrossTenant { key, why }
+    }
+
+    /// The key, `<module>.<reason>`.
+    pub const fn key(&self) -> &'static str {
+        self.key
+    }
+
+    /// The sentence that says why.
+    pub const fn why(&self) -> &'static str {
+        self.why
+    }
+}
+
+/// The problems in the reasons `module` declares; empty means valid. Checked at startup, next to the other keys
+/// of the manifest.
+pub(crate) fn reason_problems(module: &str, reasons: &[CrossTenant]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for reason in reasons {
+        let local = reason.key.strip_prefix(module).and_then(|rest| rest.strip_prefix('.'));
+        if !local.is_some_and(crate::module::is_identifier) {
+            problems.push(format!(
+                "module `{module}` declares the cross-tenant reason `{}`: the key must be `{module}.<reason>` \
+                 (lowercase letters, digits and `_`)",
+                reason.key
+            ));
+        }
+        if reason.why.trim().is_empty() {
+            problems.push(format!(
+                "module `{module}` declares the cross-tenant reason `{}` without a sentence saying why",
+                reason.key
+            ));
+        }
+        if !seen.insert(reason.key) {
+            problems.push(format!(
+                "module `{module}` declares the cross-tenant reason `{}` twice",
+                reason.key
+            ));
+        }
+    }
+    problems
+}
+
+/// What a cross-tenant access was, for the label `kind` of `kernel_cross_tenant_access_total` (a small fixed set).
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    Tenant,
+    Platform,
+    EveryTenant,
+    EveryDatabase,
+    FileStore,
+    /// `ControlPlane::sweep_all_tenants`: every tenant of the control database.
+    Sweep,
+}
+
+impl Kind {
+    fn label(self) -> &'static str {
+        match self {
+            Kind::Tenant => "tenant",
+            Kind::Platform => "platform",
+            Kind::EveryTenant => "every_tenant",
+            Kind::EveryDatabase => "every_database",
+            Kind::FileStore => "file_store",
+            Kind::Sweep => "sweep",
+        }
+    }
+}
+
+/// The cross-tenant reasons a module declares, checked before each cross-tenant access. `any` (every reason
+/// accepted) is for the kernel's own handles and for handles a test builds by hand; a module's handles always carry
+/// the list from its manifest.
+#[derive(Clone)]
+pub(crate) struct DeclaredReasons(Option<Arc<[&'static str]>>);
+
+impl DeclaredReasons {
+    pub(crate) fn of(reasons: impl IntoIterator<Item = CrossTenant>) -> Self {
+        DeclaredReasons(Some(reasons.into_iter().map(|reason| reason.key).collect()))
+    }
+
+    pub(crate) fn any() -> Self {
+        DeclaredReasons(None)
+    }
+
+    // Mọi cửa xuyên khách đi qua đây: lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa), rồi đếm.
+    // `module` là `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
+    pub(crate) fn admit(
+        &self,
+        module: &'static str,
+        reason: &CrossTenant,
+        kind: Kind,
+    ) -> Result<(), Error> {
+        if let Some(declared) = &self.0
+            && !declared.contains(&reason.key)
+        {
+            return Err(Error::internal(format!(
+                "module `{module}` uses the cross-tenant reason `{}`, which it does not declare in \
+                 `Manifest::cross_tenant`",
+                reason.key
+            )));
+        }
+        metrics::counter!(
+            "kernel_cross_tenant_access_total",
+            "module" => module,
+            "kind" => kind.label()
+        )
+        .increment(1);
+        tracing::debug!(module, reason = reason.key, kind = kind.label(), "cross-tenant access");
+        Ok(())
+    }
+}
+
+/// The door to other tenants of one module (see the module docs): `context.kernel::<TenantDirectory>()` at start,
+/// `DormantContext::tenants()` for a turned-off module. Cheap to clone.
+#[derive(Clone)]
+pub struct TenantDirectory {
+    registry: DatabaseRegistry,
+    module: &'static str,
+    reasons: DeclaredReasons,
+}
+
+impl std::fmt::Debug for TenantDirectory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TenantDirectory").field("module", &self.module).finish_non_exhaustive()
+    }
+}
+
+impl TenantDirectory {
+    // Kernel dựng cho từng module, từ danh sách lý do module khai trong Manifest.
+    pub(crate) fn new(
+        registry: DatabaseRegistry,
+        module: &'static str,
+        reasons: impl IntoIterator<Item = CrossTenant>,
+    ) -> Self {
+        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
+    }
+
+    fn admit(&self, reason: &CrossTenant, kind: Kind) -> Result<(), Error> {
+        self.reasons.admit(self.module, reason, kind)
+    }
+
+    /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several
+    /// tenants, a support or parent–child feature that checked its own permission first. Missing:
+    /// `tenant_not_found`. Uses the registry's cache: no extra query on the hot path.
+    pub async fn open_other_tenant(
+        &self,
+        id: TenantId,
+        reason: &CrossTenant,
+    ) -> Result<TenantContext, Error> {
+        self.admit(reason, Kind::Tenant)?;
+        self.registry.tenant(id).await
+    }
+
+    /// The context of the tenant with short name `slug` (an operator command naming a tenant).
+    pub async fn open_tenant_by_slug(
+        &self,
+        slug: &str,
+        reason: &CrossTenant,
+    ) -> Result<TenantContext, Error> {
+        self.admit(reason, Kind::Tenant)?;
+        self.registry.tenant_by_slug(slug).await
+    }
+
+    /// The platform tenant (where the operator's staff live): system mail, platform-wide rule packs, notices to the
+    /// operator.
+    pub fn platform_tenant(&self, reason: &CrossTenant) -> Result<TenantContext, Error> {
+        self.admit(reason, Kind::Platform)?;
+        Ok(self.registry.default_tenant())
+    }
+
+    /// Every tenant that still has data (`single` mode: the default tenant). A tenant that cannot be opened is
+    /// skipped, with a log entry.
+    pub async fn every_tenant(&self, reason: &CrossTenant) -> Result<Vec<TenantContext>, Error> {
+        self.admit(reason, Kind::EveryTenant)?;
+        self.registry.all_tenants().await
+    }
+
+    /// Every database this server runs jobs for (`single` mode: the control database), each as a
+    /// [`DatabaseSweep`]: for a check that must look at the data of every tenant on every database.
+    pub async fn every_database(&self, reason: &CrossTenant) -> Result<Vec<DatabaseSweep>, Error> {
+        self.admit(reason, Kind::EveryDatabase)?;
+        Ok(self
+            .registry
+            .databases()
+            .await?
+            .into_iter()
+            .map(|(placement, name, database)| DatabaseSweep {
+                placement,
+                name,
+                database,
+                module: self.module,
+                reason: reason.key,
+            })
+            .collect())
+    }
+
+    /// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
+    /// own; `None` when no module publishes one.
+    pub fn shared_file_store(
+        &self,
+        reason: &CrossTenant,
+    ) -> Result<Option<Arc<dyn Storage>>, Error> {
+        self.admit(reason, Kind::FileStore)?;
+        Ok(self.registry.shared_storage())
+    }
+
+    /// Every file store: `shared`, then each placement's own store (the orphan-file cleanup scans each one).
+    pub async fn every_file_store(
+        &self,
+        shared: Arc<dyn Storage>,
+        reason: &CrossTenant,
+    ) -> Result<Vec<FileStore>, Error> {
+        self.admit(reason, Kind::FileStore)?;
+        self.registry.file_stores(shared).await
+    }
+
+    /// Whether the installation runs one tenant or many.
+    pub fn tenancy_mode(&self) -> TenancyMode {
+        self.registry.mode()
+    }
+
+    /// The ancestor tenants of tenant `id`, parent first (IDs only, no data).
+    pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
+        self.registry.tenant_ancestors(id).await
+    }
+
+    /// The descendant tenants of tenant `id` (IDs and names only, no data).
+    pub async fn tenant_descendants(&self, id: TenantId) -> Result<Vec<ChildTenant>, Error> {
+        self.registry.tenant_descendants(id).await
+    }
+
+    /// The tenant and node of the verified domain `host` (IDs only); `None` for a domain nobody verified.
+    pub async fn site_of_domain(
+        &self,
+        host: &str,
+    ) -> Result<Option<(TenantId, Option<OrgId>)>, Error> {
+        self.registry.domain_site(host).await
+    }
+}
+
+/// One database of the installation (the control database or a placement), from
+/// [`TenantDirectory::every_database`]. It never hands out the database itself: only handles of `db` across its
+/// tenants.
+pub struct DatabaseSweep {
+    placement: PlacementId,
+    name: String,
+    database: Database,
+    module: &'static str,
+    reason: &'static str,
+}
+
+impl std::fmt::Debug for DatabaseSweep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatabaseSweep").field("name", &self.name).finish_non_exhaustive()
+    }
+}
+
+impl DatabaseSweep {
+    /// The placement of the database (`MAIN_PLACEMENT` for the control database).
+    pub fn placement(&self) -> PlacementId {
+        self.placement
+    }
+
+    /// The placement's name (`main` for the control database).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Handles that read and write tenant records of every tenant on this database, counted like
+    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants) under the reason given to
+    /// [`TenantDirectory::every_database`].
+    pub fn all_tenants(&self) -> crate::db::AllTenants<'_> {
+        crate::db::AllTenants::counted(&self.database, self.module, self.reason)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: CrossTenant = CrossTenant::new("notes.sweep", "Sweep old notes of every tenant.");
+
+    #[test]
+    fn ly_do_phai_mang_ten_module_co_cau_va_khong_trung() {
+        assert!(reason_problems("notes", &[GOOD]).is_empty());
+        let wrong = CrossTenant::new("orders.sweep", "x");
+        assert_eq!(reason_problems("notes", &[wrong]).len(), 1);
+        let bare = CrossTenant::new("notes", "x");
+        assert_eq!(reason_problems("notes", &[bare]).len(), 1);
+        let upper = CrossTenant::new("notes.Sweep", "x");
+        assert_eq!(reason_problems("notes", &[upper]).len(), 1);
+        let silent = CrossTenant::new("notes.quiet", "  ");
+        assert_eq!(reason_problems("notes", &[silent]).len(), 1);
+        assert_eq!(reason_problems("notes", &[GOOD, GOOD]).len(), 1);
+        // `notes_extra.x` không thuộc `notes` dù cùng tiền tố chữ.
+        let prefix = CrossTenant::new("notes_extra.x", "x");
+        assert_eq!(reason_problems("notes", &[prefix]).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn ly_do_chua_khai_bi_tu_choi_truoc_khi_cham_so() {
+        let registry = DatabaseRegistry::single(Database::detached());
+        let directory = TenantDirectory::new(registry, "notes", [GOOD]);
+        let other = CrossTenant::new("notes.other", "Not declared.");
+        let refused = directory.platform_tenant(&other).unwrap_err();
+        // Lỗi nội bộ: câu trả cho client là câu chung, chi tiết (để sửa) nằm trong lỗi.
+        assert_eq!(refused.code(), "internal_error");
+        assert!(format!("{refused:?}").contains("does not declare"), "{refused:?}");
+        // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
+        assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
+        assert!(directory.every_database(&other).await.is_err());
+        assert!(
+            directory
+                .open_other_tenant(TenantId::from_uuid(uuid::Uuid::nil()), &other)
+                .await
+                .is_err()
+        );
+    }
+
+    // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database: mọi database là database điều khiển (`main`) khi chưa
+    // có placement nào, khách nền tảng mở được, và `DatabaseSweep` chỉ trao handle của `db`.
+    #[tokio::test]
+    async fn moi_database_va_khach_nen_tang_qua_so_that() {
+        use crate::config::{ConfigReader, ConfigSource};
+        use crate::migration::{Migrator, ModuleMigrations};
+        use autoxide_testkit::TestDatabase;
+
+        TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = crate::config::Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let database = Database::connect(&config.database).await.unwrap();
+            let migrations = vec![Box::new(crate::tenancy::schema::CreateTenancy)
+                as Box<dyn crate::migration::Migration>];
+            Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
+                .unwrap()
+                .up(&database)
+                .await
+                .unwrap();
+            for mode in [TenancyMode::Single, TenancyMode::Multi] {
+                let tenancy = super::super::TenancyConfig { mode, ..Default::default() };
+                let registry = crate::host::tenancy::registry(
+                    database.clone(),
+                    config.database.clone(),
+                    tenancy,
+                );
+                let directory = TenantDirectory::new(registry, "notes", [GOOD]);
+                assert_eq!(directory.tenancy_mode(), mode);
+                let sweeps = directory.every_database(&GOOD).await.unwrap();
+                let names: Vec<&str> = sweeps.iter().map(DatabaseSweep::name).collect();
+                assert_eq!(names, ["main"], "{mode:?}");
+                assert_eq!(sweeps[0].placement(), super::super::MAIN_PLACEMENT);
+                let _handle = sweeps[0].all_tenants().read();
+                let platform = directory.platform_tenant(&GOOD).unwrap();
+                assert!(platform.is_platform());
+                // Chế độ nhiều khách đọc `kernel_tenants` đủ cột (cần mọi migration của kernel): chỉ mở ở chế độ một
+                // khách, nơi sổ trả thẳng khách mặc định.
+                if mode == TenancyMode::Single {
+                    let opened = directory.open_other_tenant(platform.id(), &GOOD).await.unwrap();
+                    assert_eq!(opened.id(), platform.id());
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+}

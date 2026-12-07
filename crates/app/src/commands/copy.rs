@@ -6,8 +6,9 @@ use std::io::BufRead;
 use std::process::ExitCode;
 
 use autoxide_host::transfer::copy_modules;
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::settings::{self, Settings};
@@ -58,7 +59,11 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     }
 }
 
-pub(crate) async fn copy(settings: Settings, target: DatabaseConfig) -> Result<String, String> {
+pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Result<String, String> {
+    // Lệnh chép một lượt: pool cỡ lệnh ở cả hai đầu (như backup / restore), không chiếm chỗ của máy chủ đang chạy.
+    let settings = super::command_pools(settings);
+    target.write_connections = target.write_connections.min(super::COMMAND_CONNECTIONS);
+    target.read_connections = target.read_connections.min(super::COMMAND_CONNECTIONS);
     let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
     let source = Database::connect(&settings.config.database).await.map_err(|e| e.to_string())?;
     let pending = migrator.pending(&source).await.map_err(|error| error.to_string())?;
@@ -99,7 +104,22 @@ pub(crate) async fn copy(settings: Settings, target: DatabaseConfig) -> Result<S
         with_dormant.up(&target).await.map_err(|error| error.to_string())?;
         let mut names = settings.modules.names();
         names.extend(dormant.iter().copied());
-        copy_modules(&source, &target, &names).await.map_err(|error| error.to_string())
+        match copy_modules(&source, &target, &names).await {
+            Ok(copied) => Ok(copied),
+            // Lỗi sau khi đích đã migrate: đưa đích về trống (gỡ mọi migration), để chạy lại lệnh là đủ — không kẹt
+            // ở "already has Autoxide tables".
+            Err(error) => Err(
+                match autoxide_host::migration::rollback(&with_dormant, &target, &|_, _| false).await {
+                    Ok(_) => format!(
+                        "{error}. The target database was emptied again; fix the cause and run the command again"
+                    ),
+                    Err(undo) => format!(
+                        "{error}. Emptying the target database again failed too ({undo}): drop and recreate it, \
+                         then run the command again"
+                    ),
+                },
+            ),
+        }
     }
     .await;
     let _ = source.close().await;
@@ -112,4 +132,43 @@ pub(crate) async fn copy(settings: Settings, target: DatabaseConfig) -> Result<S
     }
     report.push_str(&format!("Copied {total} rows in {} tables.\n", copied.len()));
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use autoxide_testkit::TestDatabase;
+
+    fn settings(url: &str) -> Settings {
+        settings::read(&ConfigSource::from_pairs([("DATABASE_URL", url)])).unwrap()
+    }
+
+    /// Chép hỏng SAU khi đích đã được migrate (nguồn thiếu một bảng): đích được đưa về trống, nên chạy lại lệnh sau
+    /// khi sửa nguồn là được — không kẹt ở "already has Autoxide tables" (rà core K4).
+    #[tokio::test]
+    async fn chep_hong_giua_chung_dua_dich_ve_trong() {
+        TestDatabase::run(async |test| {
+            let source = settings(test.url());
+            let migrator = source.modules.migrator().unwrap();
+            autoxide_testkit::prepare_from_template(&source.config.database, &migrator).await;
+            let database = Database::connect(&source.config.database).await.unwrap();
+            migrator.up(&database).await.unwrap();
+            let backend = sea_orm::ConnectionTrait::get_database_backend(database.write());
+            let drop =
+                autoxide_kernel::database::statement(backend, "DROP TABLE kernel_record_notes", []);
+            sea_orm::ConnectionTrait::execute_raw(database.write(), drop).await.unwrap();
+            database.close().await.unwrap();
+
+            let target_url = test.extra_database().await.unwrap();
+            let target = settings(&target_url).config.database;
+            let failed = copy(settings(test.url()), target.clone()).await.unwrap_err();
+            assert!(failed.contains("was emptied again"), "{failed}");
+            let target_database = Database::connect(&target).await.unwrap();
+            let states = migrator.status(&target_database).await.unwrap();
+            target_database.close().await.unwrap();
+            assert!(states.iter().all(|state| !state.applied), "the target must be empty again");
+        })
+        .await
+        .unwrap();
+    }
 }

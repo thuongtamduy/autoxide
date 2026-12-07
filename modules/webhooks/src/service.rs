@@ -4,12 +4,14 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
-use autoxide_kernel::access::{Decision, Principal};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey, max};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Change, EventCatalog, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::event::EventCatalog;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -670,6 +672,17 @@ impl WebhookService {
         let Ok(url) = reqwest::Url::parse(raw) else {
             return Err(FieldError::new("url", "invalid", "must be an absolute URL"));
         };
+        // Đo lại trên địa chỉ đã chuẩn hoá — dạng được lưu: ký tự ngoài ASCII thành `%XX`, tên miền thành punycode,
+        // nên có thể dài gấp mấy lần chuỗi gõ vào (Postgres từ chối giá trị dài hơn cột, SQLite thì lưu).
+        if url.as_str().len() > URL_MAX_LENGTH {
+            return Err(FieldError::new(
+                "url",
+                "invalid",
+                "must be at most {max} characters long once encoded (each non-ASCII character takes \
+                 several)",
+            )
+            .with_param("max", URL_MAX_LENGTH));
+        }
         if url.host_str().is_none_or(str::is_empty) {
             return Err(FieldError::new("url", "invalid", "must name a host"));
         }

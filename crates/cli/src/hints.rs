@@ -45,6 +45,14 @@ const FIXES: &[(&str, &str)] = &[
         "Write the fragment as changelog.d/<name>.<section>.md with one non-empty bullet; do not edit CHANGELOG.md.",
     ),
     (
+        "compile-alone",
+        "Build the module with `cargo check --lib -p <crate>`: it uses an item that only the test kit (`testing`) or the server (`host`) gets, which compiles inside a workspace where those are on. Take the tenant context you are handed, or `TenantDirectory` with a reason declared in `Manifest::cross_tenant`.",
+    ),
+    (
+        "cross-tenant",
+        "Add the key of the new `CrossTenant` reason as one line of xtask/cross-tenant-baseline.txt (and have the change reviewed independently: it widens what the module reaches), or remove the line of a reason no module declares any more.",
+    ),
+    (
         "dependency",
         "Remove the dependency the message names: modules talk to each other only through `autoxide_<module>::api`, and the kernel depends on no module. Move the shared type into `api` or the kernel.",
     ),
@@ -148,6 +156,10 @@ const FIXES: &[(&str, &str)] = &[
         "Expand now, contract later: add the new table or a nullable column (or one with a default), copy the data, and drop or rename the old shape in a migration of a LATER release. For a deliberate contract step (or a table created in the same migration), add `// migration-safety: <why>` on the line or just above it.",
     ),
     (
+        "module-name",
+        "Set `[package.metadata.autoxide] module` in Cargo.toml to the name the module gives `Manifest::new`.",
+    ),
+    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
@@ -180,6 +192,14 @@ const FIXES: &[(&str, &str)] = &[
         "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
     ),
     (
+        "scoped-check",
+        "Check a unit-level permission at the record's unit: `principal.require_at` / `require_write_at` / `check` for one record, `principal.scope` for a list, `principal.default_unit` for a new record's unit; `may_attempt` is only the early check. If holding it anywhere is enough on purpose, add `// scoped-check: <reason>` above the line.",
+    ),
+    (
+        "scoped-legacy",
+        "Move to the new form: declare `ScopedPermission::new(..)` instead of `Permission::new(..).scoped()`, use `OrgTarget::owned` / `OrgTarget::unowned` instead of `OrgTarget::new`, and `principal.default_unit` instead of `home_org` / `grants`; then lower the count in xtask/scoped-baseline.txt.",
+    ),
+    (
         "setting-tier",
         "Keep one list of stable settings: a setting marked `.stable()` in code must be in the stable settings table of docs/COMPATIBILITY.md (and .vi.md), and the other way round; at most 60, each with a full English description. Then run `cargo xtask regen`.",
     ),
@@ -193,7 +213,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "stable-signatures",
-        "Do not use a wrapped library's type (xtask/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+        "Do not use a wrapped library's type (crates/cli/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
     ),
     (
         "stable-signatures-unstable",
@@ -206,6 +226,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-surface-list",
         "Fix or remove the line in xtask/stable-surface.txt: it matches no public path (a typo). If a stable item was removed or renamed, that is a break: keep the old path working.",
+    ),
+    (
+        "tenant-context",
+        "Use the `TenantContext` the kernel hands the module (the request, job or event carries it); build or change one only in tests, through the test kit.",
     ),
     (
         "tenant-scope",

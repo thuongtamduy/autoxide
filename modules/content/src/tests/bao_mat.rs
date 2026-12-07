@@ -143,6 +143,7 @@ async fn publish_own_bi_gioi_han() {
 
         let target = content.create(&tenant, &ada, post("Target")).await.unwrap();
         let redirect = RedirectInput {
+            org_id: None,
             locale: Some("en".into()),
             from_path: "/blog/campaign".into(),
             to_entry_id: Some(target.id),
@@ -244,6 +245,7 @@ async fn duong_dan_hai_gach_bi_tu_choi() {
         let ada = editor();
         for to in ["//evil.com", "//evil.com/path", "/\\evil.com"] {
             let input = RedirectInput {
+                org_id: None,
                 locale: Some("en".into()),
                 from_path: "/old".into(),
                 to_entry_id: None,
@@ -254,6 +256,7 @@ async fn duong_dan_hai_gach_bi_tu_choi() {
             assert_eq!(field_codes(&error), [("to_url".into(), "invalid".into())], "{to}");
         }
         let fine = RedirectInput {
+            org_id: None,
             locale: Some("en".into()),
             from_path: "/old".into(),
             to_entry_id: None,

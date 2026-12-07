@@ -2,9 +2,10 @@
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, leak_check, tool};
 use serde_json::json;
@@ -288,6 +289,65 @@ async fn combo_khong_long_combo() {
     .unwrap();
 }
 
+/// Biến thể đang là thành phần của combo không xoá được (cả xoá biến thể lẫn xoá sản phẩm chứa nó): combo không
+/// được trỏ tới biến thể không còn. Bỏ khỏi combo rồi thì xoá được.
+#[tokio::test]
+async fn khong_xoa_bien_the_dang_trong_combo() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let mut body = product_body(tree.a, "BOX", "Hộp quà");
+        body["kind"] = json!("bundle");
+        let (status, made) = call(&app, "POST", "/products", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let bundle = made["data"]["variants"][0]["id"].as_str().unwrap().to_owned();
+        let (tee, first) = create_product(&app, "boss", tree.a, "TEE-M", "Áo").await;
+        let options = json!({"options": [
+            {"names": {"vi": "Cỡ"}, "values": [{"labels": {"vi": "M"}}, {"labels": {"vi": "L"}}]},
+        ]});
+        let (status, product) =
+            call(&app, "PUT", &format!("/products/{tee}/options"), "boss", Some(options)).await;
+        assert_eq!(status, StatusCode::OK, "{product}");
+        let l = product["data"]["options"][0]["values"][1]["id"].clone();
+        let body = json!({"sku": "TEE-L", "option_value_ids": [l]});
+        let (status, made) =
+            call(&app, "POST", &format!("/products/{tee}/variants"), "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let components = format!("/variants/{bundle}/components");
+        let body = json!({"components": [{"variant_id": first, "quantity": 1}]});
+        let (status, saved) = call(&app, "PUT", &components, "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+
+        let (status, problem) =
+            call(&app, "DELETE", &format!("/variants/{first}"), "boss", None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("catalog.variant_in_bundle")),
+            "{problem}"
+        );
+        let (status, problem) =
+            call(&app, "DELETE", &format!("/products/{tee}"), "boss", None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("catalog.variant_in_bundle")),
+            "{problem}"
+        );
+        let catalog = app.api::<dyn Catalog>().unwrap();
+        let first_id: Uuid = first.parse().unwrap();
+        let found = catalog.variants(&app.default_tenant(), &[first_id], None).await.unwrap();
+        assert_eq!(found.len(), 1, "the component is still there");
+
+        // Combo đổi sang biến thể khác: biến thể cũ xoá được.
+        let other = made["data"]["id"].clone();
+        let body = json!({"components": [{"variant_id": other, "quantity": 1}]});
+        let (status, saved) = call(&app, "PUT", &components, "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, _) = call(&app, "DELETE", &format!("/variants/{first}"), "boss", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    })
+    .await
+    .unwrap();
+}
+
 /// Đặt trước: ngày có hàng phải sau hôm nay, suất > 0, gom lỗi một lần; ảnh chụp mang
 /// `sale_mode` và `allow_backorder` cho bên chưa chuyển.
 #[tokio::test]
@@ -450,7 +510,6 @@ async fn ro_ri_giua_khach() {
 /// lỗi với storefront, #246). Postgres từng cho cả hai cùng đọc ngày cũ và cùng phát event.
 #[tokio::test]
 async fn doi_ngay_dat_truoc_dong_thoi_chi_phat_mot_event() {
-    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         let mut body = product_body(tree.a, "PRE-R", "Hàng đặt trước");
@@ -518,6 +577,29 @@ async fn ngon_ngu_theo_khach() {
         assert_eq!(status, StatusCode::CREATED);
         let (status, _) = call(&app, "POST", "/products", "one", Some(product("fr", "O-2"))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    })
+    .await
+    .unwrap();
+}
+
+/// Thành phần combo phải là biến thể người gọi đọc được: người chỉ có quyền ở nút B không đưa được biến thể của nút
+/// A vào combo của mình (nếu được, nút A không xoá được hàng của chính nó vì "đang trong combo").
+#[tokio::test]
+async fn thanh_phan_combo_ngoai_pham_vi_khong_gan_duoc() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let mut body = product_body(tree.b, "BOX-B", "Hộp quà B");
+        body["kind"] = json!("bundle");
+        let (status, made) = call(&app, "POST", "/products", "store_b", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let bundle = made["data"]["variants"][0]["id"].as_str().unwrap().to_owned();
+        let (_, of_a) = create_product(&app, "boss", tree.a, "TEA-A", "Trà A").await;
+        let body = json!({"components": [{"variant_id": of_a, "quantity": 1}]});
+        let (status, problem) =
+            call(&app, "PUT", &format!("/variants/{bundle}/components"), "store_b", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
+        assert_eq!(problem["code"], "catalog.variant_not_found", "{problem}");
     })
     .await
     .unwrap();

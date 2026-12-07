@@ -6,13 +6,12 @@ use std::sync::Arc;
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{
-    Path, PublicCache, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
-};
+use autoxide_kernel::http::{Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::PublicCache;
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 

@@ -3,8 +3,8 @@
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::job::JobStatus;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 

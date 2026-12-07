@@ -9,81 +9,36 @@
 //! Variable naming convention: the industry-standard name if one exists (`DATABASE_URL`), otherwise the
 //! `AUTOXIDE_` prefix (docs/DECISIONS.md).
 
-mod database;
-mod env_example;
-mod http;
-mod log;
-mod manifest;
+pub(crate) mod database;
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub(crate) mod env_example;
+pub(crate) mod http;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod kernel;
+pub(crate) mod log;
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub(crate) mod manifest;
 mod process;
-mod reader;
+pub(crate) mod reader;
 mod setting;
-mod source;
-mod trace;
+pub(crate) mod source;
+pub(crate) mod trace;
 
-pub use database::{DatabaseBackend, DatabaseConfig, DatabaseUrl, redact_password};
-pub use env_example::render_env_example;
-pub use http::{
-    CorsOrigins, HttpConfig, IpRange, RateLimit, RateLimitStore, RequestLogReads, SecurityHeaders,
-};
-pub use log::{LogConfig, LogFormat, LogLevel};
-pub use manifest::render_config_manifest;
-pub use process::{ProcessConfig, ProcessRole};
-pub use reader::{
-    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, Renamed, SettingValue, parse_bool,
-    parse_in_range,
-};
+// Hạng ổn định: những gì một module cần để khai và đọc biến của mình.
+pub use database::DatabaseBackend;
+pub use reader::{ConfigReader, Invalid, parse_bool, parse_in_range};
 pub use setting::Setting;
-pub use source::ConfigSource;
-pub use trace::TraceConfig;
 
-/// The kernel configuration. Each roadmap item adds its own group here.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Config {
-    pub database: DatabaseConfig,
-    pub http: HttpConfig,
-    pub log: LogConfig,
-    pub trace: TraceConfig,
-    pub process: ProcessConfig,
-    /// Multi-tenancy (`AUTOXIDE_TENANCY_*`, step 33).
-    pub tenancy: crate::tenancy::TenancyConfig,
-}
-
-impl Config {
-    /// Reads the kernel configuration. Errors are recorded in `reader`; call [`ConfigReader::finish`] after
-    /// every part (kernel and modules) has been read.
-    pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
-        let database = DatabaseConfig::read(reader);
-        let http = HttpConfig::read(reader);
-        let log = LogConfig::read(reader);
-        let trace = TraceConfig::read(reader);
-        let process = ProcessConfig::read(reader);
-        let tenancy = crate::tenancy::read_setting(reader);
-        Ok(Config {
-            database: database?,
-            http: http?,
-            log: log?,
-            trace: trace?,
-            process: process?,
-            tenancy: tenancy?,
-        })
-    }
-}
-
+// Phần còn lại mở ra ngoài ở `crate::unstable::config` (thử nghiệm: đọc cấu hình của kernel, dựng nguồn biến) và
+// `crate::host::config` (chỉ binary dùng: log, trace, in `.env.example`); trong kernel vẫn viết `crate::config::X`.
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use database::{DatabaseConfig, DatabaseUrl};
+pub(crate) use http::{CorsOrigins, HttpConfig, IpRange, RateLimit, RateLimitStore};
+pub(crate) use http::{RequestLogReads, SecurityHeaders};
+// Trong kernel chỉ test dựng cấu hình kernel (binary dựng qua `unstable::config`).
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn khong_dat_gi_thi_cau_hinh_mac_dinh_hop_le() {
-        // Người lạ clone về chạy ngay được: mọi biến đều có mặc định dùng được.
-        let source = ConfigSource::default();
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-
-        let (config, values) = reader.finish(config).unwrap();
-
-        assert_eq!(config.database.url.backend(), DatabaseBackend::Sqlite);
-        assert!(values.iter().all(|value| value.origin != Origin::Configured));
-    }
-}
+pub(crate) use kernel::Config;
+pub(crate) use process::ProcessConfig;
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use reader::{ConfigError, ConfigErrors, SettingValue};
+pub(crate) use source::ConfigSource;

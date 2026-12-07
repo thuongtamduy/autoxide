@@ -25,10 +25,16 @@ autoxide_kernel::error
 # ---- quyền ----
 autoxide_kernel::access::Principal
 autoxide_kernel::access::Permission
+autoxide_kernel::access::ScopedPermission
 autoxide_kernel::access::Realm
 autoxide_kernel::access::Scope
 autoxide_kernel::access::OrgTarget
 autoxide_kernel::access::ActorKind
+autoxide_kernel::access::Risk
+autoxide_kernel::access::Grant
+autoxide_kernel::access::AccessPath
+autoxide_kernel::access::PrincipalSnapshot
+autoxide_kernel::access::Decision
 
 # ---- truy vấn ----
 autoxide_kernel::db::Record
@@ -48,6 +54,38 @@ autoxide_kernel::db::AllTenants
 autoxide_kernel::db::Executor
 autoxide_kernel::db::TenantKey
 autoxide_kernel::db::is_unique_violation
+# Từ vựng mà chữ ký của các mục trên cần (handle đọc / ghi, phạm vi record, cột, tổng hợp, giá trị); `sql`, `FromRow`,
+# trần thời gian của câu đọc ở `unstable::db`.
+autoxide_kernel::db::Handle
+autoxide_kernel::db::Access
+autoxide_kernel::db::AcceptedBy
+autoxide_kernel::db::InTenant
+autoxide_kernel::db::ControlPlaneOnly
+autoxide_kernel::db::EveryTenant
+autoxide_kernel::db::TenantRead
+autoxide_kernel::db::TenantLatest
+autoxide_kernel::db::Tx
+autoxide_kernel::db::GlobalRead
+autoxide_kernel::db::GlobalTx
+autoxide_kernel::db::AllTenantsTx
+autoxide_kernel::db::MigrationDb
+autoxide_kernel::db::Tenant
+autoxide_kernel::db::Global
+autoxide_kernel::db::HasId
+autoxide_kernel::db::Sub
+autoxide_kernel::db::Selection
+autoxide_kernel::db::Agg
+autoxide_kernel::db::Having
+autoxide_kernel::db::count
+autoxide_kernel::db::count_distinct
+autoxide_kernel::db::max
+autoxide_kernel::db::min
+autoxide_kernel::db::sum
+autoxide_kernel::db::DbValue
+autoxide_kernel::db::Value
+autoxide_kernel::db::Row
+autoxide_kernel::db::Text
+autoxide_kernel::db::Bounds
 
 # ---- migration ----
 autoxide_kernel::migration::Migration
@@ -63,6 +101,8 @@ autoxide_kernel::migration::prelude
 autoxide_kernel::migration::ModuleMigrations
 autoxide_kernel::migration::HelperTable
 autoxide_kernel::migration::helper_tables
+autoxide_kernel::migration::DataUpgrade
+autoxide_kernel::migration::UpgradeContext
 
 # ---- phân trang, vỏ response ----
 autoxide_kernel::pagination::Page
@@ -79,17 +119,22 @@ autoxide_kernel::routes
 autoxide_kernel::async_trait
 autoxide_kernel::http::endpoint
 autoxide_kernel::http::Routes
+autoxide_kernel::http::Endpoint
+autoxide_kernel::http::Deprecation
+autoxide_kernel::http::OpenApiDocument
 autoxide_kernel::http::Schema
 autoxide_kernel::http::Params
 autoxide_kernel::http::Validate
 autoxide_kernel::http::ValidJson
 autoxide_kernel::http::Path
 autoxide_kernel::http::Query
+autoxide_kernel::http::State
 autoxide_kernel::http::Body
 autoxide_kernel::http::Headers
 autoxide_kernel::http::ClientInfo
 autoxide_kernel::http::NoContent
 autoxide_kernel::http::Download
+autoxide_kernel::http::Disposition
 autoxide_kernel::http::Redirect
 autoxide_kernel::http::Queued
 
@@ -101,6 +146,8 @@ autoxide_kernel::event::Actor
 autoxide_kernel::event::Change
 autoxide_kernel::event::Subscription
 autoxide_kernel::event::Delivered
+autoxide_kernel::event::EventHandler
+autoxide_kernel::event::EventScope
 autoxide_kernel::event::outbox_migration
 autoxide_kernel::event::outbox_actor_migration
 autoxide_kernel::event::outbox_access_migration
@@ -109,6 +156,10 @@ autoxide_kernel::job::JobQueue
 autoxide_kernel::job::EnqueueOptions
 autoxide_kernel::job::JobStatus
 autoxide_kernel::job::JobRegistration
+autoxide_kernel::job::Job
+autoxide_kernel::job::JobContext
+autoxide_kernel::job::JobHandler
+autoxide_kernel::job::Schedule
 autoxide_kernel::job::jobs_migration
 autoxide_kernel::job::tenant_table
 
@@ -119,14 +170,22 @@ autoxide_kernel::mcp::PromptArgument
 autoxide_kernel::mcp::PromptArguments
 autoxide_kernel::mcp::PromptMessage
 autoxide_kernel::mcp::McpResource
+autoxide_kernel::mcp::NoInput
+autoxide_kernel::mcp::PageInput
+autoxide_kernel::mcp::Deleted
 
 # ---- cấu hình, bản dịch ----
 autoxide_kernel::config::Setting
 autoxide_kernel::config::ConfigReader
+autoxide_kernel::config::Invalid
+autoxide_kernel::config::parse_in_range
+autoxide_kernel::config::parse_bool
+autoxide_kernel::config::DatabaseBackend
 autoxide_kernel::i18n
 
 # ---- đa khách ----
 autoxide_kernel::tenancy::TenantContext
+autoxide_kernel::tenancy::CrossTenant
 autoxide_kernel::tenancy::TenantId
 autoxide_kernel::tenancy::OrgId
 autoxide_kernel::tenancy::OrgTree
@@ -134,6 +193,9 @@ autoxide_kernel::tenancy::root_of
 autoxide_kernel::tenancy::TenantSeed
 autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
+autoxide_kernel::tenancy::SettingValue
+autoxide_kernel::tenancy::parsed_setting
+autoxide_kernel::tenancy::migration
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData

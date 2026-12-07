@@ -1,9 +1,10 @@
 //! Route REST của định danh (KYC), dưới `/api/v1/compliance`.
 
 use autoxide_kernel::http::{
-    Headers, NoContent, Params, Path, Query, RawBody, Routes, Schema, State, Validate, endpoint,
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, Validate, endpoint,
 };
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::RawBody;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;

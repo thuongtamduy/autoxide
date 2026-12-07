@@ -5,8 +5,8 @@
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
-use autoxide_kernel::access::StepUp;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::access::StepUp;
 
 use super::{Harness, OWNER, on_order, person};
 use crate::runner::{AWAITING_APPROVAL, FAILED, SUCCEEDED};
@@ -82,6 +82,26 @@ async fn tool_khach_danh_dau_cho_duyet() {
         harness.settle().await;
         let run = harness.runs(rule.id).await.remove(0);
         assert_eq!(run.status, AWAITING_APPROVAL);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool chỉ cho phiên đăng nhập của chính người (`not_for_api_keys`): lưu luật bị từ chối ngay, không phải lưu được rồi
+/// lần chạy nào cũng hỏng — luật chạy với dấu `Automation`, không phải phiên của người lưu.
+#[tokio::test]
+async fn luat_khong_dung_tool_chi_cho_phien() {
+    TestDatabase::run(async |test| {
+        let harness = Harness::new(test).await;
+        let refused = harness
+            .rule_by(&harness.owner, on_order(), json!(null), json!([{"tool": "shop.rotate_key"}]))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "validation_failed", "{refused:?}");
+        assert_eq!(refused.fields()[0].code, "automations.session_only", "{refused:?}");
+        // Danh mục việc của luật không liệt kê nó.
+        let catalog = harness.service.catalog(&harness.tenant, &harness.owner).await.unwrap();
+        assert!(catalog.tools.iter().all(|action| action.tool != "shop.rotate_key"));
     })
     .await
     .unwrap();

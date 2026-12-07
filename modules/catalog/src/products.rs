@@ -431,7 +431,7 @@ impl CatalogService {
             };
             transaction.insert(link).exec().await?;
         }
-        self.refresh_readiness(&transaction, &[id]).await?;
+        self.refresh_readiness(&transaction, tenant, &[id]).await?;
         let event = events::ProductCreated(Change::created(snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(id), &event)
@@ -668,15 +668,19 @@ impl CatalogService {
     ) -> Result<ProductRow, Error> {
         after.updated_at = now();
         // `readiness` là cột dẫn xuất: `refresh_readiness` có thể vừa ghi giá trị mới trong cùng transaction (sau khi
-        // người gọi đọc `before`). Lấy giá trị đang có để event và dòng trả về mang đúng nó.
+        // người gọi đọc `before`), và dừng bán hàng không còn đạt. Lấy giá trị đang có để event và dòng trả về mang
+        // đúng nó; trạng thái chỉ lấy khi người gọi không tự đổi trạng thái.
         let current = transaction
             .find::<ProductRow>()
             .filter(ProductRow::ID.eq(after.id))
-            .select((ProductRow::READINESS,))
+            .select((ProductRow::READINESS, ProductRow::STATUS))
             .all()
             .await?;
-        if let Some((readiness,)) = current.into_iter().next() {
+        if let Some((readiness, status)) = current.into_iter().next() {
             after.readiness = readiness;
+            if after.status == before.status {
+                after.status = status;
+            }
         }
         write_product(transaction, before, &after, expected).await?;
         let event = events::ProductUpdated(Change::updated(snapshot(before), snapshot(&after)));
@@ -818,7 +822,8 @@ impl CatalogService {
     /// Khách là sàn (`kernel.business_model = marketplace`)?
     pub(crate) async fn is_marketplace(&self, tenant: &TenantContext) -> Result<bool, Error> {
         let Some(settings) = &self.settings else { return Ok(false) };
-        let model = settings.get(tenant, &autoxide_kernel::tenancy::BUSINESS_MODEL).await?;
+        let model =
+            settings.get(tenant, &autoxide_kernel::unstable::tenancy::BUSINESS_MODEL).await?;
         Ok(model.is_some_and(|value| value.as_str().trim() == "marketplace"))
     }
 

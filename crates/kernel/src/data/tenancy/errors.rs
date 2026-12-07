@@ -4,7 +4,7 @@
 use crate::error::Error;
 
 /// The request's tenant cannot be determined.
-pub fn tenant_required() -> Error {
+pub(crate) fn tenant_required() -> Error {
     Error::bad_request(
         "tenant_required",
         "No customer (tenant) could be told for this request. Send it to the tenant's domain, \
@@ -12,16 +12,16 @@ pub fn tenant_required() -> Error {
     )
 }
 
-pub fn tenant_not_found(tenant: &str) -> Error {
+pub(crate) fn tenant_not_found(tenant: &str) -> Error {
     Error::not_found("tenant_not_found", "There is no tenant `{tenant}`.")
         .with_param("tenant", tenant)
 }
 
-pub fn tenant_suspended() -> Error {
+pub(crate) fn tenant_suspended() -> Error {
     Error::forbidden("tenant_suspended", "This tenant is suspended. Contact the service provider.")
 }
 
-pub fn tenant_read_only() -> Error {
+pub(crate) fn tenant_read_only() -> Error {
     Error::forbidden(
         "tenant_read_only",
         "This tenant is read-only for now: its data can be read and exported, but not \
@@ -29,7 +29,7 @@ pub fn tenant_read_only() -> Error {
     )
 }
 
-pub fn tenant_maintenance(seconds: u64) -> Error {
+pub(crate) fn tenant_maintenance(seconds: u64) -> Error {
     Error::unavailable(
         "tenant_maintenance",
         "The data of this tenant is under maintenance. Retry in {seconds} seconds.",
@@ -38,7 +38,7 @@ pub fn tenant_maintenance(seconds: u64) -> Error {
     .with_retry_after(seconds)
 }
 
-pub fn tenant_mismatch() -> Error {
+pub(crate) fn tenant_mismatch() -> Error {
     Error::forbidden(
         "tenant_mismatch",
         "The credentials belong to another tenant than the one this request is for.",
@@ -47,7 +47,7 @@ pub fn tenant_mismatch() -> Error {
 
 /// The request came from the web origin (`Origin`) of one tenant's verified domain but acts for another
 /// tenant: a page on a tenant's domain may only call the API as that tenant.
-pub fn tenant_origin_mismatch() -> Error {
+pub(crate) fn tenant_origin_mismatch() -> Error {
     Error::forbidden(
         "tenant_origin_mismatch",
         "This request comes from a web page on another tenant's domain. A page on a tenant's \
@@ -56,11 +56,11 @@ pub fn tenant_origin_mismatch() -> Error {
     )
 }
 
-pub fn tenant_platform_only() -> Error {
+pub(crate) fn tenant_platform_only() -> Error {
     Error::forbidden("tenant_platform_only", "Only administrators of the platform can do this.")
 }
 
-pub fn tenant_single_mode() -> Error {
+pub(crate) fn tenant_single_mode() -> Error {
     Error::conflict(
         "tenant_single_mode",
         "This installation runs in single-tenant mode; set AUTOXIDE_TENANCY_MODE=multi to add \
@@ -68,12 +68,12 @@ pub fn tenant_single_mode() -> Error {
     )
 }
 
-pub fn tenant_placement_taken(placement: &str) -> Error {
+pub(crate) fn tenant_placement_taken(placement: &str) -> Error {
     Error::conflict("tenant_placement_taken", "There is already a placement named `{placement}`.")
         .with_param("placement", placement)
 }
 
-pub fn tenant_placement_behind(placement: &str) -> Error {
+pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
     Error::conflict(
         "tenant_placement_behind",
         "The placement `{placement}` has migrations to apply: run `autoxide migrate up --all` \
@@ -82,7 +82,7 @@ pub fn tenant_placement_behind(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
-pub fn tenant_residency_violation(country: &str) -> Error {
+pub(crate) fn tenant_residency_violation(country: &str) -> Error {
     Error::conflict(
         "tenant_residency_violation",
         "The tenant must keep its data in {country}; this placement does not meet that (its \
@@ -97,7 +97,7 @@ pub fn tenant_slug_taken(slug: &str) -> Error {
         .with_param("slug", slug)
 }
 
-pub fn tenant_setting_unknown(name: &str) -> Error {
+pub(crate) fn tenant_setting_unknown(name: &str) -> Error {
     Error::new(
         crate::error::ErrorKind::Validation,
         "tenant_setting_unknown",
@@ -106,12 +106,12 @@ pub fn tenant_setting_unknown(name: &str) -> Error {
     .with_param("name", name)
 }
 
-pub fn tenant_placement_not_found(placement: &str) -> Error {
+pub(crate) fn tenant_placement_not_found(placement: &str) -> Error {
     Error::not_found("tenant_placement_not_found", "There is no placement `{placement}`.")
         .with_param("placement", placement)
 }
 
-pub fn tenant_placement_storage_in_use(placement: &str, tenants: u64) -> Error {
+pub(crate) fn tenant_placement_storage_in_use(placement: &str, tenants: u64) -> Error {
     Error::conflict(
         "tenant_placement_storage_in_use",
         "{tenants} tenant(s) keep their data on the placement `{placement}`; changing its file \
@@ -122,7 +122,7 @@ pub fn tenant_placement_storage_in_use(placement: &str, tenants: u64) -> Error {
     .with_param("tenants", tenants)
 }
 
-pub fn tenant_domain_invalid(domain: &str) -> Error {
+pub(crate) fn tenant_domain_invalid(domain: &str) -> Error {
     // Giá trị do client gửi: chỉ nhắc lại phần đầu.
     let shown: String = domain.chars().take(100).collect();
     Error::new(
@@ -135,19 +135,19 @@ pub fn tenant_domain_invalid(domain: &str) -> Error {
     .with_param("domain", shown)
 }
 
-pub fn tenant_domain_taken(domain: &str) -> Error {
+pub(crate) fn tenant_domain_taken(domain: &str) -> Error {
     Error::conflict("tenant_domain_taken", "The domain `{domain}` belongs to another tenant.")
         .with_param("domain", domain)
 }
 
-pub fn tenant_domain_not_found() -> Error {
+pub(crate) fn tenant_domain_not_found() -> Error {
     Error::not_found(
         "tenant_domain_not_found",
         "This domain is not one of the current tenant's domains.",
     )
 }
 
-pub fn tenant_domain_revoked() -> Error {
+pub(crate) fn tenant_domain_revoked() -> Error {
     Error::conflict(
         "tenant_domain_revoked",
         "This domain was removed from the tenant and cannot be changed. Add it again with \
@@ -160,7 +160,7 @@ pub fn tenant_domain_dns_failed(error: &str) -> Error {
         .with_param("error", error)
 }
 
-pub fn tenant_moving() -> Error {
+pub(crate) fn tenant_moving() -> Error {
     Error::conflict(
         "tenant_moving",
         "The tenant is being moved to another placement. Wait until the move is done, or \
@@ -168,14 +168,14 @@ pub fn tenant_moving() -> Error {
     )
 }
 
-pub fn tenant_move_platform() -> Error {
+pub(crate) fn tenant_move_platform() -> Error {
     Error::conflict(
         "tenant_move_platform",
         "The platform tenant always keeps its data on the placement `main`; it cannot be moved.",
     )
 }
 
-pub fn tenant_move_same_placement(placement: &str) -> Error {
+pub(crate) fn tenant_move_same_placement(placement: &str) -> Error {
     Error::conflict(
         "tenant_move_same_placement",
         "The tenant already keeps its data on the placement `{placement}`.",
@@ -183,7 +183,7 @@ pub fn tenant_move_same_placement(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
-pub fn tenant_move_not_active(status: &str) -> Error {
+pub(crate) fn tenant_move_not_active(status: &str) -> Error {
     Error::conflict(
         "tenant_move_not_active",
         "Only an active tenant can be moved; this one is `{status}`.",
@@ -191,7 +191,7 @@ pub fn tenant_move_not_active(status: &str) -> Error {
     .with_param("status", status)
 }
 
-pub fn tenant_move_running(placement: &str) -> Error {
+pub(crate) fn tenant_move_running(placement: &str) -> Error {
     Error::conflict(
         "tenant_move_running",
         "A move of this tenant to the placement `{placement}` is running now. Follow it with \
@@ -200,7 +200,7 @@ pub fn tenant_move_running(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
-pub fn tenant_move_unfinished(placement: &str) -> Error {
+pub(crate) fn tenant_move_unfinished(placement: &str) -> Error {
     Error::conflict(
         "tenant_move_unfinished",
         "A move of this tenant to the placement `{placement}` stopped before the end. Resume \
@@ -210,7 +210,7 @@ pub fn tenant_move_unfinished(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
-pub fn tenant_move_not_abortable() -> Error {
+pub(crate) fn tenant_move_not_abortable() -> Error {
     Error::conflict(
         "tenant_move_not_abortable",
         "The tenant already uses its new placement; the move only has to clean the old one. \
@@ -218,7 +218,7 @@ pub fn tenant_move_not_abortable() -> Error {
     )
 }
 
-pub fn tenant_move_schema_differs(placement: &str, pending: usize) -> Error {
+pub(crate) fn tenant_move_schema_differs(placement: &str, pending: usize) -> Error {
     Error::conflict(
         "tenant_move_schema_differs",
         "The placement `{placement}` has {pending} migration(s) not applied: run \
@@ -228,7 +228,7 @@ pub fn tenant_move_schema_differs(placement: &str, pending: usize) -> Error {
     .with_param("pending", pending)
 }
 
-pub fn tenant_move_same_database(placement: &str) -> Error {
+pub(crate) fn tenant_move_same_database(placement: &str) -> Error {
     Error::conflict(
         "tenant_move_same_database",
         "The placement `{placement}` is the same database as the tenant's current one; moving \
@@ -237,7 +237,7 @@ pub fn tenant_move_same_database(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
-pub fn tenant_move_unreachable(placement: &str, error: &str) -> Error {
+pub(crate) fn tenant_move_unreachable(placement: &str, error: &str) -> Error {
     Error::unavailable(
         "tenant_move_unreachable",
         "Cannot reach the database of the placement `{placement}`: {error}",
@@ -246,7 +246,7 @@ pub fn tenant_move_unreachable(placement: &str, error: &str) -> Error {
     .with_param("error", error)
 }
 
-pub fn tenant_move_storage_unavailable(placement: &str, error: &str) -> Error {
+pub(crate) fn tenant_move_storage_unavailable(placement: &str, error: &str) -> Error {
     Error::unavailable(
         "tenant_move_storage_unavailable",
         "Cannot reach the file storage of the placement `{placement}`: {error}",
@@ -255,7 +255,7 @@ pub fn tenant_move_storage_unavailable(placement: &str, error: &str) -> Error {
     .with_param("error", error)
 }
 
-pub fn tenant_move_busy(jobs: u64) -> Error {
+pub(crate) fn tenant_move_busy(jobs: u64) -> Error {
     Error::unavailable(
         "tenant_move_busy",
         "{jobs} job(s) or event(s) of the tenant are still being run at the old placement. \
@@ -264,7 +264,7 @@ pub fn tenant_move_busy(jobs: u64) -> Error {
     .with_param("jobs", jobs)
 }
 
-pub fn tenant_move_count_mismatch(table: &str, source: u64, target: u64) -> Error {
+pub(crate) fn tenant_move_count_mismatch(table: &str, source: u64, target: u64) -> Error {
     Error::conflict(
         "tenant_move_count_mismatch",
         "After copying, `{table}` has {target} row(s) of the tenant at the new placement and \
@@ -276,11 +276,11 @@ pub fn tenant_move_count_mismatch(table: &str, source: u64, target: u64) -> Erro
     .with_param("target", target)
 }
 
-pub fn tenant_move_not_found(id: &str) -> Error {
+pub(crate) fn tenant_move_not_found(id: &str) -> Error {
     Error::not_found("tenant_move_not_found", "The tenant has no move `{id}`.").with_param("id", id)
 }
 
-pub fn tenant_purge_current(placement: &str) -> Error {
+pub(crate) fn tenant_purge_current(placement: &str) -> Error {
     Error::conflict(
         "tenant_purge_current",
         "The placement `{placement}` keeps the tenant's live data; only a copy left on \

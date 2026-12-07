@@ -64,15 +64,16 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
             .await
             .unwrap();
         let jobs = queue.lock().unwrap().clone().unwrap();
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-            .default_tenant();
+        let tenant =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+                .default_tenant();
         let transaction = tenant.db().begin_write().await.unwrap();
         let id = jobs
             .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default().max_attempts(1))
             .await
             .unwrap()
             .unwrap();
-        autoxide_kernel::job::runs::track(
+        autoxide_kernel::unstable::job::runs::track(
             &transaction,
             &tenant,
             "demo",
@@ -143,8 +144,9 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
             .await
             .unwrap();
         let jobs = queue.lock().unwrap().clone().unwrap();
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-            .default_tenant();
+        let tenant =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+                .default_tenant();
         let mut ids = Vec::new();
         for index in 0..5u128 {
             let transaction = tenant.db().begin_write().await.unwrap();
@@ -155,7 +157,7 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
                 .unwrap();
             // Hai job đầu do `clerk` (user 2) yêu cầu, còn lại của người khác.
             let by = if index < 2 { 2 } else { 3 };
-            autoxide_kernel::job::runs::track(
+            autoxide_kernel::unstable::job::runs::track(
                 &transaction,
                 &tenant,
                 "demo",

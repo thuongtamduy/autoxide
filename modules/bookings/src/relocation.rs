@@ -2,7 +2,7 @@
 //! dịch vụ, tài nguyên và lượt đặt theo nút; bảng con đi theo dòng cha; mã xác minh của khách vãng
 //! lai là dữ liệu tạm, không đi đâu cả.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

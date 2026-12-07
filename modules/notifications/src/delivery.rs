@@ -188,15 +188,29 @@ impl NotificationsService {
         let Some(page) = page else {
             return Ok(None);
         };
-        let raw = autoxide_kernel::secret::random_token(32)?;
-        let transaction = tenant.db().begin_write().await?;
-        transaction
-            .update::<Message>()
-            .set(Message::UNSUBSCRIBE_TOKEN_HASH, Some(autoxide_kernel::secret::sha256(&raw)))
-            .filter(Message::ID.eq(row.id))
-            .exec()
-            .await?;
-        transaction.commit().await?;
+        // Token suy ra từ khoá bí mật và ID tin (HMAC): mỗi lần thử gửi lại của cùng tin ra đúng token đó. Token
+        // ngẫu nhiên mới mỗi lần sẽ đè dấu vết của lần trước, trong khi thư đã đi (bộ gửi chống trùng giữ thân thư
+        // đầu tiên) mang token cũ — link huỷ nhận trong thư thật thành vô hiệu.
+        let raw = match &self.secret {
+            Some(secret) => {
+                let key = secret
+                    .derive_for(tenant.id(), &format!("notifications.unsubscribe\0{}", row.id))
+                    .await?;
+                key.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+            }
+            None => autoxide_kernel::secret::random_token(32)?,
+        };
+        let hash = autoxide_kernel::secret::sha256(&raw);
+        if row.unsubscribe_token_hash.as_deref() != Some(hash.as_str()) {
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<Message>()
+                .set(Message::UNSUBSCRIBE_TOKEN_HASH, Some(hash))
+                .filter(Message::ID.eq(row.id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+        }
         let token = autoxide_kernel::unstable::tenancy::link_token(tenant, &raw);
         Ok(Some(page.replace("{token}", &token)))
     }

@@ -82,11 +82,20 @@ fn chuoi_khac_va_so_giay_giong_chrono() {
     }
 }
 
+// Chuỗi UTC `…Z` của `chrono` cắt về micro giây: kernel cắt đầu vào về độ chính xác Postgres lưu (chrono giữ nano).
+fn to_micros(utc: &str) -> String {
+    match utc.strip_suffix('Z').and_then(|rest| rest.split_once('.')) {
+        Some((head, fraction)) if fraction.len() > 6 => format!("{head}.{}Z", &fraction[..6]),
+        _ => utc.to_owned(),
+    }
+}
+
 #[test]
 fn doc_json_nhu_chrono() {
     for row in rows("json_inputs") {
         let ours: Option<Timestamp> = serde_json::from_value(row["input"].clone()).ok();
-        assert_eq!(ours.map(Timestamp::to_json_string).as_deref(), text(&row["utc"]), "{row}");
+        let expected = text(&row["utc"]).map(to_micros);
+        assert_eq!(ours.map(Timestamp::to_json_string), expected, "{row}");
     }
 }
 
@@ -94,7 +103,8 @@ fn doc_json_nhu_chrono() {
 fn doc_rfc3339_chat_nhu_chrono() {
     for row in rows("rfc3339_inputs") {
         let ours = Timestamp::parse_rfc3339(row["input"].as_str().unwrap()).ok();
-        assert_eq!(ours.map(Timestamp::to_json_string).as_deref(), text(&row["utc"]), "{row}");
+        let expected = text(&row["utc"]).map(to_micros);
+        assert_eq!(ours.map(Timestamp::to_json_string), expected, "{row}");
     }
 }
 
@@ -316,4 +326,30 @@ fn cat_theo_don_vi_cua_kernel() {
     }
     let before: Timestamp = "1969-12-31T23:59:58.5Z".parse().unwrap();
     assert_eq!(before.truncate_to(TimeUnit::Second).to_json_string(), "1969-12-31T23:59:59Z");
+}
+
+// Đầu vào giữ nano giây thì cắt về micro giây (Postgres làm tròn phần còn lại, SQLite giữ: hai database lệch nhau); năm
+// 0 hay âm bị từ chối (Postgres không có năm 0, không đọc năm âm); cộng / trừ tràn kẹp về MIN / MAX, không panic.
+#[test]
+fn dau_vao_cat_micro_giay_va_nam_tu_1() {
+    let at: Timestamp = "2026-01-01T00:00:00.999999999Z".parse().unwrap();
+    assert_eq!(at.to_json_string(), "2026-01-01T00:00:00.999999Z");
+    let json: Timestamp = serde_json::from_str("\"2026-01-01T00:00:00.9999995Z\"").unwrap();
+    assert_eq!(json, at);
+    for bad in [
+        "0000-12-31T23:00:00Z",
+        "0000-12-31T23:59:59.5Z",
+        "-000001-01-01T00:00:00Z",
+        "0001-01-01T00:30:00+01:00",
+    ] {
+        assert!(bad.parse::<Timestamp>().is_err(), "{bad}");
+    }
+    assert!("0001-01-01T00:00:00Z".parse::<Timestamp>().is_ok());
+    assert!("0000-01-01".parse::<Date>().is_err());
+    assert!("0001-01-01".parse::<Date>().is_ok());
+    let hour = jiff::SignedDuration::from_hours(1);
+    assert_eq!(Timestamp::MAX + hour, Timestamp::MAX);
+    assert_eq!(Timestamp::MIN - hour, Timestamp::MIN);
+    assert_eq!(Timestamp::MIN + -hour, Timestamp::MIN);
+    assert_eq!(Timestamp::MAX - -hour, Timestamp::MAX);
 }

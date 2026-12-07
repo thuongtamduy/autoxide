@@ -10,19 +10,22 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::access::{Authenticator, Permission, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::http::{self, Deprecation};
+use autoxide_kernel::http::Deprecation;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use axum::Router;
 use axum::body::Body;
@@ -136,7 +139,7 @@ impl Authenticator for FakeAuthenticator {
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         match authorization {
             Some("Bearer admin") => Ok(Principal::new(
@@ -169,13 +172,16 @@ async fn start(db: &Database, second_migration: bool) -> (Modules, Router) {
     let mut reader = ConfigReader::new(&source);
     let config = HttpConfig::read(&mut reader);
     let config = reader.finish(config).unwrap().0;
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .translations(modules.translations().clone());
-    let router = http::build(
+    let router = autoxide_kernel::unstable::http::build(
         &config,
-        http::health_routes(db.clone(), http::Draining::default()),
+        autoxide_kernel::host::http::health_routes(
+            db.clone(),
+            autoxide_kernel::host::http::Draining::default(),
+        ),
         modules.routes(),
         extras,
     )

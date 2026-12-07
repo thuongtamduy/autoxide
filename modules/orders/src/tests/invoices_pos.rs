@@ -684,3 +684,40 @@ async fn tien_te_cua_ca_la_tien_te_cua_cua_hang() {
     .await
     .unwrap();
 }
+
+/// Hai dòng POS cùng biến thể: kết quả thuế gắn theo khoá dòng (= biến thể) nên dòng sau từng mất thuế.
+/// Bây giờ bị từ chối 422 (gộp số lượng vào một dòng).
+#[tokio::test]
+async fn ban_tai_quay_hai_dong_cung_bien_the_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let shop = &world.shop;
+        let tea = shop.catalog.add(shop.tree.a, 45_000);
+        shop.inventory.stock(shop.tree.a, tea, 10);
+        let shift = open_shift(shop, "boss").await;
+        let lines = json!([{"variant_id": tea, "quantity": 1}, {"variant_id": tea, "quantity": 1}]);
+        let (status, quoted) = Call::as_user(shop, "cashier_a")
+            .send("POST", "/pos/quote", Some(json!({"shift_id": shift, "lines": lines})))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{quoted}");
+        assert_eq!(quoted["errors"][0]["field"], "lines[1].variant_id", "{quoted}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lỗi tạm của `invoices` (chứng từ gốc đang gửi cơ quan thuế: `invoices.correction_pending`) phải để event thử lại,
+/// không bị nuốt như lỗi "không sửa được"; điều chỉnh vượt chứng từ gốc thì coi như không sửa được (có báo).
+#[test]
+fn loi_tam_cua_hoa_don_de_event_thu_lai() {
+    let order = Uuid::now_v7();
+    let conflict = |code: &str| Err(Error::conflict(code.to_owned(), "x"));
+    assert!(
+        crate::invoicing::skip_unfixable(conflict("invoices.correction_pending"), order).is_err()
+    );
+    assert!(
+        crate::invoicing::skip_unfixable(conflict("invoices.adjustment_exceeds_original"), order)
+            .is_ok()
+    );
+    assert!(crate::invoicing::skip_unfixable(conflict("invoices.not_correctable"), order).is_ok());
+}

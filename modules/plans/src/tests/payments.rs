@@ -2,6 +2,7 @@
 //! trả. `ledger` ghi nhận cả khoản thu thiếu (đối soát `accept_received`), nên event có thể mang số
 //! nhỏ hơn số của kỳ.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::money::Money;
@@ -53,9 +54,15 @@ async fn renewal(app: &TestApp) -> Value {
     periods["data"].as_array().unwrap().iter().find(|p| p["kind"] == "renewal").unwrap().clone()
 }
 
+/// Kỳ thanh toán `id` của `acme`.
+async fn period(app: &TestApp, id: Uuid) -> Value {
+    let periods = ok(app, Method::GET, "/plans/billing-periods", "owner", None).await;
+    let id = id.to_string();
+    periods["data"].as_array().unwrap().iter().find(|p| p["id"] == id.as_str()).unwrap().clone()
+}
+
 /// Câu SQL không tham số trên database của khách vận hành (bảng hàng đợi của kernel).
 async fn sql_tenant(app: &TestApp, text: &str) {
-    use autoxide_kernel::db::Queries as _;
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();
     transaction.commit().await.unwrap();
@@ -63,7 +70,6 @@ async fn sql_tenant(app: &TestApp, text: &str) {
 
 /// Lượt giao event chưa thành công (chờ thử lại hay đã vào dead-letter) của module `plans` ở khách vận hành.
 async fn failed_deliveries(app: &TestApp) -> i64 {
-    use autoxide_kernel::db::Queries as _;
     // Qua đường ghi (transaction ngắn chỉ đọc), như trước.
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     let rows: Vec<(i64,)> = transaction
@@ -273,7 +279,7 @@ async fn huy_ky_thi_huy_luot_thu_va_hoan_tien_ve_sau() {
         succeed_payment(&ledger, &operator, id, late, full).await;
         succeed_payment(&ledger, &operator, id, late, full).await;
         deliver(&app).await;
-        assert_eq!(renewal(&app).await["status"], "void");
+        assert_eq!(period(&app, id).await["status"], "void");
         assert_eq!(ledger.refunded(late), 199_000, "hoàn một lần dù event đến hai lần");
         assert!(ledger.kept().is_empty());
 

@@ -20,7 +20,7 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::einvoice::{
-    EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
+    AdjustmentDirection, EInvoice, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
     EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
 };
 use autoxide_kernel::unstable::numbering;
@@ -30,13 +30,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::{Buyer, Document, NewDocument, NewDocumentLine, is_sales_kind};
+use crate::api::{Buyer, Document, is_sales_kind};
 use crate::documents::{lock_document, saved_one};
 use crate::entity::{document, line, series};
 use crate::events;
-use crate::permissions::{CORRECT, ISSUE, READ};
+use crate::permissions::{ISSUE, READ};
 use crate::service::{
-    InvoicesService, describe, describe_fresh, document_not_found, fresh, mandate_missing, money,
+    InvoicesService, describe_fresh, document_not_found, fresh, mandate_missing, money,
     no_active_series, now, retention_until, series_inactive, series_not_found,
 };
 
@@ -95,17 +95,6 @@ pub(crate) struct FxSnapshot {
     pub rate_id: Uuid,
     /// Tổng tiền của chứng từ quy ra tiền của sổ.
     pub base_total: Money,
-}
-
-/// Trạng thái của chứng từ còn thay thế / điều chỉnh được.
-pub(crate) const CORRECTABLE: [&str; 3] = ["issued", "submitting", "accepted"];
-
-pub(crate) fn not_correctable(status: &str) -> Error {
-    Error::conflict(
-        "invoices.not_correctable",
-        "Only an issued document can be adjusted or replaced (this one is `{status}`).",
-    )
-    .with_param("status", status)
 }
 
 fn rate_missing(base: Currency, quote: Currency, on: Date) -> Error {
@@ -378,7 +367,9 @@ impl InvoicesService {
                     .set(document::Model::NUMBER, Some(number))
                     .set(document::Model::STATUS, "issued".to_owned())
                     .set(document::Model::ISSUE_DATE, Some(issue_date))
-                    .set(document::Model::RETENTION_UNTIL, Some(retention_until(issue_date)))
+                    // Hạn lưu tính từ ngày lập thật (hôm nay) khi `issue_date` người gọi khai lùi về trước: không thì một chứng
+                    // từ ghi ngày cũ hết hạn lưu ngay và bị ẩn danh / xoá trước 10 năm (Luật Kế toán 88/2015 Điều 41).
+                    .set(document::Model::RETENTION_UNTIL, Some(retention_until(issue_date.max(today))))
                     .set(document::Model::SELLER, seller.to_string());
                 if let Some(fx) = fx {
                     // Quy đổi từ đúng tổng sẽ lưu (tính lại, hay tổng đang khoá), không từ tổng đọc ngoài
@@ -412,24 +403,26 @@ impl InvoicesService {
                     // `cancelled` và không phát hành — không thì doanh thu bị ghi hai lần. Câu
                     // `UPDATE` có điều kiện khoá dòng gốc trên Postgres: bên sau chờ bên trước
                     // commit rồi xét lại điều kiện.
-                    let corrected = transaction
+                    // Khoá dòng gốc rồi xét: bên sau chờ bên trước commit rồi thấy trạng thái mới.
+                    let found = lock_document(&transaction, original).await?;
+                    crate::corrections::check_correctable(&transaction, &found, relation).await?;
+                    if relation == "adjustment" {
+                        crate::corrections::check_decrease_within(
+                            &transaction,
+                            &found,
+                            Some(saved.id),
+                            &saved.direction,
+                            saved.total_minor,
+                        )
+                        .await?;
+                    }
+                    transaction
                         .update::<document::Model>()
                         .set(document::Model::STATUS, status.to_owned())
                         .set(document::Model::UPDATED_AT, at)
                         .filter(document::Model::ID.eq(original))
-                        .filter(document::Model::STATUS.is_in(CORRECTABLE.map(str::to_owned)))
                         .exec()
                         .await?;
-                    if corrected == 0 {
-                        let now_status = transaction
-                            .find::<document::Model>()
-                            .filter(document::Model::ID.eq(original))
-                            .one()
-                            .await?
-                            .map(|row| row.status)
-                            .unwrap_or_default();
-                        return Err(not_correctable(&now_status));
-                    }
                     let event = events::DocumentCorrected {
                         document_id: original,
                         org_id: saved.org_id,
@@ -466,14 +459,34 @@ impl InvoicesService {
             self.reverse_posting(tenant, original, &format!("invoices:{original}:replaced"))
                 .await?;
         }
-        if let Some(entry) = issue_entry(row)? {
+        if !books(row) {
+            return Ok(());
+        }
+        let excise = Self::excise_of(tenant, row.id).await?;
+        if let Some(entry) = issue_entry(row, excise)? {
             self.ledger.post(tenant, Actor::system(), entry).await?;
         }
         Ok(())
     }
 
+    /// Tổng TTĐB của các dòng chứng từ `id` (đã nằm trong thành tiền chưa thuế), đọc bản commit mới nhất — chứng từ vừa
+    /// phát hành (dòng tính lại ngay trong transaction phát hành).
+    async fn excise_of(tenant: &TenantContext, id: Uuid) -> Result<i64, Error> {
+        let rows: Vec<(i64,)> = tenant
+            .db()
+            .read_latest()
+            .find::<line::Model>()
+            .filter(line::Model::DOCUMENT_ID.eq(id))
+            .select((line::Model::EXCISE_MINOR,))
+            .all()
+            .await?;
+        rows.into_iter()
+            .try_fold(0_i64, |sum, (excise,)| sum.checked_add(excise))
+            .ok_or_else(|| Error::internal("the excise tax of a document overflows"))
+    }
+
     /// Đảo bút toán phát hành của chứng từ `original` (huỷ, thay thế).
-    async fn reverse_posting(
+    pub(crate) async fn reverse_posting(
         &self,
         tenant: &TenantContext,
         original: Uuid,
@@ -489,7 +502,11 @@ impl InvoicesService {
             .ok_or_else(document_not_found)?;
         // Cùng `reference` + cùng nội dung → `dyn Ledger::post` trả lại bút toán đã ghi (không ghi
         // thêm): lấy ID bút toán gốc mà không đọc bảng của `ledger`.
-        let Some(entry) = issue_entry(&found)? else { return Ok(()) };
+        if !books(&found) {
+            return Ok(());
+        }
+        let excise = Self::excise_of(tenant, found.id).await?;
+        let Some(entry) = issue_entry(&found, excise)? else { return Ok(()) };
         let posted = self.ledger.post(tenant, Actor::system(), entry).await?;
         let entry = match posted {
             Submitted::Created(entry) | Submitted::Replayed(entry) => entry.id,
@@ -534,6 +551,14 @@ impl InvoicesService {
             read.find::<line::Model>().filter(line::Model::DOCUMENT_ID.eq(row.id)).all().await?;
         let mut items = Vec::with_capacity(lines.len());
         let mut totals: Vec<EInvoiceTaxTotal> = Vec::new();
+        // Chứng từ điều chỉnh giảm: mọi dòng là số giảm (số tiền lưu là độ lớn, hướng ở `direction`). Hợp đồng nêu hướng
+        // theo dòng; trước đây không truyền nên nhà cung cấp nhận thành điều chỉnh TĂNG.
+        let adjustment =
+            if row.relation.as_deref() == Some("adjustment") && row.direction == "decrease" {
+                AdjustmentDirection::Decrease
+            } else {
+                AdjustmentDirection::Increase
+            };
         for item in lines.iter().filter(|item| item.kind != "note") {
             let net = Money::new(item.net_minor, currency);
             let tax = Money::new(item.tax_minor, currency);
@@ -544,8 +569,15 @@ impl InvoicesService {
                 Money::new(item.discount_minor, currency),
                 net,
                 Money::new(item.total_minor, currency),
+                Money::new(item.excise_minor, currency),
                 item.tax_inclusive.unwrap_or(row.prices_include_tax),
             )?;
+            // Chiết khấu gửi đi = đơn giá chưa thuế × số lượng − tiền trước thuế: gồm chiết khấu của dòng và phần làm tròn
+            // lên đơn giá chưa thuế của dòng nhập giá gồm thuế, để nhà cung cấp tính lại đúng `net` (không lệch đồng nào).
+            let quantity = autoxide_kernel::unstable::decimal::from_column(&item.quantity)?;
+            let gross = unit_price
+                .apply_rate(quantity, autoxide_kernel::unstable::decimal::Rounding::HalfUp)?;
+            let discount = gross.checked_sub(net)?;
             items.push(
                 EInvoiceLine::new(
                     item.line_no,
@@ -554,7 +586,9 @@ impl InvoicesService {
                     unit_price,
                     net,
                     tax,
-                )
+                )?
+                .discount(discount)
+                .adjustment(adjustment)
                 .unit(item.unit.clone())
                 .rate_percent(item.rate_percent.clone())
                 .not_declared(item.vat_not_declared),
@@ -630,6 +664,13 @@ impl InvoicesService {
             currency,
         )
         .series(symbol, row.number)
+        // Tỉ giá sang đồng Việt Nam của chứng từ ngoại tệ (ảnh chụp lúc phát hành, khi sổ ghi bằng VND).
+        .exchange_rate(match (&row.exchange_rate, row.base_currency.as_deref()) {
+            (Some(rate), Some("VND")) if currency != Currency::VND => {
+                Some(autoxide_kernel::unstable::decimal::from_column(rate)?)
+            }
+            _ => None,
+        })
         .lines(items, totals)
         .on_behalf_of(on_behalf_of)
         .related(related))
@@ -838,216 +879,25 @@ impl InvoicesService {
         let name = found.einvoice_provider.unwrap_or_default();
         self.provider(&name)?.download(tenant.id(), &provider_ref, format).await
     }
-
-    // ---- Huỷ, điều chỉnh, thay thế ---------------------------------------------------------------
-
-    /// Huỷ chứng từ đã phát hành (`dyn Invoices`).
-    pub(crate) async fn cancel(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        id: Uuid,
-        reason: String,
-    ) -> Result<Document, Error> {
-        let reason = reason.trim().to_owned();
-        if !(1..=500).contains(&reason.chars().count()) {
-            return Err(Error::validation(vec![FieldError::new(
-                "reason",
-                "length",
-                "must be 1 to 500 characters long",
-            )]));
-        }
-        let db = tenant.db();
-        let row = db
-            .read()
-            .find::<document::Model>()
-            .filter(document::Model::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(document_not_found)?;
-        match row.status.as_str() {
-            "cancelled" => {
-                // Lần trước đã ghi `cancelled` nhưng đảo bút toán (sau commit) có thể đã hỏng (lỗi tạm, kỳ sổ đã
-                // khoá…): gọi lại mỗi lần — `ledger` trả lại theo `reference`, `already_reversed` là xong.
-                self.reverse_posting(tenant, id, &format!("invoices:{id}:cancelled")).await?;
-                return describe(&db.read(), row).await;
-            }
-            "issued" | "submitting" | "accepted" | "rejected" => {}
-            _ => {
-                return Err(Error::conflict(
-                    "invoices.not_cancellable",
-                    "A document in status `{status}` cannot be cancelled.",
-                )
-                .with_param("status", row.status));
-            }
-        }
-        // Hoá đơn điện tử đã (hay sắp) gửi cơ quan thuế: luật của vùng thuế có thể cấm huỷ — Việt Nam từ
-        // 01/6/2025 (NĐ 70/2025), từ 01/7/2026 TT 91/2026 Điều 10, chỉ điều chỉnh hay thay thế (LG-9). Bị cơ quan thuế từ chối thì chưa có hoá đơn
-        // hợp lệ nào, huỷ ở đây không cần báo nhà cung cấp.
-        let provider = match row.series_id {
-            Some(series_id) => db
-                .read()
-                .find::<series::Model>()
-                .filter(series::Model::ID.eq(series_id))
-                .one()
-                .await?
-                .and_then(|found| found.einvoice_provider),
-            None => None,
-        };
-        if let Some(name) = provider.filter(|_| row.status != "rejected") {
-            let seller = OrgId::from_uuid(row.on_behalf_of_org_id.unwrap_or(row.org_id));
-            // Luật áp ở thời điểm huỷ (chặt hơn: hoá đơn lập trước mốc vẫn không huỷ được sau mốc) — ngày
-            // thuế của lúc này, theo múi giờ vùng thuế (TT 91/2026 Điều 24 khoản 2: hoá đơn lập theo NĐ 123 / 70
-            // cũng chỉ điều chỉnh hay thay thế — do AI rà 03/12/2026).
-            let on = self.tax.tax_date(tenant, seller, Timestamp::now()).await?;
-            if let Some(basis) = self.tax.einvoice_cancel_forbidden(tenant, seller, on).await? {
-                return Err(einvoice_not_cancellable(basis));
-            }
-            // Ngoài transaction: báo nhà cung cấp.
-            if let Some(provider_ref) = &row.provider_ref {
-                self.provider(&name)?
-                    .cancel(tenant.id(), &EInvoiceCancel::new(provider_ref.clone(), reason.clone()))
-                    .await
-                    // Nhà cung cấp không có lệnh huỷ (SePay eInvoice): thường gặp khi người bán chưa có hồ sơ thuế
-                    // nên quy tắc cấm huỷ của vùng thuế chưa áp — báo rõ đường điều chỉnh / thay thế (kiểm độc
-                    // lập #575, N2) thay vì `einvoice.not_supported` khó hiểu.
-                    .map_err(|error| provider_cancel_error(error, &name))?;
-            }
-        }
-        let (outbox, seen) = (&self.outbox, &row.status);
-        let saved = db
-            .write_with_retry(move || async move {
-                let transaction = db.begin_write().await?;
-                let row = lock_document(&transaction, id).await?;
-                if row.status == "cancelled" {
-                    return Ok(row);
-                }
-                // Trạng thái đã đổi từ lúc kiểm (vd `rejected` vừa được gửi lại): quyết định ở trên không còn
-                // đúng — từ chối, người gọi thử lại.
-                if &row.status != seen {
-                    return Err(Error::conflict(
-                        "invoices.not_cancellable",
-                        "A document in status `{status}` cannot be cancelled.",
-                    )
-                    .with_param("status", row.status));
-                }
-                let saved = saved_one(
-                    transaction
-                        .update::<document::Model>()
-                        .set(document::Model::STATUS, "cancelled".to_owned())
-                        .set(document::Model::UPDATED_AT, now())
-                        .filter(document::Model::ID.eq(id))
-                        .returning()
-                        .await?,
-                )?;
-                let event = events::DocumentCancelled {
-                    document_id: id,
-                    org_id: saved.org_id,
-                    source_module: saved.source_module.clone(),
-                    source_id: saved.source_id.clone(),
-                };
-                outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        actor,
-                        Some(format!("invoices.document:{id}")),
-                        &event,
-                    )
-                    .await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await?;
-        self.reverse_posting(tenant, id, &format!("invoices:{id}:cancelled")).await?;
-        describe_fresh(tenant, saved).await
-    }
-
-    /// Huỷ qua REST / MCP: cần `invoices.correct`.
-    pub(crate) async fn cancel_manual(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        reason: String,
-    ) -> Result<Document, Error> {
-        self.document_for(tenant, principal, &CORRECT, id).await?;
-        self.cancel(tenant, Actor::from(principal), id, reason).await
-    }
-
-    /// Lập nháp điều chỉnh (`relation = adjustment`, `direction` tăng / giảm) hay thay thế chứng từ
-    /// đã phát hành `id`. Phát hành nháp đó mới đổi chứng từ gốc.
-    pub(crate) async fn correct(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        correction: Correction,
-    ) -> Result<Submitted<Document>, Error> {
-        let original = self.document_for(tenant, principal, &CORRECT, id).await?;
-        self.correct_document(tenant, Actor::from(principal), original, correction).await
-    }
-
-    /// Lập nháp sửa sai của chứng từ `original` (đã kiểm quyền ở bên gọi): REST qua [`correct`],
-    /// module khác qua `dyn Invoices::adjust`. Nháp kế thừa cờ `booked_by_source` của chứng từ gốc.
-    pub(crate) async fn correct_document(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        original: document::Model,
-        correction: Correction,
-    ) -> Result<Submitted<Document>, Error> {
-        let Correction { relation, direction, buyer, lines, reference } = correction;
-        // Trạng thái của chứng từ gốc được kiểm trong transaction tạo nháp, SAU bước replay (`create_inner`):
-        // gọi lại sau khi điều chỉnh đã phát hành (gốc thành `adjusted`) trả lại đúng điều chỉnh đó.
-        let direction = direction.unwrap_or_else(|| "increase".to_owned());
-        if relation == "adjustment" && !["increase", "decrease"].contains(&direction.as_str()) {
-            return Err(Error::validation(vec![FieldError::new(
-                "direction",
-                "invalid",
-                "must be `increase` or `decrease`",
-            )]));
-        }
-        let buyer =
-            buyer.unwrap_or_else(|| serde_json::from_str(&original.buyer).unwrap_or_default());
-        let mut draft = NewDocument::new(
-            OrgId::from_uuid(original.org_id),
-            original.kind.clone(),
-            Currency::parse(&original.currency)?,
-            buyer,
-            lines,
-            "invoices",
-            reference,
-        )
-        .source_id(original.id.to_string());
-        draft.on_behalf_of = original.on_behalf_of_org_id.map(OrgId::from_uuid);
-        // Giữ dãy số của chứng từ gốc; lúc phát hành, dãy khác năm lập thì tự chọn dãy của năm lập.
-        draft.series = original.series_id;
-        draft.prices_include_tax = original.prices_include_tax;
-        draft.booked_by_source = original.booked_by_source;
-        let direction = if relation == "replacement" { "increase".to_owned() } else { direction };
-        self.create_inner(tenant, actor, draft, Some((original.id, relation, direction))).await
-    }
 }
 
 /// Bút toán phát hành của chứng từ bán hàng `row`: Nợ `receivable.customer` / Có `revenue.sales`,
-/// `tax.vat_output` (chứng từ điều chỉnh giảm thì ngược lại), vào sổ của người bán. `None`: chứng từ
-/// không ghi sổ (không phải chứng từ bán hàng, chưa phát hành, tổng 0).
-fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
-    // Bên lập (vd `orders`) đã tự ghi doanh thu theo nghiệp vụ của nó: chứng từ không ghi lần hai.
-    if row.booked_by_source
-        || !is_sales_kind(&row.kind)
-        || row.number.is_none()
-        || row.total_minor <= 0
-    {
+/// `tax.excise_payable` (TTĐB `excise`, đã nằm trong thành tiền chưa thuế), `tax.vat_output` (chứng từ điều chỉnh giảm
+/// thì ngược lại), vào sổ của người bán. `None`: chứng từ không ghi sổ (không phải chứng từ bán hàng, chưa phát hành,
+/// tổng 0). Chứng từ lập trước khi có cột TTĐB có `excise` 0: bút toán dựng lại y như đã ghi (đảo bút toán khi huỷ /
+/// thay thế tìm lại được bút toán gốc theo cùng nội dung).
+fn issue_entry(row: &document::Model, excise: i64) -> Result<Option<NewEntry>, Error> {
+    if !books(row) {
         return Ok(None);
     }
     let currency = Currency::parse(&row.currency)?;
-    let (subtotal, tax, total) = (
+    let (subtotal, tax, total, excise) = (
         Money::new(row.subtotal_minor, currency),
         Money::new(row.tax_minor, currency),
         Money::new(row.total_minor, currency),
+        Money::new(excise, currency),
     );
+    let revenue = subtotal.checked_sub(excise)?;
     let book = OrgId::from_uuid(row.on_behalf_of_org_id.unwrap_or(row.org_id));
     let account = |purpose: &str| LineAccount::Key(AccountKey::new(book, purpose, currency));
     let decrease = row.direction == "decrease";
@@ -1059,8 +909,11 @@ fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
         }
     };
     let mut lines = vec![side(true, account("receivable.customer"), total)];
-    if subtotal.is_positive() {
-        lines.push(side(false, account("revenue.sales"), subtotal));
+    if revenue.is_positive() {
+        lines.push(side(false, account("revenue.sales"), revenue));
+    }
+    if excise.is_positive() {
+        lines.push(side(false, account("tax.excise_payable"), excise));
     }
     if tax.is_positive() {
         lines.push(side(false, account("tax.vat_output"), tax));
@@ -1084,15 +937,10 @@ fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
     Ok(Some(entry))
 }
 
-/// Chứng từ sửa sai cần lập.
-pub(crate) struct Correction {
-    /// `adjustment` hay `replacement`.
-    pub relation: &'static str,
-    /// Chứng từ điều chỉnh: `increase` hay `decrease`.
-    pub direction: Option<String>,
-    pub buyer: Option<Buyer>,
-    pub lines: Vec<NewDocumentLine>,
-    pub reference: String,
+/// Chứng từ `row` có bút toán phát hành không: chứng từ bán hàng đã có số, tổng dương, mà bên lập (vd `orders`) chưa
+/// tự ghi doanh thu theo nghiệp vụ của nó (không ghi lần hai).
+fn books(row: &document::Model) -> bool {
+    !row.booked_by_source && is_sales_kind(&row.kind) && row.number.is_some() && row.total_minor > 0
 }
 
 /// Job `invoices.submit_einvoice`.
@@ -1119,38 +967,6 @@ impl JobHandler for PollJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.poll_einvoices(job).await.map(|_| ())
     }
-}
-
-/// Hoá đơn điện tử đã gửi cơ quan thuế mà luật của vùng thuế không cho huỷ (LG-9).
-fn einvoice_not_cancellable(legal_basis: String) -> Error {
-    Error::conflict(
-        "invoices.einvoice_not_cancellable",
-        "This e-invoice was sent (or is being sent) to the tax authority and the law of the seller's tax jurisdiction does not \
-         allow cancelling it ({legal_basis}). Issue an adjustment instead (`POST .../documents/<id>/adjust`, \
-         `direction` `decrease` to cancel the whole amount) or a replacement (`POST .../documents/<id>/replace`).",
-    )
-    .with_param("legal_basis", legal_basis)
-}
-
-/// Lỗi của `cancel` ở nhà cung cấp `provider`: không hỗ trợ huỷ → [`einvoice_cancel_unsupported`], còn lại giữ nguyên.
-pub(crate) fn provider_cancel_error(error: Error, provider: &str) -> Error {
-    if error.code() == "einvoice.not_supported" {
-        einvoice_cancel_unsupported(provider)
-    } else {
-        error
-    }
-}
-
-/// Nhà cung cấp hoá đơn điện tử không huỷ được hoá đơn đã gửi.
-fn einvoice_cancel_unsupported(provider: &str) -> Error {
-    Error::conflict(
-        "invoices.einvoice_cancel_unsupported",
-        "The e-invoice provider `{provider}` cannot cancel an invoice it has sent. Issue an adjustment instead \
-         (`POST .../documents/<id>/adjust`, `direction` `decrease` to cancel the whole amount) or a replacement \
-         (`POST .../documents/<id>/replace`), and give the seller a tax profile (`PUT /api/v1/tax/profiles/<org>`) \
-         so the rules of its tax jurisdiction apply.",
-    )
-    .with_param("provider", provider)
 }
 
 /// Nháp bị sửa trong lúc phát hành.

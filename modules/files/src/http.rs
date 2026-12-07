@@ -7,13 +7,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Headers, NoContent, Params, Path, Query, Routes, Schema, State, StreamedDownload, Upload,
-    UploadFailure, ValidJson, Validate, endpoint,
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::{StreamedDownload, Upload, UploadFailure};
 use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_kernel::unstable::upload::UploadLink;
 use serde::{Deserialize, Serialize};
@@ -341,7 +341,7 @@ async fn start_upload(
         (status = 200, description = "Already completed: the same file.", body = Data<FileResponse>),
         (status = 201, description = "The file was created.", body = Data<FileResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `files.upload` (or `files.manage`); code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload of yours has this id (code `files.upload_not_found`), or its file was deleted since (code `files.file_not_found`).", body = Problem),
         (status = 409, description = "The file is not in storage yet (code `files.upload_incomplete`), or the upload expired (code `files.upload_expired`).", body = Problem),
         (status = 422, description = "The file does not match the declared size or SHA-256 and was removed; code `files.upload_mismatch`.", body = Problem),
@@ -431,7 +431,10 @@ mod tests {
             assert_eq!(headers.header("content-type"), "text/plain");
             assert_eq!(headers.header("content-length"), "5");
             assert_eq!(headers.header("x-content-type-options"), "nosniff");
-            assert_eq!(headers.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+            assert_eq!(
+                headers.header("content-security-policy"),
+                autoxide_kernel::unstable::http::API_CSP
+            );
             let disposition = headers.header("content-disposition");
             assert!(disposition.ends_with("filename*=UTF-8''b%C3%A1o.txt"), "{disposition}");
 
@@ -496,7 +499,7 @@ mod tests {
     #[test]
     fn ten_file_trong_content_disposition() {
         assert_eq!(
-            autoxide_kernel::http::content_disposition(
+            autoxide_kernel::unstable::http::content_disposition(
                 autoxide_kernel::http::Disposition::Attachment,
                 "báo cáo \"Q1\".pdf"
             ),

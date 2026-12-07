@@ -11,6 +11,7 @@
 mod endpoint;
 mod record;
 mod shadow;
+mod unstable_pub;
 mod validate;
 
 use proc_macro::TokenStream;
@@ -77,4 +78,15 @@ pub fn derive_validate(input: TokenStream) -> TokenStream {
 pub fn endpoint(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = syn::parse_macro_input!(item as syn::ItemFn);
     endpoint::expand(args.into(), function).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// Kernel-internal: a `pub` item of a stable type whose signature names an experimental type. It is `pub` only with
+/// the kernel feature `unstable` and `pub(crate)` otherwise, so the default build (the stable contract) does not
+/// have it while the kernel still calls it in every build. `#[unstable_pub(feature = "testing")]` gates it on another
+/// kernel feature instead (`testing`: only the test kit may call it from outside the kernel).
+#[proc_macro_attribute]
+pub fn unstable_pub(args: TokenStream, item: TokenStream) -> TokenStream {
+    unstable_pub::expand(args.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

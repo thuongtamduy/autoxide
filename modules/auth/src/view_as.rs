@@ -91,6 +91,8 @@ pub(crate) struct ViewAsService {
     pub roles: Arc<RoleService>,
     pub sessions: Arc<SessionService>,
     pub support: Arc<SupportService>,
+    /// Rào của khách cha: áp cả cho lần kiểm lại người xem mỗi request (rào áp cho mọi đường vào).
+    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     pub outbox: Outbox,
 }
 
@@ -335,6 +337,11 @@ impl ViewAsService {
                 Some((actor, viewer, true)) if actor.is_active() => Some(viewer),
                 _ => None,
             },
+        };
+        // Như mọi request: quyền của người xem đã trừ phần nằm ngoài rào của khách (đặt rào giữa phiên thì phiên dừng).
+        let viewer = match viewer {
+            Some(viewer) => Some(self.guardrails.apply(viewer).await?),
+            None => None,
         };
         // Rồi đúng luật lúc mở: còn `auth.view_as`; người bị xem là nhân viên thì không phải chủ khách, người xem còn
         // bao trùm họ — nâng quyền người bị xem giữa phiên thì phiên dừng.
