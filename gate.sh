@@ -392,8 +392,10 @@ if runs example && example_needed; then
   # Lệnh `cargo autoxide` (crates/cli) dựng một lần; kiểm cả `bookmarks` lẫn khuôn `hello` của `new-module --minimal`.
   step "module outside the repository: rules (cargo autoxide check)"
   # Làm mới lock của ví dụ theo lock của core (như check.sh) trước mọi lệnh `--locked`: lock cũ sau khi nâng thư viện
-  # làm bước này đỏ; file bị gitignore nên trên CI chưa có.
+  # làm bước này đỏ; file bị gitignore nên trên CI chưa có. Lock chép sang chưa có crate `acme-*` của ví dụ: để cargo
+  # thêm chúng và bỏ phần thừa (giữ nguyên phiên bản thư viện) trước, nếu không `--locked` từ chối.
   cp Cargo.lock examples/external-module/Cargo.lock
+  cargo metadata -q --format-version 1 --manifest-path examples/external-module/Cargo.toml >/dev/null
   cargo build -q -p autoxide-cli
   cargo_autoxide="${CARGO_TARGET_DIR:-$PWD/target}/debug/cargo-autoxide"
   "$cargo_autoxide" check examples/external-module
