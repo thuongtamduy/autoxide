@@ -22920,8 +22920,9 @@ class Operations:
     ) -> list[PromotionsSimulation]:
         """`POST /api/v1/promotions/promotions/{id}/simulate`: Try a promotion on sample carts.
 
-        Requires `promotions.read`. Each cart is computed with the promotion (even while it is a
-        draft or paused) and without it. Nothing is written or held.
+        Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each
+        cart is computed with the promotion (even while it is a draft or paused) and without it.
+        Nothing is written or held.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
