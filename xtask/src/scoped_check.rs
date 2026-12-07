@@ -161,6 +161,10 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
             ),
         ];
         for (pattern, message) in legacy {
+            // `grants` / `home_org` sẽ thành nội bộ kernel: kernel dùng chúng là đúng, chỉ module là đường cũ.
+            if file.starts_with("crates/kernel/") && pattern != "OrgTarget::new(" {
+                continue;
+            }
             let mut from = 0;
             while let Some(offset) = source.code[from..].find(pattern) {
                 let at = from + offset;

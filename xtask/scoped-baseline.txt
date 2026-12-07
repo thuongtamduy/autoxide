@@ -7,8 +7,6 @@
 # - scoped-legacy: đường cũ chờ chuyển sang `ScopedPermission`, `OrgTarget::owned` / `unowned`, `default_unit`
 #   (đợt chuyển module); hết thì gỡ đường cũ khỏi kernel.
 
-scoped-legacy 1 crates/kernel/src/data/search/index.rs
-scoped-legacy 1 crates/kernel/src/event/stream.rs
 scoped-legacy 1 crates/kernel/src/ops/can.rs
 scoped-legacy 1 crates/kernel/src/ops/find.rs
 scoped-legacy 1 crates/kernel/src/ops/navigation.rs
