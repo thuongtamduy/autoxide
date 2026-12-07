@@ -368,26 +368,32 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
         PasswordSource::File(path) => (read_password_file(path)?, false),
         PasswordSource::Generate => (crate::commands::user::generate_password()?, true),
     };
-    let account = NewAccount::new(admin.email.clone(), ADMIN_NAME.to_owned())
-        .password(Some(password.clone()))
-        .admin(true);
-    let user = accounts
-        .create(&tenant, account)
-        .await
-        .map_err(|error| format!("cannot create the first administrator: {}", describe(&error)))?;
+    let path = admin.password_out.as_path();
     if generated {
-        // Mật khẩu tự sinh không vào log (log hay được gom về hệ thống khác): ghi vào một file chỉ
-        // chủ tiến trình đọc được, trong thư mục dữ liệu; log chỉ nói đường dẫn
-        // (thay phần "ghi vào log").
-        let path = admin.password_out.as_path();
-        write_private(path, &format!("{}\n{password}\n", user.email)).map_err(|error| {
+        // Mật khẩu tự sinh không vào log (log hay được gom về hệ thống khác): ghi vào một file chỉ chủ tiến trình đọc
+        // được, trong thư mục dữ liệu; log chỉ nói đường dẫn. Ghi TRƯỚC khi tạo tài khoản: không ghi được thì chưa tạo
+        // gì (tạo trước rồi mới lỗi thì mật khẩu mất, lần chạy sau thấy "đã có quản trị viên" và không làm gì nữa).
+        write_private(path, &format!("{}\n{password}\n", admin.email)).map_err(|error| {
             format!(
-                "created the first administrator `{}` but cannot write its generated password to \
-                 `{}`: {error}; reset the password of that account",
-                user.email,
+                "cannot write the generated password of the first administrator to `{}`: {error}; fix \
+                 AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT (no account was created)",
                 path.display()
             )
         })?;
+    }
+    let account = NewAccount::new(admin.email.clone(), ADMIN_NAME.to_owned())
+        .password(Some(password))
+        .admin(true);
+    let user = match accounts.create(&tenant, account).await {
+        Ok(user) => user,
+        Err(error) => {
+            if generated {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(format!("cannot create the first administrator: {}", describe(&error)));
+        }
+    };
+    if generated {
         // ID chứ không phải email: log không mang dữ liệu cá nhân (rà soát bảo mật 2026-11).
         tracing::warn!(
             user_id = %user.id,

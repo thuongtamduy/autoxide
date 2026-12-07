@@ -23,6 +23,8 @@ use autoxide_kernel::unstable::storage::Storage;
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
+use crate::startup::LOCK_WAIT;
+use autoxide_host::migration::MigrationLock;
 
 pub(crate) use super::backup_format::read_manifest;
 use autoxide_host::backup::{self, FILES_DIR, MANIFEST, new_private_dir, private_dir, read_file};
@@ -251,7 +253,8 @@ async fn skipped_placements(
 
 /// Đưa bản backup trong `directory` vào database (mới, trống) và nơi lưu file đang cấu
 /// hình; trả nội dung in ra. Mọi kiểm làm trên bản sao TRƯỚC khi chạm đích: lỗi biết trước thì đích
-/// còn nguyên, sửa cấu hình rồi chạy lại được.
+/// còn nguyên, sửa cấu hình rồi chạy lại được. Lỗi sau khi đã migrate đích (chép, đưa file): đích được đưa về
+/// trống (gỡ mọi migration), nên chạy lại lệnh là đủ.
 pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Result<String, String> {
     let settings = super::command_pools(settings);
     let manifest = read_manifest(&directory).await?;
@@ -272,7 +275,18 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     let result = async {
         let (source, dormant) =
             open_checked(&settings.modules, &migrator, &manifest, &directory, &scratch).await?;
-        let restored = restore_checked(settings, &dormant, &source, &directory).await;
+        // Giữ lock migration của đích suốt lượt: một máy chủ khởi động trên database đó (hay một lệnh restore khác)
+        // không migrate nó xen giữa lúc migrate và lúc chép.
+        let restored = match MigrationLock::acquire(&settings.config.database, LOCK_WAIT).await {
+            Ok(lock) => {
+                let restored = restore_checked(settings, &dormant, &source, &directory).await;
+                if let Err(error) = lock.release().await {
+                    tracing::warn!(error = %error, "cannot release the migration lock");
+                }
+                restored
+            }
+            Err(error) => Err(error.to_string()),
+        };
         let _ = source.close().await;
         let (tables, files) = restored?;
         let mut text = summary("Restored", &tables, files, &directory);
@@ -285,7 +299,8 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
 }
 
 /// Bản sao đã qua kiểm: migrate database đích (cả module tắt `dormant` có bảng trong bản backup), chép dữ liệu, đưa
-/// file vào nơi lưu.
+/// file vào nơi lưu. Gọi khi giữ lock migration của đích. Lỗi sau khi đã migrate: gỡ mọi migration của đích (về
+/// trống) rồi báo lỗi gốc; gỡ cũng lỗi thì báo cả hai và cách làm.
 async fn restore_checked(
     settings: Settings,
     dormant: &[&'static str],
@@ -293,10 +308,45 @@ async fn restore_checked(
     directory: &Path,
 ) -> Result<(Vec<CopiedTable>, u64), String> {
     let migrator = settings.modules.migrator_with(dormant).map_err(|error| error.to_string())?;
-    let target = Database::connect(&settings.config.database).await.map_err(|e| e.to_string())?;
-    let migrated = migrator.up(&target).await.map_err(|error| error.to_string());
+    let config = settings.config.database.clone();
+    let target = Database::connect(&config).await.map_err(|e| e.to_string())?;
+    // Kiểm lại khi đã giữ lock (lần kiểm trước lock chỉ để báo sớm).
+    let empty = refuse_non_empty(&migrator, &target, "the database").await;
+    let migrated = match empty {
+        Ok(()) => migrator.up(&target).await.map_err(|error| error.to_string()),
+        Err(error) => {
+            let _ = target.close().await;
+            return Err(error);
+        }
+    };
     let _ = target.close().await;
-    migrated?;
+    let restored = match migrated {
+        Ok(_) => fill(settings, dormant, source, directory).await,
+        Err(error) => Err(error),
+    };
+    let Err(error) = restored else { return restored };
+    let target = Database::connect(&config).await.map_err(|e| format!("{error}; {e}"))?;
+    let emptied = autoxide_host::migration::rollback(&migrator, &target, &|_, _| false).await;
+    let _ = target.close().await;
+    Err(match emptied {
+        Ok(_) => format!(
+            "{error}. The database was emptied again; fix the cause and run the command again (files already \
+             copied to the file storage are overwritten by the next run)"
+        ),
+        Err(undo) => format!(
+            "{error}. Emptying the database again failed too ({undo}): drop and recreate it, then run the \
+             command again"
+        ),
+    })
+}
+
+/// Chép dữ liệu và file của bản sao `source` vào database đích đã migrate.
+async fn fill(
+    settings: Settings,
+    dormant: &[&'static str],
+    source: &Database,
+    directory: &Path,
+) -> Result<(Vec<CopiedTable>, u64), String> {
     let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
     let restored = async {
         let mut names = runtime.modules.names();
@@ -952,9 +1002,96 @@ mod tests {
             let refused =
                 run_restore(settings(&target, &scratch.0.join("files-c")), tampered).await;
             assert!(refused.unwrap_err().contains("is a symbolic link"));
+            // Chính thư mục `files` là symlink (trỏ ra ngoài bản backup), hay `database.sqlite` là symlink: từ chối
+            // (rà core K4 — trước đây chỉ các mục bên trong `files/` được kiểm).
+            let outside = scratch.0.join("outside");
+            std::fs::create_dir_all(outside.join("files")).unwrap();
+            std::fs::write(outside.join("files/x"), "x").unwrap();
+            for linked in ["files", "database.sqlite"] {
+                let tampered = scratch.0.join(format!("tampered-{linked}"));
+                std::fs::create_dir_all(&tampered).unwrap();
+                std::fs::copy(backup.join("backup.json"), tampered.join("backup.json")).unwrap();
+                if linked == "files" {
+                    std::fs::copy(backup.join("database.sqlite"), tampered.join("database.sqlite"))
+                        .unwrap();
+                    std::os::unix::fs::symlink(&outside, tampered.join("files")).unwrap();
+                } else {
+                    std::os::unix::fs::symlink(
+                        backup.join("database.sqlite"),
+                        tampered.join("database.sqlite"),
+                    )
+                    .unwrap();
+                }
+                let target = format!(
+                    "sqlite://{}?mode=rwc",
+                    scratch.0.join(format!("t-{linked}.sqlite")).display()
+                );
+                let refused =
+                    run_restore(settings(&target, &scratch.0.join("files-d")), tampered).await;
+                let error = refused.unwrap_err();
+                assert!(error.contains("is a symbolic link"), "{linked}: {error}");
+            }
             // Thư mục không phải bản backup: báo rõ.
             let wrong = run_restore(settings(test.url(), &files), scratch.0.clone()).await;
             assert!(wrong.unwrap_err().contains("is not a backup made by `autoxide backup`"));
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Chép cả cây thư mục `from` vào `to`.
+    fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    /// Restore hỏng SAU khi database đích đã được migrate (bản sao thiếu một bảng): đích được đưa về trống, nên chạy
+    /// lại với bản backup lành là được — không kẹt ở "already has Autoxide tables" (rà core K4).
+    #[tokio::test]
+    async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
+        TestDatabase::run(async |test| {
+            let scratch = Scratch::new();
+            let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
+            seed(&source, &scratch.0.join("files-a")).await;
+            let backup = scratch.0.join("backup");
+            run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
+                .await
+                .unwrap();
+
+            let broken = scratch.0.join("broken");
+            std::fs::create_dir_all(&broken).unwrap();
+            for file in [MANIFEST, "database.sqlite"] {
+                std::fs::copy(backup.join(file), broken.join(file)).unwrap();
+            }
+            // Đủ file của bản backup: chỉ database hỏng (thiếu bảng), mọi kiểm trước khi chạm đích đều qua.
+            copy_tree(&backup.join(FILES_DIR), &broken.join(FILES_DIR));
+            let manifest: Value =
+                serde_json::from_str(&std::fs::read_to_string(broken.join(MANIFEST)).unwrap())
+                    .unwrap();
+            let first = manifest["tables"][0]["table"].as_str().unwrap().to_owned();
+            let broken_url =
+                format!("sqlite://{}?mode=rw", broken.join("database.sqlite").display());
+            sql(&broken_url, &[format!("DROP TABLE {first}").as_str()]).await;
+
+            let files = scratch.0.join("files-b");
+            let failed = run_restore(settings(test.url(), &files), broken).await.unwrap_err();
+            assert!(failed.contains("was emptied again"), "{failed}");
+            let target_settings = settings(test.url(), &files);
+            let target = Database::connect(&target_settings.config.database).await.unwrap();
+            let states = target_settings.modules.migrator().unwrap().status(&target).await.unwrap();
+            target.close().await.unwrap();
+            assert!(states.iter().all(|state| !state.applied), "the target must be empty again");
+
+            run_restore(settings(test.url(), &files), backup).await.unwrap();
+            check(test.url(), &files).await;
         })
         .await
         .unwrap();

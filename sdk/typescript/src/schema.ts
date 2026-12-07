@@ -19270,6 +19270,7 @@ export type NewShippingZone = {
 export type NewTag = {
   /** A color of the fixed palette; `gray` by default. */
   color?: string | null;
+  /** At most 500 characters. */
   description?: string | null;
   /** 1 to 50 characters; unique in the tenant, ignoring case and accents. */
   name: string;
@@ -33798,7 +33799,7 @@ export type SyncResourceView = {
 /** Changes to a tag; omitted fields stay. */
 export type TagChanges = {
   color?: string | null;
-  /** `""` clears it. */
+  /** At most 500 characters; `""` clears it. */
   description?: string | null;
   name?: string | null;
 };

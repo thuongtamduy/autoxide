@@ -3098,7 +3098,7 @@
     },
     {
       "default": "1000",
-      "description": "Most interface texts (`ui.*` keys) a tenant may replace (1 to 100000).",
+      "description": "Most interface texts (`ui.*` keys) a tenant may replace, each key in each language counting once (1 to 100000).",
       "name": "AUTOXIDE_TEXT_OVERRIDES_UI_MAX",
       "old_names": [],
       "required": false,

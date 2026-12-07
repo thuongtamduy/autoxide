@@ -71,15 +71,14 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let config = settings.config.clone();
     let outcome = run_with_observability(&config, async move {
         let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
-        // `up` lấy khoá migration: máy chủ đang tự migrate lúc khởi động (hay một `migrate up`
-        // khác) thì chờ nó xong, không chạy chồng.
-        let lock = match &action {
-            Action::Up { .. } => Some(
+        let lock = if changes_schema(&action) {
+            Some(
                 MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
                     .await
                     .map_err(|error| error.to_string())?,
-            ),
-            _ => None,
+            )
+        } else {
+            None
         };
         let database = Database::connect(&settings.config.database)
             .await
@@ -125,6 +124,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         }
         Err(error) => report_failure(&error),
     }
+}
+
+/// Hành động đổi schema (`up`, `down`) lấy khoá migration: máy chủ đang tự migrate lúc khởi động (hay một lệnh migrate
+/// khác) thì chờ nó xong, không chạy chồng — `down` chen giữa một lượt `up` gỡ bảng mà bên kia đang tạo hay nâng dữ liệu.
+fn changes_schema(action: &Action) -> bool {
+    matches!(action, Action::Up { .. } | Action::Down { .. })
 }
 
 /// Kết quả của lệnh: phần in ra stdout, và placement hỏng (chỉ `up --all`) in ra stderr.
@@ -333,6 +338,15 @@ mod tests {
         assert!(!text.contains("m0001"), "{text}");
         let few = render_lines(&lines[..2], "Applied", "none");
         assert!(few.contains("  auth/m0000\n"), "{few}");
+    }
+
+    /// `down` lấy khoá migration như `up` (rà core K4: trước đây chỉ `up`), `status` thì không.
+    #[test]
+    fn down_cung_lay_khoa_migration() {
+        let down = Action::Down { module: "notes".to_owned(), steps: 1 };
+        assert!(changes_schema(&down));
+        assert!(changes_schema(&Action::Up { all: false }));
+        assert!(!changes_schema(&Action::Status { all: true }));
     }
 
     #[test]

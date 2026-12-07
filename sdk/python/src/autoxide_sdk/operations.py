@@ -14056,7 +14056,8 @@ class Operations:
     ) -> ApplyTagResult:
         """`POST /api/v1/kernel/tags/{id}/apply`: Tag or untag many records at once.
 
-        Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds
+        Requires the write permission of the record type across the whole tenant (as for
+        `PUT /records/{kind}/{id}/tags`). Adds
         the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
         in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
         already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
@@ -14752,7 +14753,7 @@ class Operations:
 
         Requires being able to read the record. The records of every module that point to it — posts
         using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-        hold. Use it before deleting or making a record private. Ordered by when each pointing row was
+        hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
         created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
         adds the total on the first page). Exception: a module that has no paged usage lookup of its own
         orders its records by a stable key derived from their fields instead of creation time, and such
@@ -15165,8 +15166,8 @@ class Operations:
     ) -> Page_RecordNote:
         """`GET /api/v1/kernel/records/{kind}/{id}/notes`: List the notes of a record.
 
-        Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest
-        first unless `order=asc`; paged with `limit` / `cursor`.
+        Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
+        the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_RecordNote',
@@ -15183,7 +15184,8 @@ class Operations:
     ) -> Page_RecordType:
         """`GET /api/v1/kernel/records/types`: List the types of record that menus, embeds and notes can point to.
 
-        Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of
+        Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
+        tenant (the types whose notes you can open). To find records of
         a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
         reverses it); paged with `limit` / `cursor`.
         """
@@ -15764,7 +15766,8 @@ class Operations:
     ) -> list[TagRef]:
         """`PUT /api/v1/kernel/records/{kind}/{id}/tags`: Set the tags of a record.
 
-        Requires the permission that writes the record (each taggable type declares it). Replaces the
+        Requires the permission that writes the record (each taggable type declares it), across the whole
+        tenant: a permission held only at some units is answered 404. Replaces the
         record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
         creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
         tags per record. Emits `kernel.record_tags_changed`.
@@ -15915,7 +15918,7 @@ class Operations:
     ) -> ConnectionTest:
         """`POST /api/v1/kernel/settings/{name}/test`: Test a connection.
 
-        Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to
+        Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to
         (e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the
         server's, for the ones not set — and records the result as `last_used_at` / `last_error`.
         Gives up after 15 seconds.

@@ -16930,6 +16930,7 @@ class NewTag(TypedDict):
     #: A color of the fixed palette; `gray` by default.
     color: NotRequired[str | None]
 
+    #: At most 500 characters.
     description: NotRequired[str | None]
 
     #: 1 to 50 characters; unique in the tenant, ignoring case and accents.
@@ -28423,7 +28424,7 @@ class TagChanges(TypedDict):
 
     color: NotRequired[str | None]
 
-    #: `""` clears it.
+    #: At most 500 characters; `""` clears it.
     description: NotRequired[str | None]
 
     name: NotRequired[str | None]
