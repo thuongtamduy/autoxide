@@ -279,10 +279,14 @@ has the id of the tenant. `modules/notes` is the full example.
 
 - **Column.** Add `org_id` (a UUID) to the table, with an index `(tenant_id, org_id, id)`; existing
   rows belong to the root: `UPDATE … SET org_id = tenant_id` in the migration.
-- **Permission.** Declare the permission with `.scoped()`:
-  `Permission::new("notes.read", "…").scoped()`. Only a scoped permission can be given for less
-  than the whole tenant; a permission that is not scoped (settings, catalogues) always reaches the
-  whole tenant.
+- **Permission.** Declare it as a `ScopedPermission`:
+  `pub const NOTES_READ: ScopedPermission = ScopedPermission::new("notes.read", "…");` (list it in
+  the manifest with `NOTES_READ.permission()`). Only a scoped permission can be given for less than the
+  whole tenant; a permission that is not scoped (settings, catalogues) always reaches the whole tenant.
+  A `ScopedPermission` has no `require` / `has`: holding it at some unit says nothing about the record
+  at hand. A handler may refuse early with `principal.may_attempt(&NOTES_WRITE)?`; the service still
+  checks the record's unit (below). `cargo xtask check` (rule `scoped-check`) flags a crate that only
+  checks "somewhere".
 - **List.** Limit the query with the caller's scope:
 
   ```rust
@@ -291,15 +295,18 @@ has the id of the tenant. `modules/notes` is the full example.
   ```
 
   Pass `None` for the owner column when records have no owner; `own` then means `unit`.
-- **One record.** Read with `principal.require_at(read, &NOTES_READ, OrgTarget::new(org, owner))`
+- **One record.** Read with `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))`
+  (`OrgTarget::unowned(org)` for a kind without an owner column; with `owned`, a record whose owner is
+  empty is nobody's, so depth `own` does not reach it — the same as the list)
   and answer 404 when it fails with `org_out_of_scope` — never reveal that a record exists. Write
   with `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **inside** the write
   transaction: it also refuses a unit that is pending, suspended or archived, or lies below one
   (`org_frozen`). Jobs and event handlers, which have no `Principal`, call
   `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
 - **Creating.** The caller names the unit (`org_id`); outside their scope it is `403
-  org_out_of_scope`. When they omit it, pick their only unit (or the root when their scope is the
-  whole tenant) and ask them to choose when they work in several.
+  org_out_of_scope`. When they omit it, use `principal.default_unit(&NOTES_WRITE)?`: their only unit,
+  the root when their scope is the whole tenant (the fence unit of an API key bound to a branch), and
+  422 `org_required` when they work in several.
 - **Settings that units inherit** (time zone, currency, language, a module's policy): declare
   them in `Manifest::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
   .with_schema(r#"{"type":"integer","minimum":0}"#).checked(check)`, key prefixed with the module,
@@ -1032,7 +1039,7 @@ Rules the core follows:
       lasting commands deduplicated by `reference`
 - [ ] Tenant-level tables have `tenant_id` first in every key and index; every query on `tenant.db()`;
       `seed_tenant` safe to run again; a leak test (`leak_check`)
-- [ ] Data of a unit: `org_id`, permissions `.scoped()`, lists with `principal.scope`, writes with
+- [ ] Data of a unit: `org_id`, `ScopedPermission`, lists with `principal.scope`, writes with
       `require_write_at` in the transaction; a branch leak test (`branch_leak_check`)
 - [ ] Features and limits declared; limits reserved before the write, confirmed or released after
 - [ ] Tests on both databases, including concurrent writes

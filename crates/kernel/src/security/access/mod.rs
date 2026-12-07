@@ -65,7 +65,9 @@ pub(crate) use share::SelfShare;
 pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use step_up::StepUp;
-pub use types::{AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope};
+pub use types::{
+    AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope, ScopedPermission,
+};
 
 use crate::error::Error;
 
@@ -111,6 +113,9 @@ pub struct Principal {
     viewer: Option<Uuid>,
     /// The OAuth grant when the request arrived with an OAuth access token (step 71 G4).
     oauth: Option<Arc<OAuthAccess>>,
+    /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
+    /// [`Credential::Job`](oauth::Credential::Job), never the person's session.
+    restored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,6 +201,7 @@ impl PrincipalSnapshot {
             oauth: self.oauth.as_ref().map(|(grant, client)| {
                 Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
             }),
+            restored: true,
         }
     }
 
@@ -318,6 +324,7 @@ impl Principal {
             concealed: false,
             viewer: None,
             oauth: None,
+            restored: false,
         }
     }
 
@@ -535,7 +542,12 @@ impl Principal {
     /// Default node for a new record when the creator does not choose one (step 34): the root node if they
     /// have `permission` for the whole tenant (the fence node of an API key bound to a branch); the only node if all their grants are at one node; `None` when
     /// they work at several nodes (they must choose) or do not have `permission`.
-    pub fn home_org(&self, tenant: TenantId, permission: &Permission) -> Option<OrgId> {
+    pub fn home_org<P: AsRef<Permission> + ?Sized>(
+        &self,
+        tenant: TenantId,
+        permission: &P,
+    ) -> Option<OrgId> {
+        let permission = permission.as_ref();
         let grants = self.role_grants(permission);
         let first = grants.first()?;
         if grants.iter().any(|grant| grant.scope == Scope::Tenant) {
@@ -590,7 +602,8 @@ impl Principal {
     /// shared with the key. The unit fence of an API key ([`fence`](Self::fence)) is NOT applied: a module filtering
     /// by these grants intersects with it itself. Prefer [`check`](Self::check), [`scope`](Self::scope) and their
     /// `*_on` forms, which apply both fences.
-    pub fn grants(&self, permission: &Permission) -> Vec<Grant> {
+    pub fn grants<P: AsRef<Permission> + ?Sized>(&self, permission: &P) -> Vec<Grant> {
+        let permission = permission.as_ref();
         // Key chỉ-bản-ghi-đã-chọn: module tự lọc theo grant không phải tự nhớ xét rào bản ghi — kernel đóng sẵn.
         if self.fenced_out(permission) {
             return Vec::new();
@@ -695,6 +708,52 @@ impl Principal {
         }
         Err(self.refuse(permission))
     }
+}
+
+impl Principal {
+    /// The early check of a [`ScopedPermission`]: `Ok` if the caller holds it at some unit (and, for a sensitive
+    /// one, re-confirmed recently); otherwise the error [`require`](Self::require) gives. NOT enough to touch a
+    /// record: the service then checks the record's unit with [`require_at`](Self::require_at) /
+    /// [`require_write_at`](Self::require_write_at) or filters with [`scope`](Self::scope).
+    pub fn may_attempt(&self, permission: &ScopedPermission) -> Result<(), Error> {
+        self.require(permission.as_ref())
+    }
+
+    /// The unit of a new record when the creator does not name one: the tenant's root for a caller who holds
+    /// `permission` across the tenant (the fence unit of an API key bound to a branch); the only unit when every
+    /// grant is at one unit. Errors: `permission_denied` without a grant (also an API key for selected records
+    /// only, for a kind it shares), and 422 `org_required` (field `org_id`) when the caller works at several units
+    /// and must choose. The write still checks the unit with [`require_write_at`](Self::require_write_at).
+    pub fn default_unit<P: AsRef<Permission> + ?Sized>(
+        &self,
+        permission: &P,
+    ) -> Result<OrgId, Error> {
+        let permission = permission.as_ref();
+        if self.fenced_out(permission) {
+            return Err(self.refuse(permission));
+        }
+        self.home_org(self.tenant, permission).ok_or_else(|| {
+            if self.role_grants(permission).is_empty() {
+                self.refuse(permission)
+            } else {
+                org_required()
+            }
+        })
+    }
+}
+
+/// 422 `org_required`: the caller works at several units, so the request must name the unit (`org_id`).
+fn org_required() -> Error {
+    Error::new(
+        crate::error::ErrorKind::Validation,
+        "org_required",
+        "You work in several organization units: give `org_id` for the new record.",
+    )
+    .with_field(crate::error::FieldError::new(
+        "org_id",
+        "required",
+        "is required: you work in several organization units",
+    ))
 }
 
 /// Reason of `permission_denied`: a role of the caller bans the permission.

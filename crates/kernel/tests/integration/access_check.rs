@@ -1,7 +1,9 @@
 //! Bước 54 mục 1, test `loc_danh_sach_khop_kiem_tung_ban_ghi` (P2): sinh ngẫu nhiên cây tổ chức,
 //! bản ghi và grant (`own` / `unit` / `subtree` / `tenant`, hàng rào của API key); với mỗi người gọi,
 //! tập bản ghi danh sách trả về (điều kiện SQL) phải BẰNG ĐÚNG tập bản ghi mà kiểm từng bản ghi
-//! (`Principal::check`) cho qua. Chạy trên cả SQLite và Postgres.
+//! (`Principal::check`) cho qua. Một phần bản ghi không có người sở hữu (`owner_id` NULL): với cột chủ, độ sâu `own`
+//! không với tới chúng ở cả hai đường (`OrgTarget::owned`); không xét cột chủ thì `own` như `unit`
+//! (`OrgTarget::unowned`). Chạy trên cả SQLite và Postgres.
 //!
 //! Sinh số bằng SplitMix64 với hạt cố định: lỗi thì in hạt và vòng để chạy lại đúng trường hợp đó.
 
@@ -40,7 +42,7 @@ struct Demo {
     id: Uuid,
     tenant_id: TenantKey,
     org_id: Uuid,
-    owner_id: Uuid,
+    owner_id: Option<Uuid>,
 }
 
 fn default_tenant(database: &Database) -> TenantContext {
@@ -78,8 +80,8 @@ impl Rng {
 struct World {
     orgs: Vec<OrgId>,
     users: Vec<Uuid>,
-    /// (id, nút, người sở hữu)
-    records: Vec<(Uuid, OrgId, Uuid)>,
+    /// (id, nút, người sở hữu; `None`: bản ghi không có chủ)
+    records: Vec<(Uuid, OrgId, Option<Uuid>)>,
     /// Bản ghi gắn với nút KHÔNG có trong cây (dữ liệu cũ).
     outside: BTreeSet<Uuid>,
 }
@@ -104,7 +106,7 @@ async fn build(database: &Database, rng: &mut Rng) -> World {
     let all = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
     all.sql(
         "CREATE TABLE kernel_t_demo_record (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, \
-         org_id uuid NOT NULL, owner_id uuid NOT NULL)",
+         org_id uuid NOT NULL, owner_id uuid)",
     )
     .execute()
     .await
@@ -116,7 +118,9 @@ async fn build(database: &Database, rng: &mut Rng) -> World {
     for index in 0..RECORDS {
         // Một phần tư số bản ghi ở nút không có trong cây (ID bịa).
         let org = if index % 4 == 3 { OrgId::from_uuid(Uuid::now_v7()) } else { rng.pick(&orgs) };
-        let (id, owner) = (Uuid::now_v7(), rng.pick(&users));
+        // Một phần năm số bản ghi không có chủ.
+        let owner = if index % 5 == 1 { None } else { Some(rng.pick(&users)) };
+        let id = Uuid::now_v7();
         if !orgs.contains(&org) {
             outside.insert(id);
         }
@@ -188,7 +192,8 @@ async fn checked(
     let mut allowed = BTreeSet::new();
     let mut missing = false;
     for &(id, org, owner) in &world.records {
-        let target = OrgTarget::new(org, with_owner.then_some(owner));
+        let target =
+            if with_owner { OrgTarget::owned(org, owner) } else { OrgTarget::unowned(org) };
         match principal
             .check(&autoxide_testkit::all_tenants(database).read(), &READ, target)
             .await

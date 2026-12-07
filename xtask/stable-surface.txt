@@ -25,6 +25,7 @@ autoxide_kernel::error
 # ---- quyền ----
 autoxide_kernel::access::Principal
 autoxide_kernel::access::Permission
+autoxide_kernel::access::ScopedPermission
 autoxide_kernel::access::Realm
 autoxide_kernel::access::Scope
 autoxide_kernel::access::OrgTarget

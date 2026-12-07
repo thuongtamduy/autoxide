@@ -289,17 +289,18 @@ impl Tool {
         self.approval_for_agent
     }
 
-    /// Only people with `permission` can see and call the tool.
-    pub fn requires(mut self, permission: Permission) -> Self {
-        self.permission = Some(permission);
+    /// Only people with `permission` can see and call the tool (a [`ScopedPermission`](crate::access::ScopedPermission)
+    /// too: the service still checks the record's unit).
+    pub fn requires(mut self, permission: impl Into<Permission>) -> Self {
+        self.permission = Some(permission.into());
         self
     }
 
     /// People with this `permission` (in place of the permission of [`requires`](Self::requires)) can also
     /// see and call the tool. Use when a narrower permission (e.g. "only my own entries") is enough to call it;
     /// the service still checks the scope.
-    pub fn or_requires(mut self, permission: Permission) -> Self {
-        self.alternative = Some(permission);
+    pub fn or_requires(mut self, permission: impl Into<Permission>) -> Self {
+        self.alternative = Some(permission.into());
         self
     }
 
