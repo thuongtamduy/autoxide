@@ -170,14 +170,25 @@ async fn rao_nut_cua_key_di_theo_bounded_by_reaches_home_org() {
 
         // bounded_by: bản chụp rào ở a, người hiện tại không rào → rào a; người hiện tại rào hẹp hơn (a1) → giữ a1;
         // hai rào rời nhau (b và a) → không còn grant nào.
-        for limit in [everywhere.clone().with_fence(a), Principal::new(user, ["demo.read".to_owned()]).with_fence(a)] {
+        for limit in [
+            everywhere.clone().with_fence(a),
+            Principal::new(user, ["demo.read".to_owned()]).with_fence(a),
+        ] {
             let bounded = everywhere.clone().bounded_by(&tenant, &limit, &catalog).await.unwrap();
             assert_eq!(bounded.fence(), Some(a));
-            let inner =
-                everywhere.clone().with_fence(a1).bounded_by(&tenant, &limit, &catalog).await.unwrap();
+            let inner = everywhere
+                .clone()
+                .with_fence(a1)
+                .bounded_by(&tenant, &limit, &catalog)
+                .await
+                .unwrap();
             assert_eq!(inner.fence(), Some(a1));
-            let apart =
-                everywhere.clone().with_fence(b).bounded_by(&tenant, &limit, &catalog).await.unwrap();
+            let apart = everywhere
+                .clone()
+                .with_fence(b)
+                .bounded_by(&tenant, &limit, &catalog)
+                .await
+                .unwrap();
             assert!(apart.grant_map().is_some_and(|map| map.is_empty()), "{apart:?}");
         }
 
@@ -186,7 +197,11 @@ async fn rao_nut_cua_key_di_theo_bounded_by_reaches_home_org() {
         let key = everywhere.clone().with_fence(a);
         assert!(key.reaches(&read, a1).await.unwrap());
         assert!(!key.reaches(&read, b).await.unwrap());
-        let scoped = Principal::with_grants(user, [(READ.name().to_owned(), Grant::new(root, Scope::Tenant))]).with_fence(a);
+        let scoped = Principal::with_grants(
+            user,
+            [(READ.name().to_owned(), Grant::new(root, Scope::Tenant))],
+        )
+        .with_fence(a);
         assert!(!scoped.reaches(&read, b).await.unwrap());
         assert!(everywhere.reaches(&read, b).await.unwrap());
 

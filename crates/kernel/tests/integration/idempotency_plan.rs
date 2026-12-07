@@ -116,7 +116,9 @@ async fn tu_choi_vi_trang_thai_goi_khong_bi_giu_theo_key() {
             .await
             .unwrap();
 
-        for (flag, code) in [(&plan.locked, "tenant_read_only"), (&plan.missing, "module_not_enabled")] {
+        for (flag, code) in
+            [(&plan.locked, "tenant_read_only"), (&plan.missing, "module_not_enabled")]
+        {
             // REST: bị từ chối khi gói ở trạng thái đó, gói đổi lại thì cùng key chạy thật.
             let before = RUNS.load(Ordering::SeqCst);
             let key = uuid::Uuid::now_v7().to_string();

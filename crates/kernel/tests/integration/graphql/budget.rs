@@ -494,7 +494,12 @@ fragment TypeRef on __Type {
 #[tokio::test]
 async fn trang_rest_qua_lon_bao_loi_nguoi_goi() {
     TestDatabase::run(async |test| {
-        let app = TestApp::builder(test).user("ann", 1, &["probe.read"]).module(Probe).build().await.unwrap();
+        let app = TestApp::builder(test)
+            .user("ann", 1, &["probe.read"])
+            .module(Probe)
+            .build()
+            .await
+            .unwrap();
         let answer = graphql(&app, "ann", "{ probe_read_huge }", json!({})).await;
         assert_eq!(first_code(&answer), "graphql_response_too_large", "{answer}");
     })

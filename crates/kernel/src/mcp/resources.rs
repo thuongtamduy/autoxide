@@ -285,7 +285,13 @@ mod tests {
         assert!(resource.allows(&person.clone().with_step_up(stale.clone())));
         let error = resource.authorize(&person.clone().with_step_up(stale)).unwrap_err();
         assert_eq!(error.code(), "step_up_required");
-        resource.authorize(&person.clone().with_step_up(StepUp::new(Some(crate::time::Timestamp::now()), window))).unwrap();
+        resource
+            .authorize(
+                &person
+                    .clone()
+                    .with_step_up(StepUp::new(Some(crate::time::Timestamp::now()), window)),
+            )
+            .unwrap();
         let other = Principal::new(uuid::Uuid::nil(), Vec::<String>::new());
         assert_eq!(resource.authorize(&other).unwrap_err().code(), "permission_denied");
     }

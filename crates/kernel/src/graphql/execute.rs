@@ -311,8 +311,11 @@ pub(super) async fn call(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     // Phiên bản bản ghi chỉ nằm trong header `ETag` (cả ở 412: bản hiện tại): giữ lại cho client gửi về qua `if_match`.
-    let etag =
-        response.headers().get(header::ETAG).and_then(|value| value.to_str().ok()).map(str::to_owned);
+    let etag = response
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     // Lệnh ghi thành công mà thân trả về quá trần: đã thực hiện, chỉ bỏ kết quả — nói rõ để client không gửi lại.
     let done = operation.method != axum::http::Method::GET && status.is_success();
     let bytes = match axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES).await {

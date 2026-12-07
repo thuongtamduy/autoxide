@@ -65,7 +65,10 @@ fn absent_marker() -> ConstValue {
     ConstValue::Binary(bytes::Bytes::from_static(b"\0autoxide-absent-variable"))
 }
 
-pub(crate) fn absent_masks(document: &ExecutableDocument, provided: impl Fn(&Name) -> bool) -> AbsentMasks {
+pub(crate) fn absent_masks(
+    document: &ExecutableDocument,
+    provided: impl Fn(&Name) -> bool,
+) -> AbsentMasks {
     let mut absent = HashSet::new();
     for (_, operation) in document.operations.iter() {
         for definition in &operation.node.variable_definitions {
@@ -83,8 +86,11 @@ pub(crate) fn absent_masks(document: &ExecutableDocument, provided: impl Fn(&Nam
         return masks;
     }
     let mut seen = HashSet::new();
-    let mut waiting: Vec<&SelectionSet> =
-        document.operations.iter().map(|(_, operation)| &operation.node.selection_set.node).collect();
+    let mut waiting: Vec<&SelectionSet> = document
+        .operations
+        .iter()
+        .map(|(_, operation)| &operation.node.selection_set.node)
+        .collect();
     // Chỉ field gốc mới gọi REST với thân; fragment ở gốc mở một lần (danh sách chờ, không đệ quy theo chuỗi spread).
     while let Some(set) = waiting.pop() {
         for selection in &set.items {
@@ -108,7 +114,9 @@ pub(crate) fn absent_masks(document: &ExecutableDocument, provided: impl Fn(&Nam
                         }
                     }
                 }
-                Selection::InlineFragment(fragment) => waiting.push(&fragment.node.selection_set.node),
+                Selection::InlineFragment(fragment) => {
+                    waiting.push(&fragment.node.selection_set.node)
+                }
                 Selection::FragmentSpread(spread) => {
                     let name = &spread.node.fragment_name.node;
                     if seen.insert(name.clone())
@@ -675,15 +683,19 @@ mod tests {
                 .ok()
                 .and_then(|document| {
                     let (_, operation) = document.operations.iter().next()?;
-                    let Selection::Field(field) = &operation.node.selection_set.node.items[0].node else {
+                    let Selection::Field(field) = &operation.node.selection_set.node.items[0].node
+                    else {
                         return None;
                     };
                     field.node.arguments[0].1.node.clone().into_const()
                 })
                 .unwrap()
         };
-        let mut input = resolve("{a: null, b: \"B\", c: \"x\", d: \"D\", n: {a: null, k: 1}, l: [null, {a: null}]}");
-        let (name, mask) = &masks["f"].iter().find(|(name, _)| name.as_str() == "input").cloned().unwrap();
+        let mut input = resolve(
+            "{a: null, b: \"B\", c: \"x\", d: \"D\", n: {a: null, k: 1}, l: [null, {a: null}]}",
+        );
+        let (name, mask) =
+            &masks["f"].iter().find(|(name, _)| name.as_str() == "input").cloned().unwrap();
         assert_eq!(name.as_str(), "input");
         drop_absent(&mut input, mask);
         assert_eq!(input.to_string(), "{b: \"B\", c: \"x\", d: \"D\", n: {k: 1}, l: [null, {}]}");

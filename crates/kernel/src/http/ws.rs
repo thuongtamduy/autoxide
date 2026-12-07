@@ -501,9 +501,8 @@ impl Session {
                     self.names = wanted;
                 }
                 Ok(filter) => {
-                    if let Some(wait) = self
-                        .resubscribed
-                        .and_then(|at| RESUBSCRIBE_EVERY.checked_sub(at.elapsed()))
+                    if let Some(wait) =
+                        self.resubscribed.and_then(|at| RESUBSCRIBE_EVERY.checked_sub(at.elapsed()))
                     {
                         tokio::time::sleep(wait).await;
                     }

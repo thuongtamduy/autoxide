@@ -119,11 +119,17 @@ mod tests {
         let call = Instant::now() + Duration::from_secs(10);
         extensions.insert(CallDeadline(call));
         // Không có hạn của request (lời gọi bên trong): hạn của lời gọi đến trước `limit` tính từ bây giờ.
-        assert_eq!(inner_deadline(&extensions, Duration::from_secs(30)), call - Duration::from_secs(2));
+        assert_eq!(
+            inner_deadline(&extensions, Duration::from_secs(30)),
+            call - Duration::from_secs(2)
+        );
         // Hạn của request đến trước: giữ hạn đó.
         let end = Instant::now() + Duration::from_secs(5);
         extensions.insert(RequestDeadline(end));
-        assert_eq!(inner_deadline(&extensions, Duration::from_secs(30)), end - Duration::from_secs(2));
+        assert_eq!(
+            inner_deadline(&extensions, Duration::from_secs(30)),
+            end - Duration::from_secs(2)
+        );
     }
 
     #[test]

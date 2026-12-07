@@ -207,7 +207,9 @@ async fn loi_tam_cua_tool_khong_bi_giu_theo_idempotency_key() {
             .tenant("acme")
             .user_in("acme", "clerk", 2, &["shop.read"])
             .provide::<dyn Entitlements>(plan)
-            .provide::<dyn IdempotencyStore>(Arc::new(autoxide_testkit::MemoryIdempotencyStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
             .module(Shop)
             .build()
             .await
