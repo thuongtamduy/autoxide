@@ -396,15 +396,8 @@ impl ComplianceService {
         for row in granted {
             let key = ConsentKey::new(row.purpose, row.scope, row.channel);
             let source_ref = format!("subject_request:{request_id}:{}", row.id);
-            self.withdraw_consent(
-                tenant,
-                actor.clone(),
-                subject,
-                &key,
-                "subject_request",
-                &source_ref,
-            )
-            .await?;
+            self.withdraw_consent(tenant, actor, subject, &key, "subject_request", &source_ref)
+                .await?;
         }
         Ok(())
     }
