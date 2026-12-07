@@ -11,3 +11,6 @@
   with only `content.write_own` or with `content.write` but no `content.read`.
 - `media`: library totals, folder item counts, tag item counts and the count in `media.folder_not_empty` only count
   the items the caller can see.
+- `media`: a direct upload link now writes to a temporary key; confirming copies the content to a private copy,
+  checks that copy and only then moves it to the item. Sending another file to the link after confirming (the link
+  stays valid until it expires) no longer replaces the checked content.

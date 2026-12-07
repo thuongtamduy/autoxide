@@ -57,3 +57,31 @@ async fn so_dem_chi_tinh_media_trong_pham_vi() {
     .await
     .unwrap();
 }
+
+/// Link tải thẳng còn hạn sau khi xác nhận: PUT lại vào link (vd một SVG có script, nơi lưu không kiểm hash) không
+/// thay được nội dung của item đã qua bộ kiểm.
+#[tokio::test]
+async fn link_tai_thang_khong_thay_duoc_noi_dung_da_xac_nhan() {
+    use sha2::{Digest, Sha256};
+    TestDatabase::run(async |test| {
+        let (media, storage, database) = service(test, limits()).await;
+        storage.presign(true);
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = editor();
+        let png = samples::png(64, 48);
+        let input = crate::library::direct::StartMediaUpload {
+            name: "a.png".to_owned(),
+            content_type: "image/png".to_owned(),
+            size: png.len() as u64,
+            sha256: autoxide_kernel::unstable::upload::hex(&Sha256::digest(&png)),
+            ..Default::default()
+        };
+        let (upload, link) = media.start_upload(&tenant, &ada, input).await.unwrap();
+        storage.put_presigned(&link.url, png.clone());
+        let item = media.complete_upload(&tenant, &ada, upload.id).await.unwrap().uploaded.item;
+        storage.put_presigned(&link.url, b"<svg onload=\"alert(1)\"></svg>".to_vec());
+        assert_eq!(content(&tenant, &media, &item).await, png);
+    })
+    .await
+    .unwrap();
+}
