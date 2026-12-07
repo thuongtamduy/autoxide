@@ -82,6 +82,8 @@ pub(crate) struct ShippingService {
     pub(crate) config: ShippingConfig,
     /// `dyn AdministrativeUnits` của module `address` khi đã cài: kiểm địa chỉ Việt Nam.
     pub(crate) units: Option<Arc<dyn AdministrativeUnits>>,
+    /// Bộ nhớ đệm và giới hạn theo client cho giá hãng của ước tính công khai.
+    pub(crate) public_carrier: crate::public_guard::PublicCarrierGuard,
 }
 
 impl ShippingService {
@@ -100,6 +102,7 @@ impl ShippingService {
             orgs: parts.orgs,
             units: parts.units,
             config,
+            public_carrier: Default::default(),
         }
     }
 }

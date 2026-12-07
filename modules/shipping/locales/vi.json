@@ -101,6 +101,7 @@
   "text:Written off: will not be collected": "Xoá sổ: không thu được",
   "shipping.calendar_not_found": "Không tìm thấy lịch giao `{id}` trong phạm vi của bạn.",
   "shipping.estimate_quantity": "Số lượng phải từ 1 đến 1000.",
+  "shipping.estimate_busy": "Client này đã hỏi giá hãng vận chuyển quá nhiều lần trong phút qua; thử lại sau ít phút. Báo giá lúc đặt hàng không bị giới hạn này.",
   "shipping.estimate_unavailable": "Ước tính phí giao cần module catalog, hiện chưa cài.",
   "shipping.variant_not_for_sale": "Không có biến thể `{id}` đang bán.",
   "field:cannot be changed; create another calendar": "không đổi được; hãy tạo lịch khác",
