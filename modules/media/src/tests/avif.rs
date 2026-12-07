@@ -51,6 +51,41 @@ async fn chay_lai_job_avif_khong_nhan_doi() {
     .unwrap();
 }
 
+/// Job AVIF đã chạy xong: xếp lại (lệnh refresh, bản AVIF bị xoá) thì có job mới — trước đây khoá chống trùng còn giữ 7
+/// ngày sau khi job xong nên không tạo lại được.
+#[tokio::test]
+async fn job_avif_da_xong_xep_lai_duoc() {
+    TestDatabase::run(async |test| {
+        let (media, _, database) = crate::testing::service_avif(test).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let png = encoded(260, 130, ImageFormat::Png, false);
+        let ada = editor();
+        let item = media.upload(&tenant, &ada, upload("a.png", "image/png"), body(&png));
+        let item = item.await.unwrap().item;
+        media.make_variants(&tenant, item.id, item.version_id).await.unwrap();
+        let pending =
+            "SELECT kind FROM media_jobs WHERE kind = 'media.make_avif' AND completed_at IS NULL";
+        let all = autoxide_testkit::all_tenants(&database);
+        let queued: Vec<(String,)> = all.read().sql(pending).all().await.unwrap();
+        assert_eq!(queued.len(), 1);
+        // Worker chạy xong job.
+        let tx = all.begin_write().await.unwrap();
+        tx.sql("UPDATE media_jobs SET completed_at = run_at WHERE kind = 'media.make_avif'")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let transaction = tenant.db().begin_write().await.unwrap();
+        media.enqueue_avif(&transaction, &tenant, item.id, item.version_id).await.unwrap();
+        transaction.commit().await.unwrap();
+        let queued: Vec<(String,)> = all.read().sql(pending).all().await.unwrap();
+        assert_eq!(queued.len(), 1, "the AVIF job is queued again once the previous one finished");
+    })
+    .await
+    .unwrap();
+}
+
 /// Ảnh gốc hỏng: không có bản AVIF, kết thúc `Ok` (không thử lại); ảnh khác vẫn làm được.
 #[tokio::test]
 async fn avif_anh_hong_khong_lam_hong_job_khac() {

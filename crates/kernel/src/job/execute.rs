@@ -22,6 +22,8 @@ use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantStatus};
 
 /// Keep finished jobs this long and then delete them.
 pub(super) const KEEP_COMPLETED: SignedDuration = SignedDuration::from_hours(24 * 7);
+/// Keep jobs in the dead-letter queue this long (for operators to look at and re-run), then delete them.
+pub(super) const KEEP_FAILED: SignedDuration = SignedDuration::from_hours(24 * 90);
 /// Maximum length of a stored error.
 const MAX_ERROR_LENGTH: usize = 2000;
 
@@ -43,22 +45,44 @@ const DEAD_PER_CLEANUP: u64 = 100;
 /// What the dead-letter queue records for a job whose worker stopped during the last attempt.
 const STOPPED_MID_RUN: &str = "the worker stopped during the last attempt (crash or restart)";
 
-/// Cleans up the job table of `module` on `database`: deletes long-finished jobs; jobs that ran the full
-/// number of times without having a result recorded go to the dead-letter queue, ending like a last attempt that
-/// failed (tracking row, requester told, the runner's [`JobHandler::gave_up`]).
+/// Cleans up the job table of `module` on `database`: deletes jobs completed more than [`KEEP_COMPLETED`] ago and
+/// jobs in the dead-letter queue for more than [`KEEP_FAILED`]; jobs that ran the full number of times without having
+/// a result recorded go to the dead-letter queue, ending like a last attempt that failed (tracking row, requester
+/// told, the runner's [`JobHandler::gave_up`]). `long_schedules`: the module's schedules (name, period) whose
+/// period is longer than [`KEEP_COMPLETED`] - their job of the current period is kept until the period ends, its
+/// `unique_key` being what stops another worker from queueing the period again.
 pub(super) async fn cleanup_table(
     placement: PlacementId,
     database: &Database,
     module: &str,
+    long_schedules: &[(&'static str, SignedDuration)],
     ending: Ending<'_>,
 ) -> Result<(), Error> {
     let now = now();
-    let before = now - KEEP_COMPLETED;
+    let mut expired =
+        Condition::any().add(Expr::col(Alias::new("completed_at")).lt(now - KEEP_COMPLETED)).add(
+            Condition::all()
+                .add(Expr::col(Alias::new("completed_at")).is_null())
+                .add(Expr::col(Alias::new("failed_at")).lt(now - KEEP_FAILED)),
+        );
+    // Lịch chu kỳ dài hơn hạn lưu: job của chu kỳ hiện tại (đưa vào trong vòng một chu kỳ) giữ tới hết chu kỳ — xoá sớm
+    // thì worker khởi động lại (chưa nhớ chu kỳ nào đã đưa vào) chèn lại được khoá `schedule:…` và chạy chu kỳ đó lần hai.
+    for (name, every) in long_schedules {
+        // Khoá của lịch: `schedule:<tên>:<số khoảng>` (`_` trong tên khớp mọi ký tự của `LIKE`: giữ thừa thì vô hại).
+        expired = Condition::all().add(expired).add(
+            Condition::all()
+                .add(Expr::col(Alias::new("unique_key")).like(format!("schedule:{name}:%")))
+                .add(Expr::col(Alias::new("created_at")).gt(now - *every))
+                .not(),
+        );
+    }
     let mut delete = Query::delete();
-    delete
-        .from_table(Alias::new(table_name(module)))
-        .and_where(Expr::col(Alias::new("completed_at")).lt(before));
-    database.write().execute(&delete).await?;
+    delete.from_table(Alias::new(table_name(module))).cond_where(expired);
+    let deleted = database.write().execute(&delete).await?.rows_affected();
+    if deleted > 0 {
+        // Dead-letter quá hạn bị xoá cùng job đã xong: ghi lại để còn dấu vết trong log.
+        tracing::info!(module, deleted, "finished and long-failed jobs deleted");
+    }
     // Job đã chạy đủ số lần mà lần cuối không ghi được kết quả (tiến trình chết giữa
     // chừng) và đã hết hạn giữ: vào dead-letter queue. `RETURNING`: lấy luôn các job vừa chuyển (một câu,
     // cả SQLite và Postgres) để kết thúc chúng như lượt thử cuối bị lỗi.

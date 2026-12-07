@@ -134,9 +134,10 @@ impl MediaService {
                 let transaction = tenant.db().begin_write().await?;
                 for item in outdated {
                     let job = MakeVariants { item_id: item.id, version_id: item.version_id };
-                    // Chạy lệnh hai lần trước khi worker kịp làm: không xếp trùng.
+                    // Chạy lệnh hai lần trước khi worker kịp làm: không xếp trùng; job trước đã xong mà ảnh vẫn lệch
+                    // (đổi cấu hình lần nữa) thì xếp lại.
                     let options = EnqueueOptions::default()
-                        .unique_key(format!("refresh:{}:{}", item.id, item.version_id));
+                        .unique_while_pending(format!("refresh:{}:{}", item.id, item.version_id));
                     self.jobs.enqueue(&transaction, tenant, &job, options).await?;
                 }
                 for item in without_avif {
@@ -248,6 +249,46 @@ mod tests {
             // Bỏ bớt cỡ: ảnh thu nhỏ ở cỡ đã bỏ là lệch.
             let narrower = with_widths(&media, &[100]);
             assert_eq!(narrower.refresh_variants(&registry, true).await.unwrap(), (2, 1));
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Job làm lại của lần chạy trước đã xong mà ảnh vẫn lệch (đổi cấu hình lần nữa): lệnh xếp lại được — trước đây
+    /// khoá chống trùng còn giữ 7 ngày sau khi job xong nên lệnh báo "đã xếp" mà không có job nào.
+    #[tokio::test]
+    async fn job_lam_lai_da_xong_thi_xep_lai_duoc() {
+        TestDatabase::run(async |test| {
+            let (media, _, database) = service(test, limits()).await;
+            let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+            let registry = DatabaseRegistry::single(database.clone());
+            let photo = media
+                .upload(
+                    &tenant,
+                    &editor(),
+                    upload("photo.png", "image/png"),
+                    body(&encoded(300, 240, ImageFormat::Png, false)),
+                )
+                .await
+                .unwrap()
+                .item;
+            assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
+            let wider = with_widths(&media, &[100, 150, 200]);
+            assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (1, 1));
+            // Worker chạy xong mọi job làm ảnh thu nhỏ (ảnh vẫn lệch, ví dụ cấu hình đổi lại giữa chừng).
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            let all = autoxide_testkit::all_tenants(&database);
+            let tx = all.begin_write().await.unwrap();
+            tx.sql(
+                "UPDATE media_jobs SET completed_at = run_at WHERE kind = 'media.make_variants'",
+            )
+            .execute()
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            assert_eq!(queued(&database).await, 0);
+            assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (1, 1));
+            assert_eq!(queued(&database).await, 1, "the image is queued again");
         })
         .await
         .unwrap();

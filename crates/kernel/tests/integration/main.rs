@@ -58,6 +58,7 @@ mod index_conds;
 mod job;
 mod job_lease;
 mod job_runs;
+mod job_unique;
 mod manifest;
 mod mcp;
 mod mcp_quota;
