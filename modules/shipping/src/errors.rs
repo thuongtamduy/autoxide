@@ -238,11 +238,13 @@ pub(crate) fn estimate_unavailable() -> Error {
     )
 }
 
+pub(crate) const ESTIMATE_BUSY: &str = "shipping.estimate_busy";
+
 /// `shipping.estimate_busy`: ước tính công khai đã hỏi hãng quá nhiều lần từ client này trong phút qua — chỉ là lý do
 /// một phương thức của hãng không có trong ước tính (báo giá lúc đặt hàng không bị giới hạn này).
 pub(crate) fn estimate_busy() -> Error {
     Error::unavailable(
-        "shipping.estimate_busy",
+        ESTIMATE_BUSY,
         "Too many carrier estimates from this client in the last minute; try again shortly. Checkout \
          quotes are not limited.",
     )

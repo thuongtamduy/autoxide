@@ -558,17 +558,18 @@ impl ShippingService {
                 request.order_value.currency().code(),
             )
         });
+        // Tài khoản hãng đọc trước bộ nhớ đệm: tài khoản vừa tắt không còn hiện giá cũ.
+        let (row, account, carrier) = self.account(tenant, account_id).await?;
+        if !row.active {
+            return Err(errors::no_carrier());
+        }
         if let (Some(client), Some(key)) = (public, &cache_key) {
             if let Some(options) = self.public_carrier.cached(key) {
                 return Ok(options);
             }
-            if !self.public_carrier.allow(client) {
+            if !self.public_carrier.allow(tenant, client).await? {
                 return Err(errors::estimate_busy());
             }
-        }
-        let (row, account, carrier) = self.account(tenant, account_id).await?;
-        if !row.active {
-            return Err(errors::no_carrier());
         }
         let parcel = crate::api::CarrierParcel::new(load.chargeable_grams.max(1))
             .dimensions(length, width, height);

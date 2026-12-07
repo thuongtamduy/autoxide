@@ -201,7 +201,21 @@ async fn uoc_tinh_cong_khai_khong_lo_to_chuc_khac() {
             .send()
         };
         assert_eq!(ask(tree.a).await.unwrap().status_code(), StatusCode::OK);
-        for other in [tree.b, tree.chain] {
+        // Cửa hàng con của nút sản phẩm (website của chuỗi bán ở một cửa hàng): được.
+        let store = OrgId::from_uuid(Uuid::now_v7());
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        autoxide_kernel::tenancy::OrgTree::insert(
+            &write,
+            autoxide_kernel::unstable::tenancy::DEFAULT_TENANT,
+            store,
+            tree.a,
+            8,
+        )
+        .await
+        .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(ask(store).await.unwrap().status_code(), StatusCode::OK);
+        for other in [tree.b, tree.chain, OrgId::from_uuid(Uuid::now_v7())] {
             let answer = ask(other).await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.text());
             assert_eq!(answer.json()["code"], "shipping.variant_not_for_sale");
@@ -248,9 +262,20 @@ async fn uoc_tinh_cong_khai_khong_goi_hang_tuy_y() {
             ask(quantity).await.unwrap();
         }
         assert!(quoted() <= 30, "{} carrier calls from one client", quoted());
-        let last = ask(500).await.unwrap().json();
+        let last = ask(500).await.unwrap();
+        assert_eq!(last.header("cache-control"), "public, max-age=0", "a busy answer is not cached");
+        let last = last.json();
         let options = last["data"]["options"].as_array().unwrap();
         assert!(options.iter().any(|o| o["method_code"] == "standard"), "{last}");
+        assert_eq!(last["data"]["unavailable"][0]["reason_code"], "shipping.estimate_busy", "{last}");
+        // Báo giá lúc đặt hàng không bị giới hạn này: vẫn hỏi hãng.
+        let before = quoted();
+        let body = json!({"org_id": tree.a.as_uuid(),
+            "destination": {"country": "VN", "province_code": "79", "commune_code": "26734", "line": "1"},
+            "items": [{"variant_id": variant, "quantity": 777, "weight_grams": 300}], "order_value": vnd(1)});
+        let (status, quote) = call(&app, "POST", "/quote", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{quote}");
+        assert_eq!(quoted(), before + 1, "{quote}");
     })
     .await
     .unwrap();

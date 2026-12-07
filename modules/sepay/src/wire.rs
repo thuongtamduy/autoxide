@@ -24,6 +24,9 @@ pub(crate) struct WebhookBody {
     pub transfer_amount: i64,
     #[serde(rename = "referenceCode", default)]
     pub reference_code: Option<String>,
+    /// Số dư sau giao dịch (`0` khi ngân hàng không báo).
+    #[serde(default)]
+    pub accumulated: i64,
 }
 
 /// Một giao dịch của `GET /transactions` (SePay API v2). `id` là UUID — KHÁC `id` số nguyên của
@@ -42,6 +45,9 @@ pub(crate) struct ApiTransaction {
     pub transaction_content: Option<String>,
     #[serde(default)]
     pub reference_number: Option<String>,
+    /// Số dư sau giao dịch, như `accumulated` của webhook (`0` khi ngân hàng không báo).
+    #[serde(default)]
+    pub accumulated: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,26 +99,35 @@ fn direction(transfer_type: &str) -> Option<BankDirection> {
 }
 
 /// Mã chống trùng của một biến động, GIỐNG NHAU dù nó tới qua webhook hay qua API: hai nguồn mang
-/// `id` khác kiểu (số nguyên / UUID) và tài liệu không nêu trường nào nối hai `id`, nên khi ngân hàng có mã tham
-/// chiếu thì ghép từ tài khoản, ngày, mã tham chiếu và số tiền; không có mã tham chiếu thì băm tài khoản, thời điểm
-/// (tới giây), chiều, số tiền và nội dung — hai biến động khác nhau mà trùng cả năm thứ đó (cùng giây, cùng số
-/// tiền, cùng nội dung chuyển khoản) thì gộp làm một: hiếm hơn nhiều so với mỗi khoản không mã tham chiếu bị
-/// ghi hai lần (một lần mỗi nguồn). Cột của `ledger` dài 100 ký tự: mã dài hơn thì giữ phần đầu và nối bản băm.
-fn transaction_key(
-    account: &str,
-    date: &str,
-    reference: Option<&str>,
+/// `id` khác kiểu (số nguyên / UUID) và tài liệu không nêu trường nào nối hai `id`. Khi ngân hàng có mã tham chiếu thì
+/// ghép từ tài khoản, ngày, mã tham chiếu và số tiền. Không có mã tham chiếu mà có số dư sau giao dịch
+/// (`accumulated`, có ở cả hai nguồn) thì băm tài khoản, thời điểm, chiều, số tiền và số dư: hai biến động khác nhau
+/// của một tài khoản không thể cùng số dư sau giao dịch ở cùng thời điểm, cùng chiều, cùng số tiền — kể cả hai người
+/// trả cùng một mã QR tĩnh trong cùng một giây, nên không khoản nào bị gộp mất. Thiếu cả hai thì dùng `id` của nguồn
+/// (`fallback`): một biến động tới qua cả hai nguồn được lưu hai lần (khoản sau vào hàng chờ đối soát) — chấp nhận,
+/// vì gộp nhầm hai khoản thật thì một khoản tiền vào biến mất khỏi sổ. Cột của `ledger` dài 100 ký tự: mã dài hơn
+/// thì giữ phần đầu và nối bản băm.
+struct KeyParts<'a> {
+    account: &'a str,
+    date: &'a str,
+    booked_at: Timestamp,
+    reference: Option<&'a str>,
     amount: i64,
     direction: BankDirection,
-    content: &str,
-) -> String {
+    accumulated: i64,
+}
+
+fn transaction_key(parts: KeyParts<'_>, fallback: String) -> String {
+    let KeyParts { account, date, booked_at, reference, amount, direction, accumulated } = parts;
     let Some(reference) = reference.map(str::trim).filter(|reference| !reference.is_empty()) else {
+        if accumulated <= 0 {
+            return fallback;
+        }
         let whole = format!(
-            "{}|{}|{}|{amount}|{}",
+            "{}|{}|{}|{amount}|{accumulated}",
             account.trim(),
-            date.trim(),
+            booked_at.as_unix_seconds(),
             direction.as_str(),
-            content.trim()
         );
         return format!("nr:{}", autoxide_kernel::secret::sha256(&whole));
     };
@@ -135,12 +150,16 @@ impl WebhookBody {
             return None;
         }
         let key = transaction_key(
-            &self.account_number,
-            &self.transaction_date,
-            self.reference_code.as_deref(),
-            self.transfer_amount,
-            direction,
-            self.content.as_deref().unwrap_or_default(),
+            KeyParts {
+                account: &self.account_number,
+                date: &self.transaction_date,
+                booked_at,
+                reference: self.reference_code.as_deref(),
+                amount: self.transfer_amount,
+                direction,
+                accumulated: self.accumulated,
+            },
+            format!("id:{}", self.id),
         );
         Some(BankTransaction::new(
             key,
@@ -165,12 +184,16 @@ impl ApiTransaction {
             return None;
         }
         let key = transaction_key(
-            &self.account_number,
-            &self.transaction_date,
-            self.reference_number.as_deref(),
-            amount,
-            direction,
-            self.transaction_content.as_deref().unwrap_or_default(),
+            KeyParts {
+                account: &self.account_number,
+                date: &self.transaction_date,
+                booked_at,
+                reference: self.reference_number.as_deref(),
+                amount,
+                direction,
+                accumulated: self.accumulated,
+            },
+            format!("tx:{}", self.id),
         );
         Some(BankTransaction::new(
             key,
@@ -234,43 +257,43 @@ mod tests {
     }
 
     /// Biến động không có mã tham chiếu tới qua cả webhook (`id` số nguyên) lẫn API (`id` UUID): cùng một khoá chống
-    /// trùng — không thì `ledger` lưu hai biến động và khoản thứ hai vào hàng chờ đối soát như tiền chưa rõ.
+    /// trùng khi có số dư sau giao dịch — không thì `ledger` lưu hai biến động và khoản thứ hai vào hàng chờ đối soát
+    /// như tiền chưa rõ. Hai khoản thật trùng giờ, số tiền, nội dung (hai người trả một mã QR tĩnh cùng giây) vẫn là
+    /// hai biến động: số dư sau mỗi khoản khác nhau.
     #[test]
     fn khong_ma_tham_chieu_webhook_va_api_ra_cung_khoa() {
-        let pushed: WebhookBody = serde_json::from_str(
-            r#"{"id":7,"transactionDate":"2026-01-05 00:10:00","accountNumber":"1","content":"SEVN1 chuyen tien",
-                "transferType":"in","transferAmount":1000,"referenceCode":""}"#,
-        )
-        .unwrap();
+        let pushed = |id: i64, accumulated: i64| -> BankTransaction {
+            let body: WebhookBody = serde_json::from_str(&format!(
+                r#"{{"id":{id},"transactionDate":"2026-01-05 00:10:00","accountNumber":"1","content":"Thanh toan",
+                    "transferType":"in","transferAmount":1000,"referenceCode":"","accumulated":{accumulated}}}"#
+            ))
+            .unwrap();
+            body.into_transaction().unwrap()
+        };
         let pulled: ApiTransaction = serde_json::from_str(
             r#"{"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","transaction_date":"2026-01-05 00:10:00",
-                "account_number":"1","transfer_type":"in","amount_in":1000,"amount_out":0,
-                "transaction_content":"SEVN1 chuyen tien","reference_number":""}"#,
+                "account_number":"1","transfer_type":"in","amount_in":1000,"amount_out":0,"accumulated":51000,
+                "transaction_content":"Thanh toan (QR)","reference_number":""}"#,
         )
         .unwrap();
-        let (pushed, pulled) =
-            (pushed.into_transaction().unwrap(), pulled.into_transaction().unwrap());
-        assert_eq!(pushed.provider_txn_id, pulled.provider_txn_id);
-        assert!(pushed.provider_txn_id.len() <= 100);
-        // Nội dung khác (hay giờ, số tiền, chiều khác) là biến động khác.
-        let other: WebhookBody = serde_json::from_str(
-            r#"{"id":8,"transactionDate":"2026-01-05 00:10:00","accountNumber":"1","content":"SEVN2 chuyen tien",
-                "transferType":"in","transferAmount":1000,"referenceCode":""}"#,
-        )
-        .unwrap();
-        assert_ne!(other.into_transaction().unwrap().provider_txn_id, pushed.provider_txn_id);
+        let first = pushed(7, 51_000);
+        assert_eq!(first.provider_txn_id, pulled.into_transaction().unwrap().provider_txn_id);
+        assert!(first.provider_txn_id.len() <= 100);
+        let second = pushed(8, 52_000);
+        assert_ne!(second.provider_txn_id, first.provider_txn_id, "two real payments stay two");
+        // Ngân hàng không báo số dư: khoá theo nguồn, không gộp gì.
+        assert_eq!(pushed(9, 0).provider_txn_id, "id:9");
     }
 
     #[test]
-    fn khong_co_ma_tham_chieu_thi_bam_noi_dung() {
+    fn khong_co_ma_tham_chieu_thi_dung_id_cua_nguon() {
         let body: WebhookBody = serde_json::from_str(
             r#"{"id":7,"transactionDate":"2026-01-05 00:10:00","accountNumber":"1","content":null,
                 "transferType":"out","transferAmount":1000,"referenceCode":""}"#,
         )
         .unwrap();
         let txn = body.into_transaction().unwrap();
-        assert!(txn.provider_txn_id.starts_with("nr:"), "{}", txn.provider_txn_id);
-        assert_eq!(txn.direction, BankDirection::Debit);
+        assert_eq!((txn.provider_txn_id.as_str(), txn.direction), ("id:7", BankDirection::Debit));
         // 00:10 ngày 5 giờ Việt Nam là 17:10 ngày 4 UTC.
         assert_eq!(txn.booked_at, Timestamp::parse_rfc3339("2026-01-04T17:10:00Z").unwrap());
     }
@@ -290,10 +313,17 @@ mod tests {
     #[test]
     fn ma_qua_dai_van_vua_cot_va_khac_nhau() {
         let long = "R".repeat(120);
-        let a =
-            transaction_key("1", "2026-01-05 00:00:00", Some(&long), 1, BankDirection::Credit, "");
-        let b =
-            transaction_key("1", "2026-01-05 00:00:00", Some(&long), 2, BankDirection::Credit, "");
+        let parts = |amount: i64| KeyParts {
+            account: "1",
+            date: "2026-01-05 00:00:00",
+            booked_at: Timestamp::now(),
+            reference: Some(&long),
+            amount,
+            direction: BankDirection::Credit,
+            accumulated: 0,
+        };
+        let a = transaction_key(parts(1), String::new());
+        let b = transaction_key(parts(2), String::new());
         assert!(a.len() <= 100 && b.len() <= 100);
         assert_ne!(a, b);
     }

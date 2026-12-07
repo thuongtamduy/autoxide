@@ -46,15 +46,13 @@ async fn tai_khoan_cu_chuyen_dung_sandbox_sang_environment_va_nguoc_lai() {
         let app = app(test).await;
         let database = app.database();
         let all = crate::migration::all();
-        // `m0008_sweep_indexes` (chỉ index) nằm sau: lùi / tiến hai bước, đi qua cả nó.
-        assert_eq!(
-            all.iter().rev().nth(1).map(|m| m.name().to_owned()).as_deref(),
-            Some("m0007_carrier_environment")
-        );
+        // Các migration sau m0007 (index, bảng giới hạn) nằm sau: lùi / tiến tới trước m0007, đi qua cả chúng.
+        let at = all.iter().position(|m| m.name() == "m0007_carrier_environment").unwrap();
+        let back = u32::try_from(all.len() - at).unwrap();
         let migrator = Migrator::new(vec![ModuleMigrations::new("shipping", all)]).unwrap();
 
         // Lùi tới trước m0007: schema cũ có `sandbox`, chưa có `environment`.
-        migrator.down(database, "shipping", 2).await.unwrap();
+        migrator.down(database, "shipping", back).await.unwrap();
         insert_old(&app, "a-live", false).await;
         insert_old(&app, "b-test", true).await;
 
@@ -70,7 +68,7 @@ async fn tai_khoan_cu_chuyen_dung_sandbox_sang_environment_va_nguoc_lai() {
         );
 
         // Lùi lại: khôi phục đúng cờ.
-        migrator.down(database, "shipping", 2).await.unwrap();
+        migrator.down(database, "shipping", back).await.unwrap();
         let flags = column_of(&app, "sandbox").await;
         let truthy = |value: &str| matches!(value, "1" | "true" | "t");
         assert_eq!(

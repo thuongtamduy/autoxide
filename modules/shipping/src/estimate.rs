@@ -15,6 +15,9 @@ use crate::api::{Quote, QuoteItem, QuoteRequest};
 use crate::errors;
 use crate::service::ShippingService;
 
+/// Độ dài tối đa của mã tỉnh (cột `province_code` của địa chỉ: 64).
+const CODE_MAX: usize = 64;
+
 /// Câu hỏi ước tính.
 #[derive(Debug, Clone)]
 pub(crate) struct EstimateQuery {
@@ -41,6 +44,19 @@ impl ShippingService {
         let catalog = self.catalog.as_ref().ok_or_else(errors::estimate_unavailable)?;
         if !(1..=1000).contains(&query.quantity) {
             return Err(errors::estimate_quantity());
+        }
+        // Mã tỉnh / nước đi vào khoá của bộ nhớ đệm giá hãng: chuỗi dài tuỳ ý làm phình bộ nhớ.
+        if query.province_code.trim().chars().count() > CODE_MAX
+            || query.country.trim().chars().count() > 2
+        {
+            return Err(Error::validation(vec![
+                autoxide_kernel::error::FieldError::new(
+                    "province_code",
+                    "length",
+                    "must be 1 to {max} characters long",
+                )
+                .with_param("max", CODE_MAX),
+            ]));
         }
         let variant = catalog
             .variants(tenant, &[query.variant_id], Some(&query.locale))

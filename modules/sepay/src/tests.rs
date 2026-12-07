@@ -254,8 +254,8 @@ async fn keo_giao_dich_theo_con_tro_bang_token_cua_tung_khach() {
         let second = feed.fetch(one.id(), &account, Some(cursor)).await.unwrap();
         assert!(!second.has_more);
         assert_eq!(second.transactions.len(), 2);
-        // Không có mã tham chiếu: mã chống trùng băm từ nội dung biến động (webhook và API ra cùng mã).
-        assert!(second.transactions[1].provider_txn_id.starts_with("nr:"));
+        // Không có mã tham chiếu, ngân hàng không báo số dư: mã chống trùng là `id` của SePay.
+        assert_eq!(second.transactions[1].provider_txn_id, "tx:t-3");
         assert_eq!(second.next_cursor.as_deref(), Some("since|t-3|1"));
         assert_eq!(server.take_requests()[1].query_param("page"), Some("2"));
 

@@ -360,6 +360,10 @@ pub(crate) async fn estimate(
         ),
     };
     let quote = service.estimate(&tenant, query).await?;
+    // Câu trả lời thiếu phương thức của hãng vì client này hỏi quá nhiều không được lưu ở cache công khai (CDN):
+    // không thì mọi người cùng URL thấy nó.
+    let busy =
+        quote.unavailable.iter().any(|method| method.reason_code == crate::errors::ESTIMATE_BUSY);
     let data = Data { data: EstimateBody { estimate: true, quote: quote.into() } };
-    Ok(PublicCache::new(data, 60))
+    Ok(PublicCache::new(data, if busy { 0 } else { 60 }))
 }

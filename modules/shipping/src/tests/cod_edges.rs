@@ -183,6 +183,10 @@ fn so_tien_csv_khong_bi_doc_sai() {
     assert!(read("15,5").is_err());
     assert!(read("1.5000").is_err());
     assert!(read("-15000").is_err());
+    assert!(read("0.500").is_err(), "a decimal, not 500");
+    assert!(read("12 3456").is_err());
+    assert!(read("99999999999999999999").is_err(), "overflow");
+    assert!(read("").is_err());
     assert_eq!(read("15000").unwrap(), 15_000);
     assert_eq!(read("15.000").unwrap(), 15_000);
     assert_eq!(read("1,500,000").unwrap(), 1_500_000);
