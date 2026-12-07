@@ -90,3 +90,41 @@ async fn trang_theo_tang_giam_dan_con_tro_sai_va_khach_khac() {
     .await
     .unwrap();
 }
+
+/// Tầng trên cột cho phép NULL: dòng NULL không khớp tầng đầu (`LIKE` trên NULL cho NULL) vẫn vào tầng sau, và số dòng
+/// trả về khớp tổng (`NOT NULL` từng là NULL, loại dòng khỏi mọi tầng sau trong khi câu đếm vẫn đếm nó).
+#[tokio::test]
+async fn tang_tren_cot_null_khong_lam_mat_dong() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        let tx = a.db().begin_write().await.unwrap();
+        for (n, value) in [(0x6001, Some("apple")), (0x6002, None), (0x6003, Some("pear"))] {
+            tx.insert(ProductAttr {
+                id: id(n),
+                tenant_id: TenantKey::new(a.id()),
+                product_id: id(0x1),
+                attribute_id: id(0x2),
+                value_text: value.map(Into::into),
+            })
+            .exec()
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let tiers = [ProductAttr::VALUE_TEXT.contains_verbatim("apple"), Cond::all()];
+        let request = PageRequest::first(10, Order::Asc).counted();
+        let page = a
+            .db()
+            .read()
+            .find::<ProductAttr>()
+            .page_tiers(&tiers, ProductAttr::ID, &request)
+            .await
+            .unwrap();
+        let seen: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
+        assert_eq!(seen, vec![id(0x6001), id(0x6002), id(0x6003)]);
+        assert_eq!(page.pagination.total, Some(3));
+    })
+    .await
+    .unwrap();
+}
