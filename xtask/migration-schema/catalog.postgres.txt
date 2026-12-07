@@ -938,3 +938,20 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index catalog_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index catalog_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0022_rule_changed_on
+~ table catalog_restriction_rules
+    column id uuid NOT NULL
+    column jurisdiction character varying(8) NOT NULL
+    column code character varying(64) NOT NULL
+    column level character varying(16) NOT NULL
+    column names text NOT NULL
+    column required_documents text NOT NULL
+    column legal_basis character varying(300) NOT NULL
+    column source_url character varying(300) NOT NULL
+    column effective_from date NOT NULL
+    column effective_to date NULL
+    column pack_version character varying(32) NOT NULL
+    column changed_on date NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index catalog_restriction_rules_unique (jurisdiction, code, effective_from)

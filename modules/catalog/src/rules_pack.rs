@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::attribute::AttributeRow;
@@ -31,11 +31,15 @@ pub(crate) const REFRESH_DOCUMENTS: &str = "catalog.refresh_document_readiness";
 
 impl CatalogService {
     /// Nạp gói luật (quy tắc hàng cấm / có điều kiện) vào database điều khiển. Nạp lại cùng gói
-    /// không đổi gì; quy tắc có cùng (vùng, mã, ngày hiệu lực) được ghi đè.
+    /// không đổi gì; quy tắc có cùng (vùng, mã, ngày hiệu lực) được ghi đè. Mã có dòng mới hay dòng đổi điều ảnh hưởng
+    /// `readiness` (mức, giấy tờ cần, ngày hết hiệu lực): ghi `changed_on` (job hằng ngày của mọi database bắt được) và
+    /// xếp ngay job tính lại các danh mục gắn mã đó trên các database tiến trình này phục vụ.
     pub(crate) async fn load_restrictions(&self, text: &str) -> Result<usize, Error> {
         let pack = parse_pack(text)?;
         let transaction = self.control.begin_write().await?;
         let mut written = 0;
+        let mut changed = BTreeSet::new();
+        let today = crate::readiness::today();
         for rule in &pack.rules {
             let existing = transaction
                 .find::<RestrictionRuleRow>()
@@ -44,7 +48,7 @@ impl CatalogService {
                 .filter(RestrictionRuleRow::EFFECTIVE_FROM.eq(rule.effective_from))
                 .one()
                 .await?;
-            let row = RestrictionRuleRow {
+            let mut row = RestrictionRuleRow {
                 id: existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id),
                 jurisdiction: pack.jurisdiction.clone(),
                 code: rule.code.clone(),
@@ -57,7 +61,21 @@ impl CatalogService {
                 effective_from: rule.effective_from,
                 effective_to: rule.effective_to,
                 pack_version: pack.pack_version.clone(),
+                changed_on: existing.as_ref().and_then(|old| old.changed_on),
             };
+            // Dòng mới (kể cả gói nạp trễ, ngày hiệu lực đã qua từ lâu) hay dòng đổi mức / giấy tờ / ngày hết hiệu
+            // lực: sản phẩm của danh mục gắn mã này có thể đổi `readiness` ngay, không đợi ngày chuyển tiếp.
+            let affects = existing.as_ref().is_none_or(|old| {
+                old.level != row.level
+                    || old.required_documents != row.required_documents
+                    || old.effective_to != row.effective_to
+            });
+            if affects {
+                changed.insert(row.code.clone());
+                // Dấu bền: job hằng ngày của mọi database tính lại mã này trong cửa sổ ngày, kể cả khi lượt xếp job
+                // ngay sau đây lỡ.
+                row.changed_on = Some(today);
+            }
             match existing {
                 Some(_) => {
                     crate::entity::set_fields!(transaction.update::<RestrictionRuleRow>(), row, RestrictionRuleRow {
@@ -68,6 +86,7 @@ impl CatalogService {
                         source_url => SOURCE_URL,
                         effective_to => EFFECTIVE_TO,
                         pack_version => PACK_VERSION,
+                        changed_on => CHANGED_ON,
                     })
                     .filter(RestrictionRuleRow::ID.eq(row.id))
                     .exec()
@@ -80,7 +99,25 @@ impl CatalogService {
             }
         }
         transaction.commit().await?;
+        if !changed.is_empty() {
+            self.queue_rule_refresh(changed.into_iter().collect()).await?;
+        }
         Ok(written)
+    }
+
+    /// Xếp job tính lại `readiness` của các danh mục gắn mã `codes` trên mọi database (quy tắc là dữ liệu dùng chung
+    /// mọi khách; danh mục và sản phẩm nằm ở database của khách).
+    async fn queue_rule_refresh(&self, codes: Vec<String>) -> Result<(), Error> {
+        let job = RefreshInput { any_hour: true, codes };
+        for (_, _, database) in self.databases.databases().await? {
+            let all = self
+                .control
+                .all_tenants_in(&database, "queue a readiness refresh after a rules pack load");
+            let transaction = all.begin_write().await?;
+            self.jobs.enqueue_database(&transaction, &job, EnqueueOptions::default()).await?;
+            transaction.commit().await?;
+        }
+        Ok(())
     }
 
     /// Tạo bộ thuộc tính nhãn hàng hoá mẫu của gói cho khách `tenant` (bỏ qua mã đã có).
@@ -260,15 +297,23 @@ impl TaskRun for LoadTask {
 /// - sản phẩm có giấy tờ (giấy tờ hết hạn);
 /// - sản phẩm trong nhánh danh mục gắn quy tắc hàng cấm / có điều kiện, hay thuộc tính bắt buộc, có ngày bắt đầu
 ///   hay ngày hết hiệu lực rơi vào [`TRANSITION_DAYS`] ngày vừa qua (gói `vn`: bóng cười cấm từ 01/01/2027, thuốc lá
-///   cần giấy phép lại từ 01/03/2027 và cấm trên sàn từ 01/07/2027). Hàng đang bán không còn đạt thì dừng bán.
+///   cần giấy phép lại từ 01/03/2027 và cấm trên sàn từ 01/07/2027), hay vừa được nạp gói đổi (`changed_on`, cùng
+///   cửa sổ), hay nêu trong payload (`codes`, job xếp ngay khi nạp gói). Hàng đang bán không còn đạt thì dừng bán.
 pub(crate) struct RefreshDocuments(pub(crate) Arc<CatalogService>);
 
 /// Đầu vào của job (lịch gửi `null`).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct RefreshInput {
-    /// Làm ngay, không chờ giờ đầu ngày Việt Nam (chạy tay, test).
+    /// Làm ngay, không chờ giờ đầu ngày Việt Nam (chạy tay, nạp gói, test).
     #[serde(default)]
     any_hour: bool,
+    /// Mã quy tắc vừa đổi khi nạp gói: tính lại danh mục gắn các mã này, không xét ngày chuyển tiếp.
+    #[serde(default)]
+    codes: Vec<String>,
+}
+
+impl Job for RefreshInput {
+    const KIND: &'static str = REFRESH_DOCUMENTS;
 }
 
 /// Cửa sổ ngày quét quy tắc đổi hiệu lực: job chạy mỗi ngày, cửa sổ rộng hơn để vài lượt lỡ (máy tắt, hàng đợi dồn)
@@ -317,9 +362,12 @@ impl JobHandler for RefreshDocuments {
             .await?
             .into_iter()
             .filter(|rule| {
-                in_window(rule.effective_from) || rule.effective_to.is_some_and(in_window)
+                in_window(rule.effective_from)
+                    || rule.effective_to.is_some_and(in_window)
+                    || rule.changed_on.is_some_and(in_window)
             })
             .map(|rule| rule.code)
+            .chain(input.codes)
             .collect();
         let all = job.all_tenants("categories whose rules change on a date, every tenant");
         let mut categories: Vec<(TenantKey, Uuid)> = Vec::new();

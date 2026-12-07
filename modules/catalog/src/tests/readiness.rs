@@ -648,3 +648,102 @@ fn job_hang_ngay_chay_dau_ngay_viet_nam() {
     assert!(!crate::readiness::starts_legal_day(at("2026-12-31T16:59:59Z")));
     assert!(!crate::readiness::starts_legal_day(at("2027-01-01T00:00:00Z")));
 }
+
+/// Nạp lại gói luật đổi một quy tắc đang áp (mức `conditional` → `prohibited`, hay dòng mới có ngày hiệu lực đã qua
+/// từ lâu — gói nạp trễ): danh mục gắn mã đó được tính lại ngay bằng job, hàng đang bán không còn đạt thì dừng bán
+/// — không chờ ai sửa danh mục (cửa sổ 7 ngày của job hằng ngày không bắt được thay đổi này).
+#[tokio::test]
+async fn nap_lai_goi_doi_quy_tac_thi_tinh_lai_danh_muc() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let wine = category(&app, "Rượu").await;
+        let body = json!({"rule_codes": ["alcohol"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{wine}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (bottle, _) = create_product(&app, "boss", tree.a, "WINE-9", "Rượu vang").await;
+        in_category(&app, &bottle, &wine).await;
+        let (status, sold) = publish(&app, &bottle).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        super::public::drain(&app).await;
+
+        // Gói mới: dòng `alcohol` đang áp hôm nay thành hàng cấm.
+        let today = crate::readiness::legal_day(Timestamp::now()).to_string();
+        let mut pack: Value =
+            serde_json::from_str(include_str!("../../data/vn/restrictions.json")).unwrap();
+        let mut changed = 0;
+        for rule in pack["rules"].as_array_mut().unwrap() {
+            let applies = rule["code"] == "alcohol"
+                && rule["effective_from"].as_str().unwrap() <= today.as_str()
+                && rule["effective_to"].as_str().is_none_or(|to| to > today.as_str());
+            if applies {
+                rule["level"] = json!("prohibited");
+                rule["required_documents"] = json!([]);
+                changed += 1;
+            }
+        }
+        assert_eq!(changed, 1);
+        let path =
+            std::env::temp_dir().join(format!("autoxide-catalog-{}.json", uuid::Uuid::now_v7()));
+        std::fs::write(&path, pack.to_string()).unwrap();
+        let tasks = app.modules().tasks().unwrap();
+        let (_, task) = tasks.iter().find(|(name, _)| name == "catalog.load_restrictions").unwrap();
+        let arguments = [format!("path={}", path.display())];
+        task.run(&task.parse(&arguments).unwrap()).await.unwrap();
+        std::fs::remove_file(&path).unwrap();
+        super::public::drain(&app).await;
+        assert_eq!(
+            status_and_readiness(&app, &bottle).await,
+            ("inactive".to_owned(), "restricted".to_owned())
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt xếp job lúc nạp gói bị lỡ (lỗi giữa chừng, placement mà tiến trình nạp không phục vụ, bản sao đọc trễ): job
+/// hằng ngày của mỗi database vẫn tính lại danh mục gắn mã có `changed_on` trong cửa sổ — hàng đang bán không còn đạt
+/// không bán tiếp mãi.
+#[tokio::test]
+async fn job_hang_ngay_bu_lan_nap_goi_bi_lo() {
+    use crate::entity::restriction_rule::RestrictionRuleRow;
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let wine = category(&app, "Rượu").await;
+        let body = json!({"rule_codes": ["alcohol"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{wine}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (bottle, _) = create_product(&app, "boss", tree.a, "WINE-8", "Rượu vang").await;
+        in_category(&app, &bottle, &wine).await;
+        let (status, sold) = publish(&app, &bottle).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        super::public::drain(&app).await;
+
+        // Như lần nạp gói đã ghi quy tắc mới (rượu thành hàng cấm, `changed_on` hôm nay) mà job tính lại không chạy.
+        let today = crate::readiness::legal_day(Timestamp::now());
+        let control = autoxide_testkit::control_plane(app.database(), "catalog");
+        let write = control.begin_write().await.unwrap();
+        write
+            .update::<RestrictionRuleRow>()
+            .set(RestrictionRuleRow::LEVEL, "prohibited".to_owned())
+            .set(RestrictionRuleRow::CHANGED_ON, Some(today))
+            .filter(RestrictionRuleRow::CODE.eq("alcohol".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        refresh_daily(&app).await;
+        assert_eq!(
+            status_and_readiness(&app, &bottle).await,
+            ("inactive".to_owned(), "restricted".to_owned())
+        );
+    })
+    .await
+    .unwrap();
+}
