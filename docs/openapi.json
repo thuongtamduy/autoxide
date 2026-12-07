@@ -53958,6 +53958,10 @@
           "discount": {
             "$ref": "#/components/schemas/Money"
           },
+          "excise": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+          },
           "fixed_tax": {
             "oneOf": [
               {
@@ -53986,7 +53990,7 @@
           },
           "net": {
             "$ref": "#/components/schemas/Money",
-            "description": "Amount before taxes."
+            "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
           },
           "prices_include_tax": {
             "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -54008,7 +54012,8 @@
             "x-autoxide-untrusted": true
           },
           "tax": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
           },
           "tax_category": {
             "type": [
@@ -54071,7 +54076,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Money",
-                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
+                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it. It is the VAT\nonly: for goods under excise tax the excise tax is part of the line's amount before VAT, not of its tax."
               },
               {
                 "type": "null"
@@ -56845,7 +56850,7 @@
         "description": "How to resolve an item.",
         "properties": {
           "action": {
-            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.",
+            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a\n`refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the\npayment, so no later refund pays it twice).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -56858,7 +56863,7 @@
             "x-autoxide-untrusted": true
           },
           "payment_id": {
-            "description": "With `match` and `accept_received`: the payment the item is about (the one it names, if\nany), still waiting for its money and in the same currency.",
+            "description": "With `match` and `accept_received`: the payment the item is about (the one it names, if\nany), still waiting for its money where the money arrived (same bank account or payment\npartner) and in the same currency.",
             "format": "uuid",
             "type": [
               "string",
@@ -207041,7 +207046,7 @@
                 }
               }
             },
-            "description": "The document is not issued; code `invoices.not_correctable`."
+            "description": "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`)."
           },
           "422": {
             "content": {
@@ -207883,7 +207888,7 @@
                 }
               }
             },
-            "description": "The document is not issued; code `invoices.not_correctable`."
+            "description": "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`)."
           },
           "422": {
             "content": {
@@ -224018,6 +224023,16 @@
               }
             },
             "description": "No such account in your scope; code `ledger.account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Closing an account that still has a balance (`ledger.account_not_empty`, param `balance`): post an entry that brings it to zero first."
           },
           "422": {
             "content": {

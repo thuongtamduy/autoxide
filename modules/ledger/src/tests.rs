@@ -180,7 +180,8 @@ async fn reference_gui_lai_tra_ban_cu_va_dung_lai_bi_chan() {
         assert_eq!(balance_of(&app, &tenant, "cash.bank").await, 1000);
         assert_eq!(balance_of(&app, &tenant, "revenue.sales").await, 1000);
         // Lọc theo chứng từ nguồn.
-        let (_, listed) = call(&app, "GET", "/entries?source_module=ledger", "acct", None).await;
+        let (_, listed) =
+            call(&app, "GET", "/entries?source_module=ledger.manual", "acct", None).await;
         assert_eq!(listed["data"].as_array().unwrap().len(), 1);
     })
     .await
@@ -858,14 +859,29 @@ async fn so_tai_khoan_va_tool_mcp() {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
-        let (status, _) =
+        // Còn số dư thì không đóng được; tài khoản số dư 0 thì đóng được.
+        let (status, answer) =
             call(&app, "PATCH", &format!("/accounts/{cash}"), "acct", Some(json!({"status": "closed"}))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["code"], "ledger.account_not_empty");
+        let (status, empty) = call(
+            &app,
+            "POST",
+            "/accounts",
+            "acct",
+            Some(json!({"purpose": "cash.on_hand", "currency": "VND"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{empty}");
+        let empty = empty["data"]["id"].as_str().unwrap().to_owned();
+        let (status, _) =
+            call(&app, "PATCH", &format!("/accounts/{empty}"), "acct", Some(json!({"status": "closed"}))).await;
         assert_eq!(status, StatusCode::OK);
         let answer = client
             .call_tool(tool(
                 "ledger.post_entry",
                 json!({"description": "More", "reference": "P-2", "currency": "VND", "lines": [
-                    {"account_id": cash, "side": "debit", "amount": "1"},
+                    {"account_id": empty, "side": "debit", "amount": "1"},
                     {"account_id": points, "side": "credit", "amount": "1"}]}),
             ))
             .await
@@ -1048,4 +1064,75 @@ async fn bump_line(app: &TestApp, entry: Uuid, delta: i64) {
         .await
         .unwrap();
     raw.commit().await.unwrap();
+}
+
+/// Sàn số dư chỉ chặn số dư đi xuống dưới sàn: tài khoản mở với sàn trên 0 vẫn nhận khoản nạp nhỏ hơn sàn; rút làm số
+/// dư dưới sàn thì bị chặn.
+#[tokio::test]
+async fn san_so_du_khong_chan_khoan_nap() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let tenant = app.default_tenant();
+        let (status, cash) = call(
+            &app,
+            "POST",
+            "/accounts",
+            "acct",
+            Some(json!({"purpose": "cash.bank", "currency": "VND", "floor": {"amount": "100", "currency": "VND"}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{cash}");
+        ledger(&app).post(&tenant, Actor::system(), transfer("cash.bank", "equity.opening", 50, "D-1")).await.unwrap();
+        ledger(&app).post(&tenant, Actor::system(), transfer("cash.bank", "equity.opening", 100, "D-2")).await.unwrap();
+        assert_eq!(balance_of(&app, &tenant, "cash.bank").await, 150);
+        let below = ledger(&app)
+            .post(&tenant, Actor::system(), transfer("equity.opening", "cash.bank", 51, "W-1"))
+            .await
+            .unwrap_err();
+        assert_eq!(below.code(), "ledger.insufficient_balance");
+        ledger(&app).post(&tenant, Actor::system(), transfer("equity.opening", "cash.bank", 50, "W-2")).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Không đóng được tài khoản còn số dư (đóng rồi thì không bút toán nào — kể cả bút toán đảo — đưa số dư về 0 được);
+/// số dư 0 thì đóng được.
+#[tokio::test]
+async fn khong_dong_tai_khoan_con_so_du() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let tenant = app.default_tenant();
+        ledger(&app)
+            .post(&tenant, Actor::system(), transfer("cash.bank", "equity.opening", 500, "D-1"))
+            .await
+            .unwrap();
+        let cash = account_id(&app, &tenant, "cash.bank").await;
+        let (status, refused) = call(
+            &app,
+            "PATCH",
+            &format!("/accounts/{cash}"),
+            "acct",
+            Some(json!({"status": "closed"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["code"], "ledger.account_not_empty", "{refused}");
+        ledger(&app)
+            .post(&tenant, Actor::system(), transfer("equity.opening", "cash.bank", 500, "W-1"))
+            .await
+            .unwrap();
+        let (status, closed) = call(
+            &app,
+            "PATCH",
+            &format!("/accounts/{cash}"),
+            "acct",
+            Some(json!({"status": "closed"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{closed}");
+        assert_eq!(closed["data"]["status"], "closed");
+    })
+    .await
+    .unwrap();
 }

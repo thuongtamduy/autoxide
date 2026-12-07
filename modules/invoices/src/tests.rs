@@ -25,7 +25,7 @@ fn han_luu_la_het_nam_cong_10() {
 /// Nhà cung cấp không có lệnh huỷ (SePay eInvoice): lỗi rõ hướng điều chỉnh / thay thế (kiểm độc lập #575, N2).
 #[test]
 fn nha_cung_cap_khong_huy_duoc_thi_bao_dieu_chinh() {
-    use crate::issue::provider_cancel_error;
+    use crate::corrections::provider_cancel_error;
     let mapped =
         provider_cancel_error(autoxide_kernel::unstable::einvoice::not_supported("sepay"), "sepay");
     assert_eq!(mapped.code(), "invoices.einvoice_cancel_unsupported");

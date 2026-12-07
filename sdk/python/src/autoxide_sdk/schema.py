@@ -14114,6 +14114,9 @@ class InvoicesLine(TypedDict):
 
     discount: Money
 
+    #: Excise tax of the line, already included in `net`; zero for goods without excise tax.
+    excise: NotRequired[Money]
+
     fixed_tax: NotRequired[Money | None]
 
     item_ref: NotRequired[str | None]
@@ -14122,7 +14125,8 @@ class InvoicesLine(TypedDict):
 
     line_no: int
 
-    #: Amount before taxes.
+    #: Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+    #: tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
     net: Money
 
     #: The line's own price mode (`true`: its price includes tax); `null`: the document's.
@@ -14133,6 +14137,7 @@ class InvoicesLine(TypedDict):
     #: VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
     rate_percent: NotRequired[str | None]
 
+    #: VAT of the line (the excise tax is in `net`, see `excise`).
     tax: Money
 
     tax_category: NotRequired[str | None]
@@ -15410,14 +15415,17 @@ class LedgerResolveRequest(TypedDict):
     #: due), `accept_received` (record the amount the partner collected for `payment_id`, even
     #: when it differs from the amount due; a module that cannot use a short amount, such as a
     #: subscription billing period, does not refund it on its own but reopens it as a
-    #: `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+    #: `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+    #: `refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+    #: payment, so no later refund pays it twice).
     action: str
 
     #: Up to 500 characters.
     note: NotRequired[str | None]
 
     #: With `match` and `accept_received`: the payment the item is about (the one it names, if
-    #: any), still waiting for its money and in the same currency.
+    #: any), still waiting for its money where the money arrived (same bank account or payment
+    #: partner) and in the same currency.
     payment_id: NotRequired[str | None]
 
 
