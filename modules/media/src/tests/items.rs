@@ -786,8 +786,11 @@ async fn nguoi_ban_chi_thay_media_cua_minh() {
         let of_a =
             media.upload(&tenant, &a, upload("a.png", "image/png"), body(&png)).await.unwrap().item;
         assert_eq!(of_a.org_id, Some(seller_a.as_uuid()));
-        let of_b =
-            media.upload(&tenant, &b, upload("b.png", "image/png"), body(&png)).await.unwrap().item;
+        let uploaded_b =
+            media.upload(&tenant, &b, upload("b.png", "image/png"), body(&png)).await.unwrap();
+        // Cùng nội dung với file của gian hàng A: không lộ file của A qua danh sách trùng.
+        assert!(uploaded_b.duplicates.is_empty(), "{:?}", uploaded_b.duplicates);
+        let of_b = uploaded_b.item;
         // Tải vào gian hàng người khác: 403.
         let mut elsewhere = upload("x.png", "image/png");
         elsewhere.org_id = Some(seller_a.as_uuid());

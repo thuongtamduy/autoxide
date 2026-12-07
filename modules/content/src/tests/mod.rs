@@ -77,6 +77,7 @@ mod privacy;
 mod public;
 mod publishing;
 mod ra_soat;
+mod ra_soat_logic;
 mod search;
 mod seo;
 mod templates;

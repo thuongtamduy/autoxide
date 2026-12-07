@@ -152,6 +152,24 @@ pub(crate) fn not_owner() -> Error {
     )
 }
 
+/// Người gọi có thấy trang cha `parent` không: trang đang công khai (ai cũng thấy; vd trang của nút cấp
+/// trên hiện trên website của người gọi), hay trong phạm vi `content.read` theo nút. Người không có
+/// `content.read` (chỉ viết bài của mình) đã được `require_parent` giới hạn vào trang của chính họ.
+pub(crate) async fn parent_visible(
+    principal: &Principal,
+    tenant: &TenantContext,
+    parent: &Entry,
+) -> Result<bool, Error> {
+    if !principal.has(&CONTENT_READ) || parent.status == "published" {
+        return Ok(true);
+    }
+    match require_org(principal, tenant, parent, Need::Read).await {
+        Ok(()) => Ok(true),
+        Err(error) if error.code() == "content.not_found" => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Việc cần làm trên một mục, để chọn permission khi kiểm phạm vi theo nút.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Need {

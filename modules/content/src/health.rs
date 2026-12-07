@@ -278,7 +278,8 @@ impl ContentService {
                 Default::default()
             };
             for (id, row) in uses {
-                if !found.contains_key(&id) {
+                // Không có, hay có mà không còn công khai (sản phẩm ngừng bán, chương trình hết hạn).
+                if !found.get(&id).is_some_and(|resource| resource.public) {
                     push(finding("record_not_public", row, format!("{kind}:{id}"), patch_fix(row)));
                 }
             }

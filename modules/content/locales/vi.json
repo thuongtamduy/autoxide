@@ -116,6 +116,7 @@
   "field:must be a node type": "phải là một loại khối",
   "field:must be a non-empty string": "phải là chuỗi không rỗng",
   "field:must be a page in the same language": "phải là một trang cùng ngôn ngữ",
+  "field:must be a page of the same website (this organization unit or one above it)": "phải là một trang của cùng website (đơn vị này hay đơn vị cấp trên)",
   "field:must be a path starting with `/`": "phải là đường dẫn bắt đầu bằng `/`",
   "field:must be a path starting with `/`, without `?`, `#`, `.` or `..` segments": "phải là đường dẫn bắt đầu bằng `/`, không có `?`, `#`, đoạn `.` hay `..`",
   "field:must be a record type such as `catalog.product`": "phải là một loại bản ghi, vd `catalog.product`",
