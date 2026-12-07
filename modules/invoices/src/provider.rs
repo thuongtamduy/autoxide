@@ -60,7 +60,7 @@ impl Invoices for Provider {
             .one()
             .await?
             .ok_or_else(document_not_found)?;
-        let correction = crate::issue::Correction {
+        let correction = crate::corrections::Correction {
             relation: "adjustment",
             direction: Some(direction.to_owned()),
             buyer: None,
