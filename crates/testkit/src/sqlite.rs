@@ -101,8 +101,8 @@ mod tests {
         std::fs::remove_dir_all(&parent).unwrap();
     }
 
-    /// Thư mục tạm tên cũ (dạng `autoxide-<việc>-<UUIDv7>`, như backup theo lịch của máy chủ thật) mà còn file vừa ghi
-    /// bên trong: đang dùng, không xoá (rà core K4); không còn gì mới thì xoá.
+    // Thư mục tạm tên cũ (dạng `autoxide-<việc>-<UUIDv7>`, như backup theo lịch của máy chủ thật) mà còn file vừa ghi
+    // bên trong: đang dùng, không xoá (rà core K4); không còn gì mới thì xoá.
     #[test]
     fn thu_muc_tam_ten_cu_dang_ghi_thi_giu() {
         let (parent, _) = create_directory(&std::env::temp_dir()).unwrap();

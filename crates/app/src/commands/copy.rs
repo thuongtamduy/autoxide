@@ -136,8 +136,6 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
     use super::*;
     use autoxide_testkit::TestDatabase;
 
