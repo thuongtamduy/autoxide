@@ -488,3 +488,16 @@ fragment TypeRef on __Type {
     ofType { kind name ofType { kind name } } } } } } }
 }
 "#;
+
+/// Một trang REST lớn hơn trần một lời gọi: lỗi của người gọi (`graphql_response_too_large`, xin trang nhỏ hơn), không
+/// phải `internal_error` 500.
+#[tokio::test]
+async fn trang_rest_qua_lon_bao_loi_nguoi_goi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).user("ann", 1, &["probe.read"]).module(Probe).build().await.unwrap();
+        let answer = graphql(&app, "ann", "{ probe_read_huge }", json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_response_too_large", "{answer}");
+    })
+    .await
+    .unwrap();
+}

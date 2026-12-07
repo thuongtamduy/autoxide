@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use async_graphql::Name;
 use async_graphql::Positioned;
+use async_graphql::Value as ConstValue;
 use async_graphql::parser::types::{
     Directive, DocumentOperations, ExecutableDocument, FragmentDefinition, Selection, SelectionSet,
 };
@@ -49,6 +50,108 @@ pub(crate) fn prune(
         });
     }
     Some(ExecutableDocument { operations, fragments: kept })
+}
+
+// Biến client không gửi (nullable, không có mặc định), đặt trong object đầu vào: theo đặc tả GraphQL (CoerceInputValues)
+// field đó "vắng", không phải `null` — mà thư viện lại thay biến vắng bằng `null`, và REST phân biệt hai thứ (vắng: giữ
+// nguyên, `null`: xoá giá trị). Kiểu giá trị có biến của thư viện không công khai, nên không viết lại document được:
+// tính trước, cho mỗi field gốc (theo khoá trả lời), một "mặt nạ" của từng đối số — giá trị đã giải với biến vắng thay
+// bằng dấu `ABSENT` — rồi lúc chạy bỏ các field mang dấu khỏi đối số đã giải ([`drop_absent`]). Phần tử của list giữ
+// `null`, đúng đặc tả. Chạy sau `prune` (document chỉ còn operation sẽ chạy, nên tập biến là của nó).
+pub(crate) type AbsentMasks = HashMap<String, Vec<(Name, ConstValue)>>;
+
+/// The marker of a variable the client did not send, in a mask: binary data, which GraphQL text never yields.
+fn absent_marker() -> ConstValue {
+    ConstValue::Binary(bytes::Bytes::from_static(b"\0autoxide-absent-variable"))
+}
+
+pub(crate) fn absent_masks(document: &ExecutableDocument, provided: impl Fn(&Name) -> bool) -> AbsentMasks {
+    let mut absent = HashSet::new();
+    for (_, operation) in document.operations.iter() {
+        for definition in &operation.node.variable_definitions {
+            let definition = &definition.node;
+            if definition.var_type.node.nullable
+                && definition.default_value.is_none()
+                && !provided(&definition.name.node)
+            {
+                absent.insert(definition.name.node.clone());
+            }
+        }
+    }
+    let mut masks = AbsentMasks::new();
+    if absent.is_empty() {
+        return masks;
+    }
+    let mut seen = HashSet::new();
+    let mut waiting: Vec<&SelectionSet> =
+        document.operations.iter().map(|(_, operation)| &operation.node.selection_set.node).collect();
+    // Chỉ field gốc mới gọi REST với thân; fragment ở gốc mở một lần (danh sách chờ, không đệ quy theo chuỗi spread).
+    while let Some(set) = waiting.pop() {
+        for selection in &set.items {
+            match &selection.node {
+                Selection::Field(field) => {
+                    let key = field.node.response_key().node.to_string();
+                    for (name, value) in &field.node.arguments {
+                        let mask = value
+                            .node
+                            .clone()
+                            .into_const_with(|variable| {
+                                Ok::<_, std::convert::Infallible>(if absent.contains(&variable) {
+                                    absent_marker()
+                                } else {
+                                    ConstValue::Null
+                                })
+                            })
+                            .unwrap_or(ConstValue::Null);
+                        if marked(&mask) {
+                            masks.entry(key.clone()).or_default().push((name.node.clone(), mask));
+                        }
+                    }
+                }
+                Selection::InlineFragment(fragment) => waiting.push(&fragment.node.selection_set.node),
+                Selection::FragmentSpread(spread) => {
+                    let name = &spread.node.fragment_name.node;
+                    if seen.insert(name.clone())
+                        && let Some(fragment) = document.fragments.get(name)
+                    {
+                        waiting.push(&fragment.node.selection_set.node);
+                    }
+                }
+            }
+        }
+    }
+    masks
+}
+
+// Mặt nạ có dấu biến vắng ở đâu đó (độ sâu đã bị chặn trước khi parse bởi trần lồng ngoặc).
+fn marked(mask: &ConstValue) -> bool {
+    match mask {
+        ConstValue::Binary(_) => *mask == absent_marker(),
+        ConstValue::Object(fields) => fields.values().any(marked),
+        ConstValue::List(items) => items.iter().any(marked),
+        _ => false,
+    }
+}
+
+/// Removes from `value` (an argument already resolved) every object field that `mask` marks as an absent variable.
+pub(crate) fn drop_absent(value: &mut ConstValue, mask: &ConstValue) {
+    match (value, mask) {
+        (ConstValue::Object(fields), ConstValue::Object(masks)) => {
+            for (name, inner) in masks {
+                if *inner == absent_marker() {
+                    fields.shift_remove(name);
+                } else if let Some(field) = fields.get_mut(name) {
+                    drop_absent(field, inner);
+                }
+            }
+        }
+        (ConstValue::List(items), ConstValue::List(masks)) => {
+            for (item, inner) in items.iter_mut().zip(masks) {
+                drop_absent(item, inner);
+            }
+        }
+        _ => {}
+    }
 }
 
 // Gọi `found` với tên của mọi fragment spread trong `set` (cả trong field con và inline fragment).
@@ -335,10 +438,12 @@ impl<'a> CopyWalk<'a> {
         self.used.iter().map(|name| self.weight_of(name)).fold(0, usize::saturating_add)
     }
 
-    // Tổng cỡ các biến trong `text` (dạng chữ của một giá trị đối số), mỗi lần xuất hiện một lần.
+    // Tổng cỡ các biến trong `text` (dạng chữ của một giá trị đối số), mỗi lần xuất hiện một lần. Bỏ phần trong chuỗi
+    // như `variables_in`: `$5` trong một văn bản viết thẳng không phải biến.
     fn charge(&mut self, text: &str) -> usize {
         let mut added = 0usize;
-        let bytes = text.as_bytes();
+        let outside: Vec<u8> = outside_strings(text).collect();
+        let bytes = outside.as_slice();
         let mut index = 0;
         while index < bytes.len() {
             if bytes[index] == b'$' {
@@ -349,7 +454,8 @@ impl<'a> CopyWalk<'a> {
                 {
                     end += 1;
                 }
-                let name = &text[start..end];
+                // Tên biến chỉ gồm chữ ASCII, số, `_`: luôn là UTF-8 hợp lệ.
+                let name = std::str::from_utf8(&bytes[start..end]).unwrap_or_default();
                 added = added.saturating_add(self.weight_of(name));
                 if !self.used.contains(name) {
                     self.used.insert(name.to_owned());
@@ -549,6 +655,44 @@ mod tests {
         // List rỗng lồng: mỗi phần tử một nút như `json_weight`.
         let lists = format!("query($d: [[Int]] = [{}]) {{ a(x: [$d, $d]) }}", "[] ".repeat(100));
         assert!(variable_copies(&parse(&lists), &variable_weights(&variables), 1000) >= 100);
+        // `$v` trong một chuỗi viết thẳng (giá "$5", script) không phải biến: không tính.
+        let text = parse(&format!("{{ a(x: \"{}\") b(x: $v) }}", "$v ".repeat(3000)));
+        assert_eq!(variable_copies(&text, &variable_weights(&variables), 1000), 0);
+    }
+
+    // Biến vắng (nullable, không mặc định) trong object đầu vào bị bỏ khỏi object; biến có giá trị, có mặc định, hay
+    // đứng ở phần tử list thì giữ. Field gốc trong fragment cũng có mặt nạ.
+    #[test]
+    fn bo_bien_vang_khoi_object_dau_vao() {
+        let document = parse(
+            "query($a: String, $b: String, $c: String = \"x\", $d: String!) { \
+             f(input: {a: $a, b: $b, c: $c, d: $d, n: {a: $a, k: 1}, l: [$a, {a: $a}]}, top: $a) ...F } \
+             fragment F on Query { g: h(input: {a: $a}) }",
+        );
+        let masks = absent_masks(&document, |name| name.as_str() == "b");
+        let resolve = |text: &str| -> ConstValue {
+            async_graphql::parser::parse_query(format!("{{ f(x: {text}) }}"))
+                .ok()
+                .and_then(|document| {
+                    let (_, operation) = document.operations.iter().next()?;
+                    let Selection::Field(field) = &operation.node.selection_set.node.items[0].node else {
+                        return None;
+                    };
+                    field.node.arguments[0].1.node.clone().into_const()
+                })
+                .unwrap()
+        };
+        let mut input = resolve("{a: null, b: \"B\", c: \"x\", d: \"D\", n: {a: null, k: 1}, l: [null, {a: null}]}");
+        let (name, mask) = &masks["f"].iter().find(|(name, _)| name.as_str() == "input").cloned().unwrap();
+        assert_eq!(name.as_str(), "input");
+        drop_absent(&mut input, mask);
+        assert_eq!(input.to_string(), "{b: \"B\", c: \"x\", d: \"D\", n: {k: 1}, l: [null, {}]}");
+        assert!(masks["f"].iter().any(|(name, _)| name.as_str() == "top"));
+        let mut inner = resolve("{a: null}");
+        drop_absent(&mut inner, &masks["g"][0].1);
+        assert_eq!(inner.to_string(), "{}");
+        // Mọi biến đều gửi: không mặt nạ nào.
+        assert!(absent_masks(&document, |_| true).is_empty());
     }
 
     #[test]
