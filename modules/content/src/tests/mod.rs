@@ -85,4 +85,5 @@ mod templates;
 mod tenancy;
 mod translation;
 mod translation_recovery;
+mod translation_requester;
 mod word_index;

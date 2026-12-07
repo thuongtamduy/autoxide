@@ -5,7 +5,10 @@
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 use serde_json::{Value, json};
 
-use super::kit::{ADMIN, ANONYMOUS, app_with, call_tool, drain, expect, get, id};
+use super::kit::{
+    ADMIN, ADMIN_PASSWORD, ANONYMOUS, app_with, call_tool, drain, expect, get, id, login,
+    real_admin,
+};
 
 /// Số chiều vector của máy chủ giả.
 const DIMENSIONS: usize = 4;
@@ -118,20 +121,37 @@ async fn goi_y_seo_dich_bai_tim_theo_nghia_va_alt_anh() {
         ai_answers(&server, seo);
         call_tool(&app, ADMIN, "content.suggest_seo", json!({"id": post})).await;
 
-        // Dịch sang tiếng Anh: mẩu `f.title` (tiêu đề) và `b1` (đoạn đầu của thân bài).
+        // Dịch sang tiếng Anh: mẩu `f.title` (tiêu đề) và `b1` (đoạn đầu của thân bài). Người yêu cầu là tài khoản thật
+        // của `auth`: job dịch chạy sau tra lại quyền hiện tại của họ.
+        let editor = real_admin(&app).await;
         let translated = json!({"segments": [{"id": "f.title", "text": "Launch"}, {"id": "b1", "text": "Content"}]});
         ai_answers(&server, translated.clone());
         let requested =
-            expect(&app, "POST", &format!("/api/v1/content/entries/{post}/translate"), ADMIN, Some(json!({"locale": "en"})), 202).await;
+            expect(&app, "POST", &format!("/api/v1/content/entries/{post}/translate"), &editor, Some(json!({"locale": "en"})), 202).await;
         drain(&app).await;
         get(&app, &format!("/api/v1/content/entries/{post}/translation-requests")).await;
         let done = get(&app, &format!("/api/v1/content/translation-requests/{}", id(&requested))).await;
         assert_eq!(done["data"]["status"], "succeeded", "{done}");
         let second = post_with_body(&app, "Tin vui").await;
         ai_answers(&server, json!({"segments": [{"id": "f.title", "text": "Good news"}, {"id": "b1", "text": "Content"}]}));
-        let request = call_tool(&app, ADMIN, "content.translate", json!({"id": second, "locale": "en"})).await;
+        let request = call_tool(&app, &editor, "content.translate", json!({"id": second, "locale": "en"})).await;
         drain(&app).await;
-        call_tool(&app, ADMIN, "content.get_translation_request", json!({"id": request["id"]})).await;
+        let done = call_tool(&app, &editor, "content.get_translation_request", json!({"id": request["id"]})).await;
+        assert_eq!(done["status"], "succeeded", "{done}");
+
+        // Người yêu cầu (tài khoản thật) bị khoá trước khi job chạy: không dịch thay họ.
+        let account = autoxide_auth::api::NewAccount::new("ed@example.com".to_owned(), "Ed".to_owned())
+            .password(Some(ADMIN_PASSWORD.to_owned()))
+            .admin(true);
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(app.database().clone());
+        let ed = app.api::<dyn autoxide_auth::api::Accounts>().unwrap().create(&tenant, account).await.unwrap();
+        let ed_token = login(&app, "ed@example.com", ADMIN_PASSWORD).await;
+        let third = post_with_body(&app, "Tin buồn").await;
+        let queued = call_tool(&app, &ed_token, "content.translate", json!({"id": third, "locale": "en"})).await;
+        expect(&app, "PATCH", &format!("/api/v1/auth/users/{}", ed.id), &editor, Some(json!({"disabled": true})), 200).await;
+        drain(&app).await;
+        let gone = call_tool(&app, &editor, "content.get_translation_request", json!({"id": queued["id"]})).await;
+        assert_eq!((&gone["status"], &gone["error_code"]), (&json!("failed"), &json!("content.ai_requester_gone")), "{gone}");
 
         // Gợi ý alt cho ảnh.
         let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guides/files/photo.png")).unwrap();

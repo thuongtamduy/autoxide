@@ -302,6 +302,47 @@ impl ContentService {
         Ok(())
     }
 
+    /// Người yêu cầu `request` còn đứng sau nó không, xét bằng quyền HIỆN TẠI của họ: credential đã dùng chưa bị
+    /// thu hồi, tài khoản còn hoạt động trong khách, và vẫn được sửa bản gốc (và bản dịch có sẵn) như lúc yêu
+    /// cầu. App không có bộ xác thực: không.
+    async fn translation_requester_active(
+        &self,
+        tenant: &TenantContext,
+        request: &TranslationRequest,
+    ) -> Result<bool, Error> {
+        let Some(user) = request.created_by else { return Ok(false) };
+        let credential = request.created_by_api_key_id;
+        let Some(mut current) = self.requester_now(tenant, user, credential).await? else {
+            return Ok(false);
+        };
+        // Như lúc yêu cầu: qua đúng API key thì `content.write_own` so cả key.
+        if let Some(key) = credential {
+            current = current.via_api_key(key);
+        }
+        let db = tenant.db();
+        let read = db.read_latest();
+        let source = read
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(request.source_entry_id))
+            .one()
+            .await?;
+        // Bản gốc đã bị xoá: bước dịch báo lỗi của nó.
+        let Some(source) = source else { return Ok(true) };
+        if !self.still_may_write(tenant, &current, &source).await? {
+            return Ok(false);
+        }
+        let Some(target) = request.target_entry_id else { return Ok(true) };
+        match read
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(target))
+            .one()
+            .await?
+        {
+            Some(target) => self.still_may_write(tenant, &current, &target).await,
+            None => Ok(true),
+        }
+    }
+
     /// Chạy yêu cầu dịch `request_id` (lần chạy thứ `attempt` của job).
     pub(crate) async fn run_translation(
         &self,
@@ -309,6 +350,38 @@ impl ContentService {
         request_id: Uuid,
         attempt: i32,
     ) -> Result<(), Error> {
+        // Người yêu cầu còn đứng sau yêu cầu không — xét TRƯỚC transaction ghi (bộ xác thực đọc database khác bảng
+        // này, không giữ kết nối ghi khi tra). Đọc bản vừa commit: quyết định dẫn tới một lần ghi.
+        let Some(pending) = tenant
+            .db()
+            .read_latest()
+            .find::<TranslationRequestRow>()
+            .filter(TranslationRequestRow::ID.eq(request_id))
+            .one()
+            .await?
+        else {
+            return Ok(());
+        };
+        if pending.status == status::SUCCEEDED || pending.status == status::FAILED {
+            return Ok(());
+        }
+        if pending.created_by.is_some() {
+            match self.translation_requester_active(tenant, &pending).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    tracing::warn!(request_id = %pending.id, "content translation requester is gone");
+                    let gone = crate::ai::pages::requester_gone();
+                    return self.finish(tenant, &pending, Err(gone.code().to_owned())).await;
+                }
+                // Lỗi tạm thời khi tra (database bận): thử lại; lỗi khác hay lần cuối thì kết thúc yêu cầu, không để nó
+                // kẹt `queued` giữ chỗ của ngôn ngữ đó.
+                Err(error) if transient(&error) && attempt < MAX_ATTEMPTS => return Err(error),
+                Err(error) => {
+                    tracing::warn!(request_id = %pending.id, code = error.code(), "content translation failed");
+                    return self.finish(tenant, &pending, Err(error.code().to_owned())).await;
+                }
+            }
+        }
         // Đọc trên kết nối ghi (transaction ngắn): thấy trạng thái mới nhất, không phải bản sao đọc chậm.
         let transaction = tenant.db().begin_write().await?;
         let Some(request) = transaction
@@ -439,6 +512,10 @@ impl ContentService {
         let mut acting = Principal::with_all_permissions(by).in_tenant(tenant.id());
         if let Some(key) = request.created_by_api_key_id {
             acting = acting.via_api_key(key);
+        }
+        // Kiểm lại ngay trước khi ghi: bị khoá, hạ quyền hay thu hồi key trong lúc mô hình dịch thì không ghi.
+        if !self.translation_requester_active(tenant, request).await? {
+            return Err(crate::ai::pages::requester_gone());
         }
         let written = match request.target_entry_id {
             // Bản dịch mới: slug sinh từ tiêu đề đã dịch. Bản có sẵn giữ slug (địa chỉ không đổi).

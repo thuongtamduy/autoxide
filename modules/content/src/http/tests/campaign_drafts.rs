@@ -154,6 +154,19 @@ fn copy(title: &str) -> Value {
     })
 }
 
+const ADMIN: [&str; 7] = [
+    "content.read",
+    "content.write",
+    "content.publish",
+    "content.banners",
+    "content.manage",
+    "promotions.read",
+    "newsletter.manage",
+];
+const WRITER: [&str; 3] = ["content.read", "content.write", "promotions.read"];
+/// API key của `writer` (token `writer-key`).
+const WRITER_KEY: Uuid = Uuid::from_u128(0xc0de);
+
 async fn campaign_app(
     test: &TestDatabase,
     model: FakeTextModel,
@@ -165,21 +178,16 @@ async fn campaign_app(
     let text: Arc<dyn TextModel> = Arc::new(model);
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::disabled());
     let mut builder = TestApp::builder(test)
-        .user(
-            "admin",
-            1,
-            &[
-                "content.read",
-                "content.write",
-                "content.publish",
-                "content.banners",
-                "content.manage",
-                "promotions.read",
-                "newsletter.manage",
-            ],
-        )
-        .user("writer", 2, &["content.read", "content.write", "promotions.read"])
+        .user("admin", 1, &ADMIN)
+        .user("writer", 2, &WRITER)
         .user("stranger", 3, &["content.read", "content.write_own", "promotions.read"])
+        // `writer` gọi qua API key `WRITER_KEY` (cùng người).
+        .principal(
+            "writer-key",
+            Principal::new(Uuid::from_u128(2), WRITER.map(str::to_owned)).via_api_key(WRITER_KEY),
+        )
+        // Job AI tra lại người yêu cầu lúc chạy: module thấy người dùng giả.
+        .publish_users()
         .provide::<dyn Media>(media)
         .provide::<dyn TextModel>(text)
         .provide::<dyn Embedder>(embedder)
@@ -317,6 +325,70 @@ async fn bo_nhap_chien_dich_bao_ro_khi_thieu_module_hay_chu_hong() {
         assert_eq!(data["results"][0]["status"], "created");
         assert_eq!(data["results"][1]["status"], "failed");
         assert_eq!(data["results"][1]["error_code"], "content.campaign_copy_invalid");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job bộ nháp chạy bằng quyền LÚC CHẠY của người yêu cầu: key đã dùng bị thu hồi, bị hạ quyền, tài khoản bị khoá
+/// → yêu cầu thất bại `content.ai_requester_gone`, không tạo nháp nào, mô hình không được gọi.
+#[tokio::test]
+async fn bo_nhap_chien_dich_khong_chay_thay_nguoi_da_mat_quyen() {
+    TestDatabase::run(async |test| {
+        let promotion = Uuid::now_v7();
+        let prompts = Arc::new(Mutex::new(Vec::new()));
+        let fake = model(vec![copy("Giảm 20% cuối tháng")], prompts.clone());
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let app = campaign_app(test, fake, promotion, &sent, false).await;
+        let body = json!({"promotion_id": promotion, "channels": ["page"]});
+        let ask = async |who: &str| {
+            let queued = send(&app, "POST", "/campaign-drafts", Some(who), &[], Some(body.clone())).await;
+            assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
+            queued.json()["data"]["id"].as_str().unwrap().to_owned()
+        };
+        let refused = async |id: &str| {
+            let data = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("admin"), &[], None).await.json()["data"].clone();
+            assert_eq!((data["status"].as_str(), data["error_code"].as_str()), (Some("failed"), Some("content.ai_requester_gone")), "{data}");
+            assert_eq!(data["results"], json!([]), "no draft made");
+        };
+
+        let keyed = ask("writer-key").await;
+        app.users().revoke(WRITER_KEY);
+        run_jobs(&app).await;
+        refused(&keyed).await;
+
+        let demoted = ask("writer").await;
+        app.users().set("writer", Principal::new(Uuid::from_u128(2), ["content.read".to_owned(), "promotions.read".to_owned()]));
+        run_jobs(&app).await;
+        refused(&demoted).await;
+
+        app.users().set("writer", Principal::new(Uuid::from_u128(2), WRITER.map(str::to_owned)));
+        let locked = ask("writer").await;
+        app.users().remove("writer");
+        app.users().remove("writer-key");
+        run_jobs(&app).await;
+        refused(&locked).await;
+        assert!(prompts.lock().unwrap().is_empty(), "the model is never called for someone gone");
+
+        // Mất riêng quyền của một kênh (`content.banners`): kênh đó thất bại, mô hình không viết chữ cho nó.
+        let banner = json!({"promotion_id": promotion, "channels": ["banner"], "banner_placement": "top_strip"});
+        let queued = send(&app, "POST", "/campaign-drafts", Some("admin"), &[], Some(banner)).await;
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
+        let id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
+        let without_banners = ADMIN.iter().filter(|name| **name != "content.banners").map(|name| (*name).to_owned());
+        app.users().set("admin", Principal::new(Uuid::from_u128(1), without_banners));
+        run_jobs(&app).await;
+        app.users().set("admin", Principal::new(Uuid::from_u128(1), ADMIN.map(str::to_owned)));
+        let data = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("admin"), &[], None).await.json()["data"].clone();
+        assert_eq!(data["status"], "failed", "{data}");
+        assert_eq!(data["results"][0]["error_code"], "content.ai_requester_gone", "{data}");
+        assert!(prompts.lock().unwrap().is_empty());
+
+        // Còn quyền: chạy như cũ.
+        let kept = ask("admin").await;
+        run_jobs(&app).await;
+        let data = send(&app, "GET", &format!("/campaign-drafts/{kept}"), Some("admin"), &[], None).await.json()["data"].clone();
+        assert_eq!(data["status"], "succeeded", "{data}");
     })
     .await
     .unwrap();

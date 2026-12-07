@@ -1,7 +1,6 @@
 // Builder của `TestApp`: các hàm của `TestAppBuilder`, module `testkit` và bộ xác thực giả.
 
 use autoxide_kernel::module::Manifest;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::statements::StatementLog;
@@ -113,6 +112,17 @@ impl<'a> TestAppBuilder<'a> {
         self
     }
 
+    /// Also publishes the fake users (declared with [`user`](Self::user), [`principal`](Self::principal),
+    /// [`user_in`](Self::user_in)…) to the modules as `dyn Authenticator`, so work that runs later as a user (an AI job,
+    /// an automation rule) finds them — and finds them gone, demoted or with a revoked key once the test changes them
+    /// through [`TestApp::users`](crate::TestApp::users). Not with a module that publishes its own (`auth`), nor with
+    /// `provide::<dyn Authenticator>`: a trait has one provider.
+    #[cfg(feature = "unstable")]
+    pub fn publish_users(mut self) -> Self {
+        self.publish_users = true;
+        self
+    }
+
     /// Runs in multi-tenant mode (`AUTOXIDE_TENANCY_MODE=multi`) even when no tenant is declared.
     pub fn multi_tenant(mut self) -> Self {
         self.multi = true;
@@ -194,7 +204,7 @@ impl<'a> TestAppBuilder<'a> {
 
     /// Reads configuration, runs every migration (copying the migrated template database when possible),
     /// starts the modules, assembles the router.
-    pub async fn build(self) -> Result<TestApp, TestAppError> {
+    pub async fn build(mut self) -> Result<TestApp, TestAppError> {
         let mut pairs = vec![("DATABASE_URL".to_owned(), self.test.url().to_owned())];
         pairs.extend(self.settings);
         let has = |pairs: &[(String, String)], name: &str| pairs.iter().any(|(n, _)| n == name);
@@ -231,6 +241,14 @@ impl<'a> TestAppBuilder<'a> {
         let mut reader = ConfigReader::new(&source);
         let config = Config::read(&mut reader);
 
+        // Người dùng giả dùng chung giữa bộ xác thực của HTTP và (khi `publish_users`) của module: người khai theo khách
+        // (`user_in`) được thêm sau khi khách có ID, vẫn tới cùng chỗ.
+        let fake_users = super::FakeUsers::default();
+        if self.publish_users {
+            let published = fake_users.authenticator();
+            self.provided
+                .push(Box::new(move |context| context.provide::<dyn Authenticator>(published)));
+        }
         let mut modules: Vec<Box<dyn Module>> = Vec::new();
         if !self.provided.is_empty() {
             modules.push(Box::new(Provider(self.provided)));
@@ -282,7 +300,7 @@ impl<'a> TestAppBuilder<'a> {
         modules.use_dns(Arc::new(dns.clone()));
         modules.start_in(&registry).map_err(|e| fail("start", e))?;
 
-        let mut users = self.users;
+        let users = self.users;
         if !self.tenants.is_empty() || !self.placements.is_empty() {
             let placements =
                 host_bridge::placements(&modules, &registry).map_err(|e| fail("placements", e))?;
@@ -336,16 +354,23 @@ impl<'a> TestAppBuilder<'a> {
                 }
             }
         }
+        // Người của khách (`user_in`) thắng người cùng token khai bằng `user` như trước: thêm sau.
+        for (token, principal) in users {
+            fake_users.insert(token, principal);
+        }
         for (slug, token, principal) in self.tenant_users {
             let tenant = registry.tenant_by_slug(&slug).await.map_err(|e| fail("user_in", e))?;
-            users.insert(token, principal.in_tenant(tenant.id()));
+            fake_users.insert(token, principal.in_tenant(tenant.id()));
         }
-
-        let authenticator: Option<Arc<dyn Authenticator>> = if users.is_empty() {
-            modules.api::<dyn Authenticator>()
-        } else {
-            Some(Arc::new(FakeAuthenticator(users)))
-        };
+        let authenticator: Option<Arc<dyn Authenticator>> =
+            if fake_users.is_empty() && !self.publish_users {
+                modules.api::<dyn Authenticator>()
+            } else if self.publish_users {
+                Some(fake_users.authenticator())
+            } else {
+                // Token lạ (đăng nhập thật của `auth` trong test đầu-cuối) đi tiếp tới bộ xác thực của module.
+                Some(fake_users.authenticator_over(modules.api::<dyn Authenticator>()))
+            };
         let mut extras = Extras::default()
             .authenticator(authenticator)
             .authorization_server(
@@ -386,6 +411,7 @@ impl<'a> TestAppBuilder<'a> {
         }
         let contract = serde_json::to_value(&api.openapi).map_err(|e| fail("openapi", e))?;
         Ok(TestApp {
+            users: fake_users,
             detached: api.detached,
             router: api.router.into_axum(),
             openapi: api.openapi,
@@ -414,41 +440,5 @@ impl Module for Provider {
             provide(context)?;
         }
         Ok(())
-    }
-}
-
-/// Fake authenticator: token → the caller declared with [`TestAppBuilder::user`] or
-/// [`TestAppBuilder::principal`].
-struct FakeAuthenticator(HashMap<String, Principal>);
-
-#[async_trait::async_trait]
-impl Authenticator for FakeAuthenticator {
-    async fn authenticate(
-        &self,
-        authorization: Option<&str>,
-        _: &autoxide_kernel::unstable::tenancy::TenantHint,
-    ) -> Result<Principal, Error> {
-        let user = authorization
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .and_then(|token| self.0.get(token));
-        match user {
-            Some(principal) => Ok(principal.clone()),
-            None => Err(Error::unauthenticated("auth.invalid_token", "The token is not valid.")),
-        }
-    }
-
-    // Người dùng của test theo ID (cùng khách): như bộ xác thực thật tra quyền của người khác.
-    async fn principal_of(
-        &self,
-        tenant: &autoxide_kernel::tenancy::TenantContext,
-        user_id: uuid::Uuid,
-    ) -> Result<Option<Principal>, Error> {
-        Ok(self
-            .0
-            .values()
-            .find(|principal| {
-                principal.user_id() == user_id && principal.tenant_id() == tenant.id()
-            })
-            .cloned())
     }
 }

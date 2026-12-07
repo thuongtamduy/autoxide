@@ -193,9 +193,6 @@ pub(crate) async fn real_app_with(
     settings: &[(&str, &str)],
     more: impl FnOnce(TestAppBuilder<'_>) -> TestAppBuilder<'_>,
 ) -> RealApp {
-    use autoxide_auth::api::{Accounts, NewAccount};
-    use autoxide_kernel::tenancy::TenantContext;
-
     let dir = std::env::temp_dir().join(format!("autoxide-usable-{}", uuid::Uuid::now_v7()));
     let mail_dir = dir.join("mail");
     let mut builder = TestApp::builder(test)
@@ -209,6 +206,17 @@ pub(crate) async fn real_app_with(
         builder = builder.boxed_module(module);
     }
     let app = builder.build().await.unwrap();
+    let admin = real_admin(&app).await;
+    RealApp { app, admin, mail_dir }
+}
+
+/// Tạo quản trị viên THẬT của `auth` ([`ADMIN_EMAIL`], role `admin`) ở khách mặc định và đăng nhập; trả access
+/// token. Dùng cả trong app có người dùng giả: việc chạy sau thay người yêu cầu (job AI) tra họ ở `auth`, nên người
+/// yêu cầu phải là tài khoản thật (token lạ với người dùng giả đi tiếp tới `auth`).
+pub(crate) async fn real_admin(app: &TestApp) -> String {
+    use autoxide_auth::api::{Accounts, NewAccount};
+    use autoxide_kernel::tenancy::TenantContext;
+
     let account = NewAccount::new(ADMIN_EMAIL.to_owned(), "Admin".to_owned())
         .password(Some(ADMIN_PASSWORD.to_owned()))
         .admin(true);
@@ -217,8 +225,7 @@ pub(crate) async fn real_app_with(
         .create(&TenantContext::default_on(app.database().clone()), account)
         .await
         .unwrap();
-    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
-    RealApp { app, admin, mail_dir }
+    login(app, ADMIN_EMAIL, ADMIN_PASSWORD).await
 }
 
 /// Đăng nhập bằng mật khẩu vào khách mặc định; trả access token.

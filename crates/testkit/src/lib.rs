@@ -73,6 +73,9 @@ mod tenancy;
 mod voice;
 
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
+// Người dùng giả đổi được giữa chừng: hạng thử nghiệm như `TestApp::modules`.
+#[cfg(feature = "unstable")]
+pub use app::FakeUsers;
 pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
 #[cfg(feature = "unstable")]
