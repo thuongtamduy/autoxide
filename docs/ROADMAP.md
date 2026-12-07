@@ -906,8 +906,17 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
 - [ ] compliance KYC: callback tới trước khi mã lượt kịp lưu (ngay sau `start`) bị 404 — nhà cung cấp coi 4xx là vĩnh
       viễn thì lượt đứng `pending`; đóng bằng job hỏi lại định kỳ các lượt `pending` (thấp)
 - [ ] compliance KYC: test cho bộ lọc nhà cung cấp (cùng mã lượt, khác nhà cung cấp) và callback vào khách sandbox (thấp)
-- [ ] Độ sâu quyền `own` phía ghi: tạo / dời bản ghi chỉ tới nút trong cây con của nút grant; phía đọc giữ nguyên
-      (đang làm, 07/12)
+- [x] Độ sâu quyền `own` phía ghi: tạo / dời / sửa / xoá bản ghi của mình chỉ trong nhánh của nút grant; phía đọc giữ
+      nguyên; quản lý chia sẻ theo luật ghi (không tự chia `editor` để vượt); media, conversations, support chuyển sang
+      luật ghi — xong 07/12 (kiểm độc lập 2 vòng đạt)
+- [ ] content: lệnh sửa / dời / đăng / xoá còn kiểm bằng luật đọc (`require_org` trong `permissions.rs`) — người có
+      `content.write` mức `own` sửa được bài của mình nằm ngoài nhánh; đổi sang `require_write_at_unlocked` /
+      `require_write_at` (vừa)
+- [ ] Luật ghi mới chặn cả nút đang khoá (`org_frozen`): ở cửa hàng đang khoá nhân viên không trả lời / đóng cuộc trò
+      chuyện được trong khi người mua vẫn gửi tin; không xoá tay bản ghi âm ở nút đã lưu trữ — giữ, trừ khi chủ dự án
+      muốn khác (ghi nhận)
+- [ ] Vài lần kiểm quyền ghi duy nhất (media purge, một số lệnh conversations / support) đọc kết nối có thể là bản sao
+      trễ; kernel không cho đọc bản mới nhất trong hàm kiểm quyền (thấp, có từ trước)
 - [x] content: job AI (trang, bộ nháp chiến dịch, dịch) chạy bằng quyền hiện tại của người yêu cầu, giới hạn bởi bản chụp;
       testkit `FakeUsers` — xong 07/12 (kiểm độc lập đạt)
 - [ ] auth: `background_principal` đọc `read()` (bản sao trễ) — khoá / hạ quyền ngay trước khi job chạy có thể chưa thấy;
