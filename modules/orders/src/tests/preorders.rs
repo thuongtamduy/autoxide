@@ -235,6 +235,17 @@ async fn ngung_dat_truoc_huy_va_hoan_tien_tu_dong() {
         // Phần còn lại đã giao đủ: đơn `delivered`.
         deliver(&shop, mixed, &key, None).await;
         assert_eq!(status_of(&shop, mixed).await, "delivered");
+        // Đơn vị đã huỷ (và đã hoàn) không trả hàng được lần nữa: còn lại 0 để trả của dòng đặt trước.
+        let cancelled = line_of(&shop, mixed, phone).await.id;
+        let (status, refused) = Call::as_user(&shop, "buyer1")
+            .send(
+                "POST",
+                &format!("/me/orders/{mixed}/returns"),
+                Some(super::returns::return_body(cancelled, 1, "changed_mind")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"][0]["field"], "lines[0].quantity", "{refused}");
     })
     .await
     .unwrap();

@@ -531,3 +531,61 @@ async fn don_hang_trong_ban_xuat_du_lieu_ca_nhan() {
     .await
     .unwrap();
 }
+
+/// Đơn tổng 0 đồng (quà miễn phí, mã giảm 100%, nhận tại cửa hàng) trả online: không còn gì để thu nên
+/// xác nhận ngay, không tạo lượt thu 0 đồng ở `ledger`, không bị job huỷ vì "chưa trả".
+#[tokio::test]
+async fn don_tong_khong_dong_xac_nhan_ngay() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let gift = shop.catalog.add(shop.tree.a, 0);
+        shop.inventory.stock(shop.tree.a, gift, 5);
+        let buyer = Call::as_user(&shop, "buyer1");
+        let (_, created) =
+            buyer.send("POST", "/carts", Some(json!({"org_id": shop.tree.a.as_uuid()}))).await;
+        let cart = created["data"]["id"].as_str().unwrap().to_owned();
+        buyer.send("PUT", &format!("/carts/{cart}/lines/{gift}"), Some(json!({"quantity": 1}))).await;
+        let delivery = json!({"address": {"country": "VN", "province_code": "01", "commune_code": "00004", "line": "1 Trang Tien"},
+            "recipient_name": "An", "phone": "0901234567", "shipping_option": "store"});
+        let (status, seen) = buyer.send("PUT", &format!("/carts/{cart}/delivery"), Some(delivery)).await;
+        assert_eq!(status, StatusCode::OK, "{seen}");
+        assert_eq!(super::minor(&seen["data"]["totals"]["total"]), 0, "{seen}");
+        let quote = seen["data"]["quote_token"].as_str().unwrap().to_owned();
+        let (status, placed) = checkout(&buyer, Some("free-1"), body(&cart, &quote, "card")).await;
+        assert_eq!(status, StatusCode::CREATED, "{placed}");
+        let id: Uuid = placed["data"]["orders"][0]["id"].as_str().unwrap().parse().unwrap();
+        let (_, mine) = buyer.send("GET", &format!("/me/orders/{id}"), None).await;
+        assert_eq!(mine["data"]["status"], "confirmed", "{mine}");
+        assert_eq!(mine["data"]["payment_status"], "paid");
+        assert!(shop.ledger.payments().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// `ledger` báo đã thu một khoản THIẾU (đối soát chấp nhận số nhận khác số phải thu): đơn không thành
+/// `paid` / `confirmed` với 10% tiền; khoản để lại hàng chờ đối soát cho người vận hành.
+#[tokio::test]
+async fn nhan_thieu_tien_khong_xac_nhan_don() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let shirt = shop.catalog.add(shop.tree.a, 100_000);
+        shop.inventory.stock(shop.tree.a, shirt, 5);
+        let buyer = Call::as_user(&shop, "buyer1");
+        let (cart, _, quote) = ready_cart(&buyer, shop.tree.a, shirt, 1).await;
+        let (status, placed) = checkout(&buyer, Some("short-1"), body(&cart, &quote, "card")).await;
+        assert_eq!(status, StatusCode::CREATED, "{placed}");
+        let id: Uuid = placed["data"]["orders"][0]["id"].as_str().unwrap().parse().unwrap();
+        let payment = shop.ledger.payments()[0].clone();
+        let short = money(payment.amount.minor() / 10);
+        let event = json!({"payment_id": payment.id, "source_module": "orders", "amount": short, "reference": payment.reference});
+        emit(&shop, &PaymentSucceeded(event.clone())).await;
+        emit(&shop, &PaymentSucceeded(event)).await;
+        drain(&shop).await;
+        let (_, mine) = buyer.send("GET", &format!("/me/orders/{id}"), None).await;
+        assert_eq!(mine["data"]["status"], "pending_payment", "{mine}");
+        assert_eq!(super::minor(&mine["data"]["totals"]["paid"]), 0);
+    })
+    .await
+    .unwrap();
+}

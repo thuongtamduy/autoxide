@@ -68,9 +68,23 @@ pub(crate) fn unit_value(line: &line::Model) -> i64 {
     }
 }
 
-/// Đơn vị còn giữ của từng dòng sau khi trả `returning` (đã trả trước đó: `returned_quantity`).
+/// Đơn vị còn giữ của từng dòng sau khi trả `returning` (đã trả trước đó: `returned_quantity`; đã huỷ —
+/// đặt trước — không bao giờ tới tay người mua).
 fn kept(line: &line::Model, returning: &HashMap<Uuid, i64>) -> i64 {
-    line.quantity - line.returned_quantity - returning.get(&line.id).copied().unwrap_or(0)
+    line.quantity
+        - line.cancelled_quantity
+        - line.returned_quantity
+        - returning.get(&line.id).copied().unwrap_or(0)
+}
+
+/// Tiền của `units` đơn vị tiếp theo rời dòng `line` (trả hàng hay huỷ phần đặt trước), sau các đơn vị đã rời
+/// (`returned_quantity` + `cancelled_quantity`): mỗi đơn vị `total / quantity` làm tròn xuống, đơn vị cuối cùng của
+/// dòng nhận phần dư. Huỷ và trả dùng chung một luật nên tổng mọi lần đúng bằng tiền dòng — trước đây huỷ chia
+/// `total × units / quantity` còn trả chia đều, cộng lại có thể vượt tiền dòng.
+pub(crate) fn leaving_share(line: &line::Model, units: i64, currency: &str) -> Result<i64, Error> {
+    let paid = Money::from_columns(line.total_minor, currency)?;
+    let gone = line.returned_quantity + line.cancelled_quantity;
+    Ok(line_refund(paid, line.quantity, gone, units)?.minor())
 }
 
 /// Giá trị hàng còn giữ (trước giảm, không tính quà) — để so với ngưỡng của chương trình.
@@ -147,9 +161,7 @@ pub(crate) fn refund_for(
     for line in lines {
         let quantity = returning.get(&line.id).copied().unwrap_or(0);
         if quantity > 0 {
-            let paid = money(line.total_minor)?;
-            let refund = line_refund(paid, line.quantity, line.returned_quantity, quantity)?;
-            breakdown.goods += refund.minor();
+            breakdown.goods += leaving_share(line, quantity, &order.currency)?;
         }
     }
     if seller_fault {
@@ -157,7 +169,8 @@ pub(crate) fn refund_for(
         let shipping_paid = (order.total_minor - goods_paid).max(0);
         let shipped: Vec<&line::Model> =
             lines.iter().filter(|line| line.requires_shipping && line.gift_of.is_none()).collect();
-        let units: i64 = shipped.iter().map(|line| line.quantity).sum();
+        // Đơn vị đã huỷ không được giao: không chia phí giao cho chúng (trả hết hàng đã giao thì hoàn đủ phí).
+        let units: i64 = shipped.iter().map(|line| line.quantity - line.cancelled_quantity).sum();
         let before: i64 = shipped.iter().map(|line| line.returned_quantity).sum();
         let now: i64 =
             shipped.iter().map(|line| returning.get(&line.id).copied().unwrap_or(0)).sum();
@@ -301,6 +314,37 @@ mod tests {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    /// Huỷ phần đặt trước rồi trả phần còn lại: tổng hai lần đúng bằng tiền dòng (11đ, 3 đơn vị: huỷ 2 = 6đ, trả 1 =
+    /// 5đ). Cách chia cũ của lần huỷ (`11 × 2 / 3` = 7đ) cộng lần trả (5đ) ra 12đ, quá tiền dòng.
+    #[test]
+    fn huy_va_tra_cong_lai_dung_tien_dong() {
+        let mut row = line("a", 3, 11, 11);
+        let cancelled = leaving_share(&row, 2, "VND").unwrap();
+        row.cancelled_quantity = 2;
+        let returned = leaving_share(&row, 1, "VND").unwrap();
+        assert_eq!((cancelled, returned), (6, 5));
+    }
+
+    /// Dòng 2 đơn vị huỷ 1 (đặt trước), trả đơn vị đã giao do lỗi người bán: hoàn đủ phí giao — đơn vị đã huỷ không
+    /// chia phần phí giao (trước đây chỉ hoàn một nửa).
+    #[test]
+    fn huy_mot_phan_tra_het_hang_da_giao_hoan_du_phi_giao() {
+        let mut row = line("a", 2, 20_000, 20_000);
+        row.cancelled_quantity = 1;
+        let order = order(23_000);
+        let returning = HashMap::from([(row.id, 1)]);
+        let breakdown = refund_for(
+            &order,
+            std::slice::from_ref(&row),
+            &returning,
+            true,
+            None,
+            &Earlier::default(),
+        )
+        .unwrap();
+        assert_eq!((breakdown.goods, breakdown.shipping), (10_000, 3_000));
     }
 
     /// Đơn 500k giảm 50k (chương trình lớp `order`, ngưỡng 400k), quà tặng trị giá 30k.

@@ -684,3 +684,24 @@ async fn tien_te_cua_ca_la_tien_te_cua_cua_hang() {
     .await
     .unwrap();
 }
+
+/// Hai dòng POS cùng biến thể: kết quả thuế gắn theo khoá dòng (= biến thể) nên dòng sau từng mất thuế.
+/// Bây giờ bị từ chối 422 (gộp số lượng vào một dòng).
+#[tokio::test]
+async fn ban_tai_quay_hai_dong_cung_bien_the_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let shop = &world.shop;
+        let tea = shop.catalog.add(shop.tree.a, 45_000);
+        shop.inventory.stock(shop.tree.a, tea, 10);
+        let shift = open_shift(shop, "boss").await;
+        let lines = json!([{"variant_id": tea, "quantity": 1}, {"variant_id": tea, "quantity": 1}]);
+        let (status, quoted) = Call::as_user(shop, "cashier_a")
+            .send("POST", "/pos/quote", Some(json!({"shift_id": shift, "lines": lines})))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{quoted}");
+        assert_eq!(quoted["errors"][0]["field"], "lines[1].variant_id", "{quoted}");
+    })
+    .await
+    .unwrap();
+}

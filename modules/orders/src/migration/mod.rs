@@ -14,6 +14,7 @@ mod m0016_advance;
 mod m0017_list_indexes;
 mod m0018_refund_resend;
 mod m0019_line_tax_not_declared;
+mod m0020_job_sweep_indexes;
 
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan};
@@ -72,6 +73,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0018_refund_resend::Migration),
         // Thuế dòng "không kê khai, tính nộp" (nông sản thô bán cho doanh nghiệp).
         Box::new(m0019_line_tax_not_declared::Migration),
+        // Index cho các job quét mọi khách (không có `tenant_id` đứng đầu).
+        Box::new(m0020_job_sweep_indexes::Migration),
     ]
 }
 
