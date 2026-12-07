@@ -270,8 +270,8 @@ mod tests {
     const SECRETS: Permission =
         Permission::new("demo.secrets", "Read secrets.").with_risk(Risk::Destructive);
 
-    /// Resource gắn permission nhạy cảm đòi xác nhận lại như REST và tool: có permission mà xác thực đã cũ thì
-    /// `step_up_required`.
+    // Resource gắn permission nhạy cảm đòi xác nhận lại như REST và tool: có permission mà xác thực đã cũ thì
+    // `step_up_required`.
     #[test]
     fn resource_nhay_cam_doi_xac_nhan_lai_nhu_rest() {
         let resource =
