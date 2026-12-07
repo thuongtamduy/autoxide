@@ -7,3 +7,8 @@
   date.
 - Module `catalog`: moving a category recomputes the readiness of the products below it; a product on sale that
   now falls under a prohibited-goods category is taken off sale.
+- Module `catalog`: loading a rules pack (`catalog.load_restrictions`) that adds a rule version or changes a rule's
+  level, required documents or end date queues a readiness refresh of the categories using that rule, so a pack
+  loaded late or a rule that becomes stricter takes products off sale at once. The rule also records the day it
+  changed (`changed_on`, new migration `m0022_rule_changed_on`), and the daily job of every database refreshes
+  those categories too, in case the immediate refresh was missed.
