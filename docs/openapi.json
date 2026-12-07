@@ -40049,6 +40049,14 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "org_id": {
+                "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source": {
                 "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
                 "type": "string",
@@ -84085,6 +84093,14 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "org_id": {
+                  "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "source": {
                   "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",
                   "type": "string",
@@ -98238,6 +98254,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "org_id": {
+            "description": "Organization unit whose website gets the redirect (it also applies to the websites of the units\nbelow it); omitted: the root, every website of the tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status_code": {
             "description": "301 (default), 302, 307, 308, or 410.",
             "format": "int32",
@@ -98291,6 +98315,14 @@
           "locale": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "source": {
             "description": "`auto` (made when a published address changed), `gone` (made when an entry was taken\ndown for good) or `manual`.",

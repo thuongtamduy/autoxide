@@ -12700,6 +12700,8 @@ export type Data_RedirectResponse = {
     from_path: string;
     id: string;
     locale: string;
+    /** The organization unit whose website (and those of the units below it) the redirect serves. */
+    org_id?: string | null;
     /**
      * `auto` (made when a published address changed), `gone` (made when an entry was taken
      * down for good) or `manual`.
@@ -26365,6 +26367,8 @@ export type Page_RedirectResponse = {
     from_path: string;
     id: string;
     locale: string;
+    /** The organization unit whose website (and those of the units below it) the redirect serves. */
+    org_id?: string | null;
     /**
      * `auto` (made when a published address changed), `gone` (made when an entry was taken
      * down for good) or `manual`.
@@ -30742,6 +30746,11 @@ export type RedirectRequest = {
   from_path: string;
   /** Language; omitted: the default language. */
   locale?: string | null;
+  /**
+   * Organization unit whose website gets the redirect (it also applies to the websites of the units
+   * below it); omitted: the root, every website of the tenant.
+   */
+  org_id?: string | null;
   /** 301 (default), 302, 307, 308, or 410. */
   status_code?: number;
   /** Target entry; give this or `to_url` (neither for 410). */
@@ -30757,6 +30766,8 @@ export type RedirectResponse = {
   from_path: string;
   id: string;
   locale: string;
+  /** The organization unit whose website (and those of the units below it) the redirect serves. */
+  org_id?: string | null;
   /**
    * `auto` (made when a published address changed), `gone` (made when an entry was taken
    * down for good) or `manual`.

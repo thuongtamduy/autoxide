@@ -2,12 +2,12 @@
 //! (301 / 302 / 307 / 308 / 410, tới một mục hay một địa chỉ). Cần `content.manage`.
 //! Đích là mục thì trỏ theo ID, nên đổi đường dẫn của mục đích không làm chuỗi chuyển hướng.
 
-use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _};
+use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -29,6 +29,8 @@ const MAX_HOPS: usize = 10;
 /// Một chuyển hướng làm tay (tạo hay thay toàn bộ).
 #[derive(Debug, Clone)]
 pub(crate) struct RedirectInput {
+    /// Website (nút) của chuyển hướng; `None`: nút gốc (mọi website của khách).
+    pub org_id: Option<Uuid>,
     pub locale: Option<String>,
     pub from_path: String,
     pub to_entry_id: Option<Uuid>,
@@ -55,8 +57,11 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<Redirect>, Error> {
         principal.require(&CONTENT_MANAGE)?;
+        // Chỉ chuyển hướng của website trong tầm của người gọi (khoá API rào theo nhánh).
+        let scope =
+            principal.scope(&CONTENT_MANAGE, Redirect::ORG_ID, None::<Col<Redirect, Uuid>>)?;
         let read = tenant.db().read();
-        let mut select = read.find::<Redirect>();
+        let mut select = read.find::<Redirect>().filter(scope);
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
             select = select
                 .filter(Redirect::SEARCH_KEY.contains(&autoxide_kernel::unstable::search::fold(q)));
@@ -77,14 +82,32 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Redirect, Error> {
         principal.require(&CONTENT_MANAGE)?;
-        tenant
+        let found = tenant
             .db()
             .read()
             .find::<Redirect>()
             .filter(Redirect::ID.eq(id))
             .one()
             .await?
-            .ok_or_else(|| redirect_not_found(id))
+            .ok_or_else(|| redirect_not_found(id))?;
+        // Chuyển hướng của website ngoài tầm: như không có.
+        match self.require_manage(tenant, principal, found.org_id).await {
+            Ok(()) => Ok(found),
+            Err(error) if error.code() == "org_out_of_scope" => Err(redirect_not_found(id)),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `content.manage` ở website (nút) `org` của chuyển hướng (`None`: nút gốc) — `content.manage` theo cả
+    /// khách, nhưng khoá API rào theo nhánh chỉ làm trong nhánh của nó.
+    async fn require_manage(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        org: Option<Uuid>,
+    ) -> Result<(), Error> {
+        let org = OrgId::from_uuid(paths::redirect_org(tenant, org));
+        principal.require_at(&tenant.db().read(), &CONTENT_MANAGE, OrgTarget::new(org, None)).await
     }
 
     /// Tạo chuyển hướng làm tay. Chặn vòng lặp và đường dẫn đang có nội dung công khai.
@@ -98,6 +121,7 @@ impl ContentService {
         let now = now();
         let row =
             self.check_redirect(tenant, Uuid::now_v7(), input, principal.user_id(), now).await?;
+        self.require_manage(tenant, principal, row.org_id).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
@@ -141,6 +165,7 @@ impl ContentService {
         let before = self.get_redirect(tenant, principal, id).await?;
         let now = now();
         let mut row = self.check_redirect(tenant, id, input, principal.user_id(), now).await?;
+        self.require_manage(tenant, principal, row.org_id).await?;
         row.created_at = before.created_at;
         let transaction = tenant.db().begin_write().await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
@@ -150,6 +175,7 @@ impl ContentService {
         // Mọi cột theo dòng mới (khoá chính giữ nguyên), chỉ khi chưa ai sửa từ lúc đọc.
         let update = transaction
             .update::<Redirect>()
+            .set(Redirect::ORG_ID, row.org_id)
             .set(Redirect::LOCALE, row.locale.clone())
             .set(Redirect::FROM_PATH, row.from_path.clone())
             .set(Redirect::TO_ENTRY_ID, row.to_entry_id)
@@ -193,6 +219,8 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
+        // Kiểm tầm trước (ngoài transaction ghi): ngoài tầm thì như không có.
+        self.get_redirect(tenant, principal, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let before = transaction
             .find::<Redirect>()
@@ -231,6 +259,20 @@ impl ContentService {
             "locale",
             &mut problems,
         );
+        let org = input.org_id.map_or(autoxide_kernel::tenancy::root_of(tenant.id()), |org| {
+            autoxide_kernel::tenancy::OrgId::from_uuid(org)
+        });
+        if input.org_id.is_some()
+            && !autoxide_kernel::tenancy::OrgTree::contains(&tenant.db().read(), tenant.id(), org)
+                .await?
+        {
+            problems.push(FieldError::new(
+                "org_id",
+                "not_found",
+                "no organization unit of this tenant has this id",
+            ));
+        }
+        let org = org.as_uuid();
         let from = paths::normalize(&input.from_path);
         if from.is_none() {
             problems.push(FieldError::new(
@@ -293,13 +335,26 @@ impl ContentService {
                     "other_locale",
                     "the entry is in another language; point to its translation in this language",
                 )),
+                // Website của chuyển hướng phải có mục đích (nút của chuyển hướng hay nút cấp trên):
+                // không thì người đọc tới một đường dẫn website đó không có.
+                Some(found)
+                    if !crate::permissions::website_lineage(tenant, OrgId::from_uuid(org))
+                        .await?
+                        .contains(&paths::redirect_org(tenant, found.org_id)) =>
+                {
+                    problems.push(FieldError::new(
+                        "to_entry_id",
+                        "other_website",
+                        "the entry belongs to another website; point to a page of this website",
+                    ));
+                }
                 Some(_) => {}
             }
         }
         let Some(from) = from.filter(|_| problems.is_empty()) else {
             return Err(invalid(problems));
         };
-        if paths::path_used(&tenant.db().read(), None, &locale, &from, Uuid::nil()).await? {
+        if paths::path_used(&tenant.db().read(), Some(org), &locale, &from, Uuid::nil()).await? {
             return Err(Error::conflict(
                 "content.path_taken",
                 "A published entry is at `{path}`; a redirect there would never be used.",
@@ -310,6 +365,7 @@ impl ContentService {
         Ok(Redirect {
             id,
             tenant_id: tenant.id().into(),
+            org_id: Some(org),
             locale,
             from_path: from,
             to_entry_id: input.to_entry_id,
@@ -340,6 +396,7 @@ impl ContentService {
             }
             let found = connection
                 .find::<Redirect>()
+                .filter(Redirect::ORG_ID.eq(row.org_id))
                 .filter(Redirect::LOCALE.eq(row.locale.clone()))
                 .filter(Redirect::FROM_PATH.eq(path.clone()))
                 .one()
@@ -426,12 +483,17 @@ impl ContentService {
             }
             return Ok(Resolved::Entry(Box::new(found)));
         }
-        let Some(found) = read
+        // Chuyển hướng cũng theo website: của nút website và nút cấp trên, nút gần nhất thắng.
+        let redirects = read
             .find::<Redirect>()
+            .filter(Redirect::ORG_ID.is_in(lineage.iter().copied().map(Some)))
             .filter(Redirect::LOCALE.eq(locale.clone()))
             .filter(Redirect::FROM_PATH.eq(path.clone()))
-            .one()
-            .await?
+            .all()
+            .await?;
+        let Some(found) = lineage
+            .iter()
+            .find_map(|org| redirects.iter().find(|row| row.org_id == Some(*org)).cloned())
         else {
             return Err(not_found());
         };
@@ -469,6 +531,7 @@ impl ContentService {
 
 fn redirect_summary(row: &Redirect) -> RedirectSnapshot {
     RedirectSnapshot {
+        org_id: row.org_id,
         locale: row.locale.clone(),
         from_path: row.from_path.clone(),
         to_entry_id: row.to_entry_id,

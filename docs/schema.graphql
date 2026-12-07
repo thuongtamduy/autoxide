@@ -55995,6 +55995,11 @@ input RedirectRequestInput {
 	"""
 	locale: String
 	"""
+	Organization unit whose website gets the redirect (it also applies to the websites of the units
+	below it); omitted: the root, every website of the tenant.
+	"""
+	org_id: ID
+	"""
 	301 (default), 302, 307, 308, or 410.
 	"""
 	status_code: Int
@@ -56017,6 +56022,10 @@ type RedirectResponse {
 	from_path: String
 	id: ID
 	locale: String
+	"""
+	The organization unit whose website (and those of the units below it) the redirect serves.
+	"""
+	org_id: ID
 	"""
 	`auto` (made when a published address changed), `gone` (made when an entry was taken
 	down for good) or `manual`.

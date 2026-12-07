@@ -2,7 +2,6 @@
 
 use super::*;
 use autoxide_kernel::tenancy::{OrgId, root_of};
-use autoxide_kernel::unstable::tenancy::Site;
 
 impl ContentService {
     /// Bản ghi nhúng trong bài (bước 51 P6): loại phải có module đăng ký trong sổ đối tượng
@@ -11,6 +10,7 @@ impl ContentService {
     pub(crate) async fn check_records(
         &self,
         tenant: &TenantContext,
+        org: OrgId,
         records: &BTreeSet<(String, String)>,
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
@@ -21,7 +21,7 @@ impl ContentService {
         for (kind, ids) in by_kind {
             // Khu dùng chung là của chính `content`, không qua sổ đối tượng.
             if kind == crate::shared::KIND {
-                self.check_shared_ids(tenant, &ids, problems).await?;
+                self.check_shared_ids(tenant, org, &ids, problems).await?;
                 continue;
             }
             if !self.resources.knows(kind) {
@@ -137,11 +137,7 @@ impl ContentService {
         {
             let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
             // Nút của mục không còn trong cây: không website nào chứa cả hai.
-            let lineage = match Site::of(tenant, org).await {
-                Ok(site) => site.lineage_ids(),
-                Err(error) if error.code() == "site_not_found" => Vec::new(),
-                Err(error) => return Err(error),
-            };
+            let lineage = crate::permissions::website_lineage(tenant, org).await?;
             if !lineage.contains(&parent_org) {
                 problems.push(FieldError::new(
                     "parent_id",
@@ -232,13 +228,19 @@ impl ContentService {
                     .filter(Entry::LOCALE.eq(target.clone()))
                     .one()
                     .await?;
-                match translated {
-                    Some(translated) => {
-                        // Bản dịch nằm dưới bản dịch của trang cha: cùng luật "trang cha phải là
-                        // của mình" như khi tạo trang con.
-                        permissions::require_parent(principal, &translated)?;
-                        Some(translated.id)
+                // Bản dịch nằm dưới bản dịch của trang cha: cùng luật như khi tạo trang con — trang
+                // cha người gọi không được thấy thì như chưa có (không lộ nó tồn tại).
+                let usable = match translated {
+                    Some(translated)
+                        if permissions::check_parent_access(principal, tenant, &translated)
+                            .await? =>
+                    {
+                        Some(translated)
                     }
+                    _ => None,
+                };
+                match usable {
+                    Some(translated) => Some(translated.id),
                     None => {
                         return Err(Error::conflict(
                             "content.parent_not_translated",

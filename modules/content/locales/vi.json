@@ -154,6 +154,8 @@
   "field:no `{kind}` has the id `{id}`": "không có `{kind}` nào có id `{id}`",
   "field:no category has this id": "không có danh mục nào mang id này",
   "field:no entry has this id": "không có bài nào mang id này",
+  "field:the entry belongs to another website; point to a page of this website": "bài này thuộc website khác; hãy trỏ tới một trang của website này",
+  "field:no organization unit of this tenant has this id": "không có đơn vị nào của khách mang id này",
   "field:no installed module provides `{kind}`": "chưa cài module nào cung cấp `{kind}`",
   "field:no installed module provides records of type `{kind}`": "không module nào đã cài cung cấp bản ghi loại `{kind}`",
   "field:no page has this id": "không có trang nào mang id này",

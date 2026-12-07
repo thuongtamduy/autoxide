@@ -23,8 +23,7 @@ impl ContentService {
             if let Some(row) =
                 tenant.db().read().find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
             {
-                permissions::require_parent(principal, &row)?;
-                parent_hidden = !permissions::parent_visible(principal, tenant, &row).await?;
+                parent_hidden = !permissions::check_parent_access(principal, tenant, &row).await?;
             }
         }
         let mut problems = Vec::new();

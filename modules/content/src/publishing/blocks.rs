@@ -62,7 +62,7 @@ impl ContentService {
         if !layout::is_layout(&parsed) {
             return Ok(None);
         }
-        self.expand_shared_sections(tenant, &mut parsed).await?;
+        self.expand_shared_sections(tenant, site, &mut parsed).await?;
         let usable = self.usable_blocks(tenant).await?;
         let body = layout::public(&parsed, &usable);
         let mut refs: Vec<(&str, BlockRef)> = layout::blocks_of(&body)

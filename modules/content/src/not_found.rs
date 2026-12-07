@@ -220,8 +220,9 @@ impl ContentService {
                     target.path
                 ),
                 fix: format!(
-                    "POST /api/v1/content/redirects {{\"locale\": \"{locale}\", \"from_path\": \
-                     \"{path}\", \"to_entry_id\": \"{}\"}}",
+                    "POST /api/v1/content/redirects {{\"org_id\": \"{}\", \"locale\": \"{locale}\", \
+                     \"from_path\": \"{path}\", \"to_entry_id\": \"{}\"}}",
+                    site.org().as_uuid(),
                     target.entry_id
                 ),
             });
