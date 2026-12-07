@@ -588,8 +588,13 @@ pub(super) async fn check_role(
     let (covered, names) = if *all {
         (principal.has_all_permissions(), vec![ALL_PERMISSIONS.to_owned()])
     } else {
-        let names: Vec<String> = rules.grants.iter().map(|(name, _)| name.clone()).collect();
-        (names.iter().all(|name| principal.allows(name)), names)
+        // So cả độ sâu (ở gốc khách nền tảng), không chỉ tên: lần cấp trao role ở gốc khách đích.
+        let root = autoxide_kernel::tenancy::root_of(platform.id());
+        let covered = rules
+            .grants
+            .iter()
+            .all(|(name, scope)| crate::role::covers_at_root(principal, root, name, *scope));
+        (covered, rules.grants.iter().map(|(name, _)| name.clone()).collect())
     };
     if !covered {
         problems.push(FieldError::new(

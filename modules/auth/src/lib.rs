@@ -354,6 +354,7 @@ impl Module for AuthModule {
             roles: roles.clone(),
             sessions: sessions.clone(),
             support: support.clone(),
+            guardrails: guardrails.clone(),
             outbox: outbox.clone(),
         });
         let authenticator = RequestAuthenticator {

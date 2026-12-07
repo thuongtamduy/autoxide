@@ -558,12 +558,23 @@ impl SupportService {
             if everything && (grant.request_id.is_none() || principal.has_all_permissions()) {
                 entered
             } else {
+                // Lần cấp sinh từ yêu cầu: còn giao với quyền nhân sự đang có ở gốc khách nền tảng, cả độ sâu (như lúc
+                // xin, `requests::check_role`).
+                let root = root_of(platform.id());
+                let depth = |name: &str| {
+                    rules
+                        .grants
+                        .iter()
+                        .find(|(granted, _)| granted == name)
+                        .map_or(autoxide_kernel::access::Scope::Tenant, |(_, scope)| *scope)
+                };
                 let names: Vec<&str> = self
                     .catalog
                     .iter()
                     .map(autoxide_kernel::access::Permission::name)
                     .filter(|name| {
-                        (grant.request_id.is_none() || principal.allows(name))
+                        (grant.request_id.is_none()
+                            || crate::role::covers_at_root(principal, root, name, depth(name)))
                             && approved.as_ref().is_none_or(|approved| {
                                 everything || approved.iter().any(|kept| kept == name)
                             })

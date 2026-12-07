@@ -3,11 +3,14 @@
 //! thì không có link — client tải qua `POST /api/v1/files` như cũ.
 //!
 //! - Bắt đầu: kiểm tên, loại, cỡ, SHA-256 (mọi lỗi báo một lần), giữ chỗ hạn mức dung lượng
-//!   của khách theo cỡ khai, ghi lượt, trả link. Khoá lưu là `files/<id>` — chỗ cuối cùng của file.
-//! - Xác nhận: đọc lại object (ngoài transaction) — cỡ và SHA-256 phải đúng như khai, không thì xoá
-//!   object và báo `files.upload_mismatch` (lượt vẫn còn: PUT lại rồi xác nhận lại được trước hạn);
-//!   đạt thì một transaction khoá dòng lượt, tạo bản ghi `files_file` cùng ID + event
-//!   `files.file_uploaded`, đánh dấu lượt xong. Gọi lại sau khi xong trả cùng bản ghi.
+//!   của khách theo cỡ khai, ghi lượt, trả link. Link ghi vào khoá TẠM `files/<id tạm>` (một UUID riêng), không
+//!   vào chỗ cuối `files/<id>`: link ký sẵn không thu hồi được, còn dùng được tới hạn kể cả sau khi xác nhận, nên nó
+//!   không được trỏ vào nội dung đã xác nhận (nơi lưu không kiểm hash sẽ nhận PUT lại nội dung khác, cỡ khác).
+//!   Khoá tạm không có dòng `files_file` nào trỏ tới: job dọn mồ côi (24 giờ, dài hơn hạn link) tự xoá nó.
+//! - Xác nhận: chép khoá tạm sang chỗ cuối (ngoài transaction), vừa chép vừa đo cỡ và băm — cỡ và SHA-256 phải
+//!   đúng như khai, không thì xoá khoá tạm và báo `files.upload_mismatch` (lượt vẫn còn: PUT lại rồi xác nhận lại
+//!   được trước hạn); đạt thì một transaction khoá dòng lượt, tạo bản ghi `files_file` cùng ID + event
+//!   `files.file_uploaded`, đánh dấu lượt xong, rồi xoá khoá tạm. Gọi lại sau khi xong trả cùng bản ghi.
 //! - Loại nội dung: như tải qua máy chủ, `files` lưu loại đã khai (S3 nhận đúng loại đó vì đã ký) và
 //!   trả file với `nosniff` + CSP `sandbox`; nhận loại thật bằng magic bytes là việc của `media`.
 
@@ -126,7 +129,8 @@ impl FileService {
         };
 
         let id = Uuid::now_v7();
-        let key = crate::entity::storage_key(id);
+        // Khoá tạm (xem đầu file): ID riêng, không phải ID của file.
+        let key = crate::entity::storage_key(Uuid::now_v7());
         let constraints = UploadConstraints::new(input.size, content_type.clone(), digest);
         let store = self.store(tenant);
         let link = store
@@ -188,23 +192,61 @@ impl FileService {
             return Err(upload_expired(id));
         }
         let store = self.store(tenant);
-        let inspected =
-            inspect(&store, &upload.storage_key, 0).await?.ok_or_else(|| upload_incomplete(id))?;
+        let final_key = crate::entity::storage_key(id);
+        // Lượt bắt đầu trước khi có khoá tạm ghi thẳng vào chỗ cuối: chỉ đọc lại để kiểm, không chép, không xoá.
+        let staged = upload.storage_key != final_key;
+        // Bản chép RIÊNG của lần xác nhận này (khoá không ai khác biết): chép khoá tạm sang đây, vừa chép vừa băm. Chỉ khi
+        // đã khớp mới chép tiếp sang chỗ cuối — chỗ cuối chỉ bao giờ nhận nội dung đã kiểm, kể cả khi hai lệnh xác nhận
+        // chồng nhau và khoá tạm bị đổi giữa chừng (nội dung đã kiểm của hai lệnh là một: cùng SHA-256 đã khai).
+        let attempt = crate::entity::storage_key(Uuid::now_v7());
+        let checked = if staged {
+            copy_checked(&store, &upload.storage_key, &attempt, upload.size).await
+        } else {
+            inspect(&store, &upload.storage_key, 0)
+                .await
+                .map(|found| found.map(|found| (found.size, found.sha256)))
+        };
+        let (size, sha256) = match checked {
+            Ok(Some(checked)) => checked,
+            // Không còn khoá tạm hay chép hỏng: một lệnh xác nhận đồng thời có thể vừa xong (nó xoá khoá tạm).
+            outcome => {
+                forget(&store, &attempt).await;
+                let now = self.uploads.find(&tenant.db().read_latest(), tenant, id).await?;
+                if now.is_some_and(|upload| upload.status == UploadStatus::Completed) {
+                    return self.existing(tenant, principal, id).await.map(Completed::Existing);
+                }
+                outcome?.ok_or_else(|| upload_incomplete(id))?
+            }
+        };
         let mut wrong = Vec::new();
-        if inspected.size != upload.size {
-            wrong.push(format!("size is {} bytes, not {}", inspected.size, upload.size));
-        }
-        if inspected.sha256 != upload.sha256 {
-            wrong.push(format!("SHA-256 is {}, not {}", inspected.sha256, upload.sha256));
+        if size > upload.size {
+            wrong.push(format!("size is more than {} bytes", upload.size));
+        } else if size < upload.size {
+            wrong.push(format!("size is {size} bytes, not {}", upload.size));
+        } else if sha256 != upload.sha256 {
+            wrong.push(format!("SHA-256 is {sha256}, not {}", upload.sha256));
         }
         if !wrong.is_empty() {
             // Không giữ nội dung sai: client PUT lại đúng file rồi xác nhận lại (trước hạn).
+            forget(&store, &attempt).await;
             store.delete(&upload.storage_key).await?;
             tracing::info!(upload_id = %id, "direct upload did not match; content removed");
             return Err(upload_mismatch(&wrong.join("; ")));
         }
+        if staged {
+            // Bản chép riêng không ai ghi được nữa: chép sang chỗ cuối, đo lại cỡ cho chắc.
+            let moved = copy_checked(&store, &attempt, &final_key, upload.size).await;
+            forget(&store, &attempt).await;
+            match moved? {
+                Some((moved, _)) if moved == upload.size => {}
+                _ => return Err(Error::internal("the checked upload copy changed while moving")),
+            }
+        }
         match self.save_upload(tenant, principal, &upload).await? {
             Some(file) => {
+                if staged {
+                    forget(&store, &upload.storage_key).await;
+                }
                 let reference = storage_reference(id);
                 self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await?;
                 tracing::info!(file_id = %id, size = file.size, "direct upload completed");
@@ -359,3 +401,50 @@ fn upload_mismatch(detail: &str) -> Error {
 
 #[cfg(test)]
 mod tests;
+
+/// Chép object `from` sang `to` trên `store`, vừa chép vừa đo cỡ và băm SHA-256 (một lượt đọc). Dừng chép khi
+/// vượt `limit` byte (nơi lưu không kiểm cỡ không giữ được ta chép mãi): cỡ trả về khi đó là `limit + 1`. `None`:
+/// chưa có object `from`.
+async fn copy_checked(
+    store: &dyn autoxide_kernel::unstable::storage::Storage,
+    from: &str,
+    to: &str,
+    limit: u64,
+) -> Result<Option<(u64, String)>, Error> {
+    use futures_util::StreamExt as _;
+    use sha2::{Digest as _, Sha256};
+    let Some(file) = store.get(from).await? else { return Ok(None) };
+    // `Arc<Mutex<…>>`: closure của stream bị `put` giữ (và có thể chạy ở thread khác), còn ta đọc kết quả sau khi
+    // `put` xong — hai chủ cùng một trạng thái nên phải chia sẻ có khoá, không mượn được như biến thường.
+    let state = Arc::new(std::sync::Mutex::new((Sha256::new(), 0u64)));
+    let counted = state.clone();
+    let tee = file.content.map(move |chunk| {
+        let chunk = chunk?;
+        let mut guard = counted.lock().map_err(|_| Error::internal("upload hash lock poisoned"))?;
+        guard.1 += chunk.len() as u64;
+        if guard.1 > limit {
+            guard.1 = limit + 1;
+            return Err(Error::internal("direct upload is larger than declared"));
+        }
+        guard.0.update(&chunk);
+        Ok(chunk)
+    });
+    let written = store.put(to, Box::pin(tee)).await;
+    let (hasher, size) = {
+        let mut guard = state.lock().map_err(|_| Error::internal("upload hash lock poisoned"))?;
+        std::mem::replace(&mut *guard, (Sha256::new(), 0))
+    };
+    match written {
+        Ok(_) => Ok(Some((size, autoxide_kernel::unstable::upload::hex(&hasher.finalize())))),
+        // Vượt cỡ khai: dừng giữa chừng là chủ ý — báo như nội dung sai cỡ.
+        Err(_) if size > limit => Ok(Some((size, String::new()))),
+        Err(error) => Err(error),
+    }
+}
+
+/// Xoá object tạm `key`, lỗi chỉ ghi log: nó không có dòng nào trỏ tới nên job dọn mồ côi xoá sau.
+async fn forget(store: &dyn autoxide_kernel::unstable::storage::Storage, key: &str) {
+    if let Err(error) = store.delete(key).await {
+        tracing::warn!(key, error = %error, "cannot remove a temporary upload object");
+    }
+}
