@@ -270,8 +270,15 @@ pub trait IdentityVerifier: Send + Sync {
     /// content; a wrong or missing signature yields [`callback_invalid`]. Every connector implements it: there is no
     /// default, so a connector cannot accept a callback without checking it. The headers are the kernel's
     /// [`Headers`](crate::http::Headers), so a connector needs no HTTP library type.
+    ///
+    /// `tenant` is the tenant whose callback endpoint received the request. A signature alone does not say which
+    /// tenant a callback is for, so a connector whose provider signs something tied to the tenant (a per-tenant
+    /// callback URL, a tenant or account field in the body) must check that it matches `tenant` and yield
+    /// [`callback_invalid`] otherwise. Whatever the connector can check, the caller accepts the outcome only when
+    /// its `provider_reference` names an attempt that `tenant` itself started with this provider.
     async fn verify_signed_callback(
         &self,
+        tenant: TenantId,
         headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error>;
@@ -321,6 +328,7 @@ mod callback_tests {
         }
         async fn verify_signed_callback(
             &self,
+            _: TenantId,
             headers: &crate::http::Headers,
             _: &[u8],
         ) -> Result<VerificationOutcome, Error> {
@@ -334,8 +342,9 @@ mod callback_tests {
     // Bên gọi gọi thẳng `verify_signed_callback`: chữ ký đúng thì nhận; sai, thiếu hay không đọc được thì từ chối.
     #[tokio::test]
     async fn callback_kiem_chu_ky_qua_ham_bat_buoc() {
+        let tenant = TenantId::from_uuid(Uuid::nil());
         let good = crate::http::Headers::from_pairs([("X-Signature", "good")]);
-        let found = Signed.verify_signed_callback(&good, b"{}").await.unwrap();
+        let found = Signed.verify_signed_callback(tenant, &good, b"{}").await.unwrap();
         assert_eq!(found.provider_reference, "ref-1");
         let forged = crate::http::Headers::from_pairs([("X-Signature", "forged")]);
         let missing = crate::http::Headers::new();
@@ -344,7 +353,7 @@ mod callback_tests {
         unreadable.append("x-signature", axum::http::HeaderValue::from_static("good"));
         let unreadable = crate::http::Headers::from_map(&unreadable);
         for headers in [forged, missing, unreadable] {
-            let refused = Signed.verify_signed_callback(&headers, b"{}").await.unwrap_err();
+            let refused = Signed.verify_signed_callback(tenant, &headers, b"{}").await.unwrap_err();
             assert_eq!(refused.code(), "identity_callback_invalid", "{headers:?}");
         }
     }
