@@ -59674,7 +59674,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -59903,7 +59903,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -62077,7 +62077,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",

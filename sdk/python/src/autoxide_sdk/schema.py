@@ -724,8 +724,8 @@ class AssignRequest(TypedDict):
     #: An active base plan.
     plan_id: str
 
-    #: An active recurring price of that plan; without it, periods last a month and nothing is
-    #: charged.
+    #: An active recurring price of that plan; required when the plan is sold at a price (a plan
+    #: without prices bills nothing, and its periods last a month).
     price_id: NotRequired[str | None]
 
     #: Start with the plan's free trial when the tenant never had one; default `true`.
@@ -3750,16 +3750,13 @@ class ChangePasswordRequest(TypedDict):
 class ChangeRequest(TypedDict):
     """Move your tenant to another plan."""
 
-    #: Replace the add-ons with these; leave out to keep them.
-    addons: NotRequired[list[AddonItem] | None]
-
     #: Where billing reminders go.
     billing_email: NotRequired[str | None]
 
     #: An active base plan.
     plan_id: str
 
-    #: An active recurring price of that plan.
+    #: An active recurring price of that plan; required when the plan is sold at a price.
     price_id: NotRequired[str | None]
 
 
@@ -23170,7 +23167,7 @@ class ProvisioningRequest(TypedDict):
     #: An active base plan.
     plan_id: str
 
-    #: An active recurring price of that plan.
+    #: An active recurring price of that plan; required when the plan is sold at a price.
     price_id: NotRequired[str | None]
 
     #: Add the sample data of the modules the plan turns on; default: the plan's `sample_data`.
@@ -26809,7 +26806,7 @@ class SignupBody(TypedDict):
     #: Code of an active base plan open to sign-up (`self_signup` in `GET /catalog`).
     plan_code: str
 
-    #: An active recurring price of that plan; default: none chosen yet.
+    #: An active recurring price of that plan; required when the plan is sold at a price.
     price_id: NotRequired[str | None]
 
     #: Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`.

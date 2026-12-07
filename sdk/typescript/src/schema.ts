@@ -552,8 +552,8 @@ export type AssignRequest = {
   /** An active base plan. */
   plan_id: string;
   /**
-   * An active recurring price of that plan; without it, periods last a month and nothing is
-   * charged.
+   * An active recurring price of that plan; required when the plan is sold at a price (a plan
+   * without prices bills nothing, and its periods last a month).
    */
   price_id?: string | null;
   /** Start with the plan's free trial when the tenant never had one; default `true`. */
@@ -2910,13 +2910,11 @@ export type ChangePasswordRequest = {
 
 /** Move your tenant to another plan. */
 export type ChangeRequest = {
-  /** Replace the add-ons with these; leave out to keep them. */
-  addons?: AddonItem[] | null;
   /** Where billing reminders go. */
   billing_email?: string | null;
   /** An active base plan. */
   plan_id: string;
-  /** An active recurring price of that plan. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
 };
 
@@ -29901,7 +29899,7 @@ export type ProvisioningRequest = {
   placement?: string | null;
   /** An active base plan. */
   plan_id: string;
-  /** An active recurring price of that plan. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
   /** Add the sample data of the modules the plan turns on; default: the plan's `sample_data`. */
   sample_data?: boolean | null;
@@ -32673,7 +32671,7 @@ export type SignupBody = {
   party_type?: string | null;
   /** Code of an active base plan open to sign-up (`self_signup` in `GET /catalog`). */
   plan_code: string;
-  /** An active recurring price of that plan; default: none chosen yet. */
+  /** An active recurring price of that plan; required when the plan is sold at a price. */
   price_id?: string | null;
   /** Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`. */
   slug: string;

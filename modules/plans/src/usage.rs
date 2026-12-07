@@ -283,9 +283,15 @@ impl PlansService {
         quantity: i64,
         reference: &str,
     ) -> Result<(), Error> {
-        if !matches!(limit.kind(), LimitKind::Metered { .. }) || quantity <= 0 {
+        // `reference` chống ghi trùng: rỗng thì mọi lượng dùng sau lần đầu bị coi là trùng (mất im lặng); dài quá cột
+        // (200) thì Postgres lỗi còn SQLite nhận — kiểm như `reserve_key`.
+        if !matches!(limit.kind(), LimitKind::Metered { .. })
+            || quantity <= 0
+            || reference.is_empty()
+            || reference.len() > 200
+        {
             return Err(Error::internal(format!(
-                "record_usage `{}` needs a metered limit and a quantity above 0",
+                "record_usage `{}` needs a metered limit, a quantity above 0 and a reference of 1 to 200 bytes",
                 limit.key()
             )));
         }
@@ -391,38 +397,54 @@ impl PlansService {
             let Ok(context) = self.databases.tenant(tenant).await else {
                 continue;
             };
-            for (key, parts, counter) in &limits {
-                for _ in 0..RECONCILE_ATTEMPTS {
-                    // Bản commit mới nhất (`read_latest()`); `reconcile_one` đọc lại dưới khoá.
-                    let before =
-                        marks(&self.control.tenant(tenant).read_latest(), tenant, key).await?;
-                    let mut targets = vec![((*key).to_owned(), counter.count(&context).await?)];
-                    if *parts {
-                        // Mỗi phần đang có bản ghi, cộng mọi phần đã có trong sổ (phần không còn bản
-                        // ghi nào thì về 0).
-                        let real = counter.count_parts(&context).await?;
-                        let prefix = format!("{key}.");
-                        let mut keys: BTreeMap<String, i64> = real
-                            .into_iter()
-                            .map(|(part, n)| (format!("{prefix}{part}"), n))
-                            .collect();
-                        for known in before.keys().filter(|known| known.starts_with(&prefix)) {
-                            keys.entry(known.clone()).or_insert(0);
-                        }
-                        targets.extend(keys);
+            // Lỗi của một khách (database của placement riêng hỏng, bộ đếm lỗi) chỉ ghi log: khách sau vẫn được đối
+            // soát, và báo "gần chạm hạn mức" sau đối soát vẫn chạy.
+            match self.reconcile_tenant(tenant, &context, &limits).await {
+                Ok(count) => fixed += count,
+                Err(error) => {
+                    tracing::warn!(tenant_id = %tenant, code = error.code(), error = %error, "usage of a tenant not reconciled; retried on the next run");
+                }
+            }
+        }
+        Ok(fixed)
+    }
+
+    /// Đối soát mọi hạn mức `limits` của khách `tenant`; trả số dòng sổ đã sửa.
+    async fn reconcile_tenant(
+        &self,
+        tenant: TenantId,
+        context: &autoxide_kernel::tenancy::TenantContext,
+        limits: &[(&'static str, bool, std::sync::Arc<dyn UsageCounter>)],
+    ) -> Result<usize, Error> {
+        let mut fixed = 0;
+        for (key, parts, counter) in limits {
+            for _ in 0..RECONCILE_ATTEMPTS {
+                // Bản commit mới nhất (`read_latest()`); `reconcile_one` đọc lại dưới khoá.
+                let before = marks(&self.control.tenant(tenant).read_latest(), tenant, key).await?;
+                let mut targets = vec![((*key).to_owned(), counter.count(context).await?)];
+                if *parts {
+                    // Mỗi phần đang có bản ghi, cộng mọi phần đã có trong sổ (phần không còn bản
+                    // ghi nào thì về 0).
+                    let real = counter.count_parts(context).await?;
+                    let prefix = format!("{key}.");
+                    let mut keys: BTreeMap<String, i64> =
+                        real.into_iter().map(|(part, n)| (format!("{prefix}{part}"), n)).collect();
+                    for known in before.keys().filter(|known| known.starts_with(&prefix)) {
+                        keys.entry(known.clone()).or_insert(0);
                     }
-                    let mut settled = true;
-                    for (limit_key, real) in targets {
-                        let seen = before.get(&limit_key).cloned().unwrap_or_default();
-                        match self.reconcile_one(tenant, &limit_key, real, &seen).await? {
-                            Reconciled::Same => {}
-                            Reconciled::Fixed => fixed += 1,
-                            Reconciled::Busy => settled = false,
-                        }
+                    targets.extend(keys);
+                }
+                let mut settled = true;
+                for (limit_key, real) in targets {
+                    let seen = before.get(&limit_key).cloned().unwrap_or_default();
+                    match self.reconcile_one(tenant, &limit_key, real, &seen).await? {
+                        Reconciled::Same => {}
+                        Reconciled::Fixed => fixed += 1,
+                        Reconciled::Busy => settled = false,
                     }
-                    if settled {
-                        break;
-                    }
+                }
+                if settled {
+                    break;
                 }
             }
         }
@@ -499,7 +521,19 @@ impl PlansService {
             if found.contains(&tenant) {
                 continue;
             }
-            let max = self.snapshot(tenant).await?.limit(&row.limit_key);
+            // Khoá của một phần (`<hạn mức>.<phần>`) vắng trong gói là không giới hạn riêng (`part_limit`), không phải
+            // mức 0 (`limit` trả 0 cho khoá vắng).
+            let rights = self.snapshot(tenant).await?;
+            let declared = self
+                .entitlements
+                .catalog()
+                .limit(&row.limit_key)
+                .is_some_and(|found| found.limit.key() == row.limit_key);
+            let max = if declared {
+                rights.limit(&row.limit_key)
+            } else {
+                rights.part_limit(&row.limit_key)
+            };
             if max.is_some_and(|max| i128::from(row.used) * 10 >= i128::from(max) * 8) {
                 found.push(tenant);
             }

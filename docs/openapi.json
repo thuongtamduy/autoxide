@@ -1636,7 +1636,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan; without it, periods last a month and nothing is\ncharged.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price (a plan\nwithout prices bills nothing, and its periods last a month).",
             "format": "uuid",
             "type": [
               "string",
@@ -8981,16 +8981,6 @@
         "additionalProperties": false,
         "description": "Move your tenant to another plan.",
         "properties": {
-          "addons": {
-            "description": "Replace the add-ons with these; leave out to keep them.",
-            "items": {
-              "$ref": "#/components/schemas/AddonItem"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "billing_email": {
             "description": "Where billing reminders go.",
             "type": [
@@ -9005,7 +8995,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -95706,7 +95696,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -104043,7 +104033,7 @@
             "x-autoxide-untrusted": true
           },
           "price_id": {
-            "description": "An active recurring price of that plan; default: none chosen yet.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -263552,7 +263542,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`), or an add-on is of the wrong kind (`plans.addon_not_allowed`)."
+            "description": "A value is invalid (see `errors`); `price_id` is required when the plan is sold at a price."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
