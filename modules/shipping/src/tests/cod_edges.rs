@@ -170,3 +170,25 @@ async fn nhap_dong_thoi_va_ma_bang_ke_qua_dai() {
     .await
     .unwrap();
 }
+
+/// Số tiền trong CSV là số nguyên đơn vị nhỏ nhất. Dấu nhóm nghìn (`15.000`, `1,500,000`) được nhận; số có phần
+/// thập phân (`15000.00`) bị từ chối — bỏ dấu chấm từng biến nó thành 1 500 000.
+#[test]
+fn so_tien_csv_khong_bi_doc_sai() {
+    let read = |amount: &str| {
+        let csv = format!("tracking_number,cod_amount,fee\nX1,\"{amount}\",0\n");
+        crate::cod::parse_csv(&csv, Currency::VND).map(|lines| lines[0].cod.minor())
+    };
+    assert!(read("15000.00").is_err(), "{:?}", read("15000.00"));
+    assert!(read("15,5").is_err());
+    assert!(read("1.5000").is_err());
+    assert!(read("-15000").is_err());
+    assert!(read("0.500").is_err(), "a decimal, not 500");
+    assert!(read("12 3456").is_err());
+    assert!(read("99999999999999999999").is_err(), "overflow");
+    assert!(read("").is_err());
+    assert_eq!(read("15000").unwrap(), 15_000);
+    assert_eq!(read("15.000").unwrap(), 15_000);
+    assert_eq!(read("1,500,000").unwrap(), 1_500_000);
+    assert_eq!(read(" 520 000 ").unwrap(), 520_000);
+}

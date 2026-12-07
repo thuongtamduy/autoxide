@@ -6,7 +6,7 @@
 use autoxide_catalog::api::{PriceQuery, ProductStatus};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -14,6 +14,9 @@ use crate::addresses::address_of;
 use crate::api::{Quote, QuoteItem, QuoteRequest};
 use crate::errors;
 use crate::service::ShippingService;
+
+/// Độ dài tối đa của mã tỉnh (cột `province_code` của địa chỉ: 64).
+const CODE_MAX: usize = 64;
 
 /// Câu hỏi ước tính.
 #[derive(Debug, Clone)]
@@ -27,6 +30,8 @@ pub(crate) struct EstimateQuery {
     pub org_id: Option<Uuid>,
     pub currency: Currency,
     pub locale: String,
+    /// Khoá của client hỏi (địa chỉ, gộp theo mạng /64 với IPv6): giới hạn số lần hỏi giá hãng.
+    pub client: String,
 }
 
 impl ShippingService {
@@ -40,6 +45,19 @@ impl ShippingService {
         if !(1..=1000).contains(&query.quantity) {
             return Err(errors::estimate_quantity());
         }
+        // Mã tỉnh / nước đi vào khoá của bộ nhớ đệm giá hãng: chuỗi dài tuỳ ý làm phình bộ nhớ.
+        if query.province_code.trim().chars().count() > CODE_MAX
+            || query.country.trim().chars().count() > 2
+        {
+            return Err(Error::validation(vec![
+                autoxide_kernel::error::FieldError::new(
+                    "province_code",
+                    "length",
+                    "must be 1 to {max} characters long",
+                )
+                .with_param("max", CODE_MAX),
+            ]));
+        }
         let variant = catalog
             .variants(tenant, &[query.variant_id], Some(&query.locale))
             .await?
@@ -48,7 +66,19 @@ impl ShippingService {
             .filter(|variant| variant.status == ProductStatus::Active && variant.variant_active)
             .filter(|variant| query.product_id.is_none_or(|product| product == variant.product_id))
             .ok_or_else(|| errors::variant_not_for_sale(query.variant_id))?;
-        let org = query.org_id.map_or(variant.org_id, OrgId::from_uuid);
+        // Cửa hàng bán là nút của sản phẩm hay một nút con của nó (website của chuỗi bán ở một cửa hàng); nút khác
+        // (cửa hàng bên cạnh, nút cha) không phải nơi bán sản phẩm này — không lộ phương thức và giá của nó.
+        let org = match query.org_id.map(OrgId::from_uuid) {
+            None => variant.org_id,
+            Some(org) if org == variant.org_id => org,
+            Some(org) => {
+                let read = tenant.db().read();
+                if !OrgTree::is_within(&read, tenant.id(), org, &[variant.org_id]).await? {
+                    return Err(errors::variant_not_for_sale(query.variant_id));
+                }
+                org
+            }
+        };
         let at = Timestamp::now();
         let price = catalog
             .prices(tenant, &PriceQuery::new(org, query.currency, at, vec![variant.variant_id]))
@@ -69,6 +99,6 @@ impl ShippingService {
         let request = QuoteRequest::new(org, vec![item], value, at)
             .destination(destination)
             .locale(query.locale);
-        self.quote_unchecked(tenant, &request).await
+        self.quote_public(tenant, &request, &query.client).await
     }
 }

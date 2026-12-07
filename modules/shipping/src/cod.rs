@@ -46,6 +46,34 @@ const MAX_LINES: usize = 20_000;
 /// Độ dài tối đa của mã bảng kê (cột `statement_reference`).
 const REFERENCE_MAX: usize = 100;
 
+/// Số tiền nguyên (đơn vị nhỏ nhất, ≥ 0) của một ô CSV: chữ số, cho phép dấu nhóm nghìn — một loại trong `.`, `,`,
+/// khoảng trắng — khi nhóm đầu có 1–3 chữ số không bắt đầu bằng `0` và mọi nhóm sau đúng 3 chữ số (`15.000`,
+/// `1,500,000`, `520 000`). Mọi dạng khác (`15000.00`, `15,5`, `0.500`, `12 3456`, số âm) là `None`: bỏ hết dấu từng
+/// biến `15000.00` thành 1 500 000.
+fn whole_amount(raw: &str) -> Option<i64> {
+    let text = raw.trim();
+    let is_separator = |c: char| matches!(c, '.' | ',' | ' ');
+    let separators: Vec<char> = text.chars().filter(|c| is_separator(*c)).collect();
+    if let Some(&separator) = separators.first() {
+        if separators.iter().any(|c| *c != separator) {
+            return None;
+        }
+        let mut groups = text.split(separator);
+        let first = groups.next()?;
+        if first.is_empty() || first.len() > 3 || first.starts_with('0') {
+            return None;
+        }
+        if groups.any(|group| group.len() != 3) {
+            return None;
+        }
+    }
+    let digits: String = text.chars().filter(|c| !is_separator(*c)).collect();
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 /// Đọc bảng kê CSV chung: cột `tracking_number`, `cod_amount`, `fee` (đơn vị nhỏ nhất).
 pub(crate) fn parse_csv(
     text: &str,
@@ -78,9 +106,9 @@ pub(crate) fn parse_csv(
     let mut problems = Vec::new();
     for (index, row) in rows.enumerate() {
         let cell = |at: usize| row.get(at).map(|value| value.trim().to_owned()).unwrap_or_default();
-        let number = |at: usize| cell(at).replace([',', '.', ' '], "").parse::<i64>();
+        let number = |at: usize| whole_amount(&cell(at));
         match (cell(tracking), number(cod), number(fee)) {
-            (code, Ok(cod), Ok(fee)) if !code.is_empty() && cod >= 0 && fee >= 0 => {
+            (code, Some(cod), Some(fee)) if !code.is_empty() => {
                 lines.push(CodStatementLine::new(
                     code,
                     Money::new(cod, currency),
@@ -90,7 +118,7 @@ pub(crate) fn parse_csv(
             _ => problems.push(FieldError::new(
                 format!("csv[{}]", index + 2),
                 "row",
-                "needs a tracking number and two amounts of 0 or more",
+                "needs a tracking number and two whole amounts of 0 or more in the smallest unit, without decimals (like `15000` or `15.000`)",
             )),
         }
     }
@@ -178,7 +206,7 @@ impl ShippingService {
                 problems.push(FieldError::new(
                     format!("lines[{position}]"),
                     "row",
-                    "needs a tracking number and two amounts of 0 or more",
+                    "needs a tracking number and two whole amounts of 0 or more in the smallest unit, without decimals (like `15000` or `15.000`)",
                 ));
             }
         }
