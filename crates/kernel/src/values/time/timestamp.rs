@@ -221,13 +221,18 @@ impl From<Timestamp> for jiff::Timestamp {
     }
 }
 
-// Cộng / trừ bằng toán tử như `chrono` (`now + Duration::hours(1)`). Tràn (năm ±9999) thì `jiff` dừng chương
-// trình như `chrono` trước đây; chỗ nhận khoảng do người dùng nhập thì dùng `checked_add`.
+// Cộng / trừ bằng toán tử như `chrono` (`now + Duration::hours(1)`). Tràn (năm ±9999) thì kẹp về `MIN` / `MAX`
+// như toán tử với `Duration` của kernel — không dừng chương trình (luật cấm panic); cần biết có tràn thì dùng
+// `checked_add`.
 impl Add<SignedDuration> for Timestamp {
     type Output = Timestamp;
 
     fn add(self, duration: SignedDuration) -> Timestamp {
-        Timestamp(self.0 + duration)
+        match self.0.checked_add(duration) {
+            Ok(at) => Timestamp(at),
+            Err(_) if duration.is_negative() => Timestamp::MIN,
+            Err(_) => Timestamp::MAX,
+        }
     }
 }
 
@@ -235,7 +240,11 @@ impl Sub<SignedDuration> for Timestamp {
     type Output = Timestamp;
 
     fn sub(self, duration: SignedDuration) -> Timestamp {
-        Timestamp(self.0 - duration)
+        match self.0.checked_sub(duration) {
+            Ok(at) => Timestamp(at),
+            Err(_) if duration.is_negative() => Timestamp::MAX,
+            Err(_) => Timestamp::MIN,
+        }
     }
 }
 
@@ -265,11 +274,18 @@ impl fmt::Debug for Timestamp {
 impl FromStr for Timestamp {
     type Err = ParseError;
 
-    /// RFC 3339 with a time offset (`Z`, `+07:00`); keeps the precision the sender supplied.
+    /// RFC 3339 with a time offset (`Z`, `+07:00`), year 0001 to 9999 in UTC, truncated to microseconds - the
+    /// precision Postgres stores (it would round the rest, SQLite would keep it): the same value is then stored,
+    /// compared and paged the same on both databases, and equals what is read back.
     fn from_str(input: &str) -> Result<Self, ParseError> {
         format::parse_timestamp(input)
-            .map(Timestamp)
-            .ok_or_else(|| ParseError::new(input, "an RFC 3339 date-time with offset"))
+            // 0001-01-01T00:00:00Z (giây thứ −62 135 596 800 tính từ 1970). So cả phần lẻ: `as_second` cắt về 0 nên
+            // `0000-12-31T23:59:59.5Z` sẽ lọt.
+            .filter(|at| jiff::Timestamp::new(-62_135_596_800, 0).is_ok_and(|first| *at >= first))
+            .map(Timestamp::from)
+            .ok_or_else(|| {
+                ParseError::new(input, "an RFC 3339 date-time with offset, year 0001 to 9999")
+            })
     }
 }
 

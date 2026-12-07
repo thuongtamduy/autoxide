@@ -43,11 +43,7 @@ impl IpRange {
         let network: IpAddr = address
             .parse()
             .map_err(|_| format!("`{text}` is not an IP address or a range like `10.0.0.0/8`"))?;
-        let network = match network {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(network, IpAddr::V4),
-            v4 => v4,
-        };
-        let bits = if network.is_ipv4() { 32 } else { 128 };
+        let bits: u8 = if network.is_ipv4() { 32 } else { 128 };
         let prefix = match prefix {
             None => bits,
             Some(prefix) => prefix
@@ -55,6 +51,15 @@ impl IpRange {
                 .ok()
                 .filter(|prefix| *prefix <= bits)
                 .ok_or_else(|| format!("`{text}`: the prefix length must be 0 to {bits}"))?,
+        };
+        // Địa chỉ IPv4 viết dạng IPv6 (`::ffff:10.0.0.0/104` = `10.0.0.0/8`): lưu dạng IPv4, tiền tố trừ 96 bit đầu.
+        // Tiền tố ngắn hơn 96 phủ cả địa chỉ IPv6 khác: giữ dạng IPv6.
+        let (network, prefix) = match network {
+            IpAddr::V6(v6) if prefix >= 96 => match v6.to_ipv4_mapped() {
+                Some(v4) => (IpAddr::V4(v4), prefix - 96),
+                None => (network, prefix),
+            },
+            other => (other, prefix),
         };
         Ok(IpRange { network, prefix })
     }

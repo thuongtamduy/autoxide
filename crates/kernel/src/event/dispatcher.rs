@@ -55,6 +55,9 @@ const MAX_ERROR_LENGTH: usize = 2000;
 /// Keeps delivered events this long, then deletes them (the audit log already has its own copy); an event some
 /// subscriber still has to receive is kept until it does.
 const KEEP_DELIVERED: SignedDuration = SignedDuration::from_hours(24 * 7);
+/// Keeps events and per-subscriber retries that failed for good (dead-letter) this long, for operators to look at,
+/// then deletes them.
+const KEEP_FAILED: SignedDuration = SignedDuration::from_hours(24 * 90);
 /// Cleans up delivered events this often.
 const CLEANUP_EVERY: Duration = Duration::from_secs(3600);
 
@@ -181,7 +184,7 @@ impl Dispatcher {
     }
 
     /// Deletes events delivered more than [`KEEP_DELIVERED`] ago, once an hour, except those a subscriber still
-    /// has to receive. Permanently failed events and retries are kept for operators to inspect.
+    /// has to receive. Permanently failed events and retries are kept [`KEEP_FAILED`] for operators to inspect.
     async fn cleanup(&self, databases: &[(PlacementId, String, Database)]) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
@@ -191,11 +194,13 @@ impl Dispatcher {
             *last = Some(std::time::Instant::now());
         }
         let before = now() - KEEP_DELIVERED;
+        let failed_before = now() - KEEP_FAILED;
         for (_, _, database) in databases {
             for module in &self.modules {
-                deliveries::cleanup(database, &table_name(module), module, before).await?;
+                let table = table_name(module);
+                deliveries::cleanup(database, &table, module, before, failed_before).await?;
             }
-            deliveries::cleanup_retries(database, before).await?;
+            deliveries::cleanup_retries(database, before, failed_before).await?;
         }
         Ok(())
     }
@@ -225,10 +230,21 @@ impl Dispatcher {
             let id: Uuid = row.try_get("", "id")?;
             let event = match self.read_event(module, &row).await {
                 Ok(event) => event,
-                Err(error) => {
+                Err(Unreadable::Never(error)) => {
                     // Dòng hỏng (sửa tay, dữ liệu lỗi, khách không còn): đánh dấu hỏng hẳn rồi đi
                     // tiếp — không để nó chặn mọi event sau nó mỗi giây.
                     mark_unreadable(database, &table, id, &error).await?;
+                    continue;
+                }
+                Err(Unreadable::NotNow(error)) => {
+                    // Chưa tra được khách (database điều khiển chập chờn, placement chưa mở được hay hỏng): hoãn, không bỏ
+                    // — đánh dấu hỏng hẳn ở đây là mất event vì một lỗi có thể sửa được. Chờ tăng dần (2, 4, 8… giây, tối
+                    // đa một giờ) và đếm số lần, nên lỗi kéo dài không ghi log mỗi 30 giây; tồn đọng hiện ở
+                    // `events_oldest_pending_seconds`.
+                    let attempts =
+                        row.try_get::<i32>("", "attempts").unwrap_or(0).saturating_add(1);
+                    tracing::warn!(event_id = %id, attempts, error = %describe(&error), "event postponed: its tenant cannot be read now");
+                    postpone_counted(database, &table, id, attempts, &describe(&error)).await?;
                     continue;
                 }
             };
@@ -292,8 +308,13 @@ impl Dispatcher {
                     deliveries::mark_dead(database, retry.id, &error).await?;
                     continue;
                 }
-                Err(error) => {
+                Err(Unreadable::Never(error)) => {
                     deliveries::mark_dead(database, retry.id, &describe(&error)).await?;
+                    continue;
+                }
+                Err(Unreadable::NotNow(error)) => {
+                    tracing::warn!(retry_id = %retry.id, error = %describe(&error), "event retry postponed: its tenant cannot be read now");
+                    deliveries::postpone_counted(database, &retry, &describe(&error)).await?;
                     continue;
                 }
             };
@@ -350,13 +371,18 @@ impl Dispatcher {
         database: &Database,
         module: &'static str,
         id: Uuid,
-    ) -> Result<Option<Delivered>, Error> {
+    ) -> Result<Option<Delivered>, Unreadable> {
         let mut select = Query::select();
         select
             .columns(event_columns(module))
             .from(Alias::new(table_name(module)))
             .and_where(Expr::col(Alias::new("id")).eq(id));
-        match database.write().query_one(&select).await? {
+        match database
+            .write()
+            .query_one(&select)
+            .await
+            .map_err(|error| Unreadable::NotNow(error.into()))?
+        {
             Some(row) => Ok(Some(self.read_event(module, &row).await?)),
             None => Ok(None),
         }
@@ -432,50 +458,77 @@ impl Dispatcher {
         Ok(())
     }
 
-    /// Reads one event row, with its tenant context.
+    /// Reads one event row, with its tenant context. A row that cannot be decoded or whose tenant does not exist is
+    /// [`Unreadable::Never`]; a tenant that cannot be read now (database error, placement not opened) is
+    /// [`Unreadable::NotNow`].
     async fn read_event(
         &self,
         module: &'static str,
         row: &QueryResult,
-    ) -> Result<Delivered, Error> {
-        let tenant = TenantId::from_uuid(row.try_get("", "tenant_id")?);
-        let tenant = self.databases.tenant(tenant).await?;
-        let payload: String = row.try_get("", "payload")?;
-        let actor_kind: Option<String> = row.try_get("", "actor_kind")?;
-        let name: String = row.try_get("", "name")?;
-        Ok(Delivered {
-            id: row.try_get("", "id")?,
-            tenant,
-            module,
-            about_unit: Some(self.unit_events.contains(name.as_str())),
-            name,
-            actor: Actor {
-                user_id: row.try_get("", "actor_user_id")?,
-                api_key_id: row.try_get("", "actor_api_key_id")?,
-                public: actor_kind.as_deref() == Some("public"),
-                kind: actor_kind.as_deref().and_then(crate::access::ActorKind::parse).filter(
-                    |kind| {
-                        !matches!(
-                            kind,
-                            crate::access::ActorKind::Human | crate::access::ActorKind::System
-                        )
-                    },
-                ),
-                access: access_of(
-                    row.try_get::<Option<String>>("", "actor_access")?.as_deref(),
-                    row.try_get("", "actor_access_id")?,
-                ),
-            },
-            subject: row.try_get("", "subject")?,
-            payload: serde_json::from_str(&payload).map_err(Error::internal)?,
-            occurred_at: row.try_get("", "occurred_at")?,
-            // Cột không có trong câu đọc (bảng chưa có cột): không có trace để nối.
-            traceparent: row
-                .try_get::<Option<String>>("", crate::telemetry::TRACEPARENT)
-                .ok()
-                .flatten(),
-        })
+    ) -> Result<Delivered, Unreadable> {
+        let tenant = TenantId::from_uuid(row.try_get("", "tenant_id").map_err(Unreadable::never)?);
+        let tenant = match self.databases.tenant(tenant).await {
+            Ok(tenant) => tenant,
+            Err(error) if error.code() == "tenant_not_found" => {
+                return Err(Unreadable::Never(error));
+            }
+            Err(error) => return Err(Unreadable::NotNow(error)),
+        };
+        decode(module, row, tenant, &self.unit_events).map_err(Unreadable::Never)
     }
+}
+
+/// Why an event row was not read.
+enum Unreadable {
+    /// It never will be: the row cannot be decoded, or its tenant does not exist.
+    Never(Error),
+    /// Not now: its tenant cannot be read at the moment.
+    NotNow(Error),
+}
+
+impl Unreadable {
+    fn never(error: impl Into<Error>) -> Self {
+        Unreadable::Never(error.into())
+    }
+}
+
+/// The event of row `row` of `module`, for tenant `tenant`; `unit_events` are the events declared `about_unit`.
+fn decode(
+    module: &'static str,
+    row: &QueryResult,
+    tenant: crate::tenancy::TenantContext,
+    unit_events: &std::collections::HashSet<&'static str>,
+) -> Result<Delivered, Error> {
+    let payload: String = row.try_get("", "payload")?;
+    let actor_kind: Option<String> = row.try_get("", "actor_kind")?;
+    let name: String = row.try_get("", "name")?;
+    Ok(Delivered {
+        id: row.try_get("", "id")?,
+        tenant,
+        module,
+        about_unit: Some(unit_events.contains(name.as_str())),
+        name,
+        actor: Actor {
+            user_id: row.try_get("", "actor_user_id")?,
+            api_key_id: row.try_get("", "actor_api_key_id")?,
+            public: actor_kind.as_deref() == Some("public"),
+            kind: actor_kind.as_deref().and_then(crate::access::ActorKind::parse).filter(|kind| {
+                !matches!(kind, crate::access::ActorKind::Human | crate::access::ActorKind::System)
+            }),
+            access: access_of(
+                row.try_get::<Option<String>>("", "actor_access")?.as_deref(),
+                row.try_get("", "actor_access_id")?,
+            ),
+        },
+        subject: row.try_get("", "subject")?,
+        payload: serde_json::from_str(&payload).map_err(Error::internal)?,
+        occurred_at: row.try_get("", "occurred_at")?,
+        // Cột không có trong câu đọc (bảng chưa có cột): không có trace để nối.
+        traceparent: row
+            .try_get::<Option<String>>("", crate::telemetry::TRACEPARENT)
+            .ok()
+            .flatten(),
+    })
 }
 
 /// The entry path read from the outbox's two columns; an old row (with no value) is direct.
@@ -511,6 +564,27 @@ async fn postpone(database: &Database, table: &Alias, id: Uuid) -> Result<(), Er
     update
         .table(table.clone())
         .value(Alias::new("next_attempt_at"), now + SignedDuration::from_secs(30))
+        .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
+    database.write().execute(&update).await?;
+    Ok(())
+}
+
+/// The tenant of event `id` cannot be read now: retry after [`backoff`] of `attempts` (the new count, stored), with
+/// the reason, without ever giving up (the event is not lost over an error that can be fixed).
+async fn postpone_counted(
+    database: &Database,
+    table: &Alias,
+    id: Uuid,
+    attempts: i32,
+    error: &str,
+) -> Result<(), Error> {
+    let now = now();
+    let mut update = Query::update();
+    update
+        .table(table.clone())
+        .value(Alias::new("attempts"), attempts)
+        .value(Alias::new("next_attempt_at"), now + backoff(attempts))
+        .value(Alias::new("last_error"), truncate(error))
         .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
     database.write().execute(&update).await?;
     Ok(())
@@ -609,7 +683,8 @@ fn event_columns(module: &str) -> Vec<&'static str> {
 }
 
 /// The columns of an event row the dispatcher reads.
-const EVENT_COLUMNS: [&str; 11] = [
+const EVENT_COLUMNS: [&str; 12] = [
+    "attempts",
     "tenant_id",
     "id",
     "name",

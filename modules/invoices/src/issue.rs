@@ -20,8 +20,8 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::einvoice::{
-    EInvoice, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus, EInvoiceTaxTotal, Party,
-    RelatedInvoice, Relation,
+    AdjustmentDirection, EInvoice, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
+    EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
 };
 use autoxide_kernel::unstable::numbering;
 use autoxide_kernel::unstable::reference::Submitted;
@@ -551,6 +551,14 @@ impl InvoicesService {
             read.find::<line::Model>().filter(line::Model::DOCUMENT_ID.eq(row.id)).all().await?;
         let mut items = Vec::with_capacity(lines.len());
         let mut totals: Vec<EInvoiceTaxTotal> = Vec::new();
+        // Chứng từ điều chỉnh giảm: mọi dòng là số giảm (số tiền lưu là độ lớn, hướng ở `direction`). Hợp đồng nêu hướng
+        // theo dòng; trước đây không truyền nên nhà cung cấp nhận thành điều chỉnh TĂNG.
+        let adjustment =
+            if row.relation.as_deref() == Some("adjustment") && row.direction == "decrease" {
+                AdjustmentDirection::Decrease
+            } else {
+                AdjustmentDirection::Increase
+            };
         for item in lines.iter().filter(|item| item.kind != "note") {
             let net = Money::new(item.net_minor, currency);
             let tax = Money::new(item.tax_minor, currency);
@@ -564,6 +572,12 @@ impl InvoicesService {
                 Money::new(item.excise_minor, currency),
                 item.tax_inclusive.unwrap_or(row.prices_include_tax),
             )?;
+            // Chiết khấu gửi đi = đơn giá chưa thuế × số lượng − tiền trước thuế: gồm chiết khấu của dòng và phần làm tròn
+            // lên đơn giá chưa thuế của dòng nhập giá gồm thuế, để nhà cung cấp tính lại đúng `net` (không lệch đồng nào).
+            let quantity = autoxide_kernel::unstable::decimal::from_column(&item.quantity)?;
+            let gross = unit_price
+                .apply_rate(quantity, autoxide_kernel::unstable::decimal::Rounding::HalfUp)?;
+            let discount = gross.checked_sub(net)?;
             items.push(
                 EInvoiceLine::new(
                     item.line_no,
@@ -572,7 +586,9 @@ impl InvoicesService {
                     unit_price,
                     net,
                     tax,
-                )
+                )?
+                .discount(discount)
+                .adjustment(adjustment)
                 .unit(item.unit.clone())
                 .rate_percent(item.rate_percent.clone())
                 .not_declared(item.vat_not_declared),
@@ -648,6 +664,13 @@ impl InvoicesService {
             currency,
         )
         .series(symbol, row.number)
+        // Tỉ giá sang đồng Việt Nam của chứng từ ngoại tệ (ảnh chụp lúc phát hành, khi sổ ghi bằng VND).
+        .exchange_rate(match (&row.exchange_rate, row.base_currency.as_deref()) {
+            (Some(rate), Some("VND")) if currency != Currency::VND => {
+                Some(autoxide_kernel::unstable::decimal::from_column(rate)?)
+            }
+            _ => None,
+        })
         .lines(items, totals)
         .on_behalf_of(on_behalf_of)
         .related(related))

@@ -1165,3 +1165,31 @@
     UNIQUE index (auto) (id)
     UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
     index kernel_data_keys_lookup (tenant_id, purpose, kind, id)
+
+## k0012_job_run_finished_index
+~ table kernel_job_runs
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column module character varying(64) NOT NULL
+    column kind character varying(128) NOT NULL
+    column label character varying(500) NOT NULL
+    column requested_by uuid NULL
+    column org_id uuid NULL
+    column status character varying(16) NOT NULL
+    column progress_done bigint NULL
+    column progress_total bigint NULL
+    column result text NULL
+    column error text NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column finished_at timestamp with time zone NULL
+    column file_name character varying(200) NULL
+    column file_size bigint NULL
+    column file_expires_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    index kernel_job_runs_file_sweep_idx (file_expires_at)
+    index kernel_job_runs_finished_sweep_idx (finished_at)
+    index kernel_job_runs_kind_page_idx (tenant_id, kind, id)
+    index kernel_job_runs_page_idx (tenant_id, id)
+    index kernel_job_runs_requester_idx (tenant_id, requested_by, id)
+    index kernel_job_runs_status_idx (tenant_id, status, id)

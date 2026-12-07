@@ -62,7 +62,7 @@ impl JobHandler for AvifGenerator {
 
 impl MediaService {
     /// Xếp job làm bản AVIF của phiên bản hiện tại của `item` (nếu bật `AUTOXIDE_MEDIA_AVIF`).
-    /// Xếp lại khi đã có job cùng khoá thì không thêm job mới.
+    /// Xếp lại khi job cùng khoá còn chờ thì không thêm; job đó đã xong thì thêm job mới (tạo lại được bản AVIF).
     pub(crate) async fn enqueue_avif(
         &self,
         connection: &TenantTx,
@@ -73,7 +73,8 @@ impl MediaService {
         if !self.config.avif {
             return Ok(());
         }
-        let options = EnqueueOptions::default().unique_key(format!("avif:{item_id}:{version_id}"));
+        let options =
+            EnqueueOptions::default().unique_while_pending(format!("avif:{item_id}:{version_id}"));
         self.jobs.enqueue(connection, tenant, &MakeAvif { item_id, version_id }, options).await?;
         Ok(())
     }

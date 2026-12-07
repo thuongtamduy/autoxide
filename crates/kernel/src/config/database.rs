@@ -134,22 +134,70 @@ fn sqlite_location(url: &str) -> (&str, &str) {
     rest.split_once('?').unwrap_or((rest, ""))
 }
 
-/// Replaces the password in a URL of the form `scheme://user:password@host/...` with `***`. A URL without a
+/// Replaces the password in a URL of the form `scheme://user:password@host/...` with `***`, and the value of a
+/// `password=` query parameter (`postgres://user@host/db?password=…`, which Postgres drivers accept). A URL without a
 /// password is kept as is.
 pub fn redact_password(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_owned();
     };
-    // Mật khẩu có thể chứa `@` nên lấy dấu `@` CUỐI trong phần authority (phần
-    // trước dấu `/` đầu tiên).
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    let Some(at) = rest[..authority_end].rfind('@') else {
-        return url.to_owned();
+    // Che tham số mật khẩu của query TRƯỚC, trên cả chuỗi: phần sau dấu `@` cuối có thể là query (`?user=a@b&password=…`)
+    // nên tách userinfo trước thì không còn thấy `?` để che.
+    let rest = redact_query_password(rest);
+    // Mật khẩu chưa mã hoá có thể chứa `@`, `/`, `?`, `#`: lấy dấu `@` CUỐI (tên máy không có `@`). Nếu đường dẫn / query
+    // cũng có `@` thì che thừa (mất cả cổng, đường dẫn trong log) — an toàn hơn che thiếu.
+    let rest = match rest.rfind('@') {
+        Some(at) => match rest[..at].split_once(':') {
+            Some((user, _password)) => format!("{user}:***{}", &rest[at..]),
+            None => rest,
+        },
+        None => rest,
     };
-    match rest[..at].split_once(':') {
-        Some((user, _password)) => format!("{scheme}://{user}:***{}", &rest[at..]),
-        None => url.to_owned(),
+    format!("{scheme}://{rest}")
+}
+
+/// `text` with the value of every `name=value` pair after a `?` or `&` whose name, percent-decoded, ends in
+/// `password` (any case) replaced by `***`, up to the next `&` or `#`.
+fn redact_query_password(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(['?', '&']) {
+        out.push_str(&rest[..=start]);
+        rest = &rest[start + 1..];
+        let end = rest.find(['&', '#']).unwrap_or(rest.len());
+        let pair = &rest[..end];
+        match pair.split_once('=') {
+            Some((name, _)) if percent_decoded(name).to_ascii_lowercase().ends_with("password") => {
+                out.push_str(name);
+                out.push_str("=***");
+                rest = &rest[end..];
+            }
+            _ => {}
+        }
     }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with `%XX` sequences decoded (bytes that are not valid UTF-8 become `?`).
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = bytes.get(index + 1..index + 3).and_then(|pair| std::str::from_utf8(pair).ok());
+        match (bytes[index], hex.and_then(|pair| u8::from_str_radix(pair, 16).ok())) {
+            (b'%', Some(byte)) => {
+                decoded.push(byte);
+                index += 3;
+            }
+            (byte, _) => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).replace('\u{fffd}', "?")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -346,5 +394,28 @@ mod tests {
             "sqlite://data/x.sqlite?mode=rwc"
         );
         assert_eq!(redact_password("not a url"), "not a url");
+    }
+
+    // Mật khẩu chưa mã hoá có `/`, `?`, `#` (base64 hay có `/`), hay nằm ở tham số `password=` của query: vẫn che.
+    #[test]
+    fn che_mat_khau_moi_dang() {
+        assert_eq!(redact_password("postgres://app:ab/cd@db/app"), "postgres://app:***@db/app");
+        assert_eq!(redact_password("postgres://app:a?b#c@db/app"), "postgres://app:***@db/app");
+        assert_eq!(
+            redact_password("postgres://app@db/app?sslmode=require&password=s3cr3t"),
+            "postgres://app@db/app?sslmode=require&password=***"
+        );
+        assert_eq!(
+            redact_password("postgres://app:x@db/app?PassWord=s3cr3t#f"),
+            "postgres://app:***@db/app?PassWord=***#f"
+        );
+        // `@` trong query (sau dấu `@` cuối là query, không phải tên máy), tên khoá mã hoá phần trăm.
+        let leaked = redact_password("postgres://db:5432/app?user=a@b&password=s3cr3t");
+        assert!(!leaked.contains("s3cr3t"), "{leaked}");
+        let encoded = redact_password("postgres://app@db/app?pass%77ord=s3cr3t&sslpassword=k3y");
+        assert!(!encoded.contains("s3cr3t") && !encoded.contains("k3y"), "{encoded}");
+        let config = read(&[("DATABASE_URL", "postgres://app:ab/cd@db:5432/app")]);
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("ab/cd"), "{printed}");
     }
 }

@@ -159,7 +159,19 @@ async fn same_place(
             .one()
             .await?
             .map(|row| row.bank_account_id);
-        if account.is_none() || account != payment.bank_account_id {
+        // Biến động mơ hồ (đối tác không nêu ngân hàng, nhiều tài khoản cùng số): tiền ở một trong các tài khoản ứng viên
+        // — người quyết chọn thanh toán chờ ở tài khoản tiền thật sự đã vào, trong số đó.
+        let candidates: Vec<Uuid> = details["candidate_bank_account_ids"]
+            .as_array()
+            .map(|ids| ids.iter().filter_map(|id| id.as_str()?.parse().ok()).collect())
+            .unwrap_or_default();
+        let in_place = match payment.bank_account_id {
+            Some(wanted) if candidates.len() > 1 => {
+                account.is_some() && candidates.contains(&wanted)
+            }
+            wanted => account.is_some() && account == wanted,
+        };
+        if !in_place {
             return Err(mismatch());
         }
     } else if let Some(provider) = details["provider"].as_str()

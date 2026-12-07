@@ -723,6 +723,12 @@ mod tests {
         assert!(!v6.contains(ip("10.0.0.1")));
         assert!(IpRange::parse("0.0.0.0/0").unwrap().contains(ip("203.0.113.1")));
         assert!(IpRange::parse("::/0").unwrap().contains(ip("2001:db8::1")));
+        // IPv4 viết dạng IPv6 kèm tiền tố IPv6.
+        let mapped = IpRange::parse("::ffff:10.0.0.0/104").unwrap();
+        assert!(mapped.contains(ip("10.1.2.3")) && !mapped.contains(ip("11.0.0.1")));
+        assert_eq!(mapped.to_string(), "10.0.0.0/8");
+        assert!(IpRange::parse("::ffff:0:0/96").unwrap().contains(ip("203.0.113.1")));
+        assert_eq!(IpRange::parse("::ffff:10.0.0.1").unwrap().to_string(), "10.0.0.1/32");
         // Mặc định: không có dải, đếm proxy như cũ.
         assert!(read(&[]).unwrap().trusted_proxies.is_empty());
 

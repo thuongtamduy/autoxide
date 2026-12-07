@@ -11,10 +11,10 @@ use autoxide_kernel::http::Headers;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::payment::{
-    BankAccountRef, BankBatch, BankDirection, BankFeed, BankTransaction, GatewayCapabilities,
-    GatewayNotification, GatewayPayment, GatewayPaymentStatus, GatewayPayout, GatewayRefund,
-    NotificationKind, PaymentGateway, PaymentIntent, PayoutGateway, PayoutIntent, PayoutStatus,
-    RefundIntent, RefundStatus, StatementLine, StatementPage, provider_unavailable,
+    BankAccountRef, BankBatch, BankBin, BankDirection, BankFeed, BankTransaction,
+    GatewayCapabilities, GatewayNotification, GatewayPayment, GatewayPaymentStatus, GatewayPayout,
+    GatewayRefund, NotificationKind, PaymentGateway, PaymentIntent, PayoutGateway, PayoutIntent,
+    PayoutStatus, RefundIntent, RefundStatus, StatementLine, StatementPage, provider_unavailable,
     signature_invalid,
 };
 use serde_json::{Value, json};
@@ -483,6 +483,7 @@ impl FakeBankFeed {
                     "direction": txn.direction.as_str(), "amount": txn.amount.minor(),
                     "currency": txn.amount.currency().code(), "memo": txn.memo,
                     "booked_at": txn.booked_at.as_unix_seconds(),
+                    "bank_bin": txn.bank_bin.as_ref().map(|bin| bin.as_str()),
                 })
             })
             .collect();
@@ -528,14 +529,21 @@ impl BankFeed for FakeBankFeed {
                 .as_i64()
                 .and_then(Timestamp::from_unix_seconds)
                 .unwrap_or_else(Timestamp::now);
-            found.push(BankTransaction::new(
-                text(item, "id")?,
-                text(item, "account")?,
-                direction,
-                amount,
-                text(item, "memo")?,
-                at,
-            ));
+            let bank_bin = match item["bank_bin"].as_str() {
+                Some(raw) => Some(BankBin::parse(raw)?),
+                None => None,
+            };
+            found.push(
+                BankTransaction::new(
+                    text(item, "id")?,
+                    text(item, "account")?,
+                    direction,
+                    amount,
+                    text(item, "memo")?,
+                    at,
+                )
+                .bank_bin(bank_bin),
+            );
         }
         Ok(found)
     }
@@ -554,7 +562,10 @@ impl BankFeed for FakeBankFeed {
             .map(|transactions| {
                 transactions
                     .iter()
-                    .filter(|txn| txn.account_number == account.account_number)
+                    .filter(|txn| {
+                        txn.account_number == account.account_number
+                            && txn.bank_bin.as_ref().is_none_or(|bin| *bin == account.bank_bin)
+                    })
                     .cloned()
                     .collect()
             })

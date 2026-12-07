@@ -66,6 +66,17 @@ pub(crate) async fn queued_variant_jobs(database: &Database) -> i64 {
     rows[0].0
 }
 
+/// Đánh dấu mọi job làm ảnh thu nhỏ là đã xong (như worker vừa chạy xong).
+pub(crate) async fn finish_variant_jobs(database: &Database) {
+    let all = autoxide_testkit::all_tenants(database);
+    let tx = all.begin_write().await.unwrap();
+    tx.sql("UPDATE media_jobs SET completed_at = run_at WHERE kind = 'media.make_variants'")
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Xoá mọi bản WebP (như ảnh làm trước khi có WebP); trả số dòng đã xoá.
 pub(crate) async fn delete_webp_copies(database: &Database) -> u64 {
     let all = autoxide_testkit::all_tenants(database);

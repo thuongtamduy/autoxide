@@ -265,12 +265,13 @@ pub(super) async fn mark_dead(database: &Database, id: Uuid, error: &str) -> Res
 }
 
 /// Deletes the event rows of `events_table` (module `module`) delivered before `before` that no unfinished retry
-/// (pending or dead-letter) still needs, then the retries delivered before `before`.
+/// (pending or dead-letter) still needs, and the rows that failed for good (unreadable) before `failed_before`.
 pub(super) async fn cleanup(
     database: &Database,
     events_table: &str,
     module: &str,
     before: Timestamp,
+    failed_before: Timestamp,
 ) -> Result<(), Error> {
     let open = Query::select()
         .column(Alias::new("event_id"))
@@ -279,20 +280,41 @@ pub(super) async fn cleanup(
         .and_where(Expr::col(Alias::new("delivered_at")).is_null())
         .to_owned();
     let mut delete = Query::delete();
-    delete
-        .from_table(Alias::new(events_table))
-        .and_where(Expr::col(Alias::new("delivered_at")).lt(before))
-        .and_where(Expr::col(Alias::new("id")).not_in_subquery(open));
+    delete.from_table(Alias::new(events_table)).cond_where(
+        Condition::any()
+            .add(
+                Condition::all()
+                    .add(Expr::col(Alias::new("delivered_at")).lt(before))
+                    .add(Expr::col(Alias::new("id")).not_in_subquery(open)),
+            )
+            .add(failed_since(failed_before)),
+    );
     database.write().execute(&delete).await?;
     Ok(())
 }
 
-/// Deletes retries delivered before `before`.
-pub(super) async fn cleanup_retries(database: &Database, before: Timestamp) -> Result<(), Error> {
+/// Deletes retries delivered before `before`, and retries in the dead-letter queue since before `failed_before`.
+pub(super) async fn cleanup_retries(
+    database: &Database,
+    before: Timestamp,
+    failed_before: Timestamp,
+) -> Result<(), Error> {
     let mut delete = Query::delete();
-    delete.from_table(table()).and_where(Expr::col(Alias::new("delivered_at")).lt(before));
+    delete.from_table(table()).cond_where(
+        Condition::any()
+            .add(Expr::col(Alias::new("delivered_at")).lt(before))
+            .add(failed_since(failed_before)),
+    );
     database.write().execute(&delete).await?;
     Ok(())
+}
+
+/// Rows (events or retries) not delivered that failed for good before `before`; the condition follows the order of
+/// the `(delivered_at, failed_at, …)` sweep index.
+fn failed_since(before: Timestamp) -> Condition {
+    Condition::all()
+        .add(Expr::col(Alias::new("delivered_at")).is_null())
+        .add(Expr::col(Alias::new("failed_at")).lt(before))
 }
 
 /// Retry `id` cannot run now (its tenant is moving, its emitting module is turned off): retry after `wait`,
@@ -308,6 +330,30 @@ pub(super) async fn postpone(
         .value(Alias::new("next_attempt_at"), Timestamp::now() + wait)
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .and_where(Expr::col(Alias::new("id")).eq(id));
+    database.write().execute(&update).await?;
+    Ok(())
+}
+
+/// Retry `retry` cannot run now (its event's tenant cannot be read): retry after the backoff of one more attempt,
+/// with the reason, and never go to the dead-letter queue for it — the event is not lost over an error that can be
+/// fixed.
+pub(super) async fn postpone_counted(
+    database: &Database,
+    retry: &Retry,
+    error: &str,
+) -> Result<(), Error> {
+    let attempts = retry.attempts.saturating_add(1);
+    let mut update = Query::update();
+    update
+        .table(table())
+        .value(Alias::new("attempts"), attempts)
+        .value(
+            Alias::new("next_attempt_at"),
+            Timestamp::now() + super::dispatcher::backoff(attempts),
+        )
+        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
+        .value(Alias::new("last_error"), super::dispatcher::truncate(error))
+        .and_where(Expr::col(Alias::new("id")).eq(retry.id));
     database.write().execute(&update).await?;
     Ok(())
 }
