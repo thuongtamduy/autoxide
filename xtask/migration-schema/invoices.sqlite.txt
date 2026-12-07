@@ -451,3 +451,79 @@
     UNIQUE index (auto) (id)
     index invoices_lines_document_idx (tenant_id, document_id, line_no)
     FOREIGN KEY (document_id) REFERENCES invoices_documents(id) ON DELETE NO ACTION
+
+## m0011_line_excise
+~ table invoices_documents
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column on_behalf_of_org_id uuid_text NULL
+    column kind varchar(32) NOT NULL
+    column relation varchar(16) NULL
+    column related_document_id uuid_text NULL
+    column direction varchar(16) NOT NULL
+    column series_id uuid_text NULL
+    column number integer NULL
+    column status varchar(16) NOT NULL
+    column issue_date date_text NULL
+    column prices_include_tax boolean NOT NULL
+    column currency varchar(3) NOT NULL
+    column subtotal_minor integer NOT NULL
+    column tax_minor integer NOT NULL
+    column total_minor integer NOT NULL
+    column buyer text NOT NULL
+    column seller text NOT NULL
+    column tax_snapshot text NOT NULL
+    column provider_ref varchar(100) NULL
+    column provider_number integer NULL
+    column authority_code varchar(100) NULL
+    column lookup_code varchar(100) NULL
+    column rejection_reason text NULL
+    column retention_until date_text NULL
+    column source_module varchar(64) NOT NULL
+    column source_id varchar(100) NULL
+    column reference varchar(100) NOT NULL
+    column reference_fingerprint varchar(64) NOT NULL
+    column issued_by uuid_text NULL
+    column issued_at timestamp_with_timezone_text NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column exchange_rate varchar(40) NULL
+    column exchange_rate_id uuid_text NULL
+    column base_currency varchar(3) NULL
+    column base_total_minor integer NULL
+    column buyer_purged_at timestamp_with_timezone_text NULL
+    column booked_by_source boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    UNIQUE index invoices_documents_number_idx (tenant_id, series_id, number)
+    UNIQUE index invoices_documents_reference_idx (tenant_id, source_module, reference)
+    index invoices_documents_org_idx (tenant_id, org_id, issue_date, id)
+    index invoices_documents_related_idx (tenant_id, related_document_id)
+    index invoices_documents_retention_sweep_idx (retention_until, buyer_purged_at)
+    index invoices_documents_status_sweep_idx (status, updated_at)
+    FOREIGN KEY (series_id) REFERENCES invoices_series(id) ON DELETE NO ACTION
+~ table invoices_lines
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column document_id uuid_text NOT NULL
+    column line_no integer NOT NULL
+    column kind varchar(16) NOT NULL
+    column item_ref varchar(100) NULL
+    column description varchar(500) NOT NULL
+    column unit varchar(32) NULL
+    column quantity varchar(40) NOT NULL
+    column unit_price_minor integer NOT NULL
+    column discount_minor integer NOT NULL
+    column net_minor integer NOT NULL
+    column tax_category varchar(64) NULL
+    column rate_percent varchar(16) NULL
+    column tax_minor integer NOT NULL
+    column total_minor integer NOT NULL
+    column tax_inclusive boolean NULL
+    column fixed_tax_minor integer NULL
+    column vat_not_declared boolean NOT NULL DEFAULT FALSE
+    column excise_minor integer NOT NULL DEFAULT 0
+    UNIQUE index (auto) (id)
+    index invoices_lines_document_idx (tenant_id, document_id, line_no)
+    FOREIGN KEY (document_id) REFERENCES invoices_documents(id) ON DELETE NO ACTION

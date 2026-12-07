@@ -527,8 +527,27 @@ pub async fn refund_unclaimed(
         return Ok(());
     }
     tracing::warn!(payment_id = %payment, amount = amount.minor(), "refunding a payment its source did not count");
-    let refund = NewRefund::new(payment, amount, reason, reference);
-    finish_unclaimed(payment, ledger.refund(tenant, Actor::system(), refund).await)
+    let refund = NewRefund::new(payment, amount, reason, reference.clone());
+    match ledger.refund(tenant, Actor::system(), refund).await {
+        // Phần còn lại nhỏ hơn số đã tính (một phần đã được hứa hoàn tay — mục `refund_failed` còn mở của thanh toán
+        // không đối tác nào hoàn được —, hay một lượt hoàn khác vừa giữ chỗ): hoàn đúng phần còn lại, một lần, cùng mã;
+        // không còn gì thì xong. Lần này vẫn vượt (đua tiếp) thì trả lỗi để event tính lại.
+        Err(error) if error.code() == "ledger.refund_exceeds_payment" => {
+            let left = error
+                .params()
+                .find(|(name, _)| *name == "remaining_minor")
+                .and_then(|(_, value)| value.parse::<i64>().ok())
+                .unwrap_or(0);
+            if left <= 0 {
+                tracing::warn!(payment_id = %payment, "unclaimed payment: nothing left to refund");
+                return Ok(());
+            }
+            let again =
+                NewRefund::new(payment, Money::new(left, amount.currency()), reason, reference);
+            finish_unclaimed(payment, ledger.refund(tenant, Actor::system(), again).await)
+        }
+        result => finish_unclaimed(payment, result),
+    }
 }
 
 // Kết quả của một lượt `refund` của `refund_unclaimed`: chỉ nuốt lỗi mà `ledger` đã mở mục `refund_failed`.

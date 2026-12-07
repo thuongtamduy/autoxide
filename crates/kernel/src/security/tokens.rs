@@ -419,3 +419,160 @@ pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
         .sweep_index(format!("{table}_expires_sweep_idx"), ["expires_at"])
         .drop_index(format!("{table}_expires_idx"))
 }
+
+// Token dùng một lần trên database thật (SQLite và Postgres theo `TEST_DATABASE_URL`): dùng đúng một lần, hết hạn
+// đúng ranh giới, lý do từ chối, thu hồi / quên / dọn trả đúng số dòng và thật sự xoá.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Config, ConfigReader, ConfigSource};
+    use crate::database::Database;
+    use crate::migration::{Migrator, ModuleMigrations};
+    use crate::time::Duration;
+    use autoxide_testkit::TestDatabase;
+
+    async fn tenant(test: &TestDatabase) -> TenantContext {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        let demo = vec![
+            tokens_migration("m0001_create_tokens", "demo"),
+            crate::tenancy::migration::adopt("m0002_tenancy_tokens", vec![tenant_table("demo")]),
+        ];
+        Migrator::new(vec![
+            ModuleMigrations::new("kernel", crate::ops::builtin::migrations()),
+            ModuleMigrations::new("demo", demo),
+        ])
+        .unwrap()
+        .up(&database)
+        .await
+        .unwrap();
+        TenantContext::default_on(database)
+    }
+
+    #[tokio::test]
+    async fn token_dung_dung_mot_lan_va_bao_ly_do() {
+        TestDatabase::run(async |test| {
+            let tenant = tenant(test).await;
+            let db = crate::db::Raw::of(tenant.database().write());
+            let tokens = OneTimeTokens::new("demo");
+            let hour = Duration::from_hours(1);
+            let before = Timestamp::now();
+            let issued =
+                tokens.issue(&db, &tenant, "reset", "ada", Some("a@x.test"), hour).await.unwrap();
+            assert!(issued.expires_at > before + Duration::from_mins(59), "hạn ở tương lai");
+            let recent = tokens.recent(&db, &tenant, "reset", "ada", before - hour).await.unwrap();
+            assert_eq!(recent.len(), 1);
+            assert_eq!(recent[0].data.as_deref(), Some("a@x.test"));
+            let live = tokens.live(&db, &tenant, "reset", "ada").await.unwrap();
+            assert_eq!(live.len(), 1);
+            assert_eq!(live[0].expires_at, issued.expires_at);
+            // Còn dùng được, chưa tiêu: xem trước không tiêu.
+            let peeked = tokens.peek(&db, &tenant, "reset", &issued.token).await.unwrap().unwrap();
+            assert_eq!((peeked.id, peeked.subject.as_str()), (issued.id, "ada"));
+            assert_eq!(
+                tokens.rejection(&db, &tenant, "reset", &issued.token).await.unwrap(),
+                TokenRejection::Used
+            );
+            // Sai mục đích: không tiêu.
+            assert_eq!(tokens.consume(&db, &tenant, "verify", &issued.token).await.unwrap(), None);
+            let consumed =
+                tokens.consume(&db, &tenant, "reset", &issued.token).await.unwrap().unwrap();
+            assert_eq!(consumed.id, issued.id);
+            assert_eq!(consumed.subject, "ada");
+            assert_eq!(consumed.data.as_deref(), Some("a@x.test"));
+            // Lần thứ hai: không còn.
+            assert_eq!(tokens.consume(&db, &tenant, "reset", &issued.token).await.unwrap(), None);
+            assert_eq!(tokens.peek(&db, &tenant, "reset", &issued.token).await.unwrap(), None);
+            assert!(tokens.live(&db, &tenant, "reset", "ada").await.unwrap().is_empty());
+            assert_eq!(
+                tokens.rejection(&db, &tenant, "reset", &issued.token).await.unwrap(),
+                TokenRejection::Used
+            );
+            assert_eq!(
+                tokens.rejection(&db, &tenant, "reset", "nope").await.unwrap(),
+                TokenRejection::Unknown
+            );
+            // Đã hết hạn: không dùng được, lý do `expired`.
+            let stale = tokens
+                .issue(&db, &tenant, "reset", "bob", None, Duration::from_secs(-1))
+                .await
+                .unwrap();
+            assert_eq!(tokens.consume(&db, &tenant, "reset", &stale.token).await.unwrap(), None);
+            assert_eq!(tokens.peek(&db, &tenant, "reset", &stale.token).await.unwrap(), None);
+            assert_eq!(
+                tokens.rejection(&db, &tenant, "reset", &stale.token).await.unwrap(),
+                TokenRejection::Expired
+            );
+            assert!(tokens.live(&db, &tenant, "reset", "bob").await.unwrap().is_empty());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn thu_hoi_quen_va_don_tra_dung_so_dong() {
+        TestDatabase::run(async |test| {
+            let tenant = tenant(test).await;
+            let db = crate::db::Raw::of(tenant.database().write());
+            let tokens = OneTimeTokens::new("demo");
+            let hour = Duration::from_hours(1);
+            let a = tokens.issue(&db, &tenant, "reset", "ada", None, hour).await.unwrap();
+            let b = tokens.issue(&db, &tenant, "reset", "ada", None, hour).await.unwrap();
+            let other = tokens.issue(&db, &tenant, "verify", "ada", None, hour).await.unwrap();
+            tokens.issue(&db, &tenant, "reset", "bob", None, hour).await.unwrap();
+            tokens.issue(&db, &tenant, "reset", "bob", None, hour).await.unwrap();
+            tokens
+                .issue(&db, &tenant, "reset", "cy", None, Duration::from_hours(-2))
+                .await
+                .unwrap();
+            assert_eq!(tokens.revoke(&db, &tenant, "reset", "ada").await.unwrap(), 2);
+            assert_eq!(tokens.revoke(&db, &tenant, "reset", "ada").await.unwrap(), 0, "đã thu hồi");
+            for token in [&a.token, &b.token] {
+                assert_eq!(tokens.consume(&db, &tenant, "reset", token).await.unwrap(), None);
+            }
+            // Mục đích khác không bị thu hồi.
+            assert!(tokens.peek(&db, &tenant, "verify", &other.token).await.unwrap().is_some());
+            // Quên: mọi token của `bob`, mọi mục đích.
+            assert_eq!(tokens.forget(&db, &tenant, "bob").await.unwrap(), 2);
+            assert_eq!(tokens.forget(&db, &tenant, "bob").await.unwrap(), 0);
+            assert!(
+                tokens
+                    .recent(&db, &tenant, "reset", "bob", Timestamp::now() - hour)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+            // Dọn: chỉ token đã hết hạn trước mốc.
+            assert_eq!(tokens.purge(&db, Timestamp::now() - hour).await.unwrap(), 1);
+            assert_eq!(tokens.purge(&db, Timestamp::now() - hour).await.unwrap(), 0);
+            assert_eq!(
+                tokens
+                    .recent(&db, &tenant, "reset", "ada", Timestamp::now() - hour)
+                    .await
+                    .unwrap()
+                    .len(),
+                2
+            );
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn ten_ly_do_va_migration() {
+        let reasons: Vec<&str> =
+            [TokenRejection::Expired, TokenRejection::Used, TokenRejection::Unknown]
+                .into_iter()
+                .map(TokenRejection::as_str)
+                .collect();
+        assert_eq!(reasons, ["expired", "used", "unknown"]);
+        let migration = tokens_migration("m0007_create_tokens", "demo");
+        assert_eq!(migration.name(), "m0007_create_tokens");
+        let mut down = crate::migration::Plan::new(crate::config::DatabaseBackend::Sqlite);
+        migration.down(&mut down);
+        assert!(format!("{down:?}").contains("steps: 1"), "{down:?}");
+    }
+}
