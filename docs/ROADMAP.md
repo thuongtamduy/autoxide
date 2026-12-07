@@ -895,7 +895,10 @@ Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ li
 
 Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
 
-- [ ] compliance: callback xác minh danh tính gắn với khách nhận nó (đang làm, 07/12)
+- [x] compliance: callback xác minh danh tính gắn với khách nhận nó — xong 07/12 (kiểm độc lập đạt)
+- [ ] compliance KYC: callback tới trước khi mã lượt kịp lưu (ngay sau `start`) bị 404 — nhà cung cấp coi 4xx là vĩnh
+      viễn thì lượt đứng `pending`; đóng bằng job hỏi lại định kỳ các lượt `pending` (thấp)
+- [ ] compliance KYC: test cho bộ lọc nhà cung cấp (cùng mã lượt, khác nhà cung cấp) và callback vào khách sandbox (thấp)
 - [ ] Độ sâu quyền `own` phía ghi: tạo / dời bản ghi chỉ tới nút trong cây con của nút grant; phía đọc giữ nguyên
       (đang làm, 07/12)
 - [ ] content: job AI (trang, bộ nháp chiến dịch, dịch) chạy bằng quyền hiện tại của người yêu cầu, giới hạn bởi bản chụp;
