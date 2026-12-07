@@ -115,6 +115,18 @@ impl PromotionsService {
             ]));
         }
         let view = self.promotion(tenant, principal, id).await?;
+        // Mỗi giỏ tính MỌI chương trình đang chạy của nút bán: như `evaluate_for`, `promotions.read` phải phủ nút của
+        // giỏ — không thì giỏ mẫu của nhánh khác lộ chương trình và lý do từ chối mã của nhánh đó.
+        let read = tenant.db().read();
+        for cart in carts {
+            principal
+                .require_at(
+                    &read,
+                    &crate::permissions::READ,
+                    crate::service::at(cart.org_id.as_uuid()),
+                )
+                .await?;
+        }
         let program = Arc::new(program_of(&view));
         let mut out = Vec::with_capacity(carts.len());
         for cart in carts {

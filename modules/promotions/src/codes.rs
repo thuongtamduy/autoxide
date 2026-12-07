@@ -74,14 +74,28 @@ impl Job for GenerateCodes {
     const KIND: &'static str = "promotions.generate_codes";
 }
 
+/// Bảng chữ base64url theo thứ tự giá trị 6 bit (`random_token` trả chuỗi base64url).
+const BASE64URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
 fn random_code(length: usize, prefix: &str) -> Result<String, Error> {
-    let token = autoxide_kernel::secret::random_token(length * 2)?;
     let mut out = prefix.to_owned();
-    for byte in token.bytes() {
-        if out.len() >= prefix.len() + length {
-            break;
+    while out.len() < prefix.len() + length {
+        // Số byte chia hết cho 3: mọi ký tự base64 mang đủ 6 bit ngẫu nhiên (ký tự cuối của số byte lẻ thì không).
+        let token = autoxide_kernel::secret::random_token(length * 3)?;
+        for symbol in token.bytes() {
+            if out.len() >= prefix.len() + length {
+                break;
+            }
+            // Giá trị 0..64 đều nhau; bỏ 62 và 63 để 0..62 = 2 × 31 chia đều cho bảng chữ (lấy mã ASCII `% 31`
+            // như trước làm '2', '3', 'Z' không bao giờ ra).
+            let Some(value) = BASE64URL.iter().position(|candidate| *candidate == symbol) else {
+                continue;
+            };
+            if value >= 2 * ALPHABET.len() {
+                continue;
+            }
+            out.push(char::from(ALPHABET[value % ALPHABET.len()]));
         }
-        out.push(char::from(ALPHABET[usize::from(byte) % ALPHABET.len()]));
     }
     Ok(out)
 }
@@ -372,5 +386,30 @@ impl JobHandler for GenerateCodesJob {
             .await?;
         transaction.commit().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ALPHABET, random_code};
+
+    /// Mọi ký tự của bảng chữ xuất hiện và không ký tự nào lệch hẳn: trước đây lấy mã ASCII của chuỗi base64
+    /// `% 31` nên '2', '3', 'Z' không bao giờ ra (mã yếu hơn độ dài cho thấy).
+    #[test]
+    fn ma_sinh_ngau_nhien_phan_bo_deu_tren_bang_chu() {
+        let mut seen = [0u32; 256];
+        for _ in 0..4000 {
+            let code = random_code(8, "P-").unwrap();
+            assert_eq!(code.len(), 10);
+            assert!(code.starts_with("P-"));
+            for byte in code.bytes().skip(2) {
+                seen[usize::from(byte)] += 1;
+            }
+        }
+        // 32 000 ký tự / 31 ≈ 1 032 mỗi ký tự.
+        for symbol in ALPHABET {
+            let count = seen[usize::from(*symbol)];
+            assert!((800..1300).contains(&count), "{} seen {count} times", char::from(*symbol));
+        }
     }
 }

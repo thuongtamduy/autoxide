@@ -45,8 +45,9 @@ impl Validate for SimulateRequest {
 
 /// Try a promotion on sample carts.
 ///
-/// Requires `promotions.read`. Each cart is computed with the promotion (even while it is a
-/// draft or paused) and without it. Nothing is written or held.
+/// Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each
+/// cart is computed with the promotion (even while it is a draft or paused) and without it.
+/// Nothing is written or held.
 #[endpoint(
     post,
     path = "/promotions/{id}/simulate",
@@ -57,7 +58,7 @@ impl Validate for SimulateRequest {
     responses(
         (status = 200, description = "One result per cart, in the order sent.", body = Data<Vec<Simulation>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `promotions.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `promotions.read` (code `permission_denied`), or a cart sells at a unit outside your scope (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No such promotion in your scope; code `promotions.not_found`.", body = Problem),
         (status = 422, description = "No cart or more than 20, or a cart is invalid; see `errors`.", body = Problem),
     )
