@@ -15,7 +15,9 @@ use uuid::Uuid;
 use super::current_rule;
 use super::ledger::{EXPENSE, LIABILITY, Line};
 use super::points::NewLot;
-use crate::entity::{loyalty_rule, points_entry, points_lot, tier, voucher_program};
+use crate::entity::{
+    loyalty_rule, points_balance, points_entry, points_lot, tier, voucher_program,
+};
 use crate::permissions::{LOYALTY_ADJUST, LOYALTY_MANAGE};
 use crate::service::{CustomersService, now};
 
@@ -414,7 +416,9 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let reference = format!("adjust:{}", reference.trim());
+        // Tham chiếu thuộc từng hồ sơ (như điều chỉnh ví `store_credit`): cùng chuỗi dùng cho khách khác là một lần
+        // điều chỉnh khác, không bị coi là "đã làm" rồi bỏ qua im lặng.
+        let reference = format!("adjust:{profile_id}:{}", reference.trim());
         let actor = Actor::user(principal.user_id());
         let rule = current_rule(&read, now()).await?.ok_or_else(|| {
             Error::new(
@@ -423,13 +427,25 @@ impl CustomersService {
                 "Add a loyalty rule before adjusting points.",
             )
         })?;
-        let done = read
+        let transaction = db.begin_write().await?;
+        // Khoá dòng số dư của hồ sơ rồi mới xét "đã làm" trên chính transaction ghi: hai lần gửi cùng lúc một lệnh
+        // (bấm hai lần, client gửi lại) nối đuôi nhau, lần sau thấy dòng sổ lần trước vừa ghi. Xét ngoài transaction
+        // thì cả hai cùng "chưa làm" và trừ hai lần (mỗi lần tiêu một lô khác nên khoá duy nhất của sổ không chặn).
+        self.ensure_balance(&transaction, tenant, profile_id).await?;
+        transaction
+            .find::<points_balance::Model>()
+            .filter(points_balance::Model::PROFILE_ID.eq(profile_id))
+            .for_update()
+            .one()
+            .await?;
+        let done = transaction
             .find::<points_entry::Model>()
             .filter(points_entry::Model::REFERENCE.eq(reference.clone()))
             .exists()
             .await?;
-        if !done {
-            let transaction = db.begin_write().await?;
+        if done {
+            transaction.rollback().await?;
+        } else {
             if points > 0 {
                 let lot = NewLot {
                     profile_id,

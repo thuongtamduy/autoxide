@@ -25,3 +25,6 @@
   consent again withdraws it again, and clicking it while already withdrawn records nothing more.
 - Module `comments`: replies of a rejected or spam top-level comment are no longer shown to the public
   through their own id or `/replies`.
+- Module `customers`: a manual points adjustment sent twice at the same time applies once (it could
+  remove the points twice); its `reference` belongs to the customer, so the same reference for another
+  customer is that customer's own adjustment instead of being silently skipped.

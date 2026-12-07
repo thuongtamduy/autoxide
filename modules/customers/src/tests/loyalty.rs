@@ -94,6 +94,47 @@ async fn hoan_tat_la_event_dau_tien_van_cong_tong_chi_va_tich_diem() {
     .unwrap();
 }
 
+/// Điều chỉnh tay `points` điểm của hồ sơ `id` với tham chiếu `reference`.
+async fn adjust(shop: &Shop, id: &str, points: i64, reference: &str) -> (StatusCode, Value) {
+    let body = json!({"points": points, "reference": reference, "reason": "điều chỉnh"});
+    call(shop, "POST", &format!("/{id}/points/adjustments"), "boss", Some(body)).await
+}
+
+#[tokio::test]
+async fn dieu_chinh_cung_tham_chieu_dong_thoi_chi_tru_mot_lan_va_tham_chieu_theo_ho_so() {
+    // Hai lần gửi cùng lúc một lệnh trừ (bấm hai lần, client gửi lại): chỉ trừ một lần. Tham chiếu thuộc từng hồ sơ:
+    // dùng lại cho khách khác là một lần điều chỉnh của khách đó, không bị nuốt im lặng.
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        with_rule(&shop).await;
+        let id = profile_id(&shop).await;
+        for reference in ["lot-a", "lot-b", "lot-c", "lot-d", "lot-e", "lot-f"] {
+            let (status, body) = adjust(&shop, &id, 100, reference).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        let calls = tokio::join!(
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+        );
+        let statuses = [calls.0.0, calls.1.0, calls.2.0, calls.3.0, calls.4.0, calls.5.0];
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK), "{statuses:?} {calls:?}");
+        assert_eq!(my_points(&shop).await["balance"], 500);
+
+        let (_, other) = call(&shop, "GET", "/me", "buyer2", None).await;
+        let other = other["data"]["id"].as_str().unwrap().to_owned();
+        let (status, body) = adjust(&shop, &other, 40, "lot-a").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["balance"], 40, "{body}");
+        assert_eq!(my_points(&shop).await["balance"], 500);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn points_expire_fifo_by_lot() {
     TestDatabase::run(async |test| {
