@@ -452,7 +452,7 @@ mod scope_on {
             .unwrap();
         Query::select()
             .expr(sea_orm::sea_query::Expr::val(1))
-            .cond_where(condition.inner)
+            .cond_where(condition.render(sea_orm::DbBackend::Sqlite))
             .to_string(SqliteQueryBuilder)
     }
 

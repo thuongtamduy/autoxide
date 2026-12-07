@@ -6,6 +6,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
@@ -166,8 +167,20 @@ impl ShippingService {
             .count()
             .await?;
         let at = now();
+        // Khai giá (bảo hiểm của hãng) chia theo số món: vận đơn mới nhận phần của số món chuyển đi, vận đơn gốc giữ
+        // phần còn lại — tổng giữ nguyên, không khai hai lần cho cùng món hàng. Dòng hàng không mang giá nên chia
+        // theo số lượng.
+        let declared = Money::from_columns(row.declared_value_minor, &row.currency)?;
+        let moving_share = u64::try_from(moving_total).unwrap_or(0);
+        let staying_share = u64::try_from(total.saturating_sub(moving_total)).unwrap_or(0);
+        let shares = declared.allocate(&[staying_share, moving_share])?;
+        let (staying_value, moving_value) = match shares.as_slice() {
+            [staying, moving] => (staying.minor(), moving.minor()),
+            _ => (row.declared_value_minor, 0),
+        };
         let mut new_row = row.clone();
         new_row.id = Uuid::now_v7();
+        new_row.declared_value_minor = moving_value;
         new_row.request_key =
             format!("{}/split-{siblings}", row.request_key).chars().take(100).collect();
         new_row.request_fingerprint = sha256(&format!("split:{}:{siblings}", row.id));
@@ -181,10 +194,14 @@ impl ShippingService {
         let parcel_id = Uuid::now_v7();
         // Cân kiện tách ra ≤ cân của vận đơn gốc (đã kiểm trần lúc tạo): tính `i128`, so trần.
         let mut weight = 0i128;
+        // Cân chuyển đi theo kiện gốc chứa món hàng (dòng chưa gán kiện: kiện đầu), để trừ khỏi kiện đó.
+        let mut moved_from: BTreeMap<Option<Uuid>, i128> = BTreeMap::new();
         for item in items {
             let Some(moving) = lines.get(&item.order_line_key).copied() else { continue };
             let take = moving.min(item.quantity);
-            weight += i128::from(item.weight_grams.unwrap_or(0).max(0)) * i128::from(take);
+            let moved = i128::from(item.weight_grams.unwrap_or(0).max(0)) * i128::from(take);
+            weight += moved;
+            *moved_from.entry(item.parcel_id).or_default() += moved;
             let mut copy = item.clone();
             copy.id = Uuid::now_v7();
             copy.shipment_id = new_row.id;
@@ -206,6 +223,36 @@ impl ShippingService {
                     .await?;
             }
         }
+        // Kiện của vận đơn gốc nhẹ đi đúng phần hàng chuyển đi (tối thiểu 1 g: kiện còn hàng), và khai giá còn lại.
+        let parcels = transaction
+            .find::<ParcelRow>()
+            .filter(ParcelRow::SHIPMENT_ID.eq(id))
+            .order_asc(ParcelRow::POSITION)
+            .all()
+            .await?;
+        let first_parcel = parcels.first().map(|parcel| parcel.id);
+        for parcel in &parcels {
+            let mut moved = moved_from.get(&Some(parcel.id)).copied().unwrap_or(0);
+            if Some(parcel.id) == first_parcel {
+                moved += moved_from.get(&None).copied().unwrap_or(0);
+            }
+            if moved == 0 {
+                continue;
+            }
+            let left = (i128::from(parcel.weight_grams) - moved).max(1);
+            transaction
+                .update::<ParcelRow>()
+                .set(ParcelRow::WEIGHT_GRAMS, crate::limits::within_load(left)?)
+                .filter(ParcelRow::ID.eq(parcel.id))
+                .exec()
+                .await?;
+        }
+        transaction
+            .update::<ShipmentRow>()
+            .set(ShipmentRow::DECLARED_VALUE_MINOR, staying_value)
+            .filter(ShipmentRow::ID.eq(id))
+            .exec()
+            .await?;
         transaction
             .insert(ParcelRow {
                 id: parcel_id,

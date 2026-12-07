@@ -8,7 +8,8 @@
 //!   the record; the event `kernel.record_note_added` carries the list for the notifications module to send.
 //!
 //! "Able to read the record": the object registry's lookup sees the record, and the caller has the
-//! permission `<module>.read` of the module that owns that kind. Otherwise 404 as if it did not exist
+//! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
+//! tell which unit a record belongs to, so a permission held only at some units does not count). Otherwise 404 as if it did not exist
 //! (existence is not disclosed).
 
 use crate::time::Timestamp;
@@ -156,7 +157,7 @@ impl RecordsState {
         else {
             return Ok(false);
         };
-        if principal.require(&permission).is_err() || !self.resources.knows(kind) {
+        if !crate::ops::holds_tenant_wide(principal, &permission) || !self.resources.knows(kind) {
             return Ok(false);
         }
         Ok(self.resources.resolve(tenant, kind, id).await?.is_some())
@@ -218,8 +219,8 @@ async fn notes_page(
 
 /// List the notes of a record.
 ///
-/// Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest
-/// first unless `order=asc`; paged with `limit` / `cursor`.
+/// Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
+/// the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
 #[utoipa::path(
     get,
     path = "/records/{kind}/{id}/notes",
@@ -571,7 +572,7 @@ async fn list_record_events(
 ///
 /// Requires being able to read the record. The records of every module that point to it — posts
 /// using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-/// hold. Use it before deleting or making a record private. Ordered by when each pointing row was
+/// hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
 /// created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
 /// adds the total on the first page). Exception: a module that has no paged usage lookup of its own
 /// orders its records by a stable key derived from their fields instead of creation time, and such
@@ -613,7 +614,7 @@ async fn get_record_usages(
             .permissions
             .iter()
             .find(|permission| permission.name() == reader)
-            .is_some_and(|permission| principal.require(permission).is_ok());
+            .is_some_and(|permission| crate::ops::holds_tenant_wide(&principal, permission));
         if !readable {
             continue;
         }
@@ -648,7 +649,8 @@ pub(crate) struct RecordType {
 
 /// List the types of record that menus, embeds and notes can point to.
 ///
-/// Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of
+/// Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
+/// tenant (the types whose notes you can open). To find records of
 /// a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
 /// reverses it); paged with `limit` / `cursor`.
 #[utoipa::path(
@@ -681,7 +683,7 @@ async fn list_record_types(
                 .permissions
                 .iter()
                 .find(|permission| permission.name() == reader)
-                .is_some_and(|permission| principal.require(permission).is_ok());
+                .is_some_and(|permission| crate::ops::holds_tenant_wide(&principal, permission));
             readable.then(|| RecordType {
                 kind: kind.to_owned(),
                 module: module.to_owned(),

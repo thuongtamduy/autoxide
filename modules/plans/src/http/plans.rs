@@ -190,6 +190,7 @@ pub(super) async fn retire_plan(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Not platform staff (`tenant_platform_only`) or missing `plans.plans.manage` (`permission_denied`).", body = Problem),
         (status = 404, description = "No such plan; code `plans.plan_not_found`.", body = Problem),
+        (status = 409, description = "The plan is an add-on, which is not billed (`plans.addon_not_priced`), or the price is by use (`metered`), which is not billed yet (`plans.metered_not_billed`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

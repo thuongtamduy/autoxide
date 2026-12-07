@@ -5,8 +5,6 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
-use sea_orm::TransactionTrait as _;
-
 use super::{DataUpgrade, Migration, ModuleMigrations, Plan, UpgradeContext, history};
 use crate::database::Database;
 use crate::error::Error;
@@ -215,11 +213,13 @@ impl Migrator {
     /// Read-only: creates no table and works on an empty database.
     pub async fn status(&self, database: &Database) -> Result<Vec<MigrationState>, MigrationError> {
         let mut states = Vec::new();
+        // Lịch sử migration đọc trên database chính (`fresh_connection`), không trên pool đọc: pool đọc có thể là bản
+        // sao trễ (`DATABASE_READ_URL`), thấy migration vừa áp là "chưa áp" rồi `up` chạy lại nó.
         for set in &self.modules {
-            if set.skipped_on(database.read()).await? {
+            if set.skipped_on(database.fresh_connection()).await? {
                 continue;
             }
-            let applied = applied_names(set, database.read()).await?;
+            let applied = applied_names(set, database.fresh_connection()).await?;
             states.extend(set.entries().iter().map(|entry| MigrationState {
                 module: set.module,
                 name: entry.name().to_owned(),
@@ -255,10 +255,10 @@ impl Migrator {
         let mut done = Vec::new();
         let context = self.context(database);
         for set in &self.modules {
-            if set.skipped_on(database.read()).await? {
+            if set.skipped_on(database.fresh_connection()).await? {
                 continue;
             }
-            let applied = applied_names(set, database.read()).await?;
+            let applied = applied_names(set, database.fresh_connection()).await?;
             let pending: Vec<Entry> = set
                 .entries()
                 .into_iter()
@@ -303,7 +303,7 @@ impl Migrator {
             ))
         })?;
         let context = self.context(database);
-        let applied = applied_names(set, database.read()).await?;
+        let applied = applied_names(set, database.fresh_connection()).await?;
         let reverting: Vec<Entry> = set
             .entries()
             .into_iter()
@@ -395,7 +395,7 @@ impl Entry {
     ) -> Result<(), Error> {
         match self {
             Entry::Schema(migration) => {
-                let transaction = database.write().begin().await?;
+                let transaction = database.begin_write().await?;
                 let mut plan = Plan::new(database.backend());
                 match direction {
                     Direction::Up => {

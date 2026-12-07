@@ -56,6 +56,50 @@ impl Source {
     }
 }
 
+/// Token của mã đã che: định danh, `::`, hay một ký tự khác; kèm vị trí byte.
+pub fn tokens(code: &str) -> Vec<(&str, usize)> {
+    let bytes = code.as_bytes();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if byte.is_ascii_whitespace() {
+            at += 1;
+        } else if byte.is_ascii_alphabetic() || byte == b'_' {
+            let start = at;
+            while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
+                at += 1;
+            }
+            found.push((&code[start..at], start));
+        } else if code[at..].starts_with("::") {
+            found.push(("::", at));
+            at += 2;
+        } else {
+            // Ký tự khác (cả byte giữa của ký tự nhiều byte): một token một byte, chỉ để ngắt.
+            let width = code[at..].chars().next().map_or(1, char::len_utf8);
+            found.push((&code[at..at + width], at));
+            at += width;
+        }
+    }
+    found
+}
+
+/// Tên khác của `name` trong file: `name as X` (trong `use`) và `type X = name`.
+pub fn aliases<'a>(tokens: &[(&'a str, usize)], name: &str) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    for window in tokens.windows(3) {
+        if window[0].0 == name && window[1].0 == "as" {
+            found.push(window[2].0);
+        }
+    }
+    for window in tokens.windows(4) {
+        if window[0].0 == "type" && window[2].0 == "=" && window[3].0 == name {
+            found.push(window[1].0);
+        }
+    }
+    found
+}
+
 /// Thay comment, chuỗi (kể cả `r#"…"#`, `b"…"`) và ký tự đơn bằng dấu cách, giữ xuống dòng.
 pub fn mask(raw: &str) -> String {
     let bytes = raw.as_bytes();

@@ -2,11 +2,14 @@
 
 use std::marker::PhantomData;
 
-use sea_orm::sea_query::{self, Alias, ExprTrait as _, Func, IntoCondition as _, LikeExpr};
+use sea_orm::sea_query::{self, Alias, ExprTrait as _, Func, LikeExpr};
 use uuid::Uuid;
 
 use super::value::{DbValue, Row};
 use crate::error::Error;
+
+mod cond;
+pub use cond::Cond;
 
 mod sealed {
     pub trait Sealed {}
@@ -171,11 +174,13 @@ impl<R: Record, T: DbValue> Col<R, T> {
         Cond::wrap(self.sq().lte(value.into_value().0))
     }
 
-    /// `column IN (values)`; an empty list matches no row.
+    /// `column IN (values)`; an empty list matches no row. Any length: a long list of `Uuid`, integers or text
+    /// (over a thousand values, no `NULL`) is sent as one parameter, so it stays under the databases' limit on
+    /// parameters per statement (32 766 on SQLite). Inside [`Expr::case_when`] the list is sent value by value.
     pub fn is_in(self, values: impl IntoIterator<Item = T>) -> Cond<R> {
         let values: Vec<sea_query::Value> =
             values.into_iter().map(|value| value.into_value().0).collect();
-        Cond::wrap(self.sq().is_in(values))
+        Cond::is_in(self.sq(), values)
     }
 
     /// `column IS NULL`.
@@ -457,60 +462,6 @@ fn lowered(expr: sea_query::Expr) -> sea_query::Expr {
     Func::lower(expr).into()
 }
 
-/// A condition on rows of `R`.
-pub struct Cond<R> {
-    pub(crate) inner: sea_query::Condition,
-    pub(crate) subs: Subs,
-    _marker: PhantomData<fn() -> R>,
-}
-
-impl<R> std::fmt::Debug for Cond<R> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Cond").finish_non_exhaustive()
-    }
-}
-
-impl<R> Clone for Cond<R> {
-    fn clone(&self) -> Self {
-        Cond { inner: self.inner.clone(), subs: self.subs.clone(), _marker: PhantomData }
-    }
-}
-
-impl<R> Cond<R> {
-    pub(crate) fn wrap(expr: sea_query::Expr) -> Self {
-        Cond { inner: expr.into_condition(), subs: Vec::new(), _marker: PhantomData }
-    }
-
-    pub(crate) fn from_condition(inner: sea_query::Condition) -> Self {
-        Cond { inner, subs: Vec::new(), _marker: PhantomData }
-    }
-
-    /// Every condition added must hold; with none added, every row matches.
-    pub fn all() -> Self {
-        Cond::from_condition(sea_query::Condition::all())
-    }
-
-    /// At least one condition added must hold; with none added, no row matches.
-    pub fn any() -> Self {
-        Cond::from_condition(sea_query::Condition::any())
-    }
-
-    /// Adds `other` to the group (as AND under [`all`](Self::all), as OR under [`any`](Self::any)).
-    #[must_use]
-    pub fn with(mut self, other: Cond<R>) -> Self {
-        self.subs.extend(other.subs);
-        Cond { inner: self.inner.add(other.inner), subs: self.subs, _marker: PhantomData }
-    }
-}
-
-/// `!condition`: the negation.
-impl<R> std::ops::Not for Cond<R> {
-    type Output = Cond<R>;
-    fn not(self) -> Self {
-        Cond { inner: self.inner.not(), subs: self.subs, _marker: PhantomData }
-    }
-}
-
 /// `JOIN … ON` condition between records `R` and `S` (`R::X.eq_col(S::Y)`).
 pub struct On<R, S> {
     pub(crate) expr: sea_query::Expr,
@@ -604,11 +555,13 @@ impl<R: Record, T: DbValue> Expr<R, T> {
     }
 
     /// `CASE WHEN condition THEN then ELSE otherwise END`.
-    pub fn case_when(condition: Cond<R>, then: Expr<R, T>, otherwise: Expr<R, T>) -> Self {
-        let mut subs = condition.subs;
+    pub fn case_when(mut condition: Cond<R>, then: Expr<R, T>, otherwise: Expr<R, T>) -> Self {
+        let mut subs = std::mem::take(&mut condition.subs);
         subs.extend(then.subs);
         Expr::join(
-            sea_query::Expr::case(condition.inner, then.inner).finally(otherwise.inner).into(),
+            sea_query::Expr::case(condition.render_any_backend(), then.inner)
+                .finally(otherwise.inner)
+                .into(),
             subs,
             otherwise.subs,
         )

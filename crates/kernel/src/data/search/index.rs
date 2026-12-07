@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::backend::{
-    OrgScope, SearchBackend, SearchHits, SearchKind, SearchRequest, SearchSource,
+    OrgScope, SearchBackend, SearchDoc, SearchHits, SearchKind, SearchRequest, SearchSource,
 };
 use super::database::DatabaseSearch;
 use crate::access::{Principal, Scope};
@@ -43,6 +43,16 @@ pub(crate) const SEARCH_SYNC: &str = "kernel.search_sync";
 const BATCH: u64 = 200;
 /// Maximum number of IDs in one sync job.
 const MAX_SYNC_IDS: usize = 500;
+
+/// Longest search text, in characters.
+const MAX_TEXT: usize = 200;
+
+/// Longest kind or filter name (columns `varchar(64)` of the index).
+const MAX_NAME: usize = 64;
+
+/// Most times one sync writes the documents: the first write, then again while a reload after writing finds a newer
+/// version (another job wrote in between); still different after the last write, the job fails and runs again.
+const SYNC_ROUNDS: usize = 3;
 
 /// The [`SEARCH_SYNC`] job: syncs the records `ids` of kind `kind`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,6 +134,17 @@ impl SearchIndex {
                 kind.kind
             )));
         }
+        // `kind` và tên bộ lọc nằm trong cột `varchar(64)` của chỉ mục: dài hơn thì Postgres từ chối lúc ghi (SQLite
+        // thì không) — báo ngay lúc khai, như nhau trên cả hai database.
+        if let Some(name) = std::iter::once(kind.kind)
+            .chain(kind.filters.iter().copied())
+            .find(|name| name.chars().count() > MAX_NAME)
+        {
+            return Err(Error::internal(format!(
+                "searchable kind `{}`: `{name}` is longer than {MAX_NAME} characters",
+                kind.kind
+            )));
+        }
         if kind.ranked_fields().is_empty() {
             return Err(Error::internal(format!(
                 "searchable kind `{}` declares no field with a weight above 0",
@@ -200,12 +221,41 @@ impl SearchIndex {
     ) -> Result<(), Error> {
         let (_, source) = self.kinds.source(kind)?;
         let backend = self.backend()?;
-        let docs = source.load(tenant, ids).await?;
-        let docs: Vec<_> = docs.into_iter().filter(|doc| doc.kind == kind).collect();
-        let gone: Vec<Uuid> =
-            ids.iter().copied().filter(|id| !docs.iter().any(|doc| doc.id == *id)).collect();
-        backend.index(tenant, &docs).await?;
-        backend.remove(tenant, kind, &gone).await
+        let load = async || -> Result<Vec<SearchDoc>, Error> {
+            let mut docs: Vec<_> = source
+                .load(tenant, ids)
+                .await?
+                .into_iter()
+                .filter(|doc| doc.kind == kind)
+                .collect();
+            docs.sort_by_key(|doc| doc.id);
+            Ok(docs)
+        };
+        let mut docs = load().await?;
+        // Hai job cho cùng bản ghi chạy song song: job cũ nạp bản v1, job mới nạp, ghi xong v2, rồi job cũ mới ghi
+        // v1 đè lên — chỉ mục giữ bản cũ mãi (cả `org_id` cũ: người chỉ có quyền ở nút cũ vẫn tìm thấy). Nên sau khi
+        // ghi, nạp lại: khác thì ghi bản mới nhất. Job nào ghi sau cũng tự kiểm như vậy, nên lần ghi cuối là bản mới.
+        for round in 1..=SYNC_ROUNDS {
+            let gone: Vec<Uuid> = ids
+                .iter()
+                .copied()
+                .filter(|id| docs.binary_search_by_key(id, |doc| doc.id).is_err())
+                .collect();
+            backend.index(tenant, &docs).await?;
+            backend.remove(tenant, kind, &gone).await?;
+            let again = load().await?;
+            if again == docs {
+                return Ok(());
+            }
+            if round == SYNC_ROUNDS {
+                // Vẫn lệch sau ngần ấy lần: không thoát im lặng với bản có thể đã cũ — báo lỗi để job chạy lại.
+                return Err(Error::internal(format!(
+                    "search sync of `{kind}`: the records kept changing while being indexed; the job runs again"
+                )));
+            }
+            docs = again;
+        }
+        Ok(())
     }
 
     /// Rebuilds the index of kind `kind` (every kind when `None`) of tenant `tenant`. Returns the document count.
@@ -247,7 +297,7 @@ impl SearchIndex {
         mut request: SearchRequest,
     ) -> Result<SearchHits, Error> {
         let kind = self.kinds.kind(&request.kind)?;
-        let unknown: Vec<FieldError> = request
+        let mut problems: Vec<FieldError> = request
             .filters
             .keys()
             .filter(|name| !kind.filters.contains(&name.as_str()))
@@ -256,8 +306,16 @@ impl SearchIndex {
                     .with_param("name", name)
             })
             .collect();
-        if !unknown.is_empty() {
-            return Err(Error::validation(unknown));
+        // Mỗi trang chạy bốn hạng `LIKE` / `REPLACE` trên chữ tìm, cộng câu đếm và câu chọn đường: chữ rất dài
+        // (50 KB) là việc nặng cho database mà người gọi bỏ ra không tốn gì.
+        if request.text.chars().count() > MAX_TEXT {
+            problems.push(
+                FieldError::new("text", "too_long", "must be at most {max} characters")
+                    .with_param("max", MAX_TEXT),
+            );
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
         }
         request.scope = match (&kind.permission, principal) {
             (None, _) => None,

@@ -103,9 +103,24 @@ impl EventHandler for OnStage {
 /// nhắc đánh giá…) chờ tới khi hết lượt thử. Chứng từ nháp (nếu đã lập) nằm ở `invoices`; người bán sửa
 /// cấu hình rồi xin lại bằng `POST /api/v1/orders/{id}/invoice`. Lỗi thoáng qua (database, nhà cung
 /// cấp không trả lời) vẫn trả lỗi để thử lại.
-fn skip_unfixable(outcome: Result<(), Error>, order_id: Uuid) -> Result<(), Error> {
+pub(crate) fn skip_unfixable(outcome: Result<(), Error>, order_id: Uuid) -> Result<(), Error> {
     use autoxide_kernel::error::ErrorKind;
     match outcome {
+        // Chứng từ gốc còn đang gửi cơ quan thuế: lỗi tạm (409), phải để event thử lại — nuốt đi thì điều chỉnh của lần
+        // trả hàng không bao giờ được lập.
+        Err(error) if error.code() == "invoices.correction_pending" => Err(error),
+        // Không lập được điều chỉnh (chứng từ gốc không còn sửa được, điều chỉnh giảm vượt phần còn lại): gọi lại không
+        // chữa được; người bán phải xử lý tay — báo rõ (số đo + log lỗi), không chỉ cảnh báo như lỗi cấu hình.
+        Err(error)
+            if matches!(
+                error.code(),
+                "invoices.not_correctable" | "invoices.adjustment_exceeds_original"
+            ) =>
+        {
+            metrics::counter!("orders_invoice_adjustment_refused_total").increment(1);
+            tracing::error!(%order_id, code = error.code(), "order invoice cannot be corrected automatically; correct it by hand");
+            Ok(())
+        }
         Err(error)
             if matches!(
                 error.kind(),

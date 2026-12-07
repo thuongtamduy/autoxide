@@ -146,6 +146,13 @@ impl DirectorySink {
 impl BackupSink for DirectorySink {
     async fn put(&self, relative: &str, mut content: ByteStream) -> Result<u64, Error> {
         use tokio::io::AsyncWriteExt as _;
+        // `relative` có thể đến từ khoá của nơi lưu file (`files/<khoá>`): khoá `../x` hay `/x` từng ghi ra ngoài
+        // thư mục backup. Chỉ nhận đường dẫn tương đối gồm các tên thường.
+        if !safe_relative(relative) {
+            return Err(Error::internal(format!(
+                "backup path `{relative}` is not a plain relative path; refused"
+            )));
+        }
         let path = self.root.join(relative);
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(io(&path))?;
@@ -219,6 +226,9 @@ pub async fn write_backup_of(
     // tạo trước đường dẫn này để đọc bản sao database hay tráo file. Lỗi ở đây thì KHÔNG dọn: thư mục không phải
     // của mình.
     new_private_dir(scratch).map_err(io(scratch))?;
+    // Bản sao database (đủ hash mật khẩu, secret) nằm trong `scratch`: dọn cả khi future bị huỷ giữa chừng (hết giờ
+    // job, máy chủ tắt), không chỉ khi chạy hết.
+    let mut cleanup = RemoveOnDrop(Some(scratch.to_path_buf()));
     let result = async {
         let path = scratch.join(DATABASE_FILE);
         let migrations: Vec<String> = migrator
@@ -274,8 +284,34 @@ pub async fn write_backup_of(
         Ok(manifest)
     }
     .await;
+    cleanup.0 = None;
     let _ = tokio::fs::remove_dir_all(scratch).await;
     result
+}
+
+// Xoá thư mục khi bị bỏ (`Drop`): future của Rust bị huỷ thì không chạy tiếp dòng nào, chỉ chạy `Drop` của các biến
+// đang giữ — nên việc dọn khi huỷ phải nằm ở đây. Đường thường đặt `None` rồi tự xoá bằng hàm async.
+struct RemoveOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take()
+            && let Err(error) = std::fs::remove_dir_all(&path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %path.display(), %error, "could not remove the temporary backup directory");
+        }
+    }
+}
+
+// Đường dẫn tương đối chỉ gồm tên thường (không rỗng, không `.`/`..`, không gốc, không `\`).
+fn safe_relative(relative: &str) -> bool {
+    !relative.is_empty()
+        && !relative.contains('\\')
+        && relative.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+        && Path::new(relative)
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
 }
 
 /// Copies every file of `storage` (except [`BACKUP_PREFIX`]) into `files/` of `sink`.
@@ -370,4 +406,44 @@ pub async fn read_file(path: PathBuf) -> Result<ByteStream, Error> {
 /// I/O error with the path attached.
 fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
     move |error| Error::internal(format!("{}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duong_dan_backup_chi_nhan_ten_thuong() {
+        for good in ["database.sqlite", "files/a/b.png", "files/t1/ảnh 1.jpg"] {
+            assert!(safe_relative(good), "{good}");
+        }
+        for bad in [
+            "",
+            "/etc/x",
+            "../x",
+            "files/../../x",
+            "files//x",
+            "files/./x",
+            "files\\..\\x",
+            "files/",
+        ] {
+            assert!(!safe_relative(bad), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn directory_sink_tu_choi_khoa_thoat_ra_ngoai() {
+        let base = std::env::temp_dir().join(format!("autoxide-sink-{}", uuid::Uuid::now_v7()));
+        let root = base.join("backup");
+        std::fs::create_dir_all(&root).unwrap();
+        let sink = DirectorySink::new(&root);
+        let stream =
+            || futures_util::stream::once(async { Ok(bytes::Bytes::from_static(b"x")) }).boxed();
+
+        assert!(sink.put("files/../../escaped", stream()).await.is_err());
+        assert!(!base.join("escaped").exists());
+        assert_eq!(sink.put("files/ok", stream()).await.unwrap(), 1);
+        assert!(root.join("files/ok").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }

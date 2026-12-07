@@ -41,7 +41,17 @@ pub fn run() -> ExitCode {
         for (old, new, warning) in settings::rename_warnings(&settings.values) {
             tracing::warn!(variable = old, renamed_to = new, "{warning}");
         }
-        serve(settings, autoxide_host::http::shutdown_signal()).await
+        let shutdown = async {
+            autoxide_host::http::shutdown_signal().await;
+            // Tín hiệu thứ hai (Ctrl-C lần nữa, SIGTERM lại) trong lúc đang tắt êm: người vận hành muốn dừng ngay — không
+            // nuốt nó (tokio đã giữ bộ bắt tín hiệu, nên tín hiệu mặc định của hệ điều hành không còn tác dụng).
+            tokio::spawn(async {
+                autoxide_host::http::shutdown_signal().await;
+                tracing::warn!("second stop signal: exiting now, without finishing the shutdown");
+                std::process::exit(130);
+            });
+        };
+        serve(settings, shutdown).await
     };
     match run_with_observability(&config, task) {
         Ok(()) => ExitCode::SUCCESS,
@@ -206,6 +216,9 @@ fn listen_error(address: &str, variable: &str, error: &std::io::Error) -> String
 
 /// Khoảng giữa hai lần kiểm migration của các placement.
 const PLACEMENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Thời gian tối thiểu việc nền có để dừng khi tắt máy, dù request đã dùng hết `shutdown_grace`.
+const BACKGROUND_FLOOR: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Phục vụ tới khi `shutdown` hoàn thành, rồi đóng kết nối database.
 async fn run_server<F>(runtime: Runtime, listeners: Listeners, shutdown: F) -> Result<(), String>
@@ -372,11 +385,28 @@ where
     detached.close();
     let finished = detached::wait(&detached, deadline).await;
     let _ = stop_background.send(true);
-    while let Some(result) = background.join_next().await {
-        if let Err(error) = result {
-            tracing::error!(error = %error, "background work stopped abnormally");
+    // Việc nền (worker chờ job đang chạy xong, có job hẹn tới vài giờ) cũng có hạn: cùng hạn `shutdown_grace`, tối thiểu
+    // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Quá hạn thì dừng chúng — job bị dừng được chạy lại khi hết
+    // lease, như khi máy chết — để còn đóng database và đẩy log/trace trước khi orchestrator SIGKILL.
+    let background_deadline = deadline.max(tokio::time::Instant::now() + BACKGROUND_FLOOR);
+    let background_finished = loop {
+        match tokio::time::timeout_at(background_deadline, background.join_next()).await {
+            Ok(Some(Ok(()))) => {}
+            Ok(Some(Err(error))) => {
+                tracing::error!(error = %error, "background work stopped abnormally");
+            }
+            Ok(None) => break true,
+            Err(_) => {
+                tracing::warn!(
+                    grace_seconds = config.http.shutdown_grace.as_secs(),
+                    "stopped background work still running (jobs run again once their lease ends)"
+                );
+                background.abort_all();
+                while background.join_next().await.is_some() {}
+                break false;
+            }
         }
-    }
+    };
     // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
     // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
     // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
@@ -384,6 +414,7 @@ where
     // Task tách ra chưa xong cũng có thể giữ kết nối placement: như request bị cắt.
     if matches!(outcome, Ok(Shutdown::Graceful))
         && finished
+        && background_finished
         && let Some(registry) = modules.tenancy()
     {
         autoxide_host::tenancy::close_placements(&registry).await;

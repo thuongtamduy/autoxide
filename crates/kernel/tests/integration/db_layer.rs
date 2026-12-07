@@ -1135,6 +1135,7 @@ async fn chon_bieu_thuc_co_subquery_trong_mot_cau() {
 // Tìm chữ trên cột cho phép NULL (`Text`): tách riêng để file này không vượt giới hạn độ dài.
 mod control_tenant;
 mod latest;
+mod long_in;
 mod session;
 mod text;
 mod tiers;

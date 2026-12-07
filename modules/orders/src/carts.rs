@@ -526,7 +526,15 @@ impl OrdersService {
         if row.status == ABANDONED {
             update = update.set(Cart::STATUS, ACTIVE.to_owned());
         }
-        update.filter(Cart::ID.eq(row.id)).exec().await?;
+        // Cùng điều kiện với `touch`: giỏ vừa thành đơn / vừa gộp sau bước kiểm thì không ghi.
+        let changed = update
+            .filter(Cart::ID.eq(row.id))
+            .filter(!Cart::STATUS.is_in([MERGED.to_owned(), CONVERTED.to_owned()]))
+            .exec()
+            .await?;
+        if changed == 0 {
+            return Err(errors::cart_closed());
+        }
         transaction.commit().await?;
         self.reload(tenant, id, owner).await
     }
@@ -714,7 +722,8 @@ impl OrdersService {
                 created.into_inner().view.cart
             }
         };
-        if source.status == MERGED {
+        // Giỏ nguồn đã gộp hay đã thành đơn (khách vãng lai đặt xong rồi mới đăng nhập): không chép dòng đã mua.
+        if source.status == MERGED || source.status == CONVERTED {
             return self.view(tenant, target, &Owner::Buyer(buyer)).await;
         }
         let max = self.config.line_max_quantity;
@@ -737,7 +746,7 @@ impl OrdersService {
             else {
                 return Err(errors::cart_not_found());
             };
-            if current.status == MERGED {
+            if current.status == MERGED || current.status == CONVERTED {
                 return Ok(());
             }
             let lines = transaction
@@ -789,13 +798,18 @@ impl OrdersService {
                     codes.push(code.clone());
                 }
             }
-            transaction
+            let changed = transaction
                 .update::<Cart>()
                 .set(Cart::CODES, to_json(&codes)?)
                 .set(Cart::UPDATED_AT, now)
                 .filter(Cart::ID.eq(target_id))
+                .filter(!Cart::STATUS.is_in([MERGED.to_owned(), CONVERTED.to_owned()]))
                 .exec()
                 .await?;
+            // Giỏ đích vừa thành đơn (checkout ở tab khác): dòng chèn vào giỏ đã đóng sẽ mất lặng lẽ — bỏ cả lượt gộp.
+            if changed == 0 {
+                return Err(errors::cart_closed());
+            }
             transaction
                 .update::<Cart>()
                 .set(Cart::STATUS, MERGED.to_owned())
@@ -833,17 +847,28 @@ pub(crate) fn unchecked_address(input: AddressInput) -> Result<Address, Error> {
 }
 
 /// Đổi `updated_at` / `expires_at` của giỏ khi dòng đổi.
-async fn touch(transaction: &TenantTx, cart_id: Uuid, ttl_days: i64) -> Result<(), Error> {
+/// Giỏ đã gộp hay đã thành đơn (bước kiểm ngoài transaction đã qua nhưng checkout commit trước):
+/// `orders.cart_closed`, transaction của bên gọi phải bỏ — không đưa giỏ đã mua về `active` (người mua tưởng chưa
+/// đặt, đặt lại ra đơn thứ hai; giỏ đã gộp bị gộp lần nữa).
+pub(crate) async fn touch(
+    transaction: &TenantTx,
+    cart_id: Uuid,
+    ttl_days: i64,
+) -> Result<(), Error> {
     let now: Timestamp = crate::service::now();
-    transaction
+    let changed = transaction
         .update::<Cart>()
         .set(Cart::STATUS, ACTIVE.to_owned())
         .set(Cart::UPDATED_AT, now)
         .set(Cart::EXPIRES_AT, now + Duration::from_hours(24 * ttl_days))
         .set(Cart::ABANDONED_NOTIFIED_AT, None)
         .filter(Cart::ID.eq(cart_id))
+        .filter(!Cart::STATUS.is_in([MERGED.to_owned(), CONVERTED.to_owned()]))
         .exec()
         .await?;
+    if changed == 0 {
+        return Err(errors::cart_closed());
+    }
     Ok(())
 }
 

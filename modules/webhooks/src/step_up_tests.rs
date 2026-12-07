@@ -70,6 +70,11 @@ async fn diem_nhan_webhook_doi_xac_nhan_lai() {
         let (status, answer) =
             call(&app, "PATCH", &format!("/{id}"), "stale", json!({"description": "x"})).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+        // Xoay secret: secret cũ thôi dùng ngay (mọi lần gửi hỏng tới khi bên nhận đổi) và secret mới trả cho người
+        // gọi — phiên cũ không làm được.
+        let (status, refused) =
+            call(&app, "POST", &format!("/{id}/secret"), "stale", Value::Null).await;
+        assert_eq!(refused["code"], "step_up_required", "{status}");
     })
     .await
     .unwrap();

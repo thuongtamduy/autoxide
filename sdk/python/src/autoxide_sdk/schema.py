@@ -12775,6 +12775,10 @@ class GraphqlResponse(TypedDict):
     #: What failed.
     errors: NotRequired[list[GraphqlError]]
 
+    #: `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+    #: name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+    extensions: NotRequired[dict[str, Any] | None]
+
 
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
@@ -16926,6 +16930,7 @@ class NewTag(TypedDict):
     #: A color of the fixed palette; `gray` by default.
     color: NotRequired[str | None]
 
+    #: At most 500 characters.
     description: NotRequired[str | None]
 
     #: 1 to 50 characters; unique in the tenant, ignoring case and accents.
@@ -21587,10 +21592,10 @@ class PreviewToken(TypedDict):
 class PriceRequest(TypedDict):
     """A new price of a plan."""
 
-    #: Amount per period (`recurring`) or per unit above `included` (`metered`); not negative.
+    #: Amount per period; not negative.
     amount: Money
 
-    #: With `metered`: use included each period; default 0.
+    #: Use included each period: only meaningful for a price by use (not billed yet); default 0.
     included: NotRequired[int]
 
     #: `month` or `year`.
@@ -21599,10 +21604,11 @@ class PriceRequest(TypedDict):
     #: 1 to 12; default 1.
     interval_count: NotRequired[int]
 
-    #: `recurring` or `metered`.
+    #: `recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused
+    #: (`plans.metered_not_billed`).
     kind: str
 
-    #: With `metered`: the metered limit charged for, e.g. `kernel.api_requests`.
+    #: Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit.
     limit_key: NotRequired[str | None]
 
     #: Tax category, when known.
@@ -28419,7 +28425,7 @@ class TagChanges(TypedDict):
 
     color: NotRequired[str | None]
 
-    #: `""` clears it.
+    #: At most 500 characters; `""` clears it.
     description: NotRequired[str | None]
 
     name: NotRequired[str | None]

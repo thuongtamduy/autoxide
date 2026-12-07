@@ -25,6 +25,18 @@ pub(crate) async fn open_checked(
 ) -> Result<(Database, Vec<&'static str>), String> {
     refuse_newer_backup(manifest, migrator)?;
     refuse_unknown_modules(manifest, migrator)?;
+    // Chính `files/` và `database.sqlite` cũng không được là symlink (không chỉ các mục bên trong): đi theo thì restore
+    // đọc thư mục / file nằm ngoài bản backup.
+    for entry in [FILES_DIR, DATABASE_FILE] {
+        let path = directory.join(entry);
+        if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(format!(
+                "{} is a symbolic link; a backup made by `autoxide backup` has none",
+                path.display()
+            ));
+        }
+    }
     let files = count_files(&directory.join(FILES_DIR))?;
     let expected = manifest["files"].as_u64().unwrap_or_default();
     if files != expected {
@@ -131,8 +143,14 @@ fn count_files(directory: &Path) -> Result<u64, String> {
             }
             if kind.is_dir() {
                 pending.push(entry.path());
-            } else {
+            } else if kind.is_file() {
                 files += 1;
+            } else {
+                // FIFO, socket, thiết bị: đọc có thể treo mãi (lúc database đích đã ghi xong).
+                return Err(format!(
+                    "{} is not a regular file; a backup made by `autoxide backup` holds only files",
+                    entry.path().display()
+                ));
             }
         }
     }

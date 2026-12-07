@@ -31,7 +31,8 @@ For each request the kernel builds a `Principal`:
 2. Drop the grants of a membership whose **conditions** (IP, hours) do not hold, of a role that
    `requires_mfa` when the account has no MFA, and of a role the user is only *eligible* for and has not
    activated (see "Just-in-time roles").
-3. Subtract the role **denies** (a deny beats every allow, `admin` included).
+3. Subtract the role **denies** (a deny beats every allow, `admin` included). A person entering another tenant
+   (delegation, support grant) keeps the denies of every role they hold in their own tenant.
 4. For an API key: intersect with the key's own permissions, then apply its unit fence, record fence and IP list.
 5. Subtract what is outside the **guardrail** of the parent tenants.
 
@@ -61,7 +62,9 @@ A role body has `permissions`, `grants` (permission + scope) and `denies`; one p
 of the three. A role name is lowercase letters, digits, `_` and `-`, starting with a letter. You can only give
 a role whose permissions you hold yourself at least as widely (403 `auth.role_beyond_you`); to act on another
 account (lock it, reset its MFA, revoke its keys) you must cover all of its permissions (403
-`auth.target_has_more_permissions`). Removing a deny needs that permission at `tenant` depth.
+`auth.target_has_more_permissions`). Removing a deny needs that permission at `tenant` depth. Moving a unit
+(`POST /api/v1/organizations/units/{id}/move`) must not give the person moving it a permission on that unit or the
+units below it that they do not hold there now (403 `organizations.move_widens_access`).
 
 **Conditions.** A membership can carry `conditions`: `allowed_ips` (IPs or CIDR ranges, at most 50) and `hours`
 (`days` 1–7, `from`, `to`, IANA `time_zone`). Every declared condition must hold, checked on each request
@@ -338,7 +341,7 @@ up a code).
 | `idempotency_key_required` | 400 | `POST` without `Idempotency-Key` |
 | `auth.api_key_expired` / `auth.api_key_pending` / `auth.invalid_api_key` | 401 | key expired / awaiting approval / unknown |
 | `auth.api_key_cannot_create_keys` / `…cannot_approve_keys` | 403 | a key tried to manage keys |
-| `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions` | 403 | giving or acting beyond what you hold |
+| `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions`, `organizations.move_widens_access` | 403 | giving or acting beyond what you hold |
 | `auth.role_not_eligible`, `auth.role_activation_exists`, `auth.own_eligible_role` | 403 / 409 | role activation rules |
 | `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | approval rules (also the two-person command) |
 | `kernel.share_escalation`, `…_self_temporary`, `…_kind_unknown`, `…_object_not_found`, `…_not_found`, `…_busy` | 403 / 404 / 409 | sharing |

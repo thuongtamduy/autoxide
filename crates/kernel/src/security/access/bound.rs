@@ -16,8 +16,9 @@ use crate::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 
 impl Principal {
     /// Keeps only what `limit` also allows: per permission, the part of the tree both reach (a grant of one
-    /// side inside a grant of the other keeps the narrower one; grants at unrelated units drop). Every other
-    /// property of `self` (user, tenant, fence, credential, banned permissions) stays. A permission that is not
+    /// side inside a grant of the other keeps the narrower one; grants at unrelated units drop). The node fence is
+    /// the narrower of the two (fences on unrelated branches leave no grant), and the record fence of `limit` is
+    /// kept. Every other property of `self` (user, tenant, credential, banned permissions) stays. A permission that is not
     /// `scoped` in `catalog` takes effect across the whole tenant whatever its grants, so having it on both
     /// sides keeps `self`'s grants; a name `catalog` does not know is treated as scoped.
     ///
@@ -32,11 +33,24 @@ impl Principal {
     ) -> Result<Self, Error> {
         // Rào bản ghi của bản chụp (key chỉ bản ghi đã chọn) đi theo: không bao giờ rộng hơn lúc chụp.
         self.keep_record_fence_of(limit);
+        let mut tree = Tree::new(tenant);
+        // Rào nút của bản chụp (API key gắn một nhánh) cũng đi theo: giữ rào hẹp hơn của hai bên; hai nhánh rời nhau thì
+        // không còn phần chung — không grant nào. Trước đây bên gọi phải tự `with_fence`, quên là thoát rào.
+        if let Some(bound) = limit.fence {
+            match self.fence {
+                None => self.fence = Some(bound),
+                Some(own) if own == bound || tree.within(own, bound).await? => {}
+                Some(own) if tree.within(bound, own).await? => self.fence = Some(bound),
+                Some(_) => {
+                    self.grants = Grants::Only(Arc::new(BTreeMap::new()));
+                    return Ok(self);
+                }
+            }
+        }
         let Grants::Only(narrow) = &limit.grants else { return Ok(self) };
         let root = root_of(self.tenant);
         // `own` là "bản ghi của chính người đó": chỉ so được giữa hai bên cùng một người.
         let same_user = self.user_id() == limit.user_id();
-        let mut tree = Tree::new(tenant);
         let mut kept: BTreeMap<String, Vec<Grant>> = BTreeMap::new();
         for (name, bounds) in narrow.iter() {
             let current = match &self.grants {

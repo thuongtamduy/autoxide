@@ -38,12 +38,36 @@ pub(crate) fn remove_stale_directories(parent: &Path, now: SystemTime) -> usize 
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         // Chỉ thư mục (không phải file): `remove_dir_all` trên file sẽ lỗi và bị bỏ qua.
-        let stale = is_stale(&name, DIRECTORY_PREFIX, now) || is_stale_scratch(&name, now);
+        // Thư mục tạm dạng `autoxide-<việc>-<UUIDv7>` cũng là dạng tên chương trình thật dùng (backup theo lịch:
+        // `autoxide-backup-…`, restore): còn file vừa được ghi bên trong thì đang dùng — một lượt backup dài hơn
+        // ngưỡng trên máy vừa chạy máy chủ vừa chạy test không bị xoá giữa chừng.
+        let stale = is_stale(&name, DIRECTORY_PREFIX, now)
+            || (is_stale_scratch(&name, now) && !touched_since(&entry.path(), now, 0));
         if stale && entry.path().is_dir() && std::fs::remove_dir_all(entry.path()).is_ok() {
             removed += 1;
         }
     }
     removed
+}
+
+/// Whether `path` or anything under it (a few levels deep) was modified less than [`STALE_AFTER`] before `now`.
+/// An unreadable entry counts as touched: when unsure, keep the directory.
+fn touched_since(path: &Path, now: SystemTime, depth: usize) -> bool {
+    const MAX_DEPTH: usize = 4;
+    // Thời điểm sau `now` (đồng hồ lệch) cũng là "mới".
+    let recent = |modified: SystemTime| {
+        !now.duration_since(modified).is_ok_and(|age| age > crate::stale::STALE_AFTER)
+    };
+    match std::fs::symlink_metadata(path).and_then(|metadata| metadata.modified()) {
+        Ok(modified) if recent(modified) => return true,
+        Ok(_) => {}
+        Err(_) => return true,
+    }
+    if depth >= MAX_DEPTH || !path.is_dir() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(path) else { return true };
+    entries.flatten().any(|entry| touched_since(&entry.path(), now, depth + 1))
 }
 
 #[cfg(test)]
@@ -74,6 +98,25 @@ mod tests {
         assert!(!stale.exists());
         assert!(fresh.exists());
         assert!(unrelated.exists());
+        std::fs::remove_dir_all(&parent).unwrap();
+    }
+
+    // Thư mục tạm tên cũ (dạng `autoxide-<việc>-<UUIDv7>`, như backup theo lịch của máy chủ thật) mà còn file vừa ghi
+    // bên trong: đang dùng, không xoá (rà core K4); không còn gì mới thì xoá.
+    #[test]
+    fn thu_muc_tam_ten_cu_dang_ghi_thi_giu() {
+        let (parent, _) = create_directory(&std::env::temp_dir()).unwrap();
+        let now = SystemTime::now();
+        let old = uuid_created_at(now - STALE_AFTER - Duration::from_secs(60));
+        let busy = parent.join(format!("autoxide-backup-{old}"));
+        std::fs::create_dir_all(busy.join("files")).unwrap();
+        std::fs::write(busy.join("files").join("database.sqlite"), b"x").unwrap();
+
+        assert_eq!(remove_stale_directories(&parent, now), 0);
+        assert!(busy.exists());
+        // Một giờ sau không còn ai ghi: rác.
+        assert_eq!(remove_stale_directories(&parent, now + STALE_AFTER * 2), 1);
+        assert!(!busy.exists());
         std::fs::remove_dir_all(&parent).unwrap();
     }
 

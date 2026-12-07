@@ -16,7 +16,7 @@
   "field:check `{code}` failed": "mục kiểm `{code}` không đạt",
   "field:claims and voucher quotas need trigger `voucher`": "lưu voucher và số voucher phát cần `trigger` là `voucher`",
   "field:each `line_key` is 1 to 100 characters and unique": "mỗi `line_key` dài 1 tới 100 ký tự và không trùng",
-  "field:each buyer key is 1 to 128 characters": "mỗi khoá người mua dài 1 tới 128 ký tự",
+  "field:each buyer key is 1 to {max} characters": "mỗi khoá người mua dài 1 tới {max} ký tự",
   "field:each channel is 1 to 64 characters": "mỗi kênh dài 1 tới 64 ký tự",
   "field:each gift once, stock limit not negative": "mỗi quà một lần, số suất không âm",
   "field:each quantity is 1 to 1000000": "mỗi số lượng từ 1 tới 1000000",

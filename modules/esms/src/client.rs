@@ -70,8 +70,12 @@ impl Esms {
             "Content": message.text,
             "SmsType": CUSTOMER_CARE,
             "IsUnicode": if message.text.is_ascii() { "0" } else { "1" },
-            "RequestId": request_id,
         });
+        // Không có `reference` thì không gửi `RequestId`: một mã chung cho mọi tin như thế làm eSMS chặn mọi tin sau
+        // tin đầu trong 24 giờ (mã 124), mà 124 được hiểu là "đã gửi".
+        if let Some(request_id) = &request_id {
+            body["RequestId"] = json!(request_id);
+        }
         if account.environment == Environment::Sandbox {
             body["Sandbox"] = json!("1");
         }
@@ -79,14 +83,16 @@ impl Esms {
         let answer = parse(&reply)?;
         match code_of(&answer, "CodeResult").as_deref() {
             Some("100") => Ok(SmsReceipt::new(
-                answer["SMSID"]
-                    .as_str()
-                    .filter(|id| !id.is_empty())
-                    .map_or_else(|| format!("request:{request_id}"), str::to_owned),
+                answer["SMSID"].as_str().filter(|id| !id.is_empty()).map_or_else(
+                    || format!("request:{}", request_id.as_deref().unwrap_or("none")),
+                    str::to_owned,
+                ),
             )),
             // Trùng `RequestId`: lần gọi trước của chính tin này đã được eSMS nhận (bên gọi thử
             // lại sau khi mất câu trả lời). Thân 124 không có SMSID nên biên nhận là mã của ta.
-            Some("124") => Ok(SmsReceipt::new(format!("request:{request_id}"))),
+            Some("124") if request_id.is_some() => {
+                Ok(SmsReceipt::new(format!("request:{}", request_id.unwrap_or_default())))
+            }
             code => Err(rejected(code)),
         }
     }
@@ -150,14 +156,18 @@ fn local_number(phone: &PhoneNumber) -> Option<String> {
 }
 
 /// `reference` của bên gọi làm `RequestId`; dài quá 50 ký tự thì thay bằng mã băm ổn định của nó
-/// (cùng `reference` luôn ra cùng mã, nên gọi lại vẫn bị eSMS chặn trùng).
-fn request_id(reference: &str) -> String {
-    if !reference.is_empty() && reference.len() <= REQUEST_ID_MAX && reference.is_ascii() {
-        return reference.to_owned();
+/// (cùng `reference` luôn ra cùng mã, nên gọi lại vẫn bị eSMS chặn trùng). Rỗng → `None`: không chống trùng.
+fn request_id(reference: &str) -> Option<String> {
+    let reference = reference.trim();
+    if reference.is_empty() {
+        return None;
+    }
+    if reference.len() <= REQUEST_ID_MAX && reference.is_ascii() {
+        return Some(reference.to_owned());
     }
     let mut digest = hex(&hmac_sha256(b"esms.request_id", reference.as_bytes()));
     digest.truncate(REQUEST_ID_MAX);
-    digest
+    Some(digest)
 }
 
 /// Thân JSON của câu trả lời. HTTP 5xx / 429 hay thân không đọc được: lỗi tạm thời.
@@ -279,11 +289,12 @@ mod tests {
         let foreign = PhoneNumber::parse("+14155550100", "84").unwrap();
         assert_eq!(local_number(&foreign), None);
 
-        assert_eq!(request_id("c82cd356-bf49-4113-9466-65a7f6359c96").len(), 36);
+        assert_eq!(request_id("c82cd356-bf49-4113-9466-65a7f6359c96").unwrap().len(), 36);
+        assert_eq!(request_id(" "), None);
         let long = "x".repeat(80);
-        let hashed = request_id(&long);
+        let hashed = request_id(&long).unwrap();
         assert_eq!(hashed.len(), 50);
-        assert_eq!(hashed, request_id(&long), "cùng reference ra cùng RequestId");
-        assert_ne!(hashed, request_id(&"y".repeat(80)));
+        assert_eq!(Some(hashed.clone()), request_id(&long), "cùng reference ra cùng RequestId");
+        assert_ne!(Some(hashed), request_id(&"y".repeat(80)));
     }
 }

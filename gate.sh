@@ -58,7 +58,8 @@
 # TIÊN (fail nhanh), rồi AVIF / ví dụ module khi cần, rồi clippy, kiểm file sinh (`cargo xtask regen --check`), api-diff, 5, 6, 7, 8.
 #   1. định dạng            cargo fmt --check
 #   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust);
-#                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel)
+#                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel), và
+#                           (gate đầy đủ) `cargo check --lib` mọi module một mình (không `testing`, không `host`)
 #      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
 #                           định); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
@@ -439,6 +440,19 @@ if [ "$RUST_CHANGED" = true ]; then
   # (không dev-dependency, không `--all-targets`) để `testing` tắt thật.
   step "lint (cargo clippy -p autoxide, release features: kernel \`testing\` off)"
   cargo clippy -p autoxide --locked -- -D warnings
+  # Bước trên vẫn bật `host` của kernel (binary kéo `autoxide-host`). Mọi module dựng chung một lệnh, không binary, không
+  # test kit, không dev-dependency (`cargo check --lib`): feature của kernel chỉ còn phần các module bật (`unstable`),
+  # nên module gọi mục chỉ test kit (`testing`) hay binary (`host`) được dùng thì đỏ thật — như `cargo autoxide check`
+  # làm với module ở repo khác (G20). Feature `unstable` vẫn gộp giữa các module (luật `unstable-feature` kiểm từng
+  # module có khai nó). Gate nhanh bỏ bước này (luật `tenant-context` của `cargo xtask check` báo sớm các lời gọi đó).
+  if [ "$QUICK" != 1 ]; then
+    step "lint (cargo check --lib of the modules without the binary and test kit: kernel \`testing\` and \`host\` off)"
+    MODULE_PACKAGES=()
+    for manifest in modules/*/Cargo.toml; do
+      MODULE_PACKAGES+=(-p "$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)")
+    done
+    cargo check --lib --locked "${MODULE_PACKAGES[@]}"
+  fi
 else
   step "lint (cargo clippy): skipped, no Rust-relevant change since ${GATE_BASE:-origin/main} (scripts/rust-free-paths.txt)"
 fi

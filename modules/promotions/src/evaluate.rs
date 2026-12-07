@@ -73,6 +73,9 @@ pub(crate) fn code_key(code: &str) -> String {
     code.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase()
 }
 
+/// Độ dài tối đa của một khoá người mua (`Cart.buyer_keys`).
+const MAX_BUYER_KEY: usize = 64;
+
 impl PromotionsService {
     /// Kiểm hình dạng của giỏ.
     pub(crate) fn check_cart(&self, cart: &Cart) -> Result<(), Error> {
@@ -136,12 +139,13 @@ impl PromotionsService {
                 "the shipping fee is in the cart's currency",
             )]));
         }
-        if cart.buyer_keys.iter().any(|key| key.is_empty() || key.len() > 128) {
-            return Err(Error::validation(vec![FieldError::new(
-                "buyer_keys",
-                "invalid",
-                "each buyer key is 1 to 128 characters",
-            )]));
+        // 64 ký tự: mã bộ đếm dài nhất (`<chương trình>|<biến thể>|lifetime|<khoá>`, 83 + khoá) phải vừa cột
+        // `counter_id` (200) — trước đây nhận 128, Postgres báo "value too long" còn SQLite vẫn ghi.
+        if cart.buyer_keys.iter().any(|key| key.is_empty() || key.len() > MAX_BUYER_KEY) {
+            return Err(Error::validation(vec![
+                FieldError::new("buyer_keys", "invalid", "each buyer key is 1 to {max} characters")
+                    .with_param("max", MAX_BUYER_KEY),
+            ]));
         }
         Ok(())
     }

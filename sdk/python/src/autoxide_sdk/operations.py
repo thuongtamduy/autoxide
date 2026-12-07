@@ -14056,7 +14056,8 @@ class Operations:
     ) -> ApplyTagResult:
         """`POST /api/v1/kernel/tags/{id}/apply`: Tag or untag many records at once.
 
-        Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds
+        Requires the write permission of the record type across the whole tenant (as for
+        `PUT /records/{kind}/{id}/tags`). Adds
         the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
         in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
         already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
@@ -14752,7 +14753,7 @@ class Operations:
 
         Requires being able to read the record. The records of every module that point to it — posts
         using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-        hold. Use it before deleting or making a record private. Ordered by when each pointing row was
+        hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
         created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
         adds the total on the first page). Exception: a module that has no paged usage lookup of its own
         orders its records by a stable key derived from their fields instead of creation time, and such
@@ -15165,8 +15166,8 @@ class Operations:
     ) -> Page_RecordNote:
         """`GET /api/v1/kernel/records/{kind}/{id}/notes`: List the notes of a record.
 
-        Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest
-        first unless `order=asc`; paged with `limit` / `cursor`.
+        Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
+        the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_RecordNote',
@@ -15183,7 +15184,8 @@ class Operations:
     ) -> Page_RecordType:
         """`GET /api/v1/kernel/records/types`: List the types of record that menus, embeds and notes can point to.
 
-        Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of
+        Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
+        tenant (the types whose notes you can open). To find records of
         a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
         reverses it); paged with `limit` / `cursor`.
         """
@@ -15764,7 +15766,8 @@ class Operations:
     ) -> list[TagRef]:
         """`PUT /api/v1/kernel/records/{kind}/{id}/tags`: Set the tags of a record.
 
-        Requires the permission that writes the record (each taggable type declares it). Replaces the
+        Requires the permission that writes the record (each taggable type declares it), across the whole
+        tenant: a permission held only at some units is answered 404. Replaces the
         record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
         creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
         tags per record. Emits `kernel.record_tags_changed`.
@@ -15915,7 +15918,7 @@ class Operations:
     ) -> ConnectionTest:
         """`POST /api/v1/kernel/settings/{name}/test`: Test a connection.
 
-        Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to
+        Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to
         (e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the
         server's, for the ones not set — and records the result as `last_used_at` / `last_error`.
         Gives up after 15 seconds.
@@ -21152,7 +21155,9 @@ class Operations:
     ) -> UnitResponse:
         """`POST /api/v1/organizations/units/{id}/move`: Move an organization unit, with everything below it, under another parent.
 
-        Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+        Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+        must not give you a permission on the unit that you do not have now (for example one you hold only in
+        the new parent's branch): ask someone who already has it on the unit to move it.
         """
         return cast(
             'UnitResponse',
@@ -22920,8 +22925,9 @@ class Operations:
     ) -> list[PromotionsSimulation]:
         """`POST /api/v1/promotions/promotions/{id}/simulate`: Try a promotion on sample carts.
 
-        Requires `promotions.read`. Each cart is computed with the promotion (even while it is a
-        draft or paused) and without it. Nothing is written or held.
+        Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each
+        cart is computed with the promotion (even while it is a draft or paused) and without it.
+        Nothing is written or held.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -23792,7 +23798,9 @@ class Operations:
         """`POST /api/v1/shipping/shipments/{id}/status`: Set the status of a shipment by hand.
 
         Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
-        (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
+        (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with
+        `POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked
+        yet moves only by booking it.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -25210,8 +25218,8 @@ class Operations:
     ) -> SecretResponse:
         """`POST /api/v1/webhooks/{id}/secret`: Replace the signing secret of an endpoint.
 
-        Requires `webhooks.manage`. The old secret stops working at once: update the
-        receiver right after. The new secret is shown only once.
+        Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old
+        secret stops working at once: update the receiver right after. The new secret is shown only once.
         """
         return cast(
             'SecretResponse',

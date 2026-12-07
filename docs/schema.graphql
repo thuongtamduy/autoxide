@@ -26162,7 +26162,8 @@ type Mutation {
 	"""
 	Tag or untag many records at once.
 	
-	Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds
+	Requires the write permission of the record type across the whole tenant (as for
+	`PUT /records/{kind}/{id}/tags`). Adds
 	the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
 	in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
 	already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
@@ -26919,7 +26920,8 @@ type Mutation {
 	"""
 	Set the tags of a record.
 	
-	Requires the permission that writes the record (each taggable type declares it). Replaces the
+	Requires the permission that writes the record (each taggable type declares it), across the whole
+	tenant: a permission held only at some units is answered 404. Replaces the
 	record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
 	creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
 	tags per record. Emits `kernel.record_tags_changed`.
@@ -27047,7 +27049,7 @@ type Mutation {
 	"""
 	Test a connection.
 	
-	Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to
+	Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to
 	(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the
 	server's, for the ones not set — and records the result as `last_used_at` / `last_error`.
 	Gives up after 15 seconds.
@@ -30524,7 +30526,9 @@ type Mutation {
 	"""
 	Move an organization unit, with everything below it, under another parent.
 	
-	Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+	Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+	must not give you a permission on the unit that you do not have now (for example one you hold only in
+	the new parent's branch): ask someone who already has it on the unit to move it.
 	
 	REST: `POST /api/v1/organizations/units/{id}/move`. Permission: `organizations.units.write`.
 	"""
@@ -31691,8 +31695,9 @@ type Mutation {
 	"""
 	Try a promotion on sample carts.
 	
-	Requires `promotions.read`. Each cart is computed with the promotion (even while it is a
-	draft or paused) and without it. Nothing is written or held.
+	Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each
+	cart is computed with the promotion (even while it is a draft or paused) and without it.
+	Nothing is written or held.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -32230,7 +32235,9 @@ type Mutation {
 	Set the status of a shipment by hand.
 	
 	Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
-	(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
+	(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with
+	`POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked
+	yet moves only by booking it.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -33224,8 +33231,8 @@ type Mutation {
 	"""
 	Replace the signing secret of an endpoint.
 	
-	Requires `webhooks.manage`. The old secret stops working at once: update the
-	receiver right after. The new secret is shown only once.
+	Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old
+	secret stops working at once: update the receiver right after. The new secret is shown only once.
 	
 	REST: `POST /api/v1/webhooks/{id}/secret`. Permission: `webhooks.manage`.
 	"""
@@ -33616,6 +33623,9 @@ input NewTagInput {
 	A color of the fixed palette; `gray` by default.
 	"""
 	color: String
+	"""
+	At most 500 characters.
+	"""
 	description: String
 	"""
 	1 to 50 characters; unique in the tenant, ignoring case and accents.
@@ -38121,11 +38131,11 @@ A new price of a plan.
 """
 input PriceRequestInput {
 	"""
-	Amount per period (`recurring`) or per unit above `included` (`metered`); not negative.
+	Amount per period; not negative.
 	"""
 	amount: MoneyInput!
 	"""
-	With `metered`: use included each period; default 0.
+	Use included each period: only meaningful for a price by use (not billed yet); default 0.
 	"""
 	included: Int64
 	"""
@@ -38137,11 +38147,12 @@ input PriceRequestInput {
 	"""
 	interval_count: Int
 	"""
-	`recurring` or `metered`.
+	`recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused
+	(`plans.metered_not_billed`).
 	"""
 	kind: String!
 	"""
-	With `metered`: the metered limit charged for, e.g. `kernel.api_requests`.
+	Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit.
 	"""
 	limit_key: String
 	"""
@@ -49374,7 +49385,7 @@ type Query {
 	
 	Requires being able to read the record. The records of every module that point to it — posts
 	using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-	hold. Use it before deleting or making a record private. Ordered by when each pointing row was
+	hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
 	created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
 	adds the total on the first page). Exception: a module that has no paged usage lookup of its own
 	orders its records by a stable key derived from their fields instead of creation time, and such
@@ -49955,8 +49966,8 @@ type Query {
 	"""
 	List the notes of a record.
 	
-	Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest
-	first unless `order=asc`; paged with `limit` / `cursor`.
+	Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
+	the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/kernel/records/{kind}/{id}/notes`.
 	"""
@@ -49989,7 +50000,8 @@ type Query {
 	"""
 	List the types of record that menus, embeds and notes can point to.
 	
-	Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of
+	Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
+	tenant (the types whose notes you can open). To find records of
 	a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
 	reverses it); paged with `limit` / `cursor`.
 	
@@ -61316,7 +61328,7 @@ Changes to a tag; omitted fields stay.
 input TagChangesInput {
 	color: String
 	"""
-	`""` clears it.
+	At most 500 characters; `""` clears it.
 	"""
 	description: String
 	name: String

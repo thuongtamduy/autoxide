@@ -166,6 +166,7 @@ pub mod tenancy {
     };
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
     pub use crate::data::tenancy::config::TenancyConfig;
+    pub use crate::data::tenancy::directory::{DatabaseSweep, TenantDirectory};
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
         TenantDomain, TenantDomains, normalize_domain,
@@ -180,7 +181,9 @@ pub mod tenancy {
     };
     pub use crate::data::tenancy::org_settings::{OrgSetting, OrgSettingCatalog};
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
-    pub use crate::data::tenancy::registry::{DatabaseRegistry, FileStore, PLACEMENT_URL};
+    pub use crate::data::tenancy::registry::{
+        ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
+    };
     pub use crate::data::tenancy::relocate::{
         Merge, RelocateTable, Relocation, RelocationBlocker, RelocationConflict, RelocationContext,
         RelocationInput, RelocationKind, RelocationPlan, RelocationSwitch, RelocationTable,

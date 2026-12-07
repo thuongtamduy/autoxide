@@ -167,15 +167,15 @@ impl FileService {
         Ok(Started { upload, link })
     }
 
-    /// Xác nhận lượt `id`: kiểm object rồi tạo bản ghi. Cần `files.upload`; chỉ người bắt đầu lượt
-    /// (hay người có `files.manage`) thấy lượt.
+    /// Xác nhận lượt `id`: kiểm object rồi tạo bản ghi. Cần `files.upload` (lượt của mình) hay `files.manage` (lượt của
+    /// mọi người), như route và tool khai.
     pub(crate) async fn complete_upload(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
     ) -> Result<Completed, Error> {
-        principal.require(&FILES_UPLOAD)?;
+        principal.require_any(&[&FILES_UPLOAD, &FILES_MANAGE])?;
         // `read_latest()`: lượt vừa ghi chưa tới read replica vẫn thấy, không mở transaction ghi.
         let found = self.uploads.find(&tenant.db().read_latest(), tenant, id).await?;
         let upload = found

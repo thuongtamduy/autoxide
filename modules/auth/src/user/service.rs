@@ -364,12 +364,17 @@ impl UserService {
         realm: Realm,
         email: &str,
     ) -> Result<Option<User>, Error> {
+        let email = autoxide_kernel::unstable::email::normalize(email);
+        // Email rỗng là của mọi tài khoản chỉ có số điện thoại: không tra ra một người.
+        if email.is_empty() {
+            return Ok(None);
+        }
         let row = tenant
             .db()
             .read()
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
-            .filter(UserRow::EMAIL.eq(autoxide_kernel::unstable::email::normalize(email)))
+            .filter(UserRow::EMAIL.eq(email))
             .one()
             .await?;
         Ok(row.map(User::from))

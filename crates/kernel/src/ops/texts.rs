@@ -6,7 +6,7 @@
 //!   text: cannot be replaced). Error codes and error messages can never be replaced: they are a contract with
 //!   machines.
 //! - Namespace `ui.*` for the interface repo: the core only checks the key shape, the length and stores it, at
-//!   most `AUTOXIDE_TEXT_OVERRIDES_UI_MAX` keys per tenant.
+//!   most `AUTOXIDE_TEXT_OVERRIDES_UI_MAX` texts per tenant (each key in each language counts).
 //! - Table `kernel_text_overrides` (tenant level). Checked on save: plain text (no HTML tags), at most 500
 //!   characters, and the set of `{name}` placeholders matches the default text.
 //! - Reading: [`TextOverrides::text`] looks up the tenant's text in an in-memory per-tenant cache (one map,
@@ -58,7 +58,8 @@ pub const TEXTS_MANAGE: Permission = Permission::new(
 
 pub const UI_MAX: Setting = Setting::new(
     "AUTOXIDE_TEXT_OVERRIDES_UI_MAX",
-    "Most interface texts (`ui.*` keys) a tenant may replace (1 to 100000).",
+    "Most interface texts (`ui.*` keys) a tenant may replace, each key in each language counting \
+     once (1 to 100000).",
 )
 .with_default("1000");
 
@@ -396,14 +397,12 @@ async fn set_text(
     }
     if ui {
         let all = state.overrides.all(&tenant).await?;
-        let keys: BTreeSet<&String> = all
-            .keys()
-            .filter(|(_, known)| known.starts_with("ui."))
-            .map(|(_, known)| known)
-            .collect();
+        // Đếm từng câu (ngôn ngữ, khoá): đếm khoá khác nhau thì cùng một khoá viết ở mọi mã ngôn ngữ hợp lệ lách được
+        // trần, bảng và bộ nhớ đệm của khách phình theo số mã ngôn ngữ.
+        let used = all.keys().filter(|(_, known)| known.starts_with("ui.")).count();
         let max = state.overrides.ui_max.get().copied().unwrap_or(1000);
-        if !keys.contains(&key)
-            && <u64 as TryFrom<usize>>::try_from(keys.len()).unwrap_or(u64::MAX) >= max
+        if !all.contains_key(&(locale.clone(), key.clone()))
+            && <u64 as TryFrom<usize>>::try_from(used).unwrap_or(u64::MAX) >= max
         {
             return Err(Error::conflict(
                 "kernel.text_limit_reached",

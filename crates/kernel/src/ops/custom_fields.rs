@@ -627,18 +627,18 @@ async fn save(tenant: &TenantContext, field: &CustomFieldView, insert: bool) -> 
         ("filterable", field.filterable.into()),
         ("personal_data", field.personal_data.into()),
         ("position", field.position.into()),
-        ("active", field.active.into()),
         ("data_type", field.data_type.clone().into()),
         ("updated_at", field.updated_at.into()),
     ];
     if insert {
-        let mut columns = vec!["id", "tenant_id", "target", "key", "created_at"];
+        let mut columns = vec!["id", "tenant_id", "target", "key", "created_at", "active"];
         let mut row: Vec<sea_orm::sea_query::SimpleExpr> = vec![
             field.id.into(),
             tenant.id().as_uuid().into(),
             field.target.clone().into(),
             field.key.clone().into(),
             field.created_at.into(),
+            field.active.into(),
         ];
         for (column, value) in values {
             columns.push(column);
@@ -662,6 +662,34 @@ async fn save(tenant: &TenantContext, field: &CustomFieldView, insert: bool) -> 
         tenant.database().write().execute(&statement).await?;
     }
     Ok(())
+}
+
+/// Turns field `id` on (`on`) or off, only from the opposite state; whether this call changed it. The `active` column
+/// changes only here (not in [`save`]): each change gives back or takes a slot of the plan's limit exactly once, even
+/// when two requests race or read a stale copy.
+pub(crate) async fn switch_active(
+    tenant: &TenantContext,
+    id: Uuid,
+    on: bool,
+) -> Result<bool, Error> {
+    let statement = SqlQuery::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("active"), on)
+        .value(Alias::new("updated_at"), Timestamp::now())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("active")).eq(!on))
+        .to_owned();
+    Ok(tenant.database().write().execute(&statement).await?.rows_affected() == 1)
+}
+
+/// Every field of `tenant` (of `target` when given), read from the latest commit: for a change that decides on the
+/// current state (a read replica may lag behind the change just made).
+pub(crate) async fn list_latest(
+    tenant: &TenantContext,
+    target: Option<&str>,
+) -> Result<Vec<CustomFieldView>, Error> {
+    list_on(tenant.database().fresh_connection(), tenant, target).await
 }
 
 mod erased {
