@@ -140,3 +140,29 @@ async fn so_lieu_theo_ngay_sau_khi_xac_nhan() {
     .await
     .unwrap();
 }
+
+/// Chạy thử trên giỏ của nút khác: người chỉ có `promotions.read` ở A không xem được chương trình (và lý do
+/// từ chối mã) của nút B qua giỏ mẫu — cùng luật với `POST /evaluate`.
+#[tokio::test]
+async fn chay_thu_tren_gio_cua_nut_khac_bi_chan() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let variant = setup.catalog.add(setup.tree.b, 100_000, &[]);
+        running(&setup, body(setup.tree.b, json!({"value_bp": 500}))).await;
+        let id = create(&setup, body(setup.tree.a, json!({}))).await;
+        let mut cart = serde_json::to_value(setup.cart(&[(variant, 2)])).unwrap();
+        cart["org_id"] = json!(setup.tree.b.as_uuid());
+        let (status, found) = call(
+            &setup.app,
+            "POST",
+            &format!("/promotions/{id}/simulate"),
+            "store_a",
+            Some(json!({"carts": [cart]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{found}");
+        assert_eq!(found["code"], "org_out_of_scope");
+    })
+    .await
+    .unwrap();
+}

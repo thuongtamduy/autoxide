@@ -377,3 +377,29 @@ async fn nhap_truc_tiep_can_quyen_xem_nha_cung_cap() {
     .await
     .unwrap();
 }
+
+/// Trả nhà cung cấp hai dòng cùng biến thể với hai giá (hai lô khác giá): mỗi dòng giữ giá của nó,
+/// tổng = Σ số lượng × giá dòng (trước đây giá gom theo biến thể nên cả hai lấy giá dòng sau).
+#[tokio::test]
+async fn tra_nha_cung_cap_hai_dong_cung_bien_the_giu_gia_tung_dong() {
+    TestDatabase::run(async |test| {
+        let (shop, _ledger) = shop_with_ledger(test).await;
+        let tea = shop.catalog.item();
+        let a = shop.tree.a.as_uuid();
+        let supplier = supplier(&shop, "S-DUP").await;
+        let body = json!({"org_id": a, "supplier_id": supplier, "reference": "GRN-DUP",
+                          "lines": [{"variant_id": tea, "quantity": 10, "unit_cost": vnd(150)}]});
+        let (status, made) = call(&shop, "POST", "/receipts", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let back = json!({"org_id": a, "supplier_id": supplier, "reference": "RET-DUP",
+                          "lines": [{"variant_id": tea, "quantity": 2, "unit_cost": vnd(100)},
+                                    {"variant_id": tea, "quantity": 3, "unit_cost": vnd(200)}]});
+        let (status, returned) = call(&shop, "POST", "/supplier-returns", "boss", Some(back)).await;
+        assert_eq!(status, StatusCode::CREATED, "{returned}");
+        assert_eq!(returned["data"]["total"], vnd(800), "{returned}");
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 5);
+        assert_consistent(&shop).await;
+    })
+    .await
+    .unwrap();
+}

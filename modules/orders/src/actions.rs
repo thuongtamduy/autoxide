@@ -5,12 +5,13 @@
 //! đổi `status` đi qua `lifecycle::apply`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
@@ -208,95 +209,128 @@ impl OrdersService {
         self.order(tenant, row.id).await
     }
 
-    /// Một lô đơn `delivered` quá hạn đổi trả của nút, không có hoãn → `completed`.
+    /// Đơn `delivered` quá hạn đổi trả của nút, không có hoãn → `completed`. Duyệt MỌI đơn đã giao theo
+    /// (giờ giao, id) từng trang `BATCH`: đơn chưa tới hạn (hạn đổi trả dài của nút khác) hay đang hoãn chỉ bị bỏ
+    /// qua chứ không chiếm chỗ — trước đây job chỉ đọc `BATCH` đơn cũ nhất nên 100 đơn đang hoãn / chưa tới hạn
+    /// chặn mọi đơn khác của mọi khách.
     pub(crate) async fn complete_delivered(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
-        // tenant-scope: job hoàn tất đơn đã giao của mọi khách; mỗi đơn xử lý qua khách của nó.
-        let due: Vec<(TenantKey, Uuid, Uuid, Option<Timestamp>)> = database
-            .read()
-            .find::<Order>()
-            .filter(Order::STATUS.eq(OrderStatus::Delivered.as_str().to_owned()))
-            .select((Order::TENANT_ID, Order::ID, Order::ORG_ID, Order::DELIVERED_AT))
-            .order_asc(Order::DELIVERED_AT)
-            .limit(BATCH)
-            .all()
-            .await?;
+        let now = crate::service::now();
+        let mut windows: HashMap<(Uuid, Uuid), i64> = HashMap::new();
+        let mut after = None;
         let mut completed = 0;
-        for (tenant_id, id, org, delivered_at) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
-            let policy = self.policy(&tenant, OrgId::from_uuid(org)).await?;
-            let ends =
-                delivered_at.map(|at| at + Duration::from_hours(24 * policy.return_window_days));
-            if ends.is_none_or(|ends| ends > crate::service::now()) {
-                continue;
-            }
-            let held = tenant
-                .db()
-                .read()
-                .find::<CompletionHold>()
-                .filter(CompletionHold::ORDER_ID.eq(id))
-                .one()
-                .await?
-                .is_some();
-            if held {
-                continue;
-            }
-            let transition =
-                Transition::new(OrderStatus::Completed, Cause::System, Actor::system());
-            match self.transition(&tenant, id, &transition, Some(OrderStatus::Delivered)).await {
-                Ok(Applied::Changed) => completed += 1,
-                Ok(Applied::Already(_)) => {}
-                Err(error) => {
-                    tracing::warn!(order_id = %id, code = error.code(), "order not completed")
-                }
-            }
-        }
-        Ok(completed)
-    }
-
-    /// Một lô đơn `confirmed` quá `orders.acceptance_hours` của nút mà cửa hàng chưa nhận →
-    /// huỷ (`seller_not_accepted`), hoàn tiền tự động.
-    pub(crate) async fn expire_unaccepted(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
-        // tenant-scope: job huỷ đơn cửa hàng không nhận kịp của mọi khách; mỗi đơn xử lý qua khách của nó.
-        let due: Vec<(TenantKey, Uuid, Uuid, Option<Timestamp>)> = database
-            .read()
-            .find::<Order>()
-            .filter(Order::STATUS.eq(OrderStatus::Confirmed.as_str().to_owned()))
-            .filter(Order::CHANNEL.eq("web".to_owned()))
-            .select((Order::TENANT_ID, Order::ID, Order::ORG_ID, Order::CONFIRMED_AT))
-            .order_asc(Order::CONFIRMED_AT)
-            .limit(BATCH)
-            .all()
+        loop {
+            let due = sweep_page(
+                database,
+                OrderStatus::Delivered,
+                Order::DELIVERED_AT,
+                Cond::all(),
+                now,
+                after,
+            )
             .await?;
-        let mut cancelled = 0;
-        for (tenant_id, id, org, confirmed_at) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
-            let policy = self.policy(&tenant, OrgId::from_uuid(org)).await?;
-            if policy.acceptance_hours == 0 {
-                continue;
-            }
-            let ends = confirmed_at.map(|at| at + Duration::from_hours(policy.acceptance_hours));
-            if ends.is_none_or(|ends| ends > crate::service::now()) {
-                continue;
-            }
-            let transition =
-                Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
-                    .reason("seller_not_accepted")
-                    .refund_paid(0);
-            match self.transition(&tenant, id, &transition, Some(OrderStatus::Confirmed)).await {
-                Ok(Applied::Changed) => {
-                    cancelled += 1;
-                    // Lượt hoàn đã ghi cùng transaction huỷ: lỗi gửi không cắt ngang cả lô (job gửi lại).
-                    if let Err(error) = self.send_order_refunds(&tenant, id).await {
-                        tracing::warn!(order_id = %id, code = error.code(), "refunds of a cancelled order not sent yet");
+            let full = due.len() == usize::try_from(BATCH).unwrap_or(usize::MAX);
+            after = due.last().map(|(_, id, _, at)| (*at, *id));
+            for (tenant_id, id, org, delivered_at) in due {
+                let tenant =
+                    self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+                let days = match windows.get(&(tenant_id.as_uuid(), org)) {
+                    Some(days) => *days,
+                    None => {
+                        let days =
+                            self.policy(&tenant, OrgId::from_uuid(org)).await?.return_window_days;
+                        windows.insert((tenant_id.as_uuid(), org), days);
+                        days
+                    }
+                };
+                if delivered_at + Duration::from_hours(24 * days) > now {
+                    continue;
+                }
+                let held = tenant
+                    .db()
+                    .read()
+                    .find::<CompletionHold>()
+                    .filter(CompletionHold::ORDER_ID.eq(id))
+                    .one()
+                    .await?
+                    .is_some();
+                if held {
+                    continue;
+                }
+                let transition =
+                    Transition::new(OrderStatus::Completed, Cause::System, Actor::system());
+                match self.transition(&tenant, id, &transition, Some(OrderStatus::Delivered)).await
+                {
+                    Ok(Applied::Changed) => completed += 1,
+                    Ok(Applied::Already(_)) => {}
+                    Err(error) => {
+                        tracing::warn!(order_id = %id, code = error.code(), "order not completed")
                     }
                 }
-                Ok(Applied::Already(_)) => {}
-                Err(error) => {
-                    tracing::warn!(order_id = %id, code = error.code(), "unaccepted order not cancelled")
-                }
+            }
+            if !full {
+                return Ok(completed);
             }
         }
-        Ok(cancelled)
+    }
+
+    /// Đơn `confirmed` (kênh web) quá `orders.acceptance_hours` của nút mà cửa hàng chưa nhận → huỷ
+    /// (`seller_not_accepted`), hoàn tiền tự động. Duyệt mọi đơn như [`complete_delivered`](Self::complete_delivered):
+    /// nút tắt hạn nhận (`0`) hay chưa tới hạn không chặn đơn của nút khác.
+    pub(crate) async fn expire_unaccepted(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
+        let now = crate::service::now();
+        let mut hours: HashMap<(Uuid, Uuid), i64> = HashMap::new();
+        let mut after = None;
+        let mut cancelled = 0;
+        loop {
+            let due = sweep_page(
+                database,
+                OrderStatus::Confirmed,
+                Order::CONFIRMED_AT,
+                Cond::all().with(Order::CHANNEL.eq("web".to_owned())),
+                now,
+                after,
+            )
+            .await?;
+            let full = due.len() == usize::try_from(BATCH).unwrap_or(usize::MAX);
+            after = due.last().map(|(_, id, _, at)| (*at, *id));
+            for (tenant_id, id, org, confirmed_at) in due {
+                let tenant =
+                    self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+                let limit = match hours.get(&(tenant_id.as_uuid(), org)) {
+                    Some(limit) => *limit,
+                    None => {
+                        let limit =
+                            self.policy(&tenant, OrgId::from_uuid(org)).await?.acceptance_hours;
+                        hours.insert((tenant_id.as_uuid(), org), limit);
+                        limit
+                    }
+                };
+                if limit == 0 || confirmed_at + Duration::from_hours(limit) > now {
+                    continue;
+                }
+                let transition =
+                    Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
+                        .reason("seller_not_accepted")
+                        .refund_paid(0);
+                match self.transition(&tenant, id, &transition, Some(OrderStatus::Confirmed)).await
+                {
+                    Ok(Applied::Changed) => {
+                        cancelled += 1;
+                        // Lượt hoàn đã ghi cùng transaction huỷ: lỗi gửi không cắt ngang cả lô (job gửi lại).
+                        if let Err(error) = self.send_order_refunds(&tenant, id).await {
+                            tracing::warn!(order_id = %id, code = error.code(), "refunds of a cancelled order not sent yet");
+                        }
+                    }
+                    Ok(Applied::Already(_)) => {}
+                    Err(error) => {
+                        tracing::warn!(order_id = %id, code = error.code(), "unaccepted order not cancelled")
+                    }
+                }
+            }
+            if !full {
+                return Ok(cancelled);
+            }
+        }
     }
 
     /// Việc thanh toán còn hạn của đơn chờ thanh toán (gửi lại link); lượt thu chưa tạo được lúc
@@ -416,4 +450,40 @@ impl crate::api::OrderHolds for OrdersService {
             .await?;
         transaction.commit().await
     }
+}
+
+/// Một trang (khách, đơn, nút, mốc) của các đơn ở `status` có mốc `column` đã qua (`< now`; đơn chưa có mốc bị bỏ),
+/// sắp theo (mốc, id), sau `after` (keyset), thêm điều kiện `extra`. Mọi khách của database.
+async fn sweep_page(
+    database: &AllTenants<'_>,
+    status: OrderStatus,
+    column: Col<Order, Option<Timestamp>>,
+    extra: Cond<Order>,
+    now: Timestamp,
+    after: Option<(Timestamp, Uuid)>,
+) -> Result<Vec<(TenantKey, Uuid, Uuid, Timestamp)>, Error> {
+    // tenant-scope: job hệ thống duyệt đơn của mọi khách; mỗi đơn xử lý qua khách của nó.
+    let read = database.read();
+    let mut query = read
+        .find::<Order>()
+        .filter(Order::STATUS.eq(status.as_str().to_owned()))
+        .filter(column.lt(Some(now)))
+        .filter(extra);
+    if let Some((at, id)) = after {
+        // `mốc >= at` riêng (ngoài `OR`): database nhảy thẳng tới điểm con trỏ trên index (trạng thái, mốc, id) thay vì
+        // quét lại từ đầu mỗi trang (như `Find::page_by` của kernel).
+        query = query.filter(column.gte(Some(at))).filter(
+            Cond::any()
+                .with(column.gt(Some(at)))
+                .with(Cond::all().with(column.eq(Some(at))).with(Order::ID.gt(id))),
+        );
+    }
+    let rows: Vec<(TenantKey, Uuid, Uuid, Option<Timestamp>)> = query
+        .select((Order::TENANT_ID, Order::ID, Order::ORG_ID, column))
+        .order_asc(column)
+        .order_asc(Order::ID)
+        .limit(BATCH)
+        .all()
+        .await?;
+    Ok(rows.into_iter().filter_map(|(tenant, id, org, at)| Some((tenant, id, org, at?))).collect())
 }

@@ -508,6 +508,15 @@ impl OrdersService {
             );
         }
         for (index, line) in cart.lines.iter().enumerate() {
+            // Khoá dòng POS là biến thể: hai dòng cùng biến thể làm thuế của dòng sau gắn nhầm vào dòng đầu (dòng sau
+            // mất thuế). Gộp số lượng vào một dòng.
+            if cart.lines[..index].iter().any(|earlier| earlier.variant_id == line.variant_id) {
+                problems.push(FieldError::new(
+                    format!("lines[{index}].variant_id"),
+                    "duplicate",
+                    "each variant once; put the whole quantity on one line",
+                ));
+            }
             if !(1..=self.config.line_max_quantity).contains(&line.quantity) {
                 problems.push(
                     FieldError::new(

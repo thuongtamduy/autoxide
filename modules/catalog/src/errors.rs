@@ -154,6 +154,16 @@ pub(crate) fn variant_required() -> Error {
     )
 }
 
+pub(crate) fn variant_in_bundle(variant: Uuid, bundle: Uuid) -> Error {
+    Error::conflict(
+        "catalog.variant_in_bundle",
+        "The variant `{variant}` is a component of the bundle variant `{bundle}`. Remove it from the \
+         bundle (`PUT /api/v1/catalog/variants/{bundle}/components`) or delete the bundle first.",
+    )
+    .with_param("variant", variant)
+    .with_param("bundle", bundle)
+}
+
 /// Website không có sản phẩm đang bán với slug này ở ngôn ngữ hỏi.
 pub(crate) fn product_slug_not_found(slug: &str) -> Error {
     Error::not_found(

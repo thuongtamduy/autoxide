@@ -242,8 +242,11 @@ impl CatalogService {
                 let visible = product.status == "active" && !amounts.is_empty() && !is_hidden;
                 let min = amounts.iter().map(|price| price.amount.minor()).min().unwrap_or(0);
                 let max = amounts.iter().map(|price| price.amount.minor()).max().unwrap_or(0);
+                // Giá gạch đi cùng giá "từ" (`min`): chỉ lấy của chính biến thể có giá thấp nhất. Lấy giá gạch cao
+                // nhất của mọi biến thể (có thể của biến thể đắt hơn) thì thẻ báo mức giảm không có thật.
                 let compare_at = amounts
                     .iter()
+                    .filter(|price| price.amount.minor() == min)
                     .filter_map(|price| price.compare_at.map(|money| money.minor()))
                     .filter(|compare| *compare > min)
                     .max();

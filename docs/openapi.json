@@ -139984,7 +139984,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors`. Code `bookings.org_required` when you work in several units and gave no `org_id`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `bookings.org_required` when you work in several units and gave no `org_id`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -140203,7 +140203,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -146625,7 +146625,7 @@
                 }
               }
             },
-            "description": "The product was on sale before; archive it instead; code `catalog.product_not_deletable`."
+            "description": "The product was on sale before; archive it instead; code `catalog.product_not_deletable`. One of its variants is a component of a bundle; code `catalog.variant_in_bundle`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -152271,7 +152271,7 @@
                 }
               }
             },
-            "description": "It is the last variant of the product; code `catalog.last_variant`."
+            "description": "It is the last variant of the product (`catalog.last_variant`), or a component of a bundle (`catalog.variant_in_bundle`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -269221,7 +269221,7 @@
     },
     "/api/v1/promotions/promotions/{id}/simulate": {
       "post": {
-        "description": "Requires `promotions.read`. Each cart is computed with the promotion (even while it is a\ndraft or paused) and without it. Nothing is written or held.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each\ncart is computed with the promotion (even while it is a draft or paused) and without it.\nNothing is written or held.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "promotions_simulate_promotion",
         "parameters": [
           {
@@ -269299,7 +269299,7 @@
                 }
               }
             },
-            "description": "Missing `promotions.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `promotions.read` (code `permission_denied`), or a cart sells at a unit outside your scope (code `org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

@@ -576,6 +576,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="catalog.too_many_ids"></a>`catalog.too_many_ids` | [422](#status-422) | Ask for at most {max} ids at a time. | Mỗi lần hỏi tối đa {max} ID. |
 | <a id="catalog.transfer_not_found"></a>`catalog.transfer_not_found` | [404](#status-404) | There is no import or export `{id}` of yours. | Không có lần nhập hay xuất `{id}` nào của bạn. |
 | <a id="catalog.unsupported_locale"></a>`catalog.unsupported_locale` | [422](#status-422) | The language `{locale}` is not one of the languages configured for products. | Ngôn ngữ `{locale}` không có trong các ngôn ngữ cấu hình cho sản phẩm. |
+| <a id="catalog.variant_in_bundle"></a>`catalog.variant_in_bundle` | [409](#status-409) | The variant `{variant}` is a component of the bundle variant `{bundle}`. Remove it from the bundle (`PUT /api/v1/catalog/variants/{bundle}/components`) or delete the bundle first. | Biến thể `{variant}` là thành phần của combo `{bundle}`. Hãy bỏ nó khỏi combo (`PUT /api/v1/catalog/variants/{bundle}/components`) hay xoá combo trước. |
 | <a id="catalog.variant_not_found"></a>`catalog.variant_not_found` | [404](#status-404) | There is no variant `{id}` in your scope. | Không có biến thể `{id}` trong phạm vi của bạn. |
 
 ## Module `comments`
