@@ -84,12 +84,8 @@ impl<A: Access> Tx<A> {
         R::Scope: AcceptedBy<A>,
     {
         let tenant = tenant_of_handle::<Self, R>(self);
-        let mut template = Query::insert();
-        template.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
-        let per_statement = rows_per_statement(R::COLUMNS.len());
-        let mut chunks: Vec<Chunk> = Vec::new();
-        let mut current = Chunk { statement: template.clone(), rows: 0 };
         let mut error = scope_error::<R>(&self.access);
+        let mut values = Vec::new();
         for row in rows {
             if let (Some(tenant), Some(owner)) = (tenant, row.tenant_of())
                 && owner != tenant
@@ -101,24 +97,18 @@ impl<A: Access> Tx<A> {
                     ))
                 });
             }
-            // Lô đang gom đầy thì cất đi và mở lô mới từ câu mẫu (bảng + cột, chưa có dòng).
-            if current.rows == per_statement {
-                let full =
-                    std::mem::replace(&mut current, Chunk { statement: template.clone(), rows: 0 });
-                chunks.push(full);
-            }
-            current.rows += 1;
-            let values: Vec<sea_query::Expr> =
-                row.values().into_iter().map(|value| sea_query::Expr::val(value.0)).collect();
-            // Chỉ lỗi khi số giá trị khác số cột; derive sinh cả hai từ cùng danh sách trường.
-            if let Err(failure) = current.statement.values(values) {
-                error.get_or_insert_with(|| Error::internal(failure.to_string()));
-            }
+            values.push(row.values().into_iter().map(|value| value.0).collect());
         }
-        if current.rows > 0 {
-            chunks.push(current);
+        Insert {
+            tx: self,
+            rows: values,
+            conflict: None,
+            update_target: None,
+            error,
+            tenant,
+            guarded: false,
+            _marker: PhantomData,
         }
-        Insert { tx: self, chunks, error, tenant, guarded: false, _marker: PhantomData }
     }
 
     /// `UPDATE` rows of `R` (filtered by tenant on a tenant handle); needs at least one `set`.
@@ -175,8 +165,13 @@ const INSERT_SAVEPOINT: &str = "kernel_insert_many";
 #[non_exhaustive]
 pub struct Insert<'t, A, R> {
     tx: &'t Tx<A>,
-    // Một câu cho mỗi lô ≤ `MAX_INSERT_PARAMETERS` giá trị; rỗng khi không có dòng.
-    chunks: Vec<Chunk>,
+    // Giá trị của từng dòng, theo thứ tự `R::COLUMNS`. Câu `INSERT` (mỗi lô ≤ `MAX_INSERT_PARAMETERS` giá trị) dựng
+    // lúc `exec`, khi đã biết mệnh đề `ON CONFLICT`.
+    rows: Vec<Vec<sea_query::Value>>,
+    conflict: Option<OnConflict>,
+    // Cột đích của một upsert có `DO UPDATE` (`on_conflict_update` / `on_conflict_set`): hai dòng cùng khoá trong một
+    // lệnh bị từ chối trước khi gửi (Postgres báo lỗi, SQLite thì cập nhật hai lần).
+    update_target: Option<Vec<&'static str>>,
     error: Option<Error>,
     tenant: Option<uuid::Uuid>,
     guarded: bool,
@@ -226,6 +221,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         update: [Updated<R>; M],
     ) -> Self {
         self.refuse_empty_update(M);
+        self.update_target = Some(target.iter().map(|c| c.name).collect());
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         conflict.update_columns(update.iter().map(|c| Alias::new(c.name)));
         if let Some(tenant) = self.tenant {
@@ -249,6 +245,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         set: [Assignment<R>; M],
     ) -> Self {
         self.refuse_empty_update(M);
+        self.update_target = Some(target.iter().map(|c| c.name).collect());
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         for assignment in set {
             if self.error.is_none() {
@@ -280,18 +277,68 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
 
     // Mỗi lô mang cùng mệnh đề `ON CONFLICT`.
     fn set_conflict(&mut self, conflict: &OnConflict) {
-        for chunk in &mut self.chunks {
-            chunk.statement.on_conflict(conflict.clone());
-        }
+        self.conflict = Some(conflict.clone());
     }
 
-    /// Runs it; the number of rows inserted or updated (summed over the statements of a long list).
-    pub async fn exec(self) -> Result<u64, Error> {
-        if let Some(error) = self.error {
+    // Lỗi khi hai dòng của một upsert `DO UPDATE` trùng khoá đích: một lệnh không cập nhật một dòng hai lần. Postgres
+    // từ chối (`ON CONFLICT DO UPDATE command cannot affect row a second time`), SQLite thì áp lần lượt — kernel báo
+    // cùng một lỗi trên cả hai, kể cả khi hai dòng rơi vào hai lô khác nhau.
+    fn duplicate_key(&self) -> Option<Error> {
+        let target = self.update_target.as_ref()?;
+        let positions: Vec<usize> = target
+            .iter()
+            .filter_map(|name| R::COLUMNS.iter().position(|column| column == name))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        self.rows.iter().find_map(|row| {
+            let key: Vec<&sea_query::Value> =
+                positions.iter().filter_map(|&index| row.get(index)).collect();
+            // Khoá có NULL không va chạm trong unique index (cả hai database): không tính là trùng.
+            if key.iter().any(|value| **value == value.as_null()) {
+                return None;
+            }
+            let key: Vec<String> = key.iter().map(|value| format!("{value:?}")).collect();
+            (!seen.insert(key)).then(|| {
+                Error::internal(format!(
+                    "upsert into `{}`: two rows have the same ({}); merge them before sending",
+                    R::TABLE,
+                    target.join(", ")
+                ))
+            })
+        })
+    }
+
+    // Các câu `INSERT`, mỗi câu ≤ `MAX_INSERT_PARAMETERS` giá trị, cùng mệnh đề `ON CONFLICT`.
+    fn chunks(&self) -> Result<Vec<Chunk>, Error> {
+        let mut template = Query::insert();
+        template.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
+        let per_statement = usize::try_from(rows_per_statement(R::COLUMNS.len())).unwrap_or(1);
+        let mut chunks = Vec::new();
+        for rows in self.rows.chunks(per_statement) {
+            let mut statement = template.clone();
+            for row in rows {
+                let values = row.iter().cloned().map(sea_query::Expr::val);
+                // Chỉ lỗi khi số giá trị khác số cột; derive sinh cả hai từ cùng danh sách trường.
+                statement.values(values).map_err(|failure| Error::internal(failure.to_string()))?;
+            }
+            if let Some(conflict) = &self.conflict {
+                statement.on_conflict(conflict.clone());
+            }
+            chunks.push(Chunk { statement, rows: rows.len() as u64 });
+        }
+        Ok(chunks)
+    }
+
+    /// Runs it; the number of rows inserted or updated (summed over the statements of a long list). An upsert that
+    /// updates on a collision (`on_conflict_update`, `on_conflict_set`) refuses two rows with the same target key, on
+    /// both databases.
+    pub async fn exec(mut self) -> Result<u64, Error> {
+        if let Some(error) = self.error.take().or_else(|| self.duplicate_key()) {
             return Err(error);
         }
+        let chunks = self.chunks()?;
         let connection = self.tx.connection();
-        match self.chunks.as_slice() {
+        match chunks.as_slice() {
             [] => Ok(0),
             // Một câu không có điều kiện khách: database tự bảo đảm câu đó trọn vẹn hay không có gì.
             [chunk] if !self.guarded => run_chunk(&connection, chunk, false).await,

@@ -267,3 +267,57 @@ async fn bien_mot_cau_day_cong_mot_dong() {
     .await
     .unwrap();
 }
+
+/// Upsert `DO UPDATE` có hai dòng cùng khoá đích trong một lệnh: cùng một lỗi rõ trên cả hai database, không gửi gì
+/// (Postgres từng báo lỗi riêng của nó, SQLite thì cập nhật hai lần) — kể cả khi hai dòng nằm ở hai lô khác nhau.
+/// `DO NOTHING` vẫn nhận (dòng sau bị bỏ qua như va chạm thường).
+#[tokio::test]
+async fn upsert_hai_dong_cung_khoa_trong_mot_lenh_bi_tu_choi_nhu_nhau() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        let key = TenantKey::new(a.id());
+        let row = |n: u128, code: &str, amount: i64| Bulk {
+            id: Uuid::from_u128(0xA0 + n),
+            tenant_id: key,
+            code: code.to_owned(),
+            amount,
+        };
+        let tx = a.db().begin_write().await.unwrap();
+        let twice = vec![row(1, "x", 1), row(2, "y", 1), row(3, "x", 5)];
+        let error = tx
+            .insert_many(twice.clone())
+            .on_conflict_set(
+                [Bulk::CODE.key()],
+                [Bulk::AMOUNT.set_to(Bulk::AMOUNT.expr() + Expr::value(1))],
+            )
+            .exec()
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("same (code)"), "{error}");
+        let error = tx
+            .insert_many(twice.clone())
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .exec()
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("same (code)"), "{error}");
+        // Hai lô: 2 500 dòng mỗi câu, dòng trùng ở câu thứ hai.
+        let mut long: Vec<Bulk> = rows(&a, "l", 1).into_iter().take(3_000).collect();
+        long.push(Bulk { id: Uuid::from_u128(0xFFFF_0000), ..long[0].clone() });
+        let split = tx
+            .insert_many(long)
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .exec()
+            .await;
+        assert!(split.is_err());
+        assert_eq!(
+            tx.insert_many(twice).on_conflict_do_nothing([Bulk::CODE.key()]).exec().await.unwrap(),
+            2
+        );
+        tx.commit().await.unwrap();
+        assert_eq!(count(&a).await, 2, "nothing of the refused upserts was written");
+    })
+    .await
+    .unwrap();
+}

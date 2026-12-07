@@ -278,3 +278,16 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
     .await
     .unwrap();
 }
+
+/// `where_installed_modules`: đúng các module chỉ áp nơi đã cài (module tắt), theo thứ tự đăng ký — test kit dùng nó
+/// trong khoá bộ nhớ đệm của database mẫu.
+#[test]
+fn liet_ke_module_chi_ap_noi_da_cai() {
+    let migrator = Migrator::new(vec![
+        ModuleMigrations::new("notes", notes()),
+        ModuleMigrations::new("tags", tags()).where_installed(),
+    ])
+    .unwrap();
+    assert_eq!(migrator.where_installed_modules(), ["tags"]);
+    assert!(self::migrator().where_installed_modules().is_empty());
+}
