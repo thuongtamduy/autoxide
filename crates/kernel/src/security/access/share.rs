@@ -54,7 +54,8 @@ impl ShareRelation {
 /// permission needed to manage its shares, and its relations.
 ///
 /// ```
-/// use autoxide_kernel::access::{Permission, ShareKind, ShareRelation};
+/// use autoxide_kernel::access::Permission;
+/// use autoxide_kernel::unstable::access::{ShareKind, ShareRelation};
 ///
 /// const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.");
 /// const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
