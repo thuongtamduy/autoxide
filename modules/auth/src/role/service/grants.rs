@@ -316,6 +316,18 @@ pub(crate) async fn covers_all<H: Handle<Access = InTenant> + autoxide_kernel::d
     Ok(true)
 }
 
+/// `actor` giữ `permission` ở nút gốc `root` của khách của họ, ít nhất rộng bằng độ sâu `needed` — dùng khi trao quyền
+/// sang khách KHÁC (cấp hỗ trợ, xin vào khách): phạm vi ở khách khác không tương ứng nút nào của khách mình, nên quyền
+/// chỉ ở một nhánh của khách mình không đủ để trao quyền đó ở gốc khách khác. So cả độ sâu, không chỉ tên.
+pub(crate) fn covers_at_root(
+    actor: &Principal,
+    root: OrgId,
+    permission: &str,
+    needed: Scope,
+) -> bool {
+    actor_covers(actor, root, &[root], permission, needed)
+}
+
 /// `actor` bỏ được lệnh cấm `permission` không. Cấm có hiệu lực ở cả khách (thắng mọi role, mọi nút), nên
 /// bỏ cấm mở lại `permission` ở mọi nút người giữ có grant: người bỏ phải có nó ở độ sâu `tenant`, không bị
 /// rào — không chỉ có TÊN permission ở một nhánh (P16). Permission nằm ngoài rào của

@@ -132,6 +132,26 @@ impl DelegationService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
+        // Uỷ quyền trao quyền của role ở khách con cho mọi người giữ role đó: người cấp phải có mọi permission của role ở
+        // gốc khách mình, ít nhất rộng bằng role cho (như khi gán role), không thì 403 `auth.role_beyond_you`. Phần nằm
+        // ngoài rào của khách mình coi như có: không ai trong khách có nó, và rào của khách con đã gồm rào này nên nó
+        // không lọt sang (admin của khách có rào vẫn uỷ quyền được role `admin`).
+        let parent_root = root_of(parent.id());
+        let covers = |name: &str, scope: autoxide_kernel::access::Scope| {
+            principal.outside_guardrail(name)
+                || crate::role::covers_at_root(principal, parent_root, name, scope)
+        };
+        let granted = crate::role::role_grants(parent, &[input.role_id]).await?;
+        let covered = match granted.get(&input.role_id) {
+            Some((true, _)) => self.catalog.iter().all(|permission| {
+                covers(permission.name(), autoxide_kernel::access::Scope::Tenant)
+            }),
+            Some((false, rules)) => rules.grants.iter().all(|(name, scope)| covers(name, *scope)),
+            None => false,
+        };
+        if !covered {
+            return Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id));
+        }
         let row = DelegationRow {
             tenant_id: TenantKey::new(parent.id()),
             id: Uuid::now_v7(),
