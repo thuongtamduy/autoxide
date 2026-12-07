@@ -548,6 +548,42 @@ async fn job_bi_cat_moi_lan_vao_dead_letter_queue() {
     .unwrap();
 }
 
+/// Cắt lúc job đã bị worker khác nhận lại (giữ hết hạn của worker này, worker khác đang giữ): không đụng giữ của
+/// worker kia — job không chạy chồng.
+#[tokio::test]
+async fn cat_khi_worker_khac_da_nhan_lai_khong_dung_giu_cua_no() {
+    TestDatabase::run(async |test| {
+        let (database, modules, recorder) = setup(test, Vec::new()).await;
+        let id = enqueue(&database, "slow", EnqueueOptions::default()).await.unwrap();
+        let backend = database.write().get_database_backend();
+        let until = Timestamp::now() + SignedDuration::from_mins(5);
+
+        run_then_cut_off(&modules, async || {
+            if pending_attempts(&modules).await != [(id, 1)] {
+                return false;
+            }
+            // Giả lập worker khác đã nhận lại job (như khi giữ của worker này hết hạn).
+            let sql = "UPDATE reports_jobs SET claimed_by = $1, claimed_until = $2 WHERE id = $3";
+            let values = ["other-worker".into(), until.into(), id.into()];
+            let update = autoxide_kernel::database::statement(backend, sql, values);
+            database.write().execute_raw(update).await.unwrap();
+            true
+        })
+        .await;
+
+        assert!(recorder.runs.lock().unwrap().is_empty());
+        assert_eq!(modules.worker(1).unwrap().run_once().await.unwrap(), 0);
+        let sql = "SELECT COUNT(*) FROM reports_jobs \
+                   WHERE id = $1 AND claimed_by = $2 AND claimed_until > $3";
+        let values = [id.into(), "other-worker".into(), Timestamp::now().into()];
+        let query = autoxide_kernel::database::statement(backend, sql, values);
+        let row = database.write().query_one_raw(query).await.unwrap().unwrap();
+        assert_eq!(row.try_get_by_index::<i64>(0).unwrap(), 1);
+    })
+    .await
+    .unwrap();
+}
+
 /// Cắt lúc job đã ghi kết quả (đã vào dead-letter queue, móc `gave_up` đang chạy): job không bị đưa trở lại hàng đợi.
 #[tokio::test]
 async fn cat_sau_khi_job_ghi_ket_qua_khong_dua_lai_hang_doi() {
