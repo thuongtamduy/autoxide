@@ -138,6 +138,57 @@ async fn chi_tra_san_pham_dang_ban() {
     .unwrap();
 }
 
+/// Giá gạch của thẻ đi cùng giá "từ": của chính biến thể rẻ nhất. Biến thể đắt hơn có giá gạch không làm thẻ báo
+/// "100.000 thay vì 300.000" (mức giảm không có thật).
+#[tokio::test]
+async fn gia_gach_cua_the_la_cua_bien_the_re_nhat() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let list = price_list(&app, tree.chain).await;
+        let (product, small) = create_product(&app, "boss", tree.chain, "TEE-M", "Áo thun").await;
+        let options = json!({"options": [
+            {"names": {"vi": "Cỡ"}, "values": [{"labels": {"vi": "M"}}, {"labels": {"vi": "L"}}]},
+        ]});
+        let (status, made) =
+            call(&app, "PUT", &format!("/products/{product}/options"), "boss", Some(options)).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        let l = made["data"]["options"][0]["values"][1]["id"].clone();
+        let body = json!({"sku": "TEE-L", "option_value_ids": [l]});
+        let (status, made) =
+            call(&app, "POST", &format!("/products/{product}/variants"), "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let large = made["data"]["id"].as_str().unwrap().to_owned();
+        let body = json!({"reference": "tee", "prices": [
+            {"variant_id": small, "amount": vnd(100_000)},
+            {"variant_id": large, "amount": vnd(200_000), "compare_at": vnd(300_000)},
+        ]});
+        let (status, added) =
+            call(&app, "POST", &format!("/price-lists/{list}/prices"), "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{added}");
+        activate(&app, &product).await;
+        drain(&app).await;
+        let site = tree.chain.as_uuid();
+        let (_, listed, _) = public(&app, &format!("/products?locale=vi&site={site}"), None).await;
+        let card = &listed["data"][0];
+        assert_eq!((&card["price_from"], &card["price_to"]), (&vnd(100_000), &vnd(200_000)));
+        assert_eq!(card["compare_at"], Value::Null, "{card}");
+
+        // Biến thể rẻ nhất có giá gạch thật: thẻ hiện nó.
+        let body = json!({"reference": "tee-sale", "prices": [
+            {"variant_id": small, "amount": vnd(90_000), "compare_at": vnd(120_000)},
+        ]});
+        let (status, added) =
+            call(&app, "POST", &format!("/price-lists/{list}/prices"), "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{added}");
+        drain(&app).await;
+        let (_, listed, _) = public(&app, &format!("/products?locale=vi&site={site}"), None).await;
+        let card = &listed["data"][0];
+        assert_eq!((&card["price_from"], &card["compare_at"]), (&vnd(90_000), &vnd(120_000)));
+    })
+    .await
+    .unwrap();
+}
+
 /// Lọc theo danh mục (gồm danh mục con), thuộc tính lọc được, khoảng giá; sắp theo giá.
 #[tokio::test]
 async fn loc_theo_thuoc_tinh_va_khoang_gia() {

@@ -286,6 +286,90 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
     .unwrap();
 }
 
+/// Hàng đang bán trở thành không đạt SAU khi mở bán (danh mục bị gắn quy tắc hàng cấm, giấy tờ bị gỡ): hệ thống
+/// dừng bán (`inactive`) trong cùng lệnh — không còn ở website, `dyn Catalog` không còn báo `active` nên đơn hàng
+/// không bán được.
+#[tokio::test]
+async fn hang_dang_ban_thanh_khong_dat_thi_dung_ban() {
+    use super::public::{drain, names, on_sale, price_list, public};
+    use crate::api::{Catalog, ProductStatus};
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        load_pack(&app).await;
+        let list = price_list(&app, tree.chain).await;
+        let fireworks = category(&app, "Pháo").await;
+        let (product, variant) =
+            on_sale(&app, &list, tree.chain, "BANG-2", "Pháo hoa", 100_000).await;
+        in_category(&app, &product, &fireworks).await;
+        drain(&app).await;
+        let site = tree.chain.as_uuid();
+        let uri = format!("/products?locale=vi&site={site}");
+        let (_, listed, _) = public(&app, &uri, None).await;
+        assert_eq!(names(&listed), vec!["Pháo hoa"]);
+
+        // Danh mục bị gắn quy tắc hàng cấm khi sản phẩm đang bán.
+        let body = json!({"rule_codes": ["firecrackers"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{fireworks}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, got) = call(&app, "GET", &format!("/products/{product}"), "boss", None).await;
+        assert_eq!(
+            (got["data"]["readiness"].as_str(), got["data"]["status"].as_str()),
+            (Some("restricted"), Some("inactive")),
+            "{got}"
+        );
+        drain(&app).await;
+        let (_, listed, _) = public(&app, &uri, None).await;
+        assert_eq!(names(&listed), Vec::<String>::new());
+        let (status, _, _) =
+            public(&app, &format!("/products/by-slug/phao-hoa?locale=vi&site={site}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let catalog = app.api::<dyn Catalog>().unwrap();
+        let id: uuid::Uuid = variant.parse().unwrap();
+        let snapshot = catalog.variants(&app.default_tenant(), &[id], None).await.unwrap();
+        assert_eq!(snapshot[0].status, ProductStatus::Inactive);
+        // Mở bán lại vẫn bị chặn.
+        let (status, problem) = publish(&app, &product).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("catalog.prohibited_goods"))
+        );
+
+        // Hàng có điều kiện đang bán mà giấy tờ bị gỡ: cũng dừng bán.
+        let drugs = category(&app, "Thuốc").await;
+        let body = json!({"rule_codes": ["medicines"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{drugs}/restrictions"), "boss", Some(body))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (medicine, _) = create_product(&app, "boss", tree.a, "DRUG-2", "Thuốc ho").await;
+        in_category(&app, &medicine, &drugs).await;
+        let today = Timestamp::now().date_utc();
+        let documents = format!("/products/{medicine}/documents");
+        let valid = json!({
+            "document_type": "pharmacy_business_certificate", "number": "03/ĐKKDD", "issued_by": "Sở Y tế",
+            "issued_on": today.checked_sub_days(10).unwrap(), "expires_on": today.checked_add_days(365).unwrap(),
+        });
+        let (status, made) = call(&app, "POST", &documents, "boss", Some(valid)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let (status, sold) = publish(&app, &medicine).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        let id = made["data"]["id"].as_str().unwrap();
+        let (status, _) = call(&app, "DELETE", &format!("{documents}/{id}"), "boss", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, got) = call(&app, "GET", &format!("/products/{medicine}"), "boss", None).await;
+        assert_eq!(
+            (got["data"]["readiness"].as_str(), got["data"]["status"].as_str()),
+            (Some("missing_documents"), Some("inactive")),
+            "{got}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
 /// `after.readiness` của event `catalog.product_updated` ghi sau cùng.
 async fn last_updated_readiness(app: &autoxide_testkit::TestApp) -> String {
     use autoxide_kernel::db::Queries as _;

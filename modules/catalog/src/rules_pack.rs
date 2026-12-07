@@ -278,7 +278,7 @@ impl JobHandler for RefreshDocuments {
         for (tenant, products) in by_tenant {
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
             let transaction = tenant.db().begin_write().await?;
-            self.0.refresh_readiness(&transaction, &products).await?;
+            self.0.refresh_readiness(&transaction, &tenant, &products).await?;
             transaction.commit().await?;
         }
         Ok(())

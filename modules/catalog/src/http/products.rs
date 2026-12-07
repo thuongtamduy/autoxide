@@ -260,7 +260,7 @@ async fn update_product(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `catalog.products.write` (`permission_denied`), it does not cover this product (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
         (status = 404, description = "No product with this id in your scope; code `catalog.product_not_found`.", body = Problem),
-        (status = 409, description = "The product was on sale before; archive it instead; code `catalog.product_not_deletable`.", body = Problem),
+        (status = 409, description = "The product was on sale before; archive it instead; code `catalog.product_not_deletable`. One of its variants is a component of a bundle; code `catalog.variant_in_bundle`.", body = Problem),
     )
 )]
 async fn delete_product(
@@ -734,7 +734,7 @@ async fn update_variant(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. A pre-order variant without `catalog.preorders.stop`: `catalog.preorder_stop_denied`; by an AI agent: `catalog.agent_cannot_stop_preorder`.", body = Problem),
         (status = 404, description = "No variant with this id in your scope; code `catalog.variant_not_found`.", body = Problem),
-        (status = 409, description = "It is the last variant of the product; code `catalog.last_variant`.", body = Problem),
+        (status = 409, description = "It is the last variant of the product (`catalog.last_variant`), or a component of a bundle (`catalog.variant_in_bundle`).", body = Problem),
     )
 )]
 async fn delete_variant(
