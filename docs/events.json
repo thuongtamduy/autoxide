@@ -17584,6 +17584,14 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "org_id": {
+                    "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "source": {
                     "description": "`manual`, `moved` or `gone`: how the redirect came to be.",
                     "type": "string",
@@ -17630,6 +17638,14 @@
                   "locale": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "org_id": {
+                    "description": "The organization unit whose website (and those of the units below it) the redirect serves.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "source": {
                     "description": "`manual`, `moved` or `gone`: how the redirect came to be.",
