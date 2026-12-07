@@ -86,7 +86,7 @@ const PATTERNS: &[(&str, bool, &str, &str)] = &[
         "verify_callback",
         true,
         "connectors",
-        "`IdentityVerifier::verify_callback` is gone: implement `verify_signed_callback(&Headers, body)`",
+        "`IdentityVerifier::verify_callback` is gone: implement `verify_signed_callback(tenant, &Headers, body)`",
     ),
     (
         "on_switch",

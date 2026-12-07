@@ -543,7 +543,7 @@ callback must be checked by the connector:
 | 0.21 | 1.0 |
 | --- | --- |
 | `PaymentGateway::verify_webhook(&HeaderMap, …)`, `BankFeed::verify_webhook` | `verify_signed(tenant, &Headers, body)` (required) |
-| `IdentityVerifier::verify_callback(&HeaderMap, …)` | `verify_signed_callback(&Headers, body)` (required, no default) |
+| `IdentityVerifier::verify_callback(&HeaderMap, …)` | `verify_signed_callback(tenant, &Headers, body)` (required, no default) |
 | `VoiceProvider::verify_webhook(&HeaderMap, …)` | the same method with `&Headers` |
 | `StorePurchases::notification(&HeaderMap, …)`, `ShippingCarrier::parse_webhook(&HeaderMap, …)` | `&Headers` |
 
