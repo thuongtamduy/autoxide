@@ -5,6 +5,7 @@
   "field:must be an absolute URL": "phải là URL đầy đủ",
   "field:must be at most {description_max_length} characters long": "phải dài tối đa {description_max_length} ký tự",
   "field:must be at most {max} characters long": "phải dài tối đa {max} ký tự",
+  "field:must be at most {max} characters long once encoded (each non-ASCII character takes several)": "phải dài tối đa {max} ký tự sau khi mã hoá (mỗi ký tự ngoài ASCII chiếm vài ký tự)",
   "field:must list 1 to {max_events} event names, or `*` for every event": "phải liệt kê 1 đến {max_events} tên event, hoặc `*` cho mọi event",
   "field:must name a host": "phải có tên máy chủ (host)",
   "field:must not contain a user name or password": "không được chứa tên đăng nhập hay mật khẩu",

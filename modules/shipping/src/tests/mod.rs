@@ -2,7 +2,9 @@
 //! như binary bằng `TestApp` của testkit; gọi qua REST và qua trait trong `api`.
 
 mod addresses;
+mod carrier_edges;
 mod cod;
+mod cod_edges;
 mod dates;
 mod facts;
 mod migrations;

@@ -114,7 +114,19 @@ pub(crate) const TENANT_FROM: TenantSetting = TenantSetting::new(
     "Sender of this tenant's mail, like `Shop <no-reply@shop.example>`; unset: the server's own \
      (`AUTOXIDE_MAIL_FROM`). Its domain must be allowed to send through the SMTP server.",
 )
-.group(CONNECTION_GROUP);
+.group(CONNECTION_GROUP)
+.checked(check_mailbox);
+
+/// Kiểm lúc khách lưu: một hộp thư đọc được. Giá trị khác từng được lưu rồi làm mọi thư của khách lỗi lúc gửi.
+fn check_mailbox(raw: &str) -> Result<(), FieldError> {
+    raw.trim().parse::<Mailbox>().map(|_| ()).map_err(|_| {
+        FieldError::new(
+            "value",
+            "email",
+            "must be a mailbox, like `Shop <no-reply@shop.example>` or `no-reply@shop.example`",
+        )
+    })
+}
 
 pub(crate) struct MailService {
     queue: JobQueue,
@@ -223,7 +235,7 @@ impl Sender {
         tenant: &TenantContext,
     ) -> Result<(Arc<Transport>, Mailbox), Error> {
         let from = match self.settings.get(tenant, &TENANT_FROM).await? {
-            Some(value) => value.as_str().parse::<Mailbox>().map_err(|error| {
+            Some(value) => value.as_str().trim().parse::<Mailbox>().map_err(|error| {
                 Error::internal(format!(
                     "tenant setting `{}` is not a mailbox: {error}",
                     TENANT_FROM.name()
@@ -265,6 +277,13 @@ impl JobHandler for Sender {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("a mail job must belong to a tenant"))?;
+        // Kiểm chặn lại lúc gửi: địa chỉ có thể bị chặn sau khi thư vào hàng đợi (đợt gửi hàng loạt mà các thư đầu
+        // dội cứng; thư chờ thử lại). Một câu đọc theo index của sổ dội.
+        if let Some(address) = crate::bounces::address_of(&mail.to)
+            && self.bounces.skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref()).await?
+        {
+            return Ok(());
+        }
         let (transport, from) = self.delivery_for(tenant).await?;
         let mut builder = Message::builder().from(from).to(to).subject(mail.subject);
         if let Some(reply_to) = &mail.reply_to {
