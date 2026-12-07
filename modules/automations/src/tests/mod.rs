@@ -463,6 +463,16 @@ let tag = |tag: &str| {
                     )
                     .requires(SHOP_REFUND)
                     .destructive(),
+                    // Tool chỉ cho phiên đăng nhập của chính người (như tạo API key): luật không bao giờ dùng được.
+                    Tool::new(
+                        "rotate_key",
+                        "Rotate the shop's key.",
+                        move |_: TenantContext, _: Principal, _: Nothing| async move {
+                            Ok::<_, Error>(json!({"rotated": true}))
+                        },
+                    )
+                    .requires(SHOP_WRITE)
+                    .not_for_api_keys(),
                     // Tool đòi permission `money` mà module không gắn cờ duyệt.
                     Tool::new(
                         "charge",

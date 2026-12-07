@@ -104,8 +104,8 @@ impl McpResource {
     }
 
     /// Only people with `permission` can see and read the resource.
-    pub fn requires(mut self, permission: Permission) -> Self {
-        self.permission = Some(permission);
+    pub fn requires(mut self, permission: impl Into<Permission>) -> Self {
+        self.permission = Some(permission.into());
         self
     }
 

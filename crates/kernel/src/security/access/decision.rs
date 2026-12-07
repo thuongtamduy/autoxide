@@ -131,9 +131,12 @@ impl Reach {
         db: &D,
         target: OrgTarget,
     ) -> Result<bool, Error> {
-        let owned = match target.owner {
-            Some(owner) => !self.owns.is_empty() && owner == self.user,
-            None => self.owns.contains(&target.org),
+        // Loại có cột chủ: chỉ bản ghi của chính người gọi (chủ trống là của không ai — như điều kiện SQL có cột chủ);
+        // loại không có khái niệm chủ: `own` như `unit` ở nút của grant.
+        let owned = match (target.has_owner, target.owner) {
+            (true, Some(owner)) => !self.owns.is_empty() && owner == self.user,
+            (true, None) => false,
+            (false, _) => self.owns.contains(&target.org),
         };
         // `known`: đơn vị đích đã được chứng minh là một nút của khách (nằm trong grant, hay trong nhánh
         // qua bảng closure). Quyền toàn khách, hay `own` theo chủ bản ghi, không nói gì về đơn vị — một ID
@@ -183,12 +186,13 @@ impl Principal {
     /// The single decision function for one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
     /// [`scope`](Self::scope), generated from the same rule.
-    pub async fn check<D: crate::db::Executor>(
+    pub async fn check<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         db: &D,
-        permission: &Permission,
+        permission: &P,
         target: OrgTarget,
     ) -> Result<Decision, Error> {
+        let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
         let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
         self.fresh_for(permission)?;
@@ -220,9 +224,9 @@ impl Principal {
 
     /// The rows of `R` that `permission` lets the caller see (a list filter; [`check`](Self::check) gives the same
     /// answer for one record), by node column `org` and (optionally) owner column `owner`.
-    pub fn scope<R, T, U>(
+    pub fn scope<R, T, U, P: AsRef<Permission> + ?Sized>(
         &self,
-        permission: &Permission,
+        permission: &P,
         org: crate::db::Col<R, T>,
         owner: Option<crate::db::Col<R, U>>,
     ) -> Result<crate::db::Cond<R>, Error>
@@ -231,6 +235,7 @@ impl Principal {
         T: crate::db::DbValue,
         U: crate::db::DbValue,
     {
+        let permission = permission.as_ref();
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
         if self.fenced_out(permission) {
@@ -243,12 +248,13 @@ impl Principal {
     /// Checks `permission` on a record (read / edit / delete) or the target node of a create / move command:
     /// missing permission -> `permission_denied`; outside the scope -> `org_out_of_scope`. For a read outside
     /// the scope the service returns 404 instead of this error (the record's existence is not revealed).
-    pub async fn require_at<D: crate::db::Executor>(
+    pub async fn require_at<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         db: &D,
-        permission: &Permission,
+        permission: &P,
         target: OrgTarget,
     ) -> Result<(), Error> {
+        let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
         match self.check(db, permission, target).await? {
             Decision::Allow => Ok(()),
@@ -259,12 +265,13 @@ impl Principal {
 
     /// Like [`require_at`](Self::require_at), plus: the target node and all its ancestors must be active
     /// (otherwise `org_frozen`). Call it INSIDE the module's write transaction.
-    pub async fn require_write_at<D: crate::db::Executor>(
+    pub async fn require_write_at<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
         transaction: &D,
-        permission: &Permission,
+        permission: &P,
         target: OrgTarget,
     ) -> Result<(), Error> {
+        let permission = permission.as_ref();
         let transaction = &crate::db::Via::of(transaction);
         self.require_at(transaction, permission, target).await?;
         OrgTree::ensure_writable(transaction, self.tenant_id(), target.org).await
@@ -275,7 +282,11 @@ impl Principal {
     /// tenant that has no node (tenant settings): a permission that is not `scoped` held through a
     /// branch membership counts across the tenant for records, but must not change what the whole
     /// tenant shares. Missing -> `permission_denied`; held only below the root -> `org_out_of_scope`.
-    pub fn require_at_root(&self, permission: &Permission) -> Result<(), Error> {
+    pub fn require_at_root<P: AsRef<Permission> + ?Sized>(
+        &self,
+        permission: &P,
+    ) -> Result<(), Error> {
+        let permission = permission.as_ref();
         self.require(permission)?;
         let root = root_of(self.tenant_id());
         // Nhân sự nền tảng vào khách bằng `kernel.tenants.operate` giữ grant ở nút gốc của khách nền

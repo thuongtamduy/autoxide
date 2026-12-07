@@ -155,3 +155,23 @@ fn vao_chi_doc_chan_moi_method_ghi() {
 mod principal;
 mod tree;
 mod values;
+
+// Luật tự động và việc chạy sau từ bản chụp không phải phiên đăng nhập của người: chỗ "chỉ phiên của chính người"
+// (duyệt, tạo credential) từ chối chúng mà không phải tự nhớ loại từng đường vào.
+#[test]
+fn luat_tu_dong_va_job_khong_phai_phien() {
+    use crate::access::oauth::Credential;
+    let person = Principal::new(Uuid::now_v7(), ["notes.read".to_owned()]);
+    assert!(person.is_session());
+    let run = Uuid::now_v7();
+    let rule = person.clone().with_access(AccessPath::Automation(run));
+    assert_eq!(rule.credential(), Credential::Automation(run));
+    assert!(!rule.is_session());
+    assert_eq!(rule.credential_id(), None);
+    let job = person.snapshot().restore();
+    assert_eq!(job.credential(), Credential::Job);
+    assert!(!job.is_session());
+    assert!(!job.snapshot().restore().is_session(), "a job queued by a job is still a job");
+    let key = Uuid::now_v7();
+    assert_eq!(person.via_api_key(key).snapshot().restore().credential(), Credential::ApiKey(key));
+}

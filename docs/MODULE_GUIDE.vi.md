@@ -289,9 +289,13 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 
 - **Cột.** Thêm `org_id` (UUID) vào bảng, kèm index `(tenant_id, org_id, id)`; dòng có sẵn thuộc nút
   gốc: `UPDATE … SET org_id = tenant_id` trong migration.
-- **Permission.** Khai permission bằng `.scoped()`:
-  `Permission::new("notes.read", "…").scoped()`. Chỉ permission theo nút mới cấp được hẹp hơn toàn
-  khách; permission không theo nút (cài đặt, danh mục) luôn có hiệu lực toàn khách.
+- **Permission.** Khai bằng `ScopedPermission`:
+  `pub const NOTES_READ: ScopedPermission = ScopedPermission::new("notes.read", "…");` (liệt kê trong
+  manifest bằng `NOTES_READ.permission()`). Chỉ permission theo nút mới cấp được hẹp hơn toàn khách;
+  permission không theo nút (cài đặt, danh mục) luôn có hiệu lực toàn khách. `ScopedPermission` không có
+  `require` / `has`: có quyền ở một nút nào đó không nói gì về bản ghi đang xét. Handler có thể từ chối
+  sớm bằng `principal.may_attempt(&NOTES_WRITE)?`; service vẫn kiểm nút của bản ghi (bên dưới).
+  `cargo xtask check` (luật `scoped-check`) báo crate chỉ kiểm "có ở đâu đó".
 - **Danh sách.** Giới hạn truy vấn theo phạm vi của người gọi:
 
   ```rust
@@ -300,14 +304,17 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
   ```
 
   Truyền `None` cho cột người sở hữu khi bản ghi không có người sở hữu; `own` khi đó hiểu như `unit`.
-- **Một bản ghi.** Đọc bằng `principal.require_at(read, &NOTES_READ, OrgTarget::new(org, owner))` và
+- **Một bản ghi.** Đọc bằng `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))`
+  (`OrgTarget::unowned(org)` cho loại không có cột người sở hữu; với `owned`, bản ghi không có người sở
+  hữu là của không ai, nên độ sâu `own` không với tới — giống danh sách) và
   trả 404 khi nó báo `org_out_of_scope` — không bao giờ lộ bản ghi tồn tại. Ghi bằng
   `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **trong** transaction ghi: nó còn
   từ chối nút đang chờ duyệt, tạm khoá, lưu trữ hay nằm dưới một nút như vậy (`org_frozen`). Job và
   bộ nhận event, vốn không có `Principal`, gọi `OrgTree::ensure_writable(&transaction, tenant.id(),
   org)`.
-- **Tạo mới.** Người gọi nêu nút (`org_id`); ngoài phạm vi là `403 org_out_of_scope`. Không nêu thì
-  lấy nút duy nhất của họ (hay gốc khi phạm vi là toàn khách), và bắt họ chọn khi họ làm ở nhiều nút.
+- **Tạo mới.** Người gọi nêu nút (`org_id`); ngoài phạm vi là `403 org_out_of_scope`. Không nêu thì dùng
+  `principal.default_unit(&NOTES_WRITE)?`: nút duy nhất của họ, gốc khi phạm vi là toàn khách (nút rào
+  của API key gắn một nhánh), và 422 `org_required` khi họ làm ở nhiều nút.
 - **Cài đặt kế thừa theo cây** (múi giờ, tiền tệ, ngôn ngữ, chính sách của module): khai trong
   `Manifest::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
   .with_schema(r#"{"type":"integer","minimum":0}"#).checked(check)`, key mang tiền tố của module,
@@ -1019,7 +1026,7 @@ Luật core tự giữ:
       hậu quả lâu dài chống trùng bằng `reference`
 - [ ] Bảng cấp khách hàng có `tenant_id` đứng đầu mọi khoá và index; mọi truy vấn qua `tenant.db()`;
       `seed_tenant` chạy lại được; có bài rò rỉ (`leak_check`)
-- [ ] Dữ liệu theo nút: `org_id`, permission `.scoped()`, danh sách bằng `principal.scope`, ghi bằng
+- [ ] Dữ liệu theo nút: `org_id`, `ScopedPermission`, danh sách bằng `principal.scope`, ghi bằng
       `require_write_at` trong transaction; có bài rò rỉ giữa hai nhánh (`branch_leak_check`)
 - [ ] Khai tính năng và hạn mức; hạn mức giữ chỗ trước khi ghi, xác nhận hay trả lại sau
 - [ ] Test trên cả hai database, kể cả ghi đồng thời

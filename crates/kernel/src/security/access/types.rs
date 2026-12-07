@@ -83,18 +83,37 @@ impl Grant {
     }
 }
 
-/// Target of a permission check on a record: the node that owns the record and the owner (if the record
-/// has the notion of an owner — depth `own` needs it; without one `own` is treated like `unit`).
+/// Target of a permission check on a record: the node that owns the record and its owner.
+///
+/// Say which kind of record it is: [`owned`](Self::owned) for a kind that has an owner column (depth `own` reaches
+/// only the caller's own records; a record whose owner is empty belongs to nobody, so `own` does not reach it — the
+/// same as a list filtered by [`Principal::scope`](super::Principal::scope) with the owner column), and
+/// [`unowned`](Self::unowned) for a kind without the notion of an owner (depth `own` acts like `unit`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OrgTarget {
     pub org: OrgId,
     pub owner: Option<Uuid>,
+    /// The kind has an owner column ([`owned`](Self::owned)): an empty owner is nobody's record.
+    pub(super) has_owner: bool,
 }
 
 impl OrgTarget {
+    /// A record of a kind with an owner column; `owner` is `None` when nobody owns it.
+    pub const fn owned(org: OrgId, owner: Option<Uuid>) -> Self {
+        OrgTarget { org, owner, has_owner: true }
+    }
+
+    /// A record of a kind without the notion of an owner (depth `own` acts like `unit`).
+    pub const fn unowned(org: OrgId) -> Self {
+        OrgTarget { org, owner: None, has_owner: false }
+    }
+
+    /// The older form, kept while modules move to [`owned`](Self::owned) / [`unowned`](Self::unowned): `Some`
+    /// is [`owned`](Self::owned); `None` is [`unowned`](Self::unowned) — which wrongly lets depth `own` reach a
+    /// record of an owned kind whose owner is empty.
     pub const fn new(org: OrgId, owner: Option<Uuid>) -> Self {
-        OrgTarget { org, owner }
+        OrgTarget { org, owner, has_owner: owner.is_some() }
     }
 }
 
@@ -240,6 +259,11 @@ impl Risk {
     }
 }
 
+/// Risk level from the name: `….read` is [`Risk::Read`], anything else [`Risk::Write`].
+const fn default_risk(name: &str) -> Risk {
+    if ends_with(name, ".read") { Risk::Read } else { Risk::Write }
+}
+
 /// `text` ends with `suffix` (usable in a `const fn`).
 const fn ends_with(text: &str, suffix: &str) -> bool {
     let (text, suffix) = (text.as_bytes(), suffix.as_bytes());
@@ -257,6 +281,84 @@ const fn ends_with(text: &str, suffix: &str) -> bool {
     true
 }
 
+/// A permission on data that sits at a unit of the organization tree (`org_id`): roles grant it at depth `own`,
+/// `unit`, `subtree` or `tenant`.
+///
+/// It has no `Principal::require` / `Principal::has`: holding it at SOME unit says nothing about the record at hand.
+/// Check one record with [`Principal::require_at`](super::Principal::require_at) (or `require_write_at`, `check`),
+/// filter a list with [`Principal::scope`](super::Principal::scope), and pick the unit of a new record with
+/// [`Principal::default_unit`](super::Principal::default_unit).
+/// [`Principal::may_attempt`](super::Principal::may_attempt) is the early "may start at all" check before the
+/// service checks the record itself.
+///
+/// ```
+/// use autoxide_kernel::access::ScopedPermission;
+///
+/// pub const NOTES_WRITE: ScopedPermission =
+///     ScopedPermission::new("notes.write", "Create, change and delete notes.");
+/// ```
+///
+/// "Holds it somewhere" does not compile:
+///
+/// ```compile_fail
+/// use autoxide_kernel::access::{Principal, ScopedPermission};
+///
+/// const NOTES_WRITE: ScopedPermission = ScopedPermission::new("notes.write", "Write notes.");
+/// let principal = Principal::new(uuid::Uuid::nil(), ["notes.write".to_owned()]);
+/// principal.require(&NOTES_WRITE).unwrap();
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ScopedPermission(Permission);
+
+impl ScopedPermission {
+    /// Like [`Permission::new`], for data at a unit.
+    pub const fn new(name: &'static str, description: &'static str) -> Self {
+        ScopedPermission(Permission { name, description, risk: default_risk(name), scoped: true })
+    }
+
+    /// Sets the risk level, like [`Permission::with_risk`].
+    pub const fn with_risk(self, risk: Risk) -> Self {
+        ScopedPermission(self.0.with_risk(risk))
+    }
+
+    /// The declaration as a plain [`Permission`] (for lists that hold both kinds: the manifest, a share kind).
+    pub const fn permission(self) -> Permission {
+        self.0
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.0.name
+    }
+
+    pub fn description(&self) -> &'static str {
+        self.0.description
+    }
+
+    pub const fn risk(&self) -> Risk {
+        self.0.risk
+    }
+}
+
+impl From<ScopedPermission> for Permission {
+    fn from(permission: ScopedPermission) -> Self {
+        permission.0
+    }
+}
+
+// Hàm kiểm theo nút (`require_at`, `scope`…) nhận cả hai kiểu qua `AsRef<Permission>`: module đang dùng
+// `Permission::new(..).scoped()` vẫn biên dịch trong lúc chuyển sang `ScopedPermission`.
+impl AsRef<Permission> for ScopedPermission {
+    fn as_ref(&self) -> &Permission {
+        &self.0
+    }
+}
+
+impl AsRef<Permission> for Permission {
+    fn as_ref(&self) -> &Permission {
+        self
+    }
+}
+
 impl Permission {
     /// `name`: `<module>.<action>`, the segments being lowercase letters, digits and `_`.
     /// `description`: an English sentence for the person granting permissions to read (shown in the API).
@@ -264,8 +366,7 @@ impl Permission {
     /// Risk level derived from the name: `….read` is [`Risk::Read`], anything else is [`Risk::Write`];
     /// otherwise set it with [`with_risk`](Self::with_risk).
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        let risk = if ends_with(name, ".read") { Risk::Read } else { Risk::Write };
-        Permission { name, description, risk, scoped: false }
+        Permission { name, description, risk: default_risk(name), scoped: false }
     }
 
     /// Permission that applies to data with `org_id`: a role can grant it with depth `own`, `unit`,
