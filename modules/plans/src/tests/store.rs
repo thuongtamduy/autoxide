@@ -619,7 +619,6 @@ async fn thong_bao_thu_khi_khong_nhan_giao_dich_thu_bi_bo_qua() {
             updated_at: at,
         };
         {
-            use autoxide_kernel::db::Queries as _;
             let transaction = autoxide_testkit::all_tenants(app.registry().control())
                 .begin_write()
                 .await
