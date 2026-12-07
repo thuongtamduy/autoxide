@@ -1,9 +1,11 @@
 //! Hạn mức `kernel.api_requests` của MCP: `resources/read` và `prompts/get` đi chung đường tính với `tools/call`
 //! — khách hết lượng của kỳ thì cả ba lệnh trả `quota_exhausted`; module ngoài gói vẫn trả `module_not_enabled`.
+//! Cùng file: lỗi tạm của tool (giới hạn, máy chủ lỗi) không bị lớp idempotency giữ như kết quả cuối.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
@@ -11,10 +13,14 @@ use autoxide_kernel::mcp::{McpResource, NoInput, Prompt, PromptMessage, Tool};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
+
+/// Số lần tool `shop.flaky` đã chạy (chỉ một test dùng tool này).
+static FLAKY_RUNS: AtomicUsize = AtomicUsize::new(0);
 
 struct Shop;
 
@@ -33,6 +39,28 @@ impl Module for Shop {
             |_: TenantContext, _: Principal, _: NoInput| async move { Ok::<_, Error>(true) },
         )
         .read_only()
+        .requires(SHOP_READ)])?;
+        // Lần đầu máy chủ tạm lỗi (503), các lần sau chạy được.
+        context.tools([Tool::new(
+            "flaky",
+            "Fail once, then work.",
+            |_: TenantContext, _: Principal, _: NoInput| async move {
+                if FLAKY_RUNS.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Err(Error::unavailable("shop.busy", "Busy, try again."));
+                }
+                Ok::<_, Error>(true)
+            },
+        )
+        .requires(SHOP_READ)])?;
+        // Tool trả secret, lần nào cũng từ chối (lỗi cuối, không tạm).
+        context.tools([Tool::new(
+            "mint",
+            "Refuse to mint a secret.",
+            |_: TenantContext, _: Principal, _: NoInput| async move {
+                Err::<bool, _>(Error::conflict("shop.closed", "The shop is closed."))
+            },
+        )
+        .returns_secret()
         .requires(SHOP_READ)])?;
         context.mcp_resource(
             McpResource::text("about", "About", "What the shop is.", "text/markdown", "# Shop")
@@ -161,6 +189,47 @@ async fn gioi_han_theo_khach_tinh_ca_resources_read_va_prompts_get() {
             let params: serde_json::Value = serde_json::from_str(params).unwrap();
             let text = text_of(mcp.request(method, params).await);
             assert!(text.contains("rate_limited"), "{method}: {text}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool lỗi tạm (503 bên trong kết quả JSON-RPC, HTTP vẫn 200) với `Idempotency-Key`: lớp idempotency không giữ lỗi đó
+/// như kết quả cuối — gửi lại cùng key thì tool chạy thật, như REST với 5xx / 429. Tool trả secret mà lỗi thì lần gửi
+/// lại nhận lại đúng lỗi đó, không phải câu "lần đầu đã thành công".
+#[tokio::test]
+async fn loi_tam_cua_tool_khong_bi_giu_theo_idempotency_key() {
+    TestDatabase::run(async |test| {
+        FLAKY_RUNS.store(0, Ordering::SeqCst);
+        let plan: Arc<dyn Entitlements> = Arc::new(Plan { exhausted: false });
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "clerk", 2, &["shop.read"])
+            .provide::<dyn Entitlements>(plan)
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
+            .module(Shop)
+            .build()
+            .await
+            .unwrap();
+        let key = uuid::Uuid::now_v7().to_string();
+        let mcp = app.mcp("clerk").await.unwrap().with_header("Idempotency-Key", &key);
+        let call = json!({"name": "shop.flaky", "arguments": {}});
+        let first = text_of(mcp.request("tools/call", call.clone()).await);
+        assert!(first.contains("shop.busy"), "{first}");
+        let again = mcp.request("tools/call", call).await.unwrap();
+        assert_eq!(again["structuredContent"], json!({"data": true}), "{again}");
+        assert_eq!(FLAKY_RUNS.load(Ordering::SeqCst), 2);
+
+        let key = uuid::Uuid::now_v7().to_string();
+        let mcp = app.mcp("clerk").await.unwrap().with_header("Idempotency-Key", &key);
+        let call = json!({"name": "shop.mint", "arguments": {}});
+        for _ in 0..2 {
+            let text = text_of(mcp.request("tools/call", call.clone()).await);
+            assert!(text.contains("shop.closed"), "{text}");
+            assert!(!text.contains("idempotency_result_not_kept"), "{text}");
         }
     })
     .await

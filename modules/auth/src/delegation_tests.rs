@@ -320,3 +320,34 @@ async fn nguoi_co_gioi_han_khong_uy_quyen_role_minh_giu() {
     .await
     .unwrap();
 }
+
+/// Role cấm người dùng giữ ở khách nhà (ngoài role được uỷ quyền) cũng áp khi họ vào khách con: cấm thắng mọi role
+/// cấp, ở mọi đường vào — không thì uỷ quyền là đường vòng qua lệnh cấm.
+#[tokio::test]
+async fn cam_o_khach_nha_ap_ca_khi_vao_khach_con() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let ban = RoleInput {
+            denies: vec!["auth.customers.read".to_owned()],
+            requires_mfa: false,
+            name: "no_customer_reads".to_owned(),
+            description: String::new(),
+            permissions: Vec::new(),
+            grants: Vec::new(),
+        };
+        let ban = services.roles.create(&chain.parent, Actor::system(), ban).await.unwrap();
+        let agent = services.users.find_by_email(&chain.parent, "agent@parent.example").await.unwrap().unwrap();
+        let support = uuid::Uuid::parse_str(&chain.role_id).unwrap();
+        services.roles.set_user_roles(&chain.parent, Actor::system(), agent.id, vec![support, ban.id]).await.unwrap();
+        let (status, _) = call(&chain, "GET", "/customers", &chain.agent, None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "cấm ở khách nhà");
+
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, refused) = call(&chain, "GET", "/customers", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    })
+    .await
+    .unwrap();
+}

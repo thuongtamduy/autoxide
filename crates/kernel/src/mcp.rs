@@ -456,11 +456,17 @@ impl Tool {
 
     /// Whether the caller may see and call the tool.
     pub fn allows(&self, principal: &Principal) -> bool {
-        if self.not_for_api_keys && !principal.is_session() {
+        if self.session_only_for(principal) {
             return false;
         }
         self.permission.is_none_or(|permission| principal.has(&permission))
             || self.alternative.is_some_and(|permission| principal.has(&permission))
+    }
+
+    /// The tool is only for password sessions ([`not_for_api_keys`](Self::not_for_api_keys)) and `principal` came
+    /// with an API key or an OAuth token: no permission or scope would open it.
+    pub(crate) fn session_only_for(&self, principal: &Principal) -> bool {
+        self.not_for_api_keys && !principal.is_session()
     }
 
     /// Like [`allows`](Self::allows) but as complete as REST: also checks the re-confirmation (step-up) of a

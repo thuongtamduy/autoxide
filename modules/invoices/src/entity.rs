@@ -134,6 +134,8 @@ pub(crate) mod line {
         pub tax_inclusive: Option<bool>,
         /// Thuế module nguồn đưa cho dòng (`fixed_tax`), cùng loại tiền với chứng từ.
         pub fixed_tax_minor: Option<i64>,
+        /// Thuế tiêu thụ đặc biệt của dòng, đã nằm trong `net_minor` (giá tính GTGT gồm TTĐB).
+        pub excise_minor: i64,
     }
 }
 

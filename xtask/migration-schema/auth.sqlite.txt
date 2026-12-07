@@ -1421,6 +1421,32 @@
     index auth_view_as_sessions_sweep_idx (expires_at)
     index auth_view_as_sessions_target_idx (tenant_id, target_id, id)
 
+## m0056_live_session_index
+~ table auth_refresh_token
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column family_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column token_hash varchar(64) NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column used_at timestamp_with_timezone_text NULL
+    column revoked_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column user_agent varchar(255) NULL
+    column session_started_at timestamp_with_timezone_text NULL
+    column sign_in_method varchar(32) NULL
+    column country varchar(2) NULL
+    column authenticated_at timestamp_with_timezone_text NULL
+    column authenticated_acr varchar(8) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_refresh_token_hash_unique (tenant_id, token_hash)
+    index auth_refresh_token_expires_sweep_idx (expires_at)
+    index auth_refresh_token_family_idx (tenant_id, family_id)
+    index auth_refresh_token_live_idx (tenant_id, family_id)
+    index auth_refresh_token_revoked_sweep_idx (revoked_at)
+    index auth_refresh_token_user_idx (tenant_id, user_id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid_text NOT NULL

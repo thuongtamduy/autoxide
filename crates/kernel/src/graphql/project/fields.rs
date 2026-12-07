@@ -112,8 +112,17 @@ impl Projector<'_> {
                         if caller.spent() {
                             return Err(execute::budget_not_started());
                         }
-                        let body =
-                            execute::call(caller, &operation, ctx.args.as_index_map()).await?;
+                        // Khoá trả lời của field gốc (alias hay tên): đoạn cuối của path.
+                        let key = match ctx.path_node.map(|node| node.segment) {
+                            Some(async_graphql::QueryPathSegment::Name(key)) => key,
+                            _ => operation.id.as_str(),
+                        };
+                        let args = caller.without_absent(key, ctx.args.as_index_map());
+                        let args = args.as_ref().unwrap_or_else(|| ctx.args.as_index_map());
+                        let (body, etag) = execute::call(caller, &operation, args).await?;
+                        if let Some(etag) = etag {
+                            caller.note_etag(key, etag);
+                        }
                         // Giá trị lá / `JSON` của field gốc bị chép như mọi field: tính vào ngân sách đầu ra.
                         let bytes = execute::result_bytes(&body, &operation.result, selected(&ctx));
                         if operation.method != Method::GET {

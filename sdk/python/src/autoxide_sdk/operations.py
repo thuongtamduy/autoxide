@@ -21152,7 +21152,9 @@ class Operations:
     ) -> UnitResponse:
         """`POST /api/v1/organizations/units/{id}/move`: Move an organization unit, with everything below it, under another parent.
 
-        Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+        Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+        must not give you a permission on the unit that you do not have now (for example one you hold only in
+        the new parent's branch): ask someone who already has it on the unit to move it.
         """
         return cast(
             'UnitResponse',

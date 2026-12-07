@@ -18,8 +18,13 @@ use serde_json::{Value, json};
 use crate::api::{AccountKey, Counterparty, Ledger};
 use crate::entity::Payment as PaymentRow;
 
-const ALL: [&str; 4] =
-    ["ledger.read", "ledger.settings_manage", "ledger.payments_create", "ledger.reconcile"];
+const ALL: [&str; 5] = [
+    "ledger.read",
+    "ledger.settings_manage",
+    "ledger.payments_create",
+    "ledger.reconcile",
+    "ledger.post",
+];
 const ACCOUNT: &str = "0011001234567";
 
 async fn setup(test: &TestDatabase) -> (TestApp, Arc<FakeBankFeed>, String) {
@@ -601,6 +606,283 @@ async fn hoan_chuyen_khoan_bi_tu_choi_som_van_mo_muc_cho() {
         assert_eq!(open[0]["kind"], "refund_failed");
         assert_eq!(open[0]["subject"], format!("ledger.payment:{id}"));
         assert_eq!(open[0]["details"]["reference"], "R-1");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hoàn một khoản không đối tác nào hoàn được (VietQR) chỉ mở mục hoàn tay khi yêu cầu hợp lệ: thanh toán đã thu, số
+/// hoàn không vượt phần còn lại sau các lượt đã hoàn và các mục hoàn tay còn mở. `refunded_outside` ghi phần đã hoàn
+/// tay vào số đã hoàn; `ignore` trả lại phần đó.
+#[tokio::test]
+async fn hoan_tay_khong_vuot_so_da_thu_va_khong_mo_muc_khi_chua_thu() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, _account) = setup(test).await;
+        let tenant = app.default_tenant();
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        let refund = async |id: uuid::Uuid, amount: i64, reference: &str| {
+            let refund = crate::api::NewRefund::new(id, vnd(amount), "cancelled", reference);
+            ledger
+                .refund(&tenant, autoxide_kernel::event::Actor::system(), refund)
+                .await
+                .unwrap_err()
+                .code()
+                .to_owned()
+        };
+        // Chưa thu: lỗi trạng thái, không mở mục.
+        let created = pay(&app, 150_000, "P-1").await;
+        let id: uuid::Uuid = created["id"].as_str().unwrap().parse().unwrap();
+        assert_eq!(refund(id, 1_000_000, "R-0").await, "ledger.payment_state");
+        assert!(exceptions(&app).await.is_empty());
+
+        let code = created["transfer_code"].as_str().unwrap().to_owned();
+        push(&app, &[FakeBankFeed::credit("T-1", ACCOUNT, vnd(150_000), &code)]).await;
+        drain(&app).await;
+        assert_eq!(status(&app, &id.to_string()).await, "succeeded");
+
+        // Vượt số đã thu: lỗi, không mở mục.
+        assert_eq!(refund(id, 150_001, "R-1").await, "ledger.refund_exceeds_payment");
+        assert!(exceptions(&app).await.is_empty());
+        // Hai phần cộng đủ số đã thu: hai mục; phần thứ ba vượt.
+        assert_ne!(refund(id, 50_000, "R-2").await, "ledger.refund_exceeds_payment");
+        assert_ne!(refund(id, 100_000, "R-3").await, "ledger.refund_exceeds_payment");
+        // Gửi lại cùng mã: vẫn một mục cho mã đó.
+        assert_ne!(refund(id, 100_000, "R-3").await, "ledger.refund_exceeds_payment");
+        assert_eq!(refund(id, 1, "R-4").await, "ledger.refund_exceeds_payment");
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 2, "{open:?}");
+
+        // Bỏ qua mục 100 000: phần đó lại hoàn được.
+        let r3 = open.iter().find(|item| item["details"]["reference"] == "R-3").unwrap();
+        let (status_code, _) = call(
+            &app,
+            "POST",
+            &format!("/exceptions/{}/resolve", r3["id"].as_str().unwrap()),
+            Some(json!({"action": "ignore"})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::OK);
+        assert_ne!(refund(id, 100_000, "R-5").await, "ledger.refund_exceeds_payment");
+
+        // Đã hoàn tay cả hai mục: số đã hoàn đủ, không mở mục mới.
+        for item in exceptions(&app).await {
+            let (status_code, body) = call(
+                &app,
+                "POST",
+                &format!("/exceptions/{}/resolve", item["id"].as_str().unwrap()),
+                Some(json!({"action": "refunded_outside"})),
+            )
+            .await;
+            assert_eq!(status_code, StatusCode::OK, "{body}");
+        }
+        let (_, found) = call(&app, "GET", &format!("/payments/{id}"), None).await;
+        assert_eq!(found["data"]["refunded"]["amount"], "150000", "{found}");
+        assert_eq!(refund(id, 1, "R-6").await, "ledger.refund_exceeds_payment");
+        assert!(exceptions(&app).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Bút toán tay (REST) không chiếm được mã `reference` của bút toán `ledger` tự ghi: dùng trước mã ghi thu của một
+/// thanh toán (`payment:<id>:captured`) không chặn được việc ghi thu khi tiền về.
+#[tokio::test]
+async fn but_toan_tay_khong_chiem_ma_but_toan_noi_bo() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, _account) = setup(test).await;
+        let tenant = app.default_tenant();
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        let open = async |purpose: &str| {
+            ledger
+                .ensure_account(&tenant, AccountKey::new(root_of(DEFAULT_TENANT), purpose, Currency::VND))
+                .await
+                .unwrap()
+        };
+        let (cash, equity) = (open("cash.on_hand").await, open("equity.opening").await);
+        let created = pay(&app, 150_000, "P-1").await;
+        let id = created["id"].as_str().unwrap().to_owned();
+        let (status_code, body) = call(
+            &app,
+            "POST",
+            "/entries",
+            Some(json!({"description": "Owner deposit", "reference": format!("payment:{id}:captured"),
+                "lines": [
+                    {"account_id": cash, "side": "debit", "amount": {"amount": "1000", "currency": "VND"}},
+                    {"account_id": equity, "side": "credit", "amount": {"amount": "1000", "currency": "VND"}},
+                ]})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::CREATED, "{body}");
+
+        let code = created["transfer_code"].as_str().unwrap().to_owned();
+        push(&app, &[FakeBankFeed::credit("T-1", ACCOUNT, vnd(150_000), &code)]).await;
+        drain(&app).await;
+        assert_eq!(status(&app, &id).await, "succeeded");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khớp tay (`match` / `accept_received`) một khoản tiền vào tài khoản ngân hàng khác với tài khoản thanh toán chờ: từ
+/// chối — như đường tự khớp (rà soát bảo mật 2026-11, M-1): ghi thu thì sổ ghi tiền vào tài khoản của thanh toán trong
+/// khi tiền nằm ở tài khoản kia.
+#[tokio::test]
+async fn khop_tay_khong_nhan_tien_vao_tai_khoan_khac() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, account) = setup(test).await;
+        let created = pay(&app, 150_000, "P-9").await;
+        let id = created["id"].as_str().unwrap().to_owned();
+        const OTHER: &str = "0022002345678";
+        let (status_code, other) = call(
+            &app,
+            "POST",
+            "/bank-accounts",
+            Some(json!({"bank_bin": "970436", "account_number": OTHER,
+                        "account_name": "CUA HANG B", "feed_provider": "fake"})),
+        )
+        .await;
+        assert_eq!(status_code, StatusCode::CREATED, "{other}");
+        push(&app, &[FakeBankFeed::credit("T-9", OTHER, vnd(150_000), "chuyen tien")]).await;
+        drain(&app).await;
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        let uri = format!("/exceptions/{}/resolve", open[0]["id"].as_str().unwrap());
+        for action in ["match", "accept_received"] {
+            let (status_code, refused) =
+                call(&app, "POST", &uri, Some(json!({"action": action, "payment_id": id}))).await;
+            assert_eq!(status_code, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        }
+        assert_eq!(status(&app, &id).await, "pending");
+        assert_eq!(bank_balance(&app, &account).await, 0);
+        assert_eq!(exceptions(&app).await[0]["status"], "open");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tiền về muộn (mục `late_payment`) mà người vận hành đã hoàn ngoài (`refunded_outside`): số đó tính là đã hoàn — lượt
+/// hoàn sau của cùng thanh toán không mở mục hoàn tay lần hai.
+#[tokio::test]
+async fn hoan_ngoai_tien_ve_muon_tinh_la_da_hoan() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, _account) = setup(test).await;
+        let created = pay(&app, 80_000, "P-1").await;
+        let id: uuid::Uuid = created["id"].as_str().unwrap().parse().unwrap();
+        let code = created["transfer_code"].as_str().unwrap().to_owned();
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.update::<PaymentRow>()
+            .set(PaymentRow::STATUS, "expired".to_owned())
+            .filter(PaymentRow::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        raw.commit().await.unwrap();
+        push(&app, &[FakeBankFeed::credit("T-1", ACCOUNT, vnd(80_000), &code)]).await;
+        drain(&app).await;
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["kind"], "late_payment");
+        let uri = format!("/exceptions/{}/resolve", open[0]["id"].as_str().unwrap());
+        let (status_code, body) =
+            call(&app, "POST", &uri, Some(json!({"action": "refunded_outside"}))).await;
+        assert_eq!(status_code, StatusCode::OK, "{body}");
+        let (_, found) = call(&app, "GET", &format!("/payments/{id}"), None).await;
+        assert_eq!(found["data"]["refunded"]["amount"], "80000", "{found}");
+        let refund = crate::api::NewRefund::new(id, vnd(80_000), "cancelled", "R-1");
+        let refused = app
+            .api::<dyn Ledger>()
+            .unwrap()
+            .refund(&app.default_tenant(), autoxide_kernel::event::Actor::system(), refund)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "ledger.refund_exceeds_payment");
+        assert!(exceptions(&app).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lệnh hoàn tay cùng lúc (khoản không đối tác nào hoàn được), mỗi lệnh xin hơn nửa số đã thu: chỉ một lệnh mở mục
+/// hoàn tay — dòng thanh toán khoá trước khi xét phần còn lại, trên cả hai database.
+#[tokio::test]
+async fn hai_lenh_hoan_tay_dong_thoi_khong_vuot_so_da_thu() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, _account) = setup(test).await;
+        let created = pay(&app, 150_000, "P-1").await;
+        let id: uuid::Uuid = created["id"].as_str().unwrap().parse().unwrap();
+        let code = created["transfer_code"].as_str().unwrap().to_owned();
+        push(&app, &[FakeBankFeed::credit("T-1", ACCOUNT, vnd(150_000), &code)]).await;
+        drain(&app).await;
+        assert_eq!(status(&app, &id.to_string()).await, "succeeded");
+        let tenant = app.default_tenant();
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        let refund = |reference: &'static str| {
+            let ledger = ledger.clone();
+            let tenant = tenant.clone();
+            async move {
+                let refund = crate::api::NewRefund::new(id, vnd(100_000), "cancelled", reference);
+                ledger
+                    .refund(&tenant, autoxide_kernel::event::Actor::system(), refund)
+                    .await
+                    .unwrap_err()
+                    .code()
+                    .to_owned()
+            }
+        };
+        let (first, second) = tokio::join!(refund("R-A"), refund("R-B"));
+        let exceeded = [&first, &second]
+            .iter()
+            .filter(|code| **code == "ledger.refund_exceeds_payment")
+            .count();
+        assert_eq!(exceeded, 1, "{first} {second}");
+        assert_eq!(exceptions(&app).await.len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khoản module nguồn không tính (`refund_unclaimed`) trên thanh toán không đối tác nào hoàn được, khi một phần đã được
+/// hứa hoàn tay (mục `refund_failed` còn mở): hoàn đúng phần còn lại (mở mục hoàn tay cho nó) — không vào dead-letter,
+/// không bỏ sót; gọi lại (event nhận lại) không mở thêm.
+#[tokio::test]
+async fn hoan_khoan_khong_tinh_khi_da_hua_hoan_tay_khong_ket() {
+    TestDatabase::run(async |test| {
+        let (app, _feed, _account) = setup(test).await;
+        let created = pay(&app, 150_000, "P-1").await;
+        let id: uuid::Uuid = created["id"].as_str().unwrap().parse().unwrap();
+        let code = created["transfer_code"].as_str().unwrap().to_owned();
+        push(&app, &[FakeBankFeed::credit("T-1", ACCOUNT, vnd(150_000), &code)]).await;
+        drain(&app).await;
+        let tenant = app.default_tenant();
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        let refund = crate::api::NewRefund::new(id, vnd(50_000), "cancelled", "R-1");
+        ledger.refund(&tenant, autoxide_kernel::event::Actor::system(), refund).await.unwrap_err();
+        assert_eq!(exceptions(&app).await.len(), 1);
+        crate::api::refund_unclaimed(
+            ledger.as_ref(),
+            &tenant,
+            id,
+            None,
+            "source_cancelled",
+            "U-1".to_owned(),
+        )
+        .await
+        .unwrap();
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 2, "{open:?}");
+        let rest = open.iter().find(|item| item["details"]["reference"] == "U-1").unwrap();
+        assert_eq!(rest["details"]["amount"]["amount"], "100000", "{rest}");
+        crate::api::refund_unclaimed(
+            ledger.as_ref(),
+            &tenant,
+            id,
+            None,
+            "source_cancelled",
+            "U-1".to_owned(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(exceptions(&app).await.len(), 2);
     })
     .await
     .unwrap();

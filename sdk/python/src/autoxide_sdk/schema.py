@@ -724,8 +724,8 @@ class AssignRequest(TypedDict):
     #: An active base plan.
     plan_id: str
 
-    #: An active recurring price of that plan; without it, periods last a month and nothing is
-    #: charged.
+    #: An active recurring price of that plan; required when the plan is sold at a price (a plan
+    #: without prices bills nothing, and its periods last a month).
     price_id: NotRequired[str | None]
 
     #: Start with the plan's free trial when the tenant never had one; default `true`.
@@ -3750,16 +3750,13 @@ class ChangePasswordRequest(TypedDict):
 class ChangeRequest(TypedDict):
     """Move your tenant to another plan."""
 
-    #: Replace the add-ons with these; leave out to keep them.
-    addons: NotRequired[list[AddonItem] | None]
-
     #: Where billing reminders go.
     billing_email: NotRequired[str | None]
 
     #: An active base plan.
     plan_id: str
 
-    #: An active recurring price of that plan.
+    #: An active recurring price of that plan; required when the plan is sold at a price.
     price_id: NotRequired[str | None]
 
 
@@ -12778,6 +12775,10 @@ class GraphqlResponse(TypedDict):
     #: What failed.
     errors: NotRequired[list[GraphqlError]]
 
+    #: `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+    #: name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+    extensions: NotRequired[dict[str, Any] | None]
+
 
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
@@ -14110,6 +14111,9 @@ class InvoicesLine(TypedDict):
 
     discount: Money
 
+    #: Excise tax of the line, already included in `net`; zero for goods without excise tax.
+    excise: NotRequired[Money]
+
     fixed_tax: NotRequired[Money | None]
 
     item_ref: NotRequired[str | None]
@@ -14118,7 +14122,8 @@ class InvoicesLine(TypedDict):
 
     line_no: int
 
-    #: Amount before taxes.
+    #: Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+    #: tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
     net: Money
 
     #: The line's own price mode (`true`: its price includes tax); `null`: the document's.
@@ -14129,6 +14134,7 @@ class InvoicesLine(TypedDict):
     #: VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
     rate_percent: NotRequired[str | None]
 
+    #: VAT of the line (the excise tax is in `net`, see `excise`).
     tax: Money
 
     tax_category: NotRequired[str | None]
@@ -15406,14 +15412,17 @@ class LedgerResolveRequest(TypedDict):
     #: due), `accept_received` (record the amount the partner collected for `payment_id`, even
     #: when it differs from the amount due; a module that cannot use a short amount, such as a
     #: subscription billing period, does not refund it on its own but reopens it as a
-    #: `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+    #: `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+    #: `refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+    #: payment, so no later refund pays it twice).
     action: str
 
     #: Up to 500 characters.
     note: NotRequired[str | None]
 
     #: With `match` and `accept_received`: the payment the item is about (the one it names, if
-    #: any), still waiting for its money and in the same currency.
+    #: any), still waiting for its money where the money arrived (same bank account or payment
+    #: partner) and in the same currency.
     payment_id: NotRequired[str | None]
 
 
@@ -23162,7 +23171,7 @@ class ProvisioningRequest(TypedDict):
     #: An active base plan.
     plan_id: str
 
-    #: An active recurring price of that plan.
+    #: An active recurring price of that plan; required when the plan is sold at a price.
     price_id: NotRequired[str | None]
 
     #: Add the sample data of the modules the plan turns on; default: the plan's `sample_data`.
@@ -26801,7 +26810,7 @@ class SignupBody(TypedDict):
     #: Code of an active base plan open to sign-up (`self_signup` in `GET /catalog`).
     plan_code: str
 
-    #: An active recurring price of that plan; default: none chosen yet.
+    #: An active recurring price of that plan; required when the plan is sold at a price.
     price_id: NotRequired[str | None]
 
     #: Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`.

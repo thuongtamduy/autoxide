@@ -453,7 +453,8 @@ pub async fn inspect(
 /// 64 hex digits (upper or lower case) into 32 bytes; a wrong form → `None`.
 pub fn parse_sha256(text: &str) -> Option<[u8; 32]> {
     let text = text.trim();
-    if text.len() != 64 {
+    // `from_str_radix` nhận cả dấu `+` đứng đầu (`"+f"`): kiểm từng ký tự là chữ số hex trước.
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
     let mut bytes = [0u8; 32];
@@ -539,5 +540,6 @@ mod tests {
         assert_eq!(parse_sha256(&text.to_uppercase()), Some(bytes));
         assert!(parse_sha256("abc").is_none());
         assert!(parse_sha256(&"zz".repeat(32)).is_none());
+        assert!(parse_sha256(&"+f".repeat(32)).is_none());
     }
 }

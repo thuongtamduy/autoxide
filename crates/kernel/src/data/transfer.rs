@@ -107,7 +107,9 @@ pub async fn copy_modules(
 ) -> Result<Vec<CopiedTable>, TransferError> {
     // Đọc nguồn trong một snapshot: mọi bảng như ở cùng một thời điểm, dù máy chủ vẫn
     // đang ghi.
-    let snapshot = source.begin_snapshot().await?;
+    // Snapshot trên database chính (`begin_fresh_snapshot`), không trên pool đọc: bản sao đọc trễ cho bản backup
+    // thiếu bảng hay dòng vừa ghi, và một snapshot dài trên bản sao Postgres có thể bị huỷ vì xung đột phục hồi.
+    let snapshot = source.begin_fresh_snapshot().await?;
     let tables = module_tables(target.write(), modules).await?;
     let source_tables = module_tables(&snapshot, modules).await?;
     if let Some(missing) = tables.iter().find(|table| !source_tables.contains(table)) {
@@ -141,7 +143,7 @@ pub async fn copy_modules(
     transaction.commit().await?;
     snapshot.commit().await?;
     for table in &copied {
-        let rows = count(target.read(), &table.table).await?;
+        let rows = count(target.fresh_connection(), &table.table).await?;
         if rows != table.rows {
             return Err(TransferError(format!(
                 "`{}` has {rows} rows in the target after copying {} rows",
@@ -772,6 +774,34 @@ mod tests {
             assert!(tables.contains(&"tmod_notes_text".to_owned()), "{tables:?}");
             // Bảng phụ của bảng ảo (`tmod_notes_text_data`, …) tự có khi bảng ảo được dựng: không chép riêng.
             assert!(tables.iter().all(|name| !name.starts_with("tmod_notes_text_")), "{tables:?}");
+        })
+        .await
+        .unwrap();
+    }
+
+    // Unique index có cột biểu thức (`lower(email)`) bị bỏ cả index trên cả hai database, không thành "unique trên các
+    // cột còn lại" (SQLite từng giữ phần sau biểu thức: `(lower(email), tenant_id)` thành unique trên `tenant_id`).
+    #[tokio::test]
+    async fn unique_index_co_bieu_thuc_bi_bo_ca_index() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::DatabaseConfig::read(&mut reader);
+            let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+            let backend = database.write().get_database_backend();
+            for sql in [
+                "CREATE TABLE tmod_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, email TEXT, code TEXT)",
+                "CREATE UNIQUE INDEX tmod_people_email ON tmod_people (lower(email), tenant_id)",
+                "CREATE UNIQUE INDEX tmod_people_code ON tmod_people (tenant_id, code)",
+            ] {
+                database
+                    .write()
+                    .execute_raw(crate::database::statement(backend, sql, []))
+                    .await
+                    .unwrap();
+            }
+            let indexes = unique_indexes(database.write(), "tmod_people").await.unwrap();
+            assert_eq!(indexes, vec![vec!["tenant_id".to_owned(), "code".to_owned()]]);
         })
         .await
         .unwrap();

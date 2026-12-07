@@ -3,6 +3,7 @@
 //! hạn mức giữ chỗ / trả lại đồng thời, lượng dùng theo kỳ, không rò rỉ giữa khách.
 
 mod billing;
+mod billing_gaps;
 mod enforcement;
 mod invoicing;
 mod lifecycle;
@@ -25,7 +26,7 @@ use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 
-const ITEMS: Limit = Limit::count("demo.items", "Items kept.");
+const ITEMS: Limit = Limit::count("demo.items", "Items kept.").per("kinds of item");
 const CALLS: Limit = Limit::metered("demo.calls", "Calls each month.", Period::Month);
 const EXPORT: Feature = Feature::new("demo.export", "Export items.");
 
@@ -35,6 +36,8 @@ struct Demo {
     real: Arc<std::sync::atomic::AtomicI64>,
     /// Có thì lần đếm đầu tiên dừng giữa chừng (test chen lệnh vào lúc đối soát đang đếm).
     gate: Option<Arc<CountGate>>,
+    /// Khách mà bộ đếm luôn lỗi (test một khách lỗi không dừng cả lượt đối soát).
+    broken: Arc<std::sync::Mutex<Option<TenantId>>>,
 }
 
 /// Chặn một lần đếm: báo `entered`, chờ `release`.
@@ -45,14 +48,21 @@ struct CountGate {
     release: tokio::sync::Notify,
 }
 
-struct RealCount(Arc<std::sync::atomic::AtomicI64>, Option<Arc<CountGate>>);
+struct RealCount(
+    Arc<std::sync::atomic::AtomicI64>,
+    Option<Arc<CountGate>>,
+    Arc<std::sync::Mutex<Option<TenantId>>>,
+);
 
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::entitlement::UsageCounter for RealCount {
     async fn count(
         &self,
-        _tenant: &autoxide_kernel::tenancy::TenantContext,
+        tenant: &autoxide_kernel::tenancy::TenantContext,
     ) -> Result<i64, autoxide_kernel::error::Error> {
+        if *self.2.lock().unwrap() == Some(tenant.id()) {
+            return Err(autoxide_kernel::error::Error::internal("counter down"));
+        }
         let value = self.0.load(std::sync::atomic::Ordering::SeqCst);
         if let Some(gate) = &self.1
             && gate.armed.swap(false, std::sync::atomic::Ordering::SeqCst)
@@ -73,7 +83,10 @@ impl Module for Demo {
         &mut self,
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), autoxide_kernel::error::Error> {
-        context.usage_counter(&ITEMS, Arc::new(RealCount(self.real.clone(), self.gate.clone())))
+        context.usage_counter(
+            &ITEMS,
+            Arc::new(RealCount(self.real.clone(), self.gate.clone(), self.broken.clone())),
+        )
     }
 }
 
@@ -755,6 +768,64 @@ async fn doi_soat_khong_ghi_de_lan_giu_cho_chen_giua() {
         };
         tokio::join!(run, poke);
         assert_eq!(used(&app, "demo.items").await, 10, "5 thật + 2 + 3 đang giữ");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hạn mức có phần mà gói không đặt mức riêng cho phần: phần không bị giới hạn riêng, nên dùng một chỗ của phần không
+/// phải "gần chạm hạn mức" (trước đây coi mức của phần là 0 → mọi khách dùng phần đều bị báo).
+#[tokio::test]
+async fn phan_khong_dat_muc_rieng_khong_bi_bao_gan_cham_han_muc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let acme = limited(&app, 100).await;
+        let entitlements = handle(&app);
+        entitlements.reserve(acme, &ITEMS, 1, "item-1").await.unwrap();
+        entitlements.reserve_part(acme, &ITEMS, "box", 1, "item-1").await.unwrap();
+        let near = entitlements.tenants_near_limit().await.unwrap();
+        assert!(!near.contains(&acme), "{near:?}");
+        // Gần chạm mức chung (80/100) thì vẫn báo.
+        entitlements.reserve(acme, &ITEMS, 79, "items-2").await.unwrap();
+        assert!(entitlements.tenants_near_limit().await.unwrap().contains(&acme));
+    })
+    .await
+    .unwrap();
+}
+
+/// `reference` của lượng dùng phải có (rỗng thì lần ghi thứ hai bị coi là trùng, mất im lặng) và vừa cột (200 byte,
+/// như giữ chỗ) — trước đây SQLite nhận chuỗi dài còn Postgres lỗi.
+#[tokio::test]
+async fn ghi_luong_dung_kiem_reference() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let acme = limited(&app, 100).await;
+        let entitlements = handle(&app);
+        assert!(entitlements.record_usage(acme, &CALLS, 1, "").await.is_err());
+        assert!(entitlements.record_usage(acme, &CALLS, 1, &"x".repeat(201)).await.is_err());
+        entitlements.record_usage(acme, &CALLS, 1, &"x".repeat(200)).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Bộ đếm của một khách lỗi không dừng cả lượt đối soát: khách sau vẫn được sửa sổ.
+#[tokio::test]
+async fn doi_soat_loi_mot_khach_khong_dung_ca_luot() {
+    TestDatabase::run(async |test| {
+        let demo = Demo::default();
+        let (real, broken) = (demo.real.clone(), demo.broken.clone());
+        let app = app_with(test, demo).await;
+        let beta = tenant(&app, "beta").await;
+        let pro = plan(&app, "pro", Some(100), json!({})).await;
+        // `beta` vào gói trước (đọc trước trong lượt đối soát), bộ đếm của nó lỗi.
+        assign(&app, beta, &pro).await;
+        let acme = tenant(&app, "acme").await;
+        assign(&app, acme, &pro).await;
+        *broken.lock().unwrap() = Some(beta);
+        real.store(7, std::sync::atomic::Ordering::SeqCst);
+        app.modules().worker(4).unwrap().run_once().await.unwrap();
+        assert_eq!(used(&app, "demo.items").await, 7);
     })
     .await
     .unwrap();

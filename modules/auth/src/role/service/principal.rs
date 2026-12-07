@@ -126,7 +126,7 @@ impl RoleService {
         use autoxide_kernel::db::Expr;
         let read = tenant.db().read();
         // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi. Đăng xuất thu hồi cả họ; đổi mật khẩu, khoá
-        // tài khoản thu hồi token chưa dùng của mọi họ. Index `auth_refresh_token_family_idx` (tenant_id, family_id).
+        // tài khoản thu hồi token chưa dùng của mọi họ. Index một phần `auth_refresh_token_live_idx` (tenant_id, family_id).
         // Viết thành "khách của dòng nằm trong khách của các token còn sống của họ" (cùng nghĩa với `EXISTS`): cờ
         // `'x'` khi còn, NULL khi không; không có phiên thì cờ luôn `'x'`.
         let live_flag = match session {

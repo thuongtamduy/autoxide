@@ -146,3 +146,69 @@ async fn catalog_rong_coi_moi_permission_la_theo_pham_vi() {
     .await
     .unwrap();
 }
+
+// Rào nút của API key (`fence`) đi theo mọi phép hỏi "tới được đâu": `bounded_by` giữ rào hẹp hơn của hai bên (bản
+// chụp của key có rào thì kết quả không thoát rào, kể cả khi bản chụp có mọi quyền); `reaches` không cho nút ngoài rào
+// dù chủ key có quyền toàn khách; `home_org` của key có rào chọn nút rào thay vì gốc khách.
+#[tokio::test]
+async fn rao_nut_cua_key_di_theo_bounded_by_reaches_home_org() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).build().await.unwrap();
+        let tenant = app.default_tenant();
+        let catalog = PermissionCatalog::new(vec![("demo", vec![READ, WRITE, EXPORT])]).unwrap();
+        // Cây: gốc → a → a1; gốc → b.
+        let root = root_of(DEFAULT_TENANT);
+        let (a, a1, b) = (org(), org(), org());
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a1, a, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let user = Uuid::now_v7();
+        let everywhere = Principal::with_all_permissions(user);
+
+        // bounded_by: bản chụp rào ở a, người hiện tại không rào → rào a; người hiện tại rào hẹp hơn (a1) → giữ a1;
+        // hai rào rời nhau (b và a) → không còn grant nào.
+        for limit in [
+            everywhere.clone().with_fence(a),
+            Principal::new(user, ["demo.read".to_owned()]).with_fence(a),
+        ] {
+            let bounded = everywhere.clone().bounded_by(&tenant, &limit, &catalog).await.unwrap();
+            assert_eq!(bounded.fence(), Some(a));
+            let inner = everywhere
+                .clone()
+                .with_fence(a1)
+                .bounded_by(&tenant, &limit, &catalog)
+                .await
+                .unwrap();
+            assert_eq!(inner.fence(), Some(a1));
+            let apart = everywhere
+                .clone()
+                .with_fence(b)
+                .bounded_by(&tenant, &limit, &catalog)
+                .await
+                .unwrap();
+            assert!(apart.grant_map().is_some_and(|map| map.is_empty()), "{apart:?}");
+        }
+
+        // reaches: chủ key có quyền toàn khách, key rào ở a → a1 có, b không.
+        let read = autoxide_testkit::all_tenants(app.database()).read();
+        let key = everywhere.clone().with_fence(a);
+        assert!(key.reaches(&read, a1).await.unwrap());
+        assert!(!key.reaches(&read, b).await.unwrap());
+        let scoped = Principal::with_grants(
+            user,
+            [(READ.name().to_owned(), Grant::new(root, Scope::Tenant))],
+        )
+        .with_fence(a);
+        assert!(!scoped.reaches(&read, b).await.unwrap());
+        assert!(everywhere.reaches(&read, b).await.unwrap());
+
+        // home_org: quyền toàn khách + rào a → a (gốc nằm ngoài rào).
+        assert_eq!(key.home_org(DEFAULT_TENANT, &WRITE), Some(a));
+        assert_eq!(everywhere.home_org(DEFAULT_TENANT, &WRITE), Some(root));
+    })
+    .await
+    .unwrap();
+}

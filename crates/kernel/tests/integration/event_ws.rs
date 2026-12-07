@@ -545,3 +545,35 @@ async fn mat_quyen_thi_roi_chu_de_tin_hieu() {
     .await
     .unwrap();
 }
+
+/// Đổi đăng ký liên tục không bắt máy chủ đọc bù liên tục: gửi lại đúng tập đang có thì giữ luồng (trả lời ngay); đổi tập
+/// thật thì mỗi lần mở luồng mới cách nhau ít nhất một giây (client gửi dồn phải chờ).
+#[tokio::test]
+async fn doi_dang_ky_lien_tuc_bi_gian_cach() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut ada = server.connect("ada", "names=notes.note_created").await.unwrap();
+        let started = std::time::Instant::now();
+        // Mười lần gửi lại đúng tập: không mở luồng mới nên không chờ (nếu mở, ít nhất chín quãng chờ một giây).
+        for _ in 0..10 {
+            send(&mut ada, json!({"type": "subscribe", "names": "notes.note_created"})).await;
+            assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "subscribed");
+        }
+        assert!(started.elapsed() < Duration::from_secs(5), "same set: {:?}", started.elapsed());
+
+        let started = std::time::Instant::now();
+        for _ in 0..2 {
+            send(&mut ada, json!({"type": "subscribe", "names": "notes.secret_created"})).await;
+            assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "subscribed");
+            send(&mut ada, json!({"type": "unsubscribe", "names": "notes.secret_created"})).await;
+            assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "subscribed");
+        }
+        // Bốn lần mở luồng mới: ít nhất ba quãng chờ một giây.
+        assert!(started.elapsed() >= Duration::from_secs(3), "changes: {:?}", started.elapsed());
+        // Vẫn nhận event bình thường sau đó.
+        server.note("after").await;
+        assert_eq!(titles(&mut ada, SHORT * 2).await, ["after"]);
+    })
+    .await
+    .unwrap();
+}
