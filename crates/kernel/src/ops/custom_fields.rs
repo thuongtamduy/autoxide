@@ -567,16 +567,18 @@ fn apply(
     // database (Postgres từ chối, SQLite nhận).
     for (name, bound) in [("min", &field.min), ("max", &field.max)] {
         if bound.as_deref().is_some_and(|bound| bound.chars().count() > 64) {
-            problems.push(FieldError::new(name, "invalid", "must be at most 64 characters long"));
+            problems.push(
+                FieldError::new(name, "invalid", "must be at most {max} characters long")
+                    .with_param("max", 64),
+            );
         }
     }
     field.reference_kind = settings.reference_kind.or(field.reference_kind.take());
     if field.reference_kind.as_deref().is_some_and(|kind| kind.chars().count() > 128) {
-        problems.push(FieldError::new(
-            "reference_kind",
-            "invalid",
-            "must be at most 128 characters long",
-        ));
+        problems.push(
+            FieldError::new("reference_kind", "invalid", "must be at most {max} characters long")
+                .with_param("max", 128),
+        );
     }
     if let Some(visibility) = settings.visibility {
         if visibility != "internal" && !target.visibilities.contains(&visibility.as_str()) {
