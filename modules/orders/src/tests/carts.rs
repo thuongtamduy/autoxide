@@ -336,3 +336,85 @@ async fn count_abandoned_events(shop: &super::Shop) -> u64 {
         .unwrap();
     u64::try_from(rows[0].0).unwrap()
 }
+
+/// Ghi dòng giỏ (`touch`) không được đưa giỏ đã thành đơn / đã gộp về `active`: lượt sửa đã qua bước
+/// kiểm trước khi checkout commit phải lỗi `orders.cart_closed` (transaction bỏ, dòng không đổi).
+#[tokio::test]
+async fn sua_dong_khong_hoi_sinh_gio_da_thanh_don() {
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let buyer = Call::as_user(&shop, "buyer1");
+        let (id, _) = new_cart(&buyer, shop.tree.a).await;
+        let id: uuid::Uuid = id.parse().unwrap();
+        let tenant = shop.default_tenant();
+        for closed in [crate::carts::CONVERTED, crate::carts::MERGED] {
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<Cart>()
+                .set(Cart::STATUS, closed.to_owned())
+                .filter(Cart::ID.eq(id))
+                .exec()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let error = crate::carts::touch(&transaction, id, 30).await.unwrap_err();
+            assert_eq!(error.code(), "orders.cart_closed");
+            drop(transaction);
+            let row = tenant
+                .db()
+                .read()
+                .find::<Cart>()
+                .filter(Cart::ID.eq(id))
+                .one()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(row.status, closed);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Giỏ vãng lai đã thành đơn rồi người mua mới đăng nhập (client gọi gộp): không chép các dòng đã mua vào giỏ tài
+/// khoản (người mua dễ đặt lại lần hai), giỏ nguồn giữ `converted`.
+#[tokio::test]
+async fn gop_gio_da_thanh_don_khong_chep_dong() {
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let shirt = shop.catalog.add(shop.tree.a, 100_000);
+        shop.inventory.stock(shop.tree.a, shirt, 50);
+        let buyer = Call::as_user(&shop, "buyer1");
+        let (mine, _) = new_cart(&buyer, shop.tree.a).await;
+        let (guest_id, token) = new_cart(&Call::as_guest(&shop, None), shop.tree.a).await;
+        let token = token.unwrap();
+        let guest = Call::as_guest(&shop, Some(&token));
+        guest
+            .send("PUT", &format!("/carts/{guest_id}/lines/{shirt}"), Some(json!({"quantity": 2})))
+            .await;
+        let id: uuid::Uuid = guest_id.parse().unwrap();
+        let tenant = shop.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Cart>()
+            .set(Cart::STATUS, crate::carts::CONVERTED.to_owned())
+            .filter(Cart::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let merge = Call { app: &shop, who: Some("buyer1"), cart_token: Some(&token) };
+        let (status, merged) = merge.send("POST", &format!("/carts/{guest_id}/merge"), None).await;
+        assert_eq!(status, StatusCode::OK, "{merged}");
+        assert_eq!(merged["data"]["id"].as_str().unwrap(), mine);
+        assert_eq!(merged["data"]["lines"], json!([]), "{merged}");
+        let row =
+            tenant.db().read().find::<Cart>().filter(Cart::ID.eq(id)).one().await.unwrap().unwrap();
+        assert_eq!(row.status, crate::carts::CONVERTED);
+    })
+    .await
+    .unwrap();
+}

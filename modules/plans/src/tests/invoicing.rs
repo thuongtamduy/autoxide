@@ -219,6 +219,9 @@ pub(super) struct NoCancelInvoices {
     /// `adjust` trả `invoices.adjustment_exceeds_original`: gốc đã được điều chỉnh giảm (một phần) bằng chứng từ khác,
     /// phần còn lại không đủ cho điều chỉnh giảm toàn bộ.
     exceeds: Mutex<bool>,
+    /// Số lần `adjust` tới trả `invoices.correction_pending` (gốc còn đang gửi qua nhà cung cấp hoá đơn điện tử: lỗi
+    /// tạm, gọi lại sau).
+    pending: Mutex<usize>,
 }
 
 /// Lỗi của module `invoices` (không phải mã của `plans`): dựng như `invoices` trả về.
@@ -295,6 +298,13 @@ impl Invoices for NoCancelInvoices {
         let mut documents = self.documents.lock().unwrap();
         if let Some(found) = documents.iter().find(|found| found.reference == reference) {
             return Ok(Submitted::Replayed(found.clone()));
+        }
+        {
+            let mut pending = self.pending.lock().unwrap();
+            if *pending > 0 {
+                *pending -= 1;
+                return Err(invoices_error("invoices.correction_pending", "submitting"));
+            }
         }
         if *self.exceeds.lock().unwrap() {
             return Err(invoices_error("invoices.adjustment_exceeds_original", "adjusted"));
@@ -572,6 +582,58 @@ async fn huy_ky_hoa_don_da_dieu_chinh_mot_phan_khong_thu_lai_mai() {
         ok(&app, Method::POST, &format!("/plans/billing-periods/{id}/void"), "ops", None).await;
         run_jobs(&app).await;
         assert!(invoices.adjustments.lock().unwrap().is_empty());
+        let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.registry().control())
+            .read()
+            .sql(
+                "SELECT COUNT(*) AS n FROM plans_jobs WHERE kind = 'plans.invoice_period' \
+                 AND completed_at IS NULL",
+            )
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows[0].0, 0, "job xong, không chờ thử lại");
+    })
+    .await
+    .unwrap();
+}
+
+/// Huỷ kỳ khi hoá đơn gốc còn đang gửi qua nhà cung cấp (`invoices.correction_pending`, lỗi tạm): job thử lại và
+/// điều chỉnh giảm đúng một lần khi gốc đã xong — không coi là "đã điều chỉnh bằng chứng từ khác".
+#[tokio::test]
+async fn huy_ky_khi_hoa_don_goc_dang_gui_thi_thu_lai() {
+    TestDatabase::run(async |test| {
+        let invoices = Arc::new(NoCancelInvoices::default());
+        let provided: Arc<dyn Invoices> = invoices.clone();
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+            .provide::<dyn Invoices>(provided)
+            .module(crate::module())
+            .tenant("acme")
+            .user("ops", 1, &OPS)
+            .user_in("acme", "owner", 2, &["plans.billing.read", "plans.billing.manage"])
+            .build()
+            .await
+            .unwrap();
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        let acme = app.tenant("acme").await.unwrap().id();
+        let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+        ok(&app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body))
+            .await;
+        run_jobs(&app).await;
+        let periods = ok(&app, Method::GET, "/plans/billing-periods", "owner", None).await;
+        let period = periods["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|period| !period["invoice_id"].is_null())
+            .cloned()
+            .unwrap_or_else(|| panic!("a period with an invoice: {periods}"));
+        let id = period["id"].as_str().unwrap();
+        *invoices.pending.lock().unwrap() = 1;
+        ok(&app, Method::POST, &format!("/plans/billing-periods/{id}/void"), "ops", None).await;
+        run_jobs(&app).await;
+        assert_eq!(*invoices.pending.lock().unwrap(), 0, "lần gặp lỗi tạm đã xảy ra");
+        assert_eq!(invoices.adjustments.lock().unwrap().len(), 1, "điều chỉnh sau khi thử lại");
         let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.registry().control())
             .read()
             .sql(

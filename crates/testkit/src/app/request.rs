@@ -24,6 +24,7 @@ impl TestApp {
             method: method.to_string(),
             path: uri.split('?').next().unwrap_or(uri).to_owned(),
             checked: true,
+            counted: true,
             idempotency_key: method_is_post(&method),
             builder: builder.uri(uri),
             body: None,
@@ -38,6 +39,8 @@ pub struct TestRequest<'a> {
     path: String,
     /// Check the response against the OpenAPI contract (on by default).
     checked: bool,
+    /// Count a successful answer in the API test coverage (off for the leak scanners, which call every endpoint).
+    counted: bool,
     /// Add a new random `Idempotency-Key` when the test sends none (on for `POST`, which requires one when signed in).
     idempotency_key: bool,
     builder: axum::http::request::Builder,
@@ -115,6 +118,13 @@ impl TestRequest<'_> {
         self
     }
 
+    /// Does not count the answer in the API test coverage: for the leak scanners, which call every endpoint as
+    /// someone who must see nothing — an empty page there is not a test of the endpoint.
+    pub(crate) fn uncounted(mut self) -> Self {
+        self.counted = false;
+        self
+    }
+
     /// Sends through the router (no network port opened) and reads the whole answer. A response that deviates
     /// from the endpoint's OpenAPI contract (undeclared status code, wrong media type, wrong body schema) is
     /// an error (spec 31 B4) — unless [`unchecked`](Self::unchecked) is called.
@@ -131,12 +141,6 @@ impl TestRequest<'_> {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .map_err(|e| fail("body", e))?;
-        if status.as_u16() < 400
-            && let Some(template) =
-                crate::contract::template(&self.app.contract, &self.method, &self.path)
-        {
-            crate::coverage::http(&self.method, template);
-        }
         if self.checked {
             let content_type =
                 headers.get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok());
@@ -149,6 +153,14 @@ impl TestRequest<'_> {
                 &body,
             )
             .map_err(|e| fail("response does not match docs/openapi.json", e))?;
+        }
+        // Đếm SAU khi kiểm hợp đồng: câu trả lời sai hợp đồng (send trả lỗi) không tính là đã có test.
+        if self.counted
+            && status.as_u16() < 400
+            && let Some(template) =
+                crate::contract::template(&self.app.contract, &self.method, &self.path)
+        {
+            crate::coverage::http(&self.method, template);
         }
         Ok(TestResponse {
             status: crate::http::StatusCode::of(status),

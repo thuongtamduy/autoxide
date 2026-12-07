@@ -240,3 +240,145 @@ async fn ngay_nghi_va_dich_vu_cong_khai_phan_trang() {
     .await
     .unwrap();
 }
+
+/// Phòng dịch vụ cần bị tắt: dịch vụ không còn giờ trống và không đặt được (trước đây phòng tắt bị bỏ qua như
+/// không cần); bật lại thì có giờ trống trở lại.
+#[tokio::test]
+async fn phong_can_bi_tat_thi_khong_dat_duoc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let lan = staff(&app, "Lan").await;
+        let made = admin(
+            &app,
+            "POST",
+            "/bookings/resources",
+            Some(json!({"kind": "room", "name": "Room 1"})),
+            StatusCode::CREATED,
+        )
+        .await;
+        let room = made["data"]["id"].as_str().unwrap().to_owned();
+        let massage = service(&app, 60, 0, json!({"required": [room]}), &[&lan]).await;
+        let monday = next_monday();
+        let (_, starts) = openings(&app, &massage, monday).await;
+        assert!(!starts.is_empty());
+
+        let path = format!("/bookings/resources/{room}");
+        admin(&app, "PATCH", &path, Some(json!({"active": false})), StatusCode::OK).await;
+        let (_, starts) = openings(&app, &massage, monday).await;
+        assert_eq!(starts, Vec::<String>::new());
+        let body = json!({
+            "service_id": massage, "starts_at": utc(monday, 9, 0),
+            "customer": {"name": "Ann", "phone": "0912345678"},
+        });
+        let (status, problem) =
+            call(&app, "POST", "/bookings/bookings", Some("admin"), Some(body.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+
+        admin(&app, "PATCH", &path, Some(json!({"active": true})), StatusCode::OK).await;
+        let (_, starts) = openings(&app, &massage, monday).await;
+        assert!(!starts.is_empty());
+        let (status, booked) =
+            call(&app, "POST", "/bookings/bookings", Some("admin"), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{booked}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người chỉ quản lý dịch vụ ở nút A không gắn được nhân viên / phòng của nút B vào dịch vụ (tạo hay sửa):
+/// tài nguyên ngoài phạm vi coi như không có (không lộ là tồn tại). Người quản trị cả khách vẫn gắn được.
+#[tokio::test]
+async fn khong_gan_tai_nguyen_cua_nut_khac_vao_dich_vu() {
+    use autoxide_kernel::access::Scope;
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+
+    TestDatabase::run(async |test| {
+        let branch_a = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let branch_b = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let shop = super::app_with(test, |builder| {
+            builder.member("a", 0xa1, branch_a, &[("bookings.services.manage", Scope::Unit)])
+        })
+        .await;
+        let write = autoxide_testkit::all_tenants(shop.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch_a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch_b, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+
+        let resource =
+            |org: OrgId, name: &str| json!({"kind": "staff", "name": name, "org_id": org.as_uuid()});
+        let made = admin(
+            &shop,
+            "POST",
+            "/bookings/resources",
+            Some(resource(branch_b, "Binh")),
+            StatusCode::CREATED,
+        )
+        .await;
+        let binh = made["data"]["id"].as_str().unwrap().to_owned();
+        let (status, made) =
+            call(&shop, "POST", "/bookings/resources", Some("a"), Some(resource(branch_a, "An")))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let an = made["data"]["id"].as_str().unwrap().to_owned();
+
+        let body = |performers: &[&str], required: &[&str]| {
+            json!({
+                "org_id": branch_a.as_uuid(), "name": "Haircut", "duration_minutes": 60,
+                "price": {"amount": "200000", "currency": "VND"},
+                "performers": performers, "required": required,
+            })
+        };
+        // Nhân viên của nút B làm dịch vụ ở nút A: từ chối.
+        let (status, problem) =
+            call(&shop, "POST", "/bookings/services", Some("a"), Some(body(&[&binh], &[]))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "performers[0]", "{problem}");
+        // Tài nguyên cần (phòng) của nút B: cũng từ chối.
+        let (status, problem) =
+            call(&shop, "POST", "/bookings/services", Some("a"), Some(body(&[&an], &[&binh])))
+                .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "required[0]", "{problem}");
+
+        // Dịch vụ chỉ dùng tài nguyên của nút A thì được; sửa để thêm tài nguyên nút B thì không.
+        let (status, made) =
+            call(&shop, "POST", "/bookings/services", Some("a"), Some(body(&[&an], &[]))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let haircut = made["data"]["id"].as_str().unwrap().to_owned();
+        let (status, problem) = call(
+            &shop,
+            "PATCH",
+            &format!("/bookings/services/{haircut}"),
+            Some("a"),
+            Some(json!({"performers": [an, binh]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "performers[1]", "{problem}");
+
+        // Người quản trị cả khách thấy mọi nút: gắn được.
+        admin(
+            &shop,
+            "PATCH",
+            &format!("/bookings/services/{haircut}"),
+            Some(json!({"performers": [an, binh]})),
+            StatusCode::OK,
+        )
+        .await;
+        // Tài nguyên người quản trị đã gắn thì giữ được: quản lý nút A vẫn sửa danh sách (đổi thứ tự, thêm tài nguyên
+        // của mình) mà không bị chặn vì tài nguyên nút B đã có sẵn trong dịch vụ.
+        let (status, kept) = call(
+            &shop,
+            "PATCH",
+            &format!("/bookings/services/{haircut}"),
+            Some("a"),
+            Some(json!({"performers": [binh, an]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{kept}");
+    })
+    .await
+    .unwrap();
+}

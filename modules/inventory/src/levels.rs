@@ -409,7 +409,13 @@ impl InventoryService {
                 let variant = variants.get(&line.variant_id);
                 let serial_tracked = variant.is_some_and(|v| v.serial_tracked);
                 if line.quantity > 0 {
-                    let lot = line.lot_code.as_deref().map(|code| (code, line.expires_on));
+                    // Như phiếu nhập: biến thể không theo lô thì bỏ mã lô — lô tạo ra sẽ không bao giờ bị trừ khi bán
+                    // (đường không lô), rồi job hết hạn trừ lại hàng đã bán.
+                    let lot = line
+                        .lot_code
+                        .as_deref()
+                        .filter(|_| variant.is_some_and(|v| v.lot_tracked))
+                        .map(|code| (code, line.expires_on));
                     let serials: &[String] = if serial_tracked { &line.serials } else { &[] };
                     movements.push(
                         crate::lots::record_in(

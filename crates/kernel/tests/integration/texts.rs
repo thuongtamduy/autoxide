@@ -123,3 +123,35 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
     .await
     .unwrap();
 }
+
+/// Trần câu giao diện (`AUTOXIDE_TEXT_OVERRIDES_UI_MAX`) đếm từng câu theo ngôn ngữ: cùng một khoá viết ở nhiều ngôn ngữ
+/// không lách được trần (rà core K4 — trước đây chỉ đếm khoá khác nhau, nên mỗi khoá nhân lên theo số mã ngôn ngữ).
+#[tokio::test]
+async fn tran_cau_giao_dien_dem_theo_ngon_ngu() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TEXT_OVERRIDES_UI_MAX", "2")
+            .user("manager", 1, &["kernel.texts.manage"])
+            .build()
+            .await
+            .unwrap();
+        let put = async |locale: &str, key: &str| {
+            app.put(&format!("/api/v1/kernel/texts/{locale}/{key}"))
+                .token("manager")
+                .json(json!({"text": "Hi"}))
+                .unchecked()
+                .send()
+                .await
+                .unwrap()
+        };
+        assert_eq!(put("vi", "ui.home.title").await.status_code(), StatusCode::OK);
+        assert_eq!(put("en", "ui.home.title").await.status_code(), StatusCode::OK);
+        // Sửa câu đã có không tính thêm.
+        assert_eq!(put("en", "ui.home.title").await.status_code(), StatusCode::OK);
+        let third = put("fr", "ui.home.title").await;
+        assert_eq!(third.status_code(), StatusCode::CONFLICT, "{}", third.text());
+        assert_eq!(third.json()["code"], "kernel.text_limit_reached");
+    })
+    .await
+    .unwrap();
+}

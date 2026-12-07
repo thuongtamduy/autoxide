@@ -60106,6 +60106,7 @@
             "x-autoxide-untrusted": true
           },
           "description": {
+            "description": "At most 500 characters.",
             "type": [
               "string",
               "null"
@@ -91786,10 +91787,10 @@
         "properties": {
           "amount": {
             "$ref": "#/components/schemas/Money",
-            "description": "Amount per period (`recurring`) or per unit above `included` (`metered`); not negative."
+            "description": "Amount per period; not negative."
           },
           "included": {
-            "description": "With `metered`: use included each period; default 0.",
+            "description": "Use included each period: only meaningful for a price by use (not billed yet); default 0.",
             "format": "int64",
             "type": "integer"
           },
@@ -91804,12 +91805,12 @@
             "type": "integer"
           },
           "kind": {
-            "description": "`recurring` or `metered`.",
+            "description": "`recurring` (charged each period). A price by use (`metered`) is not billed yet and is refused\n(`plans.metered_not_billed`).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "limit_key": {
-            "description": "With `metered`: the metered limit charged for, e.g. `kernel.api_requests`.",
+            "description": "Not accepted: only a price by use (`metered`, not billed yet) would charge for a limit.",
             "type": [
               "string",
               "null"
@@ -107431,7 +107432,7 @@
             "x-autoxide-untrusted": true
           },
           "description": {
-            "description": "`\"\"` clears it.",
+            "description": "At most 500 characters; `\"\"` clears it.",
             "type": [
               "string",
               "null"
@@ -139983,7 +139984,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors`. Code `bookings.org_required` when you work in several units and gave no `org_id`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `bookings.org_required` when you work in several units and gave no `org_id`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -140202,7 +140203,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -146624,7 +146625,7 @@
                 }
               }
             },
-            "description": "The product was on sale before; archive it instead; code `catalog.product_not_deletable`."
+            "description": "The product was on sale before; archive it instead; code `catalog.product_not_deletable`. One of its variants is a component of a bundle; code `catalog.variant_in_bundle`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -152270,7 +152271,7 @@
                 }
               }
             },
-            "description": "It is the last variant of the product; code `catalog.last_variant`."
+            "description": "It is the last variant of the product (`catalog.last_variant`), or a component of a bundle (`catalog.variant_in_bundle`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -211844,7 +211845,7 @@
                 }
               }
             },
-            "description": "Changing the type of a field records already use; code `kernel.custom_field_type_locked`."
+            "description": "Changing the type of a field records already use (`kernel.custom_field_type_locked`), or turning a field back on over the plan's limit of custom fields."
           },
           "422": {
             "content": {
@@ -215791,7 +215792,7 @@
     },
     "/api/v1/kernel/records/types": {
       "get": {
-        "description": "Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of\na type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`\nreverses it); paged with `limit` / `cursor`.",
+        "description": "Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole\ntenant (the types whose notes you can open). To find records of\na type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`\nreverses it); paged with `limit` / `cursor`.",
         "operationId": "kernel_list_record_types",
         "parameters": [
           {
@@ -216071,7 +216072,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/notes": {
       "get": {
-        "description": "Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest\nfirst unless `order=asc`; paged with `limit` / `cursor`.",
+        "description": "Requires being able to read the record (`<module>.read` of the module that owns `kind`, across\nthe whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.",
         "operationId": "kernel_list_record_notes",
         "parameters": [
           {
@@ -216469,7 +216470,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/tags": {
       "put": {
-        "description": "Requires the permission that writes the record (each taggable type declares it). Replaces the\nrecord's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;\ncreating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50\ntags per record. Emits `kernel.record_tags_changed`.",
+        "description": "Requires the permission that writes the record (each taggable type declares it), across the whole\ntenant: a permission held only at some units is answered 404. Replaces the\nrecord's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;\ncreating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50\ntags per record. Emits `kernel.record_tags_changed`.",
         "operationId": "kernel_set_record_tags",
         "parameters": [
           {
@@ -216611,7 +216612,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/usages": {
       "get": {
-        "description": "Requires being able to read the record. The records of every module that point to it — posts\nusing an image, menu items linking to a page… — limited to modules whose `<module>.read` you\nhold. Use it before deleting or making a record private. Ordered by when each pointing row was\ncreated (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`\nadds the total on the first page). Exception: a module that has no paged usage lookup of its own\norders its records by a stable key derived from their fields instead of creation time, and such\nrecords are interleaved with the others by that key.",
+        "description": "Requires being able to read the record. The records of every module that point to it — posts\nusing an image, menu items linking to a page… — limited to modules whose `<module>.read` you\nhold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was\ncreated (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`\nadds the total on the first page). Exception: a module that has no paged usage lookup of its own\norders its records by a stable key derived from their fields instead of creation time, and such\nrecords are interleaved with the others by that key.",
         "operationId": "kernel_get_record_usages",
         "parameters": [
           {
@@ -218143,7 +218144,7 @@
     },
     "/api/v1/kernel/settings/{name}/test": {
       "post": {
-        "description": "Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to\n(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the\nserver's, for the ones not set — and records the result as `last_used_at` / `last_error`.\nGives up after 15 seconds.",
+        "description": "Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to\n(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the\nserver's, for the ones not set — and records the result as `last_used_at` / `last_error`.\nGives up after 15 seconds.",
         "operationId": "kernel_test_tenant_connection",
         "parameters": [
           {
@@ -218210,7 +218211,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage`; code `permission_denied`."
+            "description": "Missing permission `kernel.settings.manage` (`permission_denied`), or holding it only below the root unit (`org_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -219371,7 +219372,7 @@
                 }
               }
             },
-            "description": "Invalid name or color; see `errors`."
+            "description": "Invalid name, color or description; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -219615,7 +219616,7 @@
                 }
               }
             },
-            "description": "Invalid name or color; see `errors`."
+            "description": "Invalid name, color or description; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -219643,7 +219644,7 @@
     },
     "/api/v1/kernel/tags/{id}/apply": {
       "post": {
-        "description": "Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds\nthe tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,\nin one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,\nalready in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask\n`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.",
+        "description": "Requires the write permission of the record type across the whole tenant (as for\n`PUT /records/{kind}/{id}/tags`). Adds\nthe tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,\nin one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,\nalready in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask\n`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.",
         "operationId": "kernel_apply_tag",
         "parameters": [
           {
@@ -219721,7 +219722,7 @@
                 }
               }
             },
-            "description": "You may not write records of this type; code `permission_denied`."
+            "description": "You may not write records of this type (`permission_denied`), or hold that permission only at some units (`kernel.tags_scope_too_narrow`)."
           },
           "404": {
             "content": {
@@ -261323,6 +261324,16 @@
             },
             "description": "No such plan; code `plans.plan_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The plan is an add-on, which is not billed (`plans.addon_not_priced`), or the price is by use (`metered`), which is not billed yet (`plans.metered_not_billed`)."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -263183,7 +263194,7 @@
                 }
               }
             },
-            "description": "The purchase pays for another tenant (`plans.store_purchase_taken`), is no longer active (`plans.store_purchase_inactive`), or the plan is not sold (`plans.plan_not_active`)."
+            "description": "The purchase pays for another tenant (`plans.store_purchase_taken`), is no longer active (`plans.store_purchase_inactive`), was made in the store's test environment while the server does not accept test purchases (`plans.store_sandbox_purchase`), or the plan is not sold (`plans.plan_not_active`)."
           },
           "422": {
             "content": {
@@ -269220,7 +269231,7 @@
     },
     "/api/v1/promotions/promotions/{id}/simulate": {
       "post": {
-        "description": "Requires `promotions.read`. Each cart is computed with the promotion (even while it is a\ndraft or paused) and without it. Nothing is written or held.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `promotions.read` at the promotion's unit and at the selling unit of every cart. Each\ncart is computed with the promotion (even while it is a draft or paused) and without it.\nNothing is written or held.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "promotions_simulate_promotion",
         "parameters": [
           {
@@ -269298,7 +269309,7 @@
                 }
               }
             },
-            "description": "Missing `promotions.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `promotions.read` (code `permission_denied`), or a cart sells at a unit outside your scope (code `org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

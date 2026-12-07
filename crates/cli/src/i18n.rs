@@ -641,6 +641,7 @@ fn after() -> Error { Error::not_found("notes.after", "x") }
                 name: "x".to_owned(),
                 kind: DepKind::Normal,
                 optional: false,
+                features: Vec::new(),
             }],
         };
         let codes = BTreeMap::from([

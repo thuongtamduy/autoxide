@@ -357,3 +357,129 @@ async fn cod_khong_ung_lan_giao_nao_gui_lai_khong_cong_hai_lan() {
     .await
     .unwrap();
 }
+
+/// Đơn chưa tới hạn (nút khác có hạn đổi trả / hạn nhận đơn dài hơn) không được chặn job: trước đây job chỉ đọc
+/// `BATCH` (100) đơn cũ nhất, nên 100 đơn cũ của một nút hạn 30 ngày làm đơn đã quá hạn của nút khác không bao
+/// giờ được hoàn tất / huỷ.
+#[tokio::test]
+async fn job_khong_bi_ket_boi_don_chua_toi_han_cua_nut_khac() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let tenant = shop.default_tenant();
+        shop.orgs.set(shop.tree.a, "orders.return_window_days", json!(7));
+        shop.orgs.set(shop.tree.b, "orders.return_window_days", json!(30));
+        shop.orgs.set(shop.tree.a, "orders.acceptance_hours", json!(4));
+        shop.orgs.set(shop.tree.b, "orders.acceptance_hours", json!(0));
+        let delivered = cod_order(&shop).await;
+        super::returns::deliver(&shop, delivered).await;
+        let waiting = cod_order(&shop).await;
+        let template = tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::ID.eq(delivered))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // 2 × 101 đơn cũ hơn ở nút B: đã giao 20 ngày (hạn 30), đã xác nhận 20 ngày (B tắt hạn nhận).
+        let old = Timestamp::now() - Span::from_hours(24 * 20);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        for index in 0..202 {
+            let mut copy = template.clone();
+            copy.id = Uuid::now_v7();
+            copy.number = format!("X-{index:06}");
+            copy.org_id = shop.tree.b.as_uuid();
+            if index % 2 == 0 {
+                copy.status = "delivered".to_owned();
+                copy.delivered_at = Some(old);
+            } else {
+                copy.status = "confirmed".to_owned();
+                copy.delivered_at = None;
+                copy.confirmed_at = Some(old);
+            }
+            transaction.insert(copy).exec().await.unwrap();
+        }
+        transaction
+            .update::<Order>()
+            .set(Order::DELIVERED_AT, Some(Timestamp::now() - Span::from_hours(24 * 10)))
+            .filter(Order::ID.eq(delivered))
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::CONFIRMED_AT, Some(Timestamp::now() - Span::from_hours(10)))
+            .filter(Order::ID.eq(waiting))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        run_job(&shop, crate::jobs::COMPLETE_DELIVERED).await;
+        assert_eq!(status_of(&shop, delivered).await, "completed");
+        run_job(&shop, crate::jobs::EXPIRE_UNACCEPTED).await;
+        assert_eq!(status_of(&shop, waiting).await, "cancelled");
+    })
+    .await
+    .unwrap();
+}
+
+/// Doanh thu của đơn có TTĐB: GTGT ghi `tax.vat_output`, TTĐB ghi `tax.excise_payable` (cùng quy ước với hoá đơn của
+/// `invoices`); trước đây cả hai gộp vào `tax.vat_output`.
+#[tokio::test]
+async fn doanh_thu_tach_ttdb_khoi_gtgt() {
+    use autoxide_kernel::money::Currency;
+    use autoxide_ledger::api::AccountKey;
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let tenant = shop.default_tenant();
+        let id = cod_order(&shop).await;
+        let read = tenant.db().read();
+        let row = read.find::<Order>().filter(Order::ID.eq(id)).one().await.unwrap().unwrap();
+        let first = read
+            .find::<crate::entity::line::Model>()
+            .filter(crate::entity::line::Model::ORDER_ID.eq(id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // Thêm 10 000đ TTĐB vào dòng đầu (như engine thuế tính cho hàng chịu TTĐB).
+        let excise = 10_000;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .insert(crate::entity::line_tax::Model {
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                line_id: first.id,
+                tax_code: "excise".to_owned(),
+                rate: "65".to_owned(),
+                exempt: false,
+                not_declared: false,
+                base_minor: first.net_minor,
+                amount_minor: excise,
+            })
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<crate::entity::line::Model>()
+            .set(crate::entity::line::Model::TAX_MINOR, first.tax_minor + excise)
+            .filter(crate::entity::line::Model::ID.eq(first.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::TAX_MINOR, row.tax_minor + excise)
+            .filter(Order::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        super::returns::deliver(&shop, id).await;
+        let key = |purpose: &str| AccountKey::new(shop.tree.a, purpose, Currency::VND);
+        assert_eq!(shop.ledger.net_debit(&key("tax.excise_payable")), -excise);
+        assert_eq!(shop.ledger.net_debit(&key("tax.vat_output")), -row.tax_minor);
+    })
+    .await
+    .unwrap();
+}

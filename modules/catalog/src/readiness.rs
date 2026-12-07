@@ -10,12 +10,18 @@
 //! kiện hay giấy tờ đổi, và bằng job hằng ngày cho giấy tờ hết hạn. Mở bán tính lại tại chỗ để báo
 //! đúng thứ còn thiếu.
 
-use autoxide_kernel::time::Date;
+use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeSet;
 
-use autoxide_kernel::db::{ControlPlane, Handle, InTenant, Queries as _};
+use autoxide_kernel::db::{ControlPlane, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::event::{Actor, Change};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
+
+use crate::api::ProductStatus;
+use crate::products::{snapshot, status_str};
+use crate::service::{CatalogService, now};
 
 use crate::entity::attribute::AttributeRow;
 use crate::entity::category_attribute::CategoryAttributeRow;
@@ -203,4 +209,88 @@ pub(crate) async fn compute(
         }
     }
     Ok(out)
+}
+
+fn today() -> Date {
+    Timestamp::now().date_utc()
+}
+
+impl CatalogService {
+    /// Tính lại và ghi `readiness` của các sản phẩm `ids` (bỏ ID không có). Sản phẩm đang bán (`active`) mà không còn
+    /// `ready` (danh mục vừa gắn quy tắc hàng cấm, thuộc tính bắt buộc mới, giấy tờ bị gỡ hay hết hạn) thì hệ thống
+    /// dừng bán (`inactive`) trong cùng transaction, phát `catalog.product_status_changed` với tác nhân hệ thống.
+    pub(crate) async fn refresh_readiness(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<(), Error> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        // Khoá các sản phẩm (theo id, cùng thứ tự với storefront và sửa sản phẩm): quyết định "dừng bán" đọc trạng
+        // thái mới nhất — không ghi `inactive` đè lên trạng thái người dùng vừa đặt (lưu trữ), không bỏ sót sản phẩm
+        // vừa mở bán trên Postgres READ COMMITTED.
+        let rows = transaction
+            .find::<ProductRow>()
+            .for_update()
+            .filter(ProductRow::ID.is_in(ids.iter().copied()))
+            .order_asc(ProductRow::ID)
+            .all()
+            .await?;
+        let inactive = status_str(ProductStatus::Inactive);
+        let mut stopped = Vec::new();
+        for row in rows {
+            let computed = compute(transaction, &self.control, &row, today()).await?;
+            let value = computed.value();
+            // "Chỉ hàng `ready` được bán" phải đúng cả SAU khi mở bán: cổng mở bán chỉ kiểm lúc chuyển sang `active`,
+            // còn website, đơn hàng, kho đọc `status`. Dừng bán ở đây thì mọi nơi đó cùng thấy, không phải sửa từng
+            // module. Không tự bật lại khi đạt lại: người bán mở bán lại (cổng mở bán kiểm lại tại chỗ).
+            let stop = row.status == "active" && value != READY;
+            if row.readiness == value && !stop {
+                continue;
+            }
+            let mut update = transaction
+                .update::<ProductRow>()
+                .set(ProductRow::READINESS, value.to_owned())
+                .filter(ProductRow::ID.eq(row.id));
+            let mut after = row.clone();
+            after.readiness = value.to_owned();
+            if stop {
+                after.status = inactive.to_owned();
+                after.updated_at = now();
+                update = update
+                    .set(ProductRow::STATUS, after.status.clone())
+                    .set(ProductRow::UPDATED_AT, after.updated_at);
+            }
+            update.exec().await?;
+            if stop {
+                let event = crate::events::ProductStatusChanged(Change::updated(
+                    snapshot(&row),
+                    snapshot(&after),
+                ));
+                let subject = crate::events::product_subject(row.id);
+                self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+                tracing::warn!(
+                    product_id = %row.id,
+                    readiness = value,
+                    "catalog stopped selling a product that is no longer ready"
+                );
+                stopped.push(row.id);
+            }
+        }
+        if !stopped.is_empty() {
+            self.queue_products(transaction, tenant, stopped).await?;
+        }
+        Ok(())
+    }
+
+    /// `readiness` mới nhất của sản phẩm (để mở bán báo đúng thứ còn thiếu).
+    pub(crate) async fn readiness_of(
+        &self,
+        connection: &impl Handle<Access = InTenant>,
+        product: &ProductRow,
+    ) -> Result<Readiness, Error> {
+        compute(connection, &self.control, product, today()).await
+    }
 }
