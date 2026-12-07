@@ -208,6 +208,10 @@ const FIXES: &[(&str, &str)] = &[
         "Fix or remove the line in xtask/stable-surface.txt: it matches no public path (a typo). If a stable item was removed or renamed, that is a break: keep the old path working.",
     ),
     (
+        "tenant-context",
+        "Use the `TenantContext` the kernel hands the module (the request, job or event carries it); build or change one only in tests, through the test kit.",
+    ),
+    (
         "tenant-scope",
         "Add `.scoped(&tenant)` to the query; if scanning every tenant is on purpose, add `// tenant-scope: <reason>` above it.",
     ),

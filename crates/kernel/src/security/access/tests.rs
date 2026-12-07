@@ -151,3 +151,7 @@ fn vao_chi_doc_chan_moi_method_ghi() {
     // Bản chụp cho job giữ cờ chỉ đọc.
     assert!(viewer.snapshot().restore().ensure_may_write(&Method::POST).is_err());
 }
+
+mod principal;
+mod tree;
+mod values;
