@@ -27,8 +27,9 @@ pub use rust_decimal::Decimal;
 /// Text form of a decimal at the API: optional `-`, digits, an optional fractional part after the dot.
 pub(crate) const PATTERN: &str = "^-?[0-9]+(\\.[0-9]+)?$";
 
-/// Maximum number of digits `rust_decimal` can hold (96-bit mantissa).
-const MAX_DIGITS: usize = 28;
+/// Longest text read (a guard against huge input; any value [`Decimal`] holds is far shorter: 29 digits, a sign, a
+/// dot and leading zeros).
+const MAX_LENGTH: usize = 64;
 
 /// Rounding rule when converting a decimal to a number of smallest units. Each caller picks one (the rounding
 /// table of the step 36 spec): VAT `HalfUp`, ordinary discounts `Down`…
@@ -67,8 +68,9 @@ pub(crate) fn round(value: Decimal, places: u32, rounding: Rounding) -> Decimal 
     value.round_dp_with_strategy(places, rounding.strategy())
 }
 
-/// Reads caller input: `"12.5"`, `"-0.08"`, `"25345"`. A comma, whitespace, `+`, an exponent
-/// or more than 28 digits → `decimal.invalid`.
+/// Reads caller input: `"12.5"`, `"-0.08"`, `"25345"`. A comma, whitespace, `+`, an exponent, more than 28
+/// digits after the dot or a value beyond ±79228162514264337593543950335 → `decimal.invalid`. Every value
+/// [`to_column`] writes reads back.
 pub fn parse(text: &str) -> Result<Decimal, Error> {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = match unsigned.split_once('.') {
@@ -77,8 +79,10 @@ pub fn parse(text: &str) -> Result<Decimal, Error> {
     };
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     let well_formed = digits(whole) && fraction.is_none_or(digits);
-    let count = whole.len() + fraction.map_or(0, str::len);
-    if !well_formed || count > MAX_DIGITS {
+    // Không đếm số chữ số ở đây: `0.0000000000000000000000000001` (29 chữ số, kể cả số 0 đầu) là giá trị `Decimal`
+    // giữ được và tính ra được (nhân, chia) — từ chối nó thì dòng đã ghi không đọc lại được. `from_str_exact` từ
+    // chối đúng thứ không giữ được (tràn, hay quá 28 chữ số lẻ).
+    if !well_formed || text.len() > MAX_LENGTH {
         return Err(invalid(text));
     }
     Decimal::from_str_exact(text).map_err(|_| invalid(text))
@@ -188,7 +192,7 @@ impl PartialSchema for DecimalString {
             .pattern(Some(PATTERN))
             .description(Some(
                 "A decimal number written as a string, like \"12.5\" or \"-0.08\": a dot before \
-                 the fraction, no thousands separators, no exponent, at most 28 digits.",
+                 the fraction, no thousands separators, no exponent, at most 28 digits after the dot.",
             ))
             .examples(["0.08"])
             .into()
@@ -203,8 +207,8 @@ fn invalid(text: &str) -> Error {
         ErrorKind::Validation,
         "decimal.invalid",
         "A decimal number must be a string like \"12.5\": digits, an optional dot and fraction, \
-         no comma, space, exponent or JSON number, at most 28 digits; got {length} characters \
-         that are not one.",
+         no comma, space, exponent or JSON number, at most 28 digits after the dot and at most \
+         79228162514264337593543950335; got {length} characters that are not one.",
     )
     .with_param("length", text.chars().count())
 }
@@ -313,6 +317,24 @@ mod tests {
         assert_eq!(to_column(dec("25345.50")), "25345.5");
         assert_eq!(from_column("0.08").unwrap(), dec("0.08"));
         assert!(from_column("abc").unwrap_err().code() != "decimal.invalid");
+        // Quá 28 chữ số lẻ: không giữ được, từ chối (không làm tròn ngầm).
+        assert_eq!(parse(&format!("0.{}1", "0".repeat(28))).unwrap_err().code(), "decimal.invalid");
+    }
+
+    // Giá trị tính ra (nhân, chia, giá trị lớn nhất) ghi xuống cột thì đọc lại được — trước đây chuỗi 29 chữ số
+    // (kể cả số 0 đầu) ghi được mà đọc lại báo dữ liệu hỏng.
+    #[test]
+    fn gia_tri_tinh_ra_ghi_roi_doc_lai_duoc() {
+        let tiny = dec("0.00000000000001");
+        for value in [
+            tiny.checked_mul(tiny).unwrap(),
+            Decimal::ONE / Decimal::from(3),
+            Decimal::MAX,
+            Decimal::MIN,
+        ] {
+            assert_eq!(from_column(&to_column(value)).unwrap(), value, "{value}");
+            assert_eq!(parse(&DecimalString(value).0.normalize().to_string()).unwrap(), value);
+        }
     }
 
     #[test]
