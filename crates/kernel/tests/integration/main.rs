@@ -52,6 +52,7 @@ mod http_headers;
 mod http_log;
 mod http_rate_limit;
 mod idempotency_auth;
+mod idempotency_plan;
 mod idempotency_slots;
 mod identity_callback;
 mod index_conds;

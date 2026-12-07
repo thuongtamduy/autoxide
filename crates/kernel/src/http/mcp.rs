@@ -298,7 +298,9 @@ impl McpServer {
 
     /// The error when reading a resource or building a prompt (there is no "error result" as with tools): a
     /// protocol error carrying the same `code`, `message` and `errors` as the REST Problem in `data`.
-    fn protocol_error(&self, what: &str, error: &Error, language: Language) -> RpcError {
+    fn protocol_error(&self, what: &str, error: &Error, caller: &Caller) -> RpcError {
+        self.note_failure(caller, error);
+        let language = caller.language;
         if error.kind() == ErrorKind::Internal {
             tracing::error!(what, error = ?error, "MCP resource or prompt failed");
             return RpcError::internal();
@@ -309,8 +311,14 @@ impl McpServer {
         RpcError::invalid_params(message).with_data(body)
     }
 
-    /// Remembers an `insufficient_scope` challenge: the HTTP answer becomes 403 with it.
-    fn note_scope_challenge(&self, caller: &Caller, error: &Error) {
+    /// Remembers what a failure changes in the HTTP answer: an `insufficient_scope` challenge makes it 403 with
+    /// it; a temporary failure (rate limit, server error) tells the idempotency layer not to keep the answer.
+    fn note_failure(&self, caller: &Caller, error: &Error) {
+        // Lỗi tool đi ra với HTTP 200 (lỗi nằm trong thân JSON-RPC), nên lớp idempotency không tự thấy đây là lỗi
+        // tạm (giới hạn, máy chủ lỗi, trạng thái gói sẽ qua): báo cho nó, để gửi lại cùng `Idempotency-Key` khi hết giới hạn thì tool chạy thật, như REST.
+        if super::idempotency::is_retryable(error) {
+            caller.retry_later.store(true, Ordering::Relaxed);
+        }
         if let Some(challenge) =
             error.challenge().filter(|value| value.contains("insufficient_scope"))
             && let Ok(mut slot) = caller.scope_challenge.lock()
@@ -423,13 +431,18 @@ impl McpServer {
         if let Some(refusal) = self
             .tools
             .iter()
-            .find(|tool| tool.name() == name && !tool.allows(&caller.principal))
+            // Tool chỉ cho phiên đăng nhập: thêm scope cũng không mở được, nên không xin (vẫn là "không có tool").
+            .find(|tool| {
+                tool.name() == name
+                    && !tool.allows(&caller.principal)
+                    && !tool.session_only_for(&caller.principal)
+            })
             .and_then(|tool| tool.authorize(&caller.principal).err())
             .filter(|error| {
                 error.challenge().is_some_and(|value| value.contains("insufficient_scope"))
             })
         {
-            self.note_scope_challenge(caller, &refusal);
+            self.note_failure(caller, &refusal);
             return Ok(protocol::tool_error(&self.failure_body(name, &refusal, caller.language)));
         }
         let tool = self
@@ -451,7 +464,7 @@ impl McpServer {
             elicit::Next::Run => {}
             elicit::Next::Ask(result) => return Ok(result),
             elicit::Next::Refused(error) => {
-                self.note_scope_challenge(caller, &error);
+                self.note_failure(caller, &error);
                 return Ok(protocol::tool_error(&self.failure_body(
                     tool.name(),
                     &error,
@@ -466,7 +479,7 @@ impl McpServer {
                 None => protocol::tool_result(envelope(value)),
             },
             Err(error) => {
-                self.note_scope_challenge(caller, &error);
+                self.note_failure(caller, &error);
                 protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
             }
         };
@@ -481,9 +494,6 @@ impl McpServer {
     /// Runs a tool the caller may use, as `tools/call` does: the tenant's rate limit, the plan and quota checks
     /// of [`call_tool`], the request log. `tasks/get` and `tasks/cancel` go through here too.
     async fn invoke(&self, tool: &Tool, arguments: Value, caller: &Caller) -> Result<Value, Error> {
-        if tool.is_secret() {
-            caller.secret.store(true, Ordering::Relaxed);
-        }
         metrics::counter!("mcp_tool_calls_total").increment(1);
         // Đếm cho hạn mức `kernel.api_requests` và giới hạn theo khách, như lớp REST: người gọi đã xác thực,
         // không tính nhân sự nền tảng hay quyền hỗ trợ.
@@ -509,6 +519,11 @@ impl McpServer {
                 started.elapsed(),
                 caller.request_id.clone(),
             );
+        }
+        // Chỉ lời gọi thành công mới trả secret: lời gọi lỗi (bị giới hạn, đầu vào sai) không mang `no-store`, nếu
+        // không lớp idempotency sẽ ghi "lần đầu đã thành công" cho một lệnh chưa chạy.
+        if tool.is_secret() && outcome.is_ok() {
+            caller.secret.store(true, Ordering::Relaxed);
         }
         outcome
     }
@@ -567,14 +582,18 @@ impl McpServer {
         ) {
             return Err(unknown());
         }
+        // Như REST và tool: permission nhạy cảm cần xác nhận lại gần đây, không chỉ "có permission".
+        resource
+            .authorize(&caller.principal)
+            .map_err(|error| self.protocol_error(resource.uri(), &error, caller))?;
         self.charge(resource.module(), caller)
             .await
-            .map_err(|error| self.protocol_error(resource.uri(), &error, caller.language))?;
+            .map_err(|error| self.protocol_error(resource.uri(), &error, caller))?;
         metrics::counter!("mcp_resource_reads_total").increment(1);
         let text = resource
             .read(caller.tenant.clone(), caller.principal.clone())
             .await
-            .map_err(|error| self.protocol_error(resource.uri(), &error, caller.language))?;
+            .map_err(|error| self.protocol_error(resource.uri(), &error, caller))?;
         Ok(object(json!({
             "contents": [{"uri": resource.uri(), "mimeType": resource.mime_type(), "text": text}]
         })))
@@ -597,7 +616,6 @@ impl McpServer {
         caller: &Caller,
     ) -> Result<Map<String, Value>, RpcError> {
         let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-        let language = caller.language;
         let unknown = || {
             RpcError::invalid_params(format!(
                 "Unknown prompt `{name}`. Call `prompts/list` for the prompts you may use."
@@ -614,7 +632,7 @@ impl McpServer {
         }
         self.charge(module, caller)
             .await
-            .map_err(|error| self.protocol_error(prompt.name(), &error, language))?;
+            .map_err(|error| self.protocol_error(prompt.name(), &error, caller))?;
         let mut values = std::collections::BTreeMap::new();
         let mut invalid = Vec::new();
         let arguments = match params.get("arguments") {
@@ -637,14 +655,14 @@ impl McpServer {
         }
         if !invalid.is_empty() {
             let error = Error::validation(invalid);
-            return Err(self.protocol_error(prompt.name(), &error, language));
+            return Err(self.protocol_error(prompt.name(), &error, caller));
         }
         if values.values().any(|value| value.contains('\0')) {
-            return Err(self.protocol_error(prompt.name(), &super::nul_refused(), language));
+            return Err(self.protocol_error(prompt.name(), &super::nul_refused(), caller));
         }
         let messages = prompt
             .render(values)
-            .map_err(|error| self.protocol_error(prompt.name(), &error, language))?;
+            .map_err(|error| self.protocol_error(prompt.name(), &error, caller))?;
         let messages: Vec<Value> = messages
             .into_iter()
             .map(|message| {

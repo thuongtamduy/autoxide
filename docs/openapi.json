@@ -50692,6 +50692,13 @@
               "$ref": "#/components/schemas/GraphqlError"
             },
             "type": "array"
+          },
+          "extensions": {
+            "description": "`etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field\nname). Send it back in the field's `if_match` to change the record only if nobody changed it since.",
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "type": "object"
