@@ -309,7 +309,8 @@ impl ContentService {
         ));
         candidate.plain_text = info.plain_text;
         self.check_media(tenant, candidate, &info.media_ids, false, problems).await?;
-        self.check_records(tenant, &info.records, problems).await
+        let org = crate::permissions::target(tenant, candidate).org;
+        self.check_records(tenant, org, &info.records, problems).await
     }
 }
 

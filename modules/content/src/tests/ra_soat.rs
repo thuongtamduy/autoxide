@@ -12,6 +12,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 
 fn redirect(locale: &str, from: &str, to: Uuid) -> RedirectInput {
     RedirectInput {
+        org_id: None,
         locale: Some(locale.into()),
         from_path: from.into(),
         to_entry_id: Some(to),

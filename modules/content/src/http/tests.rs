@@ -32,6 +32,7 @@ mod list_pages;
 mod ops;
 mod page_templates;
 mod public_site;
+mod ra_soat_vong2;
 mod shared_sections;
 mod theme_variants;
 mod themes;

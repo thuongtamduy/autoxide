@@ -76,6 +76,7 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
             ..Default::default()
         };
         let redirect = || RedirectInput {
+            org_id: None,
             locale: None,
             from_path: "/old".into(),
             to_entry_id: None,

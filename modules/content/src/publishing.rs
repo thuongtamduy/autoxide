@@ -3,6 +3,7 @@
 //! câu `UPDATE` của mục: hai lệnh cùng phiên bản thì một bên nhận 412.
 
 pub(crate) mod blocks;
+mod moving;
 pub(crate) mod paths;
 pub(crate) mod preview;
 pub(crate) mod reading;
@@ -367,119 +368,6 @@ impl ContentService {
         Ok(())
     }
 
-    /// Chuyển trang `id` sang cha `parent` (`None`: gốc). Có hiệu lực ngay cho cả nháp lẫn
-    /// bản công khai: đường dẫn của nó và mọi trang con đổi, kèm chuyển hướng từ đường dẫn cũ.
-    /// Cần `content.write` (hay `content.write_own` trên trang của mình), và `content.publish`
-    /// nếu trang đang công khai.
-    pub(crate) async fn move_page(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        parent: Option<Uuid>,
-        expected: Option<Timestamp>,
-    ) -> Result<Entry, Error> {
-        permissions::require_create(principal)?;
-        let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_write(principal, &entry)?;
-        permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
-        check_version(&entry, expected)?;
-        if entry.kind != Kind::Page.as_str() {
-            return Err(invalid(vec![FieldError::new(
-                "parent_id",
-                "not_allowed",
-                "only pages have a parent",
-            )]));
-        }
-        if Status::of(&entry) == Status::Published {
-            // Đổi đường dẫn công khai: quyền đăng ở nút của trang.
-            principal.require(&CONTENT_PUBLISH)?;
-            permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
-        }
-        let now = now();
-        let by = Some(principal.user_id());
-        let transaction = tenant.db().begin_write().await?;
-        paths::lock_tree(&transaction, tenant, &entry.locale).await?;
-        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
-        if let Some(parent) = parent {
-            if let Some(row) =
-                transaction.find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
-            {
-                permissions::require_parent(principal, &row)?;
-                if !permissions::parent_visible(principal, tenant, &row).await? {
-                    return Err(invalid(vec![crate::entries::parent_not_found()]));
-                }
-            }
-            if crate::entries::depth(&transaction, parent).await.is_ok()
-                && self.is_ancestor(&transaction, id, parent).await?
-            {
-                return Err(Error::conflict(
-                    "content.tree_cycle",
-                    "A page cannot move under itself or one of its subpages.",
-                ));
-            }
-            let mut problems = Vec::new();
-            self.check_parent(&transaction, tenant, &current, parent, &mut problems).await?;
-            if !problems.is_empty() {
-                return Err(invalid(problems));
-            }
-        }
-        let mut after = current.clone();
-        after.parent_id = parent;
-        after.parent_key = parent.unwrap_or(ROOT);
-        after.updated_at = now;
-        let after = self.save_state(&transaction, &current, &after).await?;
-
-        let mut moved = Vec::new();
-        let mut path = None;
-        if let Some(old) =
-            transaction.find::<Published>().filter(Published::ENTRY_ID.eq(id)).one().await?
-        {
-            // Đường dẫn công khai mới tính từ slug ĐÃ ĐĂNG: slug của nháp chỉ ra ngoài khi đăng.
-            let mut moved_entry = after.clone();
-            moved_entry.slug.clone_from(&old.slug);
-            let new = paths::path_of(&transaction, &moved_entry, &self.config.post_path_prefix)
-                .await?
-                .map_err(|()| parent_not_published())?;
-            if paths::path_used(&transaction, after.org_id, &after.locale, &new, id).await? {
-                return Err(path_taken(&new));
-            }
-            transaction
-                .update::<Published>()
-                .set(Published::PARENT_ID, parent)
-                .set(Published::PATH, new.clone())
-                .set(Published::UPDATED_AT, now)
-                .filter(Published::ENTRY_ID.eq(id))
-                .exec()
-                .await
-                .map_err(|error| unique_path(error, &new))?;
-            if old.path != new {
-                moved.push((id, old.path.clone(), new.clone()));
-                moved.extend(
-                    paths::repath_descendants(&transaction, id, &old.path, &new, now).await?,
-                );
-                paths::redirect_moved(&transaction, tenant, &after.locale, &moved, by, now).await?;
-            }
-            path = Some(new);
-        }
-        let change = EntryChange {
-            before: Some(summary(&current)),
-            after: Some(summary(&after)),
-            published: path.as_ref().map(|path| published_payload(&after, Some(path), &moved)),
-        };
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                events::entry_subject(id),
-                &events::EntryMoved(change),
-            )
-            .await?;
-        transaction.commit().await?;
-        Ok(after)
-    }
-
     /// Chép phiên bản `version` (thường là bản nháp) của mục sang bản công khai, trong
     /// `transaction` (đã khoá cây). Trả đường dẫn mới và các đường dẫn đã đổi.
     pub(crate) async fn put_published(
@@ -597,7 +485,8 @@ impl ContentService {
         }
         // Chỉ mục từ của bản công khai (PT-15): cùng transaction với bản đăng.
         words::write(transaction, tenant, version.id, &version.locale, &version.search_key).await?;
-        paths::clear_automatic(transaction, &version.locale, &path).await?;
+        let org = paths::redirect_org(tenant, version.org_id);
+        paths::clear_automatic(transaction, org, &version.locale, &path).await?;
         paths::redirect_moved(transaction, tenant, &version.locale, &moved, by, now).await?;
         if let Some(type_id) = version.type_id {
             self.write_published_index(
@@ -647,6 +536,7 @@ impl ContentService {
         }
         if gone {
             let row = Generated {
+                org: paths::redirect_org(tenant, entry.org_id),
                 locale: &entry.locale,
                 from: &old.path,
                 to_entry: None,
@@ -670,7 +560,8 @@ impl ContentService {
         let mut problems = Vec::new();
         let info = self.check_body(tenant, &entry.kind, &body, &mut problems).await?;
         self.check_media(tenant, entry, &info.media_ids, true, &mut problems).await?;
-        self.check_records(tenant, &info.records, &mut problems).await?;
+        let org = permissions::target(tenant, entry).org;
+        self.check_records(tenant, org, &info.records, &mut problems).await?;
         if problems.is_empty() { Ok(()) } else { Err(invalid(problems)) }
     }
 
@@ -732,32 +623,6 @@ impl ContentService {
             .with_param("slug", &after.slug)),
             Err(error) => Err(error),
         }
-    }
-
-    /// Trang `ancestor` có phải `id` hay tổ tiên của `id` không (đi ngược lên từ `id`).
-    async fn is_ancestor(
-        &self,
-        connection: &impl Handle<Access = InTenant>,
-        ancestor: Uuid,
-        id: Uuid,
-    ) -> Result<bool, Error> {
-        let mut current = Some(id);
-        for _ in 0..100 {
-            let Some(id) = current else { return Ok(false) };
-            if id == ancestor {
-                return Ok(true);
-            }
-            current = connection
-                .find::<Entry>()
-                .filter(Entry::ID.eq(id))
-                .select((Entry::PARENT_ID,))
-                .all()
-                .await?
-                .into_iter()
-                .next()
-                .and_then(|(parent,)| parent);
-        }
-        Err(Error::internal("the page tree is deeper than expected; it may contain a cycle"))
     }
 }
 

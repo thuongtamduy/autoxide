@@ -196,6 +196,8 @@ impl ContentService {
             .db()
             .read()
             .find::<RedirectRow>()
+            // Chuyển hướng áp cho website này: của nút website và nút cấp trên.
+            .filter(RedirectRow::ORG_ID.is_in(site.lineage_ids().into_iter().map(Some)))
             .select((RedirectRow::LOCALE, RedirectRow::FROM_PATH))
             .all()
             .await?

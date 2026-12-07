@@ -128,7 +128,7 @@ impl ContentService {
         let info = self.check_body(tenant, "page", layout, &mut problems).await?;
         let media = info.media_ids.iter().map(|id| ("layout".to_owned(), *id)).collect();
         self.check_media_ids(tenant, media, false, &mut problems).await?;
-        self.check_records(tenant, &info.records, &mut problems).await?;
+        self.check_records(tenant, site.org(), &info.records, &mut problems).await?;
         for problem in &mut problems {
             if let Some(rest) = problem.field.strip_prefix("body") {
                 problem.field = format!("layout{rest}");
