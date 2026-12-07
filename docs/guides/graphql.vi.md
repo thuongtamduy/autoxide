@@ -9,6 +9,7 @@ English: [`graphql.md`](graphql.md). Ví dụ dùng `curl`, với `API` là đ�
 - Mỗi operation JSON của module là một field, tên là `operationId`: operation `GET` là field của `Query`, `POST` / `PUT` / `PATCH` / `DELETE` là field của `Mutation`. Tên giữ `snake_case` như trường REST.
 - Tham số path và query là đối số cùng tên. Thân JSON là đối số `input`.
 - Header thành đối số: `Idempotency-Key` → `idempotency_key`, `If-Match` → `if_match`; lệnh cần duyệt khi AI agent gọi có thêm `approval` (`Autoxide-Approval`).
+- Header `ETag` của REST ở một field gốc trả về trong `extensions.etags` của response, theo khoá trả lời của field (alias, hay tên field): `{"data": {"note": …}, "extensions": {"etags": {"note": "\"1795\""}}}`. Gửi giá trị đó trong `if_match` để chỉ sửa khi chưa ai sửa bản ghi kể từ lúc bạn đọc. Biến không gửi mà dùng trong `input` thì field đó vắng (giá trị REST giữ nguyên); gửi `null` để xoá.
 - Kết quả `{"data": …}` là giá trị của field. Danh sách (`Page<T>`) là connection Relay: `first` (`limit` của REST) và `after` (`cursor` của REST), `nodes`, `edges { node cursor }`, `pageInfo { hasNextPage endCursor }`, `totalCount` (khi `count: true`). Danh sách chỉ đi tới. Kết quả `204` là `true`.
 - Giá trị mà schema REST không mô tả được bằng kiểu GraphQL (nhiều dạng, map tự do) là scalar `JSON`; số 64 bit (tiền theo đơn vị nhỏ nhất) là `Int64`; UUID là `ID`.
 
@@ -34,7 +35,7 @@ Mỗi mutation một `idempotency_key` riêng và giữ lại: gửi lại cùng
 
 ## Lỗi
 
-Field lỗi thành `null` và có một mục trong `errors`. `extensions.code` là `code` lỗi của REST ([Đọc lỗi](errors.vi.md)), `extensions.status` là mã trạng thái REST, các thành phần khác của problem REST đi kèm (`errors` khi đầu vào sai, `current` khi `if_match` đã cũ, `retry_after` khi bị giới hạn tốc độ). Các field khác của request vẫn trả.
+Field lỗi thành `null` và có một mục trong `errors`. `extensions.code` là `code` lỗi của REST ([Đọc lỗi](errors.vi.md)), `extensions.status` là mã trạng thái REST, các thành phần khác của problem REST đi kèm (`errors` khi đầu vào sai, `current` và `etag` khi `if_match` đã cũ, `retry_after` khi bị giới hạn tốc độ). Các field khác của request vẫn trả.
 
 ```json
 {

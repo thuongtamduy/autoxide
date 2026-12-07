@@ -42,6 +42,9 @@ pub(super) struct Caller {
     // `AtomicBool` thay vì `Cell<bool>`: tham chiếu tới nó sống qua `await`, nên phải dùng chung được giữa
     // các thread (`Sync`) — future của handler axum phải `Send`.
     pub(super) secret: AtomicBool,
+    /// A call failed for a reason that will pass (rate limit, server error): the idempotency layer does not keep
+    /// the answer, so sending again with the same `Idempotency-Key` runs the call.
+    pub(super) retry_later: AtomicBool,
     /// A tool was refused because the OAuth grant lacks a permission the user has: the answer becomes HTTP 403
     /// with this `insufficient_scope` challenge, so the client can ask the user for more (MCP authorization,
     /// "Runtime Insufficient Scope Errors").
@@ -140,6 +143,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
         tasks,
         elicitation,
         secret: AtomicBool::new(false),
+        retry_later: AtomicBool::new(false),
         scope_challenge: std::sync::Mutex::new(None),
         reused_key: parts
             .extensions
@@ -178,6 +182,9 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
     let mut response = json_response(status, &message);
     if let Some(value) = challenge.and_then(|value| HeaderValue::from_str(&value).ok()) {
         response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+    }
+    if caller.retry_later.load(std::sync::atomic::Ordering::Relaxed) {
+        response.extensions_mut().insert(crate::http::idempotency::RetryLater);
     }
     if caller.secret.load(std::sync::atomic::Ordering::Relaxed) {
         // Kết quả có secret chỉ trả một lần: không cho ai lưu lại response.

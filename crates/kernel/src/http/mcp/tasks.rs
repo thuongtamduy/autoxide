@@ -224,8 +224,8 @@ impl McpServer {
                         Err(RpcError::internal())
                     }
                     _ if error.challenge().is_some() => {
-                        self.note_scope_challenge(caller, &error);
-                        Err(self.protocol_error(status_tool.name(), &error, caller.language))
+                        self.note_failure(caller, &error);
+                        Err(self.protocol_error(status_tool.name(), &error, caller))
                     }
                     ErrorKind::Forbidden if PASSING_REFUSALS.contains(&error.code()) => {
                         state(Err(self.translations.message(&error, caller.language)))
@@ -329,8 +329,8 @@ impl McpServer {
                     Err(RpcError::internal())
                 }
                 _ if error.challenge().is_some() => {
-                    self.note_scope_challenge(caller, &error);
-                    Err(self.protocol_error(cancel_tool.name(), &error, caller.language))
+                    self.note_failure(caller, &error);
+                    Err(self.protocol_error(cancel_tool.name(), &error, caller))
                 }
                 ErrorKind::NotFound | ErrorKind::Unauthenticated => Err(unknown_task()),
                 // Đã xong, không phải của người gọi, tạm thời không huỷ được…: huỷ là "hợp tác", vẫn ack;

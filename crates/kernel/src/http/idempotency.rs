@@ -39,6 +39,34 @@ const KEPT_HEADERS: [HeaderName; 6] = [
 #[derive(Debug, Clone, Copy)]
 pub(super) struct OutcomeUnknown;
 
+/// Marker on a response whose HTTP status reads as success but which carries a failure that will pass (an MCP
+/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC): the
+/// idempotency layer drops the run as for a 429 or 5xx, so sending again with the same key does the work.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RetryLater;
+
+/// Refusals caused by a state of the tenant's plan that will pass (a subscription locked to read-only, a module not
+/// in the plan yet): once it changes, the same command must run, so the refusal is not kept as the result.
+const PASSING_STATES: [&str; 2] = ["tenant_read_only", "module_not_enabled"];
+
+/// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), or
+/// a refusal by a passing state of the plan. A run that ended so is not kept.
+pub(super) fn is_retryable(error: &Error) -> bool {
+    PASSING_STATES.contains(&error.code())
+        || StatusCode::from_u16(error.kind().status())
+            .is_ok_and(|status| status.is_server_error() || is_temporary(status))
+}
+
+/// `error` as a response; marked [`RetryLater`] when it [`is_retryable`] but its status alone does not say so.
+pub(super) fn passing_refusal(error: Error) -> Response {
+    let retryable = is_retryable(&error);
+    let mut response = error.into_response();
+    if retryable {
+        response.extensions_mut().insert(RetryLater);
+    }
+    response
+}
+
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
 /// bloat from large responses (file reads over MCP...).
 const MAX_STORED_BODY: usize = 256 * 1024;
@@ -329,7 +357,8 @@ async fn settle(
     }
     // Lệnh chờ người duyệt (bước 51 P12): không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
-    if status.is_server_error() || is_temporary(status) || pending {
+    let retry_later = response.extensions().get::<RetryLater>().is_some();
+    if status.is_server_error() || is_temporary(status) || pending || retry_later {
         // Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
         // được với cùng key khi hết giới hạn.
         return (response, abandon(settings, tenant, id, save_by).await);

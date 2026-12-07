@@ -271,9 +271,10 @@ impl Database {
 
     raw_access! {
         /// Opens a READ-ONLY transaction that sees the database as of one point in time: every read inside
-        /// gives the same snapshot, even while other writes run (used for backup and data copy). Postgres:
-        /// `REPEATABLE READ READ ONLY`; SQLite (WAL): a plain read transaction
-        /// already fixes the snapshot from its first read.
+        /// gives the same snapshot, even while other writes run (consistent reports). It runs on the read pool:
+        /// on PostgreSQL with `DATABASE_READ_URL` that is the replica, which may lag behind the latest commit.
+        /// Postgres: `REPEATABLE READ READ ONLY`; SQLite (WAL): a plain read transaction already fixes the
+        /// snapshot from its first read.
         @ async fn begin_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
             begin_read_only(&self.read, Some(IsolationLevel::RepeatableRead)).await
         }

@@ -8,16 +8,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::error::Error;
 use autoxide_kernel::host::backup::{
-    BACKUP_PREFIX, BackupManifest, DATABASE_FILE, MANIFEST, StorageSink, new_private_dir,
-    open_sqlite, write_backup,
+    BACKUP_PREFIX, BackupManifest, BackupSink, DATABASE_FILE, MANIFEST, StorageSink,
+    new_private_dir, open_sqlite, write_backup,
 };
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_kernel::unstable::storage::Storage;
+use autoxide_kernel::unstable::storage::{ByteStream, Storage};
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use sea_orm::sea_query::{Alias, Query};
@@ -139,6 +140,77 @@ async fn backup_khong_chep_thu_muc_backup() {
         assert!(planted.join("keep").exists(), "someone else's directory is left alone");
         assert!(!planted.join(DATABASE_FILE).exists());
         std::fs::remove_dir_all(&planted).unwrap();
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Backup lấy dữ liệu từ database chính, kể cả khi có bản sao đọc (`DATABASE_READ_URL`, Postgres) trễ: bản sao ở đây
+/// là một database trống — snapshot trên nó từng cho bản backup thiếu bảng.
+#[tokio::test]
+async fn backup_doc_database_chinh_khi_co_ban_sao_doc() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let mut pairs = vec![("DATABASE_URL", test.url().to_owned())];
+        if test.url().starts_with("postgres") {
+            pairs.push(("DATABASE_READ_URL", test.extra_database().await.unwrap()));
+        }
+        let source =
+            ConfigSource::from_pairs(pairs.iter().map(|(name, value)| (*name, value.as_str())));
+        let mut reader = ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+        migrator.up(&database).await.unwrap();
+        for name in ["chảo", "thớt"] {
+            let insert = Query::insert()
+                .into_table(Alias::new("shop_item"))
+                .columns([Alias::new("id"), Alias::new("name")])
+                .values_panic([Uuid::now_v7().into(), name.into()])
+                .to_owned();
+            sea_orm::ConnectionTrait::execute(database.write(), &insert).await.unwrap();
+        }
+        let storage = Arc::new(MemoryStorage::new());
+        let sink = StorageSink::new(storage.clone(), format!("{BACKUP_PREFIX}main/replica/"));
+        let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+
+        let manifest =
+            write_backup(&database, &migrator, &["shop"], None, &sink, &scratch).await.unwrap();
+
+        assert_eq!(manifest.rows(), 2);
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi nhận backup không bao giờ ghi xong (mạng treo): job hết giờ thì future bị huỷ giữa chừng.
+struct Stuck;
+
+#[async_trait::async_trait]
+impl BackupSink for Stuck {
+    async fn put(&self, _relative: &str, _content: ByteStream) -> Result<u64, Error> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn backup_bi_huy_giua_chung_van_don_thu_muc_tam() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+
+        let cut = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            write_backup(&database, &migrator, &["shop"], None, &Stuck, &scratch),
+        )
+        .await;
+
+        assert!(cut.is_err(), "the sink never finishes");
+        // Bản sao database (hash mật khẩu, secret) không được nằm lại trong thư mục tạm.
+        assert!(!scratch.exists(), "the scratch directory is removed when the backup is cancelled");
         database.close().await.unwrap();
     })
     .await

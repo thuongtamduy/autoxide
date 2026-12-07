@@ -572,7 +572,9 @@ pub(crate) struct StatusRequest {
 /// Set the status of a shipment by hand.
 ///
 /// Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
-/// (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
+/// (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with
+/// `POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked
+/// yet moves only by booking it.
 #[endpoint(
     post,
     path = "/shipments/{id}/status",
@@ -586,7 +588,7 @@ pub(crate) struct StatusRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `shipping.shipments.manage` at the store; codes `permission_denied`, `org_frozen`.", body = Problem),
         (status = 404, description = "No shipment with this id in your scope; code `shipping.shipment_not_found`.", body = Problem),
-        (status = 409, description = "The status cannot go there from the current one; code `shipping.invalid_transition`.", body = Problem),
+        (status = 409, description = "The status cannot go there from the current one; codes `shipping.invalid_transition`, `shipping.use_cancel` (cancel with the cancel endpoint), `shipping.carrier_managed_status` (a carrier shipment not booked yet).", body = Problem),
     )
 )]
 pub(crate) async fn set_status(

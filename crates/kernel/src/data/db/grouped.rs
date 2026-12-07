@@ -208,6 +208,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
         statement.expr(rank.inner.clone());
         statement.expr(tie.expr().inner);
         if let Some((count, key)) = after {
+            let backend = find.handle.connection().backend();
             // Nhiều trước: (tổng < n) hoặc (tổng = n và khoá > k); đảo chiều thì ngược lại.
             let total = || rank.inner.clone();
             let (beyond, tie_past) = if most_first {
@@ -215,11 +216,9 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
             } else {
                 (total().gt(count), tie.lt(key))
             };
-            statement.cond_having(
-                sea_query::Condition::any()
-                    .add(beyond)
-                    .add(sea_query::Condition::all().add(total().eq(count)).add(tie_past.inner)),
-            );
+            statement.cond_having(sea_query::Condition::any().add(beyond).add(
+                sea_query::Condition::all().add(total().eq(count)).add(tie_past.render(backend)),
+            ));
         }
         let (rank_order, tie_order) = if most_first {
             (sea_query::Order::Desc, sea_query::Order::Asc)

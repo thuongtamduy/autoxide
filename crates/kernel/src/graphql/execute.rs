@@ -3,7 +3,7 @@
 // một request REST đi qua bên trong (giới hạn theo địa chỉ, theo khách, permission, duyệt của agent, gói,
 // idempotency, ngôn ngữ, chuẩn hoá lỗi). Không có đường ghi thứ hai (luật kiến trúc 8).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -132,6 +132,11 @@ pub(crate) struct Caller {
     bodies: AtomicUsize,
     // Request là mutation: cây con của field gốc bị cắt vì ngân sách thì báo "đã làm, kết quả bị bỏ" ở field gốc.
     mutation: bool,
+    // `ETag` REST của từng field gốc (khoá trả lời: alias hay tên field): trả trong `extensions.etags` của response để
+    // client gửi lại qua `if_match` (khoá lạc quan như REST).
+    etags: std::sync::Mutex<BTreeMap<String, String>>,
+    // Mặt nạ biến vắng của từng field gốc (`prune::absent_masks`).
+    absent: crate::graphql::AbsentMasks,
 }
 
 impl Caller {
@@ -168,7 +173,44 @@ impl Caller {
             overrun: std::sync::atomic::AtomicBool::new(false),
             bodies: AtomicUsize::new(0),
             mutation: false,
+            etags: std::sync::Mutex::new(BTreeMap::new()),
+            absent: crate::graphql::AbsentMasks::new(),
         }
+    }
+
+    // Mặt nạ biến vắng của các field gốc (xem trường `absent`).
+    pub(crate) fn with_absent(mut self, absent: crate::graphql::AbsentMasks) -> Self {
+        self.absent = absent;
+        self
+    }
+
+    // Đối số `args` của field gốc có khoá trả lời `key`, bỏ các field object là biến client không gửi; `None` khi không
+    // có gì để bỏ (dùng nguyên `args`).
+    pub(super) fn without_absent(
+        &self,
+        key: &str,
+        args: &async_graphql::indexmap::IndexMap<Name, Value>,
+    ) -> Option<async_graphql::indexmap::IndexMap<Name, Value>> {
+        let masks = self.absent.get(key)?;
+        let mut args = args.clone();
+        for (name, mask) in masks {
+            if let Some(value) = args.get_mut(name) {
+                crate::graphql::drop_absent(value, mask);
+            }
+        }
+        Some(args)
+    }
+
+    // Ghi `ETag` của field gốc có khoá trả lời `key`.
+    pub(super) fn note_etag(&self, key: &str, etag: String) {
+        if let Ok(mut etags) = self.etags.lock() {
+            etags.insert(key.to_owned(), etag);
+        }
+    }
+
+    /// The `ETag` of each top-level field whose REST answer carried one, by response key; empty when none did.
+    pub(crate) fn etags(&self) -> BTreeMap<String, String> {
+        self.etags.lock().map(|etags| etags.clone()).unwrap_or_default()
     }
 
     // Đánh dấu request là mutation (xem trường `mutation`).
@@ -229,11 +271,12 @@ pub(crate) fn result_omitted() -> async_graphql::Error {
 }
 
 // Gửi `operation` với đối số `args` qua router REST; trả thân JSON (`Null` khi không thân).
+// Thân JSON kèm `ETag` của response REST (nếu có).
 pub(super) async fn call(
     caller: &Caller,
     operation: &Operation,
     args: &async_graphql::indexmap::IndexMap<Name, Value>,
-) -> Result<Json, async_graphql::Error> {
+) -> Result<(Json, Option<String>), async_graphql::Error> {
     if caller.calls.fetch_add(1, Ordering::Relaxed) >= MAX_CALLS {
         return Err(graphql_error(Error::new(
             ErrorKind::BadRequest,
@@ -267,12 +310,19 @@ pub(super) async fn call(
         .get(header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
+    // Phiên bản bản ghi chỉ nằm trong header `ETag` (cả ở 412: bản hiện tại): giữ lại cho client gửi về qua `if_match`.
+    let etag = response
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     // Lệnh ghi thành công mà thân trả về quá trần: đã thực hiện, chỉ bỏ kết quả — nói rõ để client không gửi lại.
     let done = operation.method != axum::http::Method::GET && status.is_success();
     let bytes = match axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES).await {
         Ok(bytes) => bytes,
         Err(_) if done => return Err(result_omitted()),
-        Err(_) => return Err(internal("the REST answer is too large for GraphQL")),
+        // Một trang quá lớn: lỗi của người gọi (xin trang nhỏ hơn), không phải lỗi máy chủ.
+        Err(_) => return Err(overrun_error()),
     };
     let read = caller.bodies.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
     if read > MAX_BODY_BYTES_TOTAL {
@@ -311,9 +361,13 @@ pub(super) async fn call(
         }));
     }
     if !status.is_success() {
-        return Err(problem(status.as_u16(), &json, retry_after));
+        let error = problem(status.as_u16(), &json, retry_after);
+        return Err(match etag {
+            Some(etag) => error.extend_with(|_, extensions| extensions.set("etag", etag)),
+            None => error,
+        });
     }
-    Ok(json)
+    Ok((json, etag))
 }
 
 // Request REST của field: đối số vào path / query / header / thân; danh tính, khách, ngôn ngữ của request GraphQL.
@@ -661,7 +715,7 @@ async fn load(
         if let (Some(after), Some(cursor)) = (&after, &cursor) {
             args.insert(Name::new(after), Value::from(cursor.clone()));
         }
-        let body = call(caller, target, &args).await?;
+        let (body, _) = call(caller, target, &args).await?;
         let Json::Object(mut map) = body else {
             return Err(internal("the REST answer of a relation is not an object"));
         };

@@ -50692,6 +50692,13 @@
               "$ref": "#/components/schemas/GraphqlError"
             },
             "type": "array"
+          },
+          "extensions": {
+            "description": "`etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field\nname). Send it back in the field's `if_match` to change the record only if nobody changed it since.",
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -277288,7 +277295,7 @@
     },
     "/api/v1/shipping/shipments/{id}/status": {
       "post": {
-        "description": "Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup\n(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup\n(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with\n`POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked\nyet moves only by booking it.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "shipping_set_shipping_shipment_status",
         "parameters": [
           {
@@ -277386,7 +277393,7 @@
                 }
               }
             },
-            "description": "The status cannot go there from the current one; code `shipping.invalid_transition`."
+            "description": "The status cannot go there from the current one; codes `shipping.invalid_transition`, `shipping.use_cancel` (cancel with the cancel endpoint), `shipping.carrier_managed_status` (a carrier shipment not booked yet)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -287187,7 +287194,7 @@
     },
     "/api/v1/webhooks/{id}/secret": {
       "post": {
-        "description": "Requires `webhooks.manage`. The old secret stops working at once: update the\nreceiver right after. The new secret is shown only once.",
+        "description": "Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old\nsecret stops working at once: update the receiver right after. The new secret is shown only once.",
         "operationId": "webhooks_rotate_webhook_secret",
         "parameters": [
           {
@@ -287245,7 +287252,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
