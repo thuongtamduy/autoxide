@@ -98,3 +98,12 @@ pub(super) fn addon_not_priced() -> Error {
         "Add-ons are not billed, so an add-on plan has no prices: platform staff give add-ons with a tenant's subscription.",
     )
 }
+
+/// Giá theo lượng dùng: chưa có đường tính tiền.
+pub(super) fn metered_not_billed() -> Error {
+    Error::conflict(
+        "plans.metered_not_billed",
+        "Prices by use (`metered`) are not billed yet, so they cannot be added: limit the use with the plan's metered \
+         limit and sell it with a recurring price.",
+    )
+}

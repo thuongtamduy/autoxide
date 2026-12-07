@@ -204,7 +204,8 @@ impl PlansService {
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
         match sub.status.as_str() {
             "canceled" if sub.delete_after.is_none_or(|after| after > at) => {
-                let price = price_of(&transaction, sub.price_id).await?;
+                let price_id = super::billed_price(&transaction, sub.plan_id, sub.price_id).await?;
+                let price = price_of(&transaction, price_id).await?;
                 let end = period_end(at, price.as_ref())?;
                 // Đăng ký lại gói có giá: chỉ đọc (tạm khoá) tới khi trả kỳ đầu — không có ân hạn mới. Có ân hạn thì
                 // huỷ ngay (kỳ nợ bị huỷ) rồi tiếp tục, lặp lại mỗi `grace_days`, là dùng đủ quyền mãi không trả.
@@ -213,7 +214,8 @@ impl PlansService {
                 let suspended_at = charged.then_some(at);
                 let after = self
                     .move_to(&transaction, sub, to, at, |row| {
-                        row.set(subscription::Model::CURRENT_PERIOD_START, at)
+                        row.set(subscription::Model::PRICE_ID, price_id)
+                            .set(subscription::Model::CURRENT_PERIOD_START, at)
                             .set(subscription::Model::CURRENT_PERIOD_END, end)
                             .set(subscription::Model::CANCELED_AT, None)
                             .set(subscription::Model::DELETE_AFTER, None)

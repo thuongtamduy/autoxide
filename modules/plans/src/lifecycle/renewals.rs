@@ -33,6 +33,7 @@ async fn renewal_needed<H: Handle<Access = EveryTenant>>(
     let plan_id = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
     let price_id =
         if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
+    let price_id = super::billed_price(read, plan_id, price_id).await?;
     let Some(lead_days) = lead_days else {
         return Ok(false);
     };
@@ -290,6 +291,7 @@ impl PlansService {
         let plan_id = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
         let price_id =
             if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
+        let price_id = super::billed_price(&transaction, plan_id, price_id).await?;
         let Some(plan) =
             transaction.find::<plan::Model>().filter(plan::Model::ID.eq(plan_id)).one().await?
         else {
