@@ -103,7 +103,7 @@ pub(crate) async fn list_folders(
     let page = service.list_folders(&tenant, &principal, parent, order, &page).await?;
     let autoxide_kernel::pagination::Page { data, pagination } = page;
     Ok(autoxide_kernel::pagination::Page {
-        data: counted(&service, &tenant, data).await?,
+        data: counted(&service, &tenant, &principal, data).await?,
         pagination,
     })
 }
@@ -112,10 +112,11 @@ pub(crate) async fn list_folders(
 async fn counted(
     service: &MediaService,
     tenant: &TenantContext,
+    principal: &Principal,
     folders: Vec<Folder>,
 ) -> Result<Vec<FolderResponse>, Error> {
     let ids: Vec<Uuid> = folders.iter().map(|folder| folder.id).collect();
-    let counts = service.folder_item_counts(tenant, &ids).await?;
+    let counts = service.folder_item_counts(tenant, principal, &ids).await?;
     Ok(folders
         .into_iter()
         .map(|folder| {
@@ -129,9 +130,10 @@ async fn counted(
 async fn counted_one(
     service: &MediaService,
     tenant: &TenantContext,
+    principal: &Principal,
     folder: Folder,
 ) -> Result<FolderResponse, Error> {
-    let described = counted(service, tenant, vec![folder]).await?.into_iter().next();
+    let described = counted(service, tenant, principal, vec![folder]).await?.into_iter().next();
     described.ok_or_else(|| Error::internal("describing a media folder returned nothing"))
 }
 
@@ -185,7 +187,10 @@ pub(crate) async fn get_folder(
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<FolderResponse>, Error> {
     let folder = service.get_folder(&tenant, &principal, id).await?;
-    Ok(Tagged { version: folder.updated_at, data: counted_one(&service, &tenant, folder).await? })
+    Ok(Tagged {
+        version: folder.updated_at,
+        data: counted_one(&service, &tenant, &principal, folder).await?,
+    })
 }
 
 /// Rename or move a media folder.
@@ -220,7 +225,10 @@ pub(crate) async fn update_folder(
     let expected = if_match.required()?;
     let changes = FolderChanges { name: input.name, parent_id: input.parent_id };
     let folder = service.update_folder(&tenant, &principal, id, changes, expected).await?;
-    Ok(Tagged { version: folder.updated_at, data: counted_one(&service, &tenant, folder).await? })
+    Ok(Tagged {
+        version: folder.updated_at,
+        data: counted_one(&service, &tenant, &principal, folder).await?,
+    })
 }
 
 /// Delete an empty media folder.

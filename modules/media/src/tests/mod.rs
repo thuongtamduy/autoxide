@@ -17,6 +17,7 @@ mod dormant;
 mod folders;
 mod images;
 mod items;
+mod ra_soat_vong2;
 mod tags;
 
 use autoxide_kernel::database::Database;
