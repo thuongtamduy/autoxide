@@ -816,28 +816,67 @@ module thu gọn: gộp lỗi đã sửa, lỗi bảo mật mức cao vẫn sử
 
 Core (chặn 1.0):
 
-- [ ] K1 tầng dữ liệu (`data/` trừ tenancy; gồm `Col::is_in` chia lô)
-- [ ] K2 event, job, values, contracts, config (gồm `unique_key` của job, quy ước điều chỉnh giảm của hợp đồng einvoice,
-      BIN của `BankTransaction`)
-- [ ] K3 http, graphql, mcp, security (gồm API kiểm quyền buộc đúng nút)
-- [ ] K4 ops, host, binary `autoxide`, testkit (gồm soak RSS bản phát hành)
-- [ ] Mutation: kernel-access, tax, orders-lifecycle về dưới ngưỡng
+- [x] K1 tầng dữ liệu (`data/` trừ tenancy; gồm `Col::is_in` chia lô) — xong 07/12; việc theo sau ở G21
+- [x] K2 event, job, values, contracts, config (gồm `unique_key` của job, quy ước điều chỉnh giảm của hợp đồng einvoice,
+      BIN của `BankTransaction`) — đợt 1 + 2 xong 07/12; bốn việc còn lại ở G21
+- [x] K3 http, graphql, mcp, security (gồm API kiểm quyền buộc đúng nút) — xong 07/12 (`ScopedPermission`, luật
+      `scoped-legacy`); chạy test kernel của K3 trên Postgres do CI của lô 07/12 kiểm
+- [x] K4 ops, host, binary `autoxide`, testkit — vòng 2 xong 07/12; việc còn lại (gồm soak RSS bản phát hành) ở G21
+- [x] Mutation: kernel-access, tax, orders-lifecycle về dưới ngưỡng — lượt mutation trên `develop` xanh 07/12 (sau mutants-kill-r1)
 
 Module (gộp phần đã sửa):
 
-- [ ] Tiền, thuế, chứng từ (ledger, invoices, tax, einvoice_sepay); gồm tách TTĐB khỏi thuế GTGT trên dòng hoá đơn
-- [ ] Gói dịch vụ và thuê bao (plans)
-- [ ] Kết nối nhà cung cấp (sepay, momo, ghn, esms, shipping, webhooks, mail)
-- [ ] Thương mại (orders, inventory, promotions, bookings, catalog)
-- [ ] Danh tính và bảo mật (auth, organizations, idempotency, audit, files)
-- [ ] Dữ liệu cá nhân và giao tiếp (customers, compliance, conversations, support, newsletter, notifications, comments,
-      forms, address)
-- [ ] Nội dung, phân tích, AI (content, media, menus, notes, analytics, reporting, ai, automations)
+- [x] Tiền, thuế, chứng từ (ledger, invoices, tax, einvoice_sepay); gồm tách TTĐB khỏi thuế GTGT trên dòng hoá đơn — xong 07/12
+- [x] Gói dịch vụ và thuê bao (plans) — xong 07/12 (hai vòng)
+- [x] Kết nối nhà cung cấp (sepay, momo, ghn, esms, shipping, webhooks, mail) — xong 07/12 (hai vòng)
+- [x] Thương mại (orders, inventory, promotions, bookings, catalog) — xong 07/12 (ba vòng)
+- [x] Danh tính và bảo mật (auth, organizations, idempotency, audit, files) — xong 07/12 (hai vòng)
+- [x] Dữ liệu cá nhân và giao tiếp (customers, compliance, conversations, support, newsletter, notifications, comments,
+      forms, address) — xong 07/12
+- [x] Nội dung, phân tích, AI (content, media, menus, notes, analytics, reporting, ai, automations) — xong 07/12 (hai
+      vòng); job AI theo quyền hiện tại của người yêu cầu ở G21
 - [ ] Quét chéo mọi module: quyền phải kiểm ở đúng nút của dữ liệu, không chỉ "có quyền ở đâu đó" (đã gặp 3 lần ở
       content, bookings, promotions) — bảo mật, làm trước 1.0; thêm gate nếu kiểm tự động được
-- [ ] Module sau 1.0: ghi các nghi vấn còn lại từ báo cáo từng phiên (bảng phình, index, N+1, cô lập lỗi theo khách…)
+- [x] Module sau 1.0: ghi các nghi vấn còn lại từ báo cáo từng phiên — xem mục "Module sau 1.0" ngay dưới (07/12)
+
+#### Module sau 1.0 (nghi vấn chưa sửa từ vòng rà G19; không chặn 1.0)
+
+Trước 1.0 module chỉ sửa lỗi bảo mật mức cao hay lỗi làm mất tiền (chủ dự án: "core trước, module thu gọn"). Mỗi mục cần
+test đỏ trước khi sửa.
+
+- **commerce:** orders (a)–(k) của báo cáo rà commerce, inventory, promotions, bookings; catalog: gói xoá dòng hay dời
+  `effective_from` không xoá dòng cũ, job quét theo mã quét toàn bộ sản phẩm, `category_restrictions` theo `rule_code` chưa có
+  index, chưa có test nhiều placement
+- **gói dịch vụ:** đối soát gói mặc định, cấp phát kẹt, bảng không dọn, MST 12 số, KYC gọi lặp, N+1, unlink trim, StorePurchase
+- **danh tính:** `files` chép hai lần (cần CopyObject trong `Storage`), sandbox delegation, SCIM / lời mời không qua guardrails
+- **K1 (phần module):** `ConsentLedger::get` đọc `read()`; 204 hàm đọc trước khi ghi cần rà theo luật `read_latest()`
+- **K2 mức thấp:** allow-list của template, CSV bắt đầu bằng `'`, email IP / fullwidth, phone `+`, `PUBLIC_URL` có userinfo /
+  CRLF, `ai::Part`, `verify_webhook` của voice
+- **dữ liệu cá nhân:** thứ tự khoá `expire_lots` / `take_back`
+- **content:**
+  - thời hạn lưu dữ liệu: `content_ai_turns`, `campaign_drafts`, `translation_requests`
+  - cô lập lỗi theo khách: not_found và prune revisions, catch-up embedding, dọn media mồ côi, reporting forward
+  - hiệu năng: index của notes và automations runs, menus N+1, tỷ giá của reporting gọi lặp, lọc sau `LIMIT 50`, thư mục
+    media sâu, đọc ảnh vào RAM trước semaphore, cache ngữ nghĩa không thu hồi
+  - đúng đắn: `restricted_at` bị đè khi đua (Postgres), custom_fields không vào revision, index và lock mồ côi khi xoá bài,
+    lượt AI kẹt `queued`, hạn mức token không giữ chỗ, `refresh_variants` mất AVIF, đua khi gộp analytics
+- **khác:** search NFC / rebuild, thứ tự chép bảng theo foreign key, inventory theo năm UTC, email NFC
 
 ### G20 — Module không chạm database thô (chủ dự án 06/12/2026)
+
+Trạng thái 07/12: bước i xong (`TenantDirectory`, `CrossTenant`, `Manifest::cross_tenant`, các luật xtask,
+`ControlPlane::sweep_all_tenants`). Thứ tự còn lại: A (biên kernel: `JobContext::sweep_all_tenants` + sổ lý do theo module,
+`all_tenants` lỗi khi job có khách, `for_database` / `for_tenant` chỉ cho `testing`, `raw_access!` / `Database::connect` /
+`database::statement` và đọc cấu hình database sang `host`) → B1 (auth) ‖ B2 (tiền và bộ nối) → B3 (plans, reporting, audit,
+compliance; gồm `DataKeysOn` tự giữ khách) → B4 (media, files, forms, comments, newsletter, conversations) → B5 (phần còn
+lại) → C (gỡ `all_tenants(&str)`, `all_tenants_in`, `JobContext.database` công khai, `DatabaseRegistry` khỏi `unstable` và
+`KernelHandle`; `TestApp::registry()` → `tenants()`; bỏ đoạn "còn mở trước 1.0" trong COMPATIBILITY; test so
+`Manifest::cross_tenant` với baseline). Chuyển kèm ~312 chỗ kiểu quyền cũ trong `xtask/scoped-baseline.txt` theo cùng cụm
+module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
+
+- [ ] A. Biên kernel (đang làm, 07/12)
+- [ ] B1–B5. Chuyển ~229 chỗ trong module
+- [ ] C. Gỡ đường cũ
 
 Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ liệu khách khác ngoài API đã lọc khách. Chặn 1.0.
 
@@ -851,6 +890,38 @@ Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ li
 - [ ] Quyền theo nút bằng kiểu: `ScopedPermission` không có `require` / `has` (chỉ `require_at` / `scope`), gate báo
       `require` với quyền scoped; ghi chú / nhãn bản ghi biết nút của bản ghi (`ResourceDirectory`, `taggable` trả
       `OrgTarget`); `Credential` riêng cho job và luật tự động
+
+### G21 — Việc theo sau vòng rà lõi và module (07/12/2026; phiên điều phối gom từ bàn giao)
+
+Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
+
+- [x] compliance: callback xác minh danh tính gắn với khách nhận nó — xong 07/12 (kiểm độc lập đạt)
+- [ ] compliance KYC: callback tới trước khi mã lượt kịp lưu (ngay sau `start`) bị 404 — nhà cung cấp coi 4xx là vĩnh
+      viễn thì lượt đứng `pending`; đóng bằng job hỏi lại định kỳ các lượt `pending` (thấp)
+- [ ] compliance KYC: test cho bộ lọc nhà cung cấp (cùng mã lượt, khác nhà cung cấp) và callback vào khách sandbox (thấp)
+- [ ] Độ sâu quyền `own` phía ghi: tạo / dời bản ghi chỉ tới nút trong cây con của nút grant; phía đọc giữ nguyên
+      (đang làm, 07/12)
+- [ ] content: job AI (trang, bộ nháp chiến dịch, dịch) chạy bằng quyền hiện tại của người yêu cầu, giới hạn bởi bản chụp;
+      testkit cho module `Authenticator` giả (đang làm, 07/12)
+
+Kernel và vận hành:
+
+- [ ] K2 (a): `ConnectionStatus::record` không ghi khi trạng thái không đổi trong 60 giây
+- [ ] K2 (b): backoff của `job/execute.rs` và `event/dispatcher.rs` có jitter (hệ số ngẫu nhiên 0,5–1,0)
+- [ ] K2 (d): `keep_claim` dừng job khi lần gia hạn thành công gần nhất đã cũ hơn lease
+- [ ] K2 (e): `Throttle::purge`, `OneTimeTokens::purge` xoá theo lô như `job/runs.rs::purge`
+- [ ] K4: request_log với `DAYS=0` dọn theo nhịp và dọn hết một lần lúc khởi động
+- [ ] K4: job dọn file export không dừng vì một dòng lỗi; `runs::expired_files` có `ORDER BY` cùng `LIMIT`
+- [ ] K4: getter `Tool::not_for_api_keys`; phần automation chỉ cho phiên đăng nhập chỉ còn một chỗ kiểm
+- [ ] K4: restore không treo khi file bị tráo thành FIFO
+- [ ] K4: `testkit/template.rs key()` tính `migrator.where_installed_modules()`
+- [ ] K4: soak RSS bản release
+- [ ] Phòng lỗ hổng mới công bố: `audit.yml` quét image Docker (Trivy hay Grype, đỏ khi HIGH / CRITICAL đã có bản sửa) và
+      `npm audit` cho `sdk/typescript`, `scripts/mcp-oauth`; Node của CI lên 22.23.5 (`ci.yml`, `release.yml`), ghi `STACK.md`
+- [ ] `gate.sh` làm mới `examples/external-module/Cargo.lock` trước bước "module outside the repository"
+- [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
+- [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
+      ghim 0.23.46), ghi `docs/DECISIONS.md`
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
@@ -1497,6 +1568,9 @@ Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này
 - [ ] **(Sau 1.0, 03/12)** Passkey không lưu RP ID của nó: không đổi RP mềm được (cùng mục passkey ở trên)
 
 ## Chờ chủ dự án
+
+- [ ] Media: thư mục và nhãn đang dùng chung cả khách; tách theo đơn vị cần thêm `org_id` vào `media_folders`, `media_tags`
+- [ ] Thời hạn lưu `reporting_facts` (rehome tính lại tổng từ facts nên không xoá bừa)
 
 ## 50. Sau khi công khai repo
 

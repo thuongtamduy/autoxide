@@ -670,7 +670,8 @@ async fn request_info(
 /// Receive a result from the identity provider.
 ///
 /// No sign-in: the provider signs every callback; the signature is checked on the raw body before
-/// anything is stored. The result is processed in the background.
+/// anything is stored, and the callback must name an attempt this tenant started with this provider. The
+/// result is processed in the background.
 #[endpoint(
     post,
     path = "/kyc/callbacks/{provider}",
@@ -681,6 +682,7 @@ async fn request_info(
     responses(
         (status = 204, description = "Stored."),
         (status = 401, description = "The signature is not valid; code `identity_callback_invalid`.", body = Problem),
+        (status = 404, description = "The callback names no verification attempt this tenant started with this provider; code `compliance.kyc_callback_unknown`. Nothing is stored.", body = Problem),
         (status = 503, description = "No such provider is set up; code `identity_verification_disabled`.", body = Problem),
     )
 )]

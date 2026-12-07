@@ -2,6 +2,8 @@
 # chạy thật. Bộ truy vấn báo nhầm liên tục ở đây (mật khẩu mẫu, in ID trong thông báo assert) và mỗi lần phải dismiss tay.
 # Danh sách khớp `is_test_file` của xtask (`/tests/`, `tests.rs`, `*_tests.rs`) cộng phần e2e của `autoxide`
 # (`#[cfg(test)] mod e2e`) và crate testkit (chỉ khai ở `[dev-dependencies]`). Không thêm đường dẫn của code chạy thật.
+# `paths-ignore` chỉ lọc theo đường dẫn nên không bỏ được module test viết ngay trong file code (`#[cfg(test)] mod tests {…}`):
+# phần đó do `scripts/codeql-drop-test-results.py` lọc khỏi SARIF của `rust` trước khi tải lên (xem `codeql.yml`).
 name: autoxide
 
 paths-ignore:
