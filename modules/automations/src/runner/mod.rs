@@ -381,8 +381,8 @@ impl Automations {
         let mut errors = Vec::new();
         let actions =
             Action::parse_all(&definition["actions"], "actions", &mut errors).unwrap_or_default();
-        let principal = match self.runner(tenant, &rule, &actions).await? {
-            Ok(principal) => principal.with_access(AccessPath::Automation(run.id)),
+        let principal = match self.runner(tenant, &rule, &actions, run.id).await? {
+            Ok(principal) => principal,
             Err(error) => return self.finish(tenant, &mut run, FAILED, Some(error)).await,
         };
         let mut steps: Vec<StepLog> = serde_json::from_str(&run.steps).unwrap_or_default();
@@ -457,6 +457,7 @@ impl Automations {
         tenant: &TenantContext,
         rule: &Rule,
         actions: &[Action],
+        run: Uuid,
     ) -> Result<Result<Principal, Error>, Error> {
         // Credential của người lưu luật hết hiệu lực (kể cả khi event thu hồi chưa tới): lý do riêng.
         if self.credential_revoked_for(tenant, rule).await? {
@@ -468,6 +469,8 @@ impl Automations {
             self.pause_now(tenant, rule, "owner_unavailable").await?;
             return Ok(Err(owner_unavailable()));
         };
+        // Gắn dấu luật TRƯỚC khi xét tool: tool chỉ cho phiên của người (`not_for_api_keys`) không dùng được trong luật.
+        let principal = principal.with_access(AccessPath::Automation(run));
         for action in actions {
             if let Action::Tool { tool, .. } = action {
                 let allowed =
@@ -710,4 +713,10 @@ fn owner_unavailable() -> Error {
         "The person this rule runs as no longer has an active account here; the rule is paused. A \
          person with `automations.manage` can enable it again to run it as themselves.",
     )
+}
+
+/// The caller as a rule they save would run: marked as an automation (no run yet), so a check made when saving or
+/// listing sees what the rule itself may use — never a tool reserved to the person's own sign-in session.
+pub(crate) fn as_rule(principal: &Principal) -> Principal {
+    principal.clone().with_access(AccessPath::Automation(Uuid::nil()))
 }

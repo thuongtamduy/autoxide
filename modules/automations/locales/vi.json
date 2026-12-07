@@ -69,5 +69,6 @@
   "text:See the automation rules and their runs in your scope, and the triggers and actions you may use.": "Xem luật tự động hoá và các lần chạy trong phạm vi của bạn, cùng các kích hoạt và hành động bạn dùng được.",
   "text:Settings": "Cài đặt",
   "text:The automation rule {name} paused itself": "Luật tự động hoá {name} đã tự tạm dừng",
-  "text:{actor} changed the automation rule {name}": "{actor} đã thay đổi luật tự động hoá {name}"
+  "text:{actor} changed the automation rule {name}": "{actor} đã thay đổi luật tự động hoá {name}",
+  "field:can only be used by a person in their own sign-in session, never by a rule": "chỉ người dùng trong phiên đăng nhập của chính họ mới dùng được, luật thì không"
 }

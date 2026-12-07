@@ -139,6 +139,15 @@ impl Automations {
             ));
             return Ok(());
         }
+        // Luật chạy với dấu `Automation`, không phải phiên của người lưu: xét tool như lần chạy sẽ xét.
+        if tool.allows(principal) && !tool.allows(&crate::runner::as_rule(principal)) {
+            errors.push(FieldError::new(
+                tool_field,
+                "automations.session_only",
+                "can only be used by a person in their own sign-in session, never by a rule",
+            ));
+            return Ok(());
+        }
         if !tool.allows(principal) {
             let permission = tool.permission().or(tool.alternative());
             errors.push(
