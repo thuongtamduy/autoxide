@@ -1,0 +1,1 @@
+- `autoxide restore` no longer hangs when a file of the backup (or `database.sqlite`) is a FIFO or another special file: it opens files without blocking and refuses with a clear error.

@@ -87,6 +87,7 @@ cảnh báo binary thiếu cờ.
 | Access token       | JWT HS256 tự viết trên `hmac` + `sha2` + `base64` | 0.13 / 0.11 / 0.23 | Sống ngắn; refresh token rotation lưu database. Không dùng `jsonwebtoken` |
 | Số ngẫu nhiên      | `getrandom`       | 0.4       | Refresh token, khoá ký tạm thời                 |
 | Mã hoá khi lưu     | `ring` (AEAD AES-256-GCM), `zeroize` | 0.17, 1 | `Sealer` của kernel: secret cần đọc lại lưu mã hoá, khoá ngoài database. Cả hai đã có trong cây phụ thuộc |
+| Mở file không chặn (unix) | `libc` 0.2 — hằng `O_NONBLOCK` cho restore (FIFO bị tráo vào bản backup không làm treo); đã có trong cây phụ thuộc, chỉ khai thêm ở `autoxide` cho `cfg(unix)` |
 | MFA                | `totp-rs`         | 6.0       | TOTP + recovery code                             |
 | Passkey            | `webauthn_rp`     | 0.3       | WebAuthn phía máy chủ, thuần Rust (RustCrypto: p256, p384, ed25519, rsa — chỉ kiểm chữ ký bằng khoá công khai), không OpenSSL. Test dùng `p256` làm authenticator phần mềm |
 | Đăng nhập OIDC / OAuth 2.0 | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` sẵn có | 0.17 / 0.13 / 0.13 | Module `auth` là bên dùng của Google, Microsoft, GitHub, issuer OIDC bất kỳ: PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng. `ring` và `p256` thành phụ thuộc trực tiếp của `auth` (đã có trong cây); không dùng `openidconnect` / `jsonwebtoken` / `rsa`. Gọi ra ngoài qua bộ lọc SSRF `autoxide_kernel::net` (dời từ `webhooks`) |
