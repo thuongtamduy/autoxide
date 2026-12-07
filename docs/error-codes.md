@@ -153,6 +153,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="kernel.tag_name_taken"></a>`kernel.tag_name_taken` | [409](#status-409) | A tag named `{name}` already exists. | Đã có nhãn tên `{name}`. |
 | <a id="kernel.tag_not_found"></a>`kernel.tag_not_found` | [404](#status-404) | There is no tag `{id}`. | Không có nhãn `{id}`. |
 | <a id="kernel.tags_restricted"></a>`kernel.tags_restricted` | [403](#status-403) | Only people with `kernel.tags.manage` create tags in this tenant; pick existing ones. | Ở khách hàng này chỉ người có `kernel.tags.manage` mới tạo nhãn; hãy chọn nhãn có sẵn. |
+| <a id="kernel.tags_scope_too_narrow"></a>`kernel.tags_scope_too_narrow` | [403](#status-403) | Tagging records needs `{permission}` across the whole tenant, not only at some units. | Gắn nhãn bản ghi cần `{permission}` trên cả khách hàng, không chỉ ở vài đơn vị. |
 | <a id="kernel.tags_staff_only"></a>`kernel.tags_staff_only` | [403](#status-403) | Tags are for staff accounts; a customer account cannot list them. | Nhãn chỉ dành cho tài khoản nhân sự; tài khoản người mua không xem được. |
 | <a id="kernel.tenant_key_not_initialized"></a>`kernel.tenant_key_not_initialized` | [503](#status-503) | Tenant {tenant} has no key yet. Run `autoxide keys init`. | Khách {tenant} chưa có khoá. Hãy chạy `autoxide keys init`. |
 | <a id="kernel.text_limit_reached"></a>`kernel.text_limit_reached` | [409](#status-409) | This tenant already replaces {max} interface texts. | Khách hàng này đã đổi {max} câu của giao diện. |

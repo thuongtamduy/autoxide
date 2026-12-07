@@ -60104,6 +60104,7 @@
             "x-autoxide-untrusted": true
           },
           "description": {
+            "description": "At most 500 characters.",
             "type": [
               "string",
               "null"
@@ -107429,7 +107430,7 @@
             "x-autoxide-untrusted": true
           },
           "description": {
-            "description": "`\"\"` clears it.",
+            "description": "At most 500 characters; `\"\"` clears it.",
             "type": [
               "string",
               "null"
@@ -211842,7 +211843,7 @@
                 }
               }
             },
-            "description": "Changing the type of a field records already use; code `kernel.custom_field_type_locked`."
+            "description": "Changing the type of a field records already use (`kernel.custom_field_type_locked`), or turning a field back on over the plan's limit of custom fields."
           },
           "422": {
             "content": {
@@ -215789,7 +215790,7 @@
     },
     "/api/v1/kernel/records/types": {
       "get": {
-        "description": "Any signed-in user; only the types of modules whose `<module>.read` you hold. To find records of\na type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`\nreverses it); paged with `limit` / `cursor`.",
+        "description": "Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole\ntenant (the types whose notes you can open). To find records of\na type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`\nreverses it); paged with `limit` / `cursor`.",
         "operationId": "kernel_list_record_types",
         "parameters": [
           {
@@ -216069,7 +216070,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/notes": {
       "get": {
-        "description": "Requires being able to read the record (`<module>.read` of the module that owns `kind`). Newest\nfirst unless `order=asc`; paged with `limit` / `cursor`.",
+        "description": "Requires being able to read the record (`<module>.read` of the module that owns `kind`, across\nthe whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.",
         "operationId": "kernel_list_record_notes",
         "parameters": [
           {
@@ -216467,7 +216468,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/tags": {
       "put": {
-        "description": "Requires the permission that writes the record (each taggable type declares it). Replaces the\nrecord's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;\ncreating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50\ntags per record. Emits `kernel.record_tags_changed`.",
+        "description": "Requires the permission that writes the record (each taggable type declares it), across the whole\ntenant: a permission held only at some units is answered 404. Replaces the\nrecord's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;\ncreating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50\ntags per record. Emits `kernel.record_tags_changed`.",
         "operationId": "kernel_set_record_tags",
         "parameters": [
           {
@@ -216609,7 +216610,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/usages": {
       "get": {
-        "description": "Requires being able to read the record. The records of every module that point to it — posts\nusing an image, menu items linking to a page… — limited to modules whose `<module>.read` you\nhold. Use it before deleting or making a record private. Ordered by when each pointing row was\ncreated (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`\nadds the total on the first page). Exception: a module that has no paged usage lookup of its own\norders its records by a stable key derived from their fields instead of creation time, and such\nrecords are interleaved with the others by that key.",
+        "description": "Requires being able to read the record. The records of every module that point to it — posts\nusing an image, menu items linking to a page… — limited to modules whose `<module>.read` you\nhold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was\ncreated (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`\nadds the total on the first page). Exception: a module that has no paged usage lookup of its own\norders its records by a stable key derived from their fields instead of creation time, and such\nrecords are interleaved with the others by that key.",
         "operationId": "kernel_get_record_usages",
         "parameters": [
           {
@@ -218141,7 +218142,7 @@
     },
     "/api/v1/kernel/settings/{name}/test": {
       "post": {
-        "description": "Requires `kernel.settings.manage`. Tries the partner connection the setting `name` belongs to\n(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the\nserver's, for the ones not set — and records the result as `last_used_at` / `last_error`.\nGives up after 15 seconds.",
+        "description": "Requires `kernel.settings.manage` at the root unit. Tries the partner connection the setting `name` belongs to\n(e.g. `mail.connection.smtp.url` tests the mail server) with this tenant's settings — or the\nserver's, for the ones not set — and records the result as `last_used_at` / `last_error`.\nGives up after 15 seconds.",
         "operationId": "kernel_test_tenant_connection",
         "parameters": [
           {
@@ -218208,7 +218209,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage`; code `permission_denied`."
+            "description": "Missing permission `kernel.settings.manage` (`permission_denied`), or holding it only below the root unit (`org_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -219369,7 +219370,7 @@
                 }
               }
             },
-            "description": "Invalid name or color; see `errors`."
+            "description": "Invalid name, color or description; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -219613,7 +219614,7 @@
                 }
               }
             },
-            "description": "Invalid name or color; see `errors`."
+            "description": "Invalid name, color or description; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -219641,7 +219642,7 @@
     },
     "/api/v1/kernel/tags/{id}/apply": {
       "post": {
-        "description": "Requires the write permission of the record type (as for `PUT /records/{kind}/{id}/tags`). Adds\nthe tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,\nin one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,\nalready in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask\n`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.",
+        "description": "Requires the write permission of the record type across the whole tenant (as for\n`PUT /records/{kind}/{id}/tags`). Adds\nthe tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,\nin one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,\nalready in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask\n`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.",
         "operationId": "kernel_apply_tag",
         "parameters": [
           {
@@ -219719,7 +219720,7 @@
                 }
               }
             },
-            "description": "You may not write records of this type; code `permission_denied`."
+            "description": "You may not write records of this type (`permission_denied`), or hold that permission only at some units (`kernel.tags_scope_too_narrow`)."
           },
           "404": {
             "content": {
