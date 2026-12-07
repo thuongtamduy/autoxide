@@ -275,11 +275,14 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     let result = async {
         let (source, dormant) =
             open_checked(&settings.modules, &migrator, &manifest, &directory, &scratch).await?;
+        let expected = super::backup_checks::expected_rows(&manifest, &migrator);
         // Giữ lock migration của đích suốt lượt: một máy chủ khởi động trên database đó (hay một lệnh restore khác)
         // không migrate nó xen giữa lúc migrate và lúc chép.
         let restored = match MigrationLock::acquire(&settings.config.database, LOCK_WAIT).await {
             Ok(lock) => {
-                let restored = restore_checked(settings, &dormant, &source, &directory).await;
+                let restored =
+                    restore_checked(settings, &dormant, &source, &directory, expected.as_ref())
+                        .await;
                 if let Err(error) = lock.release().await {
                     tracing::warn!(error = %error, "cannot release the migration lock");
                 }
@@ -306,6 +309,7 @@ async fn restore_checked(
     dormant: &[&'static str],
     source: &Database,
     directory: &Path,
+    expected: Option<&std::collections::BTreeMap<String, u64>>,
 ) -> Result<(Vec<CopiedTable>, u64), String> {
     let migrator = settings.modules.migrator_with(dormant).map_err(|error| error.to_string())?;
     let config = settings.config.database.clone();
@@ -321,7 +325,7 @@ async fn restore_checked(
     };
     let _ = target.close().await;
     let restored = match migrated {
-        Ok(_) => fill(settings, dormant, source, directory).await,
+        Ok(_) => fill(settings, dormant, source, directory, expected).await,
         Err(error) => Err(error),
     };
     let Err(error) = restored else { return restored };
@@ -346,6 +350,7 @@ async fn fill(
     dormant: &[&'static str],
     source: &Database,
     directory: &Path,
+    expected: Option<&std::collections::BTreeMap<String, u64>>,
 ) -> Result<(Vec<CopiedTable>, u64), String> {
     let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
     let restored = async {
@@ -354,8 +359,9 @@ async fn fill(
         let tables = copy_modules(source, &runtime.database, &names)
             .await
             .map_err(|error| error.to_string())?;
+        super::backup_checks::check_rows(expected, &tables)?;
         let files = match file_store(&runtime) {
-            Some(storage) => load_files(storage, &directory.join(FILES_DIR)).await?,
+            Some(storage) => load_all_or_none(storage, &directory.join(FILES_DIR)).await?,
             None => 0,
         };
         Ok::<_, String>((tables, files))
@@ -458,8 +464,32 @@ fn same_device(_: &Path, _: &Path) -> Option<bool> {
     None
 }
 
-/// Đưa mọi file trong `directory` (khoá = đường dẫn tương đối) vào nơi lưu.
-pub(crate) async fn load_files(storage: Arc<dyn Storage>, directory: &Path) -> Result<u64, String> {
+/// Đưa mọi file của `directory` (thư mục `files/` của bản backup) vào nơi lưu, theo thứ tự tên; trả số file. Hỏng giữa
+/// chừng: xoá các file lượt này đã đưa vào (không để file mồ côi trong kho), rồi báo lỗi.
+pub(crate) async fn load_all_or_none(
+    storage: Arc<dyn Storage>,
+    directory: &Path,
+) -> Result<u64, String> {
+    let mut written = Vec::new();
+    match load_files(&storage, directory, &mut written).await {
+        Ok(files) => Ok(files),
+        Err(error) => {
+            for key in &written {
+                if let Err(undo) = storage.delete(key).await {
+                    tracing::warn!(key = %key, error = %undo, "cannot remove a file of a failed restore");
+                }
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Đưa file của `directory` vào nơi lưu, theo thứ tự tên (file trước thư mục con), ghi khoá đã đưa vào `written`.
+async fn load_files(
+    storage: &Arc<dyn Storage>,
+    directory: &Path,
+    written: &mut Vec<String>,
+) -> Result<u64, String> {
     let mut files = 0;
     let mut pending = vec![directory.to_path_buf()];
     while let Some(folder) = pending.pop() {
@@ -469,9 +499,14 @@ pub(crate) async fn load_files(storage: Arc<dyn Storage>, directory: &Path) -> R
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(format!("{}: {error}", folder.display())),
         };
+        let mut listed = Vec::new();
         while let Some(entry) = entries.next_entry().await.map_err(|error| error.to_string())? {
-            let path = entry.path();
             let kind = entry.file_type().await.map_err(|error| error.to_string())?;
+            listed.push((entry.path(), kind));
+        }
+        listed.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut folders = Vec::new();
+        for (path, kind) in listed {
             // Bản backup chỉ chứa file thường và thư mục. Symlink có thể trỏ ra ngoài (vd
             // một file hệ thống) và đưa nó vào kho lưu, nên từ chối.
             if kind.is_symlink() {
@@ -481,7 +516,7 @@ pub(crate) async fn load_files(storage: Arc<dyn Storage>, directory: &Path) -> R
                 ));
             }
             if kind.is_dir() {
-                pending.push(path);
+                folders.push(path);
                 continue;
             }
             let relative = path.strip_prefix(directory).map_err(|error| error.to_string())?;
@@ -489,10 +524,14 @@ pub(crate) async fn load_files(storage: Arc<dyn Storage>, directory: &Path) -> R
                 .components()
                 .map(|part| part.as_os_str().to_string_lossy().into_owned())
                 .collect();
+            let key = key.join("/");
             let content = read_file(path).await.map_err(describe)?;
-            storage.put(&key.join("/"), content).await.map_err(describe)?;
+            storage.put(&key, content).await.map_err(describe)?;
+            written.push(key);
             files += 1;
         }
+        // Ngăn xếp: thư mục con xử lý theo thứ tự tên (đẩy ngược).
+        pending.extend(folders.into_iter().rev());
     }
     Ok(files)
 }
@@ -1092,6 +1131,118 @@ mod tests {
 
             run_restore(settings(test.url(), &files), backup).await.unwrap();
             check(test.url(), &files).await;
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Bản backup hỏng mà vẫn đủ số file: tên file kho không nhận, file bị cắt ngắn (tổng byte lệch `file_bytes`) —
+    /// từ chối khi đích còn nguyên; database chép thiếu dòng (lệch `rows` của manifest) — báo lỗi, đích về trống. Không
+    /// bao giờ báo "Restored" với dữ liệu hỏng (rà core K4 vòng 2).
+    #[tokio::test]
+    async fn ban_backup_hong_bi_tu_choi_khong_bao_restored() {
+        TestDatabase::run(async |test| {
+            let scratch = Scratch::new();
+            let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
+            seed(&source, &scratch.0.join("files-a")).await;
+            let backup = scratch.0.join("backup");
+            run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
+                .await
+                .unwrap();
+            let copy_of = |name: &str| {
+                let copy = scratch.0.join(name);
+                for file in [MANIFEST, "database.sqlite"] {
+                    std::fs::create_dir_all(&copy).unwrap();
+                    std::fs::copy(backup.join(file), copy.join(file)).unwrap();
+                }
+                copy_tree(&backup.join(FILES_DIR), &copy.join(FILES_DIR));
+                copy
+            };
+            let target_is_empty = async || {
+                let target = settings(test.url(), &scratch.0.join("files-t"));
+                let database = Database::connect(&target.config.database).await.unwrap();
+                let states = target.modules.migrator().unwrap().status(&database).await.unwrap();
+                database.close().await.unwrap();
+                states.iter().all(|state| !state.applied)
+            };
+            let restore = async |directory: PathBuf| {
+                run_restore(settings(test.url(), &scratch.0.join("files-t")), directory)
+                    .await
+                    .unwrap_err()
+            };
+
+            // Tên file mà kho không nhận làm khoá (cùng số file: thay tên một file).
+            let renamed = copy_of("renamed");
+            std::fs::rename(renamed.join("files/files/a"), renamed.join("files/files/a b"))
+                .unwrap();
+            let refused = restore(renamed).await;
+            assert!(refused.contains("has no file or directory with that name"), "{refused}");
+            assert!(target_is_empty().await, "refused before touching the target");
+
+            // File bị cắt ngắn: cùng số file, khác tổng byte.
+            let cut = copy_of("cut");
+            std::fs::write(cut.join("files/files/a"), "f").unwrap();
+            let refused = restore(cut).await;
+            assert!(refused.contains("bytes of files"), "{refused}");
+            assert!(target_is_empty().await, "refused before touching the target");
+
+            // Database thiếu dòng: xoá một dòng của bảng có dữ liệu.
+            let short = copy_of("short");
+            let manifest: Value =
+                serde_json::from_str(&std::fs::read_to_string(short.join(MANIFEST)).unwrap())
+                    .unwrap();
+            let table = manifest["tables"]
+                .as_array()
+                .unwrap()
+                .iter()
+                // Không phải bảng khoá gốc: thiếu khoá gốc thì không gỡ được migration có khoá (`audit`) để đưa đích về
+                // trống — tình huống khác, không phải điều bài này thử.
+                .find(|table| {
+                    table["rows"].as_u64().unwrap_or_default() > 0
+                        && table["table"] != "kernel_secrets"
+                })
+                .unwrap()["table"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let short_url = format!("sqlite://{}?mode=rw", short.join("database.sqlite").display());
+            sql(
+                &short_url,
+                &[format!("DELETE FROM {table} WHERE rowid = (SELECT MIN(rowid) FROM {table})")
+                    .as_str()],
+            )
+            .await;
+            let failed = restore(short).await;
+            assert!(failed.contains(&format!("rows in `{table}`")), "{failed}");
+            assert!(failed.contains("was emptied again"), "{failed}");
+            assert!(target_is_empty().await, "the target is empty again");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Đưa file vào kho hỏng giữa chừng (file thứ hai không ghi được): file lượt này đã đưa vào bị xoá lại, database
+    /// về trống — không để file mồ côi trong kho (rà core K4 vòng 2).
+    #[tokio::test]
+    async fn dua_file_hong_giua_chung_khong_de_file_mo_coi() {
+        TestDatabase::run(async |test| {
+            let scratch = Scratch::new();
+            let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
+            seed(&source, &scratch.0.join("files-a")).await;
+            let backup = scratch.0.join("backup");
+            run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
+                .await
+                .unwrap();
+            // Kho đích: `files/b` là một file thường, nên `files/b/c` (đưa sau `files/a`) không ghi được.
+            let files = scratch.0.join("files-b");
+            std::fs::create_dir_all(files.join("files")).unwrap();
+            std::fs::write(files.join("files/b"), "in the way").unwrap();
+            let failed = run_restore(settings(test.url(), &files), backup).await.unwrap_err();
+            assert!(failed.contains("was emptied again"), "{failed}");
+            assert!(
+                !files.join("files/a").exists(),
+                "the file put before the failure is removed again"
+            );
         })
         .await
         .unwrap();

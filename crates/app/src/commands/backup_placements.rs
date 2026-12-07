@@ -21,7 +21,7 @@ use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, PlacementId, TenancyMode};
 
 use super::backup::{
-    describe, load_files, migrations_behind, read_manifest, refuse_non_empty, summary,
+    describe, load_all_or_none, migrations_behind, read_manifest, refuse_non_empty, summary,
 };
 use super::backup_checks::open_checked;
 use crate::runtime::{self, Migrations, Runtime};
@@ -232,8 +232,15 @@ async fn restore_into(
             Some(own) => Some(own),
             None => super::backup::file_store(runtime),
         };
-        let restore =
-            Restore { name, migrator: &migrator, names: &names, source: &source, target: &target };
+        let expected = super::backup_checks::expected_rows(manifest, &migrator);
+        let restore = Restore {
+            name,
+            migrator: &migrator,
+            names: &names,
+            source: &source,
+            target: &target,
+            expected,
+        };
         let copied = match placements.lock(LOCK_WAIT).await.map_err(describe) {
             Ok(held) => {
                 let copied = restore.run(&placements, &held, storage, directory).await;
@@ -263,6 +270,8 @@ struct Restore<'a> {
     names: &'a [&'a str],
     source: &'a autoxide_kernel::database::Database,
     target: &'a autoxide_kernel::database::Database,
+    /// Số dòng manifest ghi cho từng bảng, khi đối chiếu được ([`super::backup_checks::expected_rows`]).
+    expected: Option<std::collections::BTreeMap<String, u64>>,
 }
 
 impl Restore<'_> {
@@ -288,8 +297,9 @@ impl Restore<'_> {
             let tables = copy_modules(self.source, self.target, self.names)
                 .await
                 .map_err(|error| error.to_string())?;
+            super::backup_checks::check_rows(self.expected.as_ref(), &tables)?;
             let files = match storage {
-                Some(storage) => load_files(storage, &directory.join(FILES_DIR)).await?,
+                Some(storage) => load_all_or_none(storage, &directory.join(FILES_DIR)).await?,
                 None => 0,
             };
             Ok::<_, String>((tables, files))

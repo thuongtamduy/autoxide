@@ -17108,9 +17108,10 @@ class Operations:
 
         Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
         you may use it there and, when not, the reason — the same checks a real request makes, in the
-        same order: the module must be in the tenant's plan, then the `feature` (when sent), then one
-        more of the counted `limit` must fit (when sent), then one of your roles must grant the
-        permission at that unit. Plan reasons come with `upgrade_to`. Use it to show why a button is
+        same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
+        your roles must grant the permission at that unit, then one more of the counted `limit` must fit
+        (when sent and it is a limit of the same module; usage is shown only to callers who hold the
+        permission). Plan reasons come with `upgrade_to`. Use it to show why a button is
         disabled, and what unlocks it, instead of hiding it.
         """
         return cast(

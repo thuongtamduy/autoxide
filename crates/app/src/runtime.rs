@@ -44,6 +44,24 @@ impl Runtime {
         }
         self.database.close().await.map_err(|error| format!("database: {error}"))
     }
+
+    /// Like [`close`](Self::close), at the end of a command whose result is already known: a failure while closing
+    /// is only logged and never replaces that result — the work is committed, and a generated password or key shown
+    /// only once must still be printed.
+    pub async fn close_after<T>(self, outcome: Result<T, String>) -> Result<T, String> {
+        outcome_after_close(outcome, self.close().await)
+    }
+}
+
+/// [`Runtime::close_after`] without the runtime: the command's `outcome` stays, a `closed` error is logged.
+fn outcome_after_close<T>(
+    outcome: Result<T, String>,
+    closed: Result<(), String>,
+) -> Result<T, String> {
+    if let Err(error) = closed {
+        tracing::warn!(error = %error, "the command finished, but closing the database connections failed");
+    }
+    outcome
 }
 
 /// Có đòi database đã áp dụng đủ migration trước khi khởi động không.
@@ -210,4 +228,20 @@ pub(crate) async fn require_applied(modules: &Modules, database: &Database) -> R
         return Ok(());
     }
     Err(autoxide_host::migration::pending_error(&pending).message())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lỗi lúc đóng kết nối không thay kết quả đã có của lệnh (rà core K4 vòng 2).
+    #[test]
+    fn loi_luc_dong_khong_che_ket_qua() {
+        let done =
+            outcome_after_close(Ok::<_, String>("created"), Err("database: busy".to_owned()));
+        assert_eq!(done, Ok("created"));
+        let failed =
+            outcome_after_close(Err::<(), _>("refused".to_owned()), Err("busy".to_owned()));
+        assert_eq!(failed, Err("refused".to_owned()));
+    }
 }

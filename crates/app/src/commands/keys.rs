@@ -48,8 +48,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
         let outcome = act(&runtime.modules, action).await;
-        runtime.close().await?;
-        Ok(outcome)
+        runtime.close_after(Ok(outcome)).await
     });
     match outcome {
         Ok(Ok(report)) => {

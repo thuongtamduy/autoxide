@@ -198,8 +198,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             }
             None => Err("the kernel did not start its tenant services".to_owned()),
         };
-        runtime.close().await?;
-        Ok(outcome)
+        runtime.close_after(Ok(outcome)).await
     });
     match outcome {
         Ok(Ok(report)) => {
