@@ -16222,6 +16222,11 @@ export type GraphqlResponse = {
   data?: unknown;
   /** What failed. */
   errors?: GraphqlError[];
+  /**
+   * `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+   * name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+   */
+  extensions?: Record<string, unknown> | null;
 };
 
 /** A unit in a group. */

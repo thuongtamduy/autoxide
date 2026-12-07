@@ -12778,6 +12778,10 @@ class GraphqlResponse(TypedDict):
     #: What failed.
     errors: NotRequired[list[GraphqlError]]
 
+    #: `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
+    #: name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
+    extensions: NotRequired[dict[str, Any] | None]
+
 
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
