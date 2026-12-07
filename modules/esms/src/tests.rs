@@ -418,3 +418,23 @@ async fn thu_ket_noi_bang_ham_lay_so_du() {
     .await
     .unwrap();
 }
+
+/// Hai tin khác nhau không mang `reference` (rỗng): không được chung một `RequestId` — eSMS chặn `RequestId` trùng
+/// trong 24 giờ (mã 124) và bộ nối coi 124 là "đã gửi", nên tin thứ hai bị báo đã gửi mà không ai nhận.
+#[tokio::test]
+async fn tin_khong_co_reference_khong_chung_request_id() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.account("one", "Baotrixemay").await;
+        fx.accepted("sms-1");
+        fx.accepted("sms-2");
+        fx.sender.send(fx.otp("one", "").await).await.unwrap();
+        fx.sender.send(fx.otp("one", "").await).await.unwrap();
+        let seen = fx.server.take_requests();
+        assert_eq!(seen.len(), 2);
+        let (first, second) = (&seen[0].json()["RequestId"], &seen[1].json()["RequestId"]);
+        assert!(first.is_null() || first != second, "{first} {second}");
+    })
+    .await
+    .unwrap();
+}

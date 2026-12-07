@@ -21152,7 +21152,9 @@ class Operations:
     ) -> UnitResponse:
         """`POST /api/v1/organizations/units/{id}/move`: Move an organization unit, with everything below it, under another parent.
 
-        Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+        Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+        must not give you a permission on the unit that you do not have now (for example one you hold only in
+        the new parent's branch): ask someone who already has it on the unit to move it.
         """
         return cast(
             'UnitResponse',
@@ -23792,7 +23794,9 @@ class Operations:
         """`POST /api/v1/shipping/shipments/{id}/status`: Set the status of a shipment by hand.
 
         Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
-        (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
+        (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with
+        `POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked
+        yet moves only by booking it.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -25210,8 +25214,8 @@ class Operations:
     ) -> SecretResponse:
         """`POST /api/v1/webhooks/{id}/secret`: Replace the signing secret of an endpoint.
 
-        Requires `webhooks.manage`. The old secret stops working at once: update the
-        receiver right after. The new secret is shown only once.
+        Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old
+        secret stops working at once: update the receiver right after. The new secret is shown only once.
         """
         return cast(
             'SecretResponse',

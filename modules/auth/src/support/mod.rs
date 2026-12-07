@@ -544,7 +544,9 @@ impl SupportService {
         let entered = entered
             .in_tenant(platform.id())
             .operating(target.id())
-            .without(rules.denies.iter().cloned(), &self.catalog);
+            .without(rules.denies.iter().cloned(), &self.catalog)
+            // Lệnh cấm của các role khác nhân sự giữ ở khách nền tảng cũng đi theo (như uỷ quyền).
+            .without(crate::delegation::home_bans(principal, &self.catalog), &self.catalog);
         // Chỉ những gì đã cấp / duyệt; lần cấp sinh từ yêu cầu của chính nhân sự còn giao với quyền họ đang có ở khách
         // nền tảng (bị hạ quyền sau khi xin thì mất phần đó).
         let approved: Option<Vec<String>> =

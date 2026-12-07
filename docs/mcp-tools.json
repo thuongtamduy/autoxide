@@ -36500,6 +36500,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -36526,7 +36530,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -36546,7 +36550,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -37029,6 +37034,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -37055,7 +37064,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -37075,7 +37084,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -37727,6 +37737,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -37753,7 +37767,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -37773,7 +37787,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -38054,6 +38069,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -38080,7 +38099,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -38100,7 +38119,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -59654,7 +59674,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -59883,7 +59903,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -62057,7 +62077,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -71604,7 +71624,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Set the status of a shipment by hand (own delivery staff, store pickup); only moves allowed by the status table.",
+      "description": "Set the status of a shipment by hand (own delivery staff, store pickup); only moves allowed by the status table. Cancel with `cancel_shipment`; a carrier shipment not booked yet moves only by booking it.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A status set by hand.",

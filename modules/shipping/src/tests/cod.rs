@@ -25,13 +25,13 @@ const ALL: [&str; 6] = [
     "shipping.cod.manage",
 ];
 
-fn vnd(amount: i64) -> Value {
+pub(super) fn vnd(amount: i64) -> Value {
     json!({"amount": amount.to_string(), "currency": "VND"})
 }
 
 /// App có `ledger` thật, cửa hàng `store`, tài khoản hãng giả và phương thức `carrier`. Trả (app,
 /// cửa hàng, ID tài khoản hãng, ID phương thức).
-async fn cod_shop(
+pub(super) async fn cod_shop(
     test: &TestDatabase,
     settings: &[(&str, &str)],
 ) -> (TestApp, OrgId, String, String) {
@@ -65,13 +65,24 @@ async fn cod_shop(
 
 /// Vận đơn COD 520 000đ đã đặt hãng; trả (ID, mã vận đơn).
 async fn booked(app: &TestApp, store: OrgId, method: &str, key: &str) -> (String, String) {
+    booked_with(app, store, method, key, 520_000).await
+}
+
+/// Vận đơn COD `cod` đồng đã đặt hãng; trả (ID, mã vận đơn).
+pub(super) async fn booked_with(
+    app: &TestApp,
+    store: OrgId,
+    method: &str,
+    key: &str,
+    cod: i64,
+) -> (String, String) {
     let body = json!({
         "order_id": Uuid::now_v7(), "order_number": "DH1", "request_key": key,
         "org_id": store.as_uuid(), "method_id": method,
         "recipient_name": "An", "recipient_phone": "0912345678",
         "address": {"country": "VN", "province_code": "01", "commune_code": "00004", "line": "1"},
         "items": [{"order_line_key": "l1", "variant_id": Uuid::now_v7(), "quantity": 1, "weight_grams": 500}],
-        "declared_value": vnd(500_000), "cod_amount": vnd(520_000),
+        "declared_value": vnd(500_000), "cod_amount": vnd(cod),
     });
     let (status, created) = call(app, "POST", "/shipments", "boss", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -81,7 +92,7 @@ async fn booked(app: &TestApp, store: OrgId, method: &str, key: &str) -> (String
     (id, booked["data"]["tracking_number"].as_str().unwrap().to_owned())
 }
 
-async fn deliver(app: &TestApp, id: &str) {
+pub(super) async fn deliver(app: &TestApp, id: &str) {
     for step in ["picked_up", "in_transit", "delivered"] {
         let (status, body) = call(
             app,
@@ -96,18 +107,23 @@ async fn deliver(app: &TestApp, id: &str) {
     drain(app).await;
 }
 
-async fn carrier_balance(app: &TestApp, store: OrgId, account: &str) -> i64 {
+pub(super) async fn carrier_balance(app: &TestApp, store: OrgId, account: &str) -> i64 {
     let key = AccountKey::new(store, "clearing.carrier_cod", Currency::VND)
         .with_counterparty(Counterparty::new("shipping.carrier_account", account));
     balance(app, key).await
 }
 
-async fn balance(app: &TestApp, key: AccountKey) -> i64 {
+pub(super) async fn balance(app: &TestApp, key: AccountKey) -> i64 {
     let ledger = app.api::<dyn Ledger>().unwrap();
     ledger.balance(&app.default_tenant(), key, None).await.unwrap().minor()
 }
 
-async fn import(app: &TestApp, account: &str, reference: &str, csv: &str) -> (StatusCode, Value) {
+pub(super) async fn import(
+    app: &TestApp,
+    account: &str,
+    reference: &str,
+    csv: &str,
+) -> (StatusCode, Value) {
     let body = json!({"carrier_account_id": account, "reference": reference,
                       "period_from": "2026-11-01", "period_to": "2026-11-30", "csv": csv});
     call(app, "POST", "/cod/statements", "boss", Some(body)).await
@@ -310,7 +326,7 @@ async fn cod_qua_han_chua_doi_soat() {
 }
 
 /// Service gọi thẳng, có `dyn Ledger` của app.
-fn service_with_ledger(app: &TestApp) -> Arc<crate::service::ShippingService> {
+pub(super) fn service_with_ledger(app: &TestApp) -> Arc<crate::service::ShippingService> {
     let base = service_of(app);
     let mut parts = crate::service::Parts {
         outbox: base.outbox.clone(),

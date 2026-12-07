@@ -29,7 +29,8 @@ Mỗi request, kernel dựng một `Principal`:
 1. Nạp permission của role của người dùng (một câu truy vấn).
 2. Bỏ phần cấp của membership có **điều kiện** (IP, giờ) không thoả, của role `requires_mfa` khi tài khoản chưa có
    MFA, và của role mà người dùng chỉ *đủ điều kiện* chưa kích hoạt (xem "Role đúng lúc").
-3. Trừ **deny** của role (deny thắng mọi allow, kể cả `admin`).
+3. Trừ **deny** của role (deny thắng mọi allow, kể cả `admin`). Người vào khách khác (uỷ quyền, lần cấp hỗ trợ) mang
+   theo deny của mọi role họ giữ ở khách nhà.
 4. Với API key: giao với permission của chính key, rồi áp rào nút, rào bản ghi và danh sách IP của key.
 5. Trừ phần nằm ngoài **guardrail** của các khách cha.
 
@@ -56,7 +57,9 @@ Mọi `POST` ở endpoint có khai permission đều cần header `Idempotency-K
 Body của role có `permissions`, `grants` (permission + độ sâu) và `denies`; một permission chỉ nằm ở một trong ba
 chỗ. Tên role: chữ thường, số, `_`, `-`, bắt đầu bằng chữ. Chỉ gán được role có permission mà chính bạn giữ, ít nhất
 rộng bằng (403 `auth.role_beyond_you`); tác động lên tài khoản khác (khoá, gỡ MFA, thu hồi key) thì phải bao trùm mọi
-permission của họ (403 `auth.target_has_more_permissions`). Gỡ deny cần giữ permission đó ở độ sâu `tenant`.
+permission của họ (403 `auth.target_has_more_permissions`). Gỡ deny cần giữ permission đó ở độ sâu `tenant`. Dời nút
+(`POST /api/v1/organizations/units/{id}/move`) không được cho người dời permission trên nút đó hay các nút dưới nó mà
+hiện họ chưa có ở đó (403 `organizations.move_widens_access`).
 
 **Điều kiện.** Membership có thể mang `conditions`: `allowed_ips` (IP hay dải CIDR, tối đa 50) và `hours` (`days`
 1–7, `from`, `to`, `time_zone` IANA). Mọi điều kiện đã khai đều phải thoả, kiểm mỗi request (phiên, API key của chủ,
@@ -311,7 +314,7 @@ bằng grant thay vì `scope_on` tự đóng (rào nút của key thì module v�
 | `idempotency_key_required` | 400 | `POST` thiếu `Idempotency-Key` |
 | `auth.api_key_expired` / `auth.api_key_pending` / `auth.invalid_api_key` | 401 | key hết hạn / chờ duyệt / không biết |
 | `auth.api_key_cannot_create_keys` / `…cannot_approve_keys` | 403 | key đòi quản lý key |
-| `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions` | 403 | cấp hay tác động vượt quá điều mình giữ |
+| `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions`, `organizations.move_widens_access` | 403 | cấp hay tác động vượt quá điều mình giữ |
 | `auth.role_not_eligible`, `auth.role_activation_exists`, `auth.own_eligible_role` | 403 / 409 | luật kích hoạt role |
 | `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | luật duyệt (cả lệnh hai người) |
 | `kernel.share_escalation`, `…_self_temporary`, `…_kind_unknown`, `…_object_not_found`, `…_not_found`, `…_busy` | 403 / 404 / 409 | chia sẻ |

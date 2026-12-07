@@ -2,6 +2,7 @@
 //! không) không sống lâu hơn quyền của người đó: mất `auth.oidc.manage`
 //! hay bị khoá hết cửa vào thì nhà cung cấp ngừng tự gộp. Cả SQLite và Postgres.
 
+use autoxide_kernel::access::Scope;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
@@ -443,6 +444,75 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
         assert!(
             services.users.find_by_email(&tenant, "new@alpha.example").await.unwrap().is_none()
         );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nguoi_cau_hinh_co_quyen_hep_hon_thi_nha_cung_cap_khong_tu_gop() {
+    // Người cấu hình có CÙNG TÊN permission với tài khoản đích nhưng hẹp hơn (`notes.read` chỉ ở một nút, đích có ở
+    // cả khách): không "bao trùm" đích, nên nhà cung cấp của họ không tự gộp vào tài khoản đó.
+    TestDatabase::run(async |test| {
+        let fake = fake_server().await;
+        let (app, services, _) = app(test, true).await;
+        let tenant = services.tenant.clone();
+        let role = |name: &str, permissions: &[&str], grants: Vec<(String, Scope)>| {
+            crate::role::RoleInput {
+                denies: Vec::new(),
+                requires_mfa: false,
+                name: name.to_owned(),
+                description: String::new(),
+                permissions: permissions
+                    .iter()
+                    .map(|permission| (*permission).to_owned())
+                    .collect(),
+                grants,
+            }
+        };
+        let narrow = vec![("notes.read".to_owned(), Scope::Unit)];
+        let sso = services
+            .roles
+            .create(&tenant, Actor::system(), role("sso", &["auth.oidc.manage"], narrow))
+            .await
+            .unwrap();
+        let editor = services
+            .roles
+            .create(&tenant, Actor::system(), role("reader", &["notes.read"], Vec::new()))
+            .await
+            .unwrap();
+        let manager = NewUser {
+            email: "sso@example.com".to_owned(),
+            name: "SSO".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let manager = services.users.create(&tenant, Actor::system(), manager).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), manager.id, vec![sso.id])
+            .await
+            .unwrap();
+        let manager_token = token(&app, "sso@example.com").await;
+        provider(&app, &manager_token, oidc_body(&fake, "idp", false)).await;
+        let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), ada.id, vec![editor.id])
+            .await
+            .unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        services
+            .users
+            .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        let (status, body) =
+            sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-ada", "ada@example.com", true))
+                .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "auth.oidc_link_required", "{body}");
     })
     .await
     .unwrap();

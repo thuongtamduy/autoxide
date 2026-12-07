@@ -533,13 +533,14 @@ impl Principal {
     }
 
     /// Default node for a new record when the creator does not choose one (step 34): the root node if they
-    /// have `permission` for the whole tenant; the only node if all their grants are at one node; `None` when
+    /// have `permission` for the whole tenant (the fence node of an API key bound to a branch); the only node if all their grants are at one node; `None` when
     /// they work at several nodes (they must choose) or do not have `permission`.
     pub fn home_org(&self, tenant: TenantId, permission: &Permission) -> Option<OrgId> {
         let grants = self.role_grants(permission);
         let first = grants.first()?;
         if grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-            return Some(root_of(tenant));
+            // API key rào ở một nút: gốc khách nằm ngoài rào (ghi ở đó bị từ chối), nút rào là chỗ duy nhất phủ cả nhánh.
+            return Some(self.fence().unwrap_or_else(|| root_of(tenant)));
         }
         grants.iter().all(|grant| grant.org == first.org).then_some(first.org)
     }
@@ -553,10 +554,17 @@ impl Principal {
     }
 
     /// Whether the caller works at node `org`: any grant (any permission) at depth
-    /// `tenant`, or `unit` / `subtree` covering that node. Used when the caller names a node for something not
-    /// tied to one particular permission (e.g. a node-bound API key).
+    /// `tenant`, or `unit` / `subtree` covering that node, and `org` inside the fence of a node-bound API key. Used
+    /// when the caller names a node for something not tied to one particular permission (e.g. a node-bound API key).
     pub async fn reaches<D: crate::db::Executor>(&self, db: &D, org: OrgId) -> Result<bool, Error> {
         let db = &crate::db::Via::of(db);
+        // Rào nút của API key: mọi grant chỉ có hiệu lực trong nhánh rào, như `check` / `scope`.
+        if let Some(fence) = self.fence()
+            && fence != org
+            && !OrgTree::is_within(db, self.tenant, org, &[fence]).await?
+        {
+            return Ok(false);
+        }
         let Grants::Only(map) = &self.grants else { return Ok(true) };
         let mut subtrees = Vec::new();
         for grant in map.values().flatten() {

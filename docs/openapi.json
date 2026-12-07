@@ -1636,7 +1636,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan; without it, periods last a month and nothing is\ncharged.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price (a plan\nwithout prices bills nothing, and its periods last a month).",
             "format": "uuid",
             "type": [
               "string",
@@ -8981,16 +8981,6 @@
         "additionalProperties": false,
         "description": "Move your tenant to another plan.",
         "properties": {
-          "addons": {
-            "description": "Replace the add-ons with these; leave out to keep them.",
-            "items": {
-              "$ref": "#/components/schemas/AddonItem"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "billing_email": {
             "description": "Where billing reminders go.",
             "type": [
@@ -9005,7 +8995,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -50702,6 +50692,13 @@
               "$ref": "#/components/schemas/GraphqlError"
             },
             "type": "array"
+          },
+          "extensions": {
+            "description": "`etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field\nname). Send it back in the field's `if_match` to change the record only if nobody changed it since.",
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -53951,6 +53948,10 @@
           "discount": {
             "$ref": "#/components/schemas/Money"
           },
+          "excise": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+          },
           "fixed_tax": {
             "oneOf": [
               {
@@ -53979,7 +53980,7 @@
           },
           "net": {
             "$ref": "#/components/schemas/Money",
-            "description": "Amount before taxes."
+            "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
           },
           "prices_include_tax": {
             "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -54001,7 +54002,8 @@
             "x-autoxide-untrusted": true
           },
           "tax": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
           },
           "tax_category": {
             "type": [
@@ -54064,7 +54066,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Money",
-                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
+                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it. It is the VAT\nonly: for goods under excise tax the excise tax is part of the line's amount before VAT, not of its tax."
               },
               {
                 "type": "null"
@@ -56838,7 +56840,7 @@
         "description": "How to resolve an item.",
         "properties": {
           "action": {
-            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.",
+            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a\n`refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the\npayment, so no later refund pays it twice).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -56851,7 +56853,7 @@
             "x-autoxide-untrusted": true
           },
           "payment_id": {
-            "description": "With `match` and `accept_received`: the payment the item is about (the one it names, if\nany), still waiting for its money and in the same currency.",
+            "description": "With `match` and `accept_received`: the payment the item is about (the one it names, if\nany), still waiting for its money where the money arrived (same bank account or payment\npartner) and in the same currency.",
             "format": "uuid",
             "type": [
               "string",
@@ -95701,7 +95703,7 @@
             "type": "string"
           },
           "price_id": {
-            "description": "An active recurring price of that plan.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -104038,7 +104040,7 @@
             "x-autoxide-untrusted": true
           },
           "price_id": {
-            "description": "An active recurring price of that plan; default: none chosen yet.",
+            "description": "An active recurring price of that plan; required when the plan is sold at a price.",
             "format": "uuid",
             "type": [
               "string",
@@ -196699,7 +196701,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.upload` (or `files.manage`); code `permission_denied`."
           },
           "404": {
             "content": {
@@ -207034,7 +207036,7 @@
                 }
               }
             },
-            "description": "The document is not issued; code `invoices.not_correctable`."
+            "description": "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`)."
           },
           "422": {
             "content": {
@@ -207876,7 +207878,7 @@
                 }
               }
             },
-            "description": "The document is not issued; code `invoices.not_correctable`."
+            "description": "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`)."
           },
           "422": {
             "content": {
@@ -224011,6 +224013,16 @@
               }
             },
             "description": "No such account in your scope; code `ledger.account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Closing an account that still has a balance (`ledger.account_not_empty`, param `balance`): post an entry that brings it to zero first."
           },
           "422": {
             "content": {
@@ -258584,7 +258596,7 @@
     },
     "/api/v1/organizations/units/{id}/move": {
       "post": {
-        "description": "Requires `organizations.units.write` covering the unit and the new parent; both must be active.",
+        "description": "Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move\nmust not give you a permission on the unit that you do not have now (for example one you hold only in\nthe new parent's branch): ask someone who already has it on the unit to move it.",
         "operationId": "organizations_move_unit",
         "parameters": [
           {
@@ -258662,7 +258674,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), or a unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`)."
           },
           "404": {
             "content": {
@@ -263537,7 +263549,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`), or an add-on is of the wrong kind (`plans.addon_not_allowed`)."
+            "description": "A value is invalid (see `errors`); `price_id` is required when the plan is sold at a price."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -277283,7 +277295,7 @@
     },
     "/api/v1/shipping/shipments/{id}/status": {
       "post": {
-        "description": "Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup\n(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup\n(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with\n`POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked\nyet moves only by booking it.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "shipping_set_shipping_shipment_status",
         "parameters": [
           {
@@ -277381,7 +277393,7 @@
                 }
               }
             },
-            "description": "The status cannot go there from the current one; code `shipping.invalid_transition`."
+            "description": "The status cannot go there from the current one; codes `shipping.invalid_transition`, `shipping.use_cancel` (cancel with the cancel endpoint), `shipping.carrier_managed_status` (a carrier shipment not booked yet)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -287182,7 +287194,7 @@
     },
     "/api/v1/webhooks/{id}/secret": {
       "post": {
-        "description": "Requires `webhooks.manage`. The old secret stops working at once: update the\nreceiver right after. The new secret is shown only once.",
+        "description": "Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old\nsecret stops working at once: update the receiver right after. The new secret is shown only once.",
         "operationId": "webhooks_rotate_webhook_secret",
         "parameters": [
           {
@@ -287240,7 +287252,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

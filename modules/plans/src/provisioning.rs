@@ -234,6 +234,8 @@ impl PlansService {
             {
                 return Err(price_not_found(price_id));
             }
+        } else if crate::service::plan_has_prices(&read, plan.id).await? {
+            problems.push(crate::service::price_required_field());
         }
         let placement =
             request.placement.map(|name| name.trim().to_owned()).filter(|n| !n.is_empty());
@@ -773,7 +775,7 @@ pub(crate) struct ProvisioningRequest {
     name: String,
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Parent tenant, for chains.
     parent_id: Option<Uuid>,

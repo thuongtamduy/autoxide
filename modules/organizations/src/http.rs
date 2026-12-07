@@ -401,7 +401,9 @@ async fn list_ancestors(
 
 /// Move an organization unit, with everything below it, under another parent.
 ///
-/// Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+/// Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+/// must not give you a permission on the unit that you do not have now (for example one you hold only in
+/// the new parent's branch): ask someone who already has it on the unit to move it.
 #[endpoint(
     post,
     path = "/units/{id}/move",
@@ -412,7 +414,7 @@ async fn list_ancestors(
     responses(
         (status = 200, description = "The unit after the move.", body = Data<UnitResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), or a unit is not active (`org_frozen`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or the new parent does not exist (`org_not_found`).", body = Problem),
         (status = 409, description = "The root cannot move; code `org_root_immutable`.", body = Problem),
         (status = 422, description = "The new parent is the unit itself or below it (`org_cycle`), or the tree would be too deep (`org_depth_exceeded`).", body = Problem),

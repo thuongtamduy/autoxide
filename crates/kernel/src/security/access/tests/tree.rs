@@ -1,0 +1,305 @@
+// Quyết định quyền cần cây tổ chức và bảng chia sẻ: `reaches`, `check` (theo độ sâu, chủ bản ghi, rào của key, đơn vị
+// không có trong cây), `bounded_by` với `subtree`, `check_on` / `require_on` theo chia sẻ. Chạy trên SQLite và Postgres
+// (`TEST_DATABASE_URL`).
+//
+// Cây của khách mặc định: gốc R; A dưới R; A1 dưới A; B dưới R.
+
+use super::super::*;
+use crate::config::{Config, ConfigReader, ConfigSource};
+use crate::database::Database;
+use crate::migration::{Migrator, ModuleMigrations};
+use crate::tenancy::TenantContext;
+use crate::time::{Duration, Timestamp};
+use autoxide_testkit::TestDatabase;
+
+const READ: Permission = Permission::new("notes.read", "Read notes.").scoped();
+const WRITE: Permission = Permission::new("notes.write", "Write notes.").scoped();
+const NOTE_SHARES: ShareKind = ShareKind::new(
+    "notes.note",
+    WRITE,
+    &[ShareRelation::new("viewer", &[READ]), ShareRelation::new("editor", &[READ, WRITE])],
+);
+const EXPORT_SHARES: ShareKind = ShareKind::new("notes.export", WRITE, &[]);
+
+struct Tree {
+    tenant: TenantContext,
+    a: OrgId,
+    a1: OrgId,
+    b: OrgId,
+}
+
+fn org() -> OrgId {
+    OrgId::from_uuid(Uuid::now_v7())
+}
+
+fn user() -> Uuid {
+    Uuid::from_u128(1)
+}
+
+async fn tree(test: &TestDatabase) -> Tree {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = Config::read(&mut reader);
+    let (config, _) = reader.finish(config).unwrap();
+    let database = Database::connect(&config.database).await.unwrap();
+    Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
+        .unwrap()
+        .up(&database)
+        .await
+        .unwrap();
+    let tenant = TenantContext::default_on(database);
+    let (a, a1, b) = (org(), org(), org());
+    let write = tenant.db().begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, a1, a, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+    write.commit().await.unwrap();
+    Tree { tenant, a, a1, b }
+}
+
+fn holding(grants: &[(Permission, OrgId, Scope)]) -> Principal {
+    Principal::with_grants(
+        user(),
+        grants.iter().map(|(permission, org, scope)| {
+            (permission.name().to_owned(), Grant::new(*org, *scope))
+        }),
+    )
+}
+
+async fn decide(tree: &Tree, principal: &Principal, org: OrgId, owner: Option<Uuid>) -> Decision {
+    let read = tree.tenant.db().read();
+    principal.check(&read, &READ, OrgTarget::new(org, owner)).await.unwrap()
+}
+
+#[tokio::test]
+async fn nguoi_goi_lam_viec_o_nut_nao() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let read = tree.tenant.db().read();
+        let reaches =
+            async |principal: &Principal, org: OrgId| principal.reaches(&read, org).await.unwrap();
+        let unit = holding(&[(READ, tree.a, Scope::Unit)]);
+        assert!(reaches(&unit, tree.a).await);
+        assert!(!reaches(&unit, tree.a1).await);
+        assert!(!reaches(&unit, tree.b).await);
+        let own = holding(&[(READ, tree.a, Scope::Own)]);
+        assert!(reaches(&own, tree.a).await);
+        assert!(!reaches(&own, tree.b).await);
+        let branch = holding(&[(READ, tree.a, Scope::Subtree)]);
+        assert!(reaches(&branch, tree.a1).await);
+        assert!(!reaches(&branch, tree.b).await);
+        assert!(reaches(&holding(&[(READ, tree.b, Scope::Tenant)]), tree.a1).await);
+        assert!(reaches(&Principal::with_all_permissions(user()), tree.a1).await);
+        assert!(!reaches(&holding(&[]), tree.a).await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn quyet_dinh_theo_do_sau_va_chu_ban_ghi() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let other = Uuid::from_u128(2);
+        let unit = holding(&[(READ, tree.a, Scope::Unit)]);
+        assert_eq!(decide(&tree, &unit, tree.a, None).await, Decision::Allow);
+        assert_eq!(decide(&tree, &unit, tree.a1, None).await, Decision::OutOfScope);
+        assert_eq!(decide(&tree, &unit, tree.b, None).await, Decision::OutOfScope);
+        // Không có `own`: bản ghi của chính mình ở nút khác vẫn ngoài phạm vi.
+        assert_eq!(decide(&tree, &unit, tree.b, Some(user())).await, Decision::OutOfScope);
+
+        let branch = holding(&[(READ, tree.a, Scope::Subtree)]);
+        assert_eq!(decide(&tree, &branch, tree.a1, None).await, Decision::Allow);
+        assert_eq!(decide(&tree, &branch, tree.a, None).await, Decision::Allow);
+        assert_eq!(decide(&tree, &branch, tree.b, None).await, Decision::OutOfScope);
+
+        let own = holding(&[(READ, tree.a, Scope::Own)]);
+        assert_eq!(decide(&tree, &own, tree.b, Some(user())).await, Decision::Allow);
+        assert_eq!(decide(&tree, &own, tree.a, Some(other)).await, Decision::OutOfScope);
+        assert_eq!(
+            decide(&tree, &own, tree.a, None).await,
+            Decision::Allow,
+            "không có chủ: như `unit`"
+        );
+        assert_eq!(decide(&tree, &own, tree.b, None).await, Decision::OutOfScope);
+        // Bản ghi của mình ở đơn vị không có trong cây: không qua.
+        assert_eq!(decide(&tree, &own, org(), Some(user())).await, Decision::OutOfScope);
+
+        let whole = holding(&[(READ, tree.b, Scope::Tenant)]);
+        assert_eq!(decide(&tree, &whole, tree.a1, None).await, Decision::Allow);
+        assert_eq!(decide(&tree, &whole, org(), None).await, Decision::OutOfScope, "đơn vị bịa");
+        // Rào của key gắn nút: chỉ trong nhánh A.
+        let fenced = whole.clone().with_fence(tree.a);
+        assert_eq!(decide(&tree, &fenced, tree.a1, None).await, Decision::Allow);
+        assert_eq!(decide(&tree, &fenced, tree.b, None).await, Decision::OutOfScope);
+        let fenced_unit = unit.with_fence(tree.b);
+        assert_eq!(decide(&tree, &fenced_unit, tree.a, None).await, Decision::OutOfScope);
+        // Grant ở đúng đơn vị đích là bằng chứng đơn vị tồn tại (không tra lại cây).
+        let ghost = org();
+        let at_ghost = holding(&[(READ, ghost, Scope::Unit)]);
+        assert_eq!(decide(&tree, &at_ghost, ghost, None).await, Decision::Allow);
+        let own_ghost = holding(&[(READ, ghost, Scope::Own)]);
+        assert_eq!(decide(&tree, &own_ghost, ghost, None).await, Decision::Allow);
+
+        // `require_at` / `require_write_at` đổi kết quả thành lỗi.
+        let read = tree.tenant.db().read();
+        let unit = holding(&[(READ, tree.a, Scope::Unit)]);
+        let target = |org| OrgTarget::new(org, None);
+        assert!(unit.require_at(&read, &READ, target(tree.a)).await.is_ok());
+        let error = unit.require_at(&read, &READ, target(tree.b)).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+        let write = tree.tenant.db().begin_write().await.unwrap();
+        assert!(unit.require_write_at(&write, &READ, target(tree.a)).await.is_ok());
+        let error = unit.require_write_at(&write, &READ, target(tree.b)).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn gioi_han_theo_ban_chup_voi_nhanh() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let catalog = PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
+        let branch = holding(&[(READ, tree.a, Scope::Subtree)]);
+        let inside = holding(&[(READ, tree.a1, Scope::Unit)]);
+        let outside = holding(&[(READ, tree.b, Scope::Unit)]);
+        let kept = branch.clone().bounded_by(&tree.tenant, &inside, &catalog).await.unwrap();
+        assert_eq!(kept.grant_map().unwrap()[READ.name()], vec![Grant::new(tree.a1, Scope::Unit)]);
+        let kept = inside.clone().bounded_by(&tree.tenant, &branch, &catalog).await.unwrap();
+        assert_eq!(kept.grant_map().unwrap()[READ.name()], vec![Grant::new(tree.a1, Scope::Unit)]);
+        let dropped = branch.clone().bounded_by(&tree.tenant, &outside, &catalog).await.unwrap();
+        assert!(!dropped.allows(READ.name()));
+        let dropped = outside.bounded_by(&tree.tenant, &branch, &catalog).await.unwrap();
+        assert!(!dropped.allows(READ.name()));
+        // Nhánh lồng nhau: giữ nhánh hẹp hơn.
+        let deeper = holding(&[(READ, tree.a1, Scope::Subtree)]);
+        let kept = branch.bounded_by(&tree.tenant, &deeper, &catalog).await.unwrap();
+        assert_eq!(
+            kept.grant_map().unwrap()[READ.name()],
+            vec![Grant::new(tree.a1, Scope::Subtree)]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+async fn share(
+    tree: &Tree,
+    kind: &ShareKind,
+    object: Uuid,
+    subject: ShareSubject,
+    relation: &str,
+    expires_at: Option<Timestamp>,
+) {
+    let write = tree.tenant.db().begin_write().await.unwrap();
+    write
+        .insert(share::ShareRow {
+            id: Uuid::now_v7(),
+            tenant_id: crate::db::TenantKey::new(DEFAULT_TENANT),
+            object_kind: kind.name().to_owned(),
+            object_id: object,
+            subject_kind: subject.kind().to_owned(),
+            subject_id: subject.id(),
+            relation: relation.to_owned(),
+            expires_at,
+            granted_by: Uuid::from_u128(99),
+            created_at: Timestamp::now(),
+        })
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn chia_se_mo_ban_ghi_ngoai_pham_vi() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let read = tree.tenant.db().read();
+        let (note, other_note, expired_note, role) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::from_u128(11));
+        // Ghi chú ở nhánh B; người gọi chỉ có quyền ở A.
+        let target = OrgTarget::new(tree.b, None);
+        share(&tree, &NOTE_SHARES, note, ShareSubject::User(user()), "viewer", None).await;
+        share(&tree, &NOTE_SHARES, other_note, ShareSubject::Role(role), "editor", None).await;
+        let past = Timestamp::now() - Duration::from_hours(1);
+        share(&tree, &NOTE_SHARES, expired_note, ShareSubject::User(user()), "editor", Some(past))
+            .await;
+        let member = holding(&[(READ, tree.a, Scope::Unit), (WRITE, tree.a, Scope::Unit)]);
+        let check =
+            async |principal: &Principal, permission: &Permission, kind: &ShareKind, id: Uuid| {
+                principal.check_on(&read, permission, kind, id, target).await.unwrap()
+            };
+        assert_eq!(check(&member, &READ, &NOTE_SHARES, note).await, Decision::Allow);
+        // `viewer` không cho ghi; chia sẻ hết hạn không còn; bản ghi khác không được chia sẻ.
+        assert_eq!(check(&member, &WRITE, &NOTE_SHARES, note).await, Decision::OutOfScope);
+        assert_eq!(check(&member, &READ, &NOTE_SHARES, expired_note).await, Decision::OutOfScope);
+        assert_eq!(check(&member, &READ, &NOTE_SHARES, Uuid::now_v7()).await, Decision::OutOfScope);
+        // Loại khác cùng ID, hay loại không khai quan hệ nào: không mở.
+        assert_eq!(check(&member, &READ, &EXPORT_SHARES, note).await, Decision::OutOfScope);
+        // Chia cho role: chỉ người giữ role.
+        assert_eq!(check(&member, &WRITE, &NOTE_SHARES, other_note).await, Decision::OutOfScope);
+        let in_role = member.clone().with_roles([role]);
+        assert_eq!(check(&in_role, &WRITE, &NOTE_SHARES, other_note).await, Decision::Allow);
+        // Không có permission ở đâu: chia sẻ không cấp thêm permission.
+        let nobody = holding(&[]);
+        assert_eq!(check(&nobody, &READ, &NOTE_SHARES, note).await, Decision::Missing);
+        // Rào nút của key vẫn áp trên bản ghi được chia sẻ.
+        let fenced = member.clone().with_fence(tree.a);
+        assert_eq!(check(&fenced, &READ, &NOTE_SHARES, note).await, Decision::OutOfScope);
+        let fenced_b = member.clone().with_fence(tree.b);
+        assert_eq!(check(&fenced_b, &READ, &NOTE_SHARES, note).await, Decision::Allow);
+
+        // `require_on` / `require_write_on`.
+        assert!(member.require_on(&read, &READ, &NOTE_SHARES, note, target).await.is_ok());
+        let error = member.require_on(&read, &WRITE, &NOTE_SHARES, note, target).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+        let error = nobody.require_on(&read, &READ, &NOTE_SHARES, note, target).await.unwrap_err();
+        assert_eq!(error.code(), "permission_denied");
+        let write = tree.tenant.db().begin_write().await.unwrap();
+        assert!(member.require_write_on(&write, &READ, &NOTE_SHARES, note, target).await.is_ok());
+        let error =
+            member.require_write_on(&write, &WRITE, &NOTE_SHARES, note, target).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn key_chi_ban_ghi_da_chon_chi_thay_ban_ghi_chia_cho_key() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let read = tree.tenant.db().read();
+        let key = Uuid::from_u128(77);
+        let (chosen, mine) = (Uuid::now_v7(), Uuid::now_v7());
+        share(&tree, &NOTE_SHARES, chosen, ShareSubject::ApiKey(key), "viewer", None).await;
+        share(&tree, &NOTE_SHARES, mine, ShareSubject::User(user()), "viewer", None).await;
+        let owner = holding(&[(READ, tree.a, Scope::Subtree), (WRITE, tree.a, Scope::Subtree)]);
+        let fenced = owner
+            .clone()
+            .via_api_key(key)
+            .with_record_fence([READ.name().to_owned(), WRITE.name().to_owned()]);
+        let at_a = OrgTarget::new(tree.a1, None);
+        let check =
+            async |principal: &Principal, permission: &Permission, kind: &ShareKind, id: Uuid| {
+                principal.check_on(&read, permission, kind, id, at_a).await.unwrap()
+            };
+        // Chủ key với tới cả nhánh A; key chỉ thấy bản ghi chia cho key.
+        assert_eq!(check(&owner, &READ, &NOTE_SHARES, mine).await, Decision::Allow);
+        assert_eq!(check(&fenced, &READ, &NOTE_SHARES, chosen).await, Decision::Allow);
+        assert_eq!(check(&fenced, &READ, &NOTE_SHARES, mine).await, Decision::OutOfScope);
+        assert_eq!(check(&fenced, &WRITE, &NOTE_SHARES, chosen).await, Decision::OutOfScope);
+        // Loại không có quan hệ nào cho permission này: key không thấy gì.
+        assert_eq!(check(&fenced, &READ, &EXPORT_SHARES, chosen).await, Decision::OutOfScope);
+        // Bản ghi chia cho key nhưng ngoài phạm vi của chủ key: không qua.
+        let outside = OrgTarget::new(tree.b, None);
+        let decision = fenced.check_on(&read, &READ, &NOTE_SHARES, chosen, outside).await.unwrap();
+        assert_eq!(decision, Decision::OutOfScope);
+    })
+    .await
+    .unwrap();
+}

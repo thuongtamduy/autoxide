@@ -421,7 +421,11 @@ impl ShippingService {
             return Ok(false);
         }
         let older = update.occurred_at < before.status_at && update.source == Source::Carrier;
-        if !moves || (older && !matches!(current, ShipmentStatus::DeliveryFailed)) {
+        // Sau "giao thất bại" (có thể do nhân viên đặt, giờ của máy chủ), kết quả cuối của hãng vẫn áp dù giờ
+        // của nó sớm hơn; còn bước giữa đường cũ hơn (`out_for_delivery`, `in_transit` tới trễ) không kéo lùi.
+        let final_after_failure = current == ShipmentStatus::DeliveryFailed
+            && !matches!(update.status, ShipmentStatus::OutForDelivery | ShipmentStatus::InTransit);
+        if !moves || (older && !final_after_failure) {
             transaction.commit().await?;
             return Ok(false);
         }
@@ -591,6 +595,17 @@ impl ShippingService {
             errors::shipment_not_found(id)
         })
         .await?;
+        // Huỷ chỉ qua lệnh huỷ (huỷ cả bên hãng, đòi duyệt khi agent gọi): đặt tay `cancelled` từng để lại đơn sống
+        // bên hãng. Vận đơn của hãng chưa có mã vận đơn chỉ đi tiếp bằng lệnh đặt hãng — đặt tay trạng thái khác thì
+        // nó không bao giờ được đặt nữa.
+        if to == ShipmentStatus::Cancelled {
+            return Err(errors::use_cancel(id));
+        }
+        if to == ShipmentStatus::Booking
+            || (row.carrier_account_id.is_some() && row.tracking_number.is_none())
+        {
+            return Err(errors::carrier_managed_status(id, to));
+        }
         let at = now();
         let update = StatusUpdate {
             event_key: format!("staff:{}", Uuid::now_v7()),

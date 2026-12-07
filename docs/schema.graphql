@@ -1022,8 +1022,8 @@ input AssignRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan; without it, periods last a month and nothing is
-	charged.
+	An active recurring price of that plan; required when the plan is sold at a price (a plan
+	without prices bills nothing, and its periods last a month).
 	"""
 	price_id: ID
 	"""
@@ -5322,10 +5322,6 @@ Move your tenant to another plan.
 """
 input ChangeRequestInput {
 	"""
-	Replace the add-ons with these; leave out to keep them.
-	"""
-	addons: [AddonItemInput]
-	"""
 	Where billing reminders go.
 	"""
 	billing_email: String
@@ -5334,7 +5330,7 @@ input ChangeRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 }
@@ -14171,12 +14167,17 @@ One line of a document.
 type InvoicesLine {
 	description: String
 	discount: Money
+	"""
+	Excise tax of the line, already included in `net`; zero for goods without excise tax.
+	"""
+	excise: Money
 	fixed_tax: Money
 	item_ref: String
 	kind: String
 	line_no: Int
 	"""
-	Amount before taxes.
+	Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+	tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
 	"""
 	net: Money
 	"""
@@ -14188,6 +14189,9 @@ type InvoicesLine {
 	VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
 	"""
 	rate_percent: String
+	"""
+	VAT of the line (the excise tax is in `net`, see `excise`).
+	"""
 	tax: Money
 	tax_category: String
 	total: Money
@@ -15999,7 +16003,9 @@ input LedgerResolveRequestInput {
 	due), `accept_received` (record the amount the partner collected for `payment_id`, even
 	when it differs from the amount due; a module that cannot use a short amount, such as a
 	subscription billing period, does not refund it on its own but reopens it as a
-	`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
+	`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside` (on a
+	`refund_failed` or `late_payment` item, the amount it asks to return counts as refunded on the
+	payment, so no later refund pays it twice).
 	"""
 	action: String!
 	"""
@@ -16008,7 +16014,8 @@ input LedgerResolveRequestInput {
 	note: String
 	"""
 	With `match` and `accept_received`: the payment the item is about (the one it names, if
-	any), still waiting for its money and in the same currency.
+	any), still waiting for its money where the money arrived (same bank account or payment
+	partner) and in the same currency.
 	"""
 	payment_id: ID
 }
@@ -30517,7 +30524,9 @@ type Mutation {
 	"""
 	Move an organization unit, with everything below it, under another parent.
 	
-	Requires `organizations.units.write` covering the unit and the new parent; both must be active.
+	Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move
+	must not give you a permission on the unit that you do not have now (for example one you hold only in
+	the new parent's branch): ask someone who already has it on the unit to move it.
 	
 	REST: `POST /api/v1/organizations/units/{id}/move`. Permission: `organizations.units.write`.
 	"""
@@ -32223,7 +32232,9 @@ type Mutation {
 	Set the status of a shipment by hand.
 	
 	Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
-	(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
+	(`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table. Cancel with
+	`POST /shipments/{id}/cancel` (it also cancels at the carrier); a carrier shipment that is not booked
+	yet moves only by booking it.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -33217,8 +33228,8 @@ type Mutation {
 	"""
 	Replace the signing secret of an endpoint.
 	
-	Requires `webhooks.manage`. The old secret stops working at once: update the
-	receiver right after. The new secret is shown only once.
+	Requires `webhooks.manage` and a recent sign-in (step-up), as creating an endpoint does. The old
+	secret stops working at once: update the receiver right after. The new secret is shown only once.
 	
 	REST: `POST /api/v1/webhooks/{id}/secret`. Permission: `webhooks.manage`.
 	"""
@@ -40175,7 +40186,7 @@ input ProvisioningRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 	"""
@@ -59332,7 +59343,7 @@ input SignupBodyInput {
 	"""
 	plan_code: String!
 	"""
-	An active recurring price of that plan; default: none chosen yet.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 	"""
