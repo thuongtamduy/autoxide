@@ -132,6 +132,44 @@ pub(crate) fn matchable(
     Ok(received)
 }
 
+/// Tiền của mục chờ (`details`) nằm đúng chỗ thanh toán `payment` chờ tiền: khoản ngân hàng (`bank_transaction_id`)
+/// phải vào đúng tài khoản ngân hàng của thanh toán chuyển khoản; khoản của đối tác thanh toán (`provider`) phải của
+/// đúng đối tác của thanh toán qua cổng. Không thì ghi thu đặt tiền vào tài khoản của thanh toán (`cash.bank[…]`,
+/// `clearing.gateway[…]`) trong khi tiền nằm ở chỗ khác — cùng luật với đường tự khớp (rà soát bảo mật 2026-11, M-1).
+async fn same_place(
+    tenant: &TenantContext,
+    details: &Value,
+    payment: &PaymentRow,
+) -> Result<(), Error> {
+    let mismatch = || {
+        Error::validation(vec![FieldError::new(
+            "payment_id",
+            "mismatch",
+            "must be a payment waiting for its money where this money arrived (the same bank account or payment partner)",
+        )])
+    };
+    if let Some(txn) =
+        details["bank_transaction_id"].as_str().and_then(|id| id.parse::<Uuid>().ok())
+    {
+        let account = tenant
+            .db()
+            .read()
+            .find::<crate::entity::BankTransaction>()
+            .filter(crate::entity::BankTransaction::ID.eq(txn))
+            .one()
+            .await?
+            .map(|row| row.bank_account_id);
+        if account.is_none() || account != payment.bank_account_id {
+            return Err(mismatch());
+        }
+    } else if let Some(provider) = details["provider"].as_str()
+        && (payment.bank_account_id.is_some() || payment.provider != provider)
+    {
+        return Err(mismatch());
+    }
+    Ok(())
+}
+
 /// Loại mục: tiền về sau hạn / sau khi đối tác báo hỏng.
 pub(crate) const LATE_PAYMENT: &str = "late_payment";
 /// Loại mục: đối tác (hay sổ) từ chối hoàn — tiền còn phải trả lại tay.
@@ -273,6 +311,39 @@ pub(crate) async fn close_late_payment_if_refunded(
         CLOSED_BY_REFUND,
     )
     .await
+}
+
+/// Trong `transaction`: cộng số tiền mục `item` bảo hoàn tay vào số đã hoàn của thanh toán của nó, kẹp ở số đã thu —
+/// `refund_failed` theo số của mục; `late_payment` (người quyết hoàn khoản về muộn / không được tính) theo số của mục,
+/// không nêu số thì cả phần còn lại. Mục không mang thanh toán hay số tiền thì bỏ qua.
+async fn record_refunded_outside(transaction: &TenantTx, item: &Exception) -> Result<(), Error> {
+    let details: Value = serde_json::from_str(&item.details).unwrap_or_default();
+    let payment =
+        details.get("payment_id").and_then(Value::as_str).and_then(|id| id.parse::<Uuid>().ok());
+    let amount = crate::payment_refunds::promised_amount(&item.details)
+        .or_else(|| (item.kind == LATE_PAYMENT).then_some(i64::MAX));
+    let (Some(payment), Some(amount)) = (payment, amount) else {
+        return Ok(());
+    };
+    let Some(row) = transaction
+        .find::<PaymentRow>()
+        .filter(PaymentRow::ID.eq(payment))
+        .for_update()
+        .one()
+        .await?
+    else {
+        return Ok(());
+    };
+    let total = crate::payments::collected(&row);
+    let refunded =
+        row.refunded_minor.saturating_add(amount.max(0)).min(total).max(row.refunded_minor);
+    transaction
+        .update::<PaymentRow>()
+        .set(PaymentRow::REFUNDED_MINOR, refunded)
+        .filter(PaymentRow::ID.eq(row.id))
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Trong `transaction`: đóng (`resolved`, `resolution`, không người xử lý) các mục loại `kinds` đang mở của
@@ -502,6 +573,7 @@ impl LedgerService {
                     .ok_or_else(crate::payments::payment_not_found)?;
                 let details: Value = serde_json::from_str(&current.details).unwrap_or_default();
                 let received = matchable(&current, &details, &found)?;
+                same_place(tenant, &details, &found).await?;
                 let expected = Money::from_columns(found.amount_minor, &found.amount_currency)?;
                 if received != expected && !accept {
                     // Lệch số: thanh toán giữ `needs_review` tới khi có xác nhận riêng.
@@ -547,6 +619,13 @@ impl LedgerService {
                 .ok_or_else(exception_not_found)?;
             if row.status != "open" {
                 return Ok(row);
+            }
+            // Đã hoàn tay phần mục `refund_failed` bảo hoàn: ghi vào số đã hoàn của thanh toán (không vượt số đã
+            // thu), để lượt hoàn sau — qua đối tác hay mục hoàn tay mới — không trả lại phần đó lần hai.
+            if (row.kind == REFUND_FAILED || row.kind == LATE_PAYMENT)
+                && label == "refunded_outside"
+            {
+                record_refunded_outside(&transaction, &row).await?;
             }
             let saved = transaction
                 .update::<Exception>()

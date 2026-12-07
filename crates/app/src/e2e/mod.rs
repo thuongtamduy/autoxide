@@ -63,5 +63,6 @@ pub(crate) mod sms_code_budget;
 pub(crate) mod startup;
 pub(crate) mod support;
 pub(crate) mod tenant_move;
+pub(crate) mod tenant_read_only;
 pub(crate) mod usable;
 pub(crate) mod x_permissions;

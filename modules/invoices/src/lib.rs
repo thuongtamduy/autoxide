@@ -6,6 +6,7 @@
 
 pub mod api;
 mod buyer;
+mod corrections;
 mod documents;
 mod entity;
 mod events;
@@ -25,6 +26,8 @@ mod templates;
 mod tools;
 mod vat;
 
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod tests;
 

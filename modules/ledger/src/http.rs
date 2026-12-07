@@ -449,6 +449,7 @@ async fn get_account(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `ledger.accounts_manage` (`permission_denied`) or the unit is frozen (`org_frozen`).", body = Problem),
         (status = 404, description = "No such account in your scope; code `ledger.account_not_found`.", body = Problem),
+        (status = 409, description = "Closing an account that still has a balance (`ledger.account_not_empty`, param `balance`): post an entry that brings it to zero first.", body = Problem),
         (status = 422, description = "A value is invalid (e.g. the floor is above the balance); every problem in `errors`.", body = Problem),
     )
 )]
@@ -719,7 +720,7 @@ async fn post_entry(
         .collect();
     let mut entry = NewEntry::new(
         org,
-        "ledger",
+        crate::posting::MANUAL_SOURCE,
         input.source_kind.unwrap_or_else(|| "manual".to_owned()),
         input.reference,
         input.description,
@@ -786,7 +787,7 @@ async fn reverse_entry(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ReversalRequest>,
 ) -> Result<Saved<Entry>, Error> {
-    let mut reversal = NewReversal::new("ledger", input.reference);
+    let mut reversal = NewReversal::new(crate::posting::MANUAL_SOURCE, input.reference);
     reversal.effective_date = input.effective_date;
     Ok(submitted(service.reverse_manual(&tenant, &principal, id, reversal).await?))
 }
