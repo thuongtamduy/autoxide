@@ -8,10 +8,10 @@
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::quote;
 
+// `#[unstable_pub(feature = "testing")]`: cùng cách, theo feature khác của kernel — hàm chỉ testkit (feature `testing`)
+// được gọi từ ngoài kernel, vd dựng hay sửa ngữ cảnh khách mà module không được tự làm.
 pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    if let Some(token) = args.into_iter().next() {
-        return Err(syn::Error::new(token.span(), "`#[unstable_pub]` takes no arguments"));
-    }
+    let feature = feature(args)?;
     let tokens: Vec<TokenTree> = item.into_iter().collect();
     let mut index = 0;
     // Attribute đứng trước (`///` cũng là `#[doc = …]`): `#`, rồi một nhóm `[…]`.
@@ -33,12 +33,33 @@ pub(crate) fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenS
     let rest: TokenStream = tokens[index + 1..].iter().cloned().collect();
     Ok(quote! {
         #attributes
-        #[cfg(feature = "unstable")]
+        #[cfg(feature = #feature)]
         pub #rest
 
         #attributes
-        #[cfg(not(feature = "unstable"))]
+        #[cfg(not(feature = #feature))]
         #[allow(dead_code)]
         pub(crate) #rest
     })
+}
+
+/// Feature của kernel mở hàm: `unstable` khi không có tham số, hay `feature = "…"`.
+fn feature(args: TokenStream) -> syn::Result<syn::LitStr> {
+    if args.is_empty() {
+        return Ok(syn::LitStr::new("unstable", proc_macro2::Span::call_site()));
+    }
+    let meta: syn::MetaNameValue = syn::parse2(args)?;
+    if !meta.path.is_ident("feature") {
+        return Err(syn::Error::new_spanned(
+            &meta.path,
+            "`#[unstable_pub]` takes only `feature = \"…\"`",
+        ));
+    }
+    match meta.value {
+        syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(name), .. }) => Ok(name),
+        other => Err(syn::Error::new_spanned(
+            other,
+            "the feature name is a string: `feature = \"testing\"`",
+        )),
+    }
 }
