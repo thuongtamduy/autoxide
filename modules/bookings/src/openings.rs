@@ -132,7 +132,13 @@ impl BookingsService {
             .filter_map(|id| plans.get(id).cloned())
             .collect();
         performers.sort_by_key(|plan| plan.resource_id);
-        let required = service.required.iter().filter_map(|id| plans.remove(id)).collect();
+        let required: Vec<Plan> =
+            service.required.iter().filter_map(|id| plans.remove(id)).collect();
+        if required.len() < service.required.len() {
+            // Một phòng / thiết bị dịch vụ cần đang tắt: dịch vụ không làm được lúc nào cả — không ai nhận lịch (giờ
+            // trống rỗng, đặt báo ngoài giờ), thay vì bỏ qua như dịch vụ không cần nó.
+            performers.clear();
+        }
         let open = connection
             .find::<session::Model>()
             .filter(session::Model::SERVICE_ID.eq(service.row.id))

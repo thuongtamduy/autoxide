@@ -417,8 +417,11 @@ impl BookingsService {
             (_, Some(principal)) => Actor::from(principal),
             (_, None) => Actor::public(),
         };
-        // Thử từng nhân viên trong giờ làm; người đầu tiên còn trống nhận lịch.
-        let mut last = slot_taken();
+        // Thử từng nhân viên trong giờ làm; người đầu tiên còn trống nhận lịch. Lỗi chỉ của một ứng viên (giờ đã có
+        // người, buổi của họ đã đầy, nút của họ ngoài phạm vi người đặt hộ) thì thử người kế: người khác còn chỗ thì
+        // vẫn đặt được. Hết ứng viên thì báo lỗi chỗ (đã có người / đầy) trước lỗi phạm vi.
+        let mut last: Option<Error> = None;
+        let mut out_of_scope: Option<Error> = None;
         for candidate in &candidates {
             let policy = self.settings.policy(tenant, OrgId::from_uuid(candidate.org_id)).await?;
             let status = match origin {
@@ -448,11 +451,21 @@ impl BookingsService {
             }
             match attempt {
                 Ok(row) => return self.collect_deposit(tenant, actor, &service, row, &input).await,
-                Err(error) if error.code() == "bookings.slot_taken" => last = error,
+                Err(error)
+                    if matches!(error.code(), "bookings.slot_taken" | "bookings.capacity_full") =>
+                {
+                    last = Some(error);
+                }
+                Err(error)
+                    if origin == Origin::Shop
+                        && matches!(error.code(), "org_out_of_scope" | "org_frozen") =>
+                {
+                    out_of_scope.get_or_insert(error);
+                }
                 Err(error) => return Err(error),
             }
         }
-        Err(last)
+        Err(last.or(out_of_scope).unwrap_or_else(slot_taken))
     }
 
     #[allow(clippy::too_many_arguments)]

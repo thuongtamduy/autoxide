@@ -316,11 +316,14 @@ impl BookingsService {
         Self::views(connection, vec![row]).await?.pop().ok_or_else(|| service_not_found(id))
     }
 
-    /// Kiểm danh sách tài nguyên của dịch vụ: có thật, không trùng, không vừa làm vừa cần.
-    async fn check_links<H: Handle<Access = InTenant>>(
-        connection: &H,
+    /// Kiểm danh sách tài nguyên của dịch vụ: có thật, không trùng, không vừa làm vừa cần, và người gọi quản lý được
+    /// nút của từng tài nguyên.
+    async fn check_links(
+        connection: &TenantTx,
+        principal: &Principal,
         performers: &[Uuid],
         required: &[Uuid],
+        kept: &HashSet<Uuid>,
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
         if performers.is_empty() {
@@ -350,14 +353,29 @@ impl BookingsService {
             }
         }
         let all: Vec<Uuid> = performers.iter().chain(required).copied().collect();
-        let found: HashSet<Uuid> = connection
+        let rows = connection
             .find::<resource::Model>()
             .filter(resource::Model::ID.is_in(all.iter().copied()))
             .all()
-            .await?
-            .into_iter()
-            .map(|row| row.id)
-            .collect();
+            .await?;
+        // Gắn nhân viên / phòng vào dịch vụ là xếp lịch cho họ: người chỉ quản lý nút A không được lấy tài nguyên của
+        // nút B. Tài nguyên ngoài phạm vi báo như không có (như đọc thẳng nó) — không lộ là tồn tại.
+        let mut found = HashSet::new();
+        for row in rows {
+            // Tài nguyên đã gắn sẵn (người có quyền rộng hơn gắn): giữ được khi sửa dịch vụ, chỉ tài nguyên MỚI phải
+            // nằm trong phạm vi người gọi.
+            if kept.contains(&row.id) {
+                found.insert(row.id);
+                continue;
+            }
+            match principal.require_at(connection, &SERVICES_MANAGE, at(row.org_id)).await {
+                Ok(()) => {
+                    found.insert(row.id);
+                }
+                Err(error) if error.code() == "org_out_of_scope" => {}
+                Err(error) => return Err(error),
+            }
+        }
         for (field, ids) in [("performers", performers), ("required", required)] {
             for (index, id) in ids.iter().enumerate() {
                 if !found.contains(id) {
@@ -428,7 +446,15 @@ impl BookingsService {
         };
         let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(org.as_uuid())).await?;
-        Self::check_links(&transaction, &input.performers, &input.required, &mut problems).await?;
+        Self::check_links(
+            &transaction,
+            principal,
+            &input.performers,
+            &input.required,
+            &HashSet::new(),
+            &mut problems,
+        )
+        .await?;
         finish(problems)?;
         let at_now = now();
         let row = service::Model {
@@ -514,7 +540,17 @@ impl BookingsService {
         let performers = changes.performers.clone().unwrap_or_else(|| before.performers.clone());
         let required = changes.required.clone().unwrap_or_else(|| before.required.clone());
         if changes.performers.is_some() || changes.required.is_some() {
-            Self::check_links(&transaction, &performers, &required, &mut problems).await?;
+            let kept: HashSet<Uuid> =
+                before.performers.iter().chain(&before.required).copied().collect();
+            Self::check_links(
+                &transaction,
+                principal,
+                &performers,
+                &required,
+                &kept,
+                &mut problems,
+            )
+            .await?;
         }
         finish(problems)?;
         // Chỉ ghi cột được đổi (như `ActiveModel` trước đây).

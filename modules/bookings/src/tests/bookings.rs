@@ -241,6 +241,37 @@ async fn lop_con_cho_nguoi_dat_dau_cung_luc_deu_duoc() {
     .unwrap();
 }
 
+/// Lớp hai giảng viên, buổi của người đầu (theo thứ tự thử) đã đầy: đặt không chọn giảng viên thì vào buổi của
+/// người thứ hai, không báo `capacity_full` khi người khác còn chỗ.
+#[tokio::test]
+async fn lop_nguoi_dau_day_thi_xep_nguoi_sau() {
+    TestDatabase::run(async |test| {
+        let (shop, _) = shop(test).await;
+        let first = staff(&shop, "Coach A").await;
+        let second = staff(&shop, "Coach B").await;
+        let yoga = service(&shop, 60, 0, json!({"capacity": 2}), &[&first, &second]).await;
+        let start = at(next_monday(), 9, 0);
+        let (status, body) =
+            book(&shop, "ann", &yoga, start, json!({"resource_id": first, "seats": 2})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+
+        let (status, body) = book(&shop, "ben", &yoga, start, json!({})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["data"]["booking"]["resource_id"], second.as_str());
+        // Cả hai buổi đầy: báo lớp đầy.
+        let (status, body) = book(&shop, "cam", &yoga, start, json!({})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let (status, body) = book(&shop, "dan", &yoga, start, json!({})).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("bookings.capacity_full")),
+            "{body}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn giu_tam_het_han_tra_cho() {
     TestDatabase::run(async |test| {
@@ -814,6 +845,54 @@ async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_lich_nut_khac() {
             let all = admin(&shop, "GET", &uri, None, StatusCode::OK).await;
             assert_eq!(all["data"].as_array().map(Vec::len), Some(1), "{uri}: {all}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Cửa hàng đặt hộ không chọn nhân viên: người đặt chỉ quản lý một nút con thì nhân viên của nút khác (dù đứng
+/// trước trong thứ tự thử) được bỏ qua, lịch về nhân viên của nút mình — không báo lỗi phạm vi khi còn người hợp lệ.
+#[tokio::test]
+async fn dat_ho_bo_qua_nhan_vien_ngoai_pham_vi() {
+    use autoxide_kernel::access::Scope;
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+
+    TestDatabase::run(async |test| {
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let shop = app_with(test, |builder| {
+            builder.member("branch", 0xb7, branch, &[("bookings.manage", Scope::Unit)])
+        })
+        .await;
+        let write = autoxide_testkit::all_tenants(shop.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Nhân viên nút gốc tạo trước (ID nhỏ hơn: được thử trước), rồi nhân viên của nút con.
+        let lan = staff(&shop, "Lan").await;
+        let body = json!({"kind": "staff", "name": "Mai", "org_id": branch.as_uuid()});
+        let made =
+            admin(&shop, "POST", "/bookings/resources", Some(body), StatusCode::CREATED).await;
+        let mai = made["data"]["id"].as_str().unwrap().to_owned();
+        let ranges = json!({"ranges": [{"weekday": 1, "start_minute": 540, "end_minute": 720}]});
+        admin(
+            &shop,
+            "PUT",
+            &format!("/bookings/resources/{mai}/schedule"),
+            Some(ranges),
+            StatusCode::OK,
+        )
+        .await;
+        let haircut = service(&shop, 60, 0, json!({}), &[&lan, &mai]).await;
+
+        let body = json!({
+            "service_id": haircut, "starts_at": utc(next_monday(), 9, 0),
+            "customer": {"name": "Ann", "phone": "0912345678"},
+        });
+        let (status, booked) =
+            call(&shop, "POST", "/bookings/bookings", Some("branch"), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{booked}");
+        assert_eq!(booked["data"]["booking"]["resource_id"], mai.as_str());
     })
     .await
     .unwrap();

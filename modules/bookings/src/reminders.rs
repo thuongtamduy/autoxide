@@ -6,7 +6,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
-use autoxide_kernel::db::{AllTenants, Col, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
@@ -21,6 +21,9 @@ use crate::entity::{booking, service};
 use crate::service::{BookingsService, now};
 
 pub(crate) const SEND_REMINDERS: &str = "bookings.send_reminders";
+
+/// Số lịch đọc mỗi lượt: database lớn không bị nạp hết vào bộ nhớ. Test dùng lượt nhỏ để đi qua nhiều lượt.
+const PAGE: u64 = if cfg!(test) { 2 } else { 500 };
 
 /// Loại thông báo nhắc lịch.
 pub(crate) const REMINDER: NotificationKind = NotificationKind::new(
@@ -88,35 +91,63 @@ fn recipient(row: &Booking) -> Option<Recipient> {
 }
 
 impl BookingsService {
-    /// Gửi nhắc tới hạn cho mọi lịch đã xác nhận trong `database` (tối đa 500 một lượt).
+    /// Gửi nhắc tới hạn cho mọi lịch đã xác nhận trong `database`, đọc theo lượt [`PAGE`] lịch.
     pub(crate) async fn send_due_reminders(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         if self.notifier.is_none() {
             return Ok(0);
         }
         let at = now();
-        // tenant-scope: việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách.
-        let due_rows: Vec<(TenantKey, Uuid)> = database
-            .read()
-            .find::<Booking>()
-            .filter(booking::Model::STATUS.eq(CONFIRMED.to_owned()))
-            .filter(booking::Model::STARTS_AT.gt(at))
-            .filter(booking::Model::STARTS_AT.lte(at + Duration::from_hours(24)))
-            .select((booking::Model::TENANT_ID, booking::Model::ID))
-            .limit(500)
-            .all()
-            .await?;
         let mut sent = 0;
-        for (tenant, id) in due_rows {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
-            match self.remind(&tenant, id).await {
-                Ok(true) => sent += 1,
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(booking_id = %id, error = %error, "cannot send a booking reminder")
+        let mut after: Option<(Timestamp, Uuid)> = None;
+        // tenant-scope: việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách.
+        let read = database.read();
+        loop {
+            // Chỉ lịch còn mốc chưa nhắc: chưa nhắc 2 giờ, và (đã vào 2 giờ cuối hay chưa nhắc 24 giờ). Lịch đã nhắc
+            // không chiếm chỗ của lượt đọc. Sắp theo (giờ bắt đầu, id) và đọc tiếp sau dòng cuối (keyset, index
+            // `bookings_bookings_start_sweep_idx`) tới hết: trước đây một lượt 500 dòng không sắp, không bỏ lịch đã
+            // nhắc, nên quá 500 lịch trong 24 giờ thì phần sau không bao giờ tới lượt.
+            let pending = Cond::any()
+                .with(booking::Model::STARTS_AT.lte(at + Duration::from_hours(2)))
+                .with(booking::Model::REMINDED_24H_AT.is_null());
+            let mut select = read
+                .find::<Booking>()
+                .filter(booking::Model::STATUS.eq(CONFIRMED.to_owned()))
+                .filter(booking::Model::STARTS_AT.gt(at))
+                .filter(booking::Model::STARTS_AT.lte(at + Duration::from_hours(24)))
+                .filter(booking::Model::REMINDED_2H_AT.is_null())
+                .filter(pending);
+            if let Some((start, id)) = after {
+                select = select.filter(
+                    Cond::any().with(booking::Model::STARTS_AT.gt(start)).with(
+                        Cond::all()
+                            .with(booking::Model::STARTS_AT.eq(start))
+                            .with(booking::Model::ID.gt(id)),
+                    ),
+                );
+            }
+            let page: Vec<(TenantKey, Uuid, Timestamp)> = select
+                .order_asc(booking::Model::STARTS_AT)
+                .order_asc(booking::Model::ID)
+                .limit(PAGE)
+                .select((booking::Model::TENANT_ID, booking::Model::ID, booking::Model::STARTS_AT))
+                .all()
+                .await?;
+            let full = u64::try_from(page.len()).is_ok_and(|read| read == PAGE);
+            after = page.last().map(|(_, id, start)| (*start, *id));
+            for (tenant, id, _) in page {
+                let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+                match self.remind(&tenant, id).await {
+                    Ok(true) => sent += 1,
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(booking_id = %id, error = %error, "cannot send a booking reminder")
+                    }
                 }
             }
+            if !full {
+                return Ok(sent);
+            }
         }
-        Ok(sent)
     }
 
     /// Nhắc lịch `id` nếu tới mốc và chưa nhắc.
