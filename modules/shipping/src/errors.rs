@@ -238,6 +238,19 @@ pub(crate) fn estimate_unavailable() -> Error {
     )
 }
 
+pub(crate) const ESTIMATE_BUSY: &str = "shipping.estimate_busy";
+
+/// `shipping.estimate_busy`: ước tính công khai đã hỏi hãng quá nhiều lần từ client này trong phút qua — chỉ là lý do
+/// một phương thức của hãng không có trong ước tính (báo giá lúc đặt hàng không bị giới hạn này).
+pub(crate) fn estimate_busy() -> Error {
+    // Mã viết thẳng (không qua hằng): `xtask check` đối chiếu mã lỗi với bản dịch bằng cách đọc chuỗi ở đây.
+    Error::unavailable(
+        "shipping.estimate_busy",
+        "Too many carrier estimates from this client in the last minute; try again shortly. Checkout \
+         quotes are not limited.",
+    )
+}
+
 /// `shipping.load_too_large` (422): hàng quá nặng cho một lần giao (cân tính phí, một kiện hay mọi kiện
 /// của vận đơn vượt `MAX_PARCEL_WEIGHT_GRAMS`).
 pub(crate) fn load_too_large(max_grams: i64) -> Error {

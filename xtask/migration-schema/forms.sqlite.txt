@@ -393,3 +393,5 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index forms_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index forms_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0012_consent_fingerprint (no schema change)

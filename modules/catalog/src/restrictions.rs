@@ -1,6 +1,7 @@
 //! Thuộc tính của danh mục và của sản phẩm, hàng cấm / có điều kiện và giấy tờ:
 //! mọi thay đổi ảnh hưởng tới `readiness` tính lại cột đó cho đúng các sản phẩm bị ảnh hưởng, trong
-//! cùng transaction; job hằng ngày tính lại sản phẩm có giấy tờ (giấy tờ hết hạn theo ngày).
+//! cùng transaction; job đầu mỗi ngày Việt Nam tính lại thứ đổi theo ngày (giấy tờ hết hạn, quy tắc / thuộc tính
+//! tới hay hết hiệu lực — xem `rules_pack::RefreshDocuments`).
 //!
 //! Quy tắc hàng cấm / có điều kiện là dữ liệu dùng chung mọi khách (`catalog_restriction_rules`,
 //! mặt điều khiển), nạp bằng `autoxide task catalog.load_restrictions` từ gói
@@ -84,7 +85,7 @@ fn rule_unknown(code: &str) -> Error {
 
 impl CatalogService {
     /// Sản phẩm thuộc danh mục `category` hay một danh mục con của nó.
-    async fn products_below(
+    pub(crate) async fn products_below(
         &self,
         connection: &impl Handle<Access = InTenant>,
         category: Uuid,

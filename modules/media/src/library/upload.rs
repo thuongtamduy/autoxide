@@ -121,7 +121,7 @@ impl MediaService {
             self.discard(tenant, &key).await;
         }
         let item = saved?;
-        let duplicates = self.duplicates(tenant, &item).await?;
+        let duplicates = self.duplicates(tenant, principal, &item).await?;
         tracing::info!(media_item_id = %item.id, size = item.size, "media item uploaded");
         metrics::counter!("media_items_uploaded_total").increment(1);
         Ok(Uploaded { item, duplicates })

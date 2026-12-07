@@ -128,3 +128,53 @@ async fn luu_ban_doc_cu_sau_khi_nhac_khong_lui_moc() {
     .await
     .unwrap();
 }
+
+/// Bản sao đọc trễ (`DATABASE_READ_URL`): sửa sự cố với `If-Match` của bản mới nhất dựng bản ghi từ bản mới nhất, không
+/// từ bản sao — bản sao cũ từng làm lần sửa thứ hai ghi đè lại mức độ vừa sửa ở lần đầu (mất cập nhật).
+#[tokio::test]
+async fn sua_su_co_khi_ban_sao_doc_tre_khong_mat_cap_nhat() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let input = json!({
+            "title": "Leak", "severity": "critical",
+            "detected_at": (Timestamp::now() - Duration::from_hours(2)).to_rfc3339(),
+        });
+        let (_, opened) = call(&app, "POST", "/incidents", "admin", Some(input)).await;
+        let id: Uuid = opened["data"]["id"].as_str().unwrap().parse().unwrap();
+        test.freeze_reads(app.database()).await.unwrap();
+        let path = format!("/api/v1/compliance/incidents/{id}");
+
+        let first = app
+            .request(autoxide_testkit::http::Method::PATCH, &path)
+            .token("admin")
+            .json(json!({ "severity": "low" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(first.status_code(), StatusCode::OK, "{}", first.json());
+        let version = first.header("etag").to_owned();
+        let second = app
+            .request(autoxide_testkit::http::Method::PATCH, &path)
+            .token("admin")
+            .header("if-match", &version)
+            .json(json!({ "title": "Leak (scoped)" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(second.status_code(), StatusCode::OK, "{}", second.json());
+
+        let row = app
+            .default_tenant()
+            .db()
+            .read_latest()
+            .find::<incident::Model>()
+            .filter(incident::Model::ID.eq(id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((row.title.as_str(), row.severity.as_str()), ("Leak (scoped)", "low"));
+    })
+    .await
+    .unwrap();
+}

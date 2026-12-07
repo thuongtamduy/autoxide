@@ -70,7 +70,7 @@ của mình không bị che ở `GET /api/v1/customers/me`.
 - **Hạng** (`POST /loyalty/tiers`): hạng cao nhất có ngưỡng chi tiêu 12 tháng đạt được, xét khi đơn hoàn
   tất và mỗi ngày. Mã hạng vào giỏ hàng (khuyến mại theo hạng) và quy tắc nhóm (`tier_in`).
 - **Điều chỉnh tay**: `POST /api/v1/customers/{id}/points/adjustments` với `customers.loyalty.adjust`, mã
-  tham chiếu (không bao giờ áp hai lần) và lý do.
+  tham chiếu (không bao giờ áp hai lần cho cùng một khách, kể cả khi gửi hai lần cùng lúc) và lý do.
 - **Phần thưởng voucher** (`POST /loyalty/voucher-rewards`, loại `birthday`, `purchase`, `points`) cấp qua
   module khuyến mại; sinh nhật một voucher mỗi năm, mỗi đơn một voucher, đổi điểm thì trừ điểm trước và
   trả lại nếu không cấp được voucher. Người mua xem điểm, quy tắc hiện hành và phần thưởng ở

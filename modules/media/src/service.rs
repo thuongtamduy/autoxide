@@ -670,17 +670,24 @@ impl MediaService {
         self.trash_sweep().purge_item(tenant, actor, item).await
     }
 
-    /// Item có cùng nội dung (SHA-256) với `item`, ngoài thùng rác, trừ chính nó.
+    /// Item có cùng nội dung (SHA-256) với `item`, ngoài thùng rác, trừ chính nó — chỉ item trong
+    /// phạm vi `media.read` của `principal` (không có quyền đọc: không có gì). Không lọc thì người chỉ
+    /// làm ở một nút biết được tên và ID file của nút khác có cùng nội dung.
     pub(crate) async fn duplicates(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         item: &Item,
     ) -> Result<Vec<Item>, Error> {
+        let Ok(scope) = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY)) else {
+            return Ok(Vec::new());
+        };
         // `read_latest()`: item vừa tải lên, bản đọc có thể chưa thấy; không chiếm khoá ghi.
         let rows = tenant
             .db()
             .read_latest()
             .find::<Item>()
+            .filter(scope)
             .filter(Item::SHA256.eq(item.sha256.clone()))
             .filter(Item::ID.ne(item.id))
             .filter(Item::TRASHED_AT.is_null())

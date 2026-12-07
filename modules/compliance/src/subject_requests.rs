@@ -461,6 +461,10 @@ impl ComplianceService {
                 ));
             }
             ("erasure" | "withdrawal", contact) => {
+                // Rút mọi đồng ý còn hiệu lực trước (có bản ghi và event `consent_withdrawn` cho bên giữ đăng ký),
+                // rồi mới xoá giá trị liên hệ: chỉ xoá giá trị thì trạng thái vẫn `granted`, bên gửi hỏi sổ bằng
+                // địa chỉ nó còn giữ vẫn được "có" và cứ gửi.
+                self.withdraw_all(tenant, Actor::from(principal), contact, before.id).await?;
                 erased = Some(self.erase_contact(tenant, contact).await?);
             }
             _ => {

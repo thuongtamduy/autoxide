@@ -73,7 +73,7 @@ The buyer sees their own profile unmasked at `GET /api/v1/customers/me`.
   checked when an order completes and every day. The tier code goes to carts (promotions by tier)
   and to group rules (`tier_in`).
 - **Manual adjustments**: `POST /api/v1/customers/{id}/points/adjustments` with `customers.loyalty.adjust`,
-  a reference (never applied twice) and a reason.
+  a reference (never applied twice to the same customer, also when sent twice at once) and a reason.
 - **Voucher rewards** (`POST /loyalty/voucher-rewards`, kinds `birthday`, `purchase`, `points`) are
   granted through the promotions module; a birthday gives one voucher a year, an order one voucher,
   and an exchange for points takes the points first and gives them back if the voucher cannot be

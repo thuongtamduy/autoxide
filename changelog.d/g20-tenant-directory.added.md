@@ -5,3 +5,5 @@
   reason is refused, and each use is counted in `kernel_cross_tenant_access_total{module, kind}`.
   It replaces `DatabaseRegistry` for modules before 1.0. `docs/COMPATIBILITY.md` states what tenant isolation
   between modules does and does not promise.
+- Kernel: `ControlPlane::sweep_all_tenants(&CrossTenant)` sweeps every tenant of the control database with a reason
+  the module declares; `ControlPlane::all_tenants("…")` goes before 1.0.

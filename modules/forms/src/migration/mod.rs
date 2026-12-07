@@ -4,6 +4,7 @@
 mod m0001_create_forms;
 mod m0007_create_exports;
 mod m0011_org;
+mod m0012_consent_fingerprint;
 
 use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
@@ -81,5 +82,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Bằng chứng đồng ý không giữ bản sao dấu vết IP (hạn lưu IP xoá cả nó).
+        Box::new(m0012_consent_fingerprint::Migration),
     ]
 }

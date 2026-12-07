@@ -109,14 +109,14 @@ impl CustomersService {
         Ok(None)
     }
 
-    /// Ghi dòng lịch sử của đơn (lần đầu thấy đơn: cộng số đơn). Trả dòng hiện có.
+    /// Ghi dòng lịch sử của đơn (lần đầu thấy đơn: cộng số đơn). Trả dòng hiện có và việc dòng vừa được tạo.
     async fn ensure_fact(
         &self,
         connection: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
         order: &OrderInfo,
-    ) -> Result<order_fact::Model, Error> {
+    ) -> Result<(order_fact::Model, bool), Error> {
         let at = now();
         let inserted = connection
             .insert(order_fact::Model {
@@ -131,7 +131,7 @@ impl CustomersService {
                 net_minor: order.goods_paid.minor(),
                 refunded_minor: 0,
                 placed_at: order.placed_at,
-                completed_at: None,
+                completed_at: (order.status == COMPLETED).then_some(at),
                 updated_at: at,
             })
             .on_conflict_do_nothing([
@@ -169,12 +169,13 @@ impl CustomersService {
                 .await?;
             self.schedule_evaluation(connection, tenant, profile_id).await?;
         }
-        connection
+        let fact = connection
             .find::<order_fact::Model>()
             .filter(order_fact::Model::ORDER_ID.eq(order.order_id))
             .one()
             .await?
-            .ok_or_else(|| Error::internal("customer order fact vanished"))
+            .ok_or_else(|| Error::internal("customer order fact vanished"))?;
+        Ok((fact, inserted == 1))
     }
 
     async fn order_seen(&self, tenant: &TenantContext, after: &Value) -> Result<(), Error> {
@@ -194,7 +195,7 @@ impl CustomersService {
         let Some(order) = read(after)? else { return Ok(()) };
         let Some(profile) = self.buyer_profile(tenant, &order).await? else { return Ok(()) };
         let transaction = tenant.db().begin_write().await?;
-        let fact = self.ensure_fact(&transaction, tenant, profile.id, &order).await?;
+        let (fact, created) = self.ensure_fact(&transaction, tenant, profile.id, &order).await?;
         let at = now();
         // Đơn đã huỷ / hoàn tất không đổi nữa (máy trạng thái của `orders`); điều kiện này cũng làm
         // event nhận lại thành không làm gì.
@@ -208,26 +209,25 @@ impl CustomersService {
             .filter(order_fact::Model::STATUS.ne(order.status.clone()))
             .exec()
             .await?;
-        let completed = changed == 1 && order.status == COMPLETED;
+        // Event đầu tiên `customers` thấy của đơn đã là "hoàn tất" (event đặt đơn tới sau do thử lại, hay đơn đặt
+        // trước khi cài module): dòng vừa tạo đã mang trạng thái cuối nên lệnh đổi trên không đổi gì, nhưng đơn vẫn
+        // vừa hoàn tất với `customers` — phải cộng tổng chi, tích điểm, xét giới thiệu như mọi đơn hoàn tất.
+        let completed = (changed == 1 || created) && order.status == COMPLETED;
         let referral = if completed {
             self.qualify_referral(&transaction, tenant, &fact).await?
         } else {
             None
         };
-        if changed == 1 {
-            match order.status.as_str() {
-                COMPLETED => self.add_spent(&transaction, tenant, &fact).await?,
-                CANCELLED => {
-                    transaction
-                        .update::<profile::Model>()
-                        .adjust(profile::Model::ORDERS_COUNT, -1, Bounds::NON_NEGATIVE)
-                        .filter(profile::Model::ID.eq(fact.profile_id))
-                        .exec()
-                        .await?;
-                    self.schedule_evaluation(&transaction, tenant, fact.profile_id).await?;
-                }
-                _ => {}
-            }
+        if completed {
+            self.add_spent(&transaction, tenant, &fact).await?;
+        } else if changed == 1 && order.status == CANCELLED {
+            transaction
+                .update::<profile::Model>()
+                .adjust(profile::Model::ORDERS_COUNT, -1, Bounds::NON_NEGATIVE)
+                .filter(profile::Model::ID.eq(fact.profile_id))
+                .exec()
+                .await?;
+            self.schedule_evaluation(&transaction, tenant, fact.profile_id).await?;
         }
         transaction.commit().await?;
         if completed {

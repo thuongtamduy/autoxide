@@ -238,9 +238,9 @@ async fn su_kien_phia_may_chu_tu_event_cua_module() {
         );
         delivered.occurred_at = at(10, 12);
         let hit = super::paid(&delivered).unwrap().unwrap();
-        h.service.record_server_hit(&declared, &delivered, hit.clone()).await.unwrap();
+        h.service.record_server_hit(&declared, &delivered, hit.clone(), at(10, 13)).await.unwrap();
         // Nhận lại cùng event: không ghi thêm.
-        h.service.record_server_hit(&declared, &delivered, hit).await.unwrap();
+        h.service.record_server_hit(&declared, &delivered, hit, at(10, 13)).await.unwrap();
         let rows = h.raw().await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].r#type, "shop.purchased");
@@ -284,6 +284,34 @@ async fn host_rieng_cua_khach_khong_lan_sang_khach_khac() {
         settings.set(h.tenant.id(), "analytics.allowed_hosts", "shop.example, www.partner.example");
         assert_eq!(send().await.accepted, 1);
         assert!(crate::config::tenant_allowed_hosts("shop.example, 10.0.0.1").is_err());
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lần giao cùng một event chạy song song chỉ ghi một sự kiện (phễu không đếm trùng).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn su_kien_may_chu_giao_song_song_chi_ghi_mot_lan() {
+    TestDatabase::run(async |test| {
+        let h = harness(test).await;
+        let declared = *h.service.catalog.event("shop.purchased").unwrap();
+        for round in 0..5 {
+            let mut delivered = Delivered::new(
+                h.tenant.clone(),
+                "shop",
+                "shop.order_paid",
+                json!({"product_id": format!("p-{round}")}),
+            );
+            delivered.occurred_at = at(10, 12);
+            let hit = super::paid(&delivered).unwrap().unwrap();
+            let call =
+                || h.service.record_server_hit(&declared, &delivered, hit.clone(), at(10, 13));
+            let (a, b, c, d) = tokio::join!(call(), call(), call(), call());
+            for result in [a, b, c, d] {
+                result.unwrap();
+            }
+        }
+        assert_eq!(h.raw().await.len(), 5);
     })
     .await
     .unwrap();

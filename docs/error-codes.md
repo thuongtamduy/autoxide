@@ -748,6 +748,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | --- | --- | --- | --- |
 | <a id="conversations.ai_unavailable"></a>`conversations.ai_unavailable` | [503](#status-503) | AI suggestions are not available: module `ai` is not installed or not set up. | Chưa dùng được gợi ý AI: chưa cài hay chưa cấu hình module `ai`. |
 | <a id="conversations.assignee_out_of_scope"></a>`conversations.assignee_out_of_scope` | [422](#status-422) | User `{assignee}` cannot answer conversations of this unit: they need `conversations.reply` there. | Người dùng `{assignee}` không trả lời được cuộc trò chuyện của nút này: họ cần `conversations.reply` ở đó. |
+| <a id="conversations.assignment_changed"></a>`conversations.assignment_changed` | [409](#status-409) | Someone else changed who handles this conversation just now. Get it again and decide whether to assign it. | Người khác vừa đổi người phụ trách cuộc trò chuyện này. Tải lại rồi xem có giao nữa không. |
 | <a id="conversations.attachment_not_owned"></a>`conversations.attachment_not_owned` | [422](#status-422) | Attach only images you uploaded to the media library yourself. | Chỉ đính kèm ảnh chính bạn đã tải lên thư viện media. |
 | <a id="conversations.blocked"></a>`conversations.blocked` | [403](#status-403) | This shop does not accept your messages. | Cửa hàng này không nhận tin của bạn. |
 | <a id="conversations.call_not_found"></a>`conversations.call_not_found` | [404](#status-404) | There is no call `{id}` you can see. | Không tìm thấy cuộc gọi `{id}` mà bạn xem được. |
@@ -1367,6 +1368,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="shipping.carrier_unknown"></a>`shipping.carrier_unknown` | [422](#status-422) | No connector for the carrier `{carrier}` is installed. | Chưa cài bộ nối cho hãng `{carrier}`. |
 | <a id="shipping.discrepancy_not_found"></a>`shipping.discrepancy_not_found` | [404](#status-404) | There is no COD discrepancy `{id}`. | Không tìm thấy chênh lệch COD `{id}`. |
 | <a id="shipping.discrepancy_resolved"></a>`shipping.discrepancy_resolved` | [409](#status-409) | This COD discrepancy is already resolved. | Chênh lệch COD này đã được giải quyết. |
+| <a id="shipping.estimate_busy"></a>`shipping.estimate_busy` | [503](#status-503) | Too many carrier estimates from this client in the last minute; try again shortly. Checkout quotes are not limited. | Client này đã hỏi giá hãng vận chuyển quá nhiều lần trong phút qua; thử lại sau ít phút. Báo giá lúc đặt hàng không bị giới hạn này. |
 | <a id="shipping.estimate_quantity"></a>`shipping.estimate_quantity` | [422](#status-422) | The quantity must be 1 to 1000. | Số lượng phải từ 1 đến 1000. |
 | <a id="shipping.estimate_unavailable"></a>`shipping.estimate_unavailable` | [422](#status-422) | Shipping estimates need the catalog module, which is not installed. | Ước tính phí giao cần module catalog, hiện chưa cài. |
 | <a id="shipping.invalid_address"></a>`shipping.invalid_address` | [422](#status-422) | The address is not valid: {problem}. | Địa chỉ không hợp lệ: {problem}. |

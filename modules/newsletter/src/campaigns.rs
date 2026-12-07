@@ -284,15 +284,16 @@ impl NewsletterService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Campaign, Error> {
-        let row = tenant
-            .db()
-            .read()
+        // Bản vừa commit (`read_latest`): mọi lệnh đổi chiến dịch đọc nó làm "trước" (trạng thái, `If-Match`) và trả
+        // nó sau khi ghi; bản sao đọc trễ cho trạng thái cũ thì lệnh hợp lệ bị từ chối, hay kết quả trả về sai.
+        let latest = tenant.db().read_latest();
+        let row = latest
             .find::<CampaignRow>()
             .filter(CampaignRow::ID.eq(id))
             .one()
             .await?
             .ok_or_else(campaign_not_found)?;
-        let mut counts = self.delivery_counts(tenant, &[id]).await?;
+        let mut counts = self.delivery_counts_on(&latest, &[id]).await?;
         Ok(Campaign { row, counts: counts.remove(&id).unwrap_or_default() })
     }
 
@@ -325,11 +326,24 @@ impl NewsletterService {
         tenant: &TenantContext,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DeliveryCounts>, Error> {
+        self.delivery_counts_on(&tenant.db().read(), ids).await
+    }
+
+    /// Như [`delivery_counts`](Self::delivery_counts), đọc trên handle `read` (bản mới nhất khi kết quả dẫn tới một
+    /// quyết định hay một event).
+    pub(crate) async fn delivery_counts_on<H>(
+        &self,
+        read: &H,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, DeliveryCounts>, Error>
+    where
+        H: Queries + Sync,
+        autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+    {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
         // Nhóm thêm theo `error` để đếm bounce trong cùng câu; số huỷ đăng ký là câu thứ hai.
-        let read = tenant.db().read();
         let rows: Vec<(Uuid, String, Option<String>, i64)> = read
             .find::<DeliveryRow>()
             .filter(DeliveryRow::CAMPAIGN_ID.is_in(ids.to_vec()))
@@ -727,7 +741,8 @@ impl NewsletterService {
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
         if let Some(list_id) = input.list_id {
-            if self.lists_by_id(&tenant.db().read(), [list_id]).await?.is_empty() {
+            // Bản mới nhất: danh sách vừa tạo vẫn chọn được (bản sao đọc trễ chưa thấy nó).
+            if self.lists_by_id(&tenant.db().read_latest(), [list_id]).await?.is_empty() {
                 problems.push(FieldError::new("list_id", "invalid", "no list has this id"));
             }
             row.list_id = list_id;

@@ -69,6 +69,9 @@ const DEFAULT_RETENTION_DAYS: i64 = 30;
 /// result.
 const SETTLE: SignedDuration = SignedDuration::from_secs(10);
 
+/// Change rows deleted per statement when purging expired rows.
+const PURGE_BATCH: u64 = if cfg!(test) { 3 } else { 5_000 };
+
 /// Default and maximum number of entries in a change page.
 const DEFAULT_LIMIT: u32 = 100;
 const MAX_LIMIT: u32 = 500;
@@ -256,7 +259,8 @@ impl SyncLog {
     }
 
     /// Record `id` (kind `resource`, at node / owner `target`) has just been created or edited. Call it
-    /// with the transaction that is writing the change.
+    /// with the transaction that is writing the change. When the edit moved it to another node or owner, call
+    /// [`moved`](Self::moved) instead.
     pub async fn changed<C: crate::db::Executor>(
         &self,
         connection: &C,
@@ -267,6 +271,27 @@ impl SyncLog {
     ) -> Result<(), Error> {
         let connection = &crate::db::Via::of(connection);
         self.insert(connection, tenant, resource, id, target, false).await
+    }
+
+    /// Record `id` has just moved from node / owner `from` to `to` (and maybe changed otherwise): a device that could
+    /// read it only at `from` receives a deletion mark, one that reads at `to` receives the record. A single
+    /// [`changed`](Self::changed) row at `to` is filtered out of the feed of whoever reads only at `from`, so their
+    /// device would keep the record for good. Call it with the transaction that is writing the change.
+    pub async fn moved<C: crate::db::Executor>(
+        &self,
+        connection: &C,
+        tenant: &TenantContext,
+        resource: &SyncResource,
+        id: Uuid,
+        from: OrgTarget,
+        to: OrgTarget,
+    ) -> Result<(), Error> {
+        let connection = &crate::db::Via::of(connection);
+        if from != to {
+            // Dấu xoá trước (id UUIDv7 nhỏ hơn): người đọc được cả hai nơi thấy dòng thay đổi sau cùng là bản hiện tại.
+            self.insert(connection, tenant, resource, id, from, true).await?;
+        }
+        self.insert(connection, tenant, resource, id, to, false).await
     }
 
     /// Record `id` has just been deleted: the client receives a deletion mark. `target` is the node / owner
@@ -462,11 +487,26 @@ impl SyncLog {
     /// by a worker.
     pub(crate) async fn purge(&self, database: &Database) -> Result<u64, Error> {
         let before = Timestamp::now() - self.keep;
-        let mut delete = Query::delete();
-        delete
-            .from_table(Alias::new(&*self.table))
-            .and_where(Expr::col(Alias::new("changed_at")).lt(Value::from(before)));
-        Ok(database.write().execute(&delete).await?.rows_affected())
+        // Theo lô `PURGE_BATCH` dòng (index `changed_sweep_idx` chọn lô), mỗi lô một câu tự commit: lần dọn đầu sau thời
+        // gian dài, hay bảng lớn, không giữ kết nối ghi duy nhất của SQLite (mọi ghi khác chờ) trong một câu khổng lồ.
+        let mut total = 0;
+        loop {
+            let mut oldest = Query::select();
+            oldest
+                .column(Alias::new("id"))
+                .from(Alias::new(&*self.table))
+                .and_where(Expr::col(Alias::new("changed_at")).lt(Value::from(before)))
+                .limit(PURGE_BATCH);
+            let mut delete = Query::delete();
+            delete
+                .from_table(Alias::new(&*self.table))
+                .and_where(Expr::col(Alias::new("id")).in_subquery(oldest));
+            let deleted = database.write().execute(&delete).await?.rows_affected();
+            total += deleted;
+            if deleted < PURGE_BATCH {
+                return Ok(total);
+            }
+        }
     }
 }
 
@@ -536,6 +576,63 @@ mod tests {
         // UUID không phải v7 (vd v4) không là con trỏ.
         let v4 = Uuid::from_u128(0x1234_5678_9abc_4def_8123_4567_89ab_cdef);
         assert!(log.check(&ChangesQuery { cursor: Some(v4.to_string()), limit: None }).is_err());
+    }
+
+    // Dọn theo lô: nhiều lô liền nhau xoá hết dòng quá hạn (lô cuối thiếu thì dừng), không đụng dòng còn hạn — cả
+    // SQLite và Postgres.
+    #[tokio::test]
+    async fn don_dong_qua_han_theo_lo() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::DatabaseConfig::read(&mut reader);
+            let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+            let migrator =
+                crate::migration::Migrator::new(vec![crate::migration::ModuleMigrations::new(
+                    "notes",
+                    vec![changes_migration("m0001_changes", "notes")],
+                )])
+                .unwrap();
+            migrator.up(&database).await.unwrap();
+            let old = Timestamp::now() - SignedDuration::from_hours(24 * 40);
+            for (count, at) in [(8, old), (2, Timestamp::now())] {
+                for _ in 0..count {
+                    let mut insert = Query::insert();
+                    insert
+                        .into_table(Alias::new("notes_changes"))
+                        .columns(
+                            ["tenant_id", "id", "resource", "record_id", "deleted", "changed_at"]
+                                .map(Alias::new),
+                        )
+                        .values([
+                            Uuid::now_v7().into(),
+                            Uuid::now_v7().into(),
+                            "notes".into(),
+                            Uuid::now_v7().into(),
+                            false.into(),
+                            at.into(),
+                        ])
+                        .unwrap();
+                    database.write().execute(&insert).await.unwrap();
+                }
+            }
+            let log = SyncLog::standalone("notes");
+            assert_eq!(log.purge(&database).await.unwrap(), 8);
+            assert_eq!(log.purge(&database).await.unwrap(), 0);
+            let left = database
+                .read()
+                .query_one_raw(crate::database::statement(
+                    database.write().get_database_backend(),
+                    "SELECT COUNT(*) AS n FROM notes_changes",
+                    Vec::<Value>::new(),
+                ))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(left.try_get::<i64>("", "n").unwrap(), 2);
+        })
+        .await
+        .unwrap();
     }
 
     #[test]

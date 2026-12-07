@@ -33,7 +33,8 @@ Với độ sâu `own`, nhân viên thấy cuộc được giao cho mình. Khác
   ảnh, giữ chỗ).
 - Nhân viên xem hộp thư ở `GET /threads` (lọc `status`, `assignee=me|none|<id>`, `unread`, `needs_agent`, `org_id`,
   `subject`), đánh dấu đã đọc (`POST /threads/{id}/read`; phía kia thấy con trỏ đọc), nhận hay giao cuộc
-  (`POST /threads/{id}/assign`) và đóng cuộc. Cuộc đã đóng không nhận tin nữa; tin sau của khách mở cuộc mới.
+  (`POST /threads/{id}/assign`; nhận cuộc đồng nghiệp đang giữ cần `conversations.manage`, hai người giao cùng lúc
+  thì người sau nhận 409 `conversations.assignment_changed`) và đóng cuộc. Cuộc đã đóng không nhận tin nữa; tin sau của khách mở cuộc mới.
 
 ## Thời gian thực và thông báo
 

@@ -188,7 +188,7 @@ impl MediaService {
             .filter(|upload| upload.owner_id == principal.user_id())
             .ok_or_else(|| upload_not_found(id))?;
         if upload.status == UploadStatus::Completed {
-            return self.existing(tenant, id).await;
+            return self.existing(tenant, principal, id).await;
         }
         if Timestamp::now() > upload.expires_at {
             return Err(upload_expired(id));
@@ -228,16 +228,21 @@ impl MediaService {
         let ids = (id, details.version_id);
         let Some(item) = self.save_direct(tenant, principal, ids, input, received).await? else {
             // Một lệnh xác nhận khác vừa xong trước.
-            return self.existing(tenant, id).await;
+            return self.existing(tenant, principal, id).await;
         };
-        let duplicates = self.duplicates(tenant, &item).await?;
+        let duplicates = self.duplicates(tenant, principal, &item).await?;
         tracing::info!(media_item_id = %id, size = item.size, "direct media upload completed");
         metrics::counter!("media_items_uploaded_total").increment(1);
         Ok(Confirmed { uploaded: Uploaded { item, duplicates }, created: true })
     }
 
     /// Item đã tạo bởi lần xác nhận trước.
-    async fn existing(&self, tenant: &TenantContext, id: Uuid) -> Result<Confirmed, Error> {
+    async fn existing(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Confirmed, Error> {
         // `read_latest()`: vừa ghi xong, bản đọc (read replica) có thể chưa thấy; không cần mở transaction ghi.
         let item = tenant
             .db()
@@ -247,7 +252,7 @@ impl MediaService {
             .one()
             .await?;
         let item = item.ok_or_else(|| item_not_found(id))?;
-        let duplicates = self.duplicates(tenant, &item).await?;
+        let duplicates = self.duplicates(tenant, principal, &item).await?;
         Ok(Confirmed { uploaded: Uploaded { item, duplicates }, created: false })
     }
 

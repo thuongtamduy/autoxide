@@ -318,11 +318,16 @@ impl Automations {
                 error_message: Some(error.message()),
             };
             let change = Change::new(None, Some(failure));
+            // Event mang dấu lần chạy (`AccessPath::Automation`), như event do hành động sinh ra:
+            // luật nghe `automations.run_failed` không tự kích lại mình khi chính nó hỏng, chuỗi luật
+            // vẫn tính độ sâu.
+            let mut actor = Actor::system();
+            actor.access = AccessPath::Automation(run.id);
             self.outbox
                 .record(
                     connection,
                     tenant,
-                    Actor::system(),
+                    actor,
                     events::rule_subject(run.rule_id),
                     &events::RunFailed(change),
                 )
@@ -562,7 +567,7 @@ impl Automations {
     }
 
     /// Phần ghi của [`finish`](Self::finish) trong `connection` (transaction của bên gọi).
-    async fn finish_in(
+    pub(crate) async fn finish_in(
         &self,
         connection: &TenantTx,
         tenant: &TenantContext,
@@ -587,11 +592,16 @@ impl Automations {
                 error_message: run.error_message.clone(),
             };
             let change = Change::new(None, Some(failure));
+            // Event mang dấu lần chạy (`AccessPath::Automation`), như event do hành động sinh ra:
+            // luật nghe `automations.run_failed` không tự kích lại mình khi chính nó hỏng, chuỗi luật
+            // vẫn tính độ sâu.
+            let mut actor = Actor::system();
+            actor.access = AccessPath::Automation(run.id);
             self.outbox
                 .record(
                     connection,
                     tenant,
-                    Actor::system(),
+                    actor,
                     events::rule_subject(run.rule_id),
                     &events::RunFailed(change),
                 )

@@ -165,7 +165,23 @@ impl Automations {
             "automations.approval_rejected",
             "A person rejected a step of this run that needed approval.",
         );
-        self.finish(tenant, &mut run, FAILED, Some(error)).await?;
+        // Giành lần chạy bằng UPDATE có điều kiện (như `approve_run`): một lệnh duyệt chạy song song
+        // đã đưa nó về `queued` thì từ chối thua, không ghi đè trạng thái của lần chạy đang chạy.
+        let transaction = tenant.db().begin_write().await?;
+        let claimed = transaction
+            .update::<Run>()
+            .set(Run::STATUS, FAILED.to_owned())
+            .set(Run::UPDATED_AT, now())
+            .filter(Run::ID.eq(run.id))
+            .filter(Run::STATUS.eq(AWAITING_APPROVAL.to_owned()))
+            .exec()
+            .await?;
+        if claimed == 0 {
+            transaction.rollback().await?;
+            return Err(run_state("changed", AWAITING_APPROVAL));
+        }
+        self.finish_in(&transaction, tenant, &mut run, FAILED, Some(error)).await?;
+        transaction.commit().await?;
         self.get_run(tenant, principal, id).await
     }
 

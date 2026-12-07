@@ -290,9 +290,11 @@ impl NewsletterService {
         let Some(email) = consent.subject_value.map(|email| email.trim().to_lowercase()) else {
             return Ok(0);
         };
+        // Bản mới nhất: event tới ngay sau commit; bản sao đọc trễ chưa thấy người / danh sách thì handler bỏ qua và
+        // đăng ký vẫn `confirmed` mãi.
         let Some(person) = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<SubscriberRow>()
             .filter(SubscriberRow::EMAIL.eq(email.clone()))
             .one()
@@ -300,9 +302,21 @@ impl NewsletterService {
         else {
             return Ok(0);
         };
-        let lists = self
-            .lists_by_id(&tenant.db().read(), self.lists_of(tenant, person.id, list).await?)
+        let mut lists = self
+            .lists_by_id(&tenant.db().read_latest(), self.lists_of(tenant, person.id, list).await?)
             .await?;
+        // Hỏi lại sổ cho từng danh sách (trước khi mở transaction ghi): event có thể tới trễ, sau khi người đó đã
+        // đồng ý lại — huỷ theo event cũ là bỏ đăng ký người đang đồng ý.
+        let subject = ConsentSubject::Email(email.clone());
+        let mut still_granted = Vec::new();
+        for id in lists.keys() {
+            if ledger.is_granted(tenant.id(), &subject, &consent_key(*id)).await? {
+                still_granted.push(*id);
+            }
+        }
+        for id in still_granted {
+            lists.remove(&id);
+        }
         let transaction = tenant.db().begin_write().await?;
         let at = now();
         let mut changed = 0;
@@ -335,7 +349,7 @@ impl NewsletterService {
         subscriber_id: Uuid,
         only: Option<Uuid>,
     ) -> Result<Vec<Uuid>, Error> {
-        let read = tenant.db().read();
+        let read = tenant.db().read_latest();
         let mut select =
             read.find::<SubscriptionRow>().filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id));
         if let Some(list) = only {

@@ -238,8 +238,9 @@ impl ContentService {
         let entry = self.load_checked(tenant, id, None).await?;
         if to == Status::Draft {
             permissions::require_publish(principal, &entry)?;
-            permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         }
+        // Gỡ hay lưu trữ: quyền đăng phải phủ nút của mục (như bỏ lưu trữ), không chỉ "có ở đâu đó".
+        permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         check_version(&entry, expected)?;
         if to == Status::Draft && Status::of(&entry) != Status::Published {
             return Err(Error::conflict("content.not_published", "The entry is not published."));
@@ -391,7 +392,9 @@ impl ContentService {
             )]));
         }
         if Status::of(&entry) == Status::Published {
+            // Đổi đường dẫn công khai: quyền đăng ở nút của trang.
             principal.require(&CONTENT_PUBLISH)?;
+            permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         }
         let now = now();
         let by = Some(principal.user_id());
@@ -403,6 +406,9 @@ impl ContentService {
                 transaction.find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
             {
                 permissions::require_parent(principal, &row)?;
+                if !permissions::parent_visible(principal, tenant, &row).await? {
+                    return Err(invalid(vec![crate::entries::parent_not_found()]));
+                }
             }
             if crate::entries::depth(&transaction, parent).await.is_ok()
                 && self.is_ancestor(&transaction, id, parent).await?
@@ -413,7 +419,7 @@ impl ContentService {
                 ));
             }
             let mut problems = Vec::new();
-            self.check_parent(&transaction, &current, parent, &mut problems).await?;
+            self.check_parent(&transaction, tenant, &current, parent, &mut problems).await?;
             if !problems.is_empty() {
                 return Err(invalid(problems));
             }
