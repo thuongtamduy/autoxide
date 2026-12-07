@@ -54416,7 +54416,9 @@ type Query {
 	
 	Public. Fees and expected delivery dates to a province for a quantity of one variant, from the
 	same rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only
-	an estimate: the fee is computed again for the real cart.
+	an estimate: the fee is computed again for the real cart. `org_id` must be the product's unit or a unit
+	below it. Carrier fees are reused for a few minutes, and one client may ask the carriers only a few times a
+	minute: past that a carrier method is listed under `unavailable` with `shipping.estimate_busy`.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
