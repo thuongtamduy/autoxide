@@ -11,6 +11,7 @@ mod approvals_cover;
 mod approvals_dual_agent;
 mod approvals_scope;
 mod approvals_work;
+mod automation_session_only;
 mod backlog;
 mod backup;
 mod backup_schedule;

@@ -359,6 +359,9 @@ async fn export_list(
         ));
         return Err(Error::validation(problems));
     };
+    // Permission trước khi kiểm tham số: lỗi 422 liệt kê mọi cột, kể cả khoá của trường tự định nghĩa — người không
+    // được xuất danh sách này không được thấy chúng.
+    principal.require(&source.permission())?;
     let info = source.info();
     match state.lists.get().parameters(info.resource) {
         Some(parameters) => {
@@ -384,7 +387,6 @@ async fn export_list(
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
-    principal.require(&source.permission())?;
     // Không có nơi lưu thì báo ngay, không xếp job chắc chắn hỏng.
     storage(&state.registry, &tenant)?;
     let job = ExportJob {

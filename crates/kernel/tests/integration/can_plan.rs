@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::error::Error;
@@ -20,14 +21,17 @@ use serde_json::json;
 const SHOP_WRITE: Permission = Permission::new("shop.write", "Change the shop.");
 const ITEMS: Limit = Limit::count("shop.items", "Items a shop may list.");
 
-struct Shop;
+/// Module có hạn mức; giữ số lần bộ đếm của nó được hỏi.
+#[derive(Default)]
+struct Shop(Arc<AtomicUsize>);
 
-/// Khách đã có 3 mặt hàng.
-struct Three;
+/// Khách đã có 3 mặt hàng; đếm số lần được hỏi.
+struct Three(Arc<AtomicUsize>);
 
 #[async_trait::async_trait]
 impl UsageCounter for Three {
     async fn count(&self, _: &TenantContext) -> Result<i64, Error> {
+        self.0.fetch_add(1, Ordering::SeqCst);
         Ok(3)
     }
 }
@@ -38,7 +42,7 @@ impl Module for Shop {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.usage_counter(&ITEMS, Arc::new(Three))
+        context.usage_counter(&ITEMS, Arc::new(Three(self.0.clone())))
     }
 }
 
@@ -85,7 +89,7 @@ async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
             .tenant("acme")
             .user_in("acme", "clerk", 1, &["shop.write"])
             .provide::<dyn Entitlements>(plan)
-            .module(Shop)
+            .module(Shop::default())
             .build()
             .await
             .unwrap();
@@ -112,6 +116,55 @@ async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
         assert_eq!(data[2]["reason"], "quota_exceeded");
         assert_eq!((data[2]["used"].as_i64(), data[2]["max"].as_i64()), (Some(3), Some(3)));
         assert_eq!(data[2]["upgrade_to"], json!(["pro"]));
+    })
+    .await
+    .unwrap();
+}
+
+/// Người không có permission hỏi về việc có hạn mức: nhận `missing_permission`, không thấy lượng đang dùng của khách
+/// (như endpoint thật: kiểm permission trước hạn mức); nhiều câu hỏi cùng một hạn mức chỉ đếm một lần (rà core K4 vòng 2).
+#[tokio::test]
+async fn khong_co_quyen_khong_thay_han_muc_dem_mot_lan() {
+    TestDatabase::run(async |test| {
+        let plan: Arc<dyn Entitlements> = Arc::new(Basic);
+        let counted = Arc::new(AtomicUsize::new(0));
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "clerk", 1, &["shop.write"])
+            .user_in("acme", "nobody", 2, &[])
+            .provide::<dyn Entitlements>(plan)
+            .module(Shop(counted.clone()))
+            .build()
+            .await
+            .unwrap();
+        let ask = async |token: &str, times: usize| {
+            let checks: Vec<_> = (0..times)
+                .map(|_| json!({"permission": "shop.write", "limit": "shop.items"}))
+                .collect();
+            app.post("/api/v1/me/can")
+                .token(token)
+                .header("autoxide-tenant", "acme")
+                .json(json!({"checks": checks}))
+                .send()
+                .await
+                .unwrap()
+                .json()
+        };
+        let refused = ask("nobody", 1).await;
+        assert_eq!(refused["data"][0]["reason"], "missing_permission", "{refused}");
+        assert!(refused["data"][0]["used"].is_null(), "{refused}");
+        assert!(refused["data"][0]["max"].is_null(), "{refused}");
+
+        let before = counted.load(Ordering::SeqCst);
+        let many = ask("clerk", 5).await;
+        assert!(
+            many["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|answer| answer["reason"] == "quota_exceeded")
+        );
+        assert_eq!(counted.load(Ordering::SeqCst) - before, 1, "counted once per limit");
     })
     .await
     .unwrap();

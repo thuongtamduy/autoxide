@@ -274,6 +274,7 @@
   "kernel.text_limit_reached": "Khách hàng này đã đổi {max} câu của giao diện.",
   "kernel.text_not_overridable": "Không đổi được `{key}`: chỉ đổi được câu module cho đổi và khoá `ui.*`.",
   "kernel.text_placeholders_mismatch": "Câu phải dùng đúng các chỗ điền của câu mặc định: {wanted} (câu gửi có: {got}).",
+  "kernel.tool_session_only": "Tool `{tool}` chỉ chạy cho người đăng nhập bằng mật khẩu, không chạy bằng API key hay token.",
   "kernel.view_limit_reached": "Bạn đã có {max} view đã lưu; hãy xoá bớt một view trước.",
   "kernel.view_not_found": "Không có view đã lưu `{id}`.",
   "kernel.work_not_found": "Không có việc `{key}` nào cho bạn.",

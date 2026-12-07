@@ -17,7 +17,8 @@
 //!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors and
 //!   MCP tool calls are always logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
-//!   writer task deletes expired rows of each database at most once an hour.
+//!   writer task deletes expired rows of each database at most once an hour, and a daily job (`kernel.request_log_prune`)
+//!   on every data database deletes them even when nothing is written there any more or the log is off.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -350,6 +351,26 @@ async fn write(
 }
 
 /// Deletes expired rows of `database` (every tenant on that database).
+/// Job that deletes the expired rows of one data database, daily: rows expire even when nothing writes to that
+/// database any more, or the log was turned off (`AUTOXIDE_REQUEST_LOG_DAYS=0`) — the writer only prunes when it
+/// writes.
+pub(crate) const PRUNE: &str = "kernel.request_log_prune";
+
+/// Runner of [`PRUNE`].
+pub(crate) struct PruneRunner;
+
+#[async_trait::async_trait]
+impl crate::job::JobHandler for PruneRunner {
+    async fn run(&self, job: &crate::job::JobContext) -> Result<(), Error> {
+        prune(&job.database, Timestamp::now()).await.map(|_| ())
+    }
+}
+
+/// Daily schedule of [`PRUNE`], on every data database.
+pub(crate) fn prune_schedule() -> crate::job::Schedule {
+    crate::job::Schedule::new(PRUNE, PRUNE, std::time::Duration::from_secs(86_400))
+}
+
 pub(crate) async fn prune(
     database: &crate::database::Database,
     now: Timestamp,

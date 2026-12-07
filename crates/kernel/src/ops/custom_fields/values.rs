@@ -159,6 +159,16 @@ pub(super) fn whole(number: f64) -> i64 {
 
 /// Index row of a value: (lowercase with diacritics stripped, integer). Dates, numbers and booleans go to
 /// `value_int`.
+/// The most characters of a text value the index keeps (its column holds 400).
+const INDEXED_TEXT_MAX: usize = 400;
+
+/// A text value as the index keeps it: folded, cut to [`INDEXED_TEXT_MAX`] characters — the same for the stored row
+/// and for a filter, so a longer value still matches itself; a filter compares the first 400 characters.
+// Không cắt thì Postgres từ chối dòng dài hơn `varchar(400)` (lỗi 500) còn SQLite nhận: hai database lệch nhau.
+fn indexed_text(text: &str) -> String {
+    crate::search::fold(text).chars().take(INDEXED_TEXT_MAX).collect()
+}
+
 pub(super) fn index_values(
     field: &CustomFieldView,
     value: &Value,
@@ -194,10 +204,10 @@ pub(super) fn index_values(
                 items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(|item| (Some(crate::search::fold(item)), None))
+                    .map(|item| (Some(indexed_text(item)), None))
                     .collect()
             })
             .unwrap_or_default(),
-        _ => vec![(value.as_str().map(crate::search::fold), None)],
+        _ => vec![(value.as_str().map(indexed_text), None)],
     }
 }

@@ -141,7 +141,8 @@ impl AutomationDirectory {
     }
 
     /// Calls tool `tool` for `principal` in tenant `tenant`, exactly as the `/mcp` endpoint does: a caller
-    /// without the permission gets `forbidden`; a module not enabled for the tenant or a read-only tenant
+    /// without the permission gets `forbidden`; a tool only for password sessions refuses an API key or a token
+    /// (`kernel.tool_session_only`); a module not enabled for the tenant or a read-only tenant
     /// gives the same error as REST.
     pub async fn call(
         &self,
@@ -150,6 +151,15 @@ impl AutomationDirectory {
         principal: Principal,
         arguments: Value,
     ) -> Result<Value, Error> {
+        // Tool chỉ cho phiên đăng nhập (vd tạo API key): như `/mcp`, không permission hay scope nào mở được nó cho người
+        // gọi đến bằng API key hay token — nhánh kiểm permission dưới đây bỏ qua tool không đòi permission.
+        if tool.session_only_for(&principal) {
+            return Err(Error::forbidden(
+                "kernel.tool_session_only",
+                "Tool `{tool}` works only for a person signed in with a password, not with an API key or a token.",
+            )
+            .with_param("tool", tool.name().to_owned()));
+        }
         if !tool.allows(&principal) {
             // Thiếu permission: cùng lỗi `permission_denied` như REST, nêu permission của tool.
             let permission = tool.permission().or(tool.alternative());

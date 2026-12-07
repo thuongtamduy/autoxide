@@ -665,3 +665,28 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
     .await
     .unwrap();
 }
+
+/// Hộp việc của người duyệt lọc trong SQL: 510 yêu cầu mới hơn mà họ không quyết được (vd một agent lặp mãi một lệnh
+/// cần permission khác) không che yêu cầu cũ hơn mà họ quyết được (rà core K4 vòng 2 — trước đây đọc 500 dòng mới
+/// nhất của khách rồi mới lọc trong bộ nhớ).
+#[tokio::test]
+async fn yeu_cau_moi_khong_quyet_duoc_khong_che_hop_viec() {
+    TestDatabase::run(async |test| {
+        let app =
+            TestApp::builder(test).user("boss", 1, &["kernel.views.share"]).build().await.unwrap();
+        let mine = insert_request(&app, 9, "kernel.views.share", "pending").await;
+        for _ in 0..510 {
+            insert_request(&app, 8, "kernel.custom_fields.manage", "pending").await;
+        }
+        let work = app.get("/api/v1/kernel/work").token("boss").send().await.unwrap().json();
+        let keys: Vec<&str> = work["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["key"].as_str())
+            .collect();
+        assert!(keys.contains(&format!("kernel.approvals:{mine}").as_str()), "{work}");
+    })
+    .await
+    .unwrap();
+}
