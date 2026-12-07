@@ -197,6 +197,98 @@ async fn bat_lai_truong_da_tat_giu_suat_han_muc() {
     .unwrap();
 }
 
+/// Gói như `plans`: mỗi reference một suất; giữ lại cùng reference là không đổi gì; chốt cần suất đang giữ.
+#[derive(Default)]
+struct Slots(Mutex<std::collections::BTreeMap<String, bool>>);
+
+#[async_trait::async_trait]
+impl Entitlements for Slots {
+    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
+        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
+    }
+
+    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, reference: &str) -> Result<(), Error> {
+        let mut held = self.0.lock().unwrap();
+        if held.contains_key(reference) {
+            return Ok(());
+        }
+        if held.len() >= 1 {
+            return Err(Error::conflict("plans.limit_reached", "The plan allows one field."));
+        }
+        held.insert(reference.to_owned(), false);
+        Ok(())
+    }
+
+    async fn confirm(&self, _: TenantId, _: &Limit, reference: &str) -> Result<(), Error> {
+        match self.0.lock().unwrap().get_mut(reference) {
+            Some(confirmed) => {
+                *confirmed = true;
+                Ok(())
+            }
+            None => Err(Error::conflict("plans.limit_hold_missing", "No hold.")),
+        }
+    }
+
+    async fn release(&self, _: TenantId, _: &Limit, reference: &str) -> Result<(), Error> {
+        self.0.lock().unwrap().remove(reference);
+        Ok(())
+    }
+
+    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Hai lượt `PATCH active=true` cùng lúc trên một trường đã tắt: trường bật và vẫn giữ đúng một suất (lượt thua không
+/// trả suất mà lượt thắng vừa chốt — cùng một reference; kiểm độc lập K4).
+#[tokio::test]
+async fn bat_lai_song_song_van_giu_suat() {
+    TestDatabase::run(async |test| {
+        let slots = Arc::new(Slots::default());
+        let plan: Arc<dyn Entitlements> = slots.clone();
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "admin", 1, &["shop.read", "kernel.custom_fields.manage"])
+            .provide::<dyn Entitlements>(plan)
+            .module(Shop)
+            .build()
+            .await
+            .unwrap();
+        let made = app
+            .post("/api/v1/kernel/custom-fields")
+            .token("admin")
+            .header("autoxide-tenant", "acme")
+            .json(json!({"target": "shop.item", "key": "color", "data_type": "text", "labels": {"en": "color"}}))
+            .send()
+            .await
+            .unwrap();
+        let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/api/v1/kernel/custom-fields/{id}");
+        for round in 0..6 {
+            let removed =
+                app.delete(&path).token("admin").header("autoxide-tenant", "acme").send().await.unwrap();
+            assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
+            assert!(slots.0.lock().unwrap().is_empty(), "round {round}: the slot is given back");
+            let on = || {
+                app.patch(&path)
+                    .token("admin")
+                    .header("autoxide-tenant", "acme")
+                    .json(json!({"active": true}))
+                    .unchecked()
+                    .send()
+            };
+            let (first, second) = tokio::join!(on(), on());
+            assert_eq!(first.unwrap().status_code(), StatusCode::OK);
+            assert_eq!(second.unwrap().status_code(), StatusCode::OK);
+            let now = app.get(&path).token("admin").header("autoxide-tenant", "acme").send().await.unwrap();
+            assert_eq!(now.json()["data"]["active"], true, "round {round}");
+            assert_eq!(slots.0.lock().unwrap().len(), 1, "round {round}: the active field holds its slot");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// `DELETE` chạy cùng lúc một `PATCH` đổi nhãn: trường vẫn tắt (PATCH không ghi đè `active` bằng bản đọc cũ — trước
 /// đây nó bật lại trường mà suất đã trả, kiểm độc lập K4).
 #[tokio::test]

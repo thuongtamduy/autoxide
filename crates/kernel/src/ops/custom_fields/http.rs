@@ -334,15 +334,26 @@ pub(super) async fn update_custom_field(
             Err(error) => Err(error),
         };
         match switched {
+            // Lượt này bật nó: chốt suất. Chốt lỗi (suất vừa bị một lượt tắt đồng thời trả, hay hết hạn giữ): tắt lại,
+            // không để trường bật mà không giữ suất.
             Ok(true) => {
-                state.entitlements.confirm(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference).await?;
+                if let Err(error) =
+                    state.entitlements.confirm(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference).await
+                {
+                    switch_active(&tenant, id, false).await?;
+                    return Err(error);
+                }
             }
-            // Lượt khác đã bật nó (và giữ suất của nó): trả suất vừa giữ.
-            Ok(false) => {
-                state.entitlements.release(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference).await?;
-            }
+            // Lượt khác đã bật nó: suất (cùng reference, mỗi trường một reference) là của lượt đó — không trả.
+            Ok(false) => {}
             Err(error) => {
-                state.entitlements.release(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference).await?;
+                // Chỉ trả suất khi trường vẫn tắt: đang bật là suất của lượt đã bật nó.
+                if !find_latest(&tenant, id).await?.active {
+                    state
+                        .entitlements
+                        .release(tenant.id(), &CUSTOM_FIELDS_LIMIT, &reference)
+                        .await?;
+                }
                 return Err(error);
             }
         }
