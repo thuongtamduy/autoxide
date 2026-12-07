@@ -48134,7 +48134,7 @@
         "type": "object"
       },
       "DecimalString": {
-        "description": "A decimal number written as a string, like \"12.5\" or \"-0.08\": a dot before the fraction, no thousands separators, no exponent, at most 28 digits.",
+        "description": "A decimal number written as a string, like \"12.5\" or \"-0.08\": a dot before the fraction, no thousands separators, no exponent, at most 28 digits after the dot.",
         "examples": [
           "0.08"
         ],

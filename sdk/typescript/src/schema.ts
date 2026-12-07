@@ -15322,7 +15322,7 @@ export type DayCount = {
   visitors: number;
 };
 
-/** A decimal number written as a string, like "12.5" or "-0.08": a dot before the fraction, no thousands separators, no exponent, at most 28 digits. */
+/** A decimal number written as a string, like "12.5" or "-0.08": a dot before the fraction, no thousands separators, no exponent, at most 28 digits after the dot. */
 export type DecimalString = string;
 
 /** A new delegation to a child tenant. */
