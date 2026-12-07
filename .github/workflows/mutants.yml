@@ -74,7 +74,7 @@ jobs:
         with:
           save-if: false
       # Tải bản dựng sẵn (ghim phiên bản) thay vì `cargo install` ở từng shard: nhiều shard, mỗi cái biên dịch lại ~2 phút.
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-mutants@27.1.0
       # Mã thoát của cargo-mutants: 0 không còn mutant sống; 2 có mutant sống; 3 có mutant quá giờ — cả ba đều là kết
