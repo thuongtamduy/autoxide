@@ -140,15 +140,25 @@ impl CommentsService {
 
     async fn public_row(&self, tenant: &TenantContext, id: Uuid) -> Result<comment::Model, Error> {
         let row = self.find(tenant, id).await?;
-        let shown = match Status::of(&row) {
-            Status::Published => true,
-            Status::Deleted => row.depth == 0 && row.reply_count > 0,
-            _ => false,
-        };
-        if !shown || self.target(tenant, &row.target_type, &row.target_id).await?.hidden {
+        // Trả lời chỉ hiện khi bình luận gốc của nó còn hiện: gốc bị từ chối / đánh spam thì cả nhánh ẩn (như trang
+        // luồng), không thì người lạ vẫn đọc được nhánh đó qua ID của một trả lời.
+        let root_shown = row.depth == 0 || shown(&self.find(tenant, row.root_id).await?);
+        if !shown(&row)
+            || !root_shown
+            || self.target(tenant, &row.target_type, &row.target_id).await?.hidden
+        {
             return Err(comment_not_found(id));
         }
         Ok(row)
+    }
+}
+
+/// Người lạ được thấy bình luận `row` (chưa xét gốc và đích): đang đăng, hay là gốc đã xoá mà còn trả lời.
+fn shown(row: &comment::Model) -> bool {
+    match Status::of(row) {
+        Status::Published => true,
+        Status::Deleted => row.depth == 0 && row.reply_count > 0,
+        _ => false,
     }
 }
 

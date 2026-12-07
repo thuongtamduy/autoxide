@@ -5,6 +5,7 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_ledger::api::{AccountKey, Ledger};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -67,6 +68,100 @@ async fn points_earned_on_completion_not_on_payment() {
         assert_eq!(points["balance"], 30, "{points}");
         assert_eq!(points["lots"].as_array().unwrap().len(), 1);
         assert_eq!(points["rule"]["point_value"]["amount"], "1000");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn hoan_tat_la_event_dau_tien_van_cong_tong_chi_va_tich_diem() {
+    // Event đặt đơn tới sau (thử lại theo từng bên nhận) hay đơn đặt trước khi cài module: lần đầu thấy đơn đã là
+    // "hoàn tất". Đơn vẫn phải được cộng tổng chi và tích điểm, đúng một lần.
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        with_rule(&shop).await;
+        let order = Order::of(BUYER, shop.tree.a, 300_000);
+        shop.order_event(&order.status("completed")).await;
+        shop.order_event(&order.status("completed")).await;
+        shop.order_event(&order.placed()).await;
+        drain(&shop).await;
+        let points = my_points(&shop).await;
+        assert_eq!(points["balance"], 30, "{points}");
+        let (_, me) = call(&shop, "GET", "/me", "buyer", None).await;
+        assert_eq!(me["data"]["orders_count"], 1, "{me}");
+        assert_eq!(me["data"]["total_spent"]["amount"], "300000", "{me}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Điều chỉnh tay `points` điểm của hồ sơ `id` với tham chiếu `reference`.
+async fn adjust(shop: &Shop, id: &str, points: i64, reference: &str) -> (StatusCode, Value) {
+    let body = json!({"points": points, "reference": reference, "reason": "điều chỉnh"});
+    call(shop, "POST", &format!("/{id}/points/adjustments"), "boss", Some(body)).await
+}
+
+#[tokio::test]
+async fn dieu_chinh_cung_tham_chieu_dong_thoi_chi_tru_mot_lan_va_tham_chieu_theo_ho_so() {
+    // Hai lần gửi cùng lúc một lệnh trừ (bấm hai lần, client gửi lại): chỉ trừ một lần. Tham chiếu thuộc từng hồ sơ:
+    // dùng lại cho khách khác là một lần điều chỉnh của khách đó, không bị nuốt im lặng.
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        with_rule(&shop).await;
+        let id = profile_id(&shop).await;
+        for reference in ["lot-a", "lot-b", "lot-c", "lot-d", "lot-e", "lot-f"] {
+            let (status, body) = adjust(&shop, &id, 100, reference).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        let calls = tokio::join!(
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+            adjust(&shop, &id, -100, "r1"),
+        );
+        let statuses = [calls.0.0, calls.1.0, calls.2.0, calls.3.0, calls.4.0, calls.5.0];
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK), "{statuses:?} {calls:?}");
+        assert_eq!(my_points(&shop).await["balance"], 500);
+
+        let (_, other) = call(&shop, "GET", "/me", "buyer2", None).await;
+        let other = other["data"]["id"].as_str().unwrap().to_owned();
+        let (status, body) = adjust(&shop, &other, 40, "lot-a").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["balance"], 40, "{body}");
+        // Tham chiếu dài tối đa, có dấu và khoảng trắng: vẫn vừa cột (cả Postgres) và khoá bút toán sổ cái hợp lệ.
+        let long = format!("Bù đơn giao trễ {}", "x".repeat(184));
+        assert_eq!(long.chars().count(), 200);
+        let (status, body) = adjust(&shop, &other, -10, &long).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["balance"], 30, "{body}");
+        drain(&shop).await;
+        let failed: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT kind FROM customers_jobs WHERE last_error IS NOT NULL OR failed_at IS NOT NULL")
+            .all()
+            .await
+            .unwrap();
+        assert!(failed.is_empty(), "{failed:?}");
+        // Mọi khoá bút toán xếp cho sổ cái đều hợp lệ (≤ 100 ký tự ASCII nhìn thấy): sổ cái thật từ chối khoá khác.
+        // Khoá chống trùng của job là chính khoá bút toán.
+        let postings: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT unique_key FROM customers_jobs WHERE kind = :kind")
+            .bind("kind", crate::loyalty::ledger::POST_LEDGER.to_owned())
+            .all()
+            .await
+            .unwrap();
+        assert!(!postings.is_empty());
+        for (reference,) in postings {
+            let reference = reference.as_str();
+            let mut problems = Vec::new();
+            let checked =
+                autoxide_kernel::unstable::reference::Reference::checked(reference, "reference", &mut problems);
+            assert!(checked.is_some(), "{reference}");
+        }
+        assert_eq!(my_points(&shop).await["balance"], 500);
     })
     .await
     .unwrap();

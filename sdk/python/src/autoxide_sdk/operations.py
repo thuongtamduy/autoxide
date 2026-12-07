@@ -10274,9 +10274,9 @@ class Operations:
     ) -> Conversation:
         """`POST /api/v1/conversations/threads/{id}/assign`: Assign a conversation.
 
-        Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a
-        colleague requires `conversations.manage` — the colleague needs `conversations.reply` at the
-        unit of the conversation.
+        Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;
+        assigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague
+        needs `conversations.reply` at the unit of the conversation.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -11063,7 +11063,8 @@ class Operations:
         """`POST /api/v1/customers/{id}/points/adjustments`: Add or remove points of a customer by hand.
 
         Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The
-        same `reference` never applies twice; every change is in the history with its reason.
+        same `reference` never applies twice to the same customer, also when sent twice at once; every
+        change is in the history with its reason.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 

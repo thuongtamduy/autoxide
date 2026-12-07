@@ -187859,7 +187859,7 @@
     },
     "/api/v1/conversations/threads/{id}/assign": {
       "post": {
-        "description": "Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a\ncolleague requires `conversations.manage` — the colleague needs `conversations.reply` at the\nunit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Taking it yourself while nobody has it (or letting go of your own) requires `conversations.reply`;\nassigning a colleague, or taking one a colleague has, requires `conversations.manage` — the colleague\nneeds `conversations.reply` at the unit of the conversation.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "conversations_assign_conversation",
         "parameters": [
           {
@@ -187948,6 +187948,16 @@
               }
             },
             "description": "No conversation with this id in your scope; code `conversations.thread_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Someone else changed who handles the conversation at the same time; code `conversations.assignment_changed`. Get it again."
           },
           "422": {
             "content": {
@@ -195741,7 +195751,7 @@
     },
     "/api/v1/customers/{id}/points/adjustments": {
       "post": {
-        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice; every change is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `customers.loyalty.adjust` covering the customer's unit (and `customers.read`). The\nsame `reference` never applies twice to the same customer, also when sent twice at once; every\nchange is in the history with its reason.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "customers_adjust_customer_points",
         "parameters": [
           {

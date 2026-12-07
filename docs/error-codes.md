@@ -747,6 +747,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | --- | --- | --- | --- |
 | <a id="conversations.ai_unavailable"></a>`conversations.ai_unavailable` | [503](#status-503) | AI suggestions are not available: module `ai` is not installed or not set up. | Chưa dùng được gợi ý AI: chưa cài hay chưa cấu hình module `ai`. |
 | <a id="conversations.assignee_out_of_scope"></a>`conversations.assignee_out_of_scope` | [422](#status-422) | User `{assignee}` cannot answer conversations of this unit: they need `conversations.reply` there. | Người dùng `{assignee}` không trả lời được cuộc trò chuyện của nút này: họ cần `conversations.reply` ở đó. |
+| <a id="conversations.assignment_changed"></a>`conversations.assignment_changed` | [409](#status-409) | Someone else changed who handles this conversation just now. Get it again and decide whether to assign it. | Người khác vừa đổi người phụ trách cuộc trò chuyện này. Tải lại rồi xem có giao nữa không. |
 | <a id="conversations.attachment_not_owned"></a>`conversations.attachment_not_owned` | [422](#status-422) | Attach only images you uploaded to the media library yourself. | Chỉ đính kèm ảnh chính bạn đã tải lên thư viện media. |
 | <a id="conversations.blocked"></a>`conversations.blocked` | [403](#status-403) | This shop does not accept your messages. | Cửa hàng này không nhận tin của bạn. |
 | <a id="conversations.call_not_found"></a>`conversations.call_not_found` | [404](#status-404) | There is no call `{id}` you can see. | Không tìm thấy cuộc gọi `{id}` mà bạn xem được. |

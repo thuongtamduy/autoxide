@@ -411,3 +411,24 @@ async fn gui_lai_job_khong_tra_loi_hai_lan() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn nhan_vien_da_tra_loi_thi_khong_tu_dong() {
+    // Job trả lời tự động chạy sau khi nhân viên đã trả lời tin đó (hàng đợi chậm): máy không chen vào sau người.
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true, &[]).await;
+        setup.classify(setup.macro_answer(9900));
+        let body = json!({"category": "other", "subject": "Hỏi", "body": "Mấy giờ mở cửa?", "name": "An", "locale": "vi"});
+        let (status, opened) = call(&setup.app, "POST", "/public/tickets", "buyer", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let id = opened["data"]["id"].as_str().unwrap().to_owned();
+        let reply = json!({"body": "Shop mở cửa 8 giờ ạ."});
+        let (status, answered) =
+            call(&setup.app, "POST", &format!("/tickets/{id}/messages"), "agent", Some(reply)).await;
+        assert_eq!(status, StatusCode::CREATED, "{answered}");
+        setup.run_jobs().await;
+        assert!(setup.automatic(&id).await.is_empty());
+    })
+    .await
+    .unwrap();
+}

@@ -123,11 +123,7 @@ impl ConsentLedger for Provider {
         key: &ConsentKey,
     ) -> Result<Vec<bool>, Error> {
         let tenant = self.0.tenant(tenant).await?;
-        let mut answers = Vec::with_capacity(subjects.len());
-        for subject in subjects {
-            answers.push(self.0.is_granted(&tenant, subject, key).await?);
-        }
-        Ok(answers)
+        self.0.granted_many(&tenant, subjects, key).await
     }
 
     async fn get(&self, tenant: TenantId, consent_id: Uuid) -> Result<Option<Consent>, Error> {

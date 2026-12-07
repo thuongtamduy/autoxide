@@ -302,9 +302,21 @@ impl NewsletterService {
         else {
             return Ok(0);
         };
-        let lists = self
+        let mut lists = self
             .lists_by_id(&tenant.db().read_latest(), self.lists_of(tenant, person.id, list).await?)
             .await?;
+        // Hỏi lại sổ cho từng danh sách (trước khi mở transaction ghi): event có thể tới trễ, sau khi người đó đã
+        // đồng ý lại — huỷ theo event cũ là bỏ đăng ký người đang đồng ý.
+        let subject = ConsentSubject::Email(email.clone());
+        let mut still_granted = Vec::new();
+        for id in lists.keys() {
+            if ledger.is_granted(tenant.id(), &subject, &consent_key(*id)).await? {
+                still_granted.push(*id);
+            }
+        }
+        for id in still_granted {
+            lists.remove(&id);
+        }
         let transaction = tenant.db().begin_write().await?;
         let at = now();
         let mut changed = 0;
