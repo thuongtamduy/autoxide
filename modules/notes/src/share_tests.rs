@@ -643,8 +643,8 @@ async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
 /// dòng chia sẻ mồ côi trỏ tới ghi chú đã mất.
 #[tokio::test]
 async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
-    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         let note = create(&app, "north", "north plan", tree.a).await;
