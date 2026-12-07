@@ -51,6 +51,7 @@ mod m0052_api_key_records;
 mod m0053_role_activation;
 mod m0054_support_requests;
 mod m0055_view_as;
+mod m0056_live_session_index;
 pub(crate) mod u0001_seal_totp;
 
 use autoxide_kernel::migration::Migration;
@@ -162,6 +163,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0054_support_requests::Migration),
         // Xem như người dùng, chỉ đọc (bước 54 P13).
         Box::new(m0055_view_as::Migration),
+        // Index một phần cho câu kiểm "phiên còn sống" của mỗi request.
+        Box::new(m0056_live_session_index::Migration),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

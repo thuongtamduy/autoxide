@@ -196694,7 +196694,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.upload` (or `files.manage`); code `permission_denied`."
           },
           "404": {
             "content": {
@@ -258589,7 +258589,7 @@
     },
     "/api/v1/organizations/units/{id}/move": {
       "post": {
-        "description": "Requires `organizations.units.write` covering the unit and the new parent; both must be active.",
+        "description": "Requires `organizations.units.write` covering the unit and the new parent; both must be active. The move\nmust not give you a permission on the unit that you do not have now (for example one you hold only in\nthe new parent's branch): ask someone who already has it on the unit to move it.",
         "operationId": "organizations_move_unit",
         "parameters": [
           {
@@ -258667,7 +258667,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), or a unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`)."
           },
           "404": {
             "content": {

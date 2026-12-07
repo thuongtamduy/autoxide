@@ -581,3 +581,22 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
     .await
     .unwrap();
 }
+
+/// Quá số nút cho phép thì từ chối NGAY, trước khi mở transaction ghi và tra từng nút: một thân lớn không giữ được
+/// khoá ghi cho hàng nghìn câu truy vấn (lỗi duy nhất là độ dài danh sách).
+#[tokio::test]
+async fn qua_nhieu_membership_bi_tu_choi_ngay() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let ann = user(&services, "ann@example.com").await;
+        let reader = role(&services, "reader", &[], &[("notes.read", Scope::Subtree)]).await;
+        let admin = Principal::with_all_permissions(Uuid::now_v7());
+        let wanted: Vec<_> = (0..2_000).map(|_| (org().as_uuid(), vec![reader.id])).collect();
+        let error = services.roles.set_memberships(tenant, &admin, ann, wanted).await.unwrap_err();
+        let fields: Vec<_> = error.fields().iter().map(|field| field.field.clone()).collect();
+        assert_eq!(fields, ["memberships"], "{error:?}");
+    })
+    .await
+    .unwrap();
+}

@@ -314,7 +314,8 @@ impl DelegationService {
         // giữ).
         let blocked = crate::role::roles_blocked_by_mfa(&home, principal.user_id(), &roles).await?;
         let mut grants = Vec::new();
-        let mut denied = Vec::new();
+        // Lệnh cấm của mọi role người này giữ ở khách nhà, không chỉ của role được uỷ quyền.
+        let mut denied = home_bans(principal, &self.catalog);
         let mut everything = false;
         for delegation in &delegations {
             let org = OrgId::from_uuid(delegation.org_id);
@@ -342,6 +343,21 @@ impl DelegationService {
             .with_access(access);
         Ok(Some(entered))
     }
+}
+
+/// Permission mà một role của người `principal` CẤM ở khách nhà của họ. Cấm thắng mọi role cấp ở mọi đường vào: người vào
+/// khách khác (uỷ quyền, cấp hỗ trợ) mang theo lệnh cấm đó — không thì vào khách con là đường vòng qua lệnh cấm. Phần
+/// nằm ngoài rào của khách nhà không tính: rào đó là của khách nhà, khách được vào có rào riêng.
+pub(crate) fn home_bans(
+    principal: &Principal,
+    catalog: &autoxide_kernel::unstable::access::PermissionCatalog,
+) -> Vec<String> {
+    catalog
+        .iter()
+        .map(autoxide_kernel::access::Permission::name)
+        .filter(|name| principal.is_denied(name) && !principal.outside_guardrail(name))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request

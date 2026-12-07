@@ -33,6 +33,7 @@ use crate::permissions::{UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 // Phần của `OrgService` tách ra file riêng cho file ngắn (module con thấy được phần riêng tư ở đây).
 mod directory;
 mod types;
+mod widening;
 
 pub(crate) use directory::UnitCounter;
 
@@ -449,6 +450,8 @@ impl OrgService {
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
+        let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));
+        widening::require_no_widening(&transaction, tenant, principal, unit, parent).await?;
         // Dời nhánh làm đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
         // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó. Chỉ khi giá
         // trị thật sự đổi: nút tự đặt giá trị (cả nhánh theo nút) hay hai nút cha cùng giá trị thì dời không đổi gì.

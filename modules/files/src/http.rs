@@ -341,7 +341,7 @@ async fn start_upload(
         (status = 200, description = "Already completed: the same file.", body = Data<FileResponse>),
         (status = 201, description = "The file was created.", body = Data<FileResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `files.upload` (or `files.manage`); code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload of yours has this id (code `files.upload_not_found`), or its file was deleted since (code `files.file_not_found`).", body = Problem),
         (status = 409, description = "The file is not in storage yet (code `files.upload_incomplete`), or the upload expired (code `files.upload_expired`).", body = Problem),
         (status = 422, description = "The file does not match the declared size or SHA-256 and was removed; code `files.upload_mismatch`.", body = Problem),
