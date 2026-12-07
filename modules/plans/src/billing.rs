@@ -437,8 +437,15 @@ impl PlansService {
                 {
                     Ok(adjustment) => adjustment.into_inner(),
                     // Gốc đã được điều chỉnh bằng một chứng từ khác (không phải của lần chạy trước — lần đó cùng
-                    // `reference` nên được trả lại ở trên): không tự điều chỉnh thêm, báo người vận hành.
-                    Err(error) if error.code() == "invoices.not_correctable" => {
+                    // `reference` nên được trả lại ở trên): không tự điều chỉnh thêm, báo người vận hành. Gồm cả
+                    // gốc đã giảm một phần, không còn đủ để giảm toàn bộ (`adjustment_exceeds_original`): thử lại
+                    // không bao giờ khác đi.
+                    Err(error)
+                        if matches!(
+                            error.code(),
+                            "invoices.not_correctable" | "invoices.adjustment_exceeds_original"
+                        ) =>
+                    {
                         tracing::warn!(
                             period_id = %period.id,
                             document_id = %document,

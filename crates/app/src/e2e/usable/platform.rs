@@ -37,7 +37,7 @@ async fn goi_gia_dang_ky_han_muc_va_mo_khach() {
         // Trả gói kèm giá mới.
         let price_id = price["data"]["prices"][0]["id"].as_str().unwrap_or_else(|| panic!("{price}")).to_owned();
 
-        call_tool(&app, ADMIN, "plans.assign_subscription", json!({"tenant_id": acme, "plan_id": plan_id, "trial": false})).await;
+        call_tool(&app, ADMIN, "plans.assign_subscription", json!({"tenant_id": acme, "plan_id": plan_id, "price_id": price_id, "trial": false})).await;
         call_tool(&app, ADMIN, "plans.get_subscription", json!({"tenant_id": acme})).await;
         call_tool(&app, ADMIN, "plans.list_usage", json!({"tenant_id": acme})).await;
         get(&app, &format!("/api/v1/plans/tenants/{acme}/usage")).await;

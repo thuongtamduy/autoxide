@@ -410,7 +410,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                     let org = input.org_id.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
                     let mut entry = NewEntry::new(
                         org,
-                        "ledger",
+                        crate::posting::MANUAL_SOURCE,
                         "manual",
                         input.reference,
                         input.description,

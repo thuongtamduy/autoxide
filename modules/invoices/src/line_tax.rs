@@ -13,6 +13,12 @@ use serde_json::{Value, json};
 
 use crate::documents::ComputedLine;
 
+/// Loại thuế tiêu thụ đặc biệt (`TaxComponent::tax_kind`). Nằm trong giá tính GTGT (Luật Thuế GTGT 48/2024/QH15 Điều 7
+/// khoản 1: hàng chịu TTĐB, giá tính thuế là giá bán đã có TTĐB, chưa có GTGT — do AI rà 06/12/2026): trên dòng hoá
+/// đơn nó thuộc thành tiền chưa thuế (`net`), không thuộc tiền thuế GTGT (`tax`); số của nó giữ ở `excise` để ghi sổ
+/// riêng (`tax.excise_payable`).
+const EXCISE: &str = "excise";
+
 /// Thuế cố định được giữ khi lệch số engine tính không quá ngần này đơn vị tiền nhỏ nhất (chênh do làm tròn chung một
 /// thuế suất); lệch hơn là thuế suất đã đổi — dùng số engine tính.
 const FIXED_TAX_TOLERANCE: i64 = 1;
@@ -110,8 +116,16 @@ pub(crate) async fn tax_lines(
             let Ok(index) = taxed.line_id.parse::<usize>() else { continue };
             let Some(line) = lines.get_mut(index) else { continue };
             let amount = line.net;
-            line.net = taxed.net;
-            line.tax = Money::sum(currency, taxed.taxes.iter().map(|tax| tax.amount))?;
+            let excise = Money::sum(
+                currency,
+                taxed.taxes.iter().filter(|tax| tax.tax_kind == EXCISE).map(|tax| tax.amount),
+            )?;
+            line.net = taxed.net.checked_add(excise)?;
+            line.tax = Money::sum(
+                currency,
+                taxed.taxes.iter().filter(|tax| tax.tax_kind != EXCISE).map(|tax| tax.amount),
+            )?;
+            line.excise = excise;
             line.total = taxed.gross;
             line.rate_percent = taxed
                 .taxes
@@ -126,7 +140,10 @@ pub(crate) async fn tax_lines(
         }
         keep_fixed_taxes(lines, &fixed, group.inclusive, currency)?;
         if single {
-            single_totals = Some((quote.net, quote.tax, quote.gross));
+            // TTĐB chuyển từ tiền thuế sang thành tiền chưa thuế (như từng dòng); tổng phải trả không đổi.
+            let excise = Money::sum(currency, lines.iter().map(|line| line.excise))?;
+            single_totals =
+                Some((quote.net.checked_add(excise)?, quote.tax.checked_sub(excise)?, quote.gross));
         }
         snapshots.push((group.inclusive, group.fixed, quote.snapshot));
     }
@@ -212,8 +229,9 @@ fn keep_fixed_taxes(
                     line.total = item.amount;
                     line.net = item.amount.checked_sub(item.tax)?;
                 } else {
-                    line.net = item.amount;
-                    line.total = item.amount.checked_add(item.tax)?;
+                    // Giá chưa thuế của dòng chưa gồm TTĐB; thành tiền chưa GTGT thì gồm.
+                    line.net = item.amount.checked_add(line.excise)?;
+                    line.total = line.net.checked_add(item.tax)?;
                 }
             }
         }
@@ -225,20 +243,38 @@ fn keep_fixed_taxes(
 /// thuế (NĐ 123/2020/NĐ-CP Điều 10 khoản 6). Dòng giá chưa thuế gửi nguyên đơn giá. Dòng giá gồm thuế: chiết khấu chia
 /// theo tỉ lệ chưa thuế / gồm thuế của dòng, rồi đơn giá = (chưa thuế + chiết khấu chưa thuế) ÷ số lượng, **làm tròn
 /// lên** — đơn giá × số lượng không bao giờ nhỏ hơn số chưa thuế, phần dư (dưới một đơn vị mỗi đơn vị số lượng) là
-/// chiết khấu nhà cung cấp nhận, nên thành tiền chưa thuế của dòng khớp đúng `net`.
+/// chiết khấu nhà cung cấp nhận, nên thành tiền chưa thuế của dòng khớp đúng `net`. Hàng chịu TTĐB (`excise` > 0):
+/// đơn giá trên hoá đơn GTGT là giá đã có TTĐB, chưa có GTGT — dòng giá chưa thuế cũng tính lại như vậy, chiết khấu
+/// nâng theo tỉ lệ `net` ÷ (`net` − `excise`).
 pub(crate) fn invoiced_unit_price(
     unit_price: Money,
     quantity: Decimal,
     discount: Money,
     net: Money,
     total: Money,
+    excise: Money,
     inclusive: bool,
 ) -> Result<Money, Error> {
-    if !inclusive || quantity <= Decimal::ZERO || total.minor() <= 0 || net == total {
+    if quantity <= Decimal::ZERO || total.minor() <= 0 {
+        return Ok(unit_price);
+    }
+    // Phần của chiết khấu (theo cùng cách giá nhập) thuộc thành tiền chưa GTGT.
+    let base = if inclusive {
+        if net == total {
+            return Ok(unit_price);
+        }
+        total
+    } else {
+        if !excise.is_positive() {
+            return Ok(unit_price);
+        }
+        net.checked_sub(excise)?
+    };
+    if base.minor() <= 0 {
         return Ok(unit_price);
     }
     let share = Decimal::from(net.minor())
-        .checked_div(Decimal::from(total.minor()))
+        .checked_div(Decimal::from(base.minor()))
         .ok_or_else(out_of_range)?;
     let discount = discount.apply_rate(share, Rounding::HalfUp)?;
     let before_discount = net.checked_add(discount)?;
