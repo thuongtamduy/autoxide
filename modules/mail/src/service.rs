@@ -111,8 +111,9 @@ const TENANT_TRANSPORT_TTL: Duration = Duration::from_secs(600);
 /// nó phải được máy chủ SMTP cho gửi).
 pub(crate) const TENANT_FROM: TenantSetting = TenantSetting::new(
     "mail.connection.smtp.from",
-    "Sender of this tenant's mail, like `Shop <no-reply@shop.example>`; unset: the server's own \
-     (`AUTOXIDE_MAIL_FROM`). Its domain must be allowed to send through the SMTP server.",
+    "Sender of this tenant's mail through its own SMTP server (`mail.connection.smtp.url`), like \
+     `Shop <no-reply@shop.example>`; its domain must be allowed to send through that server. Unset, or \
+     without the tenant's own SMTP server: the server's own (`AUTOXIDE_MAIL_FROM`).",
 )
 .group(CONNECTION_GROUP)
 .checked(check_mailbox);
@@ -234,6 +235,11 @@ impl Sender {
         &self,
         tenant: &TenantContext,
     ) -> Result<(Arc<Transport>, Mailbox), Error> {
+        // Người gửi riêng chỉ đi cùng máy chủ SMTP riêng của khách: qua máy chủ của người vận hành, một khách tự đặt
+        // `From` thì gửi được thư mang địa chỉ bất kỳ — kể cả tên miền của người vận hành, mà máy chủ đó ký hợp lệ.
+        let Some(url) = self.settings.get(tenant, &TENANT_SMTP_URL).await? else {
+            return Ok((self.transport.clone(), self.from.clone()));
+        };
         let from = match self.settings.get(tenant, &TENANT_FROM).await? {
             Some(value) => value.as_str().trim().parse::<Mailbox>().map_err(|error| {
                 Error::internal(format!(
@@ -242,9 +248,6 @@ impl Sender {
                 ))
             })?,
             None => self.from.clone(),
-        };
-        let Some(url) = self.settings.get(tenant, &TENANT_SMTP_URL).await? else {
-            return Ok((self.transport.clone(), from));
         };
         // Khoá chỉ giữ trong lúc tra / thêm vào bảng (không qua `await`); lỗi khoá (một thread
         // khác đã panic) thì dựng kết nối mới, không dùng bảng.

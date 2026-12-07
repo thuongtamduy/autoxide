@@ -337,8 +337,11 @@ cơ quan được ghi sổ để không bị sót:
   nguồn chưa nói rõ ngày làm việc; hạn dài hơn khi có bên xử lý thứ ba chưa áp dụng. Yêu cầu quá hạn khi còn
   `received` mà qua `due_at`, hay chưa xong mà qua `fulfil_due_at` — cần đối chiếu văn bản gốc.
 - `POST /subject-requests/{id}/fulfil`: `access` của người dùng trả dữ liệu cá nhân của mọi module (gửi cho
-  người đó; không lưu lại); `erasure` / `withdrawal` của email hay số điện thoại xoá giá trị đó khỏi sổ đồng ý
-  (khoá băm và bản ghi giữ làm bằng chứng, để không gửi lại). Xoá cả tài khoản là `DELETE
+  người đó; không lưu lại); `erasure` / `withdrawal` của email hay số điện thoại trước hết rút mọi
+  đồng ý của địa chỉ đó (mỗi đồng ý một event `compliance.consent_withdrawn`), rồi xoá giá trị đó khỏi sổ đồng ý
+  (khoá băm và bản ghi giữ làm bằng chứng, để không gửi lại: bên gửi hỏi sổ bằng địa chỉ nó đang giữ). Module giữ bản
+  sao địa chỉ riêng thì tìm và xoá bằng tay (`next_steps` nhắc việc này). Trong sổ, thay đổi mới nhất thắng ở mọi khoá bao khoá
+  đang hỏi: đồng ý mọi kênh rồi rút riêng kênh `email` thì không gửi email. Xoá cả tài khoản là `DELETE
   /api/v1/auth/users/{id}`.
 - `PATCH /subject-requests/{id}` đặt `in_progress` hay `rejected` (kèm `reason`). `GET
   /subject-requests?overdue=true` liệt kê yêu cầu trễ hạn. Mọi endpoint cần `compliance.privacy.manage`.

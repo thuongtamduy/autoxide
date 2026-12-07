@@ -185,7 +185,11 @@ impl StartContext<'_> {
     /// The control-plane handles of this module (`crate::db`): global records only; sweeping every tenant
     /// is `all_tenants("reason")`. Tenant data goes through `tenant.db()`.
     pub(crate) fn control_plane(&self) -> crate::db::ControlPlane {
-        crate::db::ControlPlane::new(self.database.clone(), self.module)
+        crate::db::ControlPlane::declared(
+            self.database.clone(),
+            self.module,
+            self.cross_tenant.iter().copied(),
+        )
     }
 
     /// The database registry (step 33): the installation's mode and each tenant's database. A service gets

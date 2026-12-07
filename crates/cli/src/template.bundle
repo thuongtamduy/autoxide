@@ -1610,7 +1610,7 @@ allow-panic-in-tests = true
 file: rust-toolchain.toml 131
 # The toolchain of the Autoxide release this example builds on.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 
 file: rustfmt.toml 62

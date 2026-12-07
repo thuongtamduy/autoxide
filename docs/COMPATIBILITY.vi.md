@@ -327,8 +327,11 @@ vận hành; phần còn lại của hạng ổn định được gắn, kèm ph
 Module chạm dữ liệu của khách nó được trao qua `tenant.db()`, và bảng control-plane của chính nó qua `ControlPlane`. Mọi
 thứ rộng hơn đi qua một cửa có tên riêng:
 
-- quét mọi khách trên một database: `ControlPlane::all_tenants`, `JobContext::all_tenants` (job của cả database),
-  `UpgradeContext::all_tenants` (data upgrade), mỗi lần kèm lý do vài chữ và được đếm ở `kernel_all_tenant_queries{module}`;
+- quét mọi khách trên database điều khiển: `ControlPlane::sweep_all_tenants`, với lý do `CrossTenant` đã khai (xem dưới);
+  trên database mà job của cả database đang chạy: `JobContext::all_tenants`; mỗi lần được đếm ở
+  `kernel_all_tenant_queries{module}`;
+- data upgrade (`UpgradeContext::all_tenants`) viết lại dòng của mọi khách theo thiết kế, như migration, và nhận lý do
+  vài chữ mà không cần khai;
 - mở khách khác, khách nền tảng, mọi khách, mọi database hay mọi kho file: `unstable::tenancy::TenantDirectory`
   (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`, `shared_file_store`, `every_file_store`),
   lấy bằng `context.kernel::<TenantDirectory>()` hay `DormantContext::tenants()`. Mỗi lời gọi nhận một lý do `CrossTenant`
@@ -341,8 +344,8 @@ Dựng hay sửa `TenantContext` chỉ mở cho test kit (feature `testing`). `c
 
 Còn mở trước 1.0 (đang làm, xong thì các dòng này bỏ đi): `unstable::tenancy::DatabaseRegistry` và
 `DormantContext::tenancy()` còn trao cả sổ khách, `ControlPlane::all_tenants_in` và `JobContext::database` còn chạm database
-thô, `Database::connect` còn công khai và kết nối thô của nó mở với feature `unstable`, ba hàm `all_tenants` còn nhận lý do
-tự do thay vì `CrossTenant` đã khai. Code mới dùng `TenantDirectory`; phần còn lại rời API cho module trước 1.0.
+thô, `Database::connect` còn công khai và kết nối thô của nó mở với feature `unstable`, `ControlPlane::all_tenants` và `JobContext::all_tenants` còn nhận lý do tự do thay vì `CrossTenant` đã khai
+(`ControlPlane::sweep_all_tenants` đã nhận). Code mới dùng `TenantDirectory`; phần còn lại rời API cho module trước 1.0.
 
 **Điều này không hứa.** Các luật trên giữ module không chạm dữ liệu khách khác do sơ ý, và làm việc cố ý xuyên khách hiện
 rõ (lời gọi có tên, lý do đã khai, số đo, danh sách được rà ở mỗi thay đổi). Chúng không phải sandbox: module chạy trong

@@ -95,3 +95,94 @@ pub(crate) async fn call(
     let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
+
+/// Hãng giả mang mã `code`, có hay không gửi webhook: bọc hãng giả, đếm số lần bị hỏi hành trình và báo giá.
+pub(crate) struct CountingCarrier {
+    code: &'static str,
+    webhooks: bool,
+    inner: crate::api::fake::FakeCarrier,
+    pub(crate) tracked: std::sync::atomic::AtomicU64,
+    pub(crate) quoted: std::sync::atomic::AtomicU64,
+}
+
+impl CountingCarrier {
+    pub(crate) fn new(code: &'static str, webhooks: bool) -> Self {
+        CountingCarrier {
+            code,
+            webhooks,
+            inner: crate::api::fake::FakeCarrier::new(),
+            tracked: Default::default(),
+            quoted: Default::default(),
+        }
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::ShippingCarrier for CountingCarrier {
+    fn code(&self) -> &'static str {
+        self.code
+    }
+    fn capabilities(&self) -> crate::api::CarrierCapabilities {
+        let mut capabilities = crate::api::CarrierCapabilities::all();
+        capabilities.webhooks = self.webhooks;
+        capabilities
+    }
+    async fn check(
+        &self,
+        account: &crate::api::CarrierAccount,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        self.inner.check(account).await
+    }
+    async fn quote(
+        &self,
+        account: &crate::api::CarrierAccount,
+        request: &crate::api::CarrierQuoteRequest,
+    ) -> Result<Vec<crate::api::CarrierRate>, autoxide_kernel::error::Error> {
+        self.quoted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.quote(account, request).await
+    }
+    async fn create_shipment(
+        &self,
+        account: &crate::api::CarrierAccount,
+        request: &crate::api::CarrierShipmentRequest,
+    ) -> Result<crate::api::CarrierShipment, autoxide_kernel::error::Error> {
+        self.inner.create_shipment(account, request).await
+    }
+    async fn find_by_reference(
+        &self,
+        account: &crate::api::CarrierAccount,
+        reference: &str,
+    ) -> Result<Option<crate::api::CarrierShipment>, autoxide_kernel::error::Error> {
+        self.inner.find_by_reference(account, reference).await
+    }
+    async fn cancel(
+        &self,
+        account: &crate::api::CarrierAccount,
+        tracking: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        self.inner.cancel(account, tracking).await
+    }
+    async fn label(
+        &self,
+        account: &crate::api::CarrierAccount,
+        tracking: &str,
+    ) -> Result<crate::api::Label, autoxide_kernel::error::Error> {
+        self.inner.label(account, tracking).await
+    }
+    async fn track(
+        &self,
+        account: &crate::api::CarrierAccount,
+        tracking: &str,
+    ) -> Result<Vec<crate::api::CarrierUpdate>, autoxide_kernel::error::Error> {
+        self.tracked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.track(account, tracking).await
+    }
+    fn parse_webhook(
+        &self,
+        account: &crate::api::CarrierAccount,
+        headers: &autoxide_kernel::http::Headers,
+        body: &[u8],
+    ) -> Result<Vec<crate::api::CarrierUpdate>, autoxide_kernel::error::Error> {
+        self.inner.parse_webhook(account, headers, body)
+    }
+}

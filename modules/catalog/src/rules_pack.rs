@@ -1,13 +1,14 @@
 //! Gói luật hàng cấm / có điều kiện (`data/vn/restrictions.json`): nạp quy tắc vào database điều
 //! khiển và bộ thuộc tính nhãn hàng hoá mẫu cho một khách (`autoxide task
-//! catalog.load_restrictions`), và job hằng ngày tính lại `readiness` của sản phẩm có giấy tờ.
+//! catalog.load_restrictions`), và job đầu mỗi ngày Việt Nam tính lại `readiness` của thứ đổi theo ngày (giấy tờ
+//! hết hạn, quy tắc / thuộc tính bắt buộc tới hay hết hiệu lực).
 //! Căn cứ pháp lý ghi trong từng quy tắc của gói — cần đối chiếu văn bản gốc.
 
 use autoxide_kernel::time::Date;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
@@ -16,6 +17,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::entity::attribute::AttributeRow;
+use crate::entity::category_attribute::CategoryAttributeRow;
+use crate::entity::category_restriction::CategoryRestrictionRow;
 use crate::entity::product_document::ProductDocumentRow;
 use crate::entity::restriction_rule::RestrictionRuleRow;
 use crate::service::{CatalogService, now, texts_json};
@@ -23,7 +26,7 @@ use crate::service::{CatalogService, now, texts_json};
 /// Gói luật Việt Nam phát hành kèm máy chủ.
 const BUNDLED_VN: &str = include_str!("../data/vn/restrictions.json");
 
-/// Loại job: tính lại `readiness` của sản phẩm có giấy tờ (hằng ngày).
+/// Loại job: tính lại `readiness` của thứ đổi theo ngày (đầu mỗi ngày Việt Nam; xem [`RefreshDocuments`]).
 pub(crate) const REFRESH_DOCUMENTS: &str = "catalog.refresh_document_readiness";
 
 impl CatalogService {
@@ -253,13 +256,38 @@ impl TaskRun for LoadTask {
     }
 }
 
-/// Job hằng ngày: tính lại `readiness` của mọi sản phẩm có giấy tờ trên database của job (giấy
-/// tờ hết hạn theo ngày, không có event nào báo).
+/// Job hằng ngày: tính lại `readiness` trên database của job, cho những thứ đổi theo NGÀY mà không có event nào báo:
+/// - sản phẩm có giấy tờ (giấy tờ hết hạn);
+/// - sản phẩm trong nhánh danh mục gắn quy tắc hàng cấm / có điều kiện, hay thuộc tính bắt buộc, có ngày bắt đầu
+///   hay ngày hết hiệu lực rơi vào [`TRANSITION_DAYS`] ngày vừa qua (gói `vn`: bóng cười cấm từ 01/01/2027, thuốc lá
+///   cần giấy phép lại từ 01/03/2027 và cấm trên sàn từ 01/07/2027). Hàng đang bán không còn đạt thì dừng bán.
 pub(crate) struct RefreshDocuments(pub(crate) Arc<CatalogService>);
+
+/// Đầu vào của job (lịch gửi `null`).
+#[derive(Debug, Default, Deserialize)]
+struct RefreshInput {
+    /// Làm ngay, không chờ giờ đầu ngày Việt Nam (chạy tay, test).
+    #[serde(default)]
+    any_hour: bool,
+}
+
+/// Cửa sổ ngày quét quy tắc đổi hiệu lực: job chạy mỗi ngày, cửa sổ rộng hơn để vài lượt lỡ (máy tắt, hàng đợi dồn)
+/// vẫn bắt kịp. Tính lại sản phẩm không đổi gì thì không ghi, nên quét lặp vô hại.
+const TRANSITION_DAYS: i64 = 7;
+
+/// Số sản phẩm tính lại trong một transaction ghi (transaction ngắn; SQLite khoá ghi cả database).
+const REFRESH_CHUNK: usize = 200;
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for RefreshDocuments {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        // Lịch chạy mỗi giờ (lịch của kernel chia khung theo UTC: lịch "mỗi ngày" chạy lúc 07:00 giờ Việt Nam, hàng bị
+        // cấm từ 00:00 vẫn bán thêm 7 giờ); chỉ lượt ở giờ đầu tiên của ngày Việt Nam làm việc. Chạy tay (`any_hour`)
+        // thì làm ngay.
+        let input: RefreshInput = serde_json::from_value(job.payload.clone()).unwrap_or_default();
+        if !input.any_hour && !crate::readiness::starts_legal_day(now()) {
+            return Ok(());
+        }
         // Job hệ thống quét cả database (handle mọi khách) để biết khách nào có sản phẩm có giấy tờ; `GROUP BY` thay
         // cho `DISTINCT`. Mỗi khách sau đó tính lại trên handle của chính khách đó.
         let rows: Vec<(TenantKey, Uuid)> = job
@@ -271,15 +299,85 @@ impl JobHandler for RefreshDocuments {
             .group_by(ProductDocumentRow::PRODUCT_ID)
             .all()
             .await?;
-        let mut by_tenant: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+        let mut by_tenant: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         for (tenant, product) in rows {
-            by_tenant.entry(tenant.as_uuid()).or_default().push(product);
+            by_tenant.entry(tenant.as_uuid()).or_default().insert(product);
+        }
+        // Danh mục (mọi khách) có quy tắc / thuộc tính bắt buộc vừa tới hay vừa hết ngày hiệu lực.
+        let today = crate::readiness::today();
+        let from = today.checked_sub_days(TRANSITION_DAYS).unwrap_or(today);
+        let in_window = |day: Date| day >= from && day <= today;
+        // Gói quy tắc dùng chung (database điều khiển) chỉ vài chục dòng: đọc hết rồi lọc ở đây.
+        let codes: Vec<String> = self
+            .0
+            .control
+            .read()
+            .find::<RestrictionRuleRow>()
+            .all()
+            .await?
+            .into_iter()
+            .filter(|rule| {
+                in_window(rule.effective_from) || rule.effective_to.is_some_and(in_window)
+            })
+            .map(|rule| rule.code)
+            .collect();
+        let all = job.all_tenants("categories whose rules change on a date, every tenant");
+        let mut categories: Vec<(TenantKey, Uuid)> = Vec::new();
+        if !codes.is_empty() {
+            categories.extend(
+                all.read()
+                    .find::<CategoryRestrictionRow>()
+                    .filter(CategoryRestrictionRow::RULE_CODE.is_in(codes))
+                    .select((
+                        CategoryRestrictionRow::TENANT_ID,
+                        CategoryRestrictionRow::CATEGORY_ID,
+                    ))
+                    .all()
+                    .await?,
+            );
+        }
+        let attributes: Vec<(TenantKey, Uuid, Date, Option<Date>)> = all
+            .read()
+            .find::<CategoryAttributeRow>()
+            .filter(CategoryAttributeRow::REQUIRED.eq(true))
+            .filter(
+                Cond::any()
+                    .with(CategoryAttributeRow::EFFECTIVE_FROM.gte(from))
+                    .with(CategoryAttributeRow::EFFECTIVE_TO.gte(Some(from))),
+            )
+            .select((
+                CategoryAttributeRow::TENANT_ID,
+                CategoryAttributeRow::CATEGORY_ID,
+                CategoryAttributeRow::EFFECTIVE_FROM,
+                CategoryAttributeRow::EFFECTIVE_TO,
+            ))
+            .all()
+            .await?;
+        categories.extend(
+            attributes
+                .into_iter()
+                .filter(|(_, _, starts, ends)| in_window(*starts) || ends.is_some_and(in_window))
+                .map(|(tenant, category, _, _)| (tenant, category)),
+        );
+        let mut changed: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+        for (tenant, category) in categories {
+            changed.entry(tenant.as_uuid()).or_default().insert(category);
+        }
+        for (tenant, categories) in changed {
+            let handle = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let products = by_tenant.entry(tenant).or_default();
+            for category in categories {
+                products.extend(self.0.products_below(&handle.db().read(), category).await?);
+            }
         }
         for (tenant, products) in by_tenant {
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
-            let transaction = tenant.db().begin_write().await?;
-            self.0.refresh_readiness(&transaction, &tenant, &products).await?;
-            transaction.commit().await?;
+            let products: Vec<Uuid> = products.into_iter().collect();
+            for chunk in products.chunks(REFRESH_CHUNK) {
+                let transaction = tenant.db().begin_write().await?;
+                self.0.refresh_readiness(&transaction, &tenant, chunk).await?;
+                transaction.commit().await?;
+            }
         }
         Ok(())
     }

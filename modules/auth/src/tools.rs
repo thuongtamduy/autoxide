@@ -574,6 +574,12 @@ mod tests {
     use crate::user::NewUser;
 
     fn state(services: &crate::testing::Services) -> Arc<HttpState> {
+        let guardrails = Arc::new(crate::guardrail::GuardrailService::new(
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(services.database.clone()),
+            autoxide_testkit::control_plane(&services.database, "auth"),
+            services.roles.catalog().clone(),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        ));
         Arc::new(HttpState {
             oauth: None,
             oidc: Arc::new(crate::oidc::OidcService {
@@ -632,6 +638,7 @@ mod tests {
             view_as: Arc::new(crate::view_as::ViewAsService {
                 roles: services.roles.clone(),
                 sessions: services.sessions.clone(),
+                guardrails: guardrails.clone(),
                 support: Arc::new(crate::support::SupportService {
                     databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                         services.database.clone(),
@@ -684,14 +691,7 @@ mod tests {
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 catalog: services.roles.catalog().clone(),
             }),
-            guardrails: Arc::new(crate::guardrail::GuardrailService::new(
-                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
-                    services.database.clone(),
-                ),
-                autoxide_testkit::control_plane(&services.database, "auth"),
-                services.roles.catalog().clone(),
-                autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            )),
+            guardrails,
             personal_data: services.personal_data.clone(),
             phone: services.phone.clone(),
             self_registration: false,

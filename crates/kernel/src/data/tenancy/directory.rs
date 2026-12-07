@@ -83,12 +83,14 @@ pub(crate) fn reason_problems(module: &str, reasons: &[CrossTenant]) -> Vec<Stri
 
 /// What a cross-tenant access was, for the label `kind` of `kernel_cross_tenant_access_total` (a small fixed set).
 #[derive(Clone, Copy)]
-enum Kind {
+pub(crate) enum Kind {
     Tenant,
     Platform,
     EveryTenant,
     EveryDatabase,
     FileStore,
+    /// `ControlPlane::sweep_all_tenants`: every tenant of the control database.
+    Sweep,
 }
 
 impl Kind {
@@ -99,7 +101,51 @@ impl Kind {
             Kind::EveryTenant => "every_tenant",
             Kind::EveryDatabase => "every_database",
             Kind::FileStore => "file_store",
+            Kind::Sweep => "sweep",
         }
+    }
+}
+
+/// The cross-tenant reasons a module declares, checked before each cross-tenant access. `any` (every reason
+/// accepted) is for the kernel's own handles and for handles a test builds by hand; a module's handles always carry
+/// the list from its manifest.
+#[derive(Clone)]
+pub(crate) struct DeclaredReasons(Option<Arc<[&'static str]>>);
+
+impl DeclaredReasons {
+    pub(crate) fn of(reasons: impl IntoIterator<Item = CrossTenant>) -> Self {
+        DeclaredReasons(Some(reasons.into_iter().map(|reason| reason.key).collect()))
+    }
+
+    pub(crate) fn any() -> Self {
+        DeclaredReasons(None)
+    }
+
+    // Mọi cửa xuyên khách đi qua đây: lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa), rồi đếm.
+    // `module` là `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
+    pub(crate) fn admit(
+        &self,
+        module: &'static str,
+        reason: &CrossTenant,
+        kind: Kind,
+    ) -> Result<(), Error> {
+        if let Some(declared) = &self.0
+            && !declared.contains(&reason.key)
+        {
+            return Err(Error::internal(format!(
+                "module `{module}` uses the cross-tenant reason `{}`, which it does not declare in \
+                 `Manifest::cross_tenant`",
+                reason.key
+            )));
+        }
+        metrics::counter!(
+            "kernel_cross_tenant_access_total",
+            "module" => module,
+            "kind" => kind.label()
+        )
+        .increment(1);
+        tracing::debug!(module, reason = reason.key, kind = kind.label(), "cross-tenant access");
+        Ok(())
     }
 }
 
@@ -109,7 +155,7 @@ impl Kind {
 pub struct TenantDirectory {
     registry: DatabaseRegistry,
     module: &'static str,
-    reasons: Arc<[&'static str]>,
+    reasons: DeclaredReasons,
 }
 
 impl std::fmt::Debug for TenantDirectory {
@@ -125,33 +171,11 @@ impl TenantDirectory {
         module: &'static str,
         reasons: impl IntoIterator<Item = CrossTenant>,
     ) -> Self {
-        let reasons = reasons.into_iter().map(|reason| reason.key).collect();
-        TenantDirectory { registry, module, reasons }
+        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
     }
 
-    // Mọi cửa đi qua đây: lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa), rồi đếm. `module` là
-    // `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
     fn admit(&self, reason: &CrossTenant, kind: Kind) -> Result<(), Error> {
-        if !self.reasons.contains(&reason.key) {
-            return Err(Error::internal(format!(
-                "module `{}` uses the cross-tenant reason `{}`, which it does not declare in \
-                 `Manifest::cross_tenant`",
-                self.module, reason.key
-            )));
-        }
-        metrics::counter!(
-            "kernel_cross_tenant_access_total",
-            "module" => self.module,
-            "kind" => kind.label()
-        )
-        .increment(1);
-        tracing::debug!(
-            module = self.module,
-            reason = reason.key,
-            kind = kind.label(),
-            "cross-tenant access"
-        );
-        Ok(())
+        self.reasons.admit(self.module, reason, kind)
     }
 
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several

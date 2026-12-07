@@ -403,6 +403,10 @@ impl CatalogService {
         self.outbox
             .record(&transaction, tenant, actor, events::category_subject(id), &event)
             .await?;
+        // Nhánh có tổ tiên mới: quy tắc hàng cấm / có điều kiện và thuộc tính bắt buộc của tổ tiên mới áp cho sản phẩm
+        // trong nhánh (của tổ tiên cũ thôi áp) — tính lại ngay, hàng không đạt dừng bán như khi gắn quy tắc trực tiếp.
+        let products = self.products_below(&transaction, id).await?;
+        self.refresh_readiness(&transaction, tenant, &products).await?;
         transaction.commit().await?;
         self.category_detail(tenant, id).await
     }

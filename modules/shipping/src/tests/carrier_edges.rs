@@ -173,78 +173,6 @@ async fn cap_nhat_cu_khong_keo_lui_giao_that_bai() {
     .unwrap();
 }
 
-/// Hãng chỉ hỏi định kỳ (không webhook): bọc hãng giả, đếm số lần bị hỏi hành trình.
-struct PollOnly {
-    inner: FakeCarrier,
-    tracked: std::sync::atomic::AtomicU64,
-}
-
-#[autoxide_kernel::async_trait]
-impl ShippingCarrier for PollOnly {
-    fn code(&self) -> &'static str {
-        "poll"
-    }
-    fn capabilities(&self) -> crate::api::CarrierCapabilities {
-        let mut capabilities = crate::api::CarrierCapabilities::all();
-        capabilities.webhooks = false;
-        capabilities
-    }
-    async fn check(&self, account: &CarrierAccount) -> Result<(), autoxide_kernel::error::Error> {
-        self.inner.check(account).await
-    }
-    async fn quote(
-        &self,
-        account: &CarrierAccount,
-        request: &crate::api::CarrierQuoteRequest,
-    ) -> Result<Vec<crate::api::CarrierRate>, autoxide_kernel::error::Error> {
-        self.inner.quote(account, request).await
-    }
-    async fn create_shipment(
-        &self,
-        account: &CarrierAccount,
-        request: &CarrierShipmentRequest,
-    ) -> Result<crate::api::CarrierShipment, autoxide_kernel::error::Error> {
-        self.inner.create_shipment(account, request).await
-    }
-    async fn find_by_reference(
-        &self,
-        account: &CarrierAccount,
-        reference: &str,
-    ) -> Result<Option<crate::api::CarrierShipment>, autoxide_kernel::error::Error> {
-        self.inner.find_by_reference(account, reference).await
-    }
-    async fn cancel(
-        &self,
-        account: &CarrierAccount,
-        tracking: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        self.inner.cancel(account, tracking).await
-    }
-    async fn label(
-        &self,
-        account: &CarrierAccount,
-        tracking: &str,
-    ) -> Result<crate::api::Label, autoxide_kernel::error::Error> {
-        self.inner.label(account, tracking).await
-    }
-    async fn track(
-        &self,
-        account: &CarrierAccount,
-        tracking: &str,
-    ) -> Result<Vec<crate::api::CarrierUpdate>, autoxide_kernel::error::Error> {
-        self.tracked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.track(account, tracking).await
-    }
-    fn parse_webhook(
-        &self,
-        account: &CarrierAccount,
-        headers: &autoxide_kernel::http::Headers,
-        body: &[u8],
-    ) -> Result<Vec<crate::api::CarrierUpdate>, autoxide_kernel::error::Error> {
-        self.inner.parse_webhook(account, headers, body)
-    }
-}
-
 /// Hơn 200 vận đơn đang đi của hãng có webhook (không cần hỏi) không chiếm hết lượt của lịch hỏi hành trình: vận
 /// đơn của hãng chỉ hỏi định kỳ vẫn được hỏi.
 #[tokio::test]
@@ -253,7 +181,7 @@ async fn lich_hoi_hanh_trinh_khong_bi_hang_co_webhook_chiem_cho() {
     use autoxide_kernel::job::{JobContext, JobHandler as _};
     TestDatabase::run(async |test| {
         let (app, tree, _fake, method, _) = carrier_shop(test, false).await;
-        let poll = Arc::new(PollOnly { inner: FakeCarrier::new(), tracked: Default::default() });
+        let poll = Arc::new(super::CountingCarrier::new("poll", false));
         app.api::<dyn crate::api::CarrierRegistry>().unwrap().register(poll.clone()).unwrap();
         let body = json!({"org_id": tree.chain.as_uuid(), "carrier_code": "poll", "name": "Poll",
                           "credentials": {"token": "t", "webhook_secret": "s"}});

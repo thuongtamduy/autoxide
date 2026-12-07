@@ -34,6 +34,9 @@ use crate::settings::method_name;
 
 /// Mã lý do khi một phương thức không dùng được.
 pub(crate) const WEIGHT_MISSING: &str = "shipping.weight_missing";
+
+/// Các lựa chọn một phương thức của hãng trả: (phí, nút nhận hàng, mã dịch vụ, số ngày giao ước tính).
+pub(crate) type CarrierOptions = Vec<(i64, Option<OrgId>, Option<String>, Option<(u16, u16)>)>;
 pub(crate) const NO_RATE: &str = "shipping.no_rate";
 pub(crate) const COUNTRY_NOT_SERVED: &str = "shipping.country_not_served";
 pub(crate) const NO_PICKUP_POINT: &str = "shipping.no_pickup_point";
@@ -274,6 +277,25 @@ impl ShippingService {
         tenant: &TenantContext,
         request: &QuoteRequest,
     ) -> Result<Quote, Error> {
+        self.quote_with(tenant, request, None).await
+    }
+
+    /// Báo giá cho ước tính công khai của client `client`: giá hãng qua [`crate::public_guard`].
+    pub(crate) async fn quote_public(
+        &self,
+        tenant: &TenantContext,
+        request: &QuoteRequest,
+        client: &str,
+    ) -> Result<Quote, Error> {
+        self.quote_with(tenant, request, Some(client)).await
+    }
+
+    async fn quote_with(
+        &self,
+        tenant: &TenantContext,
+        request: &QuoteRequest,
+        public: Option<&str>,
+    ) -> Result<Quote, Error> {
         check_items(&request.items)?;
         if !request.items.iter().any(|item| item.requires_shipping && item.quantity > 0) {
             return Ok(Quote::default());
@@ -327,7 +349,7 @@ impl ShippingService {
                             .push(UnavailableMethod::new(&method.code, COUNTRY_NOT_SERVED));
                         continue;
                     }
-                    match self.carrier_rates(tenant, &method, request, load).await {
+                    match self.carrier_rates(tenant, &method, request, load, public).await {
                         Ok(rates) if !rates.is_empty() => rates,
                         Ok(_) => {
                             quote.unavailable.push(UnavailableMethod::new(&method.code, NO_RATE));
@@ -516,14 +538,39 @@ impl ShippingService {
         method: &MethodRow,
         request: &QuoteRequest,
         load: Load,
-    ) -> Result<Vec<(i64, Option<OrgId>, Option<String>, Option<(u16, u16)>)>, Error> {
+        public: Option<&str>,
+    ) -> Result<CarrierOptions, Error> {
         let account_id = method.carrier_account_id.ok_or_else(errors::no_carrier)?;
+        let Some(destination) = request.destination.clone() else { return Ok(Vec::new()) };
+        let (length, width, height) = parcel_sides(&request.items);
+        // Ước tính công khai: dùng lại câu trả lời của hãng cho cùng câu hỏi, và giới hạn số lần hỏi hãng của mỗi
+        // client — người lạ không gọi API của hãng bằng tài khoản của khách tuỳ ý.
+        let cache_key = public.map(|_| {
+            format!(
+                "{}|{account_id}|{}|{}|{}|{}|{}|{length:?}x{width:?}x{height:?}|{}|{}",
+                tenant.id(),
+                method.service_code.as_deref().unwrap_or(""),
+                destination.country,
+                destination.province_code,
+                destination.commune_code,
+                load.chargeable_grams,
+                request.order_value.minor(),
+                request.order_value.currency().code(),
+            )
+        });
+        // Tài khoản hãng đọc trước bộ nhớ đệm: tài khoản vừa tắt không còn hiện giá cũ.
         let (row, account, carrier) = self.account(tenant, account_id).await?;
         if !row.active {
             return Err(errors::no_carrier());
         }
-        let Some(destination) = request.destination.clone() else { return Ok(Vec::new()) };
-        let (length, width, height) = parcel_sides(&request.items);
+        if let (Some(client), Some(key)) = (public, &cache_key) {
+            if let Some(options) = self.public_carrier.cached(key) {
+                return Ok(options);
+            }
+            if !self.public_carrier.allow(tenant, client).await? {
+                return Err(errors::estimate_busy());
+            }
+        }
         let parcel = crate::api::CarrierParcel::new(load.chargeable_grams.max(1))
             .dimensions(length, width, height);
         let ask =
@@ -543,11 +590,15 @@ impl ShippingService {
             }
         };
         let currency = request.order_value.currency();
-        Ok(rates
+        let options: CarrierOptions = rates
             .into_iter()
             .filter(|rate| rate.amount.currency() == currency)
             .map(|rate| (rate.amount.minor(), None, Some(rate.service_code), rate.estimated_days))
-            .collect())
+            .collect();
+        if let Some(key) = cache_key {
+            self.public_carrier.remember(key, options.clone());
+        }
+        Ok(options)
     }
 }
 

@@ -217,6 +217,18 @@ async fn duyet_xoa_han_hang_cho_va_event() {
         let reply = as_guest(&h.service, &client, reply).await.unwrap().comment.row.id;
         h.service.set_status(&h.tenant, &moderator, reply, Status::Published, None).await.unwrap();
         assert_eq!(counts(&h.database, POST).await, (2, 0));
+        // Gốc bị từ chối: trả lời của nó không còn công khai, kể cả khi hỏi thẳng ID của trả lời.
+        assert_eq!(h.service.public_comment(&h.tenant, reply).await.unwrap().row.id, reply);
+        h.service.set_status(&h.tenant, &moderator, id, Status::Rejected, None).await.unwrap();
+        assert_eq!(
+            h.service.public_comment(&h.tenant, reply).await.unwrap_err().code(),
+            "comments.not_found"
+        );
+        assert_eq!(
+            h.service.replies(&h.tenant, reply, &page(Order::Asc)).await.unwrap_err().code(),
+            "comments.not_found"
+        );
+        h.service.set_status(&h.tenant, &moderator, id, Status::Published, None).await.unwrap();
         assert_eq!(h.service.hard_delete(&h.tenant, &moderator, id).await.unwrap(), 2);
         assert_eq!(counts(&h.database, POST).await, (0, 0));
         assert_eq!(

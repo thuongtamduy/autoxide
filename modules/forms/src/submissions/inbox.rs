@@ -569,7 +569,7 @@ impl FormsService {
                     form_key,
                     org_id,
                     data: from_json(&row.data)?,
-                    consent: row.consent.as_deref().map(from_json).transpose()?,
+                    consent: consent_of(&row)?,
                     fields,
                     row,
                     masked: false,
@@ -689,6 +689,20 @@ fn checked_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
     autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
+}
+
+/// Bằng chứng đồng ý của bài, kèm dấu vết IP lấy từ cột của bài: chỉ giữ một bản, nên khi hạn lưu IP xoá cột thì
+/// bằng chứng cũng hết dấu vết IP (bản chép trong JSON trước đây sống mãi).
+fn consent_of(row: &submission::Model) -> Result<Option<Value>, Error> {
+    let Some(text) = row.consent.as_deref() else {
+        return Ok(None);
+    };
+    let mut consent: Value = from_json(text)?;
+    if let Some(object) = consent.as_object_mut() {
+        let fingerprint = row.ip_fingerprint.clone().map_or(Value::Null, Value::String);
+        object.insert("ip_fingerprint".to_owned(), fingerprint);
+    }
+    Ok(Some(consent))
 }
 
 /// Bài gửi đã che: mỗi câu trả lời thành `•••` (giữ khoá trường), email thành `a•••@example.com`.
