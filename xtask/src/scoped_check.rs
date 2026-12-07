@@ -11,7 +11,11 @@
 //!   `default_unit`. Chỗ có sẵn nằm trong [`BASELINE`], chỉ giảm; gỡ hết thì gỡ đường cũ khỏi kernel.
 //!
 //! Luật dạng văn bản trên code đã che comment / chuỗi / test (`source.rs`): lưới chặn lỗi vô ý, không phải trình
-//! biên dịch. Permission truyền qua biến (không phải tên hằng) không được nhận ra.
+//! biên dịch. Giới hạn: độ phủ tính theo CẢ crate — một lời kiểm theo nút ở bất kỳ đâu trong crate làm mọi
+//! `may_attempt(&X)` khác của crate qua, nên luật bắt crate hoàn toàn không kiểm theo nút, không bắt một đường phụ
+//! (tool, thao tác hàng loạt) quên kiểm — phần đó do test rò nhánh (`branch_leak_check`) và người rà. Permission
+//! truyền qua biến (không phải tên hằng) không được nhận ra. Với hằng `ScopedPermission`, `require` / `has` / `allows`
+//! (qua `.permission()`, `.into()`, `.name()`) luôn bị báo.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -44,7 +48,11 @@ const NODE_CHECKS: &[&str] = &[
     "home_org",
 ];
 /// Lời gọi chỉ hỏi "có ở đâu đó".
-const ATTEMPTS: &[&str] = &["require", "may_attempt", "has"];
+const ATTEMPTS: &[&str] =
+    &["require", "may_attempt", "has", "allows", "require_any", "require_any_named"];
+/// Trong số đó, những lời gọi `ScopedPermission` không có: gặp chúng với một `ScopedPermission` nghĩa là đã lách kiểu
+/// (`X.permission()`, `X.into()`, `X.name()`), luôn báo.
+const NOT_FOR_SCOPED: &[&str] = &["require", "has", "allows", "require_any", "require_any_named"];
 /// Nơi kernel định nghĩa chính các hàm này (không tính là chỗ gọi đường cũ).
 const DEFINITIONS: &str = "crates/kernel/src/security/access/";
 
@@ -74,8 +82,13 @@ fn crate_of(file: &str) -> Option<String> {
 fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
     let mut violations = Vec::new();
     let mut scoped = BTreeSet::new();
+    // Hằng khai bằng `ScopedPermission` (không phải đường cũ): không được qua `require` / `has` bằng cách lách kiểu.
+    let mut typed = BTreeSet::new();
     for (file, source) in files {
         for (name, legacy, at) in scoped_declarations(&source.code) {
+            if !legacy {
+                typed.insert(name.clone());
+            }
             if legacy && !file.starts_with(DEFINITIONS) {
                 violations.push(legacy_at(file, source, at, &format!(
                     "`{name}` is declared `Permission::new(..).scoped()`: declare it `ScopedPermission::new(..)`, \
@@ -96,12 +109,29 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
     for (file, source) in files {
         for attempt in ATTEMPTS {
             for (at, arguments) in method_calls(&source.code, attempt) {
-                let Some(name) = identifiers(arguments).last().cloned() else { continue };
-                if !scoped.contains(&name) || covered.contains(&name) {
-                    continue;
-                }
+                // Mọi tên trong đối số, không chỉ tên cuối: `require(&X.permission())` có tên cuối là `permission`.
+                let names = identifiers(arguments);
+                let bypass = NOT_FOR_SCOPED
+                    .contains(attempt)
+                    .then(|| names.iter().find(|name| typed.contains(*name)))
+                    .flatten();
+                let uncovered =
+                    names.iter().find(|name| scoped.contains(*name) && !covered.contains(*name));
+                let Some(name) = bypass.or(uncovered).cloned() else { continue };
                 let line = source.line_of(at);
                 if source.has_marker(line, MARKER) {
+                    continue;
+                }
+                if bypass.is_some() {
+                    violations.push(Violation {
+                        rule: RULE,
+                        location: format!("{file}:{line}"),
+                        message: format!(
+                            "`{name}` is a `ScopedPermission`, which has no `{attempt}` on purpose: holding it at \
+                             some unit says nothing about the record. Refuse early with `may_attempt`, and check \
+                             the record's unit with `require_at` / `require_write_at` / `check` / `scope`"
+                        ),
+                    });
                     continue;
                 }
                 violations.push(Violation {
@@ -340,6 +370,28 @@ mod tests {
             found.iter().filter(|(rule, _)| *rule == RULE).count(),
             2,
             "PLAIN is not scoped: {found:?}"
+        );
+    }
+
+    // Lách kiểu `ScopedPermission` để gọi `require` / `has` / `allows`: luôn bị báo, kể cả khi crate có kiểm theo nút.
+    #[test]
+    fn lach_kieu_scoped_permission_bi_bao() {
+        let service = "fn get(p: &Principal) -> R {\n    p.require(&READ.permission())?;\n    \
+                       p.has(&READ.into());\n    p.allows(READ.name());\n    p.require_at(db, &READ, t)\n}\n";
+        let found =
+            run(&[("modules/n/src/perms.rs", PERMISSIONS), ("modules/n/src/service.rs", service)]);
+        let lines: Vec<&str> = found
+            .iter()
+            .filter(|(rule, _)| *rule == RULE)
+            .map(|(_, location)| location.as_str())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "modules/n/src/service.rs:2",
+                "modules/n/src/service.rs:3",
+                "modules/n/src/service.rs:4"
+            ]
         );
     }
 

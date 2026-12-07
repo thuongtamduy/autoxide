@@ -297,6 +297,16 @@ const fn ends_with(text: &str, suffix: &str) -> bool {
 /// pub const NOTES_WRITE: ScopedPermission =
 ///     ScopedPermission::new("notes.write", "Create, change and delete notes.");
 /// ```
+///
+/// "Holds it somewhere" does not compile:
+///
+/// ```compile_fail
+/// use autoxide_kernel::access::{Principal, ScopedPermission};
+///
+/// const NOTES_WRITE: ScopedPermission = ScopedPermission::new("notes.write", "Write notes.");
+/// let principal = Principal::new(uuid::Uuid::nil(), ["notes.write".to_owned()]);
+/// principal.require(&NOTES_WRITE).unwrap();
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScopedPermission(Permission);
 
