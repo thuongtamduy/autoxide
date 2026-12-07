@@ -73,6 +73,7 @@ pub(crate) fn refund_exceeds(remaining: Money) -> Error {
         "ledger.refund_exceeds_payment",
         "The refund is more than what is left of the payment ({remaining}).",
     )
+    .with_param("remaining_minor", remaining.minor())
     .with_param("remaining", remaining)
 }
 

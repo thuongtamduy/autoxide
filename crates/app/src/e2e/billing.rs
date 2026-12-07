@@ -142,7 +142,7 @@ async fn ky_thanh_toan_thanh_hoa_don_tra_qua_cong_thi_da_tra() {
             Method::POST,
             "/plans/plans",
             "ops",
-            Some(json!({"code": "pro", "name": "Pro", "status": "active", "grace_days": 7, "suspend_days": 30, "retention_days": 90})),
+            Some(json!({"code": "pro", "name": "Pro", "status": "active", "trial_days": 14, "grace_days": 7, "suspend_days": 30, "retention_days": 90})),
         )
         .await;
         let plan_id = plan["data"]["id"].as_str().unwrap().to_owned();
@@ -150,12 +150,13 @@ async fn ky_thanh_toan_thanh_hoa_don_tra_qua_cong_thi_da_tra() {
         let plan = ok(&app, Method::POST, &format!("/plans/plans/{plan_id}/prices"), "ops", Some(price)).await;
         let price_id = plan["data"]["prices"][0]["id"].as_str().unwrap().to_owned();
         let acme = app.tenant("acme").await.unwrap().id();
+        // Dùng thử (không kỳ đầu): hết dùng thử chỉ còn kỳ gia hạn phải trả.
         ok(
             &app,
             Method::PUT,
             &format!("/plans/tenants/{acme}/subscription"),
             "ops",
-            Some(json!({"plan_id": plan_id, "price_id": price_id, "trial": false})),
+            Some(json!({"plan_id": plan_id, "price_id": price_id, "trial": true})),
         )
         .await;
         sql(&app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'").await;
