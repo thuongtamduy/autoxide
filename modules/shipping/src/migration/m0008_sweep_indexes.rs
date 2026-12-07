@@ -8,7 +8,7 @@ use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
 
-const DUE: &str = "shipping_shipments_due_idx";
+const DUE: &str = "shipping_shipments_due_sweep_idx";
 const INBOX: &str = "shipping_webhook_inbox_sweep_idx";
 const PARCEL: &str = "shipping_parcels_tracking_idx";
 
