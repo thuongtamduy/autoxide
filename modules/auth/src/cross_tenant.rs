@@ -8,7 +8,8 @@ use autoxide_kernel::tenancy::CrossTenant;
 pub(crate) const CLEANUP: CrossTenant = CrossTenant::new(
     "auth.cleanup",
     "The cleanup schedule (one job per database) deletes expired sign-in data of every tenant: refresh tokens, \
-     sign-in challenges, invitations, passkey ceremonies, OAuth tokens and clients, view-as sessions.",
+     sign-in challenges, one-time tokens of password resets and email checks, invitations, passkey ceremonies, \
+     OAuth tokens, clients and exchanged grants, view-as consents and sessions.",
 );
 
 /// Job quét lần kích hoạt role hết hạn của mọi khách trên một database, rồi ghi ở khách của từng lần.
