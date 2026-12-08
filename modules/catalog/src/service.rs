@@ -64,8 +64,9 @@ pub(crate) struct CatalogService {
     /// Nguồn giá sau giảm tự động, do `promotions` (đăng ký SAU `catalog`) công bố: kernel điền sau khi mọi module
     /// khởi động. `Later` giữ `Weak`, nên `promotions` giữ `catalog` mà không thành vòng tham chiếu.
     pub(crate) sale_prices: autoxide_kernel::module::Later<dyn crate::api::SalePriceSource>,
-    /// Điều kiện mở bán do `marketplace` cắm vào (bước 46).
-    pub(crate) listing_gate: std::sync::OnceLock<Arc<dyn crate::api::ListingGate>>,
+    /// Điều kiện mở bán do `marketplace` (đăng ký SAU `catalog`) công bố, kernel điền sau khi mọi module khởi
+    /// động; `Later` giữ `Weak` nên module sàn giữ `catalog` không thành vòng tham chiếu.
+    pub(crate) listing_gate: autoxide_kernel::module::Later<dyn crate::api::ListingGate>,
     /// `dyn KycGate` của `compliance` khi đã cài (đăng ký trước `catalog`): người bán trên sàn phải định danh
     /// trước khi mở bán (LG-3).
     pub(crate) kyc: Option<Arc<dyn autoxide_compliance::api::KycGate>>,
@@ -83,12 +84,6 @@ pub(crate) struct CatalogService {
     pub(crate) secrets: Arc<autoxide_kernel::secret::SecretKey>,
     /// Cấu hình theo khách (`catalog.locales`); `None` khi kernel không công bố.
     pub(crate) settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
-}
-
-impl crate::api::CatalogExtensions for CatalogService {
-    fn set_listing_gate(&self, gate: Arc<dyn crate::api::ListingGate>) -> bool {
-        self.listing_gate.set(gate).is_ok()
-    }
 }
 
 impl CatalogService {

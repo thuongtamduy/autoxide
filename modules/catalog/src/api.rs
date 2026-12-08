@@ -507,7 +507,9 @@ pub enum ListingDecision {
 }
 
 /// Listing condition set by another module (step 46: seller verified, product approved, category
-/// paperwork complete). `catalog` asks before moving a product to `active`, outside a transaction.
+/// paperwork complete). `catalog` asks before moving a product to `active`, outside a transaction. A module
+/// registered after `catalog` publishes it with `context.provide::<dyn ListingGate>(…)`; `catalog` reads it
+/// late (`context.later`), once every module has started. Only one gate may be published.
 #[autoxide_kernel::async_trait]
 pub trait ListingGate: Send + Sync {
     async fn can_publish(
@@ -515,16 +517,4 @@ pub trait ListingGate: Send + Sync {
         tenant: &TenantContext,
         candidate: &ListingCandidate,
     ) -> Result<ListingDecision, Error>;
-}
-
-/// Extension point for modules registered after `catalog`: obtain it with
-/// `context.require::<dyn CatalogExtensions>()` in `Module::start`.
-pub trait CatalogExtensions: Send + Sync {
-    /// Plugs in the listing condition (one condition; plugging a second keeps the first and returns `false`).
-    /// Has a default implementation (accepts nothing, returns `false`) so existing implementations — e.g.
-    /// fakes in other modules' tests — need no changes when the trait gains a function.
-    fn set_listing_gate(&self, gate: std::sync::Arc<dyn ListingGate>) -> bool {
-        let _ = gate;
-        false
-    }
 }

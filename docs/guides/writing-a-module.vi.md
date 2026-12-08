@@ -306,7 +306,7 @@ Các trait module hay gọi khác cũng có bản giả như vậy: `autoxide_no
 
 `autoxide_media::api::testing::FakeMedia` là thư viện media trong bộ nhớ: thêm item bằng `add(public)` / `add_with` / `insert`, `upload(user)` cho item do một người tải lên, `set_alt(id, locale, alt)`, `set_ai_image`, `remove`; ID nó không giữ thì không trả, như module `media` thật.
 
-`autoxide_catalog::api::testing::FakeCatalog` giữ biến thể (dựng bằng `variant(id, org)`, sửa phần test của bạn cần, rồi `insert_variant`), lịch sử giá theo biến thể (`set_price`, `push_price`, `set_price_history`; giá hiện tại và giá tham chiếu theo lịch sử đó như catalog thật), giá sàn, combo và giá hiển thị, và nhận nguồn giá giảm (`CatalogExtensions`).
+`autoxide_catalog::api::testing::FakeCatalog` giữ biến thể (dựng bằng `variant(id, org)`, sửa phần test của bạn cần, rồi `insert_variant`), lịch sử giá theo biến thể (`set_price`, `push_price`, `set_price_history`; giá hiện tại và giá tham chiếu theo lịch sử đó như catalog thật), giá sàn, combo và giá hiển thị, và không cần đăng ký nguồn giá giảm hay cổng mở bán (tự công bố `SalePriceSource` / `ListingGate`).
 
 ## 6. Luật của core, kiểm trên crate của bạn
 
