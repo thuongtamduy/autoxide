@@ -74,6 +74,10 @@ pub struct Database {
     // đọc — mỗi câu một lượt khứ hồi, không phải bọc `BEGIN` / `SET TRANSACTION READ ONLY` / `COMMIT` trên pool ghi.
     latest: DatabaseConnection,
     backend: DatabaseBackend,
+    // Số riêng của lần mở này trong tiến trình (mọi bản `clone` giữ cùng số): bộ nhớ trong tiến trình theo database
+    // (trạng thái kết nối đối tác vừa ghi) phân biệt hai database có cùng mã khách — test mở nhiều database, mỗi cái
+    // một khách mặc định cùng ID.
+    instance: u64,
     // Hàm `observe_statements` gắn vào; giữ thêm ở đây cho câu chạy thẳng trên sqlx (đọc có trần thời gian của SQLite,
     // `db::bounded`), không qua hàm gọi lại của SeaORM.
     observer: Option<StatementObserver>,
@@ -125,6 +129,7 @@ impl Database {
             write,
             latest,
             backend,
+            instance: next_instance(),
             observer: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
@@ -140,6 +145,7 @@ impl Database {
             write: DatabaseConnection::default(),
             latest: DatabaseConnection::default(),
             backend: DatabaseBackend::Sqlite,
+            instance: next_instance(),
             observer: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
@@ -162,6 +168,12 @@ impl Database {
         let write = Arc::clone(&observer);
         self.write.set_metric_callback(move |info| write(&info.statement.sql));
         self.observer = Some(StatementObserver(observer));
+    }
+
+    /// Which opening of a database this is, unique within the process and shared by every clone: lets in-process
+    /// memory keyed by database tell apart two databases holding the same tenant ID.
+    pub(crate) fn instance(&self) -> u64 {
+        self.instance
     }
 
     // Hàm theo dõi câu SQL, nếu có: cho câu chạy thẳng trên sqlx (`db::bounded`).
@@ -436,6 +448,12 @@ fn is_transient_code(code: &str) -> bool {
         // BUSY_SNAPSHOT, BUSY_TIMEOUT), 6 SQLITE_LOCKED.
         _ => code.parse::<u32>().is_ok_and(|code| matches!(code & 0xff, 5 | 6)),
     }
+}
+
+/// A new [`Database::instance`] number.
+fn next_instance() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Wait before run number `attempt + 1`: 10 ms, 20 ms, 40 ms, 80 ms... plus a random jitter up to the same
