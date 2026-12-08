@@ -272,3 +272,36 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index automations_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index automations_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0008_run_owner
+~ table automations_runs
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column rule_id uuid_text NOT NULL
+    column rule_version integer NOT NULL
+    column trigger_key varchar(200) NOT NULL
+    column event_id uuid_text NULL
+    column event_name varchar(128) NULL
+    column depth integer NOT NULL
+    column status varchar(24) NOT NULL
+    column cursor integer NOT NULL
+    column context text NOT NULL
+    column definition text NOT NULL
+    column steps text NOT NULL
+    column error_code varchar(128) NULL
+    column error_message text NULL
+    column approval_step integer NULL
+    column decided_by uuid_text NULL
+    column triggered_by uuid_text NULL
+    column resume_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column finished_at timestamp_with_timezone_text NULL
+    column rule_owner uuid_text NULL
+    UNIQUE index (auto) (id)
+    index automations_runs_created_sweep_idx (created_at)
+    index automations_runs_org_idx (tenant_id, org_id, id)
+    index automations_runs_owner_idx (tenant_id, rule_owner, id)
+    index automations_runs_rule_idx (tenant_id, rule_id, created_at)
+    index automations_runs_status_idx (tenant_id, status, id)
