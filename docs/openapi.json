@@ -170938,7 +170938,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the parent page is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the parent page is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "409": {
             "content": {
@@ -171202,7 +171202,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.delete`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.delete`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -171463,7 +171463,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -171620,7 +171620,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`, `content.not_owner`), or the plan lacks `content.ai_suggestions`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission (`permission_denied`, `content.not_owner`), or the plan lacks `content.ai_suggestions`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -171757,7 +171757,7 @@
                 }
               }
             },
-            "description": "Missing permission, or the plan lacks `content.ai_suggestions`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission, or the plan lacks `content.ai_suggestions`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172051,7 +172051,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.publish`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172197,7 +172197,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (or `content.publish` / `content.publish_own` for a published entry; code `permission_denied`), or the entry is not yours and you only have the `_own` permission (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (or `content.publish` / `content.publish_own` for a published entry; code `permission_denied`), or the entry is not yours and you only have the `_own` permission (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172309,7 +172309,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172515,7 +172515,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172659,7 +172659,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172831,7 +172831,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -172987,7 +172987,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page or the new parent is not yours and you only have `content.write_own` (code `content.not_owner`); or the page is published and you lack `content.publish`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page or the new parent is not yours and you only have `content.write_own` (code `content.not_owner`); or the page is published and you lack `content.publish`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -173280,7 +173280,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.publish` (or `content.publish_own`; code `permission_denied`), the entry is not yours and you only have `content.publish_own` (code `content.not_owner`), an editor archived it and you only have `content.publish_own` (code `content.archived`), or an API key sent `ai_reviewed` (code `content.ai_review_requires_human`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.publish` (or `content.publish_own`; code `permission_denied`), the entry is not yours and you only have `content.publish_own` (code `content.not_owner`), an editor archived it and you only have `content.publish_own` (code `content.archived`), or an API key sent `ai_reviewed` (code `content.ai_review_requires_human`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -173444,7 +173444,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -173586,7 +173586,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -173983,7 +173983,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -174313,7 +174313,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.publish`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -174552,7 +174552,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -174707,7 +174707,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (or `content.publish` / `content.publish_own` for a published entry; code `permission_denied`), or the entry is not yours and you only have the `_own` permission (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (or `content.publish` / `content.publish_own` for a published entry; code `permission_denied`), or the entry is not yours and you only have the `_own` permission (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -174844,7 +174844,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry (or its translation) is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry (or its translation) is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -175147,7 +175147,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry — or the translation of its parent page — is not yours and you only have `content.write_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry — or the translation of its parent page — is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -175283,7 +175283,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.publish`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -175428,7 +175428,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.publish` or `content.publish_own` (code `permission_denied`), or the entry is not yours and you only have `content.publish_own` (code `content.not_owner`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.publish` or `content.publish_own` (code `permission_denied`), or the entry is not yours and you only have `content.publish_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -179672,7 +179672,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.publish`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

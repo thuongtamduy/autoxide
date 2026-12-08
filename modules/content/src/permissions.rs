@@ -163,12 +163,11 @@ pub(crate) async fn parent_visible(
     if parent.status == "published" || owns(principal, parent) {
         return Ok(true);
     }
-    // Không có `content.read`: thấy được thứ mình viết được (phạm vi của chính việc viết quyết).
+    // Không có `content.read`: thấy được thứ mình viết được (phạm vi của chính việc viết quyết, theo luật ĐỌC —
+    // thấy không phải ghi). Nút đang khoá không đổi việc thấy: việc viết báo lỗi riêng.
     let need = if principal.has(&CONTENT_READ) { Need::Read } else { Need::Write };
-    match require_org(principal, tenant, parent, need).await {
+    match require_visible(principal, tenant, parent, need).await {
         Ok(()) => Ok(true),
-        // Nút đang khoá: vẫn thấy, chỉ không viết được — việc viết báo lỗi riêng.
-        Err(error) if error.code() == "org_frozen" => Ok(true),
         Err(error)
             if error.code() == "content.not_found"
                 || error.code() == "org_out_of_scope"
@@ -208,10 +207,12 @@ pub(crate) enum Need {
     Delete,
 }
 
-/// Đích kiểm quyền của mục: nút sở hữu và người tạo.
+/// Đích kiểm quyền của mục: nút sở hữu và người tạo. Mục là loại CÓ chủ: mục mất người tạo (tài khoản bị xoá,
+/// `created_by` NULL) là của không ai — độ sâu `own` không với tới, khớp điều kiện danh sách (lọc theo cột
+/// `created_by`), không như `unit` ở nút của grant.
 pub(crate) fn target(tenant: &TenantContext, entry: &Entry) -> OrgTarget {
     let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-    OrgTarget::new(org, entry.created_by)
+    OrgTarget::owned(org, entry.created_by)
 }
 
 /// Nút của website nút `org` và các nút cấp trên (gần nhất trước): thứ một trang của nút `org` được dùng
@@ -243,47 +244,75 @@ fn permission_for(principal: &Principal, need: Need) -> &'static Permission {
 /// permission thường (`require_write`, `require_publish`…). Không đọc được mục → 404
 /// `content.not_found` (không lộ mục tồn tại); đọc được mà không ghi được → 403
 /// `org_out_of_scope`. Việc ghi còn từ chối nút đang khoá (`org_frozen`).
+///
+/// Đọc và ghi theo hai luật của kernel: ĐỌC mục của mình (độ sâu `own`) được ở mọi nút; GHI (sửa, đăng, gỡ, xoá…)
+/// mục của mình chỉ khi nút của mục nằm trong nhánh của nút được cấp `own`. Kiểm này chạy trên kết nối đọc, không
+/// khoá (chỗ gọi có thể đang giữ transaction ghi; SQLite chỉ một kết nối ghi): service tự mở transaction ghi thì
+/// kiểm lại bên trong bằng [`require_write_in`].
 pub(crate) async fn require_org(
     principal: &Principal,
     tenant: &TenantContext,
     entry: &Entry,
     need: Need,
 ) -> Result<(), Error> {
-    let at = target(tenant, entry);
-    let db = tenant.db();
-    let read = &db.read();
-    let hidden = |error: Error| {
-        if error.code() == "org_out_of_scope" {
-            crate::service::entry_not_found(entry.id)
-        } else {
-            error
-        }
-    };
-    if need == Need::Read || !principal.has(&CONTENT_READ) {
-        // Không có `content.read`: chỉ phạm vi của chính việc này quyết thấy hay không.
-        let permission = permission_for(principal, need);
-        principal.require_at(read, permission, at).await.map_err(hidden)?;
-    } else {
-        principal.require_at(read, &CONTENT_READ, at).await.map_err(hidden)?;
-    }
+    require_visible(principal, tenant, entry, need).await?;
     if need == Need::Read {
         return Ok(());
     }
-    // Kiểm trên kết nối đọc, không khoá: chỗ gọi có thể đang giữ transaction ghi (SQLite chỉ một
-    // kết nối ghi). Tạo mục mới kiểm lại trong transaction (`require_write_at`).
     let permission = permission_for(principal, need);
-    principal.require_at(read, permission, at).await?;
-    autoxide_kernel::tenancy::OrgTree::ensure_writable_unlocked(read, tenant.id(), at.org).await
+    principal
+        .require_write_at_unlocked(&tenant.db().read(), permission, target(tenant, entry))
+        .await
 }
 
-/// Như [`require_org`] cho việc viết, TRONG transaction ghi `transaction` (tạo mục: nút do người
-/// tạo nêu, ngoài phạm vi → 403).
-pub(crate) async fn require_write_at<C: autoxide_kernel::db::Executor>(
+/// Như [`require_org`] nhưng theo luật ĐỌC, không xét nút khoá: lệnh chỉ đọc mà đòi permission của việc `need`
+/// (link xem trước bản nháp cần `content.write`). Mục của mình ở nút ngoài nhánh grant `own` vẫn xem được, như đọc nó
+/// qua API.
+pub(crate) async fn require_org_reading(
+    principal: &Principal,
+    tenant: &TenantContext,
+    entry: &Entry,
+    need: Need,
+) -> Result<(), Error> {
+    require_visible(principal, tenant, entry, need).await?;
+    let permission = permission_for(principal, need);
+    principal.require_at(&tenant.db().read(), permission, target(tenant, entry)).await
+}
+
+/// Phần "thấy được" của [`require_org`] (luật ĐỌC): không thấy → 404 `content.not_found`. Người có `content.read`
+/// thấy theo phạm vi của nó; người không có thấy theo phạm vi của chính việc `need`.
+async fn require_visible(
+    principal: &Principal,
+    tenant: &TenantContext,
+    entry: &Entry,
+    need: Need,
+) -> Result<(), Error> {
+    let permission = if need == Need::Read || !principal.has(&CONTENT_READ) {
+        permission_for(principal, need)
+    } else {
+        &CONTENT_READ
+    };
+    principal.require_at(&tenant.db().read(), permission, target(tenant, entry)).await.map_err(
+        |error| {
+            if error.code() == "org_out_of_scope" {
+                crate::service::entry_not_found(entry.id)
+            } else {
+                error
+            }
+        },
+    )
+}
+
+/// Luật GHI của việc `need` (không phải `Read`) trên mục `entry`, TRONG transaction ghi `transaction` (khoá nút,
+/// thấy bản mới nhất): độ sâu `own` chỉ trong nhánh của nút grant (403 `org_out_of_scope`), nút đang khoá → 403
+/// `org_frozen`. Tạo mục kiểm nút do người tạo nêu; lệnh sửa / đăng / xoá kiểm lại sau [`require_org`].
+pub(crate) async fn require_write_in<C: autoxide_kernel::db::Executor>(
     principal: &Principal,
     transaction: &C,
     tenant: &TenantContext,
     entry: &Entry,
+    need: Need,
 ) -> Result<(), Error> {
-    let permission = permission_for(principal, Need::Write);
+    let permission = permission_for(principal, need);
     principal.require_write_at(transaction, permission, target(tenant, entry)).await
 }

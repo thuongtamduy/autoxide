@@ -149,7 +149,14 @@ impl ContentService {
         for _ in 0..SLUG_ATTEMPTS {
             let transaction = tenant.db().begin_write().await?;
             // Nút của mục mới phải trong phạm vi viết của người tạo, và đang hoạt động (bước 34).
-            permissions::require_write_at(principal, &transaction, tenant, &candidate).await?;
+            permissions::require_write_in(
+                principal,
+                &transaction,
+                tenant,
+                &candidate,
+                permissions::Need::Write,
+            )
+            .await?;
             if let Some(parent) = candidate.parent_id {
                 // Khoá cây của ngôn ngữ (cùng khoá với xoá, chuyển, đăng) rồi kiểm lại trang cha
                 // trong transaction: không tạo được trang con dưới một trang đang bị xoá, và độ

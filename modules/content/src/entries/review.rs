@@ -34,6 +34,15 @@ impl ContentService {
         let now = now();
         let transaction = tenant.db().begin_write().await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Write,
+        )
+        .await?;
         let mut after = current.clone();
         if withdraw {
             after.review_requested_at = None;

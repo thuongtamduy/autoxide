@@ -193,7 +193,7 @@ pub(crate) async fn get_revision(
     responses(
         (status = 200, description = "The draft, now with the revision's fields.", body = Data<EntryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No such entry or revision; code `content.not_found` or `content.revision_not_found`.", body = Problem),
         (status = 409, description = "The revision's slug is now taken; code `content.slug_taken`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -314,7 +314,7 @@ pub(crate) async fn list_schedules(
     responses(
         (status = 201, description = "Scheduled.", body = Data<ScheduleResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "A schedule of this action is already pending; code `content.schedule_conflict`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -362,7 +362,7 @@ pub(crate) async fn create_schedule(
     responses(
         (status = 200, description = "Canceled.", body = Data<ScheduleResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No schedule has this id; code `content.schedule_not_found`.", body = Problem),
         (status = 409, description = "It already ran or was canceled; code `content.schedule_not_pending`.", body = Problem),
     )

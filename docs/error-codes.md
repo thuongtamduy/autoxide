@@ -713,6 +713,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="content.redirect_not_found"></a>`content.redirect_not_found` | [404](#status-404) | No redirect has the id `{id}`. | Không có chuyển hướng `{id}`. |
 | <a id="content.restricted"></a>`content.restricted` | [451](#status-451) | This content is hidden for now while a report of an infringement is handled. | Nội dung tạm ẩn do có phản ánh vi phạm đang được xử lý. |
 | <a id="content.revision_not_found"></a>`content.revision_not_found` | [404](#status-404) | This entry has no revision `{id}`. | Mục này không có revision `{id}`. |
+| <a id="content.schedule_blocked"></a>`content.schedule_blocked` | [403](#status-403) | The schedule did not run: the person who made it can no longer publish this entry, or its organization unit is not active. Schedule it again. | Lịch không chạy: người đặt lịch không còn được đăng mục này, hoặc đơn vị của mục đang bị khoá. Hãy đặt lịch lại. |
 | <a id="content.schedule_conflict"></a>`content.schedule_conflict` | [409](#status-409) | This entry already has a pending `{action}` schedule. Cancel it first. | Mục này đã có một lịch `{action}` đang chờ. Hãy huỷ lịch đó trước. |
 | <a id="content.schedule_not_found"></a>`content.schedule_not_found` | [404](#status-404) | No schedule has the id `{id}`. | Không có lịch `{id}`. |
 | <a id="content.schedule_not_pending"></a>`content.schedule_not_pending` | [409](#status-409) | The schedule already ran or was canceled. | Lịch này đã chạy hoặc đã bị huỷ. |

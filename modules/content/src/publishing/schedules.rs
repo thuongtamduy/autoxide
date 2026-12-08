@@ -154,6 +154,15 @@ impl ContentService {
         }
         let current =
             self.reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        crate::permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            crate::permissions::Need::Publish,
+        )
+        .await?;
         let pending = transaction
             .find::<Schedule>()
             .filter(Schedule::ENTRY_ID.eq(entry_id))
@@ -283,6 +292,14 @@ impl ContentService {
             if error.code() == "content.not_found" { schedule_not_found(id) } else { error }
         })?;
         let transaction = tenant.db().begin_write().await?;
+        crate::permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &entry,
+            crate::permissions::Need::Publish,
+        )
+        .await?;
         let canceled = set_schedule_status(&transaction, id, "canceled", None).await?;
         let Some(after) = canceled else {
             return Err(Error::conflict(
@@ -363,6 +380,35 @@ impl ContentService {
         }
     }
 
+    /// Người đặt lịch `row`, với quyền HIỆN TẠI, nếu họ còn được đăng `entry` (quyền đăng và phạm vi theo nút, luật
+    /// ghi; kiểm lại trong transaction). Không còn ai (tài khoản bị xoá, khoá) hay mất quyền:
+    /// `content.schedule_blocked`. App không có bộ xác thực (không có module `auth`): `None` — không có ai để tra,
+    /// chỉ còn kiểm nút đang hoạt động.
+    async fn schedule_requester(
+        &self,
+        tenant: &TenantContext,
+        row: &Schedule,
+        entry: &Entry,
+    ) -> Result<Option<Principal>, Error> {
+        if self.authenticator.is_none() {
+            return Ok(None);
+        }
+        let Some(user) = row.created_by else { return Err(schedule_blocked()) };
+        let Some(principal) = self.requester_now(tenant, user, None).await? else {
+            return Err(schedule_blocked());
+        };
+        principal.require(&CONTENT_PUBLISH).map_err(blocked_or)?;
+        crate::permissions::require_org(
+            &principal,
+            tenant,
+            entry,
+            crate::permissions::Need::Publish,
+        )
+        .await
+        .map_err(blocked_or)?;
+        Ok(Some(principal))
+    }
+
     async fn execute(
         &self,
         tenant: &TenantContext,
@@ -396,7 +442,28 @@ impl ContentService {
             }
             _ => None,
         };
+        let acting = self.schedule_requester(tenant, row, &entry).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Trong transaction (khoá nút, thấy cây mới nhất): người đặt vẫn được đăng ở nút của mục (luật ghi), và nút
+        // đang hoạt động. Không qua: lịch `failed`, không ghi gì.
+        let allowed = match &acting {
+            Some(principal) => {
+                crate::permissions::require_write_in(
+                    principal,
+                    &transaction,
+                    tenant,
+                    &entry,
+                    crate::permissions::Need::Publish,
+                )
+                .await
+            }
+            None => {
+                let org = crate::permissions::target(tenant, &entry).org;
+                autoxide_kernel::tenancy::OrgTree::ensure_writable(&transaction, tenant.id(), org)
+                    .await
+            }
+        };
+        allowed.map_err(blocked_or)?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Nhận lịch: chỉ một lần chạy qua được câu này.
         if set_schedule_status(&transaction, row.id, "succeeded", None).await?.is_none() {
@@ -647,4 +714,25 @@ fn schedule_summary(row: &Schedule, org_id: Option<Uuid>) -> ScheduleSnapshot {
 pub(crate) fn schedule_not_found(id: Uuid) -> Error {
     Error::not_found("content.schedule_not_found", "No schedule has the id `{id}`.")
         .with_param("id", id)
+}
+
+/// `content.schedule_blocked` (403): lịch không chạy vì người đặt không còn được đăng mục này (tài khoản bị xoá hay
+/// khoá, mất quyền, mục nằm ngoài nhánh của họ) hay nút của mục đang khoá.
+fn schedule_blocked() -> Error {
+    Error::forbidden(
+        "content.schedule_blocked",
+        "The schedule did not run: the person who made it can no longer publish this entry, or its organization unit is not active. Schedule it again.",
+    )
+}
+
+/// Lỗi quyền (thiếu permission, ngoài phạm vi, nút khoá, không thấy mục) thành `content.schedule_blocked`, để lịch
+/// kết thúc `failed`; lỗi khác (database) giữ nguyên để job thử lại.
+fn blocked_or(error: Error) -> Error {
+    if error.kind() == autoxide_kernel::error::ErrorKind::Forbidden
+        || error.code() == "content.not_found"
+    {
+        schedule_blocked()
+    } else {
+        error
+    }
 }

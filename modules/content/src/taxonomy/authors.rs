@@ -320,12 +320,22 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục trước khi xoá rồi chèn lại liên kết (xem `set_entry_terms`).
         let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        crate::permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &entry,
+            crate::permissions::Need::Write,
+        )
+        .await?;
         if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
             // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
             // đang công khai thì cần quyền đăng.
             crate::permissions::require_publish(principal, &entry)?;
-            crate::permissions::require_org(
+            crate::permissions::require_write_in(
                 principal,
+                &transaction,
                 tenant,
                 &entry,
                 crate::permissions::Need::Publish,
