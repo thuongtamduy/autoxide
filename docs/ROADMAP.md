@@ -923,9 +923,14 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
 - [x] Độ sâu quyền `own` phía ghi: tạo / dời / sửa / xoá bản ghi của mình chỉ trong nhánh của nút grant; phía đọc giữ
       nguyên; quản lý chia sẻ theo luật ghi (không tự chia `editor` để vượt); media, conversations, support chuyển sang
       luật ghi — xong 07/12 (kiểm độc lập 2 vòng đạt)
-- [ ] content: lệnh sửa / dời / đăng / xoá còn kiểm bằng luật đọc (`require_org` trong `permissions.rs`) — người có
-      `content.write` mức `own` sửa được bài của mình nằm ngoài nhánh; đổi sang `require_write_at_unlocked` /
-      `require_write_at` (vừa)
+- [x] content: lệnh sửa / dời / đăng / xoá kiểm bằng luật ghi; lịch đăng chạy bằng quyền lúc chạy của người đặt, giới
+      hạn bởi bản chụp; mẫu cài sẵn dùng chung nhưng vẫn xét nút — xong 08/12 (kiểm độc lập 2 vòng đạt)
+- [ ] content (thấp, theo sau): `not_owner` trả trước bước "thấy được" ở ~15 chỗ (lộ bài tồn tại); nhả edit-lock bị
+      chặn ở nút khoá; `work.rs:20` lọc không theo cột chủ; `shared/mod.rs`, `page_templates.rs` còn `OrgTarget::new`;
+      cột principal của `ai_turn` / `campaign_draft` và `ai_reviewed_by` không xoá khi xoá tài khoản; thứ tự khoá
+      `lock_tree`; `taxonomy/terms.rs` 902 dòng
+- [ ] content: mẫu trang cài sẵn nằm ở nút gốc — người chỉ có grant ở nhánh không thấy; muốn dùng chung cho nhánh thì
+      cài theo website hay coi gốc là dùng chung (cần quyết, thấp)
 - [ ] Luật ghi mới chặn cả nút đang khoá (`org_frozen`): ở cửa hàng đang khoá nhân viên không trả lời / đóng cuộc trò
       chuyện được trong khi người mua vẫn gửi tin; không xoá tay bản ghi âm ở nút đã lưu trữ — giữ, trừ khi chủ dự án
       muốn khác (ghi nhận)
@@ -941,8 +946,7 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
       `role/service/activation.rs` (~574) nhánh dự phòng `user_principal_at` đọc `read()`, không kiểm `is_active()` (thấp)
 - [ ] auth: `support/requests.rs` (~576) lượt quét lần cấp hỗ trợ commit "hết hạn" rồi mới mở khách đích bằng `?` —
       mở lỗi thì event mất, lượt dừng (thấp, có từ trước)
-- [ ] content: yêu cầu dịch không lưu bản chụp quyền — rào nút / rào bản ghi của key không áp lại lúc chạy, bước ghi vẫn
-      `with_all_permissions`; đóng hẳn cần cột bản chụp (migration)
+- [x] content: yêu cầu dịch lưu bản chụp quyền (cột `principal`), bước ghi chạy bằng quyền người yêu cầu — xong 08/12
 - [ ] content: test bộ xác thực lỗi (lượt kết thúc, không kẹt `queued`) và kiểm lại trước khi ghi của trang / chiến dịch
 - [ ] Nhân sự hỗ trợ / người khách cha xin việc AI: hiện luôn `requester_gone` vì `Authenticator` chỉ biết thành viên;
       muốn mở cần đường tra lần cấp trong trait (kernel)

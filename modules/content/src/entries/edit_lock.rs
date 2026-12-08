@@ -109,7 +109,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<EditLock, Error> {
-        self.require_editable(tenant, principal, id).await?;
+        let entry = self.require_editable(tenant, principal, id).await?;
         let now = now();
         let expires_at = now + Duration::from_secs(EDIT_LOCK_SECONDS);
         let row = EditLockRow {
@@ -121,6 +121,15 @@ impl ContentService {
             expires_at,
         };
         let transaction = tenant.db().begin_write().await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &entry,
+            permissions::Need::Write,
+        )
+        .await?;
         let inserted = transaction
             .insert(row.clone())
             .on_conflict_do_nothing([EditLockRow::TENANT_ID.key(), EditLockRow::ENTRY_ID.key()])
@@ -161,14 +170,18 @@ impl ContentService {
     }
 
     /// Nhả khoá sửa của mục `id`. Không có khoá hay khoá đã hết hạn: không làm gì. Người khác đang
-    /// giữ → 409 `content.edit_locked` (không nhả hộ người khác).
+    /// giữ → 409 `content.edit_locked` (không nhả hộ người khác). Chỉ xoá khoá của chính người gọi, không đổi mục: chỉ
+    /// cần thấy được mục (luật đọc) — nút đang khoá hay mục ngoài nhánh vẫn nhả được.
     pub(crate) async fn release_edit_lock(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        self.require_editable(tenant, principal, id).await?;
+        permissions::require_create(principal)?;
+        let entry = self.load_checked(tenant, id, None).await?;
+        permissions::require_org_reading(principal, tenant, &entry, permissions::Need::Write)
+            .await?;
         let transaction = tenant.db().begin_write().await?;
         let removed = transaction
             .delete::<EditLockRow>()
@@ -186,16 +199,17 @@ impl ContentService {
         }
     }
 
-    /// Mục `id` có và người gọi sửa được nó.
+    /// Mục `id` có và người gọi sửa được nó (thấy được trước, của mình sau: không lộ mục người gọi không thấy).
     async fn require_editable(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<(), Error> {
+    ) -> Result<crate::entries::Entry, Error> {
         permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, id, None).await?;
+        permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
         permissions::require_write(principal, &entry)?;
-        permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await
+        Ok(entry)
     }
 }

@@ -7,7 +7,7 @@
 pub(crate) mod public;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantTx};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -42,8 +42,10 @@ pub(crate) fn shared_section_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
+// Loại có chủ (`created_by`): độ sâu `own` chỉ với tới dòng của chính người gọi, dòng mất người tạo là của không ai —
+// khớp điều kiện danh sách (lọc theo cột chủ).
 fn target(row: &SharedSection) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(row.org_id), row.created_by)
+    OrgTarget::owned(OrgId::from_uuid(row.org_id), row.created_by)
 }
 
 impl ContentService {
@@ -58,7 +60,7 @@ impl ContentService {
         let scope = principal.scope(
             &CONTENT_READ,
             SharedSection::ORG_ID,
-            None::<Col<SharedSection, Uuid>>,
+            Some(SharedSection::CREATED_BY),
         )?;
         tenant.db().read().find::<SharedSection>().filter(scope).page(SharedSection::ID, page).await
     }
@@ -89,7 +91,9 @@ impl ContentService {
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
+        // Khu mới là của người tạo: luật ghi như sửa / xoá nó (`own` trong nhánh của grant).
+        let mine = OrgTarget::owned(org, Some(principal.user_id()));
+        principal.require_write_at(&transaction, &CONTENT_WRITE, mine).await?;
         let row = SharedSection {
             id: Uuid::now_v7(),
             tenant_id: tenant.id().into(),

@@ -181,8 +181,8 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| entry_not_found(source_id))?;
-        permissions::require_write(principal, &source)?;
         permissions::require_org(principal, tenant, &source, permissions::Need::Write).await?;
+        permissions::require_write(principal, &source)?;
         let mut problems = Vec::new();
         let target = self.check_locale(
             &self.languages(tenant).await?,

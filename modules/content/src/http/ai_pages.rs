@@ -105,7 +105,7 @@ async fn request(
     responses(
         (status = 202, description = "Queued.", body = Data<AiTurnResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`, `content.not_owner`), or the plan lacks `content.ai_suggestions`.", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`, `content.not_owner`), or the plan lacks `content.ai_suggestions`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 422, description = "The instruction is empty or too long, or the entry is a post; see `errors`.", body = Problem),
         (status = 503, description = "AI is off on this server; code `ai.disabled`.", body = Problem),
@@ -137,7 +137,7 @@ pub(crate) async fn compose_page(
     responses(
         (status = 202, description = "Queued.", body = Data<AiTurnResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission, or the plan lacks `content.ai_suggestions`.", body = Problem),
+        (status = 403, description = "Missing permission, or the plan lacks `content.ai_suggestions`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 422, description = "The instruction is invalid, or the page has no block layout yet; see `errors`.", body = Problem),
         (status = 503, description = "AI is off on this server; code `ai.disabled`.", body = Problem),

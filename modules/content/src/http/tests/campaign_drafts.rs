@@ -393,3 +393,46 @@ async fn bo_nhap_chien_dich_khong_chay_thay_nguoi_da_mat_quyen() {
     .await
     .unwrap();
 }
+
+/// Tài khoản bị khoá ĐÚNG lúc mô hình đang viết chữ banner: kiểm lại ngay trước khi ghi → kênh thất bại
+/// `content.ai_requester_gone`, không có banner nháp nào (mô hình đã được gọi).
+#[tokio::test]
+async fn bo_nhap_chien_dich_bi_khoa_trong_luc_mo_hinh_viet_thi_khong_ghi() {
+    TestDatabase::run(async |test| {
+        let promotion = Uuid::now_v7();
+        let users: Arc<std::sync::OnceLock<autoxide_testkit::FakeUsers>> = Arc::default();
+        let during = users.clone();
+        let calls = Arc::new(Mutex::new(0));
+        let counted = calls.clone();
+        let fake = FakeTextModel::new(move |prompt: &Prompt| {
+            if prompt.purpose == "content.ai_page" {
+                return Ok(layout());
+            }
+            *counted.lock().unwrap() += 1;
+            if let Some(users) = during.get() {
+                users.remove("admin");
+            }
+            // Chỉ kênh banner được xin: chỉ phần `banner`.
+            Ok(json!({"banner": copy("Giảm 20% cuối tháng")["banner"].clone()}))
+        });
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let app = campaign_app(test, fake, promotion, &sent, false).await;
+        assert!(users.set(app.users().clone()).is_ok());
+        let body = json!({"promotion_id": promotion, "channels": ["banner"], "banner_placement": "top_strip"});
+        let queued = send(&app, "POST", "/campaign-drafts", Some("admin"), &[], Some(body)).await;
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
+        let id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
+        run_jobs(&app).await;
+        assert_eq!(*calls.lock().unwrap(), 1, "the model wrote the copy");
+        app.users().set("admin", Principal::new(Uuid::from_u128(1), ADMIN.map(str::to_owned)));
+        let data = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("admin"), &[], None).await.json()["data"].clone();
+        assert_eq!(data["status"], "failed", "{data}");
+        assert_eq!(data["results"][0]["error_code"], "content.ai_requester_gone", "{data}");
+        assert_eq!(data["results"][0]["status"], "failed", "{data}");
+        let banners = send(&app, "GET", "/banners?limit=50", Some("admin"), &[], None).await;
+        assert_eq!(banners.status_code(), StatusCode::OK, "{}", banners.json());
+        assert_eq!(banners.json()["data"], json!([]), "no banner draft");
+    })
+    .await
+    .unwrap();
+}

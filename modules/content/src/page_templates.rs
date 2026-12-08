@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _};
+use autoxide_kernel::db::{Col, Cond, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
@@ -73,8 +73,10 @@ pub(crate) struct FromTemplate {
     pub org_id: Option<Uuid>,
 }
 
+// Loại có chủ (`created_by`): độ sâu `own` chỉ với tới dòng của chính người gọi, dòng mất người tạo là của không ai —
+// khớp điều kiện danh sách (lọc theo cột chủ).
 fn target(row: &PageTemplate) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(row.org_id), row.created_by)
+    OrgTarget::owned(OrgId::from_uuid(row.org_id), row.created_by)
 }
 
 impl ContentService {
@@ -88,13 +90,19 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<PageTemplate>, Error> {
         principal.require(&CONTENT_READ)?;
-        let scope = principal.scope(
+        let scope =
+            principal.scope(&CONTENT_READ, PageTemplate::ORG_ID, Some(PageTemplate::CREATED_BY))?;
+        // Mẫu cài sẵn (`preset_key`) dùng chung: không xét người tạo (độ sâu `own` như `unit`), vẫn xét nút — như kiểm
+        // từng mẫu (`find_page_template`).
+        let shared = principal.scope(
             &CONTENT_READ,
             PageTemplate::ORG_ID,
             None::<Col<PageTemplate, Uuid>>,
         )?;
+        let presets = Cond::all().with(shared).with(PageTemplate::PRESET_KEY.is_not_null());
+        let visible = Cond::any().with(scope).with(presets);
         let read = tenant.db().read();
-        let mut select = read.find::<PageTemplate>().filter(scope);
+        let mut select = read.find::<PageTemplate>().filter(visible);
         if let Some(industry) = industry {
             select = select.filter(PageTemplate::INDUSTRY.eq(industry.to_owned()));
         }
@@ -202,7 +210,9 @@ impl ContentService {
         }
         let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
+        // Mẫu mới là của người tạo: luật ghi như sửa / xoá nó (`own` trong nhánh của grant).
+        let mine = OrgTarget::owned(org, Some(principal.user_id()));
+        principal.require_write_at(&transaction, &CONTENT_WRITE, mine).await?;
         let row = PageTemplate {
             id: Uuid::now_v7(),
             tenant_id: tenant.id().into(),
@@ -296,7 +306,13 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| page_template_not_found(id))?;
-        principal.require_at(connection, &CONTENT_READ, target(&row)).await.map_err(|error| {
+        // Mẫu cài sẵn: dùng chung, không xét người tạo nhưng vẫn xét nút (như danh sách). Sửa / xoá vẫn kiểm luật ghi.
+        let at = if row.preset_key.is_some() {
+            OrgTarget::unowned(OrgId::from_uuid(row.org_id))
+        } else {
+            target(&row)
+        };
+        principal.require_at(connection, &CONTENT_READ, at).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { page_template_not_found(id) } else { error }
         })?;
         Ok(row)

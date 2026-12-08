@@ -300,6 +300,9 @@ async fn lich_dang_chay_dung_khach() {
     TestDatabase::run(async |test| {
         let (_app, content, a, b) = two_tenants(test, Arc::new(FakeEmbedder::disabled())).await;
         let ada = editor();
+        // Lịch chạy bằng quyền lúc chạy của người đặt: họ là thành viên của `b`.
+        let token = format!("{}@b", ada.user_id());
+        crate::testing::directory().set(&token, ada.clone().in_tenant(b.id()));
         let entry =
             content.create(&b, &ada.clone().in_tenant(b.id()), post("Later")).await.unwrap();
         let at = Timestamp::now() + Duration::from_hours(1);

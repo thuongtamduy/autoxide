@@ -18,8 +18,8 @@ impl ContentService {
     ) -> Result<Entry, Error> {
         permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
+        permissions::require_write(principal, &entry)?;
         check_version(&entry, expected)?;
         if entry.kind != Kind::Page.as_str() {
             return Err(invalid(vec![FieldError::new(
@@ -38,6 +38,25 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Write,
+        )
+        .await?;
+        if Status::of(&current) == Status::Published {
+            permissions::require_write_in(
+                principal,
+                &transaction,
+                tenant,
+                &current,
+                permissions::Need::Publish,
+            )
+            .await?;
+        }
         if let Some(parent) = parent {
             if let Some(row) =
                 transaction.find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
