@@ -277,7 +277,8 @@ async fn don_theo_lo() {
         // bảng cấp khách như khi module khởi động).
         autoxide_testkit::register_tenant_tables(&["demo_tokens"]);
         let one = tenant.db().begin_write().await.unwrap();
-        assert!(tokens.purge(&one, before).await.is_err());
+        let refused = tokens.purge(&one, before).await.unwrap_err();
+        assert!(format!("{refused:?}").contains("tenant guard"), "{refused:?}");
     })
     .await
     .unwrap();
