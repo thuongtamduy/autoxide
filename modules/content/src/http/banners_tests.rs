@@ -78,6 +78,9 @@ async fn vi_tri_va_banner_qua_rest() {
         let patched = send(&app, Method::PATCH, &format!("/banners/{}", ids[0]), admin, Some("*"), Some(json!({"subtitle": "today", "link": null}))).await;
         assert_eq!(patched.status_code(), StatusCode::OK, "{}", patched.text());
         assert_eq!(patched.json()["data"]["link"], Value::Null);
+        let listed = send(&app, Method::GET, "/banners", admin, None, None).await;
+        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.text());
+        assert_eq!(listed.json()["data"].as_array().map(Vec::len), Some(2), "{}", listed.text());
 
         let public = |query: &'static str| {
             let app = &app;
