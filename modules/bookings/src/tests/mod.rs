@@ -5,6 +5,8 @@
 mod bookings;
 mod guests;
 mod setup;
+mod step_up;
+mod sweeps;
 
 use autoxide_kernel::time::{Date, Duration, Timestamp};
 use std::collections::HashMap;

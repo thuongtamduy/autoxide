@@ -12,7 +12,7 @@ use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BUYER, Order, Shop, age_points, call, drain, shop};
+use super::{BUYER, Order, Shop, age_points, call, drain, move_rows, shop, shop_with_other_tenant};
 
 fn vnd(minor: i64) -> Money {
     Money::new(minor, Currency::parse("VND").unwrap())
@@ -645,6 +645,35 @@ async fn bao_gia_gio_biet_so_diem_toi_da_dung_duoc() {
         // Tiền tệ khác chương trình: không báo.
         let usd = Money::new(10_000, Currency::parse("USD").unwrap());
         assert!(tender.limit(&tenant, buyer, usd).await.unwrap().is_none());
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch hết hạn điểm quét mọi khách rồi xử lý trong đúng khách có điểm (không phải khách nền tảng).
+#[tokio::test]
+async fn het_han_diem_xu_ly_trong_dung_khach_cua_diem() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+
+    use crate::entity::points_entry;
+
+    TestDatabase::run(async |test| {
+        let shop = shop_with_other_tenant(test).await;
+        with_rule(&shop).await;
+        completed_order(&shop, 200_000).await;
+        age_points(&shop).await;
+        let other = TenantKey::new(shop.tenant("other").await.unwrap().id());
+        move_rows(&shop, other).await;
+        shop.run_job(crate::jobs::EXPIRE_POINTS).await;
+        let expired: Vec<(TenantKey, i64)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .find::<points_entry::Model>()
+            .filter(points_entry::Model::KIND.eq("expire".to_owned()))
+            .select((points_entry::Model::TENANT_ID, points_entry::Model::POINTS))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(expired, vec![(other, -20)]);
     })
     .await
     .unwrap();

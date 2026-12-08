@@ -874,9 +874,8 @@ async fn get_receipt(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ReceiptResponse>, Error> {
-    if !principal.may_attempt(&READ).is_ok() {
-        principal.may_attempt(&RECEIVE)?;
-    }
+    let wide = crate::permissions::holds(&principal, &READ);
+    principal.may_attempt(if wide { &READ } else { &RECEIVE })?;
     let receipt = service.get_receipt(&tenant, &principal, id).await?;
     Ok(Data { data: receipt.try_into()? })
 }

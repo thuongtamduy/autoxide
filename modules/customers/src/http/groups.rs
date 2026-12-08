@@ -59,7 +59,9 @@ pub(crate) async fn list_groups(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CustomerGroupResponse>, Error> {
-    if principal.may_attempt(&SEGMENTS_MANAGE).is_err() {
+    if crate::permissions::holds(&principal, &SEGMENTS_MANAGE) {
+        principal.may_attempt(&SEGMENTS_MANAGE)?;
+    } else {
         principal.may_attempt(&READ)?;
     }
     let page = service.list_groups(&tenant, &principal, &PageRequest::try_from(page)?).await?;
@@ -234,7 +236,9 @@ pub(crate) async fn preview_group(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CustomerGroupPreview>, Error> {
-    if principal.may_attempt(&SEGMENTS_MANAGE).is_err() {
+    if crate::permissions::holds(&principal, &SEGMENTS_MANAGE) {
+        principal.may_attempt(&SEGMENTS_MANAGE)?;
+    } else {
         principal.may_attempt(&READ)?;
     }
     let matching = service.preview_group(&tenant, &principal, id).await?;

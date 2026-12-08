@@ -190,3 +190,26 @@ async fn mcp_tools_mask_contact_and_share_services() {
     .await
     .unwrap();
 }
+
+/// Có quyền rộng (`customers.segments.manage`) mà phiên cần xác nhận lại: được hỏi xác nhận lại, không lặng lẽ rơi
+/// xuống quyền hẹp hơn (`customers.read`).
+#[tokio::test]
+async fn quyen_rong_can_xac_nhan_lai_thi_hoi_khong_roi_xuong_quyen_hep() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (_, group) = call(&shop, "POST", "/groups", "boss", Some(json!({"name": "Sỉ"}))).await;
+        let group = group["data"]["id"].as_str().unwrap().to_owned();
+        for uri in ["/groups".to_owned(), format!("/groups/{group}/preview")] {
+            let (status, problem) = call(&shop, "GET", &uri, "stale_segments", None).await;
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+                "{uri}: {problem}"
+            );
+        }
+        let (status, _) = call(&shop, "GET", "/groups", "reader", None).await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}

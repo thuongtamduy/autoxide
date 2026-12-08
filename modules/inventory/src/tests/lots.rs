@@ -370,3 +370,40 @@ async fn job_het_han_lo_khong_ket_boi_lo_loi() {
     .await
     .unwrap();
 }
+
+/// Lịch trừ lô quá hạn quét mọi khách rồi trừ trong đúng khách có lô (không phải khách nền tảng).
+#[tokio::test]
+async fn job_tru_lo_qua_han_xu_ly_trong_dung_khach_cua_lo() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+
+    use crate::entity::lot;
+
+    TestDatabase::run(async |test| {
+        let shop = super::shop_with(test, |builder, _| builder.tenant("other")).await;
+        let milk = shop.catalog.add(|variant| variant.lot_tracked = true);
+        let line = json!({"variant_id": milk, "quantity": 2, "reason_code": "found",
+                          "lot_code": "L-OLD", "expires_on": day(-1)});
+        let (status, made) = add(&shop, shop.tree.a.as_uuid(), line).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let other = TenantKey::new(shop.tenant("other").await.unwrap().id());
+        let all = autoxide_testkit::all_tenants(shop.database());
+        let write = all.begin_write().await.unwrap();
+        for record in crate::entity::records().into_iter().filter(|record| record.tenant) {
+            let statement = format!("UPDATE {} SET tenant_id = :moved_to", record.table);
+            write.sql(&statement).bind("moved_to", other).execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        expire_lots(&shop).await;
+        let found: Vec<(TenantKey, i64)> = all
+            .read()
+            .find::<lot::Model>()
+            .select((lot::Model::TENANT_ID, lot::Model::ON_HAND))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(found, vec![(other, 0)]);
+    })
+    .await
+    .unwrap();
+}

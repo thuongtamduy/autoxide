@@ -579,3 +579,35 @@ pub(crate) mod line_release {
         pub created_at: Timestamp,
     }
 }
+
+/// Mọi bảng của module (khai trong `Manifest::records`).
+pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    use autoxide_kernel::db::RecordInfo;
+    vec![
+        RecordInfo::of::<level::Model>(),
+        RecordInfo::of::<movement::Model>(),
+        RecordInfo::of::<adjustment::Model>(),
+        RecordInfo::of::<settings::Model>(),
+        RecordInfo::of::<source::Model>(),
+        RecordInfo::of::<reservation::Model>(),
+        RecordInfo::of::<reservation_line::Model>(),
+        RecordInfo::of::<fulfilment::Model>(),
+        RecordInfo::of::<restock::Model>(),
+        RecordInfo::of::<transfer::Model>(),
+        RecordInfo::of::<transfer_line::Model>(),
+        RecordInfo::of::<count::Model>(),
+        RecordInfo::of::<count_line::Model>(),
+        RecordInfo::of::<lot::Model>(),
+        RecordInfo::of::<serial::Model>(),
+        RecordInfo::of::<supplier::Model>(),
+        RecordInfo::of::<purchase_order::Model>(),
+        RecordInfo::of::<purchase_order_line::Model>(),
+        RecordInfo::of::<receipt::Model>(),
+        RecordInfo::of::<receipt_line::Model>(),
+        RecordInfo::of::<supplier_return::Model>(),
+        RecordInfo::of::<supplier_return_line::Model>(),
+        RecordInfo::of::<preorder_counter::Model>(),
+        RecordInfo::of::<restock_alert::Model>(),
+        RecordInfo::of::<line_release::Model>(),
+    ]
+}

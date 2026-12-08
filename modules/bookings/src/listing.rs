@@ -65,7 +65,7 @@ impl BookingsService {
         let mut wide = Cond::any();
         let mut viewer = false;
         for permission in [&BOOKINGS_MANAGE, &BOOKINGS_READ] {
-            if principal.may_attempt(permission).is_ok() {
+            if crate::permissions::holds(principal, permission) {
                 wide = wide.with(principal.scope(permission, booking::Model::ORG_ID, no_owner)?);
                 viewer = true;
             }

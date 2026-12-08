@@ -573,9 +573,8 @@ async fn get_count(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CountResponse>, Error> {
-    if !principal.may_attempt(&READ).is_ok() {
-        principal.may_attempt(&COUNT)?;
-    }
+    let wide = crate::permissions::holds(&principal, &READ);
+    principal.may_attempt(if wide { &READ } else { &COUNT })?;
     Ok(Data { data: service.get_count(&tenant, &principal, id).await?.into() })
 }
 

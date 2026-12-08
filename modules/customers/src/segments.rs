@@ -444,7 +444,7 @@ impl CustomersService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<group::Model>, Error> {
-        let permission = if principal.may_attempt(&SEGMENTS_MANAGE).is_ok() {
+        let permission = if crate::permissions::holds(principal, &SEGMENTS_MANAGE) {
             &SEGMENTS_MANAGE
         } else {
             &crate::permissions::READ
@@ -462,7 +462,7 @@ impl CustomersService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<u64, Error> {
-        let permission = if principal.may_attempt(&SEGMENTS_MANAGE).is_ok() {
+        let permission = if crate::permissions::holds(principal, &SEGMENTS_MANAGE) {
             &SEGMENTS_MANAGE
         } else {
             &crate::permissions::READ

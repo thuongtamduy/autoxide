@@ -3,7 +3,7 @@
 //! `principal.may_attempt(&…)` rồi service kiểm phạm vi ở nút kho (`require_at` / `require_write_at`);
 //! tool MCP khai `.requires(…)`.
 
-use autoxide_kernel::access::{Permission, ScopedPermission};
+use autoxide_kernel::access::{Permission, Principal, ScopedPermission};
 
 pub(crate) const READ: ScopedPermission = ScopedPermission::new(
     "inventory.read",
@@ -62,4 +62,12 @@ pub(crate) fn all() -> Vec<Permission> {
         PURCHASING_READ.permission(),
         PURCHASING_MANAGE.permission(),
     ]
+}
+
+/// Người gọi giữ `permission` ở đâu đó, CHƯA xét xác nhận lại (step-up): chỉ để chọn giữa quyền rộng và quyền hẹp.
+/// Nhánh được chọn kiểm tiếp bằng `may_attempt` / `scope` / `require_at`, nên phiên cũ cần xác nhận lại nhận
+/// `step_up_required` thay vì lặng lẽ rơi xuống quyền hẹp hơn.
+pub(crate) fn holds(principal: &Principal, permission: &ScopedPermission) -> bool {
+    // scoped-check: chỉ chọn nhánh quyền; nhánh được chọn kiểm tiếp theo nút (`scope` / `require_at`).
+    principal.has(&permission.permission())
 }

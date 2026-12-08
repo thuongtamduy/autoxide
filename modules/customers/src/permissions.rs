@@ -5,7 +5,7 @@
 //! (`Realm::Customer`) đăng nhập được nhưng không có permission nào, nên đường `/me` chỉ cần đăng
 //! nhập và chỉ chạm hồ sơ của chính người đó. Bỏ `customers.self` của đặc tả.
 
-use autoxide_kernel::access::{Permission, ScopedPermission};
+use autoxide_kernel::access::{Permission, Principal, ScopedPermission};
 
 pub(crate) const READ: ScopedPermission = ScopedPermission::new(
     "customers.read",
@@ -58,4 +58,12 @@ pub(crate) fn all() -> Vec<Permission> {
         ENGAGEMENT_MANAGE,
         STORED_VALUE_MANAGE,
     ]
+}
+
+/// Người gọi giữ `permission` ở đâu đó, CHƯA xét xác nhận lại (step-up): chỉ để chọn giữa quyền rộng và quyền hẹp.
+/// Nhánh được chọn kiểm tiếp bằng `may_attempt` / `scope` / `require_at`, nên phiên cũ cần xác nhận lại nhận
+/// `step_up_required` thay vì lặng lẽ rơi xuống quyền hẹp hơn.
+pub(crate) fn holds(principal: &Principal, permission: &ScopedPermission) -> bool {
+    // scoped-check: chỉ chọn nhánh quyền; nhánh được chọn kiểm tiếp theo nút (`scope` / `require_at`).
+    principal.has(&permission.permission())
 }

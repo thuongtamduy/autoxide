@@ -184,6 +184,15 @@ pub(crate) async fn shop(test: &TestDatabase) -> Shop {
 
 /// Như [`shop`], kèm biến cấu hình `settings`.
 pub(crate) async fn shop_with(test: &TestDatabase, settings: &[(&str, &str)]) -> Shop {
+    build_shop(test, settings, false).await
+}
+
+/// Như [`shop`], thêm một khách `other` trống (chế độ nhiều khách).
+pub(crate) async fn shop_with_other_tenant(test: &TestDatabase) -> Shop {
+    build_shop(test, &[], true).await
+}
+
+async fn build_shop(test: &TestDatabase, settings: &[(&str, &str)], other: bool) -> Shop {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let root = root_of(DEFAULT_TENANT);
     let tree = Tree { a: org(), b: org() };
@@ -203,6 +212,9 @@ pub(crate) async fn shop_with(test: &TestDatabase, settings: &[(&str, &str)]) ->
     let auth = Arc::new(Mutex::new(None));
     let all: Vec<(&str, Scope)> = ALL.iter().map(|name| (*name, Scope::Tenant)).collect();
     let mut builder = TestApp::builder(test);
+    if other {
+        builder = builder.tenant("other");
+    }
     for (name, value) in settings {
         builder = builder.setting(name, value);
     }
@@ -215,6 +227,7 @@ pub(crate) async fn shop_with(test: &TestDatabase, settings: &[(&str, &str)]) ->
             tree.a,
             &[("customers.read", Scope::Unit), ("customers.manage", Scope::Unit)],
         )
+        .principal("stale_segments", stale_segments())
         .principal("buyer", Principal::customer(Uuid::from_u128(BUYER)))
         .principal("buyer2", Principal::customer(Uuid::from_u128(102)))
         .principal("buyer3", Principal::customer(Uuid::from_u128(103)))
@@ -579,6 +592,26 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
     ) -> Result<Vec<autoxide_promotions::api::AutomaticPrice>, Error> {
         Ok(Vec::new())
     }
+}
+
+/// Người có `customers.segments.manage` (khách đánh dấu nhạy cảm, phiên chưa xác nhận lại) và `customers.read`.
+fn stale_segments() -> Principal {
+    use autoxide_kernel::unstable::access::StepUp;
+
+    let permissions = ["customers.segments.manage".to_owned(), "customers.read".to_owned()];
+    let step_up = StepUp::new(None, std::time::Duration::from_secs(900))
+        .with_marked(["customers.segments.manage".to_owned()]);
+    Principal::new(Uuid::from_u128(4), permissions).with_step_up(step_up)
+}
+
+/// Chuyển mọi dòng của `customers` sang khách `to`: dữ liệu chỉ còn ở khách đó.
+pub(crate) async fn move_rows(app: &TestApp, to: autoxide_kernel::db::TenantKey) {
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    for record in crate::entity::all().into_iter().filter(|record| record.tenant) {
+        let statement = format!("UPDATE {} SET tenant_id = :moved_to", record.table);
+        transaction.sql(&statement).bind("moved_to", to).execute().await.unwrap();
+    }
+    transaction.commit().await.unwrap();
 }
 
 /// Đẩy mốc hết hạn của mọi lô điểm và chỗ giữ về quá khứ (giả lập thời gian trôi).
