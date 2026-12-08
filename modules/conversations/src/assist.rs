@@ -237,6 +237,17 @@ impl ConversationsService {
         if before.auto_reply_paused && before.needs_agent {
             return Ok(before);
         }
+        self.mark_waiting(tenant, customer, &before).await
+    }
+
+    /// Phần ghi của [`handoff`](Self::handoff) trên `before` đã đọc: dừng trả lời tự động, chờ người, ghi event.
+    pub(crate) async fn mark_waiting(
+        &self,
+        tenant: &TenantContext,
+        customer: Uuid,
+        before: &Thread,
+    ) -> Result<Thread, Error> {
+        let id = before.id;
         let transaction = tenant.db().begin_write().await?;
         // Chỉ khi còn mở: cuộc bị đóng giữa lúc đọc và lúc ghi thì báo như đã đóng.
         let changed = transaction
@@ -252,8 +263,7 @@ impl ConversationsService {
             transaction.rollback().await?;
             return Err(thread_closed(id));
         }
-        let after =
-            self.record_update(&transaction, tenant, Actor::user(customer), &before).await?;
+        let after = self.record_update(&transaction, tenant, Actor::user(customer), before).await?;
         transaction.commit().await?;
         Ok(after)
     }

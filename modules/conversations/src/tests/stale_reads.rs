@@ -97,3 +97,49 @@ async fn gap_nhan_vien_lan_hai_sau_khi_nhan_vien_tra_loi() {
     .await
     .unwrap();
 }
+
+/// Cuộc bị đóng giữa lúc "Gặp nhân viên" đọc (còn mở) và lúc ghi: lần ghi không đổi gì, báo đã đóng, không ghi event.
+#[tokio::test]
+async fn gap_nhan_vien_dua_voi_dong_cuoc() {
+    TestDatabase::run(async |test| {
+        let h = harness(test).await;
+        let id = start(&h.app, "buyer", "Xin chào").await;
+        let tenant = h.app.default_tenant();
+        let service = service_of();
+        let buyer = Uuid::from_u128(BUYER);
+        let thread_id: Uuid = id.parse().unwrap();
+        // Bản `handoff` vừa đọc: còn mở.
+        let read = service.get_latest(&tenant, crate::service::Viewer::Customer(buyer), thread_id);
+        let before = read.await.unwrap();
+        let (status, body) =
+            call(&h.app, "POST", &format!("/me/threads/{id}/close"), "buyer", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let events = || async {
+            autoxide_testkit::all_tenants(h.app.database())
+                .read_latest()
+                .sql("SELECT name FROM conversations_events WHERE name = :name")
+                .bind("name", "conversations.thread_updated".to_owned())
+                .all::<(String,)>()
+                .await
+                .unwrap()
+                .len()
+        };
+        let updated = events().await;
+
+        let error = service.mark_waiting(&tenant, buyer, &before).await.unwrap_err();
+        assert_eq!(error.code(), "conversations.thread_closed");
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::thread::Model>()
+            .filter(crate::entity::thread::Model::ID.eq(thread_id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!row.needs_agent && !row.auto_reply_paused, "the closed conversation is unchanged");
+        assert_eq!(events().await, updated, "no event");
+    })
+    .await
+    .unwrap();
+}
