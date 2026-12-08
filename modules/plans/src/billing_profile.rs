@@ -171,9 +171,10 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<entity::Model>, Error> {
+        // Bản mới nhất: đọc lại ngay sau khi ghi, và hồ sơ quyết người mua trên hoá đơn / email nhắc (đọc dẫn tới ghi).
         self.control
             .tenant(tenant)
-            .read()
+            .read_latest()
             .find::<entity::Model>()
             .filter(entity::Model::TENANT_ID.eq(crate::service::key(tenant)))
             .one()

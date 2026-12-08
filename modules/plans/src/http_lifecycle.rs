@@ -144,7 +144,8 @@ async fn own_subscription(
     service: &PlansService,
     tenant: TenantId,
 ) -> Result<Data<SubscriptionResponse>, Error> {
-    let row = service.subscription(tenant).await?.ok_or_else(subscription_not_found)?;
+    // Sau lệnh ghi: bản mới nhất (bản sao đọc trễ không được biến lệnh đã thành công thành 404).
+    let row = service.written_subscription(tenant).await?.ok_or_else(subscription_not_found)?;
     Ok(Data { data: row.into() })
 }
 

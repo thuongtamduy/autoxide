@@ -662,10 +662,11 @@ impl PlansService {
     ) -> Result<billing_period::Model, Error> {
         let found = match tenant {
             // Kỳ của một khách: handle của khách đó (tự lọc khách).
+            // Bản mới nhất: kỳ vừa lập / vừa trả, và lệnh thu tiền quyết theo dòng này.
             Some(tenant) => {
                 self.control
                     .tenant(tenant)
-                    .read()
+                    .read_latest()
                     .find::<billing_period::Model>()
                     .filter(billing_period::Model::ID.eq(id))
                     .one()

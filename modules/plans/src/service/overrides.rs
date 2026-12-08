@@ -248,7 +248,7 @@ impl PlansService {
         };
         let mut ids: Vec<Uuid> = vec![base_id];
         ids.extend(addons.iter().map(|row| row.plan_id));
-        let mut grants = self.plan_grants(&ids).await?;
+        let mut grants = crate::service::plan_grants(&self.control.read(), &ids).await?;
         let base = grants.remove(&base_id).unwrap_or_default();
         let extras: Vec<(Grants, i64)> = addons
             .iter()

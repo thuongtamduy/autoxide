@@ -646,7 +646,8 @@ impl PlansService {
     /// Khách tự đổi / huỷ / tiếp tục thuê bao: thuê bao đang do cửa hàng thu tiền thì phải làm trong
     /// cửa hàng (`plans.store_billed`) — không thì "tiếp tục" thành gói không ai thu tiền.
     pub(crate) async fn ensure_not_store_billed(&self, tenant: TenantId) -> Result<(), Error> {
-        let read = self.control.tenant(tenant).read();
+        // Chốt chặn trước lệnh ghi: bản mới nhất (giao dịch vừa gắn mà bản sao chưa thấy vẫn phải chặn).
+        let read = self.control.tenant(tenant).read_latest();
         let bought = read
             .find::<purchase::Model>()
             .filter(purchase::Model::TENANT_ID.eq(key(tenant)))

@@ -591,3 +591,30 @@ async fn doi_soat_doc_ban_moi_nhat_khi_ban_sao_tre() {
     .await
     .unwrap();
 }
+
+/// Lệnh ghi đã thành công không bao giờ trả 404 vì đọc lại kết quả từ bản sao đọc trễ: tạo gói, thêm giá, gán gói, đổi
+/// gói, huỷ cuối kỳ, tiếp tục — mọi phản hồi mang đúng trạng thái vừa ghi dù bản sao ngừng theo kịp từ đầu.
+#[tokio::test]
+async fn lenh_ghi_tra_ket_qua_vua_ghi_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let basic = priced(&app, "basic", 99_000, 0).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        let assigned = assign_unpaid(&app, &basic, false).await;
+        assert_eq!(assigned["data"]["plan_id"], basic.0.as_str(), "{assigned}");
+        let body = json!({"plan_id": pro.0, "price_id": pro.1});
+        let changed =
+            ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
+        assert_eq!(changed["data"]["plan_id"], pro.0.as_str(), "{changed}");
+        let body = json!({"at_period_end": true});
+        let canceled =
+            ok(&app, Method::POST, "/plans/subscription/cancel", "owner", Some(body)).await;
+        assert_eq!(canceled["data"]["cancel_at_period_end"], true, "{canceled}");
+        let resumed = ok(&app, Method::POST, "/plans/subscription/resume", "owner", None).await;
+        assert_eq!(resumed["data"]["cancel_at_period_end"], false, "{resumed}");
+    })
+    .await
+    .unwrap();
+}
