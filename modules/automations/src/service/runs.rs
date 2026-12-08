@@ -9,7 +9,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::rules::{ACTIVE, target};
+use super::rules::{ACTIVE, Rule, target};
 use super::{Automations, human_required, now, run_not_found};
 use crate::definition::Action;
 use crate::entity::run;
@@ -61,10 +61,7 @@ impl Automations {
             .one()
             .await?
             .ok_or_else(|| run_not_found(id))?;
-        // Lần chạy không có chủ (người kích hoạt không phải chủ): xét theo nút của nó.
-        let target = autoxide_kernel::access::OrgTarget::unowned(
-            autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
-        );
+        let target = run_target(&read, &run).await?;
         principal.require_at(&read, &AUTOMATIONS_READ, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { run_not_found(id) } else { error }
         })?;
@@ -198,9 +195,7 @@ impl Automations {
     ) -> Result<Run, Error> {
         principal.may_attempt(&AUTOMATIONS_RUN)?;
         let run = self.get_run(tenant, principal, id).await?;
-        let target = autoxide_kernel::access::OrgTarget::unowned(
-            autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
-        );
+        let target = run_target(&tenant.db().read(), &run).await?;
         // Chạy lại / duyệt / từ chối là lệnh ghi; transaction đổi trạng thái (UPDATE có điều kiện) mở sau ở chỗ không
         // có `Principal`, nên kiểm luật ghi trước (nút đang khoá thì từ chối).
         principal.require_write_at_unlocked(&tenant.db().read(), &AUTOMATIONS_RUN, target).await?;
@@ -289,4 +284,17 @@ fn run_state(status: &str, expected: &str) -> Error {
     )
     .with_param("status", status.to_owned())
     .with_param("expected", expected.to_owned())
+}
+
+/// Đích kiểm quyền của lần chạy: nút của nó, chủ là người tạo luật (như `rules::target`), để độ sâu `own` chỉ tới
+/// lần chạy của luật mình tạo. Luật đã xoá: không có chủ (độ sâu `own` không tới).
+async fn run_target(
+    read: &autoxide_kernel::db::TenantRead<'_>,
+    run: &Run,
+) -> Result<autoxide_kernel::access::OrgTarget, Error> {
+    let rule = read.find::<Rule>().filter(Rule::ID.eq(run.rule_id)).one().await?;
+    Ok(autoxide_kernel::access::OrgTarget::owned(
+        autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
+        rule.map(|rule| rule.created_by),
+    ))
 }

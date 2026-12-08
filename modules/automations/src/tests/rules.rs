@@ -530,6 +530,14 @@ async fn do_sau_own_chi_toi_luat_minh_tao() {
             .await
             .unwrap_err();
         assert_eq!(error.code(), "automations.rule_not_found");
+        // Lần chạy của luật người khác cũng không tới (chủ của lần chạy là người tạo luật).
+        let run = harness
+            .service
+            .run_rule(&harness.tenant, &harness.owner, theirs.id, json!({}))
+            .await
+            .unwrap();
+        let error = harness.service.get_run(&harness.tenant, &nine, run.id).await.unwrap_err();
+        assert_eq!(error.code(), "automations.run_not_found");
         // Luật người 9 tự tạo: thấy, đọc được.
         let mine =
             harness.service.create_rule(&harness.tenant, &nine, input("Mine")).await.unwrap();

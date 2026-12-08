@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use autoxide_kernel::db::{
-    AllTenants, Col, Cond, Expr, Queries as _, TenantKey, TenantRead, count, count_distinct, sum,
+    AllTenants, Col, Cond, Expr, Queries as _, TenantKey, count, count_distinct, sum,
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
@@ -64,8 +64,9 @@ impl AnalyticsService {
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<usize, Error> {
+        // Danh sách khách và sự kiện thô dẫn tới lần ghi bảng gộp: đọc bản vừa commit, không bản sao có thể trễ.
         let tenants: Vec<(TenantKey,)> = all
-            .read()
+            .read_latest()
             .find::<EventRow>()
             .select((EventRow::TENANT_ID,))
             .group_by(EventRow::TENANT_ID)
@@ -95,7 +96,7 @@ impl AnalyticsService {
         now: Timestamp,
     ) -> Result<usize, Error> {
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         let raw_days: BTreeSet<String> = read
             .find::<EventRow>()
             .select((EventRow::DAY,))
@@ -130,7 +131,7 @@ impl AnalyticsService {
         now: Timestamp,
     ) -> Result<(), Error> {
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         let mut rows: Rows = BTreeMap::new();
         // Sự kiện của ngày (bộ lọc khách do handle thêm).
         let of_day = || read.find::<EventRow>().filter(EventRow::DAY.eq(day.to_owned()));
@@ -300,7 +301,7 @@ impl AnalyticsService {
 /// Lượt xem trang và khách theo (website, giá trị) của cột chữ NOT NULL `value` trong ngày `day`, thêm điều kiện
 /// `extra`.
 async fn by_value(
-    read: &TenantRead<'_>,
+    read: &autoxide_kernel::db::TenantLatest<'_>,
     day: &str,
     value: Col<EventRow, String>,
     extra: Cond<EventRow>,
