@@ -74,10 +74,6 @@ impl Job for RunSchedule {
     const KIND: &'static str = RUN;
 }
 
-/// Số lần chạy tối đa của job lịch: lỗi tạm thời (database, bộ xác thực bận) được thử lại; lần cuối vẫn lỗi thì lịch
-/// `failed` mang mã lỗi đó, không kẹt `scheduled` (lịch kẹt chặn mọi lịch mới cùng loại của mục).
-pub(crate) const RUN_ATTEMPTS: i32 = 8;
-
 pub(crate) struct Runner(pub Arc<ContentService>);
 
 #[autoxide_kernel::async_trait]
@@ -90,12 +86,18 @@ impl JobHandler for Runner {
             .ok_or_else(|| Error::internal("a content schedule job must belong to a tenant"))?;
         let input: RunSchedule = serde_json::from_value(job.payload.clone())
             .map_err(|error| Error::internal(format!("content schedule job payload: {error}")))?;
-        match self.0.run_schedule(tenant, input.schedule_id, now()).await {
-            Err(error) if job.attempt >= RUN_ATTEMPTS => {
-                tracing::warn!(schedule_id = %input.schedule_id, code = error.code(), "content schedule gave up");
-                self.0.fail_schedule(tenant, input.schedule_id, error.code()).await
-            }
-            other => other,
+        self.0.run_schedule(tenant, input.schedule_id, now()).await
+    }
+
+    // Job bỏ cuộc (lần cuối vẫn lỗi tạm thời — database, bộ xác thực —, quá giờ, panic, worker chết): lịch `failed`
+    // `content.schedule_gave_up`, không kẹt `scheduled` chặn mọi lịch mới cùng loại của mục.
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        let Some(tenant) = job.tenant.as_ref() else { return };
+        let Ok(input) = serde_json::from_value::<RunSchedule>(job.payload.clone()) else { return };
+        tracing::warn!(schedule_id = %input.schedule_id, error, "content schedule gave up");
+        let code = schedule_gave_up();
+        if let Err(failed) = self.0.fail_schedule(tenant, input.schedule_id, code.code()).await {
+            tracing::error!(schedule_id = %input.schedule_id, code = failed.code(), "content schedule could not be marked failed");
         }
     }
 }
@@ -217,7 +219,7 @@ impl ContentService {
         };
         transaction.insert(row.clone()).exec().await?;
         let job = RunSchedule { schedule_id: row.id };
-        let options = EnqueueOptions::default().run_at(run_at).max_attempts(RUN_ATTEMPTS);
+        let options = EnqueueOptions::default().run_at(run_at);
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
         let change = Change::created(schedule_summary(&row, current.org_id));
         self.outbox
@@ -405,12 +407,12 @@ impl ContentService {
         Ok(())
     }
 
-    /// Người đặt lịch `row`, với quyền thường trực HIỆN TẠI giới hạn bởi bản chụp lúc đặt (rào nút, rào bản ghi của
-    /// API key đã dùng; key bị thu hồi thì không còn ai), nếu họ còn được đăng `entry` (quyền đăng và phạm vi theo nút,
-    /// luật ghi; kiểm lại trong transaction). Khung giờ của membership không xét lúc chạy: giờ chạy do chính họ chọn,
-    /// lúc đặt đã xét. Không còn ai (tài khoản bị xoá, khoá; người vào khách bằng đường khác như hỗ trợ, khách cha)
-    /// hay mất quyền: `content.schedule_blocked`. App không có bộ xác thực (không có module `auth`): `None` — không có
-    /// ai để tra, chỉ còn kiểm nút đang hoạt động.
+    /// Người đặt lịch `row`, với quyền LÚC CHẠY giới hạn bởi bản chụp lúc đặt (`acting_principal`, như mọi việc chạy
+    /// thay người dùng: khung giờ của membership xét theo lúc chạy; rào nút, rào bản ghi của API key đã dùng áp lại;
+    /// key bị thu hồi thì không còn ai), nếu họ còn được đăng `entry` (quyền đăng và phạm vi theo nút, luật ghi; kiểm
+    /// lại trong transaction). Không còn ai (tài khoản bị xoá, khoá; người vào khách bằng đường khác như hỗ trợ, khách
+    /// cha), lịch không có bản chụp (đặt trước khi lưu nó), hay mất quyền: `content.schedule_blocked`. App không có bộ
+    /// xác thực (không có module `auth`): `None` — không có ai để tra, chỉ còn kiểm nút đang hoạt động.
     async fn schedule_requester(
         &self,
         tenant: &TenantContext,
@@ -420,13 +422,12 @@ impl ContentService {
         if self.authenticator.is_none() {
             return Ok(None);
         }
-        let principal = match (&row.principal, row.created_by) {
-            (Some(snapshot), Some(_)) => self.scheduled_principal(tenant, snapshot).await?,
-            // Lịch đặt trước khi lưu bản chụp: quyền thường trực của người đặt (không biết credential đã dùng).
-            (None, Some(user)) => self.requester(tenant, user, None, true).await?,
-            (_, None) => None,
+        let (Some(snapshot), Some(_)) = (&row.principal, row.created_by) else {
+            return Err(schedule_blocked());
         };
-        let Some(principal) = principal else { return Err(schedule_blocked()) };
+        let Some(principal) = self.acting_principal(tenant, snapshot).await? else {
+            return Err(schedule_blocked());
+        };
         principal.require(&CONTENT_PUBLISH).map_err(blocked_or)?;
         crate::permissions::require_org(
             &principal,
@@ -765,4 +766,12 @@ fn blocked_or(error: Error) -> Error {
     } else {
         error
     }
+}
+
+/// `content.schedule_gave_up`: mã ghi vào lịch khi job của nó bỏ cuộc sau nhiều lần lỗi tạm thời.
+fn schedule_gave_up() -> Error {
+    Error::unavailable(
+        "content.schedule_gave_up",
+        "The schedule did not run: it kept failing (the server or the sign-in service was unavailable). Schedule it again.",
+    )
 }

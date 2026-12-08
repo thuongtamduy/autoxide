@@ -157,12 +157,13 @@ async fn bo_xac_thuc_loi_thi_viec_ai_ket_thuc_failed() {
     .unwrap();
 }
 
-/// Lịch đăng khi bộ xác thực lỗi: lần đầu trả lỗi để job thử lại (lịch còn chờ); lần chạy cuối thì lịch `failed` mang
-/// mã lỗi đó — không kẹt `scheduled` chặn mọi lịch mới cùng loại.
+/// Lịch đăng khi bộ xác thực lỗi: mỗi lần chạy trả lỗi để job thử lại (lịch còn chờ); job bỏ cuộc (`gave_up`, hết lần
+/// thử, quá giờ hay worker chết) thì lịch `failed` `content.schedule_gave_up` — không kẹt `scheduled` chặn mọi lịch
+/// mới cùng loại.
 #[tokio::test]
-async fn bo_xac_thuc_loi_thi_lich_dang_ket_thuc_o_lan_cuoi() {
+async fn bo_xac_thuc_loi_thi_lich_dang_ket_thuc_khi_job_bo_cuoc() {
     TestDatabase::run(async |test| {
-        use crate::publishing::schedules::{Action, RUN, RUN_ATTEMPTS, RunSchedule, Runner};
+        use crate::publishing::schedules::{Action, RUN, RunSchedule, Runner};
         use autoxide_kernel::job::{JobContext, JobHandler};
         let ai = Arc::new(FakeTextModel::disabled());
         let (content, failing, database) = services(test, ai).await;
@@ -185,12 +186,14 @@ async fn bo_xac_thuc_loi_thi_lich_dang_ket_thuc_o_lan_cuoi() {
                 .data;
             (rows[0].status.clone(), rows[0].error_code.clone())
         };
-        let first = JobContext::for_tenant(tenant.clone(), RUN, payload.clone(), 1);
-        assert_eq!(failing.run(&first).await.unwrap_err().code(), "internal_error");
+        let job = JobContext::for_tenant(tenant.clone(), RUN, payload, 1);
+        assert_eq!(failing.run(&job).await.unwrap_err().code(), "internal_error");
         assert_eq!(status().await, ("scheduled".to_owned(), None));
-        let last = JobContext::for_tenant(tenant.clone(), RUN, payload, RUN_ATTEMPTS);
-        failing.run(&last).await.unwrap();
-        assert_eq!(status().await, ("failed".to_owned(), Some("internal_error".to_owned())));
+        failing.gave_up(&job, "internal_error").await;
+        assert_eq!(
+            status().await,
+            ("failed".to_owned(), Some("content.schedule_gave_up".to_owned()))
+        );
         assert_eq!(content.get(&tenant, &ada, entry.id).await.unwrap().status, "draft");
     })
     .await

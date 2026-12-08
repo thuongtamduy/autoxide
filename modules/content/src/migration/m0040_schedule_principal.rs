@@ -1,6 +1,6 @@
-//! Bản chụp quyền của người đặt lịch đăng (JSON của `PrincipalSnapshot`): lịch chạy bằng quyền thường trực của họ giới
-//! hạn bởi bản chụp — rào nút, rào bản ghi của API key đã dùng áp lại lúc chạy, key bị thu hồi thì lịch không chạy.
-//! Dòng cũ để `NULL`: lịch chạy bằng quyền thường trực của người đặt (không biết credential đã dùng).
+//! Bản chụp quyền của người đặt lịch đăng (JSON của `PrincipalSnapshot`): lịch chạy bằng quyền lúc chạy của họ giới
+//! hạn bởi bản chụp — rào nút, rào bản ghi của API key đã dùng áp lại, key bị thu hồi thì lịch không chạy. Dòng cũ để
+//! `NULL`: lịch không chạy (`content.schedule_blocked`), như yêu cầu dịch không có bản chụp.
 
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, Plan};
