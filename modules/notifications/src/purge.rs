@@ -41,7 +41,7 @@ impl NotificationsService {
 }
 
 /// Dọn theo hạn lưu trên cả database (mọi khách). `sweep` là handle quét mọi khách
-/// (`JobContext::all_tenants`): việc nền chủ ý không lọc khách, chỉ so cột thời gian của từng dòng. Dùng chung cho
+/// (`JobContext::sweep_all_tenants`): việc nền chủ ý không lọc khách, chỉ so cột thời gian của từng dòng. Dùng chung cho
 /// module bật (service) và tắt ([`DormantPurgeJob`]).
 async fn purge(
     config: &NotificationsConfig,
@@ -84,9 +84,7 @@ pub(crate) struct DormantPurgeJob(pub NotificationsConfig);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantPurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants(
-            "notifications past retention (module turned off), every tenant of the database",
-        );
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::PURGE)?;
         let Purged { blanked, expired, done } = purge(&self.0, sweep, now()).await?;
         tracing::info!(blanked, expired, done, "notifications purged (module turned off)");
         Ok(())
@@ -99,7 +97,7 @@ pub(crate) struct PurgeJob(pub Arc<NotificationsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("notifications past retention, every tenant of the database");
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::PURGE)?;
         let Purged { blanked, expired, done } = self.0.purge(sweep, now()).await?;
         tracing::info!(blanked, expired, done, "notifications purged");
         Ok(())

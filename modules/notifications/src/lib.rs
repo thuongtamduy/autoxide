@@ -12,6 +12,7 @@
 pub mod api;
 mod branding;
 mod config;
+mod cross_tenant;
 mod custom;
 mod delivery;
 mod entity;
@@ -96,6 +97,7 @@ impl Module for NotificationsModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
+        .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -120,7 +122,7 @@ impl Module for NotificationsModule {
         )?;
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(NotificationsService {
-            databases: context.kernel()?,
+            directory: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             kinds,

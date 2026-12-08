@@ -32,6 +32,10 @@ ledger.release_holds
 ledger.retry_refunds
 ledger.seal_entries
 mail.bounces_retention
+notifications.notifier
+notifications.platform_notice
+notifications.purge
+notifications.unsubscribe_link
 orders.complete_delivered
 orders.expire_pickups
 orders.expire_preorder_balances

@@ -19,7 +19,7 @@ use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, TenantAdmin};
+use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantDirectory};
 use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_kernel::unstable::zns::ZnsSender;
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,9 @@ impl Job for Deliver {
 }
 
 pub(crate) struct NotificationsService {
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác (chỉ với lý do khai ở `cross_tenant`): khách của link rút đồng ý, khách nền tảng và
+    /// mọi khách của thông báo nền tảng, khách mà `Notifier::notify` nêu bằng ID.
+    pub directory: TenantDirectory,
     pub outbox: Outbox,
     pub jobs: JobQueue,
     pub kinds: Arc<Kinds>,
@@ -219,11 +221,12 @@ struct Planned {
 }
 
 impl NotificationsService {
+    /// Ngữ cảnh của khách `id` mà module khác nêu khi gọi `Notifier::notify`.
     pub(crate) async fn tenant(
         &self,
         id: autoxide_kernel::tenancy::TenantId,
     ) -> Result<TenantContext, Error> {
-        self.databases.tenant(id).await
+        self.directory.open_other_tenant(id, &crate::cross_tenant::NOTIFIER).await
     }
 
     /// Gửi `notification` cho khách `tenant`: chọn kênh, ghi tin + job trong một transaction.
