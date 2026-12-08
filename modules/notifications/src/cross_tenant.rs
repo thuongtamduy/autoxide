@@ -25,11 +25,13 @@ pub(crate) const PLATFORM_NOTICE: CrossTenant = CrossTenant::new(
      active tenant, page by page.",
 );
 
-/// `Notifier::notify` của `api` nhận ID khách (G20 2b sẽ đổi sang ngữ cảnh khách).
+/// `Notifier::notify` của `api` nhận ID khách (G20 2b sẽ đổi sang ngữ cảnh khách): thường là khách người gọi đang
+/// làm, nhưng `plans` (từ ngữ cảnh nền tảng) báo quản trị viên của khách đăng ký gói.
 pub(crate) const NOTIFIER: CrossTenant = CrossTenant::new(
     "notifications.notifier",
-    "Other modules call `Notifier::notify` with the ID of the tenant they work in: the notification is written in \
-     the tenant of that ID.",
+    "Other modules call `Notifier::notify` with the ID of the tenant to notify: usually the tenant they work in, \
+     and for `plans`, working from the platform, the subscribing tenant whose administrators get a plan or limit \
+     notice. The notification is written in the tenant of that ID.",
 );
 
 /// Mọi lý do của module, cho `Manifest::cross_tenant`.
