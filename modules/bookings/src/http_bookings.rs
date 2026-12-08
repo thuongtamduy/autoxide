@@ -287,11 +287,11 @@ async fn list_bookings(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<BookingRecord>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require_any(&[
-        &crate::permissions::BOOKINGS_MANAGE,
-        &crate::permissions::BOOKINGS_READ,
-        &crate::permissions::BOOKINGS_STAFF,
-    ])?;
+    // Lớp HTTP đã đòi một trong ba permission (`permission = [...]`); service lọc theo nút của từng lịch.
+    principal
+        .may_attempt(&crate::permissions::BOOKINGS_MANAGE)
+        .or_else(|_| principal.may_attempt(&crate::permissions::BOOKINGS_READ))
+        .or_else(|_| principal.may_attempt(&crate::permissions::BOOKINGS_STAFF))?;
     let page = PageRequest::try_from(query)?;
     BookingRecord::page(service.list_bookings(&tenant, &principal, &filter.into(), &page).await?)
 }
@@ -323,7 +323,7 @@ async fn create_booking(
     principal: Principal,
     ValidJson(input): ValidJson<CreateBookingRequest>,
 ) -> Result<Created<BookingCreated>, Error> {
-    principal.require(&crate::permissions::BOOKINGS_MANAGE)?;
+    principal.may_attempt(&crate::permissions::BOOKINGS_MANAGE)?;
     let new = input.into_new();
     let booked = service.book(&tenant, Some(&principal), Origin::Shop, new).await?;
     let id = booked.booking.id;

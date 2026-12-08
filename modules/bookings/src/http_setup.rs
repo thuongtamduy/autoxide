@@ -371,7 +371,7 @@ async fn list_services(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<BookingService>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::SERVICES_MANAGE)?;
+    principal.may_attempt(&crate::permissions::SERVICES_MANAGE)?;
     let page = PageRequest::try_from(query)?;
     let page = service.list_services(&tenant, &principal, &page).await?;
     let data = page.data.into_iter().map(BookingService::from_view).collect::<Result<_, _>>()?;
@@ -392,7 +392,7 @@ async fn list_services(
         (status = 201, description = "Created; `Location` is the new service.", body = Data<BookingService>),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Missing permission `bookings.services.manage` at the unit (`permission_denied`, `org_out_of_scope`).", body = Problem),
-        (status = 422, description = "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `bookings.org_required` when you work in several units and gave no `org_id`.", body = Problem),
+        (status = 422, description = "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `org_required` when you work in several units and gave no `org_id`.", body = Problem),
     )
 )]
 async fn create_service(
@@ -519,7 +519,7 @@ async fn list_resources(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<BookingResource>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::SERVICES_MANAGE)?;
+    principal.may_attempt(&crate::permissions::SERVICES_MANAGE)?;
     let page = PageRequest::try_from(query)?;
     Ok(service.list_resources(&tenant, &principal, &page).await?.map(BookingResource::from))
 }
@@ -719,7 +719,7 @@ async fn list_exceptions(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<BookingException>, Error> {
     // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422.
-    principal.require(&crate::permissions::SERVICES_MANAGE)?;
+    principal.may_attempt(&crate::permissions::SERVICES_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let from = query.from.unwrap_or_else(Timestamp::now);
     let to = query.to.unwrap_or(from + Duration::from_hours(24 * 90));

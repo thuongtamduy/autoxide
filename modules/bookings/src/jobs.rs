@@ -10,6 +10,8 @@ use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::job::{Job, JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+
+use crate::cross_tenant;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -46,9 +48,10 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 impl BookingsService {
     /// Trả chỗ của mọi lịch `held` quá hạn trong `database` (tối đa 500 một lượt).
     pub(crate) async fn expire_due_holds(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
-        // tenant-scope: việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách.
+        // Việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách. Đọc bản vừa
+        // commit (`read_latest`): danh sách này dẫn tới lệnh ghi.
         let due: Vec<(TenantKey, Uuid)> = database
-            .read()
+            .read_latest()
             .find::<booking::Model>()
             .filter(booking::Model::STATUS.eq(HELD.to_owned()))
             .filter(booking::Model::HOLD_EXPIRES_AT.lte(Some(now())))
@@ -58,7 +61,13 @@ impl BookingsService {
             .await?;
         let mut expired = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant.as_uuid()),
+                    &cross_tenant::EXPIRE_HOLDS,
+                )
+                .await?;
             match self.expire(&tenant, id).await {
                 Ok(true) => expired += 1,
                 Ok(false) => {}
@@ -212,7 +221,8 @@ struct ExpireHolds(Arc<BookingsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireHolds {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_due_holds(&job.all_tenants("held bookings past their hold")).await.map(|_| ())
+        let sweep = job.sweep_all_tenants(&cross_tenant::EXPIRE_HOLDS)?;
+        self.0.expire_due_holds(&sweep).await.map(|_| ())
     }
 }
 

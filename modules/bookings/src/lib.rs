@@ -13,6 +13,7 @@ mod actions;
 pub mod api;
 mod availability;
 mod booking;
+mod cross_tenant;
 mod entity;
 mod events;
 mod guests;
@@ -69,11 +70,15 @@ impl Module for BookingsModule {
             Navigation::default()
                 .group(NavGroup::new("bookings", "Bookings", "calendar", 45))
                 .item(NavItem::new("bookings.calendar", "bookings", "Appointments", 10).permissions(
-                    &[permissions::BOOKINGS_MANAGE, permissions::BOOKINGS_READ, permissions::BOOKINGS_STAFF],
+                    &[
+                        permissions::BOOKINGS_MANAGE.permission(),
+                        permissions::BOOKINGS_READ.permission(),
+                        permissions::BOOKINGS_STAFF.permission(),
+                    ],
                 ))
                 .item(
                     NavItem::new("bookings.services", "bookings", "Services and staff", 20)
-                        .permissions(&[permissions::SERVICES_MANAGE]),
+                        .permissions(&[permissions::SERVICES_MANAGE.permission()]),
                 ),
         )
         .migrations(migration::all)
@@ -84,6 +89,7 @@ impl Module for BookingsModule {
         .tenant_settings([guests::CODE_SMS_TEMPLATE])
         .schedules(jobs::schedules().into_iter().chain(reminders::schedules()))
         .relocation(relocation::relocation())
+        .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -94,7 +100,7 @@ impl Module for BookingsModule {
                 orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             },
             jobs: context.kernel()?,
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),

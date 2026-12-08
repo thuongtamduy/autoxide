@@ -222,9 +222,9 @@ impl BookingsService {
     ) -> Result<Booking, Error> {
         // Kiểm permission trước khi tra lịch: người không có quyền nhận 403, không phải 404.
         match action {
-            Action::Confirm => principal.require(&BOOKINGS_MANAGE)?,
-            _ if principal.has(&BOOKINGS_STAFF) => {}
-            _ => principal.require(&BOOKINGS_MANAGE)?,
+            Action::Confirm => principal.may_attempt(&BOOKINGS_MANAGE)?,
+            _ if principal.may_attempt(&BOOKINGS_STAFF).is_ok() => {}
+            _ => principal.may_attempt(&BOOKINGS_MANAGE)?,
         }
         let caller = Caller::Principal(principal);
         let row = Self::booking_row(&tenant.db().read(), id).await?;

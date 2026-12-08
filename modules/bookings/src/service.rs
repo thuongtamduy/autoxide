@@ -4,10 +4,10 @@
 //! Dữ liệu theo khách (bước 33) và theo nút (bước 34): mọi truy vấn đi qua `tenant.db()` (lớp `db` tự lọc khách); lệnh ghi
 //! kiểm `require_write_at` TRONG transaction ghi; bản ghi ngoài phạm vi đọc báo như không có (404).
 
-use autoxide_kernel::access::{OrgTarget, Principal, Scope};
-use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::access::OrgTarget;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -18,7 +18,9 @@ pub(crate) struct BookingsService {
     pub outbox: Outbox,
     pub settings: Settings,
     pub jobs: autoxide_kernel::job::JobQueue,
-    pub databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    /// Cửa sang khách khác của `bookings`: chỉ cho các lịch quét mọi khách mở khách của từng lịch tìm được
+    /// (lý do ở `cross_tenant`).
+    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     pub ledger: Option<std::sync::Arc<dyn autoxide_ledger::api::Ledger>>,
     pub notifier: Option<std::sync::Arc<dyn autoxide_notifications::api::Notifier>>,
     pub sms: Option<std::sync::Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
@@ -35,32 +37,9 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Nút của bản ghi mới khi người tạo không nêu: gốc nếu có `permission` cho cả khách; nút duy nhất
-/// nếu mọi grant ở một nút; nhiều nút thì phải chọn (`bookings.org_required`).
-pub(crate) fn default_org(
-    tenant: &TenantContext,
-    principal: &Principal,
-    permission: &autoxide_kernel::access::Permission,
-) -> Result<OrgId, Error> {
-    let grants = principal.grants(permission);
-    if grants.is_empty() || grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-        return Ok(root_of(tenant.id()));
-    }
-    let first = grants[0].org;
-    if grants.iter().all(|grant| grant.org == first) {
-        return Ok(first);
-    }
-    Err(Error::new(
-        ErrorKind::Validation,
-        "bookings.org_required",
-        "You work in several organization units: give `org_id`.",
-    )
-    .with_field(FieldError::new("org_id", "required", "choose the organization unit")))
-}
-
-/// Đích kiểm quyền của bản ghi ở nút `org`.
+/// Đích kiểm quyền của bản ghi ở nút `org` (bản ghi của module không có cột chủ).
 pub(crate) fn at(org: Uuid) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(org), None)
+    OrgTarget::unowned(OrgId::from_uuid(org))
 }
 
 /// Lỗi "ngoài phạm vi" của lệnh đọc thành `not_found` (không lộ bản ghi tồn tại).

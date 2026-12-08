@@ -140,6 +140,35 @@ async fn nhac_lich_khong_gui_hai_lan() {
     .unwrap();
 }
 
+/// Lượt nhắc đọc bản vừa commit (`read_latest`), không đọc bản sao đọc trễ: lịch vừa đổi giờ được nhắc theo giờ
+/// mới, lịch vừa huỷ không được nhắc, dù bản sao còn giữ bản cũ.
+#[tokio::test]
+async fn nhac_lich_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let shop = &setup.shop;
+        let book = async |minutes: i64| {
+            let body = json!({"service_id": setup.service, "starts_at": in_minutes(minutes), "customer": {"name": "Ann"}});
+            let (status, booked) =
+                call(shop, "POST", "/bookings/public/bookings", Some("ann"), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{booked}");
+            booked["data"]["booking"]["id"].as_str().unwrap().to_owned()
+        };
+        let moved = book(90).await;
+        let cancelled = book(60).await;
+        test.freeze_reads(shop.database()).await.unwrap();
+        let later = in_minutes(100);
+        admin(shop, "POST", &format!("/bookings/bookings/{moved}/reschedule"), Some(json!({"starts_at": later})), StatusCode::OK).await;
+        admin(shop, "POST", &format!("/bookings/bookings/{cancelled}/cancel"), Some(json!({})), StatusCode::OK).await;
+        remind_now(shop).await;
+        let sent = setup.notifier.calls();
+        assert_eq!(sent.len(), 1, "only the rescheduled booking: {sent:?}");
+        assert_eq!(sent[0].dedupe_key, format!("bookings.reminder:{moved}:2h:{}", later.as_unix_seconds()));
+    })
+    .await
+    .unwrap();
+}
+
 /// Nhiều lịch tới hạn hơn một lượt đọc (test: 2 lịch mỗi lượt): job đi hết mọi lượt, lịch đã nhắc không chiếm
 /// chỗ — mọi lịch đều được nhắc, mỗi lịch một lần (trước đây lượt đọc 500 dòng không sắp, không bỏ lịch đã nhắc nên
 /// phần sau không bao giờ tới lượt).
