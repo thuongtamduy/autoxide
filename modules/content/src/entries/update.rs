@@ -15,8 +15,11 @@ impl ContentService {
         save_revision: bool,
         expected: Option<Timestamp>,
     ) -> Result<Entry, Error> {
-        let revise =
-            Revise { forced: save_revision.then_some(Reason::ExplicitSave), restored_from: None };
+        let revise = Revise {
+            forced: save_revision.then_some(Reason::ExplicitSave),
+            restored_from: None,
+            turn: None,
+        };
         self.update_inner(tenant, principal, id, fields, revise, expected).await
     }
 
@@ -30,7 +33,7 @@ impl ContentService {
         revise: Revise,
         expected: Option<Timestamp>,
     ) -> Result<Entry, Error> {
-        let Revise { forced, restored_from } = revise;
+        let Revise { forced, restored_from, turn } = revise;
         permissions::require_create(principal)?;
         let before = tenant
             .db()
@@ -99,6 +102,9 @@ impl ContentService {
             permissions::Need::Write,
         )
         .await?;
+        if let Some(turn) = turn {
+            crate::ai::pages::require_queued(&transaction, turn).await?;
+        }
         if slug_changed && slug_taken(&transaction, &candidate).await? {
             return Err(slug_conflict(&candidate.slug));
         }

@@ -484,3 +484,125 @@ async fn bo_nhap_chien_dich_kiem_lai_quyen_truoc_khi_ghi() {
     .await
     .unwrap();
 }
+
+/// Bộ xác thực của job (thay bộ của app): lần tra thứ `at` xoá tài khoản (event `privacy::USER_DELETED` qua một
+/// service trên cùng database), rồi vẫn trả người đó — như tài khoản bị xoá ngay SAU lần kiểm lại trước khi ghi.
+struct DeletesAt {
+    users: autoxide_testkit::FakeUsers,
+    forget: Mutex<Option<Arc<crate::service::ContentService>>>,
+    calls: std::sync::atomic::AtomicUsize,
+    at: usize,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::unstable::access::Authenticator for DeletesAt {
+    async fn authenticate(
+        &self,
+        token: Option<&str>,
+        hint: &autoxide_kernel::unstable::tenancy::TenantHint,
+    ) -> Result<Principal, Error> {
+        self.users.authenticator().authenticate(token, hint).await
+    }
+
+    async fn principal_of(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.users.authenticator().principal_of(tenant, user).await
+    }
+
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        use autoxide_kernel::event::EventHandler as _;
+        let found = self.users.authenticator().acting_principal_of(tenant, user).await?;
+        if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == self.at {
+            let forget = self.forget.lock().unwrap().clone();
+            if let Some(forget) = forget {
+                let deleted = autoxide_kernel::event::Delivered::new(
+                    tenant.clone(),
+                    "auth",
+                    autoxide_kernel::privacy::USER_DELETED.to_owned(),
+                    json!({"before": {"id": user}}),
+                );
+                forget.handle(&deleted).await?;
+            }
+        }
+        Ok(found)
+    }
+
+    async fn credential_active(&self, tenant: &TenantContext, key: Uuid) -> Result<bool, Error> {
+        self.users.authenticator().credential_active(tenant, key).await
+    }
+}
+
+/// Tài khoản người yêu cầu bị xoá trong lúc bộ nháp chiến dịch đang tạo nháp (sau lần kiểm lại cuối): kết quả của
+/// việc xoá đứng nguyên (`failed`, `content.ai_requester_gone`, `requested_by: null`) — job không ghi đè; banner nháp
+/// và trang nháp vừa tạo không giữ ID người đã xoá; lượt AI dựng trang cũng kết thúc, không chạy thay ai.
+#[tokio::test]
+async fn xoa_tai_khoan_giua_luc_tao_nhap_chien_dich_khong_bi_ghi_de() {
+    TestDatabase::run(async |test| {
+        let promotion = Uuid::now_v7();
+        let admin = Principal::new(Uuid::from_u128(1), ADMIN.map(str::to_owned));
+        let users = autoxide_testkit::FakeUsers::default();
+        users.set("admin", admin.clone());
+        // Lần tra thứ hai: lần kiểm lại ngay trước khi tạo banner (lần đầu là lúc bắt đầu chạy).
+        let deletes =
+            Arc::new(DeletesAt { users, forget: Mutex::new(None), calls: Default::default(), at: 2 });
+        let text: Arc<dyn TextModel> = Arc::new(model(
+            vec![json!({"banner": {"title": "Giảm 20% cuối tháng", "subtitle": "Tới 30/11", "cta_label": "Mua ngay"}})],
+            Default::default(),
+        ));
+        let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::disabled());
+        let app = TestApp::builder(test)
+            .user("admin", 1, &ADMIN)
+            .provide::<dyn autoxide_kernel::unstable::access::Authenticator>(deletes.clone())
+            .provide::<dyn Media>(Arc::new(FakeMedia::default()))
+            .provide::<dyn TextModel>(text.clone())
+            .provide::<dyn Embedder>(embedder.clone())
+            .module(crate::module())
+            .module(Promotions { id: promotion })
+            .build()
+            .await
+            .unwrap();
+        presets(&app).await;
+        let (forget, _, _) =
+            crate::testing::service_in(test, crate::testing::config(&[]), text, embedder, &app).await;
+        *deletes.forget.lock().unwrap() = Some(forget);
+        let body = json!({
+            "promotion_id": promotion, "locale": "vi", "channels": ["page", "banner"],
+            "banner_placement": "top_strip",
+        });
+        let queued = send(&app, "POST", "/campaign-drafts", Some("admin"), &[], Some(body)).await;
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
+        let id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
+        run_jobs(&app).await;
+
+        let data = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("admin"), &[], None)
+            .await
+            .json()["data"]
+            .clone();
+        assert_eq!(
+            (&data["status"], &data["error_code"], &data["requested_by"]),
+            (&json!("failed"), &json!("content.ai_requester_gone"), &Value::Null),
+            "{data}"
+        );
+        let all = autoxide_testkit::all_tenants(app.database());
+        let creators: Vec<(Option<Uuid>,)> = all
+            .read()
+            .sql("SELECT created_by FROM content_banners UNION ALL SELECT created_by FROM content_entries")
+            .all()
+            .await
+            .unwrap();
+        assert!(creators.len() >= 2, "a draft banner and a draft page were made: {creators:?}");
+        assert!(creators.iter().all(|(by,)| by.is_none()), "{creators:?}");
+        let turns: Vec<(String, Uuid)> =
+            all.read().sql("SELECT status, requested_by FROM content_ai_turns").all().await.unwrap();
+        assert_eq!(turns, [("failed".to_owned(), Uuid::nil())]);
+    })
+    .await
+    .unwrap();
+}

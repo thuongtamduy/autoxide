@@ -549,6 +549,7 @@ impl ContentService {
                     crate::entries::Revise {
                         forced: Some(Reason::ExplicitSave),
                         restored_from: None,
+                        turn: None,
                     },
                     request.target_updated_at,
                 )

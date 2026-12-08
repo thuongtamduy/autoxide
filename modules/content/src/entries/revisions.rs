@@ -183,7 +183,11 @@ impl ContentService {
             principal,
             entry_id,
             fields_of(snapshot),
-            crate::entries::Revise { forced: Some(Reason::Restored), restored_from: Some(id) },
+            crate::entries::Revise {
+                forced: Some(Reason::Restored),
+                restored_from: Some(id),
+                turn: None,
+            },
             expected,
         )
         .await

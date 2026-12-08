@@ -164,21 +164,28 @@ impl ContentService {
         // Lịch chạy thay người đặt, bằng quyền của họ giới hạn bởi bản chụp này (gồm rào của API key đã dùng).
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let transaction = tenant.db().begin_write().await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút; kiểm trên kết nối đọc có thể trễ) TRƯỚC khi khoá dòng mục —
+        // thứ tự khoá chung của module (`paths`): nút rồi dòng.
+        let publish = crate::permissions::Need::Publish;
+        crate::permissions::require_write_in(principal, &transaction, tenant, &entry, publish)
+            .await?;
         // Khoá dòng mục: hai request đặt lịch cùng lúc chạy lần lượt.
         if !lock(&transaction, entry_id).await? {
             return Err(entry_not_found(entry_id));
         }
         let current =
             self.reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at)).await?;
-        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
-        crate::permissions::require_write_in(
-            principal,
-            &transaction,
-            tenant,
-            &current,
-            crate::permissions::Need::Publish,
-        )
-        .await?;
+        // Bản đã khoá khác bản đã kiểm ở chỗ quyết định quyền (vừa dời nút…): kiểm lại trên bản mới nhất.
+        if crate::permissions::decides(&current) != crate::permissions::decides(&entry) {
+            crate::permissions::require_write_in(
+                principal,
+                &transaction,
+                tenant,
+                &current,
+                publish,
+            )
+            .await?;
+        }
         let pending = transaction
             .find::<Schedule>()
             .filter(Schedule::ENTRY_ID.eq(entry_id))

@@ -346,14 +346,6 @@ pub(crate) async fn lock_for_links(
 ) -> Result<Entry, Error> {
     check_links(principal, transaction, tenant, seen).await?;
     let entry = crate::entries::lock_entry(transaction, seen.id).await?;
-    let decides = |entry: &Entry| {
-        (
-            entry.org_id,
-            entry.created_by,
-            entry.created_by_api_key_id,
-            crate::entries::Status::of(entry),
-        )
-    };
     if decides(&entry) != decides(seen) {
         check_links(principal, transaction, tenant, &entry).await?;
     }
@@ -373,4 +365,12 @@ async fn check_links(
         require_write_in(principal, transaction, tenant, entry, Need::Publish).await?;
     }
     Ok(())
+}
+
+/// Những gì của mục quyết định luật ghi (nút, người tạo, credential, trạng thái): kiểm trên bản đã đọc trước khi khoá
+/// dòng, rồi kiểm lại trên bản đã khoá chỉ khi các giá trị này đổi.
+pub(crate) fn decides(
+    entry: &Entry,
+) -> (Option<uuid::Uuid>, Option<uuid::Uuid>, Option<uuid::Uuid>, crate::entries::Status) {
+    (entry.org_id, entry.created_by, entry.created_by_api_key_id, crate::entries::Status::of(entry))
 }

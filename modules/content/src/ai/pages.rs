@@ -80,6 +80,23 @@ impl JobHandler for AiPages {
 
 /// `content.ai_requester_gone` (403): không còn ai đứng sau việc AI đã xin — tài khoản đã xoá hay khoá, credential đã
 /// dùng bị thu hồi, hay người đó không còn quyền làm việc này. Job không chạy thay họ.
+/// Lượt `turn` còn chờ, kiểm và khoá dòng lượt trong `transaction` ghi: việc xoá tài khoản (`privacy.rs`) kết thúc
+/// lượt trong transaction của nó, nên hoặc nó chờ lần ghi này xong (rồi bỏ trống ID người yêu cầu ở mọi dòng vừa ghi),
+/// hoặc lần ghi này thấy lượt đã kết thúc và không ghi gì (`content.ai_requester_gone`).
+pub(crate) async fn require_queued(
+    transaction: &autoxide_kernel::db::TenantTx,
+    turn: Uuid,
+) -> Result<(), Error> {
+    let found = transaction
+        .find::<AiTurnRow>()
+        .for_update()
+        .filter(AiTurnRow::ID.eq(turn))
+        .filter(AiTurnRow::STATUS.eq("queued".to_owned()))
+        .one()
+        .await?;
+    if found.is_some() { Ok(()) } else { Err(requester_gone()) }
+}
+
 pub(crate) fn requester_gone() -> Error {
     Error::forbidden(
         "content.ai_requester_gone",
@@ -432,11 +449,18 @@ impl ContentService {
             .load_checked(tenant, turn.entry_id, Some(turn.base_version))
             .await
             .map_err(|_| conflict())?;
-        let previous = self.pin_revision(tenant, principal, &current).await?;
+        let previous = self.pin_revision(tenant, principal, &current, turn.id).await?;
         let fields =
             EntryFields { body: Some(layout), ai_assisted: Some(true), ..EntryFields::default() };
+        // Chỉ khi lượt còn chờ, kiểm trong chính transaction ghi (tài khoản người yêu cầu bị xoá giữa chừng thì
+        // không ghi bản nháp mang ID của họ).
+        let revise = crate::entries::Revise {
+            forced: Some(Reason::ExplicitSave),
+            restored_from: None,
+            turn: Some(turn.id),
+        };
         let after = self
-            .update(tenant, principal, turn.entry_id, fields, true, Some(turn.base_version))
+            .update_inner(tenant, principal, turn.entry_id, fields, revise, Some(turn.base_version))
             .await
             .map_err(
                 |error| if error.code() == "precondition_failed" { conflict() } else { error },
@@ -461,6 +485,7 @@ impl ContentService {
         tenant: &TenantContext,
         principal: &Principal,
         current: &crate::entries::Entry,
+        turn: Uuid,
     ) -> Result<Uuid, Error> {
         let latest = tenant
             .db()
@@ -487,6 +512,7 @@ impl ContentService {
             crate::permissions::Need::Write,
         )
         .await?;
+        require_queued(&transaction, turn).await?;
         let row = revisions::record(
             &transaction,
             tenant,

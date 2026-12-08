@@ -26,12 +26,15 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::pages::{MAX_RETRIES, TurnKind};
+
+mod results;
 use crate::banners::items::{BannerFields, Link, NewBanner, Via};
 use crate::banners::promotions::PROMOTION;
 use crate::entity::campaign_draft::CampaignDraftRow;
 use crate::entries::{EntryFields, Kind, NewEntry};
 use crate::permissions::{self, CONTENT_BANNERS};
 use crate::service::{AI_SUGGESTIONS, ContentService, invalid, now};
+pub(crate) use results::ChannelResult;
 
 pub(crate) const CAMPAIGN_DRAFTS: &str = "content.campaign_drafts";
 
@@ -74,45 +77,6 @@ pub(crate) struct CampaignRequest {
     pub banner_placement: Option<String>,
     /// Danh sách nhận tin (kênh `newsletter`).
     pub newsletter_list_id: Option<Uuid>,
-}
-
-/// Kết quả của một kênh.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ChannelResult {
-    pub channel: String,
-    /// `created` hay `failed`.
-    pub status: String,
-    /// Loại bản nháp: `content.entry`, `content.banner`, `newsletter.campaign`.
-    pub kind: Option<String>,
-    pub id: Option<Uuid>,
-    /// Kênh `page`: lượt AI đang dựng bố cục (theo dõi ở `GET /entries/{id}/ai/thread`).
-    pub turn_id: Option<Uuid>,
-    pub error_code: Option<String>,
-}
-
-impl ChannelResult {
-    fn created(channel: &str, kind: &str, id: Uuid) -> Self {
-        ChannelResult {
-            channel: channel.to_owned(),
-            status: "created".to_owned(),
-            kind: Some(kind.to_owned()),
-            id: Some(id),
-            turn_id: None,
-            error_code: None,
-        }
-    }
-
-    fn failed(channel: &str, error: &Error) -> Self {
-        tracing::warn!(channel, code = error.code(), "campaign draft channel failed");
-        ChannelResult {
-            channel: channel.to_owned(),
-            status: "failed".to_owned(),
-            kind: None,
-            id: None,
-            turn_id: None,
-            error_code: Some(error.code().to_owned()),
-        }
-    }
 }
 
 /// Job: chạy yêu cầu `draft_id`.
@@ -326,7 +290,9 @@ impl ContentService {
         if row.requested_by.is_nil() || row.requested_by != principal.user_id() {
             // Người khác cần `content.write` ở nút của bộ nháp (bước 34), không chỉ ở đâu đó.
             let org = row.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-            let at = autoxide_kernel::access::OrgTarget::owned(org, Some(row.requested_by));
+            // Người yêu cầu đã xoá tài khoản: bộ nháp là của không ai (độ sâu `own` không với tới).
+            let owner = Some(row.requested_by).filter(|id| !id.is_nil());
+            let at = autoxide_kernel::access::OrgTarget::owned(org, owner);
             match principal.require_at(&tenant.db().read(), &permissions::CONTENT_WRITE, at).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::Forbidden => {
@@ -627,6 +593,11 @@ impl ContentService {
             "partial"
         };
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng bộ nháp: tài khoản người yêu cầu bị xoá trong lúc chạy thì `privacy.rs` đã kết thúc nó — không ghi
+        // đè, nháp vừa tạo không giữ ID của họ.
+        if !crate::privacy::still_queued(&transaction, row, &results).await? {
+            return transaction.commit().await;
+        }
         transaction
             .update::<CampaignDraftRow>()
             .set(CampaignDraftRow::STATUS, status.to_owned())
