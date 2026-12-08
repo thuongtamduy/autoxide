@@ -38,6 +38,8 @@ pub(crate) const ORPHAN_GRACE_HOURS: i64 = 24;
 
 /// Số dòng / khoá xử lý mỗi lượt.
 const BATCH: usize = 200;
+/// Số khoá mỗi trang khi duyệt nơi lưu tìm nội dung mồ côi.
+const LIST_PAGE: usize = 1000;
 
 pub(crate) struct PurgeTrash {
     pub service: Arc<MediaService>,
@@ -131,15 +133,36 @@ async fn clean_store(
 ) -> Result<u64, Error> {
     let storage = &store.storage;
     let cutoff = now - Duration::from_hours(ORPHAN_GRACE_HOURS);
-    // Khoá thật ở nơi lưu (không qua tiền tố khách): của khách mặc định và của mọi khách khác.
-    let mut keys = storage.keys_with_prefix(KEY_PREFIX).await?;
-    keys.extend(
-        storage
-            .keys_with_prefix("tenants/")
-            .await?
-            .into_iter()
-            .filter(|key| key.contains("/media/")),
-    );
+    // Khoá thật ở nơi lưu (không qua tiền tố khách): của khách mặc định và của mọi khách khác. Duyệt từng trang
+    // (không nạp mọi khoá vào bộ nhớ); xoá khoá đã liệt kê không làm lệch con trỏ, vì con trỏ là khoá cuối của trang.
+    let mut removed = 0;
+    for (prefix, only_media) in [(KEY_PREFIX, false), ("tenants/", true)] {
+        let mut after: Option<String> = None;
+        loop {
+            let page = storage.list_keys(prefix, after.as_deref(), LIST_PAGE).await?;
+            let keys: Vec<String> = page
+                .keys
+                .into_iter()
+                .filter(|key| !only_media || key.contains("/media/"))
+                .collect();
+            removed += clean_keys(databases, store, cutoff, keys).await?;
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+    }
+    Ok(removed)
+}
+
+/// Xoá, trong `keys` (một trang khoá thật), nội dung mồ côi đủ cũ (trước `cutoff`) của các khách nơi lưu này phục vụ.
+async fn clean_keys(
+    databases: &DatabaseRegistry,
+    store: &FileStore,
+    cutoff: Timestamp,
+    keys: Vec<String>,
+) -> Result<u64, Error> {
+    let storage = &store.storage;
     // Theo khách: (khoá, item, phiên bản) của nội dung đủ cũ.
     let mut by_tenant: BTreeMap<TenantId, Vec<(String, Uuid, Uuid)>> = BTreeMap::new();
     for key in keys {

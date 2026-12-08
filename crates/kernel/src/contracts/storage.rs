@@ -92,6 +92,22 @@ impl ObjectInfo {
     }
 }
 
+/// One page of keys from [`Storage::list_keys`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KeyPage {
+    /// Keys of the page, in name order.
+    pub keys: Vec<String>,
+    /// Pass it as `after` to get the next page; `None`: this was the last page.
+    pub next: Option<String>,
+}
+
+impl KeyPage {
+    pub fn new(keys: Vec<String>, next: Option<String>) -> Self {
+        KeyPage { keys, next }
+    }
+}
+
 /// The program's file storage. The key (`key`) is a relative path made of letters, digits,
 /// `-`, `_`, `.` and `/` (e.g. `notes/0193…`); a module should put its own module name at the start.
 #[async_trait::async_trait]
@@ -132,6 +148,33 @@ pub trait Storage: Send + Sync {
         let mut keys = self.keys().await?;
         keys.retain(|key| key.starts_with(prefix));
         Ok(keys)
+    }
+
+    /// One page of the keys starting with `prefix`, in name order, strictly after the key `after` (`None`: from
+    /// the start), at most `limit` keys (at least 1) — like S3 `ListObjectsV2` with a continuation token. Walk a
+    /// large store with it instead of [`keys`](Self::keys) / [`keys_with_prefix`](Self::keys_with_prefix), which
+    /// hold every key in memory: keep calling with `after` set to [`KeyPage::next`] until it is `None`.
+    ///
+    /// A page may hold fewer than `limit` keys, even none, while `next` is still `Some` (a wrapper dropped some
+    /// keys of the page): stop only when `next` is `None`.
+    ///
+    /// The default implementation lists every key with `keys_with_prefix` and cuts the page out of it — correct
+    /// but not bounded in memory; storages that can list in pages (disk, S3) should override it.
+    async fn list_keys(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, Error> {
+        let limit = limit.max(1);
+        let mut keys = self.keys_with_prefix(prefix).await?;
+        if let Some(after) = after {
+            keys.retain(|key| key.as_str() > after);
+        }
+        let more = keys.len() > limit;
+        keys.truncate(limit);
+        let next = if more { keys.last().cloned() } else { None };
+        Ok(KeyPage::new(keys, next))
     }
 
     /// Link for the client to upload a file directly to `key` (step 40 P4), expiring after `ttl`, signed with
@@ -263,6 +306,23 @@ impl Storage for TenantStorage {
     async fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, Error> {
         let keys = self.inner.keys_with_prefix(&format!("{}{prefix}", self.prefix)).await?;
         Ok(self.strip(keys))
+    }
+
+    async fn list_keys(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, Error> {
+        let after = after.map(|after| format!("{}{after}", self.prefix));
+        let page = self
+            .inner
+            .list_keys(&format!("{}{prefix}", self.prefix), after.as_deref(), limit)
+            .await?;
+        // `next` là khoá cuối của trang gốc (kể cả khoá `strip` bỏ đi): đi tiếp từ đó, không dừng sớm.
+        let next =
+            page.next.map(|next| next.strip_prefix(&self.prefix).unwrap_or(&next).to_owned());
+        Ok(KeyPage::new(self.strip(page.keys), next))
     }
 
     async fn presign_upload(
