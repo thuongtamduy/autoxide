@@ -112,6 +112,7 @@ impl Module for OrdersModule {
         .reason_lists(reasons::lists())
         .tenant_settings(guests::sms_templates())
         .schedules(jobs::schedules())
+        .cross_tenant(jobs::CROSS_TENANT)
         .translation("vi", include_str!("../locales/vi.json"))
         .unstable(|unstable| {
             unstable
@@ -122,8 +123,8 @@ impl Module for OrdersModule {
                 .custom_field_targets([
                     autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
                         checkout::ORDER_TARGET,
-                        permissions::READ,
-                        permissions::MANAGE,
+                        permissions::READ.permission(),
+                        permissions::MANAGE.permission(),
                     )
                     .visibilities(&["internal", "buyer_input"]),
                 ])
@@ -152,7 +153,7 @@ impl Module for OrdersModule {
             address_book: context.require::<dyn autoxide_shipping::api::AddressBook>().ok(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),
             extensions: self.extensions.clone(),
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             // `ledger` đăng ký trước `orders`; chưa cài thì chỉ nhận COD.
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),

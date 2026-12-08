@@ -88,6 +88,14 @@ fn clearing(book: OrgId, provider: &str, amount: Money) -> LineAccount {
     )
 }
 
+/// Lý do xuyên khách của lịch `ledger.check_payouts`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_PAYOUTS: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.check_payouts",
+        "Send again or ask about the waiting payouts of every tenant.",
+    );
+
 impl LedgerService {
     pub(crate) fn payout_gateway(&self, provider: &str) -> Result<Arc<dyn PayoutGateway>, Error> {
         self.payout_gateways
@@ -104,9 +112,9 @@ impl LedgerService {
         principal: &Principal,
         input: NewPayout,
     ) -> Result<Submitted<Payout>, Error> {
-        principal.require(&PAYOUTS_CREATE)?;
+        principal.may_attempt(&PAYOUTS_CREATE)?;
         principal
-            .require_at(&tenant.db().read(), &PAYOUTS_CREATE, OrgTarget::new(input.payee, None))
+            .require_at(&tenant.db().read(), &PAYOUTS_CREATE, OrgTarget::unowned(input.payee))
             .await?;
         self.create_payout(tenant, Actor::from(principal), input).await
     }
@@ -343,7 +351,7 @@ impl LedgerService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<PayoutRow, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let read = tenant.db().read();
         let found = read
             .find::<PayoutRow>()
@@ -352,7 +360,7 @@ impl LedgerService {
             .await?
             .ok_or_else(payout_not_found)?;
         principal
-            .require_at(&read, &READ, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, &READ, OrgTarget::unowned(OrgId::from_uuid(found.org_id)))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { payout_not_found() } else { error },
@@ -383,12 +391,11 @@ impl LedgerService {
     /// ID), hỏi trạng thái lượt `sent`. Lỗi của một lượt không chặn lượt khác.
     pub(crate) async fn check_payouts(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         let stale = Timestamp::now() - Duration::from_mins(1);
         // Job chạy theo database, không theo khách: tìm lượt chi chờ của MỌI khách trên database (handle quét mọi
         // khách, có lý do), rồi kiểm từng lượt trong ngữ cảnh của đúng khách đó.
-        let all = self.control.all_tenants_in(database, "check waiting payouts of every tenant");
         let due: Vec<(TenantKey, Uuid)> = all
             .read()
             .find::<PayoutRow>()
@@ -400,7 +407,10 @@ impl LedgerService {
             .await?;
         let mut done = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_PAYOUTS)
+                .await?;
             let outcome = self.check_payout(&tenant, id).await;
             match outcome {
                 Ok(()) => done += 1,
@@ -453,6 +463,6 @@ pub(crate) struct CheckPayoutsJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for CheckPayoutsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.check_payouts(&job.database).await.map(|_| ())
+        self.0.check_payouts(job.sweep_all_tenants(&SWEEP_PAYOUTS)?).await.map(|_| ())
     }
 }

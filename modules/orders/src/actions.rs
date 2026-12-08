@@ -8,7 +8,7 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
@@ -67,9 +67,9 @@ impl OrdersService {
         change: StaffMove,
     ) -> Result<order::Model, Error> {
         let StaffMove { to, reason, expected, refunds } = change;
-        principal.require(&MANAGE)?;
+        principal.may_attempt(&MANAGE)?;
         let row = self.order(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         if !STAFF_TARGETS.contains(&to) {
             let from = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
@@ -87,13 +87,13 @@ impl OrdersService {
         let cancelling = to == OrderStatus::Cancelled;
         let may_refund = cancelling
             && refunds == Refunds::Allowed
-            && principal.require(&REFUND).is_ok()
+            && principal.may_attempt(&REFUND).is_ok()
             && principal.require_at(&tenant.db().read(), &REFUND, target).await.is_ok();
         if cancelling && row.paid_minor > row.refunded_minor {
             if refunds == Refunds::OtherTool {
                 return Err(errors::cancel_paid_other_tool());
             }
-            principal.require(&REFUND)?;
+            principal.may_attempt(&REFUND)?;
             principal.require_at(&tenant.db().read(), &REFUND, target).await?;
         }
         // Huỷ đơn đã trả tiền là hoàn tiền: AI agent không làm được qua đường này (lệnh hoàn tiền riêng chờ người
@@ -231,8 +231,7 @@ impl OrdersService {
             let full = due.len() == usize::try_from(BATCH).unwrap_or(usize::MAX);
             after = due.last().map(|(_, id, _, at)| (*at, *id));
             for (tenant_id, id, org, delivered_at) in due {
-                let tenant =
-                    self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+                let tenant = self.open_swept(tenant_id, &crate::jobs::SWEEP_DELIVERED).await?;
                 let days = match windows.get(&(tenant_id.as_uuid(), org)) {
                     Some(days) => *days,
                     None => {
@@ -294,8 +293,7 @@ impl OrdersService {
             let full = due.len() == usize::try_from(BATCH).unwrap_or(usize::MAX);
             after = due.last().map(|(_, id, _, at)| (*at, *id));
             for (tenant_id, id, org, confirmed_at) in due {
-                let tenant =
-                    self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+                let tenant = self.open_swept(tenant_id, &crate::jobs::SWEEP_UNACCEPTED).await?;
                 let limit = match hours.get(&(tenant_id.as_uuid(), org)) {
                     Some(limit) => *limit,
                     None => {
@@ -341,9 +339,9 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Vec<payment::Model>, Error> {
-        principal.require(&MANAGE)?;
+        principal.may_attempt(&MANAGE)?;
         let row = self.order(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         self.reopen_payments(tenant, &row, None).await
     }

@@ -12,7 +12,6 @@ use autoxide_inventory::api::ReleaseReason;
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
-use autoxide_kernel::tenancy::TenantId;
 use uuid::Uuid;
 
 use crate::api::events as names;
@@ -74,7 +73,7 @@ impl OrdersService {
             .await?;
         let mut recovered = 0;
         for (tenant_id, id) in stuck {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+            let tenant = self.open_swept(tenant_id, &crate::jobs::SWEEP_CHECKOUTS).await?;
             // Không biết đã giữ tới đâu: trả cả hai (trả khi chưa giữ là không làm gì).
             let holds = Holds { inventory: true, promotions: true, tenders: self.all_tenders() };
             self.release_holds(&tenant, id, &holds, ReleaseReason::CheckoutAborted).await;

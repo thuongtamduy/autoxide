@@ -137,7 +137,7 @@ pub(crate) async fn list_calendars(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CalendarBody>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     Ok(service.list_calendars(&tenant, &principal, &page).await?.map(|row| body(row, Vec::new())))
 }
@@ -166,7 +166,7 @@ pub(crate) async fn create_calendar(
     principal: Principal,
     ValidJson(input): ValidJson<CalendarRequest>,
 ) -> Result<Created<CalendarBody>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let view = service.create_calendar(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/shipping/calendars/{}", view.calendar.id), view.into()))
 }
@@ -192,7 +192,7 @@ pub(crate) async fn get_calendar(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CalendarBody>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.get_calendar(&tenant, &principal, id).await?.into() })
 }
 
@@ -220,7 +220,7 @@ pub(crate) async fn update_calendar(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CalendarRequest>,
 ) -> Result<Data<CalendarBody>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.update_calendar(&tenant, &principal, id, input.into()).await?.into() })
 }
 
@@ -251,7 +251,7 @@ pub(crate) async fn set_day(
     Path((id, day)): Path<(Uuid, Date)>,
     ValidJson(input): ValidJson<DayRequest>,
 ) -> Result<Data<CalendarBody>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let input = DayInput { kind: input.kind, cutoff_minute: input.cutoff_minute, note: input.note };
     Ok(Data { data: service.put_calendar_day(&tenant, &principal, id, day, input).await?.into() })
 }
@@ -283,7 +283,7 @@ pub(crate) async fn delete_day(
     principal: Principal,
     Path((id, day)): Path<(Uuid, Date)>,
 ) -> Result<Data<CalendarBody>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.delete_calendar_day(&tenant, &principal, id, day).await?.into() })
 }
 

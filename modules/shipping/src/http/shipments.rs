@@ -219,7 +219,7 @@ pub(crate) async fn list_shipments(
     Query(query): Query<ShipmentQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<SummaryBody>, Error> {
-    principal.require(&SHIPMENTS_READ)?;
+    principal.may_attempt(&SHIPMENTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let filter = ShipmentFilter {
         order_id: query.order_id,
@@ -256,7 +256,7 @@ pub(crate) async fn get_shipment(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_READ)?;
+    principal.may_attempt(&SHIPMENTS_READ)?;
     Ok(Data { data: detail(service.get_shipment(&tenant, &principal, id).await?)? })
 }
 
@@ -337,7 +337,7 @@ pub(crate) async fn create_shipment(
     principal: Principal,
     ValidJson(input): ValidJson<NewShipmentRequest>,
 ) -> Result<Saved<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_MANAGE)?;
+    principal.may_attempt(&SHIPMENTS_MANAGE)?;
     let address = service
         .check_address(&input.address.into(), "address.")
         .await
@@ -416,7 +416,7 @@ pub(crate) async fn book_shipment(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_MANAGE)?;
+    principal.may_attempt(&SHIPMENTS_MANAGE)?;
     Ok(Data { data: detail(service.book_by_staff(&tenant, &principal, id).await?)? })
 }
 
@@ -449,7 +449,7 @@ pub(crate) async fn cancel_shipment(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_MANAGE)?;
+    principal.may_attempt(&SHIPMENTS_MANAGE)?;
     Ok(Data { data: detail(service.cancel_by_staff(&tenant, &principal, id).await?)? })
 }
 
@@ -489,7 +489,7 @@ pub(crate) async fn split_shipment(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SplitRequest>,
 ) -> Result<Created<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_MANAGE)?;
+    principal.may_attempt(&SHIPMENTS_MANAGE)?;
     let view = service.split(&tenant, &principal, id, input.lines).await?;
     let new_id = view.shipment.id;
     Ok(Created::new(format!("/shipping/shipments/{new_id}"), detail(view)?))
@@ -544,7 +544,7 @@ pub(crate) async fn set_parcels(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ParcelsRequest>,
 ) -> Result<Data<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_MANAGE)?;
+    principal.may_attempt(&SHIPMENTS_MANAGE)?;
     let parcels = input
         .parcels
         .into_iter()
@@ -598,7 +598,7 @@ pub(crate) async fn set_status(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<StatusRequest>,
 ) -> Result<Data<DetailBody>, Error> {
-    principal.require(&SHIPMENTS_MANAGE)?;
+    principal.may_attempt(&SHIPMENTS_MANAGE)?;
     let note: String = input.note.chars().take(1000).collect();
     Ok(Data {
         data: detail(service.staff_status(&tenant, &principal, id, input.status, note).await?)?,
@@ -628,7 +628,7 @@ pub(crate) async fn get_label(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Download, Error> {
-    principal.require(&SHIPMENTS_READ)?;
+    principal.may_attempt(&SHIPMENTS_READ)?;
     let label = service.label(&tenant, &principal, id).await?;
     // Tên tệp theo vận đơn; đuôi theo kiểu nội dung hãng trả (PDF hay ảnh).
     let extension = match label.content_type.as_str() {

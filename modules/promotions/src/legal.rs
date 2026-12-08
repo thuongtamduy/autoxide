@@ -28,6 +28,14 @@ use crate::service::{PromotionsService, now};
 pub(crate) const BUNDLED_LIMITS: &str = include_str!("../data/vn/legal_limits.json");
 pub(crate) const BUNDLED_RULES: &str = include_str!("../data/vn/notice_rules.json");
 
+/// Gói luật khuyến mại là dữ liệu chung của cả nền tảng (bảng mặt điều khiển), do nhà vận hành nạp — không thuộc
+/// khách nào: event `promotions.legal_data_imported` ghi dưới khách nền tảng.
+pub(crate) const PLATFORM_LEGAL_EVENT: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "promotions.platform_legal_event",
+        "Record the import of a promotion law pack, which is platform-wide data, as an event of the platform tenant.",
+    );
+
 /// Dữ liệu luật đọc lại sau tối đa chừng này (dữ liệu đổi rất hiếm; nạp gói thì xoá ngay).
 const CACHE_FOR: Duration = Duration::from_secs(300);
 
@@ -526,7 +534,7 @@ impl PromotionsService {
             })
             .exec()
             .await?;
-        let platform = self.databases.default_tenant();
+        let platform = self.tenants.platform_tenant(&PLATFORM_LEGAL_EVENT)?;
         self.outbox
             .record(
                 &transaction,

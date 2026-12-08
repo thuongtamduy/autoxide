@@ -95,6 +95,14 @@ pub(crate) struct VietqrPreview {
     pub account: BankAccount,
 }
 
+/// Lý do xuyên khách của lịch `ledger.poll_bank_feeds`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_BANK_FEEDS: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.poll_bank_feeds",
+        "Pull the bank statement lines of the bank accounts of every tenant that have a feed.",
+    );
+
 impl LedgerService {
     pub(crate) fn bank_feed(&self, provider: &str) -> Result<Arc<dyn BankFeed>, Error> {
         self.bank_feeds
@@ -112,9 +120,9 @@ impl LedgerService {
         principal: &Principal,
         input: NewBankAccount,
     ) -> Result<BankAccount, Error> {
-        principal.require(&SETTINGS_MANAGE)?;
+        principal.may_attempt(&SETTINGS_MANAGE)?;
         principal
-            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::new(input.org, None))
+            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::unowned(input.org))
             .await?;
         let mut problems = Vec::new();
         if vietqr::bank(&input.bank_bin).is_none() {
@@ -155,7 +163,7 @@ impl LedgerService {
         let id = Uuid::now_v7();
         let transaction = tenant.db().begin_write().await?;
         principal
-            .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(input.org, None))
+            .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::unowned(input.org))
             .await?;
         let at = now();
         let saved = BankAccount {
@@ -200,7 +208,7 @@ impl LedgerService {
         id: Uuid,
         change: BankAccountChange,
     ) -> Result<BankAccount, Error> {
-        principal.require(&SETTINGS_MANAGE)?;
+        principal.may_attempt(&SETTINGS_MANAGE)?;
         let read = tenant.db().read();
         // Ngoài phạm vi đọc thì như không có (404); đọc được mà không có quyền sửa ở nút → 403.
         let condition =
@@ -212,7 +220,7 @@ impl LedgerService {
             .one()
             .await?
             .ok_or_else(bank_account_not_found)?;
-        let org = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
+        let org = OrgTarget::unowned(OrgId::from_uuid(found.org_id));
         principal.require_at(&read, &SETTINGS_MANAGE, org).await?;
 
         let mut problems = Vec::new();
@@ -279,7 +287,7 @@ impl LedgerService {
         amount: Money,
         memo: Option<String>,
     ) -> Result<VietqrPreview, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let condition =
             principal.scope(&READ, BankAccount::ORG_ID, None::<Col<BankAccount, Uuid>>)?;
         let account = tenant
@@ -340,9 +348,9 @@ impl LedgerService {
         principal: &Principal,
         input: NewTransferPayment,
     ) -> Result<Submitted<Payment>, Error> {
-        principal.require(&PAYMENTS_CREATE)?;
+        principal.may_attempt(&PAYMENTS_CREATE)?;
         principal
-            .require_at(&tenant.db().read(), &PAYMENTS_CREATE, OrgTarget::new(input.org, None))
+            .require_at(&tenant.db().read(), &PAYMENTS_CREATE, OrgTarget::unowned(input.org))
             .await?;
         self.create_transfer_payment(tenant, Actor::from(principal), input).await
     }
@@ -622,15 +630,14 @@ impl LedgerService {
         .await
     }
 
-    /// Lịch `ledger.poll_bank_feed`: kéo biến động của mọi tài khoản có nguồn trên `database`. Lỗi
+    /// Lịch `ledger.poll_bank_feed`: kéo biến động của mọi tài khoản có nguồn trên database của `all`. Lỗi
     /// của một tài khoản không chặn tài khoản khác.
     pub(crate) async fn poll_bank_feeds(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         // Lịch chạy theo database, không theo khách: tìm tài khoản có nguồn của MỌI khách trên database (handle quét
         // mọi khách, có lý do), rồi kéo từng tài khoản trong ngữ cảnh của đúng khách đó.
-        let all = self.control.all_tenants_in(database, "poll the bank feeds of every tenant");
         let accounts = all
             .read()
             .find::<BankAccount>()
@@ -641,8 +648,13 @@ impl LedgerService {
             .await?;
         let mut stored = 0;
         for account in accounts {
-            let tenant =
-                self.databases.tenant(TenantId::from_uuid(account.tenant_id.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(account.tenant_id.as_uuid()),
+                    &SWEEP_BANK_FEEDS,
+                )
+                .await?;
             match self.poll_account(&tenant, &account).await {
                 Ok(count) => stored += count,
                 Err(error) => {
@@ -911,6 +923,6 @@ pub(crate) struct PollBankFeedJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PollBankFeedJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.poll_bank_feeds(&job.database).await.map(|_| ())
+        self.0.poll_bank_feeds(job.sweep_all_tenants(&SWEEP_BANK_FEEDS)?).await.map(|_| ())
     }
 }

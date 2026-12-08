@@ -572,7 +572,7 @@ impl ShippingService {
             principal,
             tenant,
             &SHIPMENTS_MANAGE,
-            OrgTarget::new(request.org_id, None),
+            OrgTarget::unowned(request.org_id),
         )
         .await?;
         let (row, created) =

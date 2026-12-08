@@ -137,7 +137,7 @@ pub(crate) async fn find_warranties(
     Query(query): Query<WarrantyQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<WarrantyResponse>, Error> {
-    principal.require(&crate::permissions::WARRANTY_MANAGE)?;
+    principal.may_attempt(&crate::permissions::WARRANTY_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let rows = service
         .find_warranties(

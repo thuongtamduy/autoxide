@@ -119,6 +119,8 @@ impl Module for PromotionsModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules(jobs::schedules())
+        .cross_tenant(jobs::CROSS_TENANT)
+        .cross_tenant([legal::PLATFORM_LEGAL_EVENT])
         .translation("vi", include_str!("../locales/vi.json"))
         // Khối flash sale và lưu voucher cho trang dựng từ khối (bước 67).
         .unstable(|unstable| unstable.blocks(blocks::all()))
@@ -142,7 +144,7 @@ impl Module for PromotionsModule {
         }
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(PromotionsService {
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             control: context.kernel()?,
             outbox: context.kernel()?,
             entitlements: context.kernel()?,

@@ -86,13 +86,13 @@ impl InvoicesService {
         input: TemplateInput,
     ) -> Result<template::Model, Error> {
         let org = input.org.map_or(Uuid::nil(), |org| org.as_uuid());
-        principal.require(&TEMPLATES_MANAGE)?;
+        principal.may_attempt(&TEMPLATES_MANAGE)?;
         Self::require_templates(tenant, principal, org).await?;
         self.check_template(Some(&input.kind), Some(&input.locale), &input.body)?;
         let transaction = tenant.db().begin_write().await?;
         let target = if org.is_nil() { root_of(tenant.id()) } else { OrgId::from_uuid(org) };
         principal
-            .require_write_at(&transaction, &TEMPLATES_MANAGE, OrgTarget::new(target, None))
+            .require_write_at(&transaction, &TEMPLATES_MANAGE, OrgTarget::unowned(target))
             .await?;
         let at = now();
         let inserted = transaction
@@ -137,7 +137,7 @@ impl InvoicesService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<template::Model>, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         tenant.db().read().find::<template::Model>().page(template::Model::ID, page).await
     }
 
@@ -147,7 +147,7 @@ impl InvoicesService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<template::Model, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         tenant
             .db()
             .read()
@@ -166,7 +166,7 @@ impl InvoicesService {
         id: Uuid,
         body: String,
     ) -> Result<template::Model, Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
+        principal.may_attempt(&TEMPLATES_MANAGE)?;
         let found = tenant
             .db()
             .read()
@@ -209,7 +209,7 @@ impl InvoicesService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
+        principal.may_attempt(&TEMPLATES_MANAGE)?;
         let found = tenant
             .db()
             .read()
@@ -303,7 +303,7 @@ impl InvoicesService {
         body: &str,
         document: Option<Uuid>,
     ) -> Result<String, Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
+        principal.may_attempt(&TEMPLATES_MANAGE)?;
         self.check_template(Some(kind), Some(locale), body)?;
         let sample = match document {
             Some(id) => {

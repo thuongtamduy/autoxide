@@ -173,9 +173,9 @@ impl OrdersService {
         id: Uuid,
         note: Option<String>,
     ) -> Result<ShipmentRequest, Error> {
-        principal.require(&MANAGE)?;
+        principal.may_attempt(&MANAGE)?;
         let row = self.order(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         let status = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
         if !matches!(

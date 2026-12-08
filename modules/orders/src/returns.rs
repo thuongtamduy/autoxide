@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{Col, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
@@ -405,9 +405,9 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-        permission: &Permission,
+        permission: &ScopedPermission,
     ) -> Result<ReturnRequest, Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         let db = tenant.db();
         let row = db
             .read()
@@ -416,7 +416,7 @@ impl OrdersService {
             .one()
             .await?
             .ok_or_else(errors::return_not_found)?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&db.read(), permission, target).await?;
         Ok(row)
     }
@@ -458,8 +458,8 @@ impl OrdersService {
         // Bước `refund` trả tiền: cần cả `orders.refund` ở nút của đơn (rủi ro tiền, step-up); các bước nhận / từ chối
         // hằng ngày chỉ cần `orders.returns.manage`.
         if matches!(action, ReturnAction::Refund) {
-            principal.require(&REFUND)?;
-            let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+            principal.may_attempt(&REFUND)?;
+            let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
             principal.require_at(&tenant.db().read(), &REFUND, target).await?;
         }
         if row.status == action.target() {

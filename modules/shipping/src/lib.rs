@@ -85,6 +85,7 @@ impl Module for ShippingModule {
         .features(service::features())
         .limits([service::CARRIER_ACCOUNTS_LIMIT])
         .schedules(jobs::schedules())
+        .cross_tenant(jobs::CROSS_TENANT)
         .reason_lists([ReasonList::new(
             cod::RESOLUTION_LIST,
             vec![
@@ -126,7 +127,6 @@ impl Module for ShippingModule {
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             entitlements: context.kernel()?,
-            databases: context.kernel()?,
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             providers: (*context
                 .require::<autoxide_kernel::unstable::provider::ProviderAccounts>()?)
@@ -160,7 +160,7 @@ impl Module for ShippingModule {
             autoxide_kernel::privacy::USER_DELETED,
             Arc::new(privacy::Erasure),
         ))?;
-        for job in jobs::registrations(&service) {
+        for job in jobs::registrations(&service, &context.kernel()?) {
             context.job(job)?;
         }
         context.check(Check::new(

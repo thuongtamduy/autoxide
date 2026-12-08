@@ -479,8 +479,8 @@ impl InvoicesService {
         principal: &Principal,
         draft: NewDocument,
     ) -> Result<Submitted<Document>, Error> {
-        principal.require(&WRITE)?;
-        principal.require_at(&tenant.db().read(), &WRITE, OrgTarget::new(draft.org, None)).await?;
+        principal.may_attempt(&WRITE)?;
+        principal.require_at(&tenant.db().read(), &WRITE, OrgTarget::unowned(draft.org)).await?;
         self.create_document(tenant, Actor::from(principal), draft).await
     }
 
@@ -489,10 +489,10 @@ impl InvoicesService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<document::Model, Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         let found = tenant
             .db()
             .read()
@@ -636,7 +636,7 @@ impl InvoicesService {
             .require_write_at(
                 &transaction,
                 &WRITE,
-                OrgTarget::new(OrgId::from_uuid(found.org_id), None),
+                OrgTarget::unowned(OrgId::from_uuid(found.org_id)),
             )
             .await?;
         let row = lock_document(&transaction, id).await?;
@@ -731,7 +731,7 @@ impl InvoicesService {
             .require_write_at(
                 &transaction,
                 &WRITE,
-                OrgTarget::new(OrgId::from_uuid(found.org_id), None),
+                OrgTarget::unowned(OrgId::from_uuid(found.org_id)),
             )
             .await?;
         let row = lock_document(&transaction, id).await?;

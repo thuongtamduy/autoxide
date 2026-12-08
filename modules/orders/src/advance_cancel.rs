@@ -8,7 +8,7 @@ use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine};
 use uuid::Uuid;
@@ -114,7 +114,7 @@ impl OrdersService {
             .await?;
         let mut handled = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+            let tenant = self.open_swept(tenant_id, &crate::jobs::SWEEP_BALANCES).await?;
             match self.balance_overdue(&tenant, id).await {
                 Ok(()) => handled += 1,
                 Err(error) => {

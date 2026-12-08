@@ -41,6 +41,14 @@ pub(crate) struct Claim {
     pub by: Uuid,
 }
 
+/// Lý do xuyên khách của lịch `ledger.finish_resolving`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_RESOLVING: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.finish_resolving",
+        "Finish the reconciliation exception resolutions of every tenant that stalled midway.",
+    );
+
 impl LedgerService {
     /// Nhận mục `id` cho `claim`: một câu cập nhật có điều kiện `open` → `resolving` (chỉ một lệnh nhận được), ghi
     /// cách xử lý, thanh toán, ghi chú, người xử lý vào mục. `Ok(mục)` khi nhận được; `Err(mục hiện có)` khi lệnh
@@ -220,15 +228,14 @@ impl LedgerService {
         Ok(Some(reopened))
     }
 
-    /// Lịch `ledger.finish_resolving`: mục `resolving` đứng yên quá [`STALE_AFTER`] trên `database` (mọi khách) →
+    /// Lịch `ledger.finish_resolving`: mục `resolving` đứng yên quá [`STALE_AFTER`] trên database của `all` (mọi khách) →
     /// hoàn tất lệnh đã nhận mục. Trả số mục đã nhận việc.
     pub(crate) async fn finish_resolving(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         let stale = Timestamp::now() - STALE_AFTER;
         // Lịch quét mục kẹt của MỌI khách trên database này, rồi xử lý từng mục trong ngữ cảnh của đúng khách đó.
-        let all = self.control.all_tenants_in(database, "finish stalled exception resolutions");
         let due: Vec<(TenantKey, Uuid)> = all
             .read()
             .find::<Exception>()
@@ -243,7 +250,11 @@ impl LedgerService {
         let mut done = 0;
         for (tenant, id) in due {
             // Một khách lỗi không chặn cả lượt quét.
-            let tenant = match self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await {
+            let tenant = match self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_RESOLVING)
+                .await
+            {
                 Ok(tenant) => tenant,
                 Err(error) => {
                     tracing::warn!(exception_id = %id, code = error.code(), "exception's tenant not available; skipped");
@@ -280,6 +291,6 @@ pub(crate) struct FinishResolvingJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for FinishResolvingJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.finish_resolving(&job.database).await.map(|_| ())
+        self.0.finish_resolving(job.sweep_all_tenants(&SWEEP_RESOLVING)?).await.map(|_| ())
     }
 }

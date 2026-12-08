@@ -150,7 +150,7 @@ async fn list_documents(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<Document>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let filter = DocumentFilter {
         org: query.org_id.map(OrgId::from_uuid),
         kind: query.kind,

@@ -58,6 +58,14 @@ fn anonymized(buyer: &str) -> Option<String> {
         .then(|| json!({"kind": parsed.kind}).to_string())
 }
 
+/// Hạn lưu chứng từ kế toán áp cho mọi khách và khách đã xoá hẳn không còn ai chạy việc thay: lịch dọn chạy theo
+/// database, quét chứng từ quá hạn của mọi khách trên đó (ẩn danh người mua, lưu trữ rồi xoá chứng từ của khách đã xoá).
+pub(crate) const SWEEP_EXPIRED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "invoices.purge_expired",
+        "Anonymize, archive and delete the accounting documents of every tenant past their retention period.",
+    );
+
 /// Kết quả một lượt dọn.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Purged {
@@ -222,7 +230,11 @@ impl InvoicesService {
             .await?;
         for (tenant_id,) in tenants {
             let tenant_id = tenant_id.as_uuid();
-            let tenant = match self.databases.tenant(TenantId::from_uuid(tenant_id)).await {
+            let tenant = match self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant_id), &SWEEP_EXPIRED)
+                .await
+            {
                 Ok(tenant) if tenant.status() == TenantStatus::Deleted => tenant,
                 _ => continue,
             };
@@ -297,7 +309,7 @@ pub(crate) struct PurgeExpiredJob(pub Arc<InvoicesService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeExpiredJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let every = job.all_tenants("purge accounting documents past retention");
+        let every = job.sweep_all_tenants(&SWEEP_EXPIRED)?;
         let report = self.0.purge_expired(every, Timestamp::now().date_utc()).await?;
         if report != Purged::default() {
             tracing::info!(

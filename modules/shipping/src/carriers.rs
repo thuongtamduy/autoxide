@@ -229,7 +229,7 @@ impl ShippingService {
         }
         let org = match draft.org_id {
             Some(org) => org,
-            None => crate::settings::default_org(tenant, principal, &CARRIERS_MANAGE)?.as_uuid(),
+            None => principal.default_unit(&CARRIERS_MANAGE)?.as_uuid(),
         };
         self.entitlements.require_feature(tenant.id(), &crate::service::CARRIERS_FEATURE).await?;
         let id = Uuid::now_v7();
@@ -242,7 +242,7 @@ impl ShippingService {
             .require_write_at(
                 &transaction,
                 &CARRIERS_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(org), None),
+                OrgTarget::unowned(OrgId::from_uuid(org)),
             )
             .await?;
         let row = CarrierAccountRow {
@@ -388,7 +388,7 @@ impl ShippingService {
             principal,
             tenant,
             &CARRIERS_MANAGE,
-            OrgTarget::new(OrgId::from_uuid(current.row.org_id), None),
+            OrgTarget::unowned(OrgId::from_uuid(current.row.org_id)),
         )
         .await?;
         let (_, account, carrier) = self.account(tenant, id).await?;

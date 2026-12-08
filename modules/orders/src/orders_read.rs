@@ -125,9 +125,9 @@ impl OrdersService {
         id: Uuid,
     ) -> Result<OrderView, Error> {
         // Không có quyền đọc đơn ở đâu cả: 403 trước khi tìm đơn (không lộ đơn có hay không).
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let row = self.order(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&tenant.db().read(), &READ, target).await?;
         self.order_view(tenant, row).await
     }

@@ -482,7 +482,7 @@ impl TaxService {
             })
             .exec()
             .await?;
-        let platform = self.databases.default_tenant();
+        let platform = self.tenants.platform_tenant(&crate::service::PLATFORM_PACK_EVENT)?;
         let event =
             events::PackImported { code: parsed.code.clone(), version, rates: parsed.rates.len() };
         self.outbox

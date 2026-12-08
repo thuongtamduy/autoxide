@@ -5,15 +5,15 @@
 //! Hàm chạm database của khách đi qua handle `tenant.db()` (bước 33: handle tự lọc theo khách); dữ liệu luật dùng
 //! chung đọc ở database điều khiển (`ControlPlane`).
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{
     Bounds, Cond, Executor, Queries as _, Record, Tenant, TenantKey, TenantTx,
 };
-use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{TimeUnit, TimeZone, Timestamp};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use std::sync::Arc;
@@ -28,9 +28,10 @@ use crate::config::PromotionsConfig;
 use crate::legal::LegalCache;
 
 /// Mọi việc của module. Không giữ database của khách: database đi theo `TenantContext` của từng
-/// lời gọi; `databases` chỉ để đọc dữ liệu luật ở database điều khiển.
+/// lời gọi. `tenants` (cửa sang khách khác, chỉ với lý do khai trong manifest) cho job định kỳ mở khách có việc
+/// tới hạn và cho event nhập gói luật ghi dưới khách nền tảng.
 pub(crate) struct PromotionsService {
-    pub(crate) databases: DatabaseRegistry,
+    pub(crate) tenants: TenantDirectory,
     /// Bảng mặt điều khiển của module (dữ liệu luật dùng chung mọi khách).
     pub(crate) control: autoxide_kernel::db::ControlPlane,
     pub(crate) outbox: Outbox,
@@ -90,43 +91,16 @@ pub(crate) fn micros(at: Timestamp) -> Timestamp {
     at.truncate_to(TimeUnit::Microsecond)
 }
 
-/// Nút của chương trình mới khi người tạo không nêu: gốc nếu họ có `permission` cho cả khách; nút
-/// duy nhất nếu mọi grant ở một nút; nhiều nút thì phải chọn (`promotions.org_required`).
-pub(crate) fn default_org(
-    tenant: &TenantContext,
-    principal: &Principal,
-    permission: &Permission,
-) -> Result<OrgId, Error> {
-    let grants = principal.grants(permission);
-    if grants.is_empty() || grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-        return Ok(root_of(tenant.id()));
-    }
-    let first = grants[0].org;
-    if grants.iter().all(|grant| grant.org == first) {
-        return Ok(first);
-    }
-    Err(Error::new(
-        ErrorKind::Validation,
-        "promotions.org_required",
-        "You work in several organization units: give `org_id`.",
-    )
-    .with_field(FieldError::new(
-        "org_id",
-        "required",
-        "you work in several organization units: choose one",
-    )))
-}
-
 /// Đích kiểm quyền của bản ghi thuộc nút `org`.
 pub(crate) fn at(org: Uuid) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(org), None)
+    OrgTarget::unowned(OrgId::from_uuid(org))
 }
 
 /// Đọc bản ghi thuộc nút `org`: cần `permission` phủ nút; không phủ thì báo như không có.
 pub(crate) async fn readable<C: Executor>(
     principal: &Principal,
     connection: &C,
-    permission: &Permission,
+    permission: &ScopedPermission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
@@ -141,7 +115,7 @@ pub(crate) async fn readable<C: Executor>(
 pub(crate) async fn writable<C: Executor>(
     principal: &Principal,
     transaction: &C,
-    write: &Permission,
+    write: &ScopedPermission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
