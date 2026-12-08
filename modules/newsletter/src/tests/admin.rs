@@ -530,21 +530,28 @@ async fn xoa_lan_hai_bo_trong_dong_ghi_muon() {
         assert_eq!(jobs.len(), 1, "one second pass per person: {jobs:?}");
         assert!(jobs[0].1 > Timestamp::now() + Duration::from_mins(25), "about 30 minutes later");
 
-        // Ghi muộn, sau lần xoá đầu.
+        // Thư nháp ghi muộn, sau lần xoá đầu (như tool `create_campaign` gọi từ bộ nháp chiến dịch AI đang chạy).
         let input = ListInput {
             key: Some("late".to_owned()),
             name: Some(Localized { en: Some("Late".to_owned()), vi: None }),
             ..ListInput::default()
         };
-        let late = h.service.create_list(&h.tenant, &owner, input).await.unwrap();
+        let list = h.service.create_list(&h.tenant, &owner, input).await.unwrap();
+        let draft = crate::campaigns::CampaignInput {
+            list_id: Some(list.row.id),
+            subject: Some("Sale".to_owned()),
+            body_text: Some("Giảm 20%.".to_owned()),
+            advertising: Some(true),
+            ..crate::campaigns::CampaignInput::default()
+        };
+        let late = h.service.create_campaign(&h.tenant, &owner, draft).await.unwrap();
+        assert_eq!(late.row.created_by, Some(owner.user_id()));
         let payload = json!({"user_id": owner.user_id()});
         let job =
             JobContext::for_tenant(h.tenant.clone(), crate::privacy::FORGET_AGAIN, payload, 1);
         crate::privacy::ForgetAgainRunner.run(&job).await.unwrap();
-        assert_eq!(
-            h.service.get_list(&h.tenant, &owner, late.row.id).await.unwrap().row.created_by,
-            None
-        );
+        let after = h.service.get_campaign(&h.tenant, &owner, late.row.id).await.unwrap();
+        assert_eq!(after.row.created_by, None);
     })
     .await
     .unwrap();

@@ -127,8 +127,20 @@ async fn forget(
 /// Lượt xoá lần hai, [`AGAIN_AFTER`] sau việc xoá tài khoản: chạy lại cùng phần gỡ (chạy lại không đổi kết quả) để bỏ
 /// ID người đã xoá khỏi dòng mà việc đang chạy lúc đó ghi muộn — job AI đã qua lần kiểm lại cuối, hay chết giữa chừng
 /// trước khi kết thúc bộ nháp (không ai dọn nháp nó đã tạo).
+///
+/// Payload của job giữ ID người đã xoá tới khi hàng job dọn job đã xong (7 ngày sau): cần cho chính việc xoá. Module bị
+/// tắt trước khi job tới hạn thì job chờ tới khi module bật lại (kernel chỉ chạy job theo lịch của module tắt).
 pub(crate) const FORGET_AGAIN: &str = "content.forget_again";
 const AGAIN_AFTER: autoxide_kernel::time::Duration = autoxide_kernel::time::Duration::from_mins(30);
+
+/// Hạn chạy của mỗi job AI của module (dựng trang, bộ nháp chiến dịch, dịch). Ràng buộc: job AI đang chạy lúc xoá tài
+/// khoản phải xong (hay bị dừng, rồi worker khác thấy sau hạn giữ ≤ 5 phút) trước lượt xoá lần hai — kiểm lúc biên
+/// dịch ngay dưới; job AI mới phải đăng ký với hạn này.
+pub(crate) const AI_JOB_LIMIT: std::time::Duration = std::time::Duration::from_secs(270);
+const _: () = assert!(
+    AI_JOB_LIMIT.as_secs() + 5 * 60 < AGAIN_AFTER.as_secs().unsigned_abs(),
+    "an AI job must end before the second pass of an account deletion (`AGAIN_AFTER`)"
+);
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ForgetAgain {
@@ -142,16 +154,22 @@ impl Job for ForgetAgain {
 /// Bộ chạy lượt xoá lần hai (job của khách).
 pub(crate) struct ForgetAgainRunner(pub std::sync::Arc<ContentService>);
 
+/// Khách và người của một job lượt xoá lần hai.
+fn again_input(job: &JobContext) -> Result<(&TenantContext, Uuid), Error> {
+    let tenant = job
+        .tenant
+        .as_ref()
+        .ok_or_else(|| Error::internal("a content forget job must belong to a tenant"))?;
+    let input: ForgetAgain = serde_json::from_value(job.payload.clone())
+        .map_err(|error| Error::internal(format!("content forget job payload: {error}")))?;
+    Ok((tenant, input.user_id))
+}
+
 #[autoxide_kernel::async_trait]
 impl JobHandler for ForgetAgainRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let tenant = job
-            .tenant
-            .as_ref()
-            .ok_or_else(|| Error::internal("a content forget job must belong to a tenant"))?;
-        let input: ForgetAgain = serde_json::from_value(job.payload.clone())
-            .map_err(|error| Error::internal(format!("content forget job payload: {error}")))?;
-        forget_user(tenant, input.user_id, Some(&self.0.outbox), None).await
+        let (tenant, user_id) = again_input(job)?;
+        forget_user(tenant, user_id, Some(&self.0.outbox), None).await
     }
 }
 
@@ -167,9 +185,10 @@ async fn forget_user(
         crate::publishing::schedules::cancel_schedules_by(tenant, outbox, user_id).await?;
     // Yêu cầu dịch đang chờ của người này: huỷ (job chạy tới sẽ thấy đã xong và thôi).
     let translations = crate::ai::translate::cancel_translations_by(tenant, user_id).await?;
+    // Bản vừa commit: danh sách quyết hồ sơ nào bị xoá.
     let profiles = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<AuthorRow>()
         .filter(AuthorRow::USER_ID.eq(Some(user_id)))
         .all()
