@@ -896,7 +896,11 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       tick và job catalog, `org_frozen` cho chạy tay / duyệt và tạo nháp từ ảnh; catalog tạo nháp từ ảnh kiểm ghi trên bản
       trễ, không kiểm lại trong transaction; câu mô tả `notifications.notifier`; nhân viên `own` mở phiếu thay người mua
       không đọc lại được; quy tắc làm tròn và `get_policy` không kiểm theo nút (thấp, phần lớn có từ trước)
-- [ ] B3, B5a, B5c. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+- [x] B5a (customers, inventory, bookings, address; 16 lý do xuyên khách) — xong 08/12 (kiểm độc lập 2 vòng đạt; test hai
+      khách cho mọi lượt quét, quyền rộng cần xác nhận lại không rơi xuống quyền hẹp)
+- [ ] G20 C phải thống nhất: lượt quét gặp lỗi `open_other_tenant` ở một khách thì B2 / B5a dừng cả lượt, B4a / B4b / B5c
+      bỏ qua kèm cảnh báo — chọn một cách (log rồi đi tiếp như `every_tenant`) cho mọi module
+- [ ] B3, B5c. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
