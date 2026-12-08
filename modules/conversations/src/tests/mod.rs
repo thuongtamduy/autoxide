@@ -58,6 +58,9 @@ pub(crate) const STAFF: [(&str, Scope); 6] = [
 pub(crate) struct FakeResponder {
     pub decision: Mutex<Option<ReplyDecision>>,
     pub questions: Mutex<Vec<InboundQuestion>>,
+    /// Cuộc trò chuyện mà nhân viên trả lời đúng lúc bộ trả lời đang quyết (một lần): mô phỏng tin của nhân viên chen
+    /// giữa lúc job đọc và lúc job ghi.
+    pub agent_reply_during: Mutex<Option<Uuid>>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -68,6 +71,27 @@ impl AutoResponder for FakeResponder {
         question: InboundQuestion,
     ) -> Result<ReplyDecision, Error> {
         self.questions.lock().unwrap().push(question);
+        let during = self.agent_reply_during.lock().unwrap().take();
+        if let Some(thread_id) = during {
+            let at = Timestamp::now();
+            let row = crate::entity::message::Model {
+                id: Uuid::now_v7(),
+                tenant_id: autoxide_kernel::db::TenantKey::new(_tenant.id()),
+                thread_id,
+                author_kind: "agent".to_owned(),
+                author_user_id: Some(Uuid::from_u128(AGENT)),
+                body: "Mình trả lời ngay đây".to_owned(),
+                media_ids: "[]".to_owned(),
+                client_id: format!("during-{thread_id}"),
+                call_id: None,
+                auto_reply: false,
+                recalled_at: None,
+                created_at: at,
+            };
+            let transaction = _tenant.db().begin_write().await?;
+            transaction.insert(row).exec().await?;
+            transaction.commit().await?;
+        }
         Ok(self.decision.lock().unwrap().clone().unwrap_or(ReplyDecision::Handoff))
     }
 }

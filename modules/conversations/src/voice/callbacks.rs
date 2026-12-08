@@ -71,6 +71,13 @@ impl ConversationsService {
         }
     }
 
+    /// Trả lại lượt [`count_call`](Self::count_call) vừa đếm khi không có gì được tạo (yêu cầu trùng thua khi chèn).
+    async fn refund_call(&self, tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
+        let throttle =
+            Throttle::new(MODULE, self.config.calls_per_day, StdDuration::from_secs(24 * 3600))?;
+        throttle.refund(tenant, &format!("calls:{user}")).await
+    }
+
     /// Người mua xin gọi lại trong cuộc `thread_id`. `Ok((yêu cầu, mới tạo))`.
     pub(crate) async fn request_callback(
         &self,
@@ -153,6 +160,9 @@ impl ConversationsService {
         let inserted = transaction.insert(row.clone()).on_conflict_do_nothing([]).exec().await?;
         if inserted == 0 {
             transaction.rollback().await?;
+            // Không tạo gì: trả lượt vừa đếm. Lượt đếm trước khi chèn (không đếm được trong transaction ghi: trên SQLite
+            // nó chờ chính transaction này), nên hai lần gửi cùng lúc cùng `client_id` từng tốn hai lượt.
+            self.refund_call(tenant, customer).await?;
             if let Some(existing) = self.callback_by_client(tenant, thread_id, &client_id).await? {
                 return Ok((existing, false));
             }
@@ -484,9 +494,10 @@ impl ConversationsService {
     /// Job: yêu cầu còn mở quá `window_end` + 2 giờ → `expired`, báo người mua một lần.
     pub(crate) async fn expire_callbacks(&self, tenant: &TenantContext) -> Result<u64, Error> {
         let before = now() - EXPIRE_AFTER;
+        // Bản vừa commit: danh sách dẫn tới lần ghi (job quyết "hết việc").
         let expired = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::STATUS.eq("open".to_owned()))
             .filter(callback::Model::WINDOW_END.lt(before))

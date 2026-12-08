@@ -82,7 +82,9 @@ impl ConversationsService {
         let Some(responder) = &self.parts.responder else {
             return Ok(());
         };
-        let read = tenant.db().read();
+        // Bản vừa commit: tin của người mua vừa ghi (bản sao trễ chưa có) thì job tưởng hết việc, tin không bao giờ
+        // được trả lời.
+        let read = tenant.db().read_latest();
         let Some(thread) =
             read.find::<Thread>().filter(thread::Model::ID.eq(thread_id)).one().await?
         else {
@@ -138,6 +140,18 @@ impl ConversationsService {
             return Ok(());
         };
         if current.status == CLOSED || current.auto_reply_paused {
+            transaction.rollback().await?;
+            return Ok(());
+        }
+        // Kiểm lại dưới khoá hội thoại: nhân viên trả lời trong lúc chờ bộ trả lời thì không chen tin tự động vào sau.
+        let answered = transaction
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(thread_id))
+            .filter(message::Model::ID.gt(message_id))
+            .filter(message::Model::AUTHOR_KIND.eq(AuthorKind::Agent.as_str().to_owned()))
+            .exists()
+            .await?;
+        if answered {
             transaction.rollback().await?;
             return Ok(());
         }
@@ -331,9 +345,10 @@ impl ConversationsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Vec<crate::service::Message>, Error> {
+        // Bản vừa commit: nội dung được ghi lại (bản nháp, phiếu hỗ trợ) và `draft_for` phải tính cả tin vừa gửi.
         let mut rows = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<message::Model>()
             .filter(message::Model::THREAD_ID.eq(id))
             .order_desc(message::Model::ID)

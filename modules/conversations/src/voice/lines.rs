@@ -40,7 +40,8 @@ impl ConversationsService {
         self.parts.voice.iter().find(|provider| provider.provider() == name).cloned()
     }
 
-    /// Đường dây đang bật của nút `org`.
+    /// Đường dây đang bật của nút `org`, đọc bản vừa commit: nó quyết có gọi được, có ghi âm không (đường dây vừa tắt
+    /// hay vừa tắt ghi âm thì cuộc gọi sau phải theo ngay).
     pub(crate) async fn line_of(
         &self,
         tenant: &TenantContext,
@@ -48,7 +49,7 @@ impl ConversationsService {
     ) -> Result<Option<Line>, Error> {
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Line>()
             .filter(voice_line::Model::ORG_ID.eq(org))
             .filter(voice_line::Model::ACTIVE.eq(true))
@@ -113,9 +114,10 @@ impl ConversationsService {
             }
         }
         let hotline = hotline.map(|phone| phone.as_str().to_owned()).unwrap_or_default();
+        // Bản vừa commit: đặt hai lần liền nhau thì lần sau cập nhật dòng vừa tạo, không chèn trùng.
         let existing = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Line>()
             .filter(voice_line::Model::ORG_ID.eq(org))
             .one()

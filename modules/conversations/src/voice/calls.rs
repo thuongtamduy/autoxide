@@ -224,11 +224,12 @@ impl ConversationsService {
         provider.browser_session(tenant.id(), &request).await
     }
 
-    /// Cuộc gọi `id`.
+    /// Cuộc gọi `id`, đọc bản vừa commit: mọi chỗ gọi đọc lại ngay sau khi ghi (cuộc gọi vừa đặt, bản ghi vừa xoá) —
+    /// bản sao trễ chưa có dòng thì trả 404 dù cuộc gọi đã đặt.
     pub(crate) async fn call(&self, tenant: &TenantContext, id: Uuid) -> Result<Call, Error> {
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Call>()
             .filter(call::Model::ID.eq(id))
             .one()
@@ -462,9 +463,10 @@ impl ConversationsService {
             )
             .with_param("max", self.config.voice_webhook_max_bytes));
         }
+        // Bản vừa commit: token vừa xoay thì token cũ bị từ chối ngay, đường dây vừa tạo nhận webhook ngay.
         let line = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Line>()
             .filter(voice_line::Model::LINE_TOKEN_HASH.eq(sha256(token)))
             .filter(voice_line::Model::PROVIDER.eq(provider_name.to_owned()))

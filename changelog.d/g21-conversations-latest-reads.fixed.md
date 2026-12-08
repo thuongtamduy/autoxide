@@ -4,3 +4,20 @@
   conversation as waiting again after an agent replied. A conversation just closed takes no call-back request, call or
   hand-off. A former assignee can no longer mark it read or show "typing". Voice notifications and recordings that
   arrived a moment ago are processed and fetched instead of being skipped for good.
+- Module `conversations`, more commands and jobs that read a lagging replica:
+  - Sending a message again with the same `client_id` right after the first returns that message instead of 500.
+  - Writing to a conversation just opened adds to it instead of 404, and writing after closing one opens a new one
+    instead of 409.
+  - A message just sent can be recalled or reported at once.
+  - A customer just blocked cannot send another message.
+  - A conversation just opened can be assigned at once.
+  - A report just resolved is not resolved a second time.
+  - Auto-replies answer a question just asked, and never land after a reply an agent sent meanwhile.
+  - Calling a customer back returns the call just placed instead of 404.
+  - Deleting an account right after a call erases its recordings.
+  - Erasing a tenant deletes recordings the voice provider has just reported.
+  - A rotated voice webhook token stops working at once.
+  - Phone-line changes apply to the next call; setting a line twice in a row no longer fails.
+  - Unread notifications and call-back expiry see the latest rows.
+- Module `conversations`: two call-back requests sent at the same time with the same `client_id` cost one call of
+  `AUTOXIDE_CONVERSATIONS_CALLS_PER_DAY`, not two; a request that creates nothing gives its call back.

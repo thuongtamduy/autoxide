@@ -165,3 +165,191 @@ async fn job_tai_ban_ghi_thay_ma_vua_ghi() {
     .await
     .unwrap();
 }
+
+/// Yêu cầu vừa tạo (bản sao chưa có): nhân viên gọi lại được và nhận cuộc gọi vừa đặt (trước đây 404 sau khi nhà
+/// cung cấp đã đặt cuộc gọi).
+#[tokio::test]
+async fn goi_lai_yeu_cau_vua_tao_tra_cuoc_goi() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, false).await;
+        let id = start(&v.h.app, "buyer", "Gọi lại giúp mình").await;
+        test.freeze_reads(v.h.app.database()).await.unwrap();
+        let (status, made) = request(&v.h.app, "buyer", &id, "cb-1", false).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let cb = made["data"]["id"].as_str().unwrap().to_owned();
+        let (status, placed) = call_back(&v.h.app, "agent", &cb, "k-1").await;
+        assert!(status.is_success(), "{status} {placed}");
+        assert_eq!(v.fake.calls().len(), 1);
+        assert_eq!(placed["data"]["id"].as_str().map(str::len), Some(36), "{placed}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lần gửi cùng lúc cùng `client_id`: một yêu cầu, cùng một id, chỉ tốn một lượt gọi.
+#[tokio::test]
+async fn hai_yeu_cau_cung_luc_chi_ton_mot_luot() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, false).await;
+        let id = start(&v.h.app, "buyer", "Gọi lại giúp mình").await;
+        let (first, second) = tokio::join!(
+            request(&v.h.app, "buyer", &id, "cb-1", false),
+            request(&v.h.app, "buyer", &id, "cb-1", false),
+        );
+        let mut statuses = [first.0, second.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED], "{first:?} {second:?}");
+        assert_eq!(first.1["data"]["id"], second.1["data"]["id"]);
+        let tenant = v.h.app.default_tenant();
+        let service = super::super::service_of();
+        for _ in 0..4 {
+            service.count_call(&tenant, Uuid::from_u128(BUYER)).await.unwrap();
+        }
+        assert!(service.count_call(&tenant, Uuid::from_u128(BUYER)).await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+/// Cuộc trò chuyện, cuộc gọi và bản ghi đều có sau khi bản đọc đóng băng, rồi tài khoản bị xoá: bản ghi vẫn bị xoá
+/// khỏi nơi lưu. Cuộc gọi lại do nhân viên gọi không mang người mua (`caller_user_id`): chỉ tìm thấy qua cuộc trò chuyện.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_ban_ghi_vua_luu() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, true).await;
+        test.freeze_reads(v.h.app.database()).await.unwrap();
+        let id = start(&v.h.app, "buyer", "Gọi mình").await;
+        let (status, made) = request(&v.h.app, "buyer", &id, "cb-1", true).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let cb = made["data"]["id"].as_str().unwrap().to_owned();
+        let (_, placed) = call_back(&v.h.app, "agent", &cb, "k-1").await;
+        let call_id: Uuid = placed["data"]["id"].as_str().unwrap().parse().unwrap();
+        post_webhook(&v, v.fake.emit(call_id, CallStatus::Completed, Some(40), true)).await;
+        run_jobs(&v.h.app).await;
+        run_jobs(&v.h.app).await;
+        assert_eq!(recordings(&v).await.len(), 1);
+
+        let event = Delivered::new(
+            v.h.app.default_tenant(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED,
+            json!({"before": {"id": Uuid::from_u128(BUYER)}}),
+        );
+        with_storage(&v).handle(&event).await.unwrap();
+        assert!(recordings(&v).await.is_empty(), "the recording of a deleted account is gone");
+    })
+    .await
+    .unwrap();
+}
+
+/// Mã bản ghi ở nhà cung cấp ghi sau khi bản đọc đóng băng: trước khi xoá khách, bản ghi đó vẫn bị xoá ở nhà cung cấp.
+#[tokio::test]
+async fn xoa_khach_xoa_ban_ghi_vua_co_o_nha_cung_cap() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, true).await;
+        let (_, call_id) = recorded_call(&v).await;
+        test.freeze_reads(v.h.app.database()).await.unwrap();
+        let tenant = v.h.app.default_tenant();
+        let id = copy_call(&v.h.app, &tenant, call_id, |row| {
+            row.recording_ref = None;
+            row.provider_recording_id = Some(format!("rec-{}", row.id));
+        })
+        .await;
+        v.fake.emit(id, CallStatus::Completed, Some(1), true);
+        assert!(v.fake.has_recording(&format!("rec-{id}")));
+        let provider: Arc<dyn VoiceProvider> = v.fake.clone();
+        let erased = crate::voice::recordings::erase_provider_copies(&[provider], &tenant).await;
+        assert_eq!(erased.unwrap(), 1);
+        assert!(!v.fake.has_recording(&format!("rec-{id}")));
+    })
+    .await
+    .unwrap();
+}
+
+fn line_input(recording: bool, rotate: bool) -> Value {
+    json!({
+        "provider": "fake",
+        "hotline": "028 3822 1234",
+        "recording_enabled": recording,
+        "rotate_token": rotate,
+        "callback_hours": (1..=7).map(|day| json!({"day": day, "from": "00:00", "to": "23:59"})).collect::<Vec<_>>(),
+    })
+}
+
+/// Đường dây đổi sau khi bản đọc đóng băng: token vừa xoay thì token cũ bị từ chối; vừa tắt ghi âm thì yêu cầu gọi lại
+/// không còn phải xác nhận ghi âm.
+#[tokio::test]
+async fn duong_day_vua_doi_co_hieu_luc_ngay() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, true).await;
+        let id = start(&v.h.app, "buyer", "Gọi lại giúp mình").await;
+        test.freeze_reads(v.h.app.database()).await.unwrap();
+        let root = root_of(DEFAULT_TENANT).as_uuid();
+        let (status, set) = call(
+            &v.h.app,
+            "PUT",
+            &format!("/voice/lines/{root}"),
+            "agent",
+            Some(line_input(false, true)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+        assert_ne!(set["data"]["webhook_path"].as_str(), Some(v.webhook.as_str()));
+        // Token cũ: từ chối.
+        let status =
+            post_webhook(&v, v.fake.emit(Uuid::now_v7(), CallStatus::Completed, None, false)).await;
+        assert!(!status.is_success(), "{status}");
+        // Ghi âm đã tắt: không cần `recording_ack`.
+        let (status, made) = request(&v.h.app, "buyer", &id, "cb-1", false).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt đường dây hai lần liền nhau khi bản sao chưa có dòng: lần hai cập nhật dòng vừa tạo (trước đây chèn trùng).
+#[tokio::test]
+async fn dat_duong_day_hai_lan_lien_nhau() {
+    TestDatabase::run(async |test| {
+        // Nhà cung cấp không phát thông báo ghi âm: `voice` không đặt được đường dây có ghi âm, nên chưa có dòng nào.
+        let v = voice(test, false, true).await;
+        test.freeze_reads(v.h.app.database()).await.unwrap();
+        let root = root_of(DEFAULT_TENANT).as_uuid();
+        let uri = format!("/voice/lines/{root}");
+        let (status, first) =
+            call(&v.h.app, "PUT", &uri, "agent", Some(line_input(false, false))).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, second) =
+            call(&v.h.app, "PUT", &uri, "agent", Some(line_input(false, false))).await;
+        assert_eq!(status, StatusCode::OK, "{second}");
+        assert_eq!(second["data"]["webhook_path"], Value::Null, "the token is not issued twice");
+    })
+    .await
+    .unwrap();
+}
+
+/// Yêu cầu tạo và quá hạn sau khi bản đọc đóng băng: job hết hạn vẫn thấy và đóng nó.
+#[tokio::test]
+async fn het_han_yeu_cau_vua_tao() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, false).await;
+        let id = start(&v.h.app, "buyer", "Gọi lại giúp mình").await;
+        test.freeze_reads(v.h.app.database()).await.unwrap();
+        let (status, made) = request(&v.h.app, "buyer", &id, "cb-1", false).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let cb: Uuid = made["data"]["id"].as_str().unwrap().parse().unwrap();
+        let tenant = v.h.app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<callback::Model>()
+            .set(callback::Model::WINDOW_END, Timestamp::now() - Duration::from_hours(5))
+            .filter(callback::Model::ID.eq(cb))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        assert_eq!(super::super::service_of().expire_callbacks(&tenant).await.unwrap(), 1);
+    })
+    .await
+    .unwrap();
+}

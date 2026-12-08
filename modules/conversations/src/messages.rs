@@ -144,9 +144,11 @@ impl ConversationsService {
         thread_id: Uuid,
         client_id: &str,
     ) -> Result<Option<Message>, Error> {
+        // Bản vừa commit: gửi lại cùng `client_id` ngay sau lần đầu (hay tra lại sau khi thua `ON CONFLICT`) phải thấy
+        // tin vừa ghi — bản sao trễ thì lần gửi lại đụng khoá trùng rồi không tìm thấy tin (500).
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Message>()
             .filter(message::Model::THREAD_ID.eq(thread_id))
             .filter(message::Model::CLIENT_ID.eq(client_id.to_owned()))
@@ -312,9 +314,10 @@ impl ConversationsService {
         customer: Uuid,
         org: OrgId,
     ) -> Result<(), Error> {
+        // Bản vừa commit: người vừa bị chặn không gửi thêm được tin nào.
         let blocked = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<block::Model>()
             .filter(block::Model::ORG_ID.eq(org.as_uuid()))
             .filter(block::Model::USER_ID.eq(customer))
@@ -410,9 +413,10 @@ impl ConversationsService {
         message_id: Uuid,
     ) -> Result<Message, Error> {
         let thread = self.get_latest(tenant, viewer, thread_id).await?;
+        // Bản vừa commit: tin vừa gửi (bản sao trễ chưa có) thu hồi được ngay.
         let found = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Message>()
             .filter(message::Model::ID.eq(message_id))
             .filter(message::Model::THREAD_ID.eq(thread_id))

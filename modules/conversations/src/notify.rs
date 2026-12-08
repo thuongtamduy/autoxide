@@ -104,7 +104,8 @@ impl ConversationsService {
         let Some(notifier) = &self.parts.notifier else {
             return Ok(false);
         };
-        let reader = tenant.db().read();
+        // Bản vừa commit: job quyết báo hay không (đã đọc chưa, ai đang được giao) theo dòng này.
+        let reader = tenant.db().read_latest();
         let Some(row) = reader
             .find::<thread::Model>()
             .filter(thread::Model::ID.eq(job.thread_id))

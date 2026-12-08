@@ -525,9 +525,11 @@ pub(crate) async fn forget_calls(
     user: Uuid,
     threads: &[Uuid],
 ) -> Result<(), Error> {
+    // Bản vừa commit: cuộc gọi vừa kết thúc, mã bản ghi / bản sao vừa ghi (bản sao trễ chưa có) vẫn phải bị xoá —
+    // không thì bản ghi âm của người đã xoá tài khoản nằm lại ở nơi lưu hay nhà cung cấp.
     let calls = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<Call>()
         .filter(
             Cond::any()
@@ -606,9 +608,10 @@ pub(crate) async fn erase_provider_copies(
     voice: &[Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>],
     tenant: &TenantContext,
 ) -> Result<u64, Error> {
+    // Bản vừa commit: mã bản ghi vừa ghi (bản sao trễ chưa có) cũng phải bị xoá ở nhà cung cấp trước khi xoá khách.
     let held: Vec<(Uuid, String, Option<String>)> = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<Call>()
         .filter(call::Model::PROVIDER_RECORDING_ID.is_not_null())
         .select((call::Model::ID, call::Model::PROVIDER, call::Model::PROVIDER_RECORDING_ID))

@@ -147,9 +147,11 @@ async fn forget(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<(), Error> {
+    // Bản vừa commit: tài khoản bị xoá ngay sau khi mở cuộc trò chuyện thì cuộc đó (và cuộc gọi của nó) vẫn phải được
+    // ẩn danh hoá — bản sao trễ sẽ bỏ sót.
     let threads: Vec<Uuid> = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<thread::Model>()
         .filter(thread::Model::CUSTOMER_USER_ID.eq(Some(user_id)))
         .select((thread::Model::ID,))
