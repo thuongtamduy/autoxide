@@ -9,7 +9,9 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-use crate::role::activation::{ACTIVE, ActivationRow, ActivationSweep, SWEEP};
+use crate::role::activation::{
+    ACTIVE, ActivationRow, ActivationSweep, PENDING, SWEEP, expire_orphans,
+};
 
 /// Một lần kích hoạt đã hết hạn của khách `tenant`.
 fn expired_row(tenant: TenantId) -> ActivationRow {
@@ -87,6 +89,56 @@ async fn job_quet_moi_khach_ghi_dung_khach_va_khong_ket_vi_khach_ngoai_so() {
         let read = all.read();
         let left = read.find::<ActivationRow>().filter(ActivationRow::ID.eq(orphan.id));
         assert_eq!(left.one().await.unwrap().map(|row| row.status).as_deref(), Some("expired"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh ghi `expired` cho dòng của khách ngoài sổ kiểm lại điều kiện tới hạn: danh sách ID đọc từ bản có thể trễ, nên
+/// dòng chưa tới hạn (đang chạy còn giờ, chờ duyệt chưa quá hạn) trong danh sách vẫn giữ nguyên.
+#[tokio::test]
+async fn ghi_het_han_dong_ngoai_so_chi_dong_toi_han() {
+    TestDatabase::run(async |test| {
+        let database = crate::testing::database(test).await;
+        let gone = TenantId::from_uuid(Uuid::now_v7());
+        let now = Timestamp::now();
+        let due_active = expired_row(gone);
+        let running =
+            ActivationRow { expires_at: Some(now + Duration::from_mins(20)), ..expired_row(gone) };
+        let due_pending = ActivationRow {
+            status: PENDING.to_owned(),
+            starts_at: None,
+            expires_at: None,
+            created_at: now - Duration::from_hours(25),
+            ..expired_row(gone)
+        };
+        let waiting = ActivationRow {
+            status: PENDING.to_owned(),
+            starts_at: None,
+            expires_at: None,
+            created_at: now - Duration::from_hours(1),
+            ..expired_row(gone)
+        };
+        let rows = [due_active, running, due_pending, waiting];
+        let all = autoxide_testkit::all_tenants(&database);
+        let write = all.begin_write().await.unwrap();
+        for row in rows.clone() {
+            write.insert(row).exec().await.unwrap();
+        }
+        write.commit().await.unwrap();
+
+        let ids = rows.iter().map(|row| row.id).collect();
+        assert_eq!(expire_orphans(&all, ids, now).await.unwrap(), 2);
+
+        let read = all.read();
+        let status = async |id: Uuid| {
+            let found = read.find::<ActivationRow>().filter(ActivationRow::ID.eq(id));
+            found.one().await.unwrap().unwrap().status
+        };
+        assert_eq!(status(rows[0].id).await, "expired", "đang chạy, đã hết giờ");
+        assert_eq!(status(rows[1].id).await, ACTIVE, "đang chạy, còn giờ: giữ");
+        assert_eq!(status(rows[2].id).await, "expired", "chờ duyệt quá hạn");
+        assert_eq!(status(rows[3].id).await, PENDING, "chờ duyệt chưa quá hạn: giữ");
     })
     .await
     .unwrap();

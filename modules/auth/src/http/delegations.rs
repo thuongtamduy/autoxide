@@ -300,17 +300,23 @@ pub(crate) struct MyTenantResponse {
 )]
 async fn my_tenants(
     State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<MyTenantResponse>, Error> {
     let page = PageRequest::try_from(page)?;
-    // Khách nhà: khách của credential, kể cả khi request đang vào khách khác.
+    // Khách nhà: khách của credential, kể cả khi request đang vào khách khác. Không vào khách khác thì khách nhà chính
+    // là khách của request: dùng luôn, không mở qua cửa xuyên khách.
     let home_id = principal.operator_from().unwrap_or(principal.tenant_id());
-    let home = state
-        .delegations
-        .tenants
-        .open_other_tenant(home_id, &crate::cross_tenant::HOME_TENANT)
-        .await?;
+    let home = if home_id == tenant.id() {
+        tenant
+    } else {
+        state
+            .delegations
+            .tenants
+            .open_other_tenant(home_id, &crate::cross_tenant::HOME_TENANT)
+            .await?
+    };
     let mut data = vec![MyTenantResponse {
         id: home.id().as_uuid(),
         slug: home.slug().to_owned(),

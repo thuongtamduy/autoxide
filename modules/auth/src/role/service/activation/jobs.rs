@@ -95,20 +95,31 @@ impl JobHandler for ActivationSweep {
             };
             self.roles.expire(&tenant, &ids).await?;
         }
-        // Dòng của khách không có trong sổ: ghi `expired` qua chính handle quét (không event — không có khách nào để
-        // ghi vào), để chúng không nằm mãi đầu hàng quét và che lần kích hoạt của các khách khác.
-        if !orphans.is_empty() {
-            let write = sweep.begin_write().await?;
-            write
-                .update::<ActivationRow>()
-                .set(ActivationRow::STATUS, EXPIRED.to_owned())
-                .set(ActivationRow::ENDED_AT, Some(now))
-                .filter(ActivationRow::ID.is_in(orphans))
-                .filter(super::due(now))
-                .exec()
-                .await?;
-            write.commit().await?;
-        }
+        expire_orphans(&sweep, orphans, now).await?;
         Ok(())
     }
+}
+
+/// Dòng `ids` của khách không có trong sổ: ghi `expired` qua chính handle quét (không event — không có khách nào để ghi
+/// vào), để chúng không nằm mãi đầu hàng quét và che lần kích hoạt của các khách khác. Chỉ dòng còn tới hạn lúc `now`
+/// (kiểm lại trong lệnh ghi: `ids` đọc từ bản có thể trễ). Trả số dòng đã ghi.
+pub(crate) async fn expire_orphans(
+    sweep: &AllTenants<'_>,
+    ids: Vec<Uuid>,
+    now: Timestamp,
+) -> Result<u64, Error> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let write = sweep.begin_write().await?;
+    let expired = write
+        .update::<ActivationRow>()
+        .set(ActivationRow::STATUS, EXPIRED.to_owned())
+        .set(ActivationRow::ENDED_AT, Some(now))
+        .filter(ActivationRow::ID.is_in(ids))
+        .filter(super::due(now))
+        .exec()
+        .await?;
+    write.commit().await?;
+    Ok(expired)
 }

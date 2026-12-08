@@ -17,6 +17,8 @@ use super::*;
 
 // Nghe kết quả duyệt và job quét hết hạn (tách file, chỉ di chuyển code).
 mod jobs;
+#[cfg(test)]
+pub(crate) use jobs::expire_orphans;
 pub(crate) use jobs::{ActivationSweep, SWEEP, subscriptions, sweep_schedule};
 
 /// Trạng thái của một lần kích hoạt.
