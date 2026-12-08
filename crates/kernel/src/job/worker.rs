@@ -22,7 +22,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use super::claim::pending;
-use super::execute::{Ending, JobEnv, cleanup_table, run_job};
+use super::execute::{Ending, JobEnv, cleanup_table, dead_letter_stranded, run_job, stranded};
 use super::queue::{self, now};
 use super::running::Running;
 use super::{
@@ -81,6 +81,8 @@ pub struct Worker {
     /// to insert every second.
     last_slots: Mutex<HashMap<(PlacementId, &'static str), i64>>,
     last_cleanup: Mutex<Option<Instant>>,
+    /// When jobs whose last attempt never recorded a result were last moved to the dead-letter queue.
+    last_stranded: Mutex<Option<Instant>>,
     /// Jobs of tenants being moved that were put back, with how many times (the wait grows).
     bounces: Arc<super::execute::Bounces>,
     /// Modules' sync change streams (step 69 P2): expired rows are cleaned up in the same pass as job cleanup.
@@ -140,6 +142,7 @@ impl Worker {
             concurrency: std::cmp::max(concurrency, 1),
             last_slots: Mutex::new(HashMap::new()),
             last_cleanup: Mutex::new(None),
+            last_stranded: Mutex::new(None),
             bounces: Arc::default(),
             sync: Vec::new(),
             turn: AtomicUsize::new(0),
@@ -247,21 +250,26 @@ impl Worker {
         let databases = self.databases.databases().await?;
         self.enqueue_schedules(&databases).await?;
         self.cleanup(&databases).await?;
+        self.dead_letter(&databases).await?;
         let mut running = JoinSet::new();
         let mut ran = 0;
         for (placement, _, database) in &databases {
             for module in &self.modules {
-                for job in self.claim(database, module, self.concurrency).await? {
+                let (claimed_at, jobs) = self.claim(database, module, self.concurrency).await?;
+                for job in jobs {
                     ran += 1;
-                    running.spawn(self.job_task(*placement, database, module, job, None));
+                    running
+                        .spawn(self.job_task(*placement, database, module, job, claimed_at, None));
                 }
             }
             for module in self.dormant_on(*placement, database).await? {
                 match self.claim(database, module, self.concurrency).await {
-                    Ok(jobs) => {
+                    Ok((claimed_at, jobs)) => {
                         for job in jobs {
                             ran += 1;
-                            running.spawn(self.job_task(*placement, database, module, job, None));
+                            let task =
+                                self.job_task(*placement, database, module, job, claimed_at, None);
+                            running.spawn(task);
                         }
                     }
                     Err(error) => self.forget(*placement, module, &error),
@@ -342,6 +350,7 @@ impl Worker {
         let databases = self.databases.databases().await?;
         self.enqueue_schedules(&databases).await?;
         self.cleanup(&databases).await?;
+        self.dead_letter(&databases).await?;
         let mut claimed = 0;
         // Chỉ module còn chỗ trống mới cần hỏi; mọi module đầy chỗ thì lượt này không hỏi database.
         let has_room = |module: &&'static str| {
@@ -389,8 +398,8 @@ impl Worker {
                 if free == 0 {
                     continue;
                 }
-                let jobs = match self.claim(database, module, free).await {
-                    Ok(jobs) => jobs,
+                let (claimed_at, jobs) = match self.claim(database, module, free).await {
+                    Ok(claimed) => claimed,
                     Err(error) if self.kinds_of(module).is_some() => {
                         self.forget(*placement, module, &error);
                         continue;
@@ -402,7 +411,8 @@ impl Worker {
                     let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
                     claimed += 1;
                     let (id, kind) = (job.id, job.kind.clone());
-                    let task = self.job_task(*placement, database, module, job, Some(permit));
+                    let task =
+                        self.job_task(*placement, database, module, job, claimed_at, Some(permit));
                     running.spawn(task, database, table_name(module), id, kind);
                 }
             }
@@ -410,13 +420,15 @@ impl Worker {
         Ok(claimed)
     }
 
-    /// Claims at most `limit` due jobs of `module` on `database`, shared evenly among tenants.
+    /// Claims at most `limit` due jobs of `module` on `database`, shared evenly among tenants. Also returns the moment
+    /// taken just before the claim computed `claimed_until`: the jobs are held for at least the lease from it.
     async fn claim(
         &self,
         database: &Database,
         module: &str,
         limit: u64,
-    ) -> Result<Vec<ClaimedJob>, Error> {
+    ) -> Result<(Instant, Vec<ClaimedJob>), Error> {
+        let claimed_at = Instant::now();
         let now = now();
         let until = now + SignedDuration::try_from(self.lease).map_err(Error::internal)?;
         let table = table_name(module);
@@ -430,9 +442,9 @@ impl Worker {
         if tenants.len() <= 1 {
             // Không ai, hay chỉ một khách: không có gì để chia.
             return if tenants.is_empty() {
-                Ok(Vec::new())
+                Ok((claimed_at, Vec::new()))
             } else {
-                claim.claim(database, &request).await
+                Ok((claimed_at, claim.claim(database, &request).await?))
             };
         }
         let count = tenants.len();
@@ -455,7 +467,7 @@ impl Worker {
             request.limit = left;
             claimed.extend(claim.claim(database, &request).await?);
         }
-        Ok(claimed)
+        Ok((claimed_at, claimed))
     }
 
     /// A task that runs `job` of `module` on `database` (placement `placement`); holds `permit` (the module's
@@ -466,6 +478,7 @@ impl Worker {
         database: &Database,
         module: &str,
         job: ClaimedJob,
+        claimed_at: Instant,
         permit: Option<OwnedSemaphorePermit>,
     ) -> impl Future<Output = ()> + Send + 'static {
         let database = database.clone();
@@ -486,6 +499,7 @@ impl Worker {
                 gate: &gate,
                 lease,
                 bounces: &bounces,
+                claimed_at,
             };
             let run = run_job(placement, &database, &env, &table, &worker, job);
             if let Err(error) = run.await {
@@ -649,17 +663,14 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
-        let ending =
-            Ending { registry: &self.databases, handlers: &self.handlers, sweeps: &self.sweeps };
         for (placement, _, database) in databases {
             for module in &self.modules {
                 let long = self.long_schedules(module);
-                cleanup_table(*placement, database, module, &long, ending).await?;
+                cleanup_table(database, module, &long).await?;
             }
             for module in self.dormant_on(*placement, database).await? {
                 let long = self.long_schedules(module);
-                if let Err(error) = cleanup_table(*placement, database, module, &long, ending).await
-                {
+                if let Err(error) = cleanup_table(database, module, &long).await {
                     self.forget(*placement, module, &error);
                 }
             }
@@ -678,6 +689,44 @@ impl Worker {
                 Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old limiter rows purged"),
                 Ok(_) => {}
                 Err(error) => tracing::warn!(error = %error, "purging limiter tables failed"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves jobs that ran their last attempt without recording a result to the dead-letter queue: cut off at shutdown
+    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended (see
+    /// [`stranded`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
+    /// at its last attempt does not wait an hour for its [`JobHandler::gave_up`]. One statement per database asks
+    /// which tables have such jobs.
+    async fn dead_letter(&self, databases: &[Placement]) -> Result<(), Error> {
+        {
+            let every = std::cmp::max(self.lease / 5, Duration::from_millis(200));
+            let mut last =
+                self.last_stranded.lock().map_err(|_| Error::internal("stranded lock"))?;
+            if last.is_some_and(|at| at.elapsed() < every) {
+                return Ok(());
+            }
+            *last = Some(Instant::now());
+        }
+        let ending =
+            Ending { registry: &self.databases, handlers: &self.handlers, sweeps: &self.sweeps };
+        // Ân hạn cho job còn mang `claimed_by`: worker giữ nó có thể vừa chạy xong sát lúc hết giữ và đang ghi kết
+        // quả (database bận); đưa vào dead-letter lúc đó thì việc đã xong bị ghi là hỏng. Job kẹt không cần dọn gấp.
+        let grace = SignedDuration::try_from(self.lease / 5).map_err(Error::internal)?;
+        let tables: Vec<String> = self.modules.iter().map(|module| table_name(module)).collect();
+        for (placement, _, database) in databases {
+            let now = now();
+            let condition = stranded(now, now - grace);
+            let busy = crate::data::busy::tables_with(database, &tables, &condition).await?;
+            for (module, _) in self.modules.iter().zip(busy).filter(|(_, busy)| *busy) {
+                dead_letter_stranded(*placement, database, module, grace, ending).await?;
+            }
+            for module in self.dormant_on(*placement, database).await? {
+                let moved = dead_letter_stranded(*placement, database, module, grace, ending).await;
+                if let Err(error) = moved {
+                    self.forget(*placement, module, &error);
+                }
             }
         }
         Ok(())

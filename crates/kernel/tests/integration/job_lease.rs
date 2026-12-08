@@ -95,9 +95,10 @@ async fn setup(test: &TestDatabase) -> (Database, Modules, Arc<Sleeper>) {
 async fn job_dai_duoc_gia_han_lease() {
     TestDatabase::run(async |test| {
         let (_database, modules, sleeper) = setup(test).await;
-        // Hạn giữ 1,5 giây, job chạy 4 giây: không gia hạn thì worker thứ hai lấy lại được.
-        let first = modules.worker(1).unwrap().lease(Duration::from_millis(1500));
-        let second = modules.worker(1).unwrap().lease(Duration::from_millis(1500));
+        // Hạn giữ 2 giây, job chạy 4 giây: không gia hạn thì worker thứ hai lấy lại được. Không ngắn hơn: mỗi lần gia
+        // hạn có hạn chót, máy CI chậm (SQLite tranh bên ghi với worker thứ hai) không được làm job bị bỏ giữa chừng.
+        let first = modules.worker(1).unwrap().lease(Duration::from_secs(2));
+        let second = modules.worker(1).unwrap().lease(Duration::from_secs(2));
         let running = tokio::spawn(async move { first.run_once().await.unwrap() });
         let mut stolen = 0;
         for _ in 0..6 {
