@@ -883,7 +883,13 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       theo lô (kiểm độc lập 2 vòng đạt)
 - [x] B1 (auth, 11 lý do xuyên khách) — xong 08/12; B2 (ledger, orders, promotions, shipping, invoices, tax, mail, bộ
       nối) — xong 08/12 (cả hai kiểm độc lập đạt)
-- [ ] B3–B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+- [x] B4a (media, conversations) và B4b (comments, newsletter, forms) — xong 08/12 (kiểm độc lập đạt; B4b đóng cả race rút
+      đồng ý bản tin giữa lúc ghi sổ)
+- [ ] conversations sau B4a: test `freeze_reads` cho `staff_callback` / `scoped_call`; `mark_read`, `typing` và đường ghi
+      của người mua (`handoff`, `start_call`, `request_callback`, `cancel_callback`, `callback_by_client` sau conflict)
+      quyết trên bản đọc trễ; job `fetch_recording` đọc `read()` rồi quyết "hết việc" nên có thể không bao giờ tải bản ghi
+      về (thấp, có từ trước)
+- [ ] B3, B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
