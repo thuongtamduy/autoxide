@@ -95,7 +95,9 @@ pub struct TestApp {
     #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     users: FakeUsers,
     router: Router,
-    /// The tasks requests left running (see [`TestApp::detached`]).
+    /// The tasks requests left running (see [`TestApp::detached`]). Only kept where it can be read: `detached()` is
+    /// experimental; without the feature, the router keeps its own handle and dropping this clone changes nothing.
+    #[cfg(feature = "unstable")]
     detached: autoxide_kernel::unstable::http::DetachedTasks,
     openapi: OpenApiDocument,
     /// `openapi` as JSON, for the contract-based response checker.
@@ -198,6 +200,17 @@ impl TestApp {
     #[cfg(feature = "unstable")]
     pub fn registry(&self) -> &DatabaseRegistry {
         &self.registry
+    }
+
+    /// The door to other tenants module `manifest` gets at start, over the app's database registry: for a test that
+    /// builds the module's service by hand next to the app. Accepts only the cross-tenant reasons `manifest`
+    /// declares, as in production.
+    #[cfg(feature = "unstable")]
+    pub fn tenant_directory(
+        &self,
+        manifest: &autoxide_kernel::module::Manifest,
+    ) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+        crate::host_bridge::tenant_directory(self.registry.clone(), manifest)
     }
 
     /// The default tenant (the platform tenant) on the app's database.

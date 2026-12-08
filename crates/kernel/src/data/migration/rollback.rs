@@ -105,7 +105,7 @@ pub async fn rollback(
     for (set, entry) in steps {
         let table = set.history_table();
         entry
-            .run(set.module, &table, database, &context, Direction::Down)
+            .run(set, &table, database, &context, Direction::Down)
             .await
             .map_err(|error| failure(set.module, "cannot revert migrations", &error))?;
         reverted.push(MigrationState {
