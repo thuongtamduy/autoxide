@@ -209,7 +209,7 @@ impl CustomersService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<group::Model, Error> {
         let db = tenant.db();
@@ -221,7 +221,7 @@ impl CustomersService {
             .await?
             .ok_or_else(errors::group_not_found)?;
         principal
-            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, permission, OrgTarget::unowned(OrgId::from_uuid(row.org_id)))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::group_not_found() } else { error }
@@ -258,9 +258,7 @@ impl CustomersService {
         let name = input.name.clone().unwrap_or_default().trim().to_owned();
         let org = OrgId::from_uuid(input.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
         let transaction = tenant.db().begin_write().await?;
-        principal
-            .require_write_at(&transaction, &SEGMENTS_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_write_at(&transaction, &SEGMENTS_MANAGE, OrgTarget::unowned(org)).await?;
         if Self::name_taken(&transaction, &name, None).await? {
             return Err(errors::group_name_taken(&name));
         }
@@ -318,6 +316,14 @@ impl CustomersService {
             .one()
             .await?
             .ok_or_else(errors::group_not_found)?;
+        // Lệnh ghi: kiểm lại theo luật ghi trong transaction (nút đang khoá, độ sâu `own`).
+        principal
+            .require_write_at(
+                &transaction,
+                &SEGMENTS_MANAGE,
+                OrgTarget::unowned(OrgId::from_uuid(row.org_id)),
+            )
+            .await?;
         if let Some(name) = &input.name {
             let name = name.trim().to_owned();
             if Self::name_taken(&transaction, &name, Some(id)).await? {
@@ -368,6 +374,14 @@ impl CustomersService {
     ) -> Result<(), Error> {
         let current = self.group_in_scope(tenant, principal, id).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: kiểm lại theo luật ghi trong transaction (nút đang khoá, độ sâu `own`).
+        principal
+            .require_write_at(
+                &transaction,
+                &SEGMENTS_MANAGE,
+                OrgTarget::unowned(OrgId::from_uuid(current.org_id)),
+            )
+            .await?;
         transaction
             .delete::<group_member::Model>()
             .filter(group_member::Model::GROUP_ID.eq(id))
@@ -430,7 +444,7 @@ impl CustomersService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<group::Model>, Error> {
-        let permission = if principal.has(&SEGMENTS_MANAGE) {
+        let permission = if principal.may_attempt(&SEGMENTS_MANAGE).is_ok() {
             &SEGMENTS_MANAGE
         } else {
             &crate::permissions::READ
@@ -448,7 +462,7 @@ impl CustomersService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<u64, Error> {
-        let permission = if principal.has(&SEGMENTS_MANAGE) {
+        let permission = if principal.may_attempt(&SEGMENTS_MANAGE).is_ok() {
             &SEGMENTS_MANAGE
         } else {
             &crate::permissions::READ

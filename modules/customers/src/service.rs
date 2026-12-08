@@ -11,7 +11,7 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::custom_fields::CustomFields;
 use autoxide_kernel::unstable::phone::PhoneNumber;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại nhập không có `+` (Việt Nam).
 pub(crate) const DEFAULT_COUNTRY: &str = "84";
@@ -20,7 +20,9 @@ pub(crate) const DEFAULT_COUNTRY: &str = "84";
 pub(crate) const CUSTOMER: &str = "customers.customer";
 
 pub(crate) struct CustomersService {
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của `customers`: chỉ cho các lịch quét mọi khách mở khách có việc (lý do ở
+    /// `cross_tenant`).
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     pub jobs: JobQueue,
     pub secret: SecretKey,

@@ -273,7 +273,7 @@ impl CustomersService {
         let org = OrgId::from_uuid(input.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
         let key = self.phone_key(tenant.id(), &phone).await?;
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &MANAGE, OrgTarget::new(org, None)).await?;
+        principal.require_write_at(&transaction, &MANAGE, OrgTarget::unowned(org)).await?;
         if let Some(existing) = Self::by_phone_key(&transaction, &key).await? {
             return Err(Self::taken(&transaction, principal, &existing).await);
         }
@@ -306,7 +306,7 @@ impl CustomersService {
         principal: &Principal,
         existing: &profile::Model,
     ) -> Error {
-        let target = OrgTarget::new(OrgId::from_uuid(existing.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(existing.org_id));
         match principal.check(db, &READ, target).await {
             Ok(autoxide_kernel::access::Decision::Allow) => errors::phone_taken(existing.id),
             Ok(_) => errors::phone_taken_elsewhere(),
@@ -328,14 +328,14 @@ impl CustomersService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<profile::Model, Error> {
         let db = tenant.db();
         let read = db.read();
         let row = self.find_profile(&read, id).await?.ok_or_else(errors::profile_not_found)?;
         principal
-            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, permission, OrgTarget::unowned(OrgId::from_uuid(row.org_id)))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::profile_not_found() } else { error }
@@ -353,6 +353,10 @@ impl CustomersService {
         expected: Option<Timestamp>,
     ) -> Result<profile::Model, Error> {
         let current = self.visible(tenant, principal, &MANAGE, id).await?;
+        // Lệnh ghi: luật ghi (nút đang khoá, độ sâu `own`). `save_details` dùng chung với đường không có người gọi nên
+        // kiểm ở đây, trước transaction ghi.
+        let target = OrgTarget::unowned(OrgId::from_uuid(current.org_id));
+        principal.require_write_at_unlocked(&tenant.db().read(), &MANAGE, target).await?;
         let mut problems = Vec::new();
         let details =
             self.check_details(tenant, details, Some(&current), false, &mut problems).await?;

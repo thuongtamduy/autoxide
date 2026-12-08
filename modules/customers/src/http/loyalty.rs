@@ -493,7 +493,7 @@ pub(crate) async fn get_points(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CustomerPoints>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let row = service.get(&tenant, &principal, id).await?;
     Ok(Data { data: CustomerPoints::new(service.points_view(&tenant, row.id).await?)? })
 }
@@ -521,7 +521,7 @@ pub(crate) async fn list_points_entries(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PointsEntry>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let row = service.get(&tenant, &principal, id).await?;
     let page = service.points_entries(&tenant, row.id, &PageRequest::try_from(page)?).await?;
     Ok(page.map(PointsEntry::from))
@@ -557,7 +557,7 @@ pub(crate) async fn adjust_points(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AdjustPointsRequest>,
 ) -> Result<Data<CustomerPoints>, Error> {
-    principal.require(&LOYALTY_ADJUST)?;
+    principal.may_attempt(&LOYALTY_ADJUST)?;
     let view = service
         .adjust_points(&tenant, &principal, id, input.points, &input.reference, &input.reason)
         .await?;

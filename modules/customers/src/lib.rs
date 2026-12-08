@@ -11,6 +11,7 @@
 
 pub mod api;
 mod config;
+mod cross_tenant;
 mod engagement;
 mod entity;
 mod errors;
@@ -65,11 +66,11 @@ impl Module for CustomersModule {
             .group(NavGroup::new("customers", "Customers", "users", 60))
             .item(
                 NavItem::new("customers.list", "customers", "Customers", 20)
-                    .permissions(&[permissions::READ]),
+                    .permissions(&[permissions::READ.permission()]),
             )
             .item(
                 NavItem::new("customers.groups", "customers", "Customer groups", 30)
-                    .permissions(&[permissions::SEGMENTS_MANAGE]),
+                    .permissions(&[permissions::SEGMENTS_MANAGE.permission()]),
             );
         let mut schedules = membership::schedules();
         schedules.extend(jobs::schedules());
@@ -84,6 +85,7 @@ impl Module for CustomersModule {
         .stability(autoxide_kernel::module::Stability::Experimental)
         .navigation(navigation)
         .relocation(relocation::relocation())
+        .cross_tenant(cross_tenant::ALL)
         .migrations(migration::all)
         .records(entity::all())
         .retention(self.retention())
@@ -101,8 +103,8 @@ impl Module for CustomersModule {
             unstable.custom_field_targets([
                 autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
                     CUSTOMER,
-                    permissions::READ,
-                    permissions::MANAGE,
+                    permissions::READ.permission(),
+                    permissions::MANAGE.permission(),
                 ),
             ])
         })
@@ -124,7 +126,7 @@ impl Module for CustomersModule {
         }
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(CustomersService {
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
@@ -146,7 +148,7 @@ impl Module for CustomersModule {
         ))?;
         // Hồ sơ là một loại đối tượng: nhãn và ghi chú nội bộ của bước 51 gắn lên nó.
         context.resource_type(CUSTOMER, Arc::new(resource::CustomerResolver))?;
-        context.taggable(CUSTOMER, permissions::MANAGE)?;
+        context.taggable(CUSTOMER, permissions::MANAGE.permission())?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         for job in

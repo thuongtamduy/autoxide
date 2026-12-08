@@ -59,8 +59,8 @@ pub(crate) async fn list_groups(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CustomerGroupResponse>, Error> {
-    if !principal.has(&SEGMENTS_MANAGE) {
-        principal.require(&READ)?;
+    if principal.may_attempt(&SEGMENTS_MANAGE).is_err() {
+        principal.may_attempt(&READ)?;
     }
     let page = service.list_groups(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(CustomerGroupResponse::from))
@@ -89,7 +89,7 @@ pub(crate) async fn create_group(
     principal: Principal,
     ValidJson(input): ValidJson<CreateGroupRequest>,
 ) -> Result<Created<CustomerGroupResponse>, Error> {
-    principal.require(&SEGMENTS_MANAGE)?;
+    principal.may_attempt(&SEGMENTS_MANAGE)?;
     let input = GroupInput {
         name: Some(input.name),
         description: input.description,
@@ -124,7 +124,7 @@ pub(crate) async fn get_group(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CustomerGroupResponse>, Error> {
-    principal.require(&SEGMENTS_MANAGE)?;
+    principal.may_attempt(&SEGMENTS_MANAGE)?;
     Ok(Data { data: service.group(&tenant, &principal, id).await?.into() })
 }
 
@@ -168,7 +168,7 @@ pub(crate) async fn update_group(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<UpdateGroupRequest>,
 ) -> Result<Data<CustomerGroupResponse>, Error> {
-    principal.require(&SEGMENTS_MANAGE)?;
+    principal.may_attempt(&SEGMENTS_MANAGE)?;
     let input = GroupInput {
         name: input.name,
         description: input.description,
@@ -206,7 +206,7 @@ pub(crate) async fn delete_group(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SEGMENTS_MANAGE)?;
+    principal.may_attempt(&SEGMENTS_MANAGE)?;
     service.delete_group(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -234,8 +234,8 @@ pub(crate) async fn preview_group(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CustomerGroupPreview>, Error> {
-    if !principal.has(&SEGMENTS_MANAGE) {
-        principal.require(&READ)?;
+    if principal.may_attempt(&SEGMENTS_MANAGE).is_err() {
+        principal.may_attempt(&READ)?;
     }
     let matching = service.preview_group(&tenant, &principal, id).await?;
     Ok(Data { data: CustomerGroupPreview { matching } })
@@ -268,7 +268,7 @@ pub(crate) async fn add_member(
     principal: Principal,
     Path((id, profile_id)): Path<(Uuid, Uuid)>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SEGMENTS_MANAGE)?;
+    principal.may_attempt(&SEGMENTS_MANAGE)?;
     service.add_member(&tenant, &principal, id, profile_id).await?;
     Ok(NoContent)
 }
@@ -303,7 +303,7 @@ pub(crate) async fn remove_member(
     principal: Principal,
     Path((id, profile_id)): Path<(Uuid, Uuid)>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SEGMENTS_MANAGE)?;
+    principal.may_attempt(&SEGMENTS_MANAGE)?;
     service.remove_member(&tenant, &principal, id, profile_id).await?;
     Ok(NoContent)
 }

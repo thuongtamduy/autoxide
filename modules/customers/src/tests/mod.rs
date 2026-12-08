@@ -11,6 +11,7 @@ mod loyalty;
 mod profiles;
 mod stored_value;
 mod wishlist_alerts;
+mod write_rules;
 
 pub(crate) use autoxide_compliance::api::testing::FakeConsentLedger;
 use autoxide_kernel::module::Manifest;
