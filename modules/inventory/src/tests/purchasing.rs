@@ -99,6 +99,14 @@ async fn nhap_hang_mot_phan_theo_po_va_ghi_so_cai_mot_lan() {
         let (_, found) = call(&shop, "GET", &format!("/suppliers/{supplier}"), "boss", None).await;
         assert_eq!(found["data"]["payable"], vnd(200_000));
 
+        // Các danh sách nhập hàng trả về đúng chứng từ vừa tạo (cũng là test gọi thành công từng danh sách).
+        for (path, key) in [("/suppliers", &supplier), ("/purchase-orders", &id), ("/receipts", &receipt_id.to_owned())] {
+            let (status, listed) = call(&shop, "GET", path, "boss", None).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {listed}");
+            let ids: Vec<_> = listed["data"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+            assert!(ids.contains(&key.as_str()), "{path}: {listed}");
+        }
+
         // Đóng đơn: 6 chưa về bỏ khỏi `incoming`.
         let (status, closed) = call(&shop, "POST", &format!("/purchase-orders/{id}/close"), "boss", None).await;
         assert_eq!((status, &closed["data"]["status"]), (StatusCode::OK, &json!("closed")));
@@ -143,6 +151,9 @@ async fn ghi_so_loi_thi_ghi_lai_va_tra_hang_dao_but_toan() {
         assert_eq!(ledger.references().len(), 2);
         let posted = ledger.entries().last().cloned().unwrap();
         assert_eq!((posted.lines[0].side, posted.lines[0].amount), (Side::Debit, 20_000), "{posted:?}");
+        let (status, listed) = call(&shop, "GET", "/supplier-returns", "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["data"][0]["id"], returned["data"]["id"], "{listed}");
         let (_, found) = call(&shop, "GET", &format!("/suppliers/{supplier}"), "boss", None).await;
         assert_eq!(found["data"]["payable"], vnd(30_000));
         assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 3);

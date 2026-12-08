@@ -258,6 +258,8 @@ async fn vong_doi_qua_http() {
         assert_eq!((no_name.status_code(), no_name.code().as_deref()), (StatusCode::CONFLICT, Some("comments.profile_required")));
         let named = send(&app, "PUT", "/comments/profile", Some("member"), &[], Some(json!({"display_name": "Member One"}))).await;
         assert_eq!((named.status_code(), named.json()["data"]["display_name"].as_str()), (StatusCode::OK, Some("Member One")));
+        let got = send(&app, "GET", "/comments/profile", Some("member"), &[], None).await;
+        assert_eq!((got.status_code(), got.json()["data"]["display_name"].as_str()), (StatusCode::OK, Some("Member One")));
         assert_eq!(send(&app, "GET", "/comments/profile", Some("reader"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
         let mine = send(&app, "POST", "/comments/public/comments", Some("member"), &[], Some(body)).await;
         assert_eq!((mine.status_code(), mine.json()["data"]["status"].as_str(), &mine.json()["data"]["edit_token"]), (StatusCode::CREATED, Some("pending"), &Value::Null));

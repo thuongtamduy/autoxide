@@ -216,6 +216,14 @@ async fn chia_se_mo_rong_ban_ghi_khong_them_quyen() {
         let (status, _) = call(&app, "GET", "/notes", "nobody", None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
+        // Các loại bản ghi chia sẻ được: chỉ cần đăng nhập; ghi chú nằm trong đó.
+        let (status, kinds) = call(&app, "GET", "/kernel/shares/kinds", "nobody", None).await;
+        assert_eq!(status, StatusCode::OK, "{kinds}");
+        assert!(
+            kinds["data"].as_array().unwrap().iter().any(|kind| kind["kind"] == "notes.note"),
+            "{kinds}"
+        );
+
         // Danh sách chia sẻ của ghi chú: chỉ người quản lý được.
         let uri = format!("/kernel/shares?object_kind=notes.note&object_id={note}&order=asc");
         let (status, listed) = call(&app, "GET", &uri, "north", None).await;

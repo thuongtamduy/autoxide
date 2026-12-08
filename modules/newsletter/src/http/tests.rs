@@ -223,6 +223,8 @@ async fn vong_doi_qua_http() {
         let id = campaign.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(http, "GET", &format!("/newsletter/campaigns/{id}"), Some("reader"), &[], None).await;
         let etag = read.header("etag").to_owned();
+        let all = send(http, "GET", "/newsletter/campaigns", Some("reader"), &[], None).await;
+        assert_eq!((all.status_code(), all.json()["data"][0]["id"].as_str()), (StatusCode::OK, Some(id.as_str())), "{}", all.json());
         let path = format!("/newsletter/campaigns/{id}/send");
         assert_eq!(send(http, "POST", &path, Some("admin"), &[], None).await.status_code(), StatusCode::PRECONDITION_REQUIRED);
         assert_eq!(send(http, "POST", &path, Some("writer"), &[("if-match", &etag)], None).await.status_code(), StatusCode::FORBIDDEN);
