@@ -108,7 +108,7 @@ impl Module for FilesModule {
         };
         let storage: Arc<dyn Storage> = Arc::new(ObjectStorage::open(&config.backend)?);
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
-            processors::FileProcessors::new(&config.backend, context.kernel()?),
+            processors::FileProcessors::new(storage.clone()),
         ))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
             "storage",

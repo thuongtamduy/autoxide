@@ -290,9 +290,11 @@ not handle yet. Until they are done, the deployer covers them:
   staff across borders, and data given to sign contracts or carry out cross-border shipping, logistics, money
   transfer, payment, hotel, visa or scholarship procedures (Decree Article 17.3).
   - **The register of processors.** Every module that sends personal data out declares it for each tenant: the AI
-    provider (`ai`), the mail server (`mail`, the tenant's own SMTP server when set), S3 file storage or the
-    placement's own file store when the tenant's placement has one (`files`, with the placement's country —
-    `autoxide placement country`; unknown counts as abroad),
+    provider (`ai`), the mail server (`mail`, the tenant's own SMTP server when set), the file store the tenant's files
+    really go to (`files`: the placement's own store when it has one, else the shared one; named by provider and
+    region, e.g. `Amazon S3 (us-east-1)`; a store on the server's disk is no recipient; Amazon S3 counts as `US`,
+    another S3-compatible service takes the country set with `AUTOXIDE_FILES_S3_COUNTRY` or
+    `autoxide placement storage --s3-country`, else unknown),
     carriers with an active account (`shipping`), the SePay e-invoice account (`einvoice_sepay`), webhook endpoints
     (`webhooks`) and tracking tags (`compliance`). `GET /api/v1/compliance/processors` lists them with their country
     and `abroad`; a country that is not known counts as abroad. Set the country where the server cannot know it:
@@ -311,15 +313,19 @@ not handle yet. Until they are done, the deployer covers them:
   - **Filing.** `GET /api/v1/compliance/transfer-assessment` drafts what the server knows of Form 09 (kinds of
     transfer and data, groups of people, recipients abroad, when the filing is due). Record each submission with
     `POST /api/v1/compliance/transfer-filings`; a processor counts as filed until it changes (the first snapshot is
-    not a change: a filing made before it still counts). A daily snapshot keeps when each processor was first seen and
-    when it last changed. First seen is **not** the first transfer: a processor seen at the tenant's first snapshot
-    (an upgraded server, a tenant older than this feature) may have received data long before, so it is marked
-    `first_transfer_unknown` — the filing may already be overdue. Declare `first_transfer_at` when you know it: the
-    due date then counts from it; otherwise from first seen. Before the first snapshot there is no due date.
+    not a change). A daily snapshot keeps when each processor was first seen, when it last changed and when it first
+    went abroad. First seen is **not** the first transfer: a processor whose module had not declared anything at an
+    earlier snapshot of the tenant (the tenant's first snapshot, an upgraded server, a module that starts declaring
+    after an upgrade) may have received data long before, so it is marked `first_transfer_unknown` — the filing may
+    already be overdue, and any earlier filing that names it counts. A processor configured later counts from when it
+    was first seen (a filing older than that does not cover it). Declare `first_transfer_at` when you know it: the due
+    date then counts from it; otherwise from when it first went abroad, or was first seen. Before the first snapshot
+    there is no due date.
     `autoxide doctor` (`compliance.cross_border`) warns about recipients abroad with no filing after their last
     change (with the due date, or that the first transfer is unknown), declarations that no longer apply and
-    countries the tenant declared against the module's. The numbers and form names are the legal rule
-    `privacy.cross_border`.
+    countries the tenant declared against the module's; each tenant's line uses that tenant's legal rule
+    `privacy.cross_border` (numbers, form names), and it always reminds that the operator's own services are not in
+    any tenant's register.
 
 ### Data residency
 

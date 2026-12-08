@@ -365,18 +365,20 @@ pub(crate) fn known_country(base_url: &str) -> Option<String> {
     KNOWN.iter().find(|(known, _)| *known == host).map(|(_, country)| (*country).to_owned())
 }
 
-/// Tên máy của địa chỉ `http(s)://host[:port]/…` (chữ thường).
+/// Tên máy của địa chỉ `http(s)://host[:port]/…` (chữ thường), bằng trình phân tích URL: không bao giờ mang
+/// `user:pass@`. Địa chỉ viết sai (khoá dán nhầm vào chỗ tên máy, vd `https://sk-abc/def@api.openai.com`) thì phần
+/// trước `/` trông như tên máy: chỉ nhận tên có dấu chấm, IP hay `localhost` — không thì `None` (dùng tên nhà cung cấp),
+/// để sổ bên xử lý không chép một phần khoá.
 pub(crate) fn host_of(base_url: &str) -> Option<String> {
-    let rest = base_url.strip_prefix("https://").or_else(|| base_url.strip_prefix("http://"))?;
-    // Phần máy dừng ở `/`, `?` hay `#` (`https://host?x=1` không có `/`).
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
-    let host = if host.starts_with('[') {
-        host.split_once(']').map(|(inner, _)| inner.trim_start_matches('['))?
-    } else {
-        host.split(':').next()?
-    };
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+    let url = reqwest::Url::parse(base_url).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    if let Some(ipv6) = host.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        return Some(ipv6.to_owned());
+    }
+    (host.contains('.') || host == "localhost").then_some(host)
 }
 
 /// Chuỗi rỗng (sau khi bỏ khoảng trắng) coi như không đặt.
@@ -489,5 +491,8 @@ mod tests {
         // Không có `/` trước query hay fragment: tên máy vẫn sạch, nước quen biết vẫn nhận ra.
         assert_eq!(host_of("https://api.openai.com?x=1").as_deref(), Some("api.openai.com"));
         assert_eq!(host_of("https://api.openai.com#v1").as_deref(), Some("api.openai.com"));
+        // Khoá dán nhầm vào địa chỉ: không chép phần nào của khoá vào sổ.
+        assert_eq!(host_of("https://user:p#ss@gw.example.com"), None);
+        assert_eq!(host_of("https://sk-abc/def@api.openai.com/v1"), None);
     }
 }

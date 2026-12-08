@@ -29,8 +29,26 @@ pub(crate) mod processor {
         pub last_seen_at: Timestamp,
         /// Thôi thấy từ lúc này; thấy lại thì về `None`.
         pub removed_at: Option<Timestamp>,
-        /// Thấy ở lần chụp đầu của khách: lần chuyển đầu thật không biết (có thể trước khi cài bản này).
+        /// Module khai bên này chưa có trong lần chụp nào trước của khách (lần chụp đầu, hay module mới khai sau nâng
+        /// cấp): lần chuyển đầu thật không biết.
         pub baseline: bool,
+        /// Lần đầu bản chụp thấy bên này ra nước ngoài (theo nước và khai báo lúc đó); về `None` khi về trong nước.
+        pub abroad_since: Option<Timestamp>,
+    }
+}
+
+pub(crate) mod source {
+    use autoxide_kernel::db::{Record, TenantKey};
+    use autoxide_kernel::time::Timestamp;
+
+    // Khoá chính ghép (`tenant_id`, `module`).
+    /// Một module đã khai bên xử lý (kể cả khai rỗng) ở một lần chụp của khách.
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_processor_sources", scope = tenant)]
+    pub struct Model {
+        pub tenant_id: TenantKey,
+        pub module: String,
+        pub first_seen_at: Timestamp,
     }
 }
 

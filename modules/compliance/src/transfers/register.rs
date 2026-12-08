@@ -15,7 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{CrossBorderRule, Declaration, NOTE_MAX, ProcessorView, RULE, processor_not_found};
-use crate::entity::{declaration, filing, processor};
+use crate::entity::{declaration, filing, processor, source};
 use crate::events;
 use crate::permissions::{PRIVACY_MANAGE, PRIVACY_READ};
 use crate::service::{ComplianceService, now};
@@ -209,23 +209,42 @@ impl ComplianceService {
             .ok_or_else(|| processor_not_found(key))
     }
 
-    /// Chụp sổ bên xử lý của khách: thêm bên mới (`first_seen_at`; `baseline` ở lần chụp đầu của khách), ghi đổi
-    /// (`changed_at`), đánh dấu bên đã thôi. Gọi lại vô hại.
+    /// Chụp sổ bên xử lý của khách: thêm bên mới (`first_seen_at`; `baseline` khi module khai nó chưa có trong lần
+    /// chụp nào trước của khách), ghi đổi (`changed_at`), lần đầu ra nước ngoài (`abroad_since`), đánh dấu bên đã
+    /// thôi, và ghi module nào đã khai (kể cả khai rỗng). Gọi lại vô hại.
     pub(crate) async fn snapshot_processors(&self, tenant: &TenantContext) -> Result<(), Error> {
-        // Hỏi module trước, ngoài transaction ghi (module có thể đọc database của nó).
+        // Hỏi module và quy tắc trước, ngoài transaction ghi (module có thể đọc database của nó).
         let live = self.processors.for_tenant(tenant).await?;
+        let modules = self.processors.modules();
         let at = now();
+        let rule = self.cross_border_rule(tenant, at).await?.map(|(rule, _)| rule);
         let transaction = tenant.db().begin_write().await?;
         let rows = transaction.find::<processor::Model>().all().await?;
-        // Lần chụp đầu của khách (bản cài mới, hay khách có trước bản này): bên đã cấu hình có thể đã nhận dữ liệu
-        // từ lâu — lần chuyển đầu không biết.
-        let baseline = rows.is_empty();
+        let declared: BTreeMap<String, declaration::Model> = transaction
+            .find::<declaration::Model>()
+            .all()
+            .await?
+            .into_iter()
+            .map(|row| (row.key.clone(), row))
+            .collect();
+        // Module đã có ở lần chụp trước: bên mới của nó là khách vừa cấu hình (lần chuyển đầu ≈ lần thấy đầu). Module
+        // chưa có (lần chụp đầu của khách, module mới khai sau nâng cấp hay vừa bật): bên đó có thể đã nhận dữ liệu
+        // từ lâu — `baseline`.
+        let sources: BTreeSet<String> = transaction
+            .find::<source::Model>()
+            .all()
+            .await?
+            .into_iter()
+            .map(|row| row.module)
+            .collect();
         let known: BTreeMap<String, processor::Model> =
             rows.into_iter().map(|row| (row.key.clone(), row)).collect();
         for item in &live {
             let data = json!(item.data).to_string();
             let subjects = json!(item.subjects).to_string();
+            let abroad = applied(item, declared.get(&item.key), rule.as_ref()).abroad;
             let Some(row) = known.get(&item.key) else {
+                let module = item.key.split('.').next().unwrap_or_default();
                 // Lần chụp khác vừa thêm cùng bên (hai tiến trình): bỏ qua, lần sau tự khớp. `ON CONFLICT DO
                 // NOTHING` thay vì bắt lỗi trùng khoá: trên Postgres một câu lỗi làm hỏng cả transaction.
                 transaction
@@ -242,7 +261,8 @@ impl ComplianceService {
                         changed_at: at,
                         last_seen_at: at,
                         removed_at: None,
-                        baseline,
+                        baseline: !sources.contains(module),
+                        abroad_since: abroad.then_some(at),
                     })
                     .on_conflict_do_nothing([
                         processor::Model::TENANT_ID.key(),
@@ -272,6 +292,14 @@ impl ComplianceService {
                     .set(processor::Model::REMOVED_AT, None::<Timestamp>)
                     .set(processor::Model::CHANGED_AT, at);
             }
+            // Ra nước ngoài lần đầu từ lần chụp này (trong nước → nước ngoài): hạn tính từ đây, không từ lần thấy đầu.
+            match (abroad, row.abroad_since) {
+                (true, None) => update = update.set(processor::Model::ABROAD_SINCE, Some(at)),
+                (false, Some(_)) => {
+                    update = update.set(processor::Model::ABROAD_SINCE, None::<Timestamp>)
+                }
+                _ => {}
+            }
             update.exec().await?;
         }
         let live_keys: BTreeSet<&str> = live.iter().map(|item| item.key.as_str()).collect();
@@ -286,22 +314,45 @@ impl ComplianceService {
                     .await?;
             }
         }
+        for module in modules.into_iter().filter(|module| !sources.contains(*module)) {
+            transaction
+                .insert(source::Model {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    module: module.to_owned(),
+                    first_seen_at: at,
+                })
+                .on_conflict_do_nothing([
+                    source::Model::TENANT_ID.key(),
+                    source::Model::MODULE.key(),
+                ])
+                .exec()
+                .await?;
+        }
         transaction.commit().await
     }
 }
 
-/// Dòng sổ của một bên: nước dùng, có ra nước ngoài không, hạn hồ sơ.
+/// Khai báo của khách áp cho một bên lúc này: nước dùng, ngoại lệ, có ra nước ngoài không, vì sao khai báo không áp.
+pub(super) struct Applied<'a> {
+    /// Khai báo còn áp (module còn nêu đúng bên nhận và nước như lúc khai).
+    pub current: Option<&'a declaration::Model>,
+    pub declared_country: Option<String>,
+    pub country: Option<String>,
+    pub exemption: Option<String>,
+    pub abroad: bool,
+    pub stale_reason: Option<String>,
+}
+
+/// Áp khai báo `declared` cho bên `item` theo quy tắc `rule`.
 ///
-/// Khai báo của khách chỉ áp khi module còn khai đúng bên nhận và nước như lúc khách khai (đổi nhà cung cấp, máy chủ
-/// mail, địa chỉ webhook, nơi lưu file → khai báo cũ không được che bên mới); ngoại lệ chỉ áp khi quy tắc đang hiệu
-/// lực còn liệt kê nó.
-pub(super) fn view(
-    item: Processor,
-    seen: Option<&processor::Model>,
-    declared: Option<&declaration::Model>,
-    filings: &[filing::Model],
+/// Khai báo chỉ áp khi module còn khai đúng bên nhận và nước như lúc khách khai (đổi nhà cung cấp, máy chủ mail, địa
+/// chỉ webhook, nơi lưu file → khai báo cũ không được che bên mới); ngoại lệ chỉ áp khi quy tắc đang hiệu lực còn liệt
+/// kê nó.
+pub(super) fn applied<'a>(
+    item: &Processor,
+    declared: Option<&'a declaration::Model>,
     rule: Option<&CrossBorderRule>,
-) -> ProcessorView {
+) -> Applied<'a> {
     let processor_changed = declared
         .is_some_and(|row| row.processor_name != item.name || row.module_country != item.country);
     let current = declared.filter(|_| !processor_changed);
@@ -321,22 +372,56 @@ pub(super) fn view(
     let declared_country = current.and_then(|row| row.country.clone());
     let country = declared_country.clone().or_else(|| item.country.clone());
     let abroad = rule.is_some_and(|rule| country.as_deref() != Some(rule.home_country.as_str()));
-    // Lần đổi thật: lần chụp đầu (`changed_at` = `first_seen_at`) không phải "đổi" — hồ sơ nộp trước lần chụp đầu
-    // vẫn phủ bên này.
+    Applied { current, declared_country, country, exemption, abroad, stale_reason }
+}
+
+/// Bản chụp chạy mỗi ngày: hồ sơ nộp trong ngày trước lần thấy đầu vẫn có thể nói về bên này (khách cấu hình rồi nộp
+/// trước lần chụp kế).
+const SNAPSHOT_SLACK_HOURS: i64 = 24;
+
+/// Dòng sổ của một bên: nước dùng, có ra nước ngoài không, hạn hồ sơ.
+pub(super) fn view(
+    item: Processor,
+    seen: Option<&processor::Model>,
+    declared: Option<&declaration::Model>,
+    filings: &[filing::Model],
+    rule: Option<&CrossBorderRule>,
+) -> ProcessorView {
+    let Applied { current, declared_country, country, exemption, abroad, stale_reason } =
+        applied(&item, declared, rule);
+    // Lần đổi thật: lần chụp đầu (`changed_at` = `first_seen_at`) không phải "đổi".
     let changed_at =
         seen.filter(|row| row.changed_at > row.first_seen_at).map(|row| row.changed_at);
+    // Hồ sơ phủ bên này: nêu khoá của nó và nộp sau lần đổi cuối. Bên chưa đổi: bên có từ trước (`baseline`) — mọi hồ
+    // sơ từng nêu nó; bên mới thấy — hồ sơ nộp từ lúc thấy (trừ một ngày của lịch chụp), không phải hồ sơ cũ nêu
+    // trùng khoá của một bên đã thôi.
+    let covers_from = match (changed_at, seen) {
+        (Some(changed), _) => Some(changed),
+        (None, Some(row)) if !row.baseline => {
+            Some(row.first_seen_at - Duration::from_hours(SNAPSHOT_SLACK_HOURS))
+        }
+        _ => None,
+    };
     let filed = filings.iter().any(|row| {
-        changed_at.is_none_or(|changed| row.submitted_at >= changed)
+        covers_from.is_none_or(|from| row.submitted_at >= from)
             && serde_json::from_str::<Vec<String>>(&row.processor_keys)
                 .is_ok_and(|keys| keys.contains(&item.key))
     });
     let first_transfer_at = current.and_then(|row| row.first_transfer_at);
     let needs_filing = abroad && exemption.is_none() && !filed;
-    let first_transfer_unknown =
-        needs_filing && first_transfer_at.is_none() && seen.is_some_and(|row| row.baseline);
-    // Mốc tính hạn: lần chuyển đầu khách khai, không thì lần đầu sổ thấy; chưa có cả hai (chưa chụp) thì chưa có hạn
-    // — không tính trôi theo bây giờ.
-    let start = first_transfer_at.or_else(|| seen.map(|row| row.first_seen_at));
+    // Lần chuyển ra nước ngoài đầu tiên không biết: bên có từ trước lần chụp đầu của module (`baseline`) và đã ở nước
+    // ngoài từ lần thấy đầu (không phải từ trong nước chuyển ra sau đó — lúc đó bản chụp biết ngày).
+    let abroad_from_start =
+        seen.is_some_and(|row| row.abroad_since.is_none_or(|since| since <= row.first_seen_at));
+    let first_transfer_unknown = needs_filing
+        && first_transfer_at.is_none()
+        && seen.is_some_and(|row| row.baseline)
+        && abroad_from_start;
+    // Mốc tính hạn: lần chuyển đầu khách khai; không thì lần đầu bản chụp thấy bên này ra nước ngoài; không thì lần
+    // thấy đầu. Chưa chụp lần nào (và không khai) thì chưa có hạn — không tính trôi theo bây giờ.
+    let start = first_transfer_at
+        .or_else(|| seen.and_then(|row| row.abroad_since))
+        .or_else(|| seen.map(|row| row.first_seen_at));
     let filing_due_at = match (rule, start) {
         (Some(rule), Some(start)) if needs_filing => due_at(rule, start, changed_at, filings),
         _ => None,
@@ -436,6 +521,7 @@ mod tests {
             last_seen_at: changed,
             removed_at: None,
             baseline,
+            abroad_since: None,
         }
     }
 
@@ -538,6 +624,15 @@ mod tests {
         let filings = [filed(at("2026-03-01T00:00:00Z"), &["ai.text"])];
         let found = view(item.clone(), Some(&snapshot), None, &filings, Some(&rule()));
         assert!(found.filed && found.filing_due_at.is_none() && !found.first_transfer_unknown);
+        // Bên mới thấy (không `baseline`): hồ sơ cũ nêu trùng khoá (của bên trước đã thôi) không phủ.
+        let fresh = seen(at("2026-03-10T00:00:00Z"), at("2026-03-10T00:00:00Z"), false);
+        assert!(!view(item.clone(), Some(&fresh), None, &filings, Some(&rule())).filed);
+        // Trong nước → ra nước ngoài 01/6 (bản chụp biết ngày): hạn từ đó, không phải "không biết".
+        let mut moved = snapshot.clone();
+        moved.abroad_since = Some(at("2026-06-01T00:00:00Z"));
+        let found = view(item.clone(), Some(&moved), None, &[], Some(&rule()));
+        assert!(!found.first_transfer_unknown);
+        assert_eq!(found.filing_due_at, Some(at("2026-07-31T00:00:00Z")));
         // Đổi thật sau đó (20/4) → hồ sơ cũ không phủ nữa.
         let changed = seen(at("2026-03-10T00:00:00Z"), at("2026-04-20T00:00:00Z"), true);
         assert!(!view(item.clone(), Some(&changed), None, &filings, Some(&rule())).filed);

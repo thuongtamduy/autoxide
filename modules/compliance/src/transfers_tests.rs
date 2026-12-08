@@ -583,3 +583,108 @@ async fn hai_khach_khong_lan_va_doctor_khong_bi_mot_khach_che() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn lan_chuyen_dau_khong_biet_chi_khi_ben_co_tu_truoc() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        // Lần chụp đầu của khách khi chưa có bên nào: module `vendor` đã khai (rỗng) — ghi nhận.
+        let app = app(test, &vendors).await;
+        snapshot(&app).await;
+        // Khách cấu hình nhà cung cấp sau đó: lần chuyển đầu ≈ lần thấy đầu, không phải "không biết".
+        *vendors.0.lock().unwrap() = vec![ai()];
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.ai");
+        assert_eq!(found["first_transfer_unknown"], false, "{found}");
+        assert!(found["filing_due_at"].is_string(), "{found}");
+
+        // Module mới khai bên xử lý sau nâng cấp (chưa có trong lần chụp nào của khách): bên đó có thể đã nhận dữ liệu
+        // từ lâu → "không biết".
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        write
+            .delete::<crate::entity::source::Model>()
+            .filter(crate::entity::source::Model::MODULE.eq("vendor".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        *vendors.0.lock().unwrap() = vec![ai(), storage()];
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        assert_eq!(by_key(&listed, "vendor.storage")["first_transfer_unknown"], true, "{listed}");
+        assert_eq!(by_key(&listed, "vendor.ai")["first_transfer_unknown"], false, "{listed}");
+
+        // Bên trong nước chuyển ra nước ngoài: hạn tính từ lần chụp thấy nó ra nước ngoài.
+        *vendors.0.lock().unwrap() = vec![ai(), storage(), sms()];
+        snapshot(&app).await;
+        *vendors.0.lock().unwrap() = vec![ai(), storage(), sms().country(Some("SG"))];
+        snapshot(&app).await;
+        let row = rows(&app).await.into_iter().find(|row| row.key == "vendor.sms").unwrap();
+        let since = row.abroad_since.expect("abroad since the last snapshot");
+        assert!(since > row.first_seen_at);
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.sms");
+        assert_eq!(found["first_transfer_unknown"], false, "{found}");
+        assert_eq!(
+            crate::privacy_tests::at(&found["filing_due_at"]),
+            since + autoxide_kernel::time::Duration::from_hours(24 * 60)
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khai_bao_tung_ben_va_cach_ly_khai_bao_ho_so() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai(), storage()];
+        let app = app(test, &vendors).await;
+        // Khai hai bên: khai bên sau không xoá khai báo bên trước.
+        let note = json!({"country": "VN", "note": "Processing stays in Vietnam by contract."});
+        let (status, _) = call(&app, "PUT", "/processors/vendor.ai", "admin", Some(note)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) =
+            call(&app, "PUT", "/processors/vendor.storage", "admin", Some(json!({"country": "VN"}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        for key in ["vendor.ai", "vendor.storage"] {
+            assert_eq!(by_key(&listed, key)["declared_country"], "VN", "{listed}");
+        }
+        let submitted = autoxide_kernel::time::Timestamp::now().to_rfc3339();
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/transfer-filings",
+            "admin",
+            Some(json!({"kind": "initial", "submitted_at": submitted, "processor_keys": ["vendor.ai"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        // Khách `shop`: không thấy khai báo hay hồ sơ của khách mặc định.
+        let shop = app
+            .request(autoxide_testkit::http::Method::GET, "/api/v1/compliance/processors")
+            .token("shop_admin")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        for key in ["vendor.ai", "vendor.storage"] {
+            let found = by_key(&shop, key);
+            assert!(found["declared_country"].is_null(), "{found}");
+            assert_eq!(found["filed"], false, "{found}");
+        }
+        let filings = app
+            .request(autoxide_testkit::http::Method::GET, "/api/v1/compliance/transfer-filings")
+            .token("shop_admin")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(filings["data"].as_array().unwrap().len(), 0, "{filings}");
+    })
+    .await
+    .unwrap();
+}

@@ -101,31 +101,37 @@ fn attention(item: &ProcessorView) -> Vec<String> {
     found
 }
 
-/// Lời nhắc theo quy tắc của vùng pháp lý (số ngày, tên mẫu); không có quy tắc thì nói chung.
-fn hint(rule: Option<&CrossBorderRule>) -> String {
-    let steps = match rule {
+/// Việc phải làm theo quy tắc của vùng pháp lý của MỘT khách (số ngày, tên mẫu); không có quy tắc thì nói chung.
+fn steps(rule: Option<&CrossBorderRule>) -> String {
+    match rule {
         Some(rule) => {
             let forms = &rule.forms;
             format!(
-                "prepare the transfer impact assessment ({}) and submit it ({}) within {} days of the first \
-                 transfer; update it ({}) when recipients change, at the {}-month marks after the first submission",
+                "file the transfer impact assessment ({}, submitted with {}) within {} days of the first transfer, \
+                 update it ({}) when recipients change, at the {}-month marks after the first submission",
                 forms.assessment.as_deref().unwrap_or("its official form"),
-                forms.initial.as_deref().unwrap_or("with the submission form"),
+                forms.initial.as_deref().unwrap_or("the submission form"),
                 rule.filing_days,
-                forms.update.as_deref().unwrap_or("with the update form"),
+                forms.update.as_deref().unwrap_or("the update form"),
                 rule.update_months,
             )
         }
-        None => "prepare and submit the transfer impact assessment the law asks for".to_owned(),
-    };
-    format!(
-        "Sending personal data to a party abroad (an AI provider, a mail service, cloud storage) is a cross-border \
-         transfer: {steps} (legal rule `privacy.cross_border`: `GET /api/v1/compliance/rules?key=privacy.cross_border`). \
-         Draft: `GET /api/v1/compliance/transfer-assessment`; record the submission with \
-         `POST /api/v1/compliance/transfer-filings`; declare a country, an exception or the first transfer with \
-         `PUT /api/v1/compliance/processors/{{key}}`."
-    )
+        None => {
+            "file the transfer impact assessment the law of its jurisdiction asks for".to_owned()
+        }
+    }
 }
+
+/// Dịch vụ của người vận hành không nằm trong sổ của khách nào — nhắc ở mọi kết quả.
+const OPERATOR_NOTE: &str = "The operator's own services (an OpenTelemetry collector set with \
+    OTEL_EXPORTER_OTLP_ENDPOINT, log shipping, backups to a cloud) are not in any tenant's register: when they send \
+    personal data abroad, the operator records that transfer in its own assessment.";
+
+const HINT: &str = "Sending personal data to a party abroad (an AI provider, a mail service, cloud storage) is a \
+    cross-border transfer; each tenant's line says what its legal rule `privacy.cross_border` asks \
+    (`GET /api/v1/compliance/rules?key=privacy.cross_border`). Draft: `GET /api/v1/compliance/transfer-assessment`; \
+    record the submission with `POST /api/v1/compliance/transfer-filings`; declare a country, an exception or the \
+    first transfer with `PUT /api/v1/compliance/processors/{key}`.";
 
 /// `autoxide doctor`: khách gửi dữ liệu cá nhân ra nước ngoài mà chưa ghi hồ sơ, hay cần cập nhật; khai báo hết hiệu
 /// lực; nước khách khai khác nước module biết. Một khách lỗi không che các khách khác: lỗi gom lại, báo cùng lúc.
@@ -139,7 +145,7 @@ impl Probe for CrossBorderProbe {
             Err(error) => return Finding::failed(format!("cannot list the tenants: {error}")),
         };
         let (mut problems, mut errors) = (Vec::new(), Vec::new());
-        let (mut unknown, mut rule) = (false, None);
+        let mut unknown = false;
         for tenant in &all {
             let views = match self.0.current_processors(tenant).await {
                 Ok(views) => views,
@@ -156,16 +162,20 @@ impl Probe for CrossBorderProbe {
                 continue;
             }
             unknown |= views.iter().any(|item| item.country.is_none() && item.abroad);
-            if rule.is_none() {
-                rule = self
-                    .0
-                    .cross_border_rule(tenant, now())
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|(rule, _)| rule);
-            }
-            problems.push(format!("tenant {}: {}", tenant.id(), found.join("; ")));
+            // Quy tắc của chính khách này (vùng pháp lý mỗi khách một khác).
+            let rule = match self.0.cross_border_rule(tenant, now()).await {
+                Ok(rule) => rule.map(|(rule, _)| rule),
+                Err(error) => {
+                    errors.push(format!("cannot read the rule of tenant {}: {error}", tenant.id()));
+                    continue;
+                }
+            };
+            problems.push(format!(
+                "tenant {} ({}): {}",
+                tenant.id(),
+                steps(rule.as_ref()),
+                found.join("; ")
+            ));
         }
         if !errors.is_empty() {
             errors.extend(problems);
@@ -173,11 +183,11 @@ impl Probe for CrossBorderProbe {
         }
         if problems.is_empty() {
             return Finding::ok(format!(
-                "{} tenant(s); every recipient abroad is covered by a recorded filing, exempt, or none.",
+                "{} tenant(s); every recipient abroad is covered by a recorded filing, exempt, or none. {OPERATOR_NOTE}",
                 all.len()
             ));
         }
-        let mut hint = hint(rule.as_ref());
+        let mut hint = format!("{HINT} {OPERATOR_NOTE}");
         if unknown {
             hint.push_str(
                 " A recipient's country is not known: set it in the server configuration (for example \

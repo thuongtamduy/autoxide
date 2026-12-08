@@ -40,6 +40,7 @@ pub(crate) mod momo;
 pub(crate) mod notifications;
 pub(crate) mod opt_out;
 pub(crate) mod orders;
+pub(crate) mod placement_processors;
 pub(crate) mod plans;
 pub(crate) mod posting_verification;
 pub(crate) mod privacy;

@@ -275,8 +275,10 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
   sự xuyên biên giới, cung cấp dữ liệu để ký hợp đồng hay làm thủ tục vận chuyển xuyên biên giới, hậu cần, chuyển
   tiền, thanh toán, khách sạn, thị thực, học bổng (Nghị định Điều 17 khoản 3).
   - **Sổ bên xử lý.** Mỗi module gửi dữ liệu cá nhân ra ngoài tự khai theo từng khách: nhà cung cấp AI (`ai`), máy chủ
-    mail (`mail`, SMTP riêng của khách khi có), lưu file S3 hay kho file riêng của placement khi placement của khách có
-    (`files`, với nước của placement — `autoxide placement country`; chưa biết thì tính là nước ngoài), hãng vận chuyển
+    mail (`mail`, SMTP riêng của khách khi có), kho file mà file của khách thật sự vào (`files`: kho riêng
+    của placement khi có, không thì kho chung; tên gồm nhà cung cấp và vùng, vd `Amazon S3 (us-east-1)`; kho trên ổ
+    đĩa của máy chủ không phải bên nhận; Amazon S3 tính `US`, dịch vụ S3-compatible khác lấy nước đặt bằng
+    `AUTOXIDE_FILES_S3_COUNTRY` hay `autoxide placement storage --s3-country`, không đặt thì chưa biết), hãng vận chuyển
     có tài khoản đang bật
     (`shipping`), tài khoản hoá đơn SePay (`einvoice_sepay`), địa chỉ webhook (`webhooks`), mã theo dõi (`compliance`).
     `GET /api/v1/compliance/processors` liệt kê kèm nước và `abroad`; nước chưa biết coi như nước ngoài. Đặt nước ở chỗ
@@ -293,14 +295,17 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
     của người vận hành, không của khách: người vận hành tự ghi vào sổ của mình.
   - **Nộp hồ sơ.** `GET /api/v1/compliance/transfer-assessment` soạn nháp phần Mẫu 09 máy chủ biết (loại chuyển, loại
     dữ liệu, nhóm người, bên nhận ở nước ngoài, hạn nộp). Ghi mỗi lần nộp bằng `POST /api/v1/compliance/transfer-filings`;
-    một bên tính là đã nộp tới khi nó đổi (lần chụp đầu không tính là đổi: hồ sơ nộp trước đó vẫn tính). Bản chụp hằng
-    ngày giữ lúc mỗi bên được thấy lần đầu và lúc đổi gần nhất. Lần thấy đầu **không** phải lần chuyển đầu: bên thấy ở
-    lần chụp đầu của khách (máy chủ vừa nâng cấp, khách có trước tính năng này) có thể đã nhận dữ liệu từ lâu, nên được
-    đánh dấu `first_transfer_unknown` — hồ sơ có thể đã quá hạn. Biết lần chuyển đầu thì khai `first_transfer_at`: hạn
-    tính từ đó; không thì từ lần thấy đầu. Chưa chụp lần nào thì chưa có hạn. `autoxide doctor`
+    một bên tính là đã nộp tới khi nó đổi (lần chụp đầu không tính là đổi). Bản chụp hằng ngày giữ lúc mỗi bên được
+    thấy lần đầu, lúc đổi gần nhất và lúc đầu tiên ra nước ngoài. Lần thấy đầu **không** phải lần chuyển đầu: bên mà
+    module của nó chưa khai gì ở lần chụp trước nào của khách (lần chụp đầu của khách, máy chủ vừa nâng cấp, module mới
+    khai sau nâng cấp) có thể đã nhận dữ liệu từ lâu, nên được đánh dấu `first_transfer_unknown` — hồ sơ có thể đã quá
+    hạn, và hồ sơ cũ nào nêu nó cũng tính. Bên khách cấu hình sau đó tính từ lần thấy đầu (hồ sơ cũ hơn không phủ nó).
+    Biết lần chuyển đầu thì khai `first_transfer_at`: hạn tính từ đó; không thì từ lúc đầu tiên ra nước ngoài, hay lần
+    thấy đầu. Chưa chụp lần nào thì chưa có hạn. `autoxide doctor`
     (`compliance.cross_border`) cảnh báo bên nhận ở nước ngoài chưa có hồ sơ sau lần đổi cuối (kèm hạn, hay báo lần
-    chuyển đầu không biết), khai báo hết hiệu lực, và nước khách khai khác nước module biết. Các con số và tên mẫu là
-    quy tắc pháp lý `privacy.cross_border`.
+    chuyển đầu không biết), khai báo hết hiệu lực, và nước khách khai khác nước module biết; dòng của mỗi khách dùng
+    quy tắc pháp lý `privacy.cross_border` của chính khách đó (con số, tên mẫu), và luôn nhắc rằng dịch vụ riêng của
+    người vận hành không nằm trong sổ của khách nào.
 
 ### Nơi lưu dữ liệu
 

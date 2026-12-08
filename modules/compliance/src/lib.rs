@@ -497,6 +497,7 @@ fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
             // Sổ bên xử lý, khai báo, hồ sơ chuyển dữ liệu ra nước ngoài: của pháp nhân nguồn.
             "compliance_processors",
             "compliance_processor_declarations",
+            "compliance_processor_sources",
             "compliance_transfer_filings",
         ])
         .follow("compliance_kyc_attempts", "profile_id", "compliance_kyc_profiles")

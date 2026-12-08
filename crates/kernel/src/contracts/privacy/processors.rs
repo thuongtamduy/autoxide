@@ -255,6 +255,18 @@ impl DataProcessorRegistry {
         self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
+    /// Names of the modules that registered their processors, in registration order — also those that answer none
+    /// for a tenant. The compliance module uses it to tell a processor a tenant just configured from one a module
+    /// started declaring after an upgrade (which may have received data long before).
+    pub fn modules(&self) -> Vec<&'static str> {
+        self.entries
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
     /// Every processor of tenant `tenant`, module by module in registration order. A module that answers a
     /// malformed processor (key outside its name, bad country code) is an error: the register must not silently
     /// miss a party.

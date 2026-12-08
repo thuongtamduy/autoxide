@@ -760,7 +760,7 @@ pub(crate) mod cookie_consent {
 mod cases;
 mod transfers;
 pub(crate) use cases::{case, case_entry, case_respondent, disclosure};
-pub(crate) use transfers::{declaration, filing, processor};
+pub(crate) use transfers::{declaration, filing, processor, source};
 
 /// Bản ghi lớp `db` của module (`#[derive(Record)]`), cho bước đối chiếu lúc khởi động.
 pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
@@ -796,6 +796,7 @@ pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         RecordInfo::of::<phone_failure::Model>(),
         RecordInfo::of::<processor::Model>(),
         RecordInfo::of::<declaration::Model>(),
+        RecordInfo::of::<source::Model>(),
         RecordInfo::of::<filing::Model>(),
     ]
 }

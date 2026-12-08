@@ -1,89 +1,98 @@
-//! Bên xử lý dữ liệu (G22 mục 5): file người dùng tải lên (ảnh, tài liệu, có thể chứa dữ liệu cá nhân) lưu ở S3 là
-//! gửi cho nhà cung cấp lưu trữ. Lưu trên ổ đĩa của máy chủ thì không có bên nhận nào.
+//! Bên xử lý dữ liệu (G22 mục 5): file người dùng tải lên (ảnh, tài liệu, có thể chứa dữ liệu cá nhân) lưu ở dịch
+//! vụ lưu trữ (S3, dịch vụ S3-compatible) là gửi cho nhà cung cấp đó. Lưu trên ổ đĩa của máy chủ thì không có bên nhận.
 //!
-//! Khai theo nơi lưu THẬT của khách: khách trên placement có kho riêng (`autoxide placement storage`) chỉ ghi vào kho
-//! đó, nên khai kho đó — với nước của placement (người vận hành đặt bằng `autoxide placement country`; chưa đặt thì
-//! `None`, tính như nước ngoài tới khi khách khai qua `compliance`). Kho chung chỉ khai cho khách không có kho riêng.
+//! Khai theo nơi lưu THẬT của khách, đọc từ chính kho (`Storage::place`, không có khoá): khách trên placement có kho
+//! riêng (`autoxide placement storage`) chỉ ghi vào kho đó, nên khai kho đó; không thì kho chung. Tên bên nhận gồm nhà
+//! cung cấp và vùng: đổi kho (nhà cung cấp, tên máy, vùng) là đổi bên nhận, khai báo cũ của khách hết hiệu lực. Nước:
+//! người vận hành khai (`AUTOXIDE_FILES_S3_COUNTRY`, `--s3-country`), không khai thì Amazon S3 tính `US`, dịch vụ
+//! khác chưa biết (`None`, tính như nước ngoài).
+
+use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::{DataProcessors, Processor, ProcessorService, data_kind};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
-
-use crate::config::Backend;
+use autoxide_kernel::unstable::storage::{Storage, StoragePlace};
 
 const PURPOSE: &str = "Keeping the files people upload (pictures, documents)";
 
 pub(crate) struct FileProcessors {
-    /// Kho chung khi là S3; `None`: ổ đĩa của máy chủ.
-    shared: Option<Processor>,
-    databases: DatabaseRegistry,
+    /// Kho chung (khách không có kho riêng).
+    shared: Arc<dyn Storage>,
 }
 
 impl FileProcessors {
-    pub(crate) fn new(backend: &Backend, databases: DatabaseRegistry) -> Self {
-        let shared = match backend {
-            Backend::Local { .. } => None,
-            Backend::S3(s3) => {
-                // Tên máy của dịch vụ S3-compatible, hay "Amazon S3 (<vùng>)"; không bao giờ có khoá hay
-                // `user:pass@`.
-                let name = match &s3.endpoint {
-                    Some(endpoint) => host_of(endpoint).unwrap_or_else(|| "S3".to_owned()),
-                    None => format!("Amazon S3 ({})", s3.region),
-                };
-                Some(
-                    Processor::new("files.storage", name, ProcessorService::Storage)
-                        .data([data_kind::IMAGE, data_kind::FREE_TEXT])
-                        .subjects(["customers", "staff"])
-                        .country(s3.country.as_deref())
-                        .purpose(PURPOSE),
-                )
-            }
-        };
-        FileProcessors { shared, databases }
+    pub(crate) fn new(shared: Arc<dyn Storage>) -> Self {
+        FileProcessors { shared }
     }
 }
 
-/// Tên máy của `endpoint` (`https://user:pass@host:port/path` → `host`).
-fn host_of(endpoint: &str) -> Option<String> {
-    let rest = endpoint.split_once("://").map_or(endpoint, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
-    let host = host.split(':').next()?;
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+/// Bên nhận của một kho: ổ đĩa của máy chủ → không có; dịch vụ → tên kèm vùng và nước; kho không tự mô tả được
+/// (cài đặt khác của `Storage`) → bên chưa biết, nước chưa biết.
+fn processor(place: Option<StoragePlace>) -> Option<Processor> {
+    let (name, country) = match place {
+        Some(StoragePlace::Disk) => return None,
+        Some(StoragePlace::Service { name, region, country }) => {
+            (region.map_or_else(|| name.clone(), |region| format!("{name} ({region})")), country)
+        }
+        // `StoragePlace` là `#[non_exhaustive]`: loại kernel thêm sau cũng tính như chưa biết.
+        Some(_) | None => ("file storage (unknown)".to_owned(), None),
+    };
+    Some(
+        Processor::new("files.storage", name, ProcessorService::Storage)
+            .data([data_kind::IMAGE, data_kind::FREE_TEXT])
+            .subjects(["customers", "staff"])
+            .country(country.as_deref())
+            .purpose(PURPOSE),
+    )
 }
 
 #[autoxide_kernel::async_trait]
 impl DataProcessors for FileProcessors {
     async fn processors(&self, tenant: &TenantContext) -> Result<Vec<Processor>, Error> {
-        if tenant.own_storage().is_none() {
-            return Ok(self.shared.clone().into_iter().collect());
-        }
-        let residency = self.databases.residency(tenant.id()).await?;
-        Ok(vec![
-            Processor::new(
-                "files.storage",
-                format!("file storage of placement `{}`", residency.placement),
-                ProcessorService::Storage,
-            )
-            .data([data_kind::IMAGE, data_kind::FREE_TEXT])
-            .subjects(["customers", "staff"])
-            .country(residency.placement_country.as_deref())
-            .purpose(PURPOSE),
-        ])
+        let store = tenant.own_storage().unwrap_or(&self.shared);
+        Ok(processor(store.place()).into_iter().collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::host_of;
+    use super::*;
+    use crate::config::{Backend, S3Config};
+
+    fn s3(endpoint: Option<&str>, region: &str, country: Option<&str>) -> Backend {
+        Backend::S3(S3Config {
+            bucket: "files".to_owned(),
+            prefix: None,
+            region: region.to_owned(),
+            endpoint: endpoint.map(str::to_owned),
+            access_key_id: Some("key".to_owned()),
+            secret_access_key: Some("secret".to_owned()),
+            country: country.map(str::to_owned),
+        })
+    }
 
     #[test]
-    fn ten_may_khong_mang_thong_tin_dang_nhap() {
+    fn ten_ben_nhan_co_vung_khong_mang_thong_tin_dang_nhap() {
+        let found = processor(Some(crate::store::place_of(&s3(
+            Some("https://key:secret@S3.Example.com:9000/bucket"),
+            "hn-1",
+            None,
+        ))))
+        .unwrap();
+        assert_eq!((found.name.as_str(), found.country), ("s3.example.com (hn-1)", None));
+        // Cùng máy, đổi vùng: bên nhận khác.
+        let moved = processor(Some(crate::store::place_of(&s3(
+            Some("https://s3.example.com"),
+            "sg-1",
+            Some("SG"),
+        ))))
+        .unwrap();
         assert_eq!(
-            host_of("https://key:secret@S3.Example.com:9000/bucket").as_deref(),
-            Some("s3.example.com")
+            (moved.name.as_str(), moved.country.as_deref()),
+            ("s3.example.com (sg-1)", Some("SG"))
         );
-        assert_eq!(host_of("minio.local:9000").as_deref(), Some("minio.local"));
+        assert!(processor(Some(StoragePlace::Disk)).is_none());
+        assert!(processor(None).unwrap().country.is_none());
     }
 }

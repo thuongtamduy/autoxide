@@ -3,8 +3,10 @@
 //! NĐ 356/2025/NĐ-CP Điều 18, 20).
 //!
 //! - `compliance_processors`: bản chụp hằng ngày từ `DataProcessors` của mọi module; `first_seen_at` là lần đầu thấy
-//!   (mốc hạn khi khách không khai lần chuyển đầu), `baseline` khi thấy ở lần chụp đầu của khách (lần chuyển thật
-//!   có thể sớm hơn nhiều), `removed_at` khi bên đó thôi nhận dữ liệu.
+//!   (mốc hạn khi khách không khai lần chuyển đầu), `baseline` khi module khai bên đó chưa từng có trong lần chụp
+//!   nào của khách (lần chụp đầu của khách, hay module mới khai sau nâng cấp: lần chuyển thật có thể sớm hơn nhiều),
+//!   `abroad_since` lần đầu thấy bên đó ra nước ngoài, `removed_at` khi bên đó thôi nhận dữ liệu.
+//! - `compliance_processor_sources`: module nào đã khai bên xử lý (kể cả khai rỗng) ở lần chụp nào của khách.
 //! - `compliance_processor_declarations`: khách khai nước, ngoại lệ của luật, lần chuyển đầu; kèm tên và nước module
 //!   khai lúc đó — bên đổi thì khai báo hết hiệu lực.
 //! - `compliance_transfer_filings`: chỉ thêm; mỗi lần nộp (lần đầu hay cập nhật) một dòng.
@@ -16,6 +18,7 @@ pub(super) struct CrossBorder;
 
 const PROCESSORS: &str = "compliance_processors";
 const DECLARATIONS: &str = "compliance_processor_declarations";
+const SOURCES: &str = "compliance_processor_sources";
 const FILINGS: &str = "compliance_transfer_filings";
 
 impl autoxide_kernel::migration::Migration for CrossBorder {
@@ -38,7 +41,15 @@ impl autoxide_kernel::migration::Migration for CrossBorder {
                 .column(schema::timestamp_with_time_zone("changed_at"))
                 .column(schema::timestamp_with_time_zone("last_seen_at"))
                 .column(schema::timestamp_with_time_zone_null("removed_at"))
-                .column(schema::boolean("baseline").default(false)),
+                .column(schema::boolean("baseline").default(false))
+                .column(schema::timestamp_with_time_zone_null("abroad_since")),
+        );
+        plan.create_table(
+            Table::new(SOURCES)
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("module", 64))
+                .column(schema::timestamp_with_time_zone("first_seen_at"))
+                .primary_key(["tenant_id", "module"]),
         );
         super::index(plan, PROCESSORS, "compliance_processors_key", &["tenant_id", "key"], true);
         plan.create_table(
@@ -78,6 +89,6 @@ impl autoxide_kernel::migration::Migration for CrossBorder {
     }
 
     fn down(&self, plan: &mut Plan) {
-        super::drop_all(plan, &[FILINGS, DECLARATIONS, PROCESSORS]);
+        super::drop_all(plan, &[FILINGS, DECLARATIONS, SOURCES, PROCESSORS]);
     }
 }

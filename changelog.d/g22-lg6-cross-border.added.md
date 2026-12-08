@@ -16,3 +16,8 @@
   `note`. The tenant can declare `first_transfer_at`; processors seen at the tenant's first snapshot are marked
   `first_transfer_unknown` (the filing may be overdue). Processors state a `purpose`; the `files` module declares the
   placement's own file store when the tenant uses one.
+- The `files` module declares the store the tenant's files really go to, read from the store itself: a placement's
+  own store when it has one, named by provider and region (`Amazon S3 (us-east-1)`); a store on the server's disk is
+  no recipient. `autoxide placement storage --s3-country` sets the country of an S3-compatible service.
+- A processor is marked `first_transfer_unknown` only when its module had declared nothing at an earlier snapshot of
+  the tenant; a processor moving abroad counts from when the snapshot saw it go abroad.
