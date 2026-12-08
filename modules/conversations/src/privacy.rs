@@ -8,23 +8,26 @@
 //! - hạn lưu: job `conversations.purge` mỗi ngày xoá cuộc trò chuyện có tin cuối quá
 //!   `AUTOXIDE_CONVERSATIONS_RETENTION_DAYS` ngày, cùng tin, con trỏ đọc, báo vi phạm, yêu cầu gọi lại và cuộc gọi
 //!   của nó (cuộc gọi còn bản ghi: để job dọn bản ghi xoá bản ghi trước, rồi dòng).
+//!
+//! Bảng giới hạn `conversations_throttle` không dọn ở đây: kernel dọn mỗi giờ dòng có cửa sổ bắt đầu quá 25 giờ. Dọn
+//! sớm hơn (trước đây: sau một giờ) xoá luôn bộ đếm "số cuộc gọi mỗi ngày" (cửa sổ 24 giờ), người mua lại được gọi
+//! thêm trọn hạn mức sau mỗi lần job chạy.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::cross_tenant::{DELETED_ACCOUNT_RECORDINGS, PURGE_EXPIRED};
 use crate::entity::{block, call, callback, message, read, report, thread};
-use crate::service::{AuthorKind, CLOSED, ConversationsService, MODULE, now};
+use crate::service::{AuthorKind, CLOSED, ConversationsService, now};
 use crate::voice::recordings::RecordingEraser;
 
 pub(crate) const PURGE: &str = "conversations.purge";
@@ -54,8 +57,8 @@ impl EventHandler for ConversationsService {
 /// báo lỗi để event được thử lại (không báo xong khi bản ghi còn nằm lại), thiếu bộ nối thì giữ dấu vết ở nhà cung
 /// cấp cho job dọn theo hạn.
 pub(crate) struct DormantPrivacy {
-    /// Kho dùng chung (của `files` đang bật, hay `files` "nghỉ" tự mở) — đọc lúc xử lý.
-    pub tenancy: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    /// Cửa sang kho dùng chung (của `files` đang bật, hay `files` "nghỉ" tự mở) — đọc lúc xử lý.
+    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     /// Bộ nối thoại của module đang bật, để xoá bản ghi ở nhà cung cấp.
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
 }
@@ -73,8 +76,8 @@ impl EventHandler for DormantPrivacy {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        let eraser =
-            RecordingEraser::Dormant { storage: self.tenancy.shared_storage(), voice: &self.voice };
+        let storage = self.tenants.shared_file_store(&DELETED_ACCOUNT_RECORDINGS)?;
+        let eraser = RecordingEraser::Dormant { storage, voice: &self.voice };
         forget(&eraser, &event.tenant, user_id).await
     }
 }
@@ -204,32 +207,23 @@ async fn forget(
 }
 
 impl ConversationsService {
-    /// Xoá cuộc trò chuyện có tin cuối trước hạn lưu (tính từ `now`) trên `database` (`all`: mọi khách của nó), theo
+    /// Xoá cuộc trò chuyện có tin cuối trước hạn lưu (tính từ `now`) trên database của `all` (mọi khách của nó), theo
     /// lô; trả số cuộc đã xoá. Hạn lưu là của cả bản cài, nên quét cả database.
-    pub(crate) async fn purge(
-        &self,
-        all: &AllTenants<'_>,
-        database: &Database,
-        now: Timestamp,
-    ) -> Result<u64, Error> {
-        purge(self.config.retention_days, all, database, now).await
+    pub(crate) async fn purge(&self, all: &AllTenants<'_>, now: Timestamp) -> Result<u64, Error> {
+        purge(self.config.retention_days, all, now).await
     }
 }
 
 /// Việc của [`ConversationsService::purge`], không cần service: dùng chung với job dọn theo hạn khi module tắt
 /// (chế độ nghỉ) — việc này không ghi event nào.
-async fn purge(
-    retention_days: u32,
-    all: &AllTenants<'_>,
-    database: &Database,
-    now: Timestamp,
-) -> Result<u64, Error> {
+async fn purge(retention_days: u32, all: &AllTenants<'_>, now: Timestamp) -> Result<u64, Error> {
     let before = now - Duration::from_hours(24 * (i64::from(retention_days)));
     let mut total = 0;
     loop {
-        // tenant-scope: job hạn lưu, tìm cuộc trò chuyện quá hạn của mọi khách.
+        // tenant-scope: job hạn lưu, tìm cuộc trò chuyện quá hạn của mọi khách. `read_latest()`: bản sao đọc trễ còn
+        // trả cuộc vừa xoá ở lượt trước — lượt sau không xoá được gì mà vòng lặp vẫn chạy.
         let expired: Vec<(TenantKey, Uuid)> = all
-            .read()
+            .read_latest()
             .find::<thread::Model>()
             .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
             .select((thread::Model::TENANT_ID, thread::Model::ID))
@@ -313,9 +307,6 @@ async fn purge(
             break;
         }
     }
-    Throttle::new(MODULE, 1, std::time::Duration::from_secs(60))?
-        .purge(database, now - Duration::from_hours(1))
-        .await?;
     if total > 0 {
         tracing::info!(threads = total, "expired conversations deleted");
     }
@@ -327,8 +318,8 @@ pub(crate) struct Purge(pub Arc<ConversationsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Purge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("conversations past their retention");
-        self.0.purge(&all, &job.database, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&PURGE_EXPIRED)?;
+        self.0.purge(&all, now()).await.map(|_| ())
     }
 }
 
@@ -341,7 +332,7 @@ pub(crate) struct DormantPurge {
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantPurge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("conversations past their retention (module turned off)");
-        purge(self.retention_days, &all, &job.database, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&PURGE_EXPIRED)?;
+        purge(self.retention_days, &all, now()).await.map(|_| ())
     }
 }

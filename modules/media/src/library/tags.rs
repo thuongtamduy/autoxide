@@ -258,7 +258,7 @@ impl MediaService {
         sort: TagSort,
         page: &PageRequest,
     ) -> Result<Page<TagWithCount>, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         let read = tenant.db().read();
         let mut select = read.find::<Tag>();
         if let Some(search) = search.filter(|search| !search.trim().is_empty()) {
@@ -292,7 +292,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<TagWithCount, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         let tag = tenant
             .db()
             .read()
@@ -315,7 +315,7 @@ impl MediaService {
         name: &str,
         expected: Option<Timestamp>,
     ) -> Result<TagWithCount, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let mut problems = Vec::new();
         let names = check_tags(&[name.to_owned()], "name", &mut problems);
         let Some(name) = names.into_iter().next().filter(|_| problems.is_empty()) else {
@@ -370,7 +370,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let transaction = tenant.db().begin_write().await?;
         let tag = transaction
             .find::<Tag>()

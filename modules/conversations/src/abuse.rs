@@ -184,7 +184,7 @@ impl ConversationsService {
             .one()
             .await?
             .ok_or_else(missing)?;
-        let at = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(before.org_id), None);
+        let at = autoxide_kernel::access::OrgTarget::unowned(OrgId::from_uuid(before.org_id));
         principal
             .require_at(&read, &MANAGE, at)
             .await

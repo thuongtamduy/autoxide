@@ -4,6 +4,7 @@
 mod assist;
 mod chat;
 mod dormant;
+mod g20;
 mod migrations;
 mod privacy;
 mod stream;
@@ -24,6 +25,12 @@ use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
+
+/// Manifest của module (lý do xuyên khách nó khai), cho test dựng cửa sang khách khác hay job bằng tay.
+pub(crate) fn manifest() -> autoxide_kernel::module::Manifest {
+    use autoxide_kernel::module::Module as _;
+    crate::ConversationsModule::default().manifest()
+}
 
 /// Nhân viên ở nút gốc, đủ quyền.
 pub(crate) const AGENT: u128 = 0xa1;

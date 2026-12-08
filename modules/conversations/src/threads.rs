@@ -369,7 +369,7 @@ impl ConversationsService {
         let Some(other) = authenticator.principal_of(tenant, assignee).await? else {
             return Err(assignee_out_of_scope(assignee));
         };
-        let target = autoxide_kernel::access::OrgTarget::new(
+        let target = autoxide_kernel::access::OrgTarget::owned(
             OrgId::from_uuid(thread.org_id),
             Some(assignee),
         );

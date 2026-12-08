@@ -11,8 +11,9 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
+use crate::cross_tenant::PURGE_TRASH;
 use crate::entity::item::Model as Item;
 use crate::events;
 use crate::service::{MediaService, now, snapshot};
@@ -40,11 +41,11 @@ impl MediaService {
     }
 }
 
-/// Job dọn thùng rác khi module đang tắt: không có service; kho file đọc lúc chạy từ sổ database (kho của `files`
-/// đang bật hay `files` "nghỉ").
+/// Job dọn thùng rác khi module đang tắt: không có service; kho file đọc lúc chạy qua cửa sang khách khác (kho của
+/// `files` đang bật hay `files` "nghỉ").
 pub(crate) struct DormantPurgeTrash {
     pub trash_days: u32,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
@@ -53,10 +54,10 @@ impl JobHandler for DormantPurgeTrash {
         let trash = Trash {
             trash_days: self.trash_days,
             outbox: None,
-            storage: self.databases.shared_storage(),
+            storage: self.tenants.shared_file_store(&PURGE_TRASH)?,
         };
-        let all = job.all_tenants("media trash sweep (module turned off)");
-        trash.purge_expired(&self.databases, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&PURGE_TRASH)?;
+        trash.purge_expired(&self.tenants, all, now()).await.map(|_| ())
     }
 }
 
@@ -65,14 +66,15 @@ impl Trash {
     /// khách. Trả số item đã xoá.
     pub(crate) async fn purge_expired(
         &self,
-        databases: &DatabaseRegistry,
+        directory: &TenantDirectory,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
         let before = now - Duration::from_hours(24 * (i64::from(self.trash_days)));
-        // Khách có item quá hạn trên database này (quét cả database qua index `_sweep_idx`).
+        // Khách có item quá hạn trên database này (quét cả database qua index `_sweep_idx`). `read_latest()`: bản sao
+        // đọc trễ có thể bỏ sót khách vừa có item quá hạn, job sẽ tưởng hết việc.
         let tenants: Vec<(TenantKey,)> = all
-            .read()
+            .read_latest()
             .find::<Item>()
             .filter(Item::TRASHED_AT.lt(Some(before)))
             .select((Item::TENANT_ID,))
@@ -82,7 +84,7 @@ impl Trash {
         let mut purged = 0;
         for (key,) in tenants {
             let id = key.as_uuid();
-            match databases.tenant(TenantId::from_uuid(id)).await {
+            match directory.open_other_tenant(TenantId::from_uuid(id), &PURGE_TRASH).await {
                 Ok(tenant) => purged += self.purge_expired_of(&tenant, before).await?,
                 // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
                 Err(error) => {

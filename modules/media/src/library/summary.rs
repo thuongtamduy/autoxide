@@ -35,7 +35,7 @@ impl MediaService {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<LibrarySummary, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         // Chỉ item người gọi được thấy (nút, hay chỉ item của mình): số gộp không lộ thư viện của
         // đơn vị khác.
         let scope = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY))?;

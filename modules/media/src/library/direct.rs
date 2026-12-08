@@ -20,9 +20,11 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::storage::{PresignedUpload, Storage as _, UploadConstraints};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
+
+use crate::cross_tenant::PURGE_UPLOADS as PURGE_UPLOADS_REASON;
 use autoxide_kernel::unstable::upload::{
     DirectUpload, NewDirectUpload, UploadStatus, parse_sha256,
 };
@@ -80,20 +82,10 @@ impl MediaService {
         principal: &Principal,
         input: StartMediaUpload,
     ) -> Result<(DirectUpload, PresignedUpload), Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let mut problems = Vec::new();
         let name = check_name(&input.name, &mut problems);
-        let org = match input.org_id {
-            Some(org) => Some(OrgId::from_uuid(org)),
-            None => principal.home_org(tenant.id(), &MEDIA_WRITE),
-        };
-        if org.is_none() {
-            problems.push(FieldError::new(
-                "org_id",
-                "required",
-                "you work in several organization units: choose the unit of the item",
-            ));
-        }
+        let org = crate::library::upload::unit_of_new_item(principal, input.org_id, &mut problems)?;
         let content_type = self.direct_type(&input.content_type, &mut problems);
         let max = self.config.direct.max_bytes;
         if input.size == 0 || input.size > max {
@@ -121,7 +113,7 @@ impl MediaService {
         };
         // Nút do người tải nêu: ngoài phạm vi (hay đang khoá) thì báo ngay, khỏi để client gửi cả file — cùng nghĩa
         // GHI như lúc lưu (`require_write_at`), không phải nghĩa đọc (độ sâu `own` chỉ trong nhánh của nó).
-        let target = OrgTarget::new(org, Some(principal.user_id()));
+        let target = OrgTarget::owned(org, Some(principal.user_id()));
         principal.require_write_at_unlocked(&tenant.db().read(), &MEDIA_WRITE, target).await?;
 
         let (id, version_id) = (Uuid::now_v7(), Uuid::now_v7());
@@ -189,7 +181,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Confirmed, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         // `read_latest()`: bản đọc có thể chậm hơn lệnh xác nhận vừa xong; không cần mở transaction ghi.
         let found = self.uploads.find(&tenant.db().read_latest(), tenant, id).await?;
         let upload = found
@@ -320,7 +312,7 @@ impl MediaService {
     /// dòng; xoá dòng của lượt đã xác nhận cũ. Chạy lại được. Trả số lượt bỏ dở đã dọn.
     pub(crate) async fn purge_uploads(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
@@ -328,7 +320,9 @@ impl MediaService {
         let expired =
             self.uploads.expired(&all.read_latest(), now - PURGE_AFTER, PURGE_BATCH).await?;
         for upload in expired {
-            let Ok(tenant) = databases.tenant(upload.tenant_id).await else {
+            let Ok(tenant) =
+                tenants.open_other_tenant(upload.tenant_id, &PURGE_UPLOADS_REASON).await
+            else {
                 continue;
             };
             self.store(&tenant).delete(&upload.storage_key).await?;
@@ -349,7 +343,7 @@ impl MediaService {
 
 pub(crate) struct PurgeUploads {
     pub service: Arc<MediaService>,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
@@ -357,8 +351,8 @@ impl JobHandler for PurgeUploads {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.service
             .purge_uploads(
-                &self.databases,
-                job.all_tenants("media direct upload sweep"),
+                &self.tenants,
+                job.sweep_all_tenants(&PURGE_UPLOADS_REASON)?,
                 Timestamp::now(),
             )
             .await

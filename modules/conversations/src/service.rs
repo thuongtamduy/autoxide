@@ -121,7 +121,7 @@ pub(crate) const CLOSED: &str = "closed";
 
 /// Đích kiểm quyền của cuộc trò chuyện: nút của nó, người được giao là "chủ" (độ sâu `own`).
 pub(crate) fn target(thread: &Thread) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(thread.org_id), thread.assignee_user_id)
+    OrgTarget::owned(OrgId::from_uuid(thread.org_id), thread.assignee_user_id)
 }
 
 /// Người nhận event của cuộc trò chuyện qua stream: người mua và người được giao.

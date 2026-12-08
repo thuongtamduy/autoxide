@@ -14,7 +14,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::entity::item;
 use crate::images::variants::{MakeVariants, SOURCES, variants_of, wanted_widths};
@@ -23,7 +23,7 @@ use crate::service::{Item, MediaService};
 /// Số item đọc mỗi lượt: đủ lớn để ít câu query, đủ nhỏ để transaction ghi ngắn.
 const BATCH: u64 = 200;
 
-pub(crate) fn task(service: Arc<MediaService>, databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(service: Arc<MediaService>, tenants: TenantDirectory) -> Task {
     Task::new(
         "refresh_variants",
         "Queue new smaller copies for every image whose copies no longer match \
@@ -31,7 +31,7 @@ pub(crate) fn task(service: Arc<MediaService>, databases: DatabaseRegistry) -> T
          yet (images processed before WebP copies were added), and — when AUTOXIDE_MEDIA_AVIF is \
          `true` — AVIF copies for images that have none yet. The worker makes them in the \
          background; nothing else changes.",
-        Arc::new(Refresh { service, databases }),
+        Arc::new(Refresh { service, tenants }),
     )
     .argument(TaskArgument::optional(
         "dry_run",
@@ -41,14 +41,14 @@ pub(crate) fn task(service: Arc<MediaService>, databases: DatabaseRegistry) -> T
 
 struct Refresh {
     service: Arc<MediaService>,
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl TaskRun for Refresh {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let dry_run = args.flag("dry_run", false)?;
-        let (checked, stale) = self.service.refresh_variants(&self.databases, dry_run).await?;
+        let (checked, stale) = self.service.refresh_variants(&self.tenants, dry_run).await?;
         Ok(if dry_run {
             format!(
                 "{stale} of {checked} image(s) need new smaller copies; run again without \
@@ -65,13 +65,13 @@ impl MediaService {
     /// cấu hình (trừ khi `dry_run`). Trả (số ảnh đã xem, số ảnh lệch).
     pub(crate) async fn refresh_variants(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         dry_run: bool,
     ) -> Result<(usize, usize), Error> {
         let (mut checked, mut stale) = (0, 0);
         // Mọi khách còn dữ liệu (khách không mở được thì kernel bỏ qua và ghi log); khách không có
         // ảnh chỉ tốn một câu query rỗng. Mỗi khách đọc qua handle của chính khách đó.
-        for tenant in databases.all_tenants().await? {
+        for tenant in tenants.every_tenant(&crate::cross_tenant::REFRESH_VARIANTS).await? {
             let (seen, outdated) = self.refresh_tenant(&tenant, dry_run).await?;
             checked += seen;
             stale += outdated;
@@ -214,7 +214,7 @@ mod tests {
         TestDatabase::run(async |test| {
             let (media, _, database) = service(test, limits()).await;
             let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
-            let registry = DatabaseRegistry::single(database.clone());
+            let tenants = crate::testing::tenants(&database);
             let ada = editor();
             let photo = media
                 .upload(
@@ -234,21 +234,21 @@ mod tests {
             // Cấu hình của `testing::service`: 100 và 200.
             assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
             let before = queued(&database).await;
-            assert_eq!(media.refresh_variants(&registry, true).await.unwrap(), (2, 0));
+            assert_eq!(media.refresh_variants(&tenants, true).await.unwrap(), (2, 0));
 
             let wider = with_widths(&media, &[100, 150, 200]);
-            assert_eq!(wider.refresh_variants(&registry, true).await.unwrap(), (2, 1));
+            assert_eq!(wider.refresh_variants(&tenants, true).await.unwrap(), (2, 1));
             assert_eq!(queued(&database).await, before, "dry run queues nothing");
-            assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (2, 1));
-            assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (2, 1));
+            assert_eq!(wider.refresh_variants(&tenants, false).await.unwrap(), (2, 1));
+            assert_eq!(wider.refresh_variants(&tenants, false).await.unwrap(), (2, 1));
             assert_eq!(queued(&database).await, before + 1, "the same image is queued once");
 
             assert_eq!(wider.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 3);
-            assert_eq!(wider.refresh_variants(&registry, true).await.unwrap(), (2, 0));
+            assert_eq!(wider.refresh_variants(&tenants, true).await.unwrap(), (2, 0));
 
             // Bỏ bớt cỡ: ảnh thu nhỏ ở cỡ đã bỏ là lệch.
             let narrower = with_widths(&media, &[100]);
-            assert_eq!(narrower.refresh_variants(&registry, true).await.unwrap(), (2, 1));
+            assert_eq!(narrower.refresh_variants(&tenants, true).await.unwrap(), (2, 1));
         })
         .await
         .unwrap();
@@ -261,7 +261,7 @@ mod tests {
         TestDatabase::run(async |test| {
             let (media, _, database) = service(test, limits()).await;
             let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
-            let registry = DatabaseRegistry::single(database.clone());
+            let tenants = crate::testing::tenants(&database);
             let photo = media
                 .upload(
                     &tenant,
@@ -274,11 +274,11 @@ mod tests {
                 .item;
             assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
             let wider = with_widths(&media, &[100, 150, 200]);
-            assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (1, 1));
+            assert_eq!(wider.refresh_variants(&tenants, false).await.unwrap(), (1, 1));
             // Worker chạy xong mọi job làm ảnh thu nhỏ (ảnh vẫn lệch, ví dụ cấu hình đổi lại giữa chừng).
             crate::tests::finish_variant_jobs(&database).await;
             assert_eq!(queued(&database).await, 0);
-            assert_eq!(wider.refresh_variants(&registry, false).await.unwrap(), (1, 1));
+            assert_eq!(wider.refresh_variants(&tenants, false).await.unwrap(), (1, 1));
             assert_eq!(queued(&database).await, 1, "the image is queued again");
         })
         .await
@@ -292,7 +292,7 @@ mod tests {
         TestDatabase::run(async |test| {
             let (media, _, database) = service(test, limits()).await;
             let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
-            let registry = DatabaseRegistry::single(database.clone());
+            let tenants = crate::testing::tenants(&database);
             let photo = media
                 .upload(
                     &tenant,
@@ -304,13 +304,13 @@ mod tests {
                 .unwrap()
                 .item;
             assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
-            assert_eq!(media.refresh_variants(&registry, true).await.unwrap(), (1, 0));
+            assert_eq!(media.refresh_variants(&tenants, true).await.unwrap(), (1, 0));
 
             assert_eq!(crate::tests::delete_webp_copies(&database).await, 2);
-            assert_eq!(media.refresh_variants(&registry, true).await.unwrap(), (1, 1));
+            assert_eq!(media.refresh_variants(&tenants, true).await.unwrap(), (1, 1));
 
             assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
-            assert_eq!(media.refresh_variants(&registry, true).await.unwrap(), (1, 0));
+            assert_eq!(media.refresh_variants(&tenants, true).await.unwrap(), (1, 0));
         })
         .await
         .unwrap();
@@ -320,7 +320,7 @@ mod tests {
     async fn lenh_bao_ket_qua_bang_loi() {
         TestDatabase::run(async |test| {
             let (media, _, database) = service(test, limits()).await;
-            let task = task(media, DatabaseRegistry::single(database));
+            let task = task(media, crate::testing::tenants(&database));
             let args = task.parse(&["dry_run=true".to_owned()]).unwrap();
             let report = task.run(&args).await.unwrap();
             assert_eq!(

@@ -117,9 +117,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
 
         // Không có kho: không báo xong — lỗi để event được thử lại, bản ghi còn nguyên.
         let deleted = user_deleted(&tenant, user);
-        let blind =
-            crate::privacy::DormantPrivacy { tenancy: app.registry().clone(), voice: Vec::new() };
-        assert!(app.registry().shared_storage().is_none());
+        let tenants = app.tenant_directory(&super::manifest());
+        let blind = crate::privacy::DormantPrivacy { tenants: tenants.clone(), voice: Vec::new() };
+        let reason = &crate::cross_tenant::DELETED_ACCOUNT_RECORDINGS;
+        assert!(tenants.shared_file_store(reason).unwrap().is_none());
         assert!(blind.handle(&deleted).await.is_err());
         assert!(store.get(&key).await.unwrap().is_some());
 

@@ -19,7 +19,7 @@ impl FinderSource for Items {
     }
 
     fn permission(&self) -> Permission {
-        MEDIA_READ
+        MEDIA_READ.permission()
     }
 
     async fn find(

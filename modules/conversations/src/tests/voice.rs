@@ -179,7 +179,7 @@ async fn goi_lai_tao_dung_mot_muc_hop_viec() {
             )],
         );
         let tenant = v.h.app.default_tenant();
-        let target = OrgTarget::new(root_of(DEFAULT_TENANT), None);
+        let target = OrgTarget::unowned(root_of(DEFAULT_TENANT));
         let source = crate::voice::work::Callbacks;
         assert_eq!(source.count(&tenant, &agent, target).await.unwrap(), 1);
         assert_eq!(source.items(&tenant, &agent, target, 10).await.unwrap().len(), 1);
@@ -622,13 +622,17 @@ async fn job_don_ban_ghi_mot_khach_loi_khong_chan_khach_khac() {
             .await;
             bad.push((tenant.clone(), id));
         }
-        let purger = crate::voice::recordings::Purger(with_storage(&v), v.h.app.registry().clone());
+        let purger = crate::voice::recordings::Purger(
+            with_storage(&v),
+            v.h.app.tenant_directory(&super::manifest()),
+        );
         let job = autoxide_kernel::job::JobContext::for_database(
             v.h.app.database().clone(),
             crate::voice::recordings::PURGE_RECORDINGS,
             Value::Null,
             1,
-        );
+        )
+        .declared_by(&super::manifest());
         let error = autoxide_kernel::job::JobHandler::run(&purger, &job).await.unwrap_err();
         assert_eq!(error.code(), "conversations.voice_provider_unavailable");
         for (tenant, id) in &good {

@@ -10,7 +10,7 @@
 //! hạn trên database đó (index quét `media_item_trashed_sweep_idx`) rồi xoá theo từng khách, mỗi
 //! lần xoá ghi event của đúng khách. Dọn mồ côi chạy một lần cho cả bản cài (database điều khiển),
 //! quét mọi nơi lưu (nơi lưu chung và nơi lưu riêng của từng placement,
-//! [`DatabaseRegistry::file_stores`]): nội dung của khách mặc định ở `media/…`, của khách khác ở
+//! [`TenantDirectory::every_file_store`]): nội dung của khách mặc định ở `media/…`, của khách khác ở
 //! `tenants/<khách>/media/…`; mỗi khoá được đối chiếu với **database của chính khách đó**
 //! (tra qua sổ database), chỉ với khách đang lưu file ở nơi đang quét. Khoá của khách không còn
 //! trong sổ thì để nguyên.
@@ -24,7 +24,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry, FileStore};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, FileStore, TenantDirectory};
 use uuid::Uuid;
 
 use crate::entity::item::{KEY_PREFIX, Model as Item};
@@ -43,28 +43,28 @@ const LIST_PAGE: usize = 1000;
 
 pub(crate) struct PurgeTrash {
     pub service: Arc<MediaService>,
-    /// Sổ database: tra ngữ cảnh của từng khách có item quá hạn trên database của job.
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác: mở ngữ cảnh của từng khách có item quá hạn trên database của job.
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeTrash {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("media trash sweep");
-        self.service.purge_expired(&self.databases, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::PURGE_TRASH)?;
+        self.service.purge_expired(&self.tenants, all, now()).await.map(|_| ())
     }
 }
 
 pub(crate) struct CleanOrphans {
     pub service: Arc<MediaService>,
-    /// Sổ database: mỗi khoá được đối chiếu với database của khách sở hữu nó.
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác: mỗi khoá được đối chiếu với database của khách sở hữu nó.
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for CleanOrphans {
     async fn run(&self, _: &JobContext) -> Result<(), Error> {
-        self.service.clean_orphans(&self.databases, now()).await.map(|_| ())
+        self.service.clean_orphans(&self.tenants, now()).await.map(|_| ())
     }
 }
 
@@ -73,38 +73,39 @@ impl MediaService {
     /// khách. Trả số item đã xoá.
     pub(crate) async fn purge_expired(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        self.trash_sweep().purge_expired(databases, all, now).await
+        self.trash_sweep().purge_expired(tenants, all, now).await
     }
 
     /// Xoá nội dung mồ côi (của mọi khách) cũ hơn `now - ORPHAN_GRACE_HOURS`. Trả số khoá đã xoá.
     pub(crate) async fn clean_orphans(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        clean_orphans(self.storage.clone(), databases, now).await
+        clean_orphans(self.storage.clone(), tenants, now).await
     }
 }
 
 /// Job dọn nội dung mồ côi khi module đang tắt (bước 70 P9): xoá item thất bại ở bước xoá file (dòng đã xoá, file
-/// còn) thì file nằm lại mãi nếu job này không chạy. Không có service: kho file đọc lúc chạy từ sổ database (kho
-/// của `files` đang bật hay `files` "nghỉ"), như [`DormantPurgeTrash`](crate::trash::DormantPurgeTrash).
+/// còn) thì file nằm lại mãi nếu job này không chạy. Không có service: kho file đọc lúc chạy qua cửa sang khách khác
+/// (kho của `files` đang bật hay `files` "nghỉ"), như [`DormantPurgeTrash`](crate::trash::DormantPurgeTrash).
 pub(crate) struct DormantCleanOrphans {
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantCleanOrphans {
     async fn run(&self, _: &JobContext) -> Result<(), Error> {
         // Không có kho file nào thì cũng không có nội dung nào để dọn.
-        let Some(storage) = self.databases.shared_storage() else {
+        let Some(storage) = self.tenants.shared_file_store(&crate::cross_tenant::CLEAN_ORPHANS)?
+        else {
             return Ok(());
         };
-        clean_orphans(storage, &self.databases, now()).await.map(|_| ())
+        clean_orphans(storage, &self.tenants, now()).await.map(|_| ())
     }
 }
 
@@ -112,12 +113,12 @@ impl JobHandler for DormantCleanOrphans {
 /// của mọi placement. Trả số khoá đã xoá.
 pub(crate) async fn clean_orphans(
     shared: Arc<dyn Storage>,
-    databases: &DatabaseRegistry,
+    tenants: &TenantDirectory,
     now: Timestamp,
 ) -> Result<u64, Error> {
     let mut removed = 0;
-    for store in databases.file_stores(shared).await? {
-        removed += clean_store(databases, &store, now).await?;
+    for store in tenants.every_file_store(shared, &crate::cross_tenant::CLEAN_ORPHANS).await? {
+        removed += clean_store(tenants, &store, now).await?;
     }
     if removed > 0 {
         tracing::info!(keys = removed, "orphaned media content removed");
@@ -127,7 +128,7 @@ pub(crate) async fn clean_orphans(
 
 /// Như [`clean_orphans`], ở một nơi lưu.
 async fn clean_store(
-    databases: &DatabaseRegistry,
+    tenants: &TenantDirectory,
     store: &FileStore,
     now: Timestamp,
 ) -> Result<u64, Error> {
@@ -145,7 +146,7 @@ async fn clean_store(
                 .into_iter()
                 .filter(|key| !only_media || key.contains("/media/"))
                 .collect();
-            removed += clean_keys(databases, store, cutoff, keys).await?;
+            removed += clean_keys(tenants, store, cutoff, keys).await?;
             match page.next {
                 Some(next) => after = Some(next),
                 None => break,
@@ -157,7 +158,7 @@ async fn clean_store(
 
 /// Xoá, trong `keys` (một trang khoá thật), nội dung mồ côi đủ cũ (trước `cutoff`) của các khách nơi lưu này phục vụ.
 async fn clean_keys(
-    databases: &DatabaseRegistry,
+    tenants: &TenantDirectory,
     store: &FileStore,
     cutoff: Timestamp,
     keys: Vec<String>,
@@ -178,7 +179,9 @@ async fn clean_keys(
     }
     let mut removed = 0;
     for (tenant_id, candidates) in by_tenant {
-        let Ok(tenant) = databases.tenant(tenant_id).await else {
+        let Ok(tenant) =
+            tenants.open_other_tenant(tenant_id, &crate::cross_tenant::CLEAN_ORPHANS).await
+        else {
             // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
             continue;
         };

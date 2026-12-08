@@ -7,7 +7,6 @@ use crate::library::direct::StartMediaUpload;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use sha2::{Digest, Sha256};
 
 fn sha(content: &[u8]) -> String {
@@ -160,7 +159,7 @@ async fn luot_bo_do_duoc_don() {
         let (media, storage, database) = service(test, limits()).await;
         storage.presign(true);
         let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
+        let tenants = crate::testing::tenants(&database);
         let ada = editor();
         let png = samples::png(8, 8);
         let (upload, link) =
@@ -169,11 +168,7 @@ async fn luot_bo_do_duoc_don() {
 
         assert_eq!(
             media
-                .purge_uploads(
-                    &registry,
-                    autoxide_testkit::all_tenants(&database),
-                    Timestamp::now()
-                )
+                .purge_uploads(&tenants, autoxide_testkit::all_tenants(&database), Timestamp::now())
                 .await
                 .unwrap(),
             0
@@ -181,14 +176,14 @@ async fn luot_bo_do_duoc_don() {
         let later = Timestamp::now() + Duration::from_hours(3);
         assert_eq!(
             media
-                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
+                .purge_uploads(&tenants, autoxide_testkit::all_tenants(&database), later)
                 .await
                 .unwrap(),
             1
         );
         assert_eq!(
             media
-                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
+                .purge_uploads(&tenants, autoxide_testkit::all_tenants(&database), later)
                 .await
                 .unwrap(),
             0

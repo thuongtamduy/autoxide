@@ -14,41 +14,41 @@ use crate::permissions::{CALL, MANAGE, READ};
 pub(crate) const THREAD_OPENED: EventInfo =
     EventInfo::of::<ThreadOpened>("A customer started a conversation with a unit.")
         .about_unit()
-        .streamable(READ)
+        .streamable(READ.permission())
         .to_audience();
 pub(crate) const THREAD_UPDATED: EventInfo = EventInfo::of::<ThreadUpdated>(
     "A conversation was read, handed to a person, given an AI draft or handed over as a ticket.",
 )
 .about_unit()
-.streamable(READ)
+.streamable(READ.permission())
 .to_audience();
 pub(crate) const THREAD_ASSIGNED: EventInfo =
     EventInfo::of::<ThreadAssigned>("A conversation got a new assignee.")
         .about_unit()
-        .streamable(READ)
+        .streamable(READ.permission())
         .to_audience();
 pub(crate) const THREAD_CLOSED: EventInfo =
     EventInfo::of::<ThreadClosed>("A conversation was closed.")
         .about_unit()
-        .streamable(READ)
+        .streamable(READ.permission())
         .to_audience();
 pub(crate) const MESSAGE_CREATED: EventInfo = EventInfo::of::<MessageCreated>(
     "A message was added to a conversation (without its text: read it over REST).",
 )
 .about_unit()
-.streamable(READ)
+.streamable(READ.permission())
 .to_audience();
 pub(crate) const MESSAGE_RECALLED: EventInfo = EventInfo::of::<MessageRecalled>(
     "The author of a message recalled it within the allowed time.",
 )
 .about_unit()
-.streamable(READ)
+.streamable(READ.permission())
 .to_audience();
 pub(crate) const TYPING: EventInfo = EventInfo::of::<Typing>(
     "Someone is typing in a conversation (only for real-time display; never stored elsewhere).",
 )
 .about_unit()
-.streamable(READ)
+.streamable(READ.permission())
 .to_audience();
 pub(crate) const CUSTOMER_BLOCKED: EventInfo = EventInfo::of::<CustomerBlocked>(
     "A unit blocked a customer from writing, or lifted the block.",
@@ -57,7 +57,7 @@ pub(crate) const CUSTOMER_BLOCKED: EventInfo = EventInfo::of::<CustomerBlocked>(
 pub(crate) const REPORT_CREATED: EventInfo =
     EventInfo::of::<ReportCreated>("Someone reported a conversation or a message as abusive.")
         .about_unit()
-        .streamable(MANAGE);
+        .streamable(MANAGE.permission());
 pub(crate) const REPORT_RESOLVED: EventInfo =
     EventInfo::of::<ReportResolved>("A report of abuse was reviewed.").about_unit();
 
@@ -65,13 +65,13 @@ pub(crate) const CALLBACK_REQUESTED: EventInfo = EventInfo::of::<CallbackRequest
     "A customer asked the shop to call them back (without the phone number).",
 )
 .about_unit()
-.streamable(CALL)
+.streamable(CALL.permission())
 .to_audience();
 pub(crate) const CALL_UPDATED: EventInfo = EventInfo::of::<CallUpdated>(
     "A call of a conversation changed status (without phone numbers).",
 )
 .about_unit()
-.streamable(CALL)
+.streamable(CALL.permission())
 .to_audience();
 pub(crate) const CALL_ENDED: EventInfo = EventInfo::of::<CallEnded>(
     "A call ended: direction, outcome, duration and whether it was recorded.",

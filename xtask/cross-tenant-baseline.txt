@@ -14,6 +14,10 @@ auth.sandbox
 auth.seal_totp
 auth.support
 compliance.kyc_pending_attempts
+conversations.deleted_account_recordings
+conversations.expire_callbacks
+conversations.purge_expired
+conversations.purge_recordings
 invoices.poll_submitting
 invoices.purge_expired
 ledger.check_payouts
@@ -27,6 +31,11 @@ ledger.release_holds
 ledger.retry_refunds
 ledger.seal_entries
 mail.bounces_retention
+media.bench_seed
+media.clean_orphans
+media.purge_trash
+media.purge_uploads
+media.refresh_variants
 orders.complete_delivered
 orders.expire_pickups
 orders.expire_preorder_balances

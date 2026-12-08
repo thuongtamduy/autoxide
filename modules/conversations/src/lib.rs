@@ -10,6 +10,7 @@ mod abuse;
 pub mod api;
 mod assist;
 mod config;
+mod cross_tenant;
 mod entity;
 mod events;
 mod http;
@@ -40,7 +41,7 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::unstable::http::BodyLimit;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::work::WorkSource;
 
 use crate::config::ConversationsConfig;
@@ -107,6 +108,7 @@ impl Module for ConversationsModule {
         .events(events::all())
         .org_settings(settings::all())
         .retention(retention)
+        .cross_tenant(cross_tenant::all())
         .schedules([
             // Mỗi ngày: xoá cuộc trò chuyện quá hạn lưu (hạn tính theo ngày).
             Schedule::new(privacy::PURGE, privacy::PURGE, day),
@@ -167,7 +169,7 @@ impl Module for ConversationsModule {
             translations: context.translations().clone(),
         };
         let service = Arc::new(ConversationsService::new(parts, config));
-        let databases: DatabaseRegistry = context.kernel()?;
+        let tenants: TenantDirectory = context.kernel()?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         let copies = privacy::ProviderCopies { voice: service.parts.voice.clone() };
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::BeforeTenantErased>(
@@ -200,11 +202,11 @@ impl Module for ConversationsModule {
             ),
             JobRegistration::new(
                 recordings::PURGE_RECORDINGS,
-                Arc::new(recordings::Purger(service.clone(), databases.clone())),
+                Arc::new(recordings::Purger(service.clone(), tenants.clone())),
             ),
             JobRegistration::new(
                 callbacks::EXPIRE_CALLBACKS,
-                Arc::new(callbacks::ExpireCallbacks(service.clone(), databases)),
+                Arc::new(callbacks::ExpireCallbacks(service.clone(), tenants)),
             ),
         ];
         for job in jobs {
@@ -223,7 +225,7 @@ impl Module for ConversationsModule {
     ) -> Result<(), Error> {
         let voice = context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>();
         let part =
-            Arc::new(privacy::DormantPrivacy { tenancy: context.tenancy(), voice: voice.clone() });
+            Arc::new(privacy::DormantPrivacy { tenants: context.tenants(), voice: voice.clone() });
         context.personal_data(part.clone())?;
         let copies = privacy::ProviderCopies { voice: part.voice.clone() };
         context.before_tenant_erased(Arc::new(copies))?;
@@ -233,7 +235,7 @@ impl Module for ConversationsModule {
         context.retention_job(JobRegistration::new(
             voice::recordings::PURGE_RECORDINGS,
             Arc::new(voice::recordings::DormantPurger {
-                tenancy: context.tenancy(),
+                tenants: context.tenants(),
                 voice,
                 retention_days: self.config.as_ref().map(|config| config.recording_retention_days),
             }),
