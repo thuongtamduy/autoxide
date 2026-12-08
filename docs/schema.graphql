@@ -589,6 +589,9 @@ type AiTurnResponse {
 	to undo.
 	"""
 	previous_revision_id: ID
+	"""
+	Who asked; `null` once their account was deleted.
+	"""
 	requested_by: ID
 	"""
 	The draft revision holding the result; publish the page to show it.
@@ -2369,6 +2372,9 @@ type CampaignDraftsResponse {
 	"""
 	org_id: ID
 	promotion_id: ID
+	"""
+	Who asked; `null` once their account was deleted.
+	"""
 	requested_by: ID
 	"""
 	One result per channel once finished.

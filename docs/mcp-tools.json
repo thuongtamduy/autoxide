@@ -20825,8 +20825,12 @@
                 ]
               },
               "requested_by": {
+                "description": "Who asked; `null` once their account was deleted.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "revision_id": {
                 "description": "The draft revision holding the result; publish the page to show it.",
@@ -20863,7 +20867,6 @@
               "instruction",
               "status",
               "tries",
-              "requested_by",
               "created_at"
             ],
             "type": "object"
@@ -21071,8 +21074,12 @@
                 "type": "string"
               },
               "requested_by": {
+                "description": "Who asked; `null` once their account was deleted.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "results": {
                 "description": "One result per channel once finished.",
@@ -21100,7 +21107,6 @@
               "status",
               "tries",
               "results",
-              "requested_by",
               "created_at"
             ],
             "type": "object"
@@ -22166,8 +22172,12 @@
                 ]
               },
               "requested_by": {
+                "description": "Who asked; `null` once their account was deleted.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "revision_id": {
                 "description": "The draft revision holding the result; publish the page to show it.",
@@ -22204,7 +22214,6 @@
               "instruction",
               "status",
               "tries",
-              "requested_by",
               "created_at"
             ],
             "type": "object"
@@ -22802,8 +22811,12 @@
                 "type": "string"
               },
               "requested_by": {
+                "description": "Who asked; `null` once their account was deleted.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "results": {
                 "description": "One result per channel once finished.",
@@ -22831,7 +22844,6 @@
               "status",
               "tries",
               "results",
-              "requested_by",
               "created_at"
             ],
             "type": "object"

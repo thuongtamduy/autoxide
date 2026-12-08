@@ -437,7 +437,8 @@ class AiTurnResponse(TypedDict):
     #: to undo.
     previous_revision_id: NotRequired[str | None]
 
-    requested_by: str
+    #: Who asked; `null` once their account was deleted.
+    requested_by: NotRequired[str | None]
 
     #: The draft revision holding the result; publish the page to show it.
     revision_id: NotRequired[str | None]
@@ -1643,7 +1644,8 @@ class CampaignDraftsResponse(TypedDict):
 
     promotion_id: str
 
-    requested_by: str
+    #: Who asked; `null` once their account was deleted.
+    requested_by: NotRequired[str | None]
 
     #: One result per channel once finished.
     results: list[ChannelResultResponse]

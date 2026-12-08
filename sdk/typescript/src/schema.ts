@@ -307,7 +307,8 @@ export type AiTurnResponse = {
    * to undo.
    */
   previous_revision_id?: string | null;
-  requested_by: string;
+  /** Who asked; `null` once their account was deleted. */
+  requested_by?: string | null;
   /** The draft revision holding the result; publish the page to show it. */
   revision_id?: string | null;
   /** Blocks the change was limited to (`edit`). */
@@ -1246,7 +1247,8 @@ export type CampaignDraftsResponse = {
   /** Website of the landing page and the banner; `null`: the requester's own node. */
   org_id?: string | null;
   promotion_id: string;
-  requested_by: string;
+  /** Who asked; `null` once their account was deleted. */
+  requested_by?: string | null;
   /** One result per channel once finished. */
   results: ChannelResultResponse[];
   /** `queued`, `succeeded` (every channel has a draft), `partial` or `failed`. */
@@ -6192,7 +6194,8 @@ export type Data_AiTurnResponse = {
      * to undo.
      */
     previous_revision_id?: string | null;
-    requested_by: string;
+    /** Who asked; `null` once their account was deleted. */
+    requested_by?: string | null;
     /** The draft revision holding the result; publish the page to show it. */
     revision_id?: string | null;
     /** Blocks the change was limited to (`edit`). */
@@ -6764,7 +6767,8 @@ export type Data_CampaignDraftsResponse = {
     /** Website of the landing page and the banner; `null`: the requester's own node. */
     org_id?: string | null;
     promotion_id: string;
-    requested_by: string;
+    /** Who asked; `null` once their account was deleted. */
+    requested_by?: string | null;
     /** One result per channel once finished. */
     results: ChannelResultResponse[];
     /** `queued`, `succeeded` (every channel has a draft), `partial` or `failed`. */
@@ -21387,7 +21391,8 @@ export type Page_AiTurnResponse = {
      * to undo.
      */
     previous_revision_id?: string | null;
-    requested_by: string;
+    /** Who asked; `null` once their account was deleted. */
+    requested_by?: string | null;
     /** The draft revision holding the result; publish the page to show it. */
     revision_id?: string | null;
     /** Blocks the change was limited to (`edit`). */
