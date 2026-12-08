@@ -762,3 +762,117 @@ async fn doctor_theo_quy_tac_tung_khach_va_nhac_dich_vu_nguoi_van_hanh() {
     .await
     .unwrap();
 }
+
+/// Đặt lùi các mốc của bên `key` (như bản chụp đã thấy nó từ `since`).
+async fn seen_since(app: &TestApp, key: &str, since: autoxide_kernel::time::Timestamp) {
+    let write = app.default_tenant().db().begin_write().await.unwrap();
+    write
+        .update::<processor::Model>()
+        .set(processor::Model::FIRST_SEEN_AT, since)
+        .set(processor::Model::ABROAD_SINCE, Some(since))
+        .filter(processor::Model::KEY.eq(key.to_owned()))
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
+async fn doctor(app: &TestApp) -> autoxide_kernel::unstable::doctor::Finding {
+    app.modules()
+        .checks()
+        .into_iter()
+        .find(|(module, check)| *module == "compliance" && check.name == "cross_border")
+        .unwrap()
+        .1
+        .run()
+        .await
+}
+
+#[tokio::test]
+async fn lan_chuyen_dau_khai_muon_khong_lui_han() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai()];
+        let app = app(test, &vendors).await;
+        snapshot(&app).await;
+        let since = at("2026-01-01T00:00:00Z");
+        seen_since(&app, "vendor.ai", since).await;
+        let yesterday = (autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(24))
+        .to_rfc3339();
+        // Khai lần chuyển đầu muộn hơn lúc sổ thấy: phải có ghi chú.
+        let body = json!({"first_transfer_at": yesterday});
+        let (status, problem) = call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "note", "{problem}");
+        let body = json!({"first_transfer_at": yesterday, "note": "We think nothing went out before."});
+        let (status, declared) = call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{declared}");
+        let found = &declared["data"];
+        // Hạn vẫn tính từ mốc sớm hơn; cờ "không biết" giữ; doctor nêu.
+        assert_eq!(
+            crate::privacy_tests::at(&found["filing_due_at"]),
+            since + autoxide_kernel::time::Duration::from_hours(24 * 60),
+            "{found}"
+        );
+        assert_eq!(
+            (found["first_transfer_late"].as_bool(), found["first_transfer_unknown"].as_bool()),
+            (Some(true), Some(true)),
+            "{found}"
+        );
+        let finding = doctor(&app).await;
+        assert!(finding.message.contains("later than when the register first saw it abroad"), "{finding:?}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn ben_da_thoi_chua_nop_van_trong_so_va_doi_khoa_ke_thua() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai()];
+        let app = app(test, &vendors).await;
+        snapshot(&app).await;
+        let since = at("2026-01-01T00:00:00Z");
+        seen_since(&app, "vendor.ai", since).await;
+
+        // Cùng bên nhận dưới khoá mới (xoá rồi tạo lại địa chỉ): kế thừa mốc cũ, hạn không mới đi.
+        let again = Processor::new("vendor.ai_again", "api.example.com", ProcessorService::Ai)
+            .data([data_kind::FREE_TEXT])
+            .country(Some("US"));
+        *vendors.0.lock().unwrap() = vec![again];
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.ai_again");
+        assert_eq!(crate::privacy_tests::at(&found["first_seen_at"]), since, "{found}");
+        assert_eq!(
+            crate::privacy_tests::at(&found["filing_due_at"]),
+            since + autoxide_kernel::time::Duration::from_hours(24 * 60),
+            "{found}"
+        );
+        assert!(
+            listed["data"].as_array().unwrap().iter().all(|item| item["key"] != "vendor.ai"),
+            "the old key is carried by the new one: {listed}"
+        );
+
+        // Thôi gửi hẳn: bên đã ra nước ngoài mà chưa nộp vẫn trong sổ và doctor.
+        *vendors.0.lock().unwrap() = vec![];
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.ai_again");
+        assert!(found["removed_at"].is_string(), "{found}");
+        assert_eq!((found["abroad"].as_bool(), found["filed"].as_bool()), (Some(true), Some(false)));
+        let finding = doctor(&app).await;
+        assert!(finding.message.contains("transferred, not filed"), "{finding:?}");
+        // Ghi hồ sơ nêu nó: hết nằm trong sổ.
+        let submitted = autoxide_kernel::time::Timestamp::now().to_rfc3339();
+        let filing = json!({"kind": "initial", "submitted_at": submitted, "processor_keys": ["vendor.ai_again"]});
+        let (status, _) = call(&app, "POST", "/transfer-filings", "admin", Some(filing)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+    })
+    .await
+    .unwrap();
+}
