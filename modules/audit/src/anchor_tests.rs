@@ -368,3 +368,53 @@ async fn job_ky_checkpoint_dung_khach_dung_khoa() {
     .await
     .unwrap();
 }
+
+/// Bước kiểm chuỗi đi qua mọi placement: khách `b` có database riêng — chuỗi của cả hai database được kiểm (đếm đủ
+/// dòng), và dòng bị sửa trong database của `b` bị báo, kèm tên placement.
+#[tokio::test]
+async fn kiem_chuoi_qua_moi_placement() {
+    use autoxide_kernel::unstable::security::DataKeys;
+    TestDatabase::run(async |test| {
+        let app = autoxide_testkit::TestApp::builder(test)
+            .tenant_dedicated("b")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
+        assert_ne!(platform.placement(), b.placement());
+        let keys = (*app.api::<DataKeys>().unwrap()).clone();
+        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        for (tenant, count) in [(&platform, 1), (&b, 3)] {
+            for index in 0..count {
+                let event = autoxide_kernel::event::Delivered::new(
+                    tenant.clone(),
+                    "auth",
+                    "auth.user_updated".to_owned(),
+                    json!({"after": {"name": format!("n{index}")}}),
+                );
+                recorder.handle(&event).await.unwrap();
+            }
+        }
+        let probe = crate::chain::tests::probe_through(
+            app.tenant_directory(&crate::chain::tests::manifest()),
+            keys,
+            None,
+        );
+        let finding = probe.probe().await;
+        assert_eq!(finding.status, Status::Ok, "{finding:?}");
+        assert!(finding.message.contains("(4 entries)"), "{finding:?}");
+
+        let tx = all_tenants(b.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE audit_entry SET after = '{\"name\":\"forged\"}' WHERE sequence = 2")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let finding = probe.probe().await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains(&b.id().as_uuid().to_string()), "{finding:?}");
+    })
+    .await
+    .unwrap();
+}

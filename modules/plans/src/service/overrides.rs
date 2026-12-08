@@ -29,7 +29,7 @@ impl PlansService {
         page: &PageRequest,
     ) -> Result<Page<grant::Model>, Error> {
         // Nhà vận hành: ghi đè của mọi khách; mỗi bộ lọc một `filter` (AND).
-        let read = self.every(&crate::cross_tenant::OPERATOR)?.read();
+        let read = self.every(&crate::cross_tenant::STAFF_SUBSCRIPTIONS)?.read();
         let mut select = read.find::<grant::Model>();
         if let Some(tenant_id) = filter.tenant_id {
             select = select.filter(grant::Model::TENANT_ID.eq(key(TenantId::from_uuid(tenant_id))));
@@ -65,7 +65,7 @@ impl PlansService {
         if tenant == DEFAULT_TENANT {
             return Err(platform_exempt());
         }
-        self.open(tenant, &crate::cross_tenant::OPERATOR).await?;
+        self.open(tenant, &crate::cross_tenant::STAFF_SUBSCRIPTIONS).await?;
         let catalog = self.entitlements.catalog();
         let mut problems = Vec::new();
         let kind = OverrideKind::parse(&input.kind);
@@ -107,7 +107,8 @@ impl PlansService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::STAFF_SUBSCRIPTIONS)?.begin_write().await?;
         transaction
             .delete::<grant::Model>()
             .filter(grant::Model::TENANT_ID.eq(key(tenant)))
@@ -149,7 +150,8 @@ impl PlansService {
         tenant: TenantId,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::STAFF_SUBSCRIPTIONS)?.begin_write().await?;
         let row = transaction
             .find::<grant::Model>()
             .filter(grant::Model::ID.eq(id))

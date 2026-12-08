@@ -111,7 +111,7 @@ impl Entitlements for Provider {
     }
 
     async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
-        self.0.tenants_near_limit(&crate::cross_tenant::OPERATOR).await
+        self.0.tenants_near_limit(&crate::cross_tenant::TENANT_LIST).await
     }
 
     async fn describe_tenants(

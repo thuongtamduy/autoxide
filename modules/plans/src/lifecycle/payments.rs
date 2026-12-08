@@ -4,7 +4,7 @@ use super::*;
 
 /// Ai ghi nhận đã thu một kỳ: quyết lý do xuyên khách của lượt ghi (kỳ có thể của bất kỳ khách nào).
 pub(crate) enum PaidBy {
-    /// Nhân sự nền tảng ghi tay (đối soát chuyển khoản): lý do `plans.operator`.
+    /// Nhân sự nền tảng ghi tay (đối soát chuyển khoản): lý do `plans.staff_billing`.
     Staff(Actor),
     /// Khoản thu qua `ledger` báo về: lý do `plans.payments`, người làm là hệ thống.
     Ledger,
@@ -26,7 +26,7 @@ impl PlansService {
     ) -> Result<billing_period::Model, Error> {
         let at = now();
         let (reason, actor) = match by {
-            PaidBy::Staff(actor) => (&crate::cross_tenant::OPERATOR, actor),
+            PaidBy::Staff(actor) => (&crate::cross_tenant::STAFF_BILLING, actor),
             PaidBy::Ledger => (&crate::cross_tenant::PAYMENTS, Actor::system()),
         };
         let transaction = self.every(reason)?.begin_write().await?;
@@ -219,7 +219,7 @@ impl PlansService {
         id: Uuid,
     ) -> Result<billing_period::Model, Error> {
         let at = now();
-        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::STAFF_BILLING)?.begin_write().await?;
         // Khoá thuê bao trước kỳ (như `mark_paid`, `change`, job vòng đời): một thứ tự khoá, không deadlock trên Postgres.
         let owner = transaction
             .find::<billing_period::Model>()

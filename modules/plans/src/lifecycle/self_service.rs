@@ -18,6 +18,9 @@ impl PlansService {
         let at = now();
         let transaction =
             self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
+        let sub =
+            lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
+        crate::store::refuse_store_billed(&transaction, &sub).await?;
         let chosen = plan_of(&transaction, input.plan_id).await?;
         if chosen.kind != "base" || chosen.status != "active" {
             return Err(plan_not_active(&chosen.code));
@@ -34,8 +37,6 @@ impl PlansService {
             }
             None => None,
         };
-        let sub =
-            lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
         let old_price = price_of(&transaction, sub.price_id).await?;
         // Không đổi tiền tệ giữa chừng: tiền bù và lần gia hạn sau đều cộng trừ trên cùng một đồng tiền.
         if let (Some(old), Some(new)) = (&old_price, &new_price)
@@ -142,18 +143,23 @@ impl PlansService {
     }
 
     /// Huỷ thuê bao: `at_period_end` → hết kỳ mới huỷ (tiếp tục được tới lúc đó); không thì huỷ
-    /// ngay (chỉ đọc, giữ dữ liệu `retention_days`).
+    /// ngay (chỉ đọc, giữ dữ liệu `retention_days`). `by_tenant`: khách tự huỷ (thuê bao do cửa hàng thu thì từ chối);
+    /// nhân sự nền tảng huỷ được cả thuê bao đó.
     pub(crate) async fn cancel(
         &self,
         actor: Actor,
         tenant: TenantId,
         at_period_end: bool,
+        by_tenant: bool,
     ) -> Result<(), Error> {
         let at = now();
         let transaction =
             self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
+        if by_tenant {
+            crate::store::refuse_store_billed(&transaction, &sub).await?;
+        }
         if ["canceled", "deleted"].contains(&sub.status.as_str()) {
             return Err(invalid_transition(&sub.status));
         }
@@ -205,6 +211,7 @@ impl PlansService {
             self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
+        crate::store::refuse_store_billed(&transaction, &sub).await?;
         match sub.status.as_str() {
             "canceled" if sub.delete_after.is_none_or(|after| after > at) => {
                 let price_id = super::billed_price(&transaction, sub.plan_id, sub.price_id).await?;

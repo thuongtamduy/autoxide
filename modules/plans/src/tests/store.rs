@@ -637,3 +637,28 @@ async fn thong_bao_thu_khi_khong_nhan_giao_dich_thu_bi_bo_qua() {
     .await
     .unwrap();
 }
+
+/// Thuê bao do cửa hàng thu tiền: khách tự huỷ ở đây bị từ chối (`plans.store_billed`, kiểm trong transaction ghi sau khi
+/// khoá thuê bao); nhân sự nền tảng vẫn huỷ được.
+#[tokio::test]
+async fn khach_khong_tu_huy_thue_bao_cua_hang_nhan_su_nen_tang_huy_duoc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        setup(&app).await;
+        let (status, sub) =
+            claim(&app, "owner", &store().proof(&bought(PurchaseState::Active, 30, "t1"))).await;
+        assert_eq!(status, StatusCode::OK, "{sub}");
+        let (status, body) =
+            call(&app, Method::POST, "/plans/subscription/cancel", "owner", Some(json!({}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("plans.store_billed"))
+        );
+        let acme = tenant(&app, "acme").await;
+        let uri = format!("/plans/tenants/{acme}/subscription/cancel");
+        let canceled = ok(&app, Method::POST, &uri, "ops", None).await;
+        assert_eq!(canceled["data"]["status"], "canceled");
+    })
+    .await
+    .unwrap();
+}

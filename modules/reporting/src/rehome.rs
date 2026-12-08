@@ -109,19 +109,31 @@ impl Reporting {
             ),
             _ => None,
         };
-        let log = RehomeRow {
-            id: Uuid::now_v7(),
-            tenant_id: TenantKey::from(tenant.id()),
-            relocation_id: rehome.relocation_id,
-            from_root,
-            to_root,
-            status: "running".to_owned(),
-            moved_facts: 0,
-            started_at: now(),
-            finished_at: None,
+        // Một dòng nhật ký cho mỗi lượt: chạy lại (job thử lại sau lỗi) dùng lại dòng của lượt đó, không thêm dòng.
+        let earlier = tx
+            .find::<RehomeRow>()
+            .filter(RehomeRow::RELOCATION_ID.eq(rehome.relocation_id))
+            .one()
+            .await?;
+        let log_id = match earlier {
+            Some(row) => row.id,
+            None => {
+                let log = RehomeRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::from(tenant.id()),
+                    relocation_id: rehome.relocation_id,
+                    from_root,
+                    to_root,
+                    status: "running".to_owned(),
+                    moved_facts: 0,
+                    started_at: now(),
+                    finished_at: None,
+                };
+                let id = log.id;
+                tx.insert(log).exec().await?;
+                id
+            }
         };
-        let log_id = log.id;
-        tx.insert(log).exec().await?;
         tx.commit().await?;
         let from_store = self
             .tenants
@@ -286,9 +298,14 @@ impl Reporting {
         relocation: Uuid,
     ) -> Result<u64, Error> {
         let tx = tenant.db().begin_write().await?;
+        // Lượt chạy lại cộng vào số đã dời của các lần trước (cùng một dòng nhật ký).
+        let before = tx.find::<RehomeRow>().filter(RehomeRow::ID.eq(log)).one().await?;
+        let total = before
+            .map_or(0, |row| row.moved_facts)
+            .saturating_add(i64::try_from(moved).unwrap_or(i64::MAX));
         tx.update::<RehomeRow>()
             .set(RehomeRow::STATUS, "done".to_owned())
-            .set(RehomeRow::MOVED_FACTS, i64::try_from(moved).unwrap_or(i64::MAX))
+            .set(RehomeRow::MOVED_FACTS, total)
             .set(RehomeRow::FINISHED_AT, Some(now()))
             .filter(RehomeRow::ID.eq(log))
             .exec()

@@ -643,32 +643,6 @@ impl PlansService {
         self.record(connection, actor, subject.to_owned(), &event).await
     }
 
-    /// Khách tự đổi / huỷ / tiếp tục thuê bao: thuê bao đang do cửa hàng thu tiền thì phải làm trong
-    /// cửa hàng (`plans.store_billed`) — không thì "tiếp tục" thành gói không ai thu tiền.
-    pub(crate) async fn ensure_not_store_billed(&self, tenant: TenantId) -> Result<(), Error> {
-        // Chốt chặn trước lệnh ghi: bản mới nhất (giao dịch vừa gắn mà bản sao chưa thấy vẫn phải chặn).
-        let read = self.control.tenant(tenant).read_latest();
-        let bought = read
-            .find::<purchase::Model>()
-            .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
-            .one()
-            .await?;
-        if bought.is_none() {
-            return Ok(());
-        }
-        // Thuê bao không có giá của nhà vận hành mà khách từng mua qua cửa hàng: kể cả khi giao
-        // dịch đã hết hạn / hoàn tiền, "tiếp tục" ở đây sẽ thành gói miễn phí — mua lại trong cửa hàng.
-        let sub = read
-            .find::<subscription::Model>()
-            .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
-            .one()
-            .await?;
-        match sub {
-            Some(sub) if sub.price_id.is_none() => Err(store_billed()),
-            _ => Ok(()),
-        }
-    }
-
     /// Giao dịch cửa hàng của `tenant`, mới trước.
     /// Giao dịch mua của khách `tenant`, đổi gần nhất trước (theo `updated_at` rồi ID, mặc định
     /// `desc`); keyset trong database (index `plans_store_purchase_page_idx`). Dòng được cửa hàng cập
@@ -686,6 +660,25 @@ impl PlansService {
             .page_by(purchase::Model::UPDATED_AT, |row| row.updated_at, purchase::Model::ID, page)
             .await
     }
+}
+
+/// Khách tự đổi / huỷ / tiếp tục thuê bao `sub` (đã khoá trong `transaction`): thuê bao không có giá của nhà vận hành mà
+/// khách từng mua qua cửa hàng thì phải làm trong cửa hàng (`plans.store_billed`) — kể cả khi giao dịch đã hết hạn / hoàn
+/// tiền, "tiếp tục" ở đây sẽ thành gói không ai thu tiền. Kiểm trong transaction ghi, sau khi khoá thuê bao: giao dịch
+/// cửa hàng gắn vào giữa lúc kiểm và lúc ghi cũng khoá thuê bao đó, nên hoặc đã thấy, hoặc phải đợi lệnh này xong.
+pub(crate) async fn refuse_store_billed(
+    transaction: &AllTenantsTx,
+    sub: &subscription::Model,
+) -> Result<(), Error> {
+    if sub.price_id.is_some() {
+        return Ok(());
+    }
+    let bought = transaction
+        .find::<purchase::Model>()
+        .filter(purchase::Model::TENANT_ID.eq(sub.tenant_id))
+        .exists()
+        .await?;
+    if bought { Err(store_billed()) } else { Ok(()) }
 }
 
 /// Giao dịch `bought` đã cũ so với dòng mua `row` đang lưu của cùng chuỗi (thông báo đến trễ, gửi lại, bằng chứng cũ):
