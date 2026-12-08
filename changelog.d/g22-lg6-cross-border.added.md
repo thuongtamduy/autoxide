@@ -21,3 +21,6 @@
   no recipient. `autoxide placement storage --s3-country` sets the country of an S3-compatible service.
 - A processor is marked `first_transfer_unknown` only when its module had declared nothing at an earlier snapshot of
   the tenant; a processor moving abroad counts from when the snapshot saw it go abroad.
+- Merging tenants joins their registers of processors by key (the earlier first sighting wins, declarations of the
+  merged tenant are kept in the receiving tenant's note when both declared); splitting leaves the register with the
+  source. When a processor first went abroad is set once and never moves.

@@ -32,9 +32,14 @@ pub(crate) fn place_of(backend: &Backend) -> StoragePlace {
         Backend::S3(s3) => StoragePlace::Service {
             name: match &s3.endpoint {
                 None => "Amazon S3".to_owned(),
+                // Chỉ nhận tên có dấu chấm, IP hay `localhost`: khoá dán nhầm vào chỗ tên máy
+                // (`https://sk-abc/def@s3.example.com`) không lọt vào sổ.
                 Some(endpoint) => url::Url::parse(endpoint)
                     .ok()
                     .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+                    .filter(|host| {
+                        host.contains('.') || host.starts_with('[') || host == "localhost"
+                    })
                     .unwrap_or_else(|| "S3-compatible storage".to_owned()),
             },
             region: Some(s3.region.clone()).filter(|region| !region.is_empty()),

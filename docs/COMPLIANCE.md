@@ -319,8 +319,13 @@ not handle yet. Until they are done, the deployer covers them:
     after an upgrade) may have received data long before, so it is marked `first_transfer_unknown` — the filing may
     already be overdue, and any earlier filing that names it counts. A processor configured later counts from when it
     was first seen (a filing older than that does not cover it). Declare `first_transfer_at` when you know it: the due
-    date then counts from it; otherwise from when it first went abroad, or was first seen. Before the first snapshot
-    there is no due date.
+    date then counts from it; otherwise from when it first went abroad, or was first seen. When it first went abroad
+    is set once and never moves: declaring a country for a while and then removing the declaration neither resets
+    the due date nor clears `first_transfer_unknown` (only `first_transfer_at` does). Before the first snapshot there
+    is no due date. Splitting a tenant leaves the register with the source; the new tenant builds its own (every
+    processor there starts as `first_transfer_unknown`). Merging joins the registers by processor: the earlier first
+    sighting wins, and the merged tenant's declarations are kept (where both declared one, the receiving tenant's
+    stays and the other is written into its note).
     `autoxide doctor` (`compliance.cross_border`) warns about recipients abroad with no filing after their last
     change (with the due date, or that the first transfer is unknown), declarations that no longer apply and
     countries the tenant declared against the module's; each tenant's line uses that tenant's legal rule

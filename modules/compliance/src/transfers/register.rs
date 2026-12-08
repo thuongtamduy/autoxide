@@ -292,13 +292,11 @@ impl ComplianceService {
                     .set(processor::Model::REMOVED_AT, None::<Timestamp>)
                     .set(processor::Model::CHANGED_AT, at);
             }
-            // Ra nước ngoài lần đầu từ lần chụp này (trong nước → nước ngoài): hạn tính từ đây, không từ lần thấy đầu.
-            match (abroad, row.abroad_since) {
-                (true, None) => update = update.set(processor::Model::ABROAD_SINCE, Some(at)),
-                (false, Some(_)) => {
-                    update = update.set(processor::Model::ABROAD_SINCE, None::<Timestamp>)
-                }
-                _ => {}
+            // Ra nước ngoài lần đầu từ lần chụp này (trong nước → nước ngoài): hạn tính từ đây. Mốc chỉ đặt MỘT lần,
+            // không bao giờ xoá hay lùi: khai báo tạm "trong nước" rồi bỏ khai báo không được làm mới hạn hay xoá cảnh
+            // báo "lần chuyển đầu không biết".
+            if abroad && row.abroad_since.is_none() {
+                update = update.set(processor::Model::ABROAD_SINCE, Some(at));
             }
             update.exec().await?;
         }
@@ -409,10 +407,12 @@ pub(super) fn view(
     });
     let first_transfer_at = current.and_then(|row| row.first_transfer_at);
     let needs_filing = abroad && exemption.is_none() && !filed;
-    // Lần chuyển ra nước ngoài đầu tiên không biết: bên có từ trước lần chụp đầu của module (`baseline`) và đã ở nước
-    // ngoài từ lần thấy đầu (không phải từ trong nước chuyển ra sau đó — lúc đó bản chụp biết ngày).
+    // Lần chuyển ra nước ngoài đầu tiên không biết: bên có từ trước lần chụp đầu của module (`baseline`) và bản chụp
+    // thấy nó ở nước ngoài ngay từ lần thấy đầu (không phải trong nước rồi mới ra — lúc đó bản chụp biết ngày). Chỉ
+    // khai `first_transfer_at` mới bỏ được cờ này. Bản chụp chưa thấy nó ở nước ngoài (khách vừa khai, chưa tới lần
+    // chụp kế) thì chưa báo.
     let abroad_from_start =
-        seen.is_some_and(|row| row.abroad_since.is_none_or(|since| since <= row.first_seen_at));
+        seen.is_some_and(|row| row.abroad_since.is_some_and(|since| since <= row.first_seen_at));
     let first_transfer_unknown = needs_filing
         && first_transfer_at.is_none()
         && seen.is_some_and(|row| row.baseline)
@@ -521,7 +521,8 @@ mod tests {
             last_seen_at: changed,
             removed_at: None,
             baseline,
-            abroad_since: None,
+            // Bản chụp thấy nó ở nước ngoài ngay từ lần thấy đầu.
+            abroad_since: Some(first),
         }
     }
 
@@ -627,6 +628,13 @@ mod tests {
         // Bên mới thấy (không `baseline`): hồ sơ cũ nêu trùng khoá (của bên trước đã thôi) không phủ.
         let fresh = seen(at("2026-03-10T00:00:00Z"), at("2026-03-10T00:00:00Z"), false);
         assert!(!view(item.clone(), Some(&fresh), None, &filings, Some(&rule())).filed);
+        // Bên có từ trước nhưng bản chụp chưa thấy nó ở nước ngoài (khách vừa khai ra nước ngoài, chưa tới lần chụp
+        // kế): chưa báo "không biết".
+        let mut domestic = snapshot.clone();
+        domestic.abroad_since = None;
+        assert!(
+            !view(item.clone(), Some(&domestic), None, &[], Some(&rule())).first_transfer_unknown
+        );
         // Trong nước → ra nước ngoài 01/6 (bản chụp biết ngày): hạn từ đó, không phải "không biết".
         let mut moved = snapshot.clone();
         moved.abroad_since = Some(at("2026-06-01T00:00:00Z"));

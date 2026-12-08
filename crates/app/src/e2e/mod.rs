@@ -46,6 +46,7 @@ pub(crate) mod posting_verification;
 pub(crate) mod privacy;
 pub(crate) mod records;
 pub(crate) mod relocation;
+pub(crate) mod relocation_processors;
 pub(crate) mod reporting;
 pub(crate) mod restore_drill;
 pub(crate) mod restore_drill_tenants;

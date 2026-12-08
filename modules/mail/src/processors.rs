@@ -30,11 +30,15 @@ impl MailProcessors {
 
 /// Tên máy của URL SMTP, bỏ tên đăng nhập / mật khẩu (không bao giờ vào sổ).
 pub(crate) fn smtp_host(url: &str) -> Option<String> {
-    let rest = url.split_once("://")?.1;
-    let authority = rest.split(['/', '?']).next()?;
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
-    let host = host.split(':').next()?.trim();
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+    // Trình phân tích URL tách `user:pass@` đúng cả khi mật khẩu có `/`, `?` hay `#`. Tên đăng nhập dán nhầm vào chỗ
+    // tên máy (`smtps://AKIA…:abc/def@host`) trông như tên máy: chỉ nhận tên có dấu chấm, IP hay `localhost`, để sổ
+    // bên xử lý không chép tên đăng nhập SMTP.
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str()?.trim().to_ascii_lowercase();
+    if let Some(ipv6) = host.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        return Some(ipv6.to_owned());
+    }
+    (host.contains('.') || host == "localhost").then_some(host)
 }
 
 #[autoxide_kernel::async_trait]
@@ -75,7 +79,13 @@ mod tests {
             smtp_host("smtps://user:p%40ss@Smtp.Example.com:465").as_deref(),
             Some("smtp.example.com")
         );
-        assert_eq!(smtp_host("smtp://host?tls=required").as_deref(), Some("host"));
+        assert_eq!(smtp_host("smtp://mail.local?tls=required").as_deref(), Some("mail.local"));
         assert_eq!(smtp_host("nope"), None);
+        // Tên đăng nhập SMTP có `/` (bị cắt sai chỗ) không bao giờ thành tên bên nhận.
+        assert_eq!(
+            smtp_host("smtps://AKIAEXAMPLE:abc/def@email-smtp.us-east-1.amazonaws.com"),
+            None
+        );
+        assert_eq!(smtp_host("smtp://host?tls=required"), None);
     }
 }

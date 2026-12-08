@@ -305,10 +305,6 @@ impl Storage for TenantStorage {
         self.inner.put(&self.key(key)?, content).await
     }
 
-    fn place(&self) -> Option<StoragePlace> {
-        self.inner.place()
-    }
-
     async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
         self.inner.get(&self.key(key)?).await
     }

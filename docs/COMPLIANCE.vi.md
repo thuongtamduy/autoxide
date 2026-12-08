@@ -301,7 +301,11 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
     khai sau nâng cấp) có thể đã nhận dữ liệu từ lâu, nên được đánh dấu `first_transfer_unknown` — hồ sơ có thể đã quá
     hạn, và hồ sơ cũ nào nêu nó cũng tính. Bên khách cấu hình sau đó tính từ lần thấy đầu (hồ sơ cũ hơn không phủ nó).
     Biết lần chuyển đầu thì khai `first_transfer_at`: hạn tính từ đó; không thì từ lúc đầu tiên ra nước ngoài, hay lần
-    thấy đầu. Chưa chụp lần nào thì chưa có hạn. `autoxide doctor`
+    thấy đầu. Mốc đầu tiên ra nước ngoài chỉ đặt một lần, không bao giờ lùi: khai tạm một nước rồi bỏ khai báo không
+    làm mới hạn, không xoá `first_transfer_unknown` (chỉ `first_transfer_at` mới xoá). Chưa chụp lần nào thì chưa có
+    hạn. Tách khách thì sổ ở lại khách nguồn, khách mới tự dựng sổ (mọi bên ở đó bắt đầu là `first_transfer_unknown`).
+    Gộp khách thì sổ gộp theo bên nhận: lần thấy đầu sớm hơn thắng, khai báo của khách bị gộp không mất (hai bên cùng
+    khai thì giữ của khách nhận, khai báo kia ghi vào ghi chú). `autoxide doctor`
     (`compliance.cross_border`) cảnh báo bên nhận ở nước ngoài chưa có hồ sơ sau lần đổi cuối (kèm hạn, hay báo lần
     chuyển đầu không biết), khai báo hết hiệu lực, và nước khách khai khác nước module biết; dòng của mỗi khách dùng
     quy tắc pháp lý `privacy.cross_border` của chính khách đó (con số, tên mẫu), và luôn nhắc rằng dịch vụ riêng của

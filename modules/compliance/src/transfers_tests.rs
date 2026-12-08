@@ -78,7 +78,7 @@ async fn app(test: &TestDatabase, vendors: &Vendors) -> TestApp {
         .user("reader", 2, &["compliance.privacy.read"])
         .user("alice", 3, &[])
         .tenant("shop")
-        .user_in("shop", "shop_admin", 4, PRIVACY)
+        .user_in("shop", "shop_admin", 4, &[PRIVACY[0], PRIVACY[1], "compliance.policies.manage"])
         .module(crate::module())
         .module(VendorModule(vendors.clone()))
         .build()
@@ -684,6 +684,80 @@ async fn khai_bao_tung_ben_va_cach_ly_khai_bao_ho_so() {
             .unwrap()
             .json();
         assert_eq!(filings["data"].as_array().unwrap().len(), 0, "{filings}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khai_bao_tam_khong_lam_moi_han_hay_xoa_canh_bao() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![storage()];
+        let app = app(test, &vendors).await;
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let before = by_key(&listed, "vendor.storage").clone();
+        assert_eq!(before["first_transfer_unknown"], true, "{before}");
+        // Khai tạm "trong nước" một ngày, rồi bỏ khai báo: cảnh báo và hạn như cũ.
+        let (status, _) = call(
+            &app,
+            "PUT",
+            "/processors/vendor.storage",
+            "admin",
+            Some(json!({"country": "VN"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        snapshot(&app).await;
+        let (status, _) =
+            call(&app, "PUT", "/processors/vendor.storage", "admin", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK);
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let after = by_key(&listed, "vendor.storage");
+        assert_eq!(after["first_transfer_unknown"], true, "{after}");
+        assert_eq!(after["filing_due_at"], before["filing_due_at"], "{after}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn doctor_theo_quy_tac_tung_khach_va_nhac_dich_vu_nguoi_van_hanh() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai()];
+        let app = app(test, &vendors).await;
+        // `shop` theo một vùng pháp lý không có quy tắc chuyển ra nước ngoài, và đè nước mà module biết.
+        let set = |uri: &'static str, body: Value| {
+            app.request(autoxide_testkit::http::Method::PUT, &format!("/api/v1/compliance{uri}"))
+                .token("shop_admin")
+                .json(body)
+                .send()
+        };
+        let answer = set("/policies/jurisdiction", json!({"value": "xx"})).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        let declared = json!({"country": "VN", "note": "Hosted locally."});
+        let answer = set("/processors/vendor.shop_only", declared).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        let finding = app
+            .modules()
+            .checks()
+            .into_iter()
+            .find(|(module, check)| *module == "compliance" && check.name == "cross_border")
+            .unwrap()
+            .1
+            .run()
+            .await;
+        assert_eq!(finding.status, Status::Warning, "{finding:?}");
+        let lines: Vec<&str> = finding.message.split(" | ").collect();
+        let default = lines.iter().find(|line| line.contains("api.example.com (US")).unwrap();
+        assert!(default.contains("within 60 days") && default.contains("Form 09"), "{default}");
+        let shop = lines.iter().find(|line| line.contains("shop.example")).unwrap();
+        assert!(shop.contains("the law of its jurisdiction asks for"), "{shop}");
+        assert!(shop.contains("the tenant declared VN, the module knows SG"), "{shop}");
+        assert!(finding.hint.unwrap_or_default().contains("operator's own services"));
     })
     .await
     .unwrap();

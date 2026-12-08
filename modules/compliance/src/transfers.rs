@@ -15,8 +15,10 @@
 mod checks;
 mod filings;
 mod register;
+mod relocation;
 
 pub(crate) use checks::{CROSS_BORDER, CrossBorderProbe, SnapshotJob, TrackingProcessors};
+pub(crate) use relocation::{PROCESSORS_TABLE, ProcessorsRelocation};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;

@@ -494,12 +494,14 @@ fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
             "compliance_account_verifications",
             "compliance_incidents",
             "compliance_subject_requests",
-            // Sổ bên xử lý, khai báo, hồ sơ chuyển dữ liệu ra nước ngoài: của pháp nhân nguồn.
-            "compliance_processors",
-            "compliance_processor_declarations",
-            "compliance_processor_sources",
+            // Hồ sơ chuyển dữ liệu ra nước ngoài đã nộp: của pháp nhân nguồn.
             "compliance_transfer_filings",
         ])
+        // Sổ bên xử lý, module đã khai, khai báo của khách: khoá duy nhất theo khách, gộp theo khoá (xem
+        // `transfers/relocation.rs`).
+        .custom(transfers::PROCESSORS_TABLE, Arc::new(transfers::ProcessorsRelocation))
+        .handled_by("compliance_processor_sources", transfers::PROCESSORS_TABLE)
+        .handled_by("compliance_processor_declarations", transfers::PROCESSORS_TABLE)
         .follow("compliance_kyc_attempts", "profile_id", "compliance_kyc_profiles")
         .follow("compliance_consent_records", "consent_id", "compliance_consents")
         .follow("compliance_incident_entries", "incident_id", "compliance_incidents")

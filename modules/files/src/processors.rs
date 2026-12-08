@@ -92,6 +92,13 @@ mod tests {
             (moved.name.as_str(), moved.country.as_deref()),
             ("s3.example.com (sg-1)", Some("SG"))
         );
+        let pasted = processor(Some(crate::store::place_of(&s3(
+            Some("https://sk-abc/def@s3.example.com"),
+            "hn-1",
+            None,
+        ))))
+        .unwrap();
+        assert_eq!(pasted.name, "S3-compatible storage (hn-1)");
         assert!(processor(Some(StoragePlace::Disk)).is_none());
         assert!(processor(None).unwrap().country.is_none());
     }
