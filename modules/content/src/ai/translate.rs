@@ -34,7 +34,7 @@ use crate::service::{ContentService, entry_not_found, invalid, now};
 
 pub(crate) const TRANSLATE: &str = "content.translate";
 /// Lần chạy tối đa của job dịch: lỗi tạm thời (nhà cung cấp bận, hết hạn mức) được thử lại.
-const MAX_ATTEMPTS: i32 = 8;
+pub(crate) const MAX_ATTEMPTS: i32 = 8;
 /// Thời gian tối đa của một lần chạy job dịch: dưới giới hạn worker cắt job (270 giây), để job
 /// tự đánh dấu kết quả thay vì bị cắt ngang mà không ai ghi lại.
 const RUN_BUDGET: std::time::Duration = std::time::Duration::from_secs(240);
@@ -85,8 +85,8 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| entry_not_found(source_id))?;
-        permissions::require_write(principal, &source)?;
         permissions::require_org(principal, tenant, &source, permissions::Need::Write).await?;
+        permissions::require_write(principal, &source)?;
         let mut problems = Vec::new();
         let target_locale = self.check_locale(
             &self.languages(tenant).await?,
@@ -114,9 +114,9 @@ impl ContentService {
             .await?;
         match &target {
             Some(target) => {
-                permissions::require_write(principal, target)?;
                 permissions::require_org(principal, tenant, target, permissions::Need::Write)
                     .await?;
+                permissions::require_write(principal, target)?;
             }
             None => self.check_parent_translated(tenant, &source, &target_locale).await?,
         }
@@ -135,8 +135,29 @@ impl ContentService {
                 .is_ok_and(|snapshot| snapshot == current)
         });
 
+        // Quyền của người yêu cầu (gồm rào nút, rào bản ghi của key, OAuth): job chạy thay họ không vượt nó.
+        let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &source,
+            permissions::Need::Write,
+        )
+        .await?;
+        if let Some(target) = &target {
+            permissions::require_write_in(
+                principal,
+                &transaction,
+                tenant,
+                target,
+                permissions::Need::Write,
+            )
+            .await?;
+        }
         // Ghim đúng nội dung lúc yêu cầu: bản nháp đã đổi so với revision gần nhất thì lưu một
         // revision mới — sửa bản gốc sau đó không đổi bản dịch đang làm.
         let revision_id = match pinned {
@@ -168,6 +189,7 @@ impl ContentService {
             result_entry_id: None,
             created_by: Some(principal.user_id()),
             created_by_api_key_id: principal.credential_id(),
+            principal: Some(snapshot),
             created_at: now,
             updated_at: now,
         };
@@ -302,23 +324,22 @@ impl ContentService {
         Ok(())
     }
 
-    /// Người yêu cầu `request` còn đứng sau nó không, xét bằng quyền HIỆN TẠI của họ: credential đã dùng chưa bị
-    /// thu hồi, tài khoản còn hoạt động trong khách, và vẫn được sửa bản gốc (và bản dịch có sẵn) như lúc yêu
-    /// cầu. App không có bộ xác thực: không.
-    async fn translation_requester_active(
+    /// Người đứng sau yêu cầu `request`, nếu còn: quyền HIỆN TẠI của họ giới hạn bởi bản chụp lúc yêu cầu
+    /// (`acting_principal`: credential đã dùng chưa bị thu hồi, tài khoản còn hoạt động trong khách, rào nút và rào bản
+    /// ghi của key giữ nguyên), và vẫn được sửa bản gốc (và bản dịch có sẵn) như lúc yêu cầu. Không còn ai, yêu cầu
+    /// không có bản chụp (có trước khi lưu nó), hay app không có bộ xác thực: `None`.
+    async fn translation_requester(
         &self,
         tenant: &TenantContext,
         request: &TranslationRequest,
-    ) -> Result<bool, Error> {
-        let Some(user) = request.created_by else { return Ok(false) };
-        let credential = request.created_by_api_key_id;
-        let Some(mut current) = self.requester_now(tenant, user, credential).await? else {
-            return Ok(false);
-        };
-        // Như lúc yêu cầu: qua đúng API key thì `content.write_own` so cả key.
-        if let Some(key) = credential {
-            current = current.via_api_key(key);
+    ) -> Result<Option<Principal>, Error> {
+        if request.created_by.is_none() {
+            return Ok(None);
         }
+        let Some(snapshot) = &request.principal else { return Ok(None) };
+        let Some(current) = self.acting_principal(tenant, snapshot).await? else {
+            return Ok(None);
+        };
         let db = tenant.db();
         let read = db.read_latest();
         let source = read
@@ -327,19 +348,19 @@ impl ContentService {
             .one()
             .await?;
         // Bản gốc đã bị xoá: bước dịch báo lỗi của nó.
-        let Some(source) = source else { return Ok(true) };
+        let Some(source) = source else { return Ok(Some(current)) };
         if !self.still_may_write(tenant, &current, &source).await? {
-            return Ok(false);
+            return Ok(None);
         }
-        let Some(target) = request.target_entry_id else { return Ok(true) };
-        match read
+        let Some(target) = request.target_entry_id else { return Ok(Some(current)) };
+        let target = read
             .find::<crate::entries::Entry>()
             .filter(crate::entries::Entry::ID.eq(target))
             .one()
-            .await?
-        {
-            Some(target) => self.still_may_write(tenant, &current, &target).await,
-            None => Ok(true),
+            .await?;
+        match target {
+            Some(target) if !self.still_may_write(tenant, &current, &target).await? => Ok(None),
+            _ => Ok(Some(current)),
         }
     }
 
@@ -366,9 +387,9 @@ impl ContentService {
             return Ok(());
         }
         if pending.created_by.is_some() {
-            match self.translation_requester_active(tenant, &pending).await {
-                Ok(true) => {}
-                Ok(false) => {
+            match self.translation_requester(tenant, &pending).await {
+                Ok(Some(_)) => {}
+                Ok(None) => {
                     tracing::warn!(request_id = %pending.id, "content translation requester is gone");
                     let gone = crate::ai::pages::requester_gone();
                     return self.finish(tenant, &pending, Err(gone.code().to_owned())).await;
@@ -468,12 +489,12 @@ impl ContentService {
         {
             return Ok(done.id);
         }
-        let Some(by) = request.created_by else {
+        if request.created_by.is_none() {
             return Err(Error::conflict(
                 "content.translation_canceled",
                 "The account that asked for this translation was deleted.",
             ));
-        };
+        }
 
         let fields = [
             ("title", snapshot.title.as_str()),
@@ -506,17 +527,12 @@ impl ContentService {
             translated_from: Some(pinned.id),
             ..Default::default()
         };
-        // Máy chủ làm thay người đã yêu cầu: quyền đã kiểm lúc yêu cầu; giữ người và API key để
-        // audit ghi đúng, và để bản dịch mới là "của" họ (`content.write_own`).
-        // `in_tenant`: quyết định quyền theo đơn vị tra cây của đúng khách này.
-        let mut acting = Principal::with_all_permissions(by).in_tenant(tenant.id());
-        if let Some(key) = request.created_by_api_key_id {
-            acting = acting.via_api_key(key);
-        }
-        // Kiểm lại ngay trước khi ghi: bị khoá, hạ quyền hay thu hồi key trong lúc mô hình dịch thì không ghi.
-        if !self.translation_requester_active(tenant, request).await? {
+        // Ghi bằng quyền của người đã yêu cầu (quyền hiện tại giới hạn bởi bản chụp; cùng người và credential nên
+        // audit ghi đúng và bản dịch mới là "của" họ với `content.write_own`), kiểm lại ngay trước khi ghi: bị khoá,
+        // hạ quyền hay thu hồi key trong lúc mô hình dịch thì không ghi. Bước ghi tự kiểm quyền và phạm vi như REST.
+        let Some(acting) = self.translation_requester(tenant, request).await? else {
             return Err(crate::ai::pages::requester_gone());
-        }
+        };
         let written = match request.target_entry_id {
             // Bản dịch mới: slug sinh từ tiêu đề đã dịch. Bản có sẵn giữ slug (địa chỉ không đổi).
             None => {

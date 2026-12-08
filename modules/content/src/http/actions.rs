@@ -62,7 +62,7 @@ const IF_MATCH: &str = "Required: the `ETag` of the entry (or `*`). Done only if
     responses(
         (status = 200, description = "Published.", body = Data<EntryResponse>, headers(("ETag" = String, description = "New version of the entry."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.publish` (or `content.publish_own`; code `permission_denied`), the entry is not yours and you only have `content.publish_own` (code `content.not_owner`), an editor archived it and you only have `content.publish_own` (code `content.archived`), or an API key sent `ai_reviewed` (code `content.ai_review_requires_human`).", body = Problem),
+        (status = 403, description = "Missing permission `content.publish` (or `content.publish_own`; code `permission_denied`), the entry is not yours and you only have `content.publish_own` (code `content.not_owner`), an editor archived it and you only have `content.publish_own` (code `content.archived`), or an API key sent `ai_reviewed` (code `content.ai_review_requires_human`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "The address is used by another published entry (code `content.path_taken`), the parent page is not published (code `content.parent_not_published`), or an editor's redirect is at the address and you only have `content.publish_own` (code `content.path_has_redirect`).", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -102,7 +102,7 @@ pub(crate) async fn publish_entry(
     responses(
         (status = 200, description = "Taken down.", body = Data<EntryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.publish` or `content.publish_own` (code `permission_denied`), or the entry is not yours and you only have `content.publish_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.publish` or `content.publish_own` (code `permission_denied`), or the entry is not yours and you only have `content.publish_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "Not published (code `content.not_published`), or a page with published subpages (code `content.page_has_published_children`).", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -134,7 +134,7 @@ pub(crate) async fn unpublish_entry(
     responses(
         (status = 200, description = "Archived.", body = Data<EntryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "A page with published subpages; code `content.page_has_published_children`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -166,7 +166,7 @@ pub(crate) async fn archive_entry(
     responses(
         (status = 200, description = "A draft again.", body = Data<EntryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.publish`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "The entry is not archived; code `content.not_archived`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -200,7 +200,7 @@ pub(crate) async fn unarchive_entry(
     responses(
         (status = 200, description = "Moved.", body = Data<EntryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page or the new parent is not yours and you only have `content.write_own` (code `content.not_owner`); or the page is published and you lack `content.publish`.", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the page or the new parent is not yours and you only have `content.write_own` (code `content.not_owner`); or the page is published and you lack `content.publish`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "Under itself or a subpage (code `content.tree_cycle`), slug taken at the new place (code `content.slug_taken`), address taken (code `content.path_taken`), or the new parent is not published (code `content.parent_not_published`).", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -240,7 +240,7 @@ pub(crate) async fn move_entry(
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.delete`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.delete`; code `permission_denied`. Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "The page has subpages; code `content.page_has_children`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
@@ -275,7 +275,7 @@ pub(crate) async fn delete_entry(
     responses(
         (status = 200, description = "Review requested.", body = Data<EntryResponse>, headers(("ETag" = String, description = "New version of the entry."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 428, description = "`If-Match` is missing; code `precondition_required`.", body = Problem),
@@ -310,7 +310,7 @@ pub(crate) async fn request_review(
     responses(
         (status = 200, description = "Review request withdrawn.", body = Data<EntryResponse>, headers(("ETag" = String, description = "New version of the entry."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 412, description = "The entry changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 428, description = "`If-Match` is missing; code `precondition_required`.", body = Problem),

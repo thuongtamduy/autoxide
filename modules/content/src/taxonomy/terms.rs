@@ -456,9 +456,9 @@ impl ContentService {
     ) -> Result<Vec<Uuid>, Error> {
         crate::permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, entry_id, None).await?;
-        crate::permissions::require_write(principal, &entry)?;
         crate::permissions::require_org(principal, tenant, &entry, crate::permissions::Need::Write)
             .await?;
+        crate::permissions::require_write(principal, &entry)?;
         let mut ids: Vec<Uuid> = Vec::new();
         for id in term_ids {
             if !ids.contains(&id) {
@@ -476,12 +476,22 @@ impl ContentService {
         // (không vấp unique thành lỗi 500 trên Postgres), và lệnh xoá mục chạy cùng lúc không để
         // lại liên kết mồ côi. Trạng thái (cần quyền đăng không) đọc lại sau khi khoá.
         let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        crate::permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &entry,
+            crate::permissions::Need::Write,
+        )
+        .await?;
         if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
             // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
             // đang công khai thì cần quyền đăng.
             crate::permissions::require_publish(principal, &entry)?;
-            crate::permissions::require_org(
+            crate::permissions::require_write_in(
                 principal,
+                &transaction,
                 tenant,
                 &entry,
                 crate::permissions::Need::Publish,

@@ -212,3 +212,34 @@ async fn ai_khong_chay_thay_nguoi_da_mat_quyen_hay_bi_thu_hoi_key() {
     .await
     .unwrap();
 }
+
+/// Bị hạ quyền ĐÚNG lúc mô hình đang dựng trang: kiểm lại ngay trước khi ghi → lượt thất bại
+/// `content.ai_requester_gone`, trang không đổi (mô hình đã được gọi một lần).
+#[tokio::test]
+async fn ai_bi_ha_quyen_trong_luc_mo_hinh_lam_thi_khong_ghi() {
+    TestDatabase::run(async |test| {
+        let users: Arc<std::sync::OnceLock<autoxide_testkit::FakeUsers>> = Arc::default();
+        let during = users.clone();
+        let hero = json!([{"id": "hero", "block": "content.hero", "props": {"heading": "Sale", "text": "Mới."}}]);
+        let model = Arc::new(FakeTextModel::new(move |_: &Prompt| {
+            if let Some(users) = during.get() {
+                users.set("admin", Principal::new(Uuid::from_u128(1), ["content.read".to_owned()]));
+            }
+            Ok(layout_answer(hero.clone()))
+        }));
+        let app = ai_app(test, model.clone()).await;
+        assert!(users.set(app.users().clone()).is_ok());
+        let id = new_page(&app, "Sale").await;
+        let queued = send(&app, "POST", &format!("/entries/{id}/ai/compose"), Some("admin"), &[], Some(json!({"instruction": "Trang sale"}))).await;
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
+        run_jobs(&app).await;
+        assert_eq!(model.calls(), 1);
+        let turn = thread(&app, &id).await;
+        assert_eq!((turn["status"].as_str(), turn["error_code"].as_str()), (Some("failed"), Some("content.ai_requester_gone")), "{turn}");
+        let page = send(&app, "GET", &format!("/entries/{id}"), Some("reader"), &[], None).await.json();
+        assert_eq!(page["data"]["ai_assisted"], false, "nothing written");
+        assert_eq!(page["data"]["body"]["type"], "doc", "{page}");
+    })
+    .await
+    .unwrap();
+}

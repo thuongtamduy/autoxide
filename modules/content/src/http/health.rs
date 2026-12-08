@@ -81,7 +81,7 @@ pub(crate) async fn get_site_health(
     responses(
         (status = 200, description = "The check.", body = Data<HealthResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` at the unit; code `permission_denied` or `org_out_of_scope`.", body = Problem),
+        (status = 403, description = "Missing permission `content.write` at the unit; code `permission_denied` or `org_out_of_scope`; `org_frozen` when the unit is not active.", body = Problem),
         (status = 404, description = "No unit has this id; code `site_not_found`.", body = Problem),
         (status = 429, description = "Checked less than an hour ago; code `content.site_health_too_soon`.", body = Problem),
     )

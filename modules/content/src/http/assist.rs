@@ -154,7 +154,7 @@ pub(crate) async fn seo_check(
     responses(
         (status = 200, description = "The suggestions; nothing was changed.", body = Data<SeoSuggestion>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 422, description = "The AI model declined the content (code `ai.refused`) or its answer was cut off (code `ai.output_truncated`).", body = Problem),
         (status = 429, description = "Today's AI token limit is used up; code `ai.quota_exceeded`, with `Retry-After`.", body = Problem),
@@ -264,7 +264,7 @@ impl From<TranslationRequest> for TranslationRequestResponse {
     responses(
         (status = 202, description = "Queued; `Location` is the request.", body = Data<TranslationRequestResponse>, headers(("Location" = String, description = "Address of the translation request."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry (or its translation) is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry (or its translation) is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "A translation into this language is already queued or running (code `content.translation_in_progress`; follow it with `GET /api/v1/content/entries/{id}/translation-requests`), or the parent page has no translation yet (code `content.parent_not_translated`).", body = Problem),
         (status = 422, description = "The language is not supported or is the entry's own; see `errors`.", body = Problem),

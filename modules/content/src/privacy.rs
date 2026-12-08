@@ -150,6 +150,8 @@ async fn forget(event: &Delivered, outbox: Option<&Outbox>) -> Result<(), Error>
     transaction
         .update::<ScheduleRow>()
         .set(ScheduleRow::CREATED_BY, none)
+        // Bản chụp quyền mang ID người dùng, key và grant của họ: xoá cùng.
+        .set(ScheduleRow::PRINCIPAL, None::<String>)
         .filter(ScheduleRow::CREATED_BY.eq(who))
         .exec()
         .await?;
@@ -162,6 +164,7 @@ async fn forget(event: &Delivered, outbox: Option<&Outbox>) -> Result<(), Error>
     transaction
         .update::<TranslationRequestRow>()
         .set(TranslationRequestRow::CREATED_BY, none)
+        .set(TranslationRequestRow::PRINCIPAL, None::<String>)
         .filter(TranslationRequestRow::CREATED_BY.eq(who))
         .exec()
         .await?;
