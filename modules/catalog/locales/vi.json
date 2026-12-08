@@ -145,7 +145,6 @@
   "field:only a `rule` collection has rules": "chỉ bộ sưu tập `rule` có quy tắc",
   "field:set a tax category": "hãy đặt nhóm thuế",
   "field:turn on at least one variant": "hãy bật ít nhất một biến thể",
-  "field:you work in several organization units: choose one": "bạn làm ở nhiều nút tổ chức: hãy chọn một",
   "text:A category was created, changed, moved or deleted.": "Một danh mục được tạo, sửa, dời hay xoá.",
   "text:A price list was created or changed (name, priority, customer group, on / off).": "Một bảng giá được tạo hay sửa (tên, ưu tiên, nhóm khách, bật / tắt).",
   "text:A product collection was created, changed, given other products or deleted.": "Một bộ sưu tập sản phẩm được tạo, sửa, đổi danh sách sản phẩm hay bị xoá.",

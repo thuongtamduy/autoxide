@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::ProductKind;
+use crate::cross_tenant::TRANSFER_CLEANUP;
 use crate::entity::product::ProductRow;
 use crate::entity::transfer::TransferRow;
 use crate::entity::translation::TranslationRow;
@@ -785,11 +786,10 @@ pub(crate) struct Cleanup(pub(crate) Arc<CatalogService>);
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(storage) = self.0.storage.clone() else { return Ok(()) };
-        let before = now() - Duration::from_hours(24 * KEEP_DAYS);
-        // Việc nền quét mọi khách của database (handle mọi khách, rà soát bảo mật 2026-11); mỗi file xoá và mỗi dòng
-        // ghi lại trên handle của chính khách đó.
+        let (before, reason) = (now() - Duration::from_hours(24 * KEEP_DAYS), &TRANSFER_CLEANUP);
+        // Quét mọi khách (dòng dẫn tới lần ghi: đọc bản vừa commit); file và dòng xử lý ở khách của nó.
         let rows = job
-            .sweep_all_tenants(&crate::cross_tenant::TRANSFER_CLEANUP)?
+            .sweep_all_tenants(reason)?
             .read_latest()
             .find::<TransferRow>()
             .filter(TransferRow::CREATED_AT.lt(before))
@@ -798,14 +798,8 @@ impl JobHandler for Cleanup {
             .all()
             .await?;
         for row in rows {
-            let tenant = self
-                .0
-                .tenants
-                .open_other_tenant(
-                    TenantId::from_uuid(row.tenant_id.as_uuid()),
-                    &crate::cross_tenant::TRANSFER_CLEANUP,
-                )
-                .await?;
+            let id = TenantId::from_uuid(row.tenant_id.as_uuid());
+            let tenant = self.0.tenants.open_other_tenant(id, reason).await?;
             if let Some(key) = &row.file_key {
                 TenantStorage::new(storage.clone(), &tenant).delete(key).await?;
             }

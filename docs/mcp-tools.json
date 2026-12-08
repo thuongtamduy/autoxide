@@ -6931,7 +6931,7 @@
             "type": "string"
           },
           "org_id": {
-            "description": "The organization unit of the rule; you need `automations.manage` there. Omit when you\nmanage rules in one unit only (or for the whole tenant); otherwise\n`automations.org_required`.",
+            "description": "The organization unit of the rule; you need `automations.manage` there. Omit when you\nmanage rules in one unit only (or for the whole tenant); otherwise\n`org_required`.",
             "format": "uuid",
             "type": [
               "string",
