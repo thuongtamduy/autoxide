@@ -13,7 +13,7 @@ impl SessionService {
         refresh_token: &str,
     ) -> Result<(), Error> {
         let Some((tenant, refresh_token)) =
-            token::resolve(&self.databases, request, refresh_token).await?
+            token::resolve(&self.tenants, request, refresh_token).await?
         else {
             return Ok(());
         };

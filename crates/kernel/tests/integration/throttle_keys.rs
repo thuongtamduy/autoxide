@@ -110,6 +110,78 @@ async fn kernel_don_moi_bang_han_muc() {
     .unwrap();
 }
 
+/// Module có cả bảng job lẫn bảng hạn mức, cho test dọn hằng giờ: bảng job của nó bị xoá thì bước dọn job lỗi.
+struct Sweeper;
+
+struct Nothing;
+
+#[async_trait::async_trait]
+impl autoxide_kernel::job::JobHandler for Nothing {
+    async fn run(
+        &self,
+        _job: &autoxide_kernel::job::JobContext,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+}
+
+impl Module for Sweeper {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("sweeper", "").migrations(|| {
+            vec![
+                throttle_migration("m0001_create_throttle", "sweeper"),
+                autoxide_kernel::job::jobs_migration("m0002_create_jobs", "sweeper"),
+                adopt(
+                    "m0003_tenancy",
+                    vec![tenant_table("sweeper"), autoxide_kernel::job::tenant_table("sweeper")],
+                ),
+            ]
+        })
+    }
+
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        let job = autoxide_kernel::job::JobRegistration::new(
+            "sweeper.noop",
+            std::sync::Arc::new(Nothing),
+        );
+        context.job(job)
+    }
+}
+
+/// Dọn hằng giờ: một bước lỗi (bảng job của một module mất) chỉ ghi log, không bỏ bước dọn bộ đếm hạn mức của database
+/// đó. Trước đây lỗi của bước dọn job thoát sớm, bộ đếm cũ ở lại tới khi bước kia hết lỗi.
+#[tokio::test]
+async fn buoc_don_job_loi_khong_chan_don_bo_dem() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Sweeper).build().await.unwrap();
+        let tenant = app.default_tenant();
+        let old = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(26);
+        let insert = Query::insert()
+            .into_table(Alias::new("sweeper_throttle"))
+            .columns(["tenant_id", "key", "count", "window_started_at"].map(Alias::new))
+            .values_panic([tenant.id().as_uuid().into(), "old".into(), 1.into(), old.into()])
+            .to_owned();
+        app.database().write().execute(&insert).await.unwrap();
+        app.database().write().execute_unprepared("DROP TABLE sweeper_jobs").await.unwrap();
+
+        // Lượt chạy vẫn lỗi (không nhận được job của bảng đã mất), nhưng sau bước dọn.
+        let worker = app.modules().worker(2).unwrap();
+        assert!(worker.run_once().await.is_err());
+
+        let query = Query::select()
+            .column(Alias::new("key"))
+            .from(Alias::new("sweeper_throttle"))
+            .to_owned();
+        let rows = app.database().read().query_all(&query).await.unwrap();
+        assert!(rows.is_empty(), "bộ đếm cũ phải được dọn dù bước dọn job lỗi");
+    })
+    .await
+    .unwrap();
+}
+
 /// Cửa sổ dài hơn một ngày bị từ chối: kernel dọn dòng sau 25 giờ, nên cửa sổ dài hơn sẽ bị đếm lại sớm.
 #[test]
 fn cua_so_toi_da_mot_ngay() {

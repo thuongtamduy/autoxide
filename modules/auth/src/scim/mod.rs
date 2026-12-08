@@ -47,7 +47,7 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use self::entity::{ScimMemberRow, ScimUserRow};
@@ -71,7 +71,7 @@ pub(crate) const SCIM_FEATURE: Feature = Feature::new(
 /// Service SCIM. Không giữ database: mỗi hàm nhận khách (của token, hay của request quản trị).
 pub(crate) struct ScimService {
     /// Sổ database: tìm khách ghi trong token.
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     pub entitlements: EntitlementsHandle,
     pub users: Arc<UserService>,

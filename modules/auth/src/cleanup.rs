@@ -1,6 +1,6 @@
-//! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: số đếm đăng nhập sai cũ,
-//! refresh token hết hạn hay đã thu hồi, lượt MFA hết hạn. Không có job này các bảng
-//! đó lớn mãi.
+//! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: refresh token hết hạn hay đã thu hồi, lượt MFA, token một
+//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như". Không có job này các bảng đó lớn mãi. Số
+//! đếm đăng nhập sai (`auth_throttle`) do kernel dọn mỗi giờ.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 
@@ -33,15 +33,10 @@ impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let now = Timestamp::now();
         let day_ago = now - Duration::from_hours(24);
-        let sweep = job.all_tenants("expired sign-in data of every tenant");
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
         let mut removed = 0;
-        // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel).
-        let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
-            "auth",
-            1,
-            std::time::Duration::from_secs(60),
-        )?;
-        removed += throttle.purge(&job.database, day_ago).await?;
+        // Số đếm hạn mức đăng nhập (`auth_throttle`) không dọn ở đây: kernel dọn mọi bảng `<module>_throttle` mỗi giờ
+        // (quá 25 giờ, mỗi lô tự commit, không giữ khoá ghi suốt lượt dọn).
         // Refresh token đã hết hạn, hay đã thu hồi hơn một ngày (gửi lại token đã xoá
         // vẫn bị từ chối như token lạ).
         // Hai lệnh, mỗi lệnh dùng một index (`OR` của hai cột không dùng được index nào).
@@ -175,7 +170,8 @@ mod tests {
             transaction.commit().await.unwrap();
 
             let context =
-                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1);
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
+                    .declared_by(&crate::testing::manifest());
             Cleanup.run(&context).await.unwrap();
 
             let mut left: Vec<String> = tenant
@@ -224,31 +220,22 @@ mod tests {
                 .login(&tenant, "ada@example.com", "correct horse battery staple", None)
                 .await
                 .unwrap();
-            services.sessions.login(&tenant, "bob@example.com", "wrong", None).await.unwrap_err();
-            services.sessions.login(&tenant, "eve@example.com", "wrong", None).await.unwrap_err();
-            // Một token và một số đếm đã cũ.
+            // Một token đã cũ.
             age(&database, "UPDATE auth_refresh_token SET expires_at = created_at").await;
             services
                 .sessions
                 .login(&tenant, "ada@example.com", "correct horse battery staple", None)
                 .await
                 .unwrap();
-            age(
-                &database,
-                "UPDATE auth_throttle SET window_started_at = '2000-01-01 00:00:00+00:00'",
-            )
-            .await;
-            services.sessions.login(&tenant, "bob@example.com", "wrong", None).await.unwrap_err();
             assert_eq!(count(&database, "auth_refresh_token").await, 3);
 
             let context =
-                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1);
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
+                    .declared_by(&crate::testing::manifest());
             Cleanup.run(&context).await.unwrap();
 
-            // Còn token mới nhất (chưa hết hạn) và hai số đếm vừa ghi của bob (cặp email + địa
-            // chỉ, và cả email).
+            // Còn token mới nhất (chưa hết hạn).
             assert_eq!(count(&database, "auth_refresh_token").await, 1);
-            assert_eq!(count(&database, "auth_throttle").await, 2);
             assert!(services.sessions.refresh(Some(&tenant), &old.refresh_token).await.is_err());
         })
         .await

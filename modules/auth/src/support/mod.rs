@@ -22,7 +22,7 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Event, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use crate::events;
@@ -94,7 +94,7 @@ pub(crate) const WRITE: &str = "write";
 pub(crate) const LEGAL_REQUEST: &str = "legal_request";
 
 pub(crate) struct SupportService {
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     /// `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`.
     pub max_hours: u32,
@@ -109,12 +109,12 @@ pub(super) fn now() -> Timestamp {
 }
 
 impl SupportService {
-    fn platform(&self) -> TenantContext {
-        self.databases.default_tenant()
+    fn platform(&self) -> Result<TenantContext, Error> {
+        self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)
     }
 
     /// Khách nền tảng (khách của nhân sự nền tảng).
-    pub(crate) fn platform_tenant(&self) -> TenantContext {
+    pub(crate) fn platform_tenant(&self) -> Result<TenantContext, Error> {
         self.platform()
     }
 
@@ -137,7 +137,7 @@ impl SupportService {
     /// khách khác). Chỉ kiểm permission là chưa đủ — role `admin` của khách nào cũng có mọi
     /// permission, kể cả `auth.support.grant`.
     pub(crate) fn require_platform(&self, principal: &Principal) -> Result<(), Error> {
-        if principal.tenant_id() != self.platform().id() || principal.operator_from().is_some() {
+        if principal.tenant_id() != self.platform()?.id() || principal.operator_from().is_some() {
             return Err(Error::forbidden(
                 "auth.support_platform_only",
                 "Only platform staff, in the platform tenant, can grant support access.",
@@ -148,7 +148,7 @@ impl SupportService {
 
     /// Chế độ của khách `target` — để màn cấp quyền biết trước, thay vì chỉ biết khi bị từ chối.
     pub(crate) async fn mode_of(&self, target: TenantId) -> Result<policy::Mode, Error> {
-        let target = self.databases.tenant(target).await?;
+        let target = self.tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await?;
         self.mode(&target).await
     }
 
@@ -158,7 +158,7 @@ impl SupportService {
         principal: &Principal,
         input: NewSupportGrant,
     ) -> Result<SupportGrant, Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         self.require_platform(principal)?;
         let reason = input.reason.trim().to_owned();
         let mut problems = Vec::new();
@@ -238,7 +238,8 @@ impl SupportService {
             )
             .with_param("max", self.max_hours));
         }
-        let target = self.databases.tenant(target_id).await?;
+        let target =
+            self.tenants.open_other_tenant(target_id, &crate::cross_tenant::SUPPORT).await?;
         if !legal {
             match self.mode(&target).await? {
                 policy::Mode::Disabled => return Err(requests::disabled()),
@@ -307,7 +308,7 @@ impl SupportService {
         if ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        let platform = self.platform();
+        let platform = self.platform()?;
         use crate::user::entity::UserRow;
         let rows: Vec<(Uuid, String)> = platform
             .db()
@@ -328,7 +329,7 @@ impl SupportService {
         for_tenant: bool,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<SupportGrant>, Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         let read = platform.db().read();
         let mut select = read.find::<SupportGrantRow>();
         if let Some(target) = target {
@@ -350,7 +351,7 @@ impl SupportService {
         id: Uuid,
         by_tenant: bool,
     ) -> Result<SupportGrant, Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         let current = platform
             .db()
             .read()
@@ -394,7 +395,8 @@ impl SupportService {
             .await?;
         transaction.commit().await?;
         if !after.withhold_notice {
-            let target = self.databases.tenant(target).await?;
+            let target =
+                self.tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await?;
             self.record_at_target(&target, Actor::from(principal), id, &event).await?;
         }
         Ok(after)
@@ -409,7 +411,7 @@ impl SupportService {
         id: Uuid,
     ) -> Result<SupportGrant, Error> {
         self.require_platform(principal)?;
-        let platform = self.platform();
+        let platform = self.platform()?;
         let transaction = platform.db().begin_write().await?;
         let current = transaction
             .find::<SupportGrantRow>()
@@ -431,7 +433,7 @@ impl SupportService {
             .await?;
         transaction.commit().await?;
         let after = SupportGrantRow { withhold_notice: false, ..current };
-        let target = self.databases.tenant(target).await?;
+        let target = self.tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await?;
         let event = events::SupportAccessGranted(Change::created(describe(&after)));
         self.record_at_target(&target, Actor::from(principal), id, &event).await?;
         Ok(after)
@@ -440,7 +442,7 @@ impl SupportService {
     /// Lần cấp `grant` có căn cứ `support` (không `legal_request`): chỉ nó mở được phiên "xem như" (bước 54 P13).
     pub(crate) async fn is_support_basis(&self, grant: Uuid) -> Result<bool, Error> {
         let row = self
-            .platform()
+            .platform()?
             .db()
             .read_latest()
             .find::<SupportGrantRow>()
@@ -456,7 +458,7 @@ impl SupportService {
         user_id: Uuid,
         target: Option<TenantId>,
     ) -> Result<Vec<SupportGrant>, Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         let now = now();
         let read = platform.db().read();
         let mut select = read
@@ -480,7 +482,7 @@ impl SupportService {
         target: &TenantContext,
         facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Option<Principal>, Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         if principal.tenant_id() != platform.id()
             || principal.realm() == Realm::Customer
             || !principal.is_session()

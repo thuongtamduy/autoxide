@@ -131,7 +131,9 @@ async fn totp_luu_ma_hoa_va_ma_cu_doc_duoc() {
                 .unwrap();
             rows.into_iter().map(|(secret,)| secret).collect::<Vec<_>>()
         };
-        let context = UpgradeContext::new(database.clone(), SecretKey::new(database.clone(), None));
+        // Lý do quét của bước nâng lấy từ manifest thật: quên khai thì test đỏ như lúc chạy.
+        let context = UpgradeContext::new(database.clone(), SecretKey::new(database.clone(), None))
+            .declared_by(&crate::testing::manifest());
         let upgrade = crate::migration::u0001_seal_totp::SealTotp;
         upgrade.up(&context).await.unwrap();
         let sealed = stored().await;

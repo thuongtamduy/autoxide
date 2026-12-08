@@ -295,7 +295,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
         let (setup, services) = setup(test).await;
         set_mode(&setup, "disabled").await;
         let support = crate::support::SupportService {
-            databases: setup.app.modules().tenancy().unwrap(),
+            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
@@ -411,7 +411,7 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
             call(&setup, "PUT", &path, &setup.platform_admin, None, Some(memberships)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
         let support = crate::support::SupportService {
-            databases: setup.app.modules().tenancy().unwrap(),
+            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),

@@ -11,12 +11,14 @@ use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::approvals::{ApprovalDecided, NewApproval};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use super::*;
 
 // Nghe kết quả duyệt và job quét hết hạn (tách file, chỉ di chuyển code).
 mod jobs;
+#[cfg(test)]
+pub(crate) use jobs::expire_orphans;
 pub(crate) use jobs::{ActivationSweep, SWEEP, subscriptions, sweep_schedule};
 
 /// Trạng thái của một lần kích hoạt.
@@ -78,6 +80,22 @@ pub(crate) struct ActivationInput {
     pub org_id: Uuid,
     pub reason: String,
     pub minutes: i32,
+}
+
+/// Lần kích hoạt tới hạn ghi `expired` lúc `now`: đang chạy mà đã hết giờ, hay chờ duyệt quá [`PENDING_HOURS`]. Lệnh
+/// ghi kiểm lại điều kiện này trong chính transaction (dòng có thể đã đổi từ lúc đọc).
+pub(super) fn due(now: Timestamp) -> Cond<ActivationRow> {
+    Cond::any()
+        .with(
+            Cond::all()
+                .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
+                .with(ActivationRow::EXPIRES_AT.lte(Some(now))),
+        )
+        .with(
+            Cond::all()
+                .with(ActivationRow::STATUS.eq(PENDING.to_owned()))
+                .with(ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS))),
+        )
 }
 
 /// (role, nút) đang có hiệu lực nhờ kích hoạt của người `user_id` lúc này — câu nạp quyền chỉ gọi khi người đó có
@@ -631,19 +649,10 @@ impl RoleService {
         let now = now();
         for id in ids {
             let transaction = tenant.db().begin_write().await?;
-            let expired = Cond::any()
-                .with(
-                    Cond::all()
-                        .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
-                        .with(ActivationRow::EXPIRES_AT.lte(Some(now))),
-                )
-                .with(Cond::all().with(ActivationRow::STATUS.eq(PENDING.to_owned())).with(
-                    ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS)),
-                ));
             let row = transaction
                 .find::<ActivationRow>()
                 .filter(ActivationRow::ID.eq(*id))
-                .filter(expired)
+                .filter(due(now))
                 .for_update()
                 .one()
                 .await?;

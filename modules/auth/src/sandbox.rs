@@ -22,7 +22,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::pagination::PageRequest;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients;
 use uuid::Uuid;
 
@@ -138,14 +138,15 @@ impl EventHandler for SandboxAccess {
 
 /// Ai trong khách gốc nhận được mail thật của sandbox.
 pub(crate) struct StaffRecipients {
-    pub(crate) databases: DatabaseRegistry,
+    pub(crate) tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl SandboxRecipients for StaffRecipients {
     async fn allowed(&self, sandbox: &TenantContext, email: &str) -> Result<bool, Error> {
         let Some(source_id) = sandbox.sandbox_of() else { return Ok(false) };
-        let source = self.databases.tenant(source_id).await?;
+        let source =
+            self.tenants.open_other_tenant(source_id, &crate::cross_tenant::SANDBOX).await?;
         let at = now();
         let read = source.db().read();
         let roles: Vec<Uuid> = read

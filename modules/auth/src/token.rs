@@ -32,8 +32,7 @@ use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::resolve_link_token;
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantDirectory};
 
 /// Giá trị `iss` của mọi token Autoxide cấp.
 const ISSUER: &str = "autoxide";
@@ -342,11 +341,12 @@ pub(crate) fn hash_refresh_token(token: &str) -> String {
 /// của request (header, tên miền) khác khách ghi trong token — bên gọi trả lỗi "token sai" như
 /// thường.
 pub(crate) async fn resolve<'t>(
-    databases: &DatabaseRegistry,
+    tenants: &TenantDirectory,
     request: Option<&TenantContext>,
     token: &'t str,
 ) -> Result<Option<(TenantContext, &'t str)>, Error> {
-    let Some((tenant, raw)) = resolve_link_token(databases, request, token).await? else {
+    let reason = &crate::cross_tenant::CREDENTIAL_TENANT;
+    let Some((tenant, raw)) = tenants.resolve_link_token(reason, request, token).await? else {
         return Ok(None);
     };
     if request.is_some_and(|request| request.id() != tenant.id()) {

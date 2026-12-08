@@ -27,7 +27,7 @@ impl DataUpgrade for SealTotp {
     async fn up(&self, context: &UpgradeContext) -> Result<(), Error> {
         let sealer = context.secret().sealer().await?;
         let transaction =
-            context.all_tenants("seal TOTP secrets of every tenant").begin_write().await?;
+            context.sweep_all_tenants(&crate::cross_tenant::SEAL_TOTP)?.begin_write().await?;
         for row in transaction.find::<TotpRow>().all().await? {
             if is_sealed(&row.secret) {
                 continue;
@@ -48,7 +48,7 @@ impl DataUpgrade for SealTotp {
     async fn down(&self, context: &UpgradeContext) -> Result<(), Error> {
         let sealer = context.secret().sealer().await?;
         let transaction =
-            context.all_tenants("unseal TOTP secrets of every tenant").begin_write().await?;
+            context.sweep_all_tenants(&crate::cross_tenant::SEAL_TOTP)?.begin_write().await?;
         for row in transaction.find::<TotpRow>().all().await? {
             if !is_sealed(&row.secret) {
                 continue;

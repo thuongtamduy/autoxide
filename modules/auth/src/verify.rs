@@ -20,7 +20,7 @@ use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use uuid::Uuid;
@@ -82,7 +82,7 @@ pub(crate) struct EmailVerifications {
     /// Trang báo "không phải tôi", có `{token}`; `None`: mail chứa token.
     pub report_url: Option<String>,
     /// Sổ database: tìm khách ghi trong token của link.
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 impl EmailVerifications {
@@ -261,7 +261,7 @@ impl EmailVerifications {
         token: &str,
         language: Language,
     ) -> Result<(TenantContext, User), Error> {
-        let Some((tenant, raw)) = crate::token::resolve(&self.databases, request, token).await?
+        let Some((tenant, raw)) = crate::token::resolve(&self.tenants, request, token).await?
         else {
             return Err(invalid_token().with_reason(TokenRejection::Unknown.as_str()));
         };

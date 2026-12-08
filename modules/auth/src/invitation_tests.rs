@@ -23,8 +23,9 @@ fn invitations(services: &Services) -> Invitations {
         mailer: services.mails.clone(),
         translations: autoxide_kernel::i18n::Translations::default(),
         outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
-            services.database.clone(),
+        tenants: autoxide_testkit::tenant_directory(
+            &services.database,
+            &crate::testing::manifest(),
         ),
         url: None,
         days: 7,
