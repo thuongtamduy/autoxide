@@ -35,15 +35,8 @@ impl JobHandler for Cleanup {
         let day_ago = now - Duration::from_hours(24);
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
         let mut removed = 0;
-        // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel), qua chính handle quét.
-        let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
-            "auth",
-            1,
-            std::time::Duration::from_secs(60),
-        )?;
-        let transaction = sweep.begin_write().await?;
-        removed += throttle.purge(&transaction, day_ago).await?;
-        transaction.commit().await?;
+        // Số đếm hạn mức đăng nhập (`auth_throttle`) không dọn ở đây: kernel dọn mọi bảng `<module>_throttle` mỗi giờ
+        // (quá 25 giờ, mỗi lô tự commit, không giữ khoá ghi suốt lượt dọn).
         // Refresh token đã hết hạn, hay đã thu hồi hơn một ngày (gửi lại token đã xoá
         // vẫn bị từ chối như token lạ).
         // Hai lệnh, mỗi lệnh dùng một index (`OR` của hai cột không dùng được index nào).
@@ -227,21 +220,13 @@ mod tests {
                 .login(&tenant, "ada@example.com", "correct horse battery staple", None)
                 .await
                 .unwrap();
-            services.sessions.login(&tenant, "bob@example.com", "wrong", None).await.unwrap_err();
-            services.sessions.login(&tenant, "eve@example.com", "wrong", None).await.unwrap_err();
-            // Một token và một số đếm đã cũ.
+            // Một token đã cũ.
             age(&database, "UPDATE auth_refresh_token SET expires_at = created_at").await;
             services
                 .sessions
                 .login(&tenant, "ada@example.com", "correct horse battery staple", None)
                 .await
                 .unwrap();
-            age(
-                &database,
-                "UPDATE auth_throttle SET window_started_at = '2000-01-01 00:00:00+00:00'",
-            )
-            .await;
-            services.sessions.login(&tenant, "bob@example.com", "wrong", None).await.unwrap_err();
             assert_eq!(count(&database, "auth_refresh_token").await, 3);
 
             let context =
@@ -249,10 +234,8 @@ mod tests {
                     .declared_by(&crate::testing::manifest());
             Cleanup.run(&context).await.unwrap();
 
-            // Còn token mới nhất (chưa hết hạn) và hai số đếm vừa ghi của bob (cặp email + địa
-            // chỉ, và cả email).
+            // Còn token mới nhất (chưa hết hạn).
             assert_eq!(count(&database, "auth_refresh_token").await, 1);
-            assert_eq!(count(&database, "auth_throttle").await, 2);
             assert!(services.sessions.refresh(Some(&tenant), &old.refresh_token).await.is_err());
         })
         .await

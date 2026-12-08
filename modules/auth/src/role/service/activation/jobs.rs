@@ -78,23 +78,36 @@ impl JobHandler for ActivationSweep {
         for row in due {
             by_tenant.entry(row.tenant_id.as_uuid()).or_default().push(row.id);
         }
+        let mut orphans = Vec::new();
         for (tenant, ids) in by_tenant {
             let id = autoxide_kernel::tenancy::TenantId::from_uuid(tenant);
-            // Khách đã xoá mà còn dòng sót: bỏ qua, không dừng lượt quét của các khách khác (lần kích hoạt của nó
-            // không còn ai dùng; dọn dữ liệu khách đã xoá là việc của kernel).
-            let tenant = match self
-                .tenants
-                .open_other_tenant(id, &crate::cross_tenant::ROLE_ACTIVATIONS)
-                .await
-            {
+            let reason = &crate::cross_tenant::ROLE_ACTIVATIONS;
+            let tenant = match self.tenants.open_other_tenant(id, reason).await {
                 Ok(tenant) => tenant,
+                // Khách không có trong sổ (vd dòng sót của khách khác trên database một khách): không dừng lượt quét
+                // của các khách khác; dòng được ghi hết hạn dưới đây.
                 Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => {
-                    tracing::warn!(tenant = %id, "role activations of a tenant that no longer exists skipped");
+                    tracing::warn!(tenant = %id, "role activations of a tenant missing from the registry expired");
+                    orphans.extend(ids);
                     continue;
                 }
                 Err(error) => return Err(error),
             };
             self.roles.expire(&tenant, &ids).await?;
+        }
+        // Dòng của khách không có trong sổ: ghi `expired` qua chính handle quét (không event — không có khách nào để
+        // ghi vào), để chúng không nằm mãi đầu hàng quét và che lần kích hoạt của các khách khác.
+        if !orphans.is_empty() {
+            let write = sweep.begin_write().await?;
+            write
+                .update::<ActivationRow>()
+                .set(ActivationRow::STATUS, EXPIRED.to_owned())
+                .set(ActivationRow::ENDED_AT, Some(now))
+                .filter(ActivationRow::ID.is_in(orphans))
+                .filter(ActivationRow::STATUS.is_in([ACTIVE.to_owned(), PENDING.to_owned()]))
+                .exec()
+                .await?;
+            write.commit().await?;
         }
         Ok(())
     }

@@ -30,8 +30,8 @@ pub(crate) const GUARDRAILS: CrossTenant = CrossTenant::new(
 /// Credential mang khách của nó: request chưa nêu khách (tên miền chính, không header) thì mở khách ghi trong credential.
 pub(crate) const CREDENTIAL_TENANT: CrossTenant = CrossTenant::new(
     "auth.credential_tenant",
-    "A sign-in credential names its tenant (access token, refresh token, two-step sign-in token, token in an email \
-     link, OAuth code or token, SCIM token): when the request does not name the tenant, the tenant is opened from \
+    "A sign-in credential names its tenant (access token, API key, refresh token, two-step sign-in token, token in \
+     an email link, OAuth code or token, SCIM token): when the request does not name the tenant, the tenant is opened from \
      the credential, which is then checked in that tenant only.",
 );
 
