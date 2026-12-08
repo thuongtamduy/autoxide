@@ -367,6 +367,11 @@ impl Module for ContentModule {
             ),
             JobRegistration::new(semantic::INDEX, Arc::new(semantic::Indexer(service.clone()))),
             JobRegistration::new(semantic::CATCH_UP, Arc::new(semantic::CatchUp(service.clone()))),
+            // Lượt xoá lần hai sau khi xoá tài khoản (`privacy.rs`).
+            JobRegistration::new(
+                privacy::FORGET_AGAIN,
+                Arc::new(privacy::ForgetAgainRunner(service.clone())),
+            ),
         ];
         for job in jobs {
             context.job(job)?;

@@ -573,3 +573,26 @@ async fn own_o_goc_khong_cai_duoc_mau_dung_san() {
     .await
     .unwrap();
 }
+
+/// Gắn term khi mục vừa bị dời ra ngoài tầm thấy của người gọi (bản sao đọc còn thấy nó ở nút cũ): lần kiểm lại trên
+/// bản đã khoá trả 404 `content.not_found` như mọi lệnh khác, không phải 403 (lộ mục còn tồn tại).
+#[tokio::test]
+async fn gan_term_muc_vua_doi_ra_ngoai_tam_thi_404() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let id = create_as(&app, "manager", "post", "Ở A", tree.a).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        set_column(&app, &id, "org_id", Some(tree.b.as_uuid())).await;
+        let body = Some(json!({"term_ids": []}));
+        let answer =
+            send(&app, "PUT", &format!("/entries/{id}/terms"), Some("manager"), &[], body).await;
+        assert_eq!(
+            (answer.status_code(), answer.json()["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("content.not_found")),
+            "{}",
+            answer.json()
+        );
+    })
+    .await
+    .unwrap();
+}

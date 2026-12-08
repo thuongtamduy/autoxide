@@ -296,18 +296,27 @@ async fn require_visible(
     entry: &Entry,
     need: Need,
 ) -> Result<(), Error> {
+    require_visible_on(principal, &tenant.db().read(), tenant, entry, need).await
+}
+
+/// [`require_visible`] trên kết nối `db` (transaction ghi: bản mới nhất).
+async fn require_visible_on<D: autoxide_kernel::db::Executor>(
+    principal: &Principal,
+    db: &D,
+    tenant: &TenantContext,
+    entry: &Entry,
+    need: Need,
+) -> Result<(), Error> {
     let reads = holds(principal, &CONTENT_READ);
     let permission =
         if need == Need::Read || !reads { permission_for(principal, need) } else { &CONTENT_READ };
-    principal.require_at(&tenant.db().read(), permission, target(tenant, entry)).await.map_err(
-        |error| {
-            if error.code() == "org_out_of_scope" {
-                crate::service::entry_not_found(entry.id)
-            } else {
-                error
-            }
-        },
-    )?;
+    principal.require_at(db, permission, target(tenant, entry)).await.map_err(|error| {
+        if error.code() == "org_out_of_scope" {
+            crate::service::entry_not_found(entry.id)
+        } else {
+            error
+        }
+    })?;
     let own_only = !reads
         && match need {
             Need::Write => write_own_only(principal),
@@ -347,6 +356,8 @@ pub(crate) async fn lock_for_links(
     check_links(principal, transaction, tenant, seen).await?;
     let entry = crate::entries::lock_entry(transaction, seen.id).await?;
     if decides(&entry) != decides(seen) {
+        // Mục vừa dời ra ngoài tầm thấy của người gọi: 404 như mọi lệnh khác, không lộ nó còn tồn tại.
+        require_visible_on(principal, transaction, tenant, &entry, Need::Write).await?;
         check_links(principal, transaction, tenant, &entry).await?;
     }
     Ok(entry)
