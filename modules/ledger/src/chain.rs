@@ -178,11 +178,15 @@ impl LedgerService {
             .await?;
         let mut sealed = 0;
         for (tenant, book) in books {
-            // Một transaction ngắn mỗi sổ. Xung đột ghi tạm thời (hai worker cùng niêm phong) trả lỗi: sổ đã niêm phong
-            // giữ nguyên, lượt sau (10 giây) làm tiếp phần còn lại.
-            let transaction = all.begin_write().await?;
-            sealed += seal_book(&transaction, tenant, book).await?;
-            transaction.commit().await?;
+            // Một transaction ngắn mỗi sổ; xung đột ghi tạm thời (hai worker cùng niêm phong) thì chạy lại sổ đó.
+            sealed += all
+                .write_with_retry(move || async move {
+                    let transaction = all.begin_write().await?;
+                    let count = seal_book(&transaction, tenant, book).await?;
+                    transaction.commit().await?;
+                    Ok(count)
+                })
+                .await?;
         }
         Ok(sealed)
     }

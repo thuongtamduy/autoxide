@@ -83,6 +83,17 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 /// Tài khoản `email` của khách `shop` (`admin`: role quản trị; không thì không có permission nào), email đã
 /// xác minh, đã đăng nhập; trả access token.
 async fn account(app: &TestApp, shop: &TenantContext, email: &str, admin: bool) -> String {
+    account_at(app, shop, "shop", email, admin).await
+}
+
+/// Như [`account`], ở khách `tenant` mà request nêu bằng `header` (slug hay ID sandbox).
+async fn account_at(
+    app: &TestApp,
+    shop: &TenantContext,
+    header: &str,
+    email: &str,
+    admin: bool,
+) -> String {
     let account = NewAccount::new(email.to_owned(), "Staff".to_owned())
         .password(Some(PASSWORD.to_owned()))
         .admin(admin);
@@ -98,7 +109,7 @@ async fn account(app: &TestApp, shop: &TenantContext, email: &str, admin: bool) 
     shop.database().write().execute(&verified).await.unwrap();
     let body = json!({"email": email, "password": PASSWORD});
     let (status, _, answer) =
-        call(app, Method::POST, "/auth/login", "", "shop", None, Some(body)).await;
+        call(app, Method::POST, "/auth/login", "", header, None, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     answer["data"]["access_token"].as_str().unwrap().to_owned()
 }
@@ -645,6 +656,65 @@ async fn huy_luot_thu_chi_toi_doi_tac_o_khach_thuong() {
             1,
             "sandbox must not reach the partner"
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// API key gắn một nút (`org_id`), có `ledger.reconcile`: chỉ giả lập được lượt thu của nhánh nút đó; lượt thu ở nút
+/// ngoài nhánh trả như không có (404 `ledger.payment_not_found`), không đổi gì.
+#[tokio::test]
+async fn key_gan_nut_chi_gia_lap_luot_thu_trong_nhanh() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let app = app(test, true).await;
+        let shop = app.tenant("shop").await.unwrap();
+        let token = owner(&app, &shop).await;
+        let (id, sandbox) = sandbox(&app, &token, &shop).await;
+        let (north, south) =
+            (OrgId::from_uuid(uuid::Uuid::now_v7()), OrgId::from_uuid(uuid::Uuid::now_v7()));
+        let write = sandbox.db().begin_write().await.unwrap();
+        OrgTree::insert_root(&write, sandbox.id()).await.unwrap();
+        OrgTree::insert(&write, sandbox.id(), north, root_of(sandbox.id()), 8).await.unwrap();
+        OrgTree::insert(&write, sandbox.id(), south, root_of(sandbox.id()), 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Người quản trị của chính sandbox tạo key (key thuộc về một khách).
+        let admin = account_at(&app, &sandbox, &id, "admin@sandbox.example", true).await;
+        let body = json!({"name": "north", "permissions": ["ledger.reconcile"], "org_id": north,
+                          "current_password": PASSWORD});
+        let (status, _, made) =
+            call(&app, Method::POST, "/auth/api-keys", &admin, &id, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let key = made["data"]["key"].as_str().unwrap().to_owned();
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        let at = |org: OrgId, reference: &str| {
+            let amount = Money::from_columns(150_000, "VND").unwrap();
+            NewPayment::new(org, "card", amount, "Order 1001", "demo", reference)
+        };
+        let outside = ledger
+            .create_payment(&sandbox, Actor::system(), at(south, "S-SOUTH"))
+            .await
+            .unwrap()
+            .into_inner();
+        let inside = ledger
+            .create_payment(&sandbox, Actor::system(), at(north, "S-NORTH"))
+            .await
+            .unwrap()
+            .into_inner();
+        let succeeded = Some(json!({"outcome": "succeeded"}));
+        let (status, _, refused) =
+            call(&app, Method::POST, &simulate_path(&outside), &key, &id, None, succeeded.clone())
+                .await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("ledger.payment_not_found")),
+            "{refused}"
+        );
+        assert_eq!(succeeded_events(&sandbox, outside.id).await, 0);
+        let (status, _, paid) =
+            call(&app, Method::POST, &simulate_path(&inside), &key, &id, None, succeeded).await;
+        assert_eq!(status, StatusCode::OK, "{paid}");
+        assert_eq!(paid["data"]["status"], "succeeded", "{paid}");
     })
     .await
     .unwrap();
