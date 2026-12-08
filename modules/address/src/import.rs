@@ -283,7 +283,7 @@ impl AddressService {
                 closed,
             },
         };
-        let platform = self.databases.default_tenant();
+        let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM_IMPORT_EVENT)?;
         self.outbox
             .record(
                 &transaction,
