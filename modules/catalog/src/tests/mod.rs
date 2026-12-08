@@ -25,6 +25,7 @@ mod seller_kyc;
 mod statements;
 mod suggestions;
 mod sweeps;
+mod sweeps_jobs;
 mod transfers;
 mod variant_attributes;
 

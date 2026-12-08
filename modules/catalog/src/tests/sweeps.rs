@@ -130,3 +130,36 @@ async fn quy_tac_lam_tron_can_quyen_o_goc() {
     .await
     .unwrap();
 }
+
+/// Lần kiểm lại trong transaction ghi của nháp từ ảnh: kiểm sớm đọc bản sao (còn thấy nút mở), nút bị khoá ngay sau
+/// đó — transaction ghi thấy bản mới nhất và trả `org_frozen`, không tạo nháp.
+#[tokio::test]
+async fn nhap_tu_anh_kiem_lai_trong_transaction() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = super::from_images::shop_for_test(test).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        write.commit().await.unwrap();
+        let body = json!({"media_ids": [super::from_images::PHOTO], "locale": "vi",
+                          "tax_category": "vat.standard", "org_id": tree.a.as_uuid()});
+        let (status, problem) =
+            call(&app, "POST", "/products/from-images", "store_a", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("org_frozen")),
+            "{problem}"
+        );
+        let drafts = app
+            .default_tenant()
+            .db()
+            .read_latest()
+            .find::<crate::entity::image_draft::ImageDraftRow>()
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(drafts, 0);
+    })
+    .await
+    .unwrap();
+}
