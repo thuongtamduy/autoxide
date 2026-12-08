@@ -889,7 +889,14 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       của người mua (`handoff`, `start_call`, `request_callback`, `cancel_callback`, `callback_by_client` sau conflict)
       quyết trên bản đọc trễ; job `fetch_recording` đọc `read()` rồi quyết "hết việc" nên có thể không bao giờ tải bản ghi
       về (thấp, có từ trước)
-- [ ] B3, B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+- [x] B5b (idempotency, analytics, automations, notifications, support, catalog; 20 lý do xuyên khách) — xong 08/12 (kiểm
+      độc lập đạt)
+- [ ] Sau B5b: automations `own` vẫn thấy lần chạy / luật chờ duyệt / tạm dừng của người khác qua danh sách (bảng run chưa
+      có cột chủ; vừa); test hai khách cho lượt quét support / analytics / automations / catalog, `freeze_reads` cho rollup,
+      tick và job catalog, `org_frozen` cho chạy tay / duyệt và tạo nháp từ ảnh; catalog tạo nháp từ ảnh kiểm ghi trên bản
+      trễ, không kiểm lại trong transaction; câu mô tả `notifications.notifier`; nhân viên `own` mở phiếu thay người mua
+      không đọc lại được; quy tắc làm tròn và `get_policy` không kiểm theo nút (thấp, phần lớn có từ trước)
+- [ ] B3, B5a, B5c. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
