@@ -192,7 +192,16 @@ impl ConversationsService {
         tenant: &TenantContext,
         call_id: Uuid,
     ) -> Result<(), Error> {
-        let row = self.call(tenant, call_id).await?;
+        // Bản vừa commit: job quyết "hết việc" theo dòng này — bản sao trễ chưa có mã bản ghi (webhook vừa ghi) thì bản
+        // ghi không bao giờ được tải về.
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<Call>()
+            .filter(call::Model::ID.eq(call_id))
+            .one()
+            .await?
+            .ok_or_else(|| call_not_found(call_id))?;
         let Some(provider_id) = row.provider_recording_id.clone() else {
             return Ok(());
         };

@@ -140,7 +140,8 @@ impl ConversationsService {
         thread_id: Uuid,
         recording_ack: bool,
     ) -> Result<(Call, BrowserSession), Error> {
-        let thread = self.get(tenant, Viewer::Customer(customer), thread_id).await?;
+        // Bản vừa commit: không gọi vào cuộc vừa đóng (bản sao trễ còn thấy mở).
+        let thread = self.get_latest(tenant, Viewer::Customer(customer), thread_id).await?;
         if thread.status == CLOSED {
             return Err(crate::messages::thread_closed(thread_id));
         }
@@ -541,7 +542,8 @@ impl ConversationsService {
         tenant: &TenantContext,
         event_id: Uuid,
     ) -> Result<(), Error> {
-        let read = tenant.db().read();
+        // Bản vừa commit: thông báo vừa lưu (bản sao trễ chưa có) thì job tưởng hết việc, thông báo không bao giờ được áp.
+        let read = tenant.db().read_latest();
         let Some(row) = read
             .find::<voice_event::Model>()
             .filter(voice_event::Model::ID.eq(event_id))

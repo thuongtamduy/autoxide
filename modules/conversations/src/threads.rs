@@ -439,8 +439,10 @@ impl ConversationsService {
         id: Uuid,
         upto: Option<Uuid>,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, viewer, id).await?;
-        let read = tenant.db().read();
+        // Bản vừa commit: người được giao cũ (độ sâu `own`) không tiến con trỏ đọc sau khi cuộc đã chuyển đi, và tin
+        // vừa gửi (bản sao trễ chưa có) vẫn đánh dấu được.
+        let before = self.get_latest(tenant, viewer, id).await?;
+        let read = tenant.db().read_latest();
         let latest = read
             .find::<message::Model>()
             .filter(message::Model::THREAD_ID.eq(id))

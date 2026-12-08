@@ -229,7 +229,8 @@ impl ConversationsService {
         customer: Uuid,
         id: Uuid,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, Viewer::Customer(customer), id).await?;
+        // Bản vừa commit: cuộc vừa đóng không nhận yêu cầu, và `before` của event là trạng thái thật trước khi đổi.
+        let before = self.get_latest(tenant, Viewer::Customer(customer), id).await?;
         if before.status == CLOSED {
             return Err(thread_closed(id));
         }
@@ -237,14 +238,20 @@ impl ConversationsService {
             return Ok(before);
         }
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        // Chỉ khi còn mở: cuộc bị đóng giữa lúc đọc và lúc ghi thì báo như đã đóng.
+        let changed = transaction
             .update::<Thread>()
             .set(thread::Model::AUTO_REPLY_PAUSED, true)
             .set(thread::Model::NEEDS_AGENT, true)
             .set(thread::Model::UPDATED_AT, now())
             .filter(thread::Model::ID.eq(id))
+            .filter(thread::Model::STATUS.eq(crate::service::OPEN.to_owned()))
             .exec()
             .await?;
+        if changed == 0 {
+            transaction.rollback().await?;
+            return Err(thread_closed(id));
+        }
         let after =
             self.record_update(&transaction, tenant, Actor::user(customer), &before).await?;
         transaction.commit().await?;

@@ -472,7 +472,8 @@ impl ConversationsService {
         viewer: Viewer<'_>,
         thread_id: Uuid,
     ) -> Result<(), Error> {
-        let thread = self.get(tenant, viewer, thread_id).await?;
+        // Bản vừa commit: người được giao cũ không còn phát "đang gõ" vào cuộc đã chuyển đi hay vừa đóng.
+        let thread = self.get_latest(tenant, viewer, thread_id).await?;
         if thread.status == CLOSED {
             return Err(thread_closed(thread_id));
         }

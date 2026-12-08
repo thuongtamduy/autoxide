@@ -7,6 +7,7 @@ mod dormant;
 mod g20;
 mod migrations;
 mod privacy;
+mod stale_reads;
 mod stream;
 mod voice;
 

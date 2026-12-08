@@ -79,7 +79,8 @@ impl ConversationsService {
         thread_id: Uuid,
         new: NewCallback,
     ) -> Result<(Callback, bool), Error> {
-        let thread = self.get(tenant, Viewer::Customer(customer), thread_id).await?;
+        // Bản vừa commit: không tạo yêu cầu trên cuộc vừa đóng (bản sao trễ còn thấy mở).
+        let thread = self.get_latest(tenant, Viewer::Customer(customer), thread_id).await?;
         if let Some(existing) = self.callback_by_client(tenant, thread_id, &new.client_id).await? {
             return Ok((existing, false));
         }
@@ -179,9 +180,11 @@ impl ConversationsService {
         thread_id: Uuid,
         client_id: &str,
     ) -> Result<Option<Callback>, Error> {
+        // Bản vừa commit: gửi lại cùng `client_id` ngay sau lần đầu phải thấy yêu cầu vừa tạo — bản sao trễ thì lần gửi
+        // lại bị trừ thêm một lượt gọi rồi nhận 409 thay vì yêu cầu cũ.
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::THREAD_ID.eq(thread_id))
             .filter(callback::Model::CLIENT_ID.eq(client_id.trim().to_owned()))
@@ -247,10 +250,11 @@ impl ConversationsService {
         thread_id: Uuid,
         callback_id: Uuid,
     ) -> Result<Callback, Error> {
-        self.get(tenant, Viewer::Customer(customer), thread_id).await?;
+        // Bản vừa commit: yêu cầu vừa tạo (bản sao trễ chưa có) huỷ được ngay.
+        self.get_latest(tenant, Viewer::Customer(customer), thread_id).await?;
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::ID.eq(callback_id))
             .filter(callback::Model::THREAD_ID.eq(thread_id))
