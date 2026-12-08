@@ -15,10 +15,11 @@ use std::sync::Arc;
 use autoxide_kernel::db::{AllTenants, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::ensure_serving;
 
+use crate::cross_tenant::{self, FORWARD_FACTS};
 use crate::entity::{DailyRow, DimensionRow, FactRow, LocalFactRow};
 use crate::service::Reporting;
 
@@ -32,7 +33,7 @@ pub(crate) struct ForwardJob(pub Arc<Reporting>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ForwardJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("reporting forward: find the tenants with facts not pushed yet");
+        let all = job.sweep_all_tenants(&FORWARD_FACTS)?;
         self.0.forward_database(all).await.map(|_| ())
     }
 }
@@ -42,8 +43,7 @@ pub(crate) struct PruneLocalJob(pub Arc<Reporting>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PruneLocalJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all =
-            job.all_tenants("reporting prune: local retention applies to the whole installation");
+        let all = job.sweep_all_tenants(&cross_tenant::PRUNE_LOCAL)?;
         self.0.prune_local(all).await.map(|_| ())
     }
 }
@@ -53,8 +53,10 @@ impl Reporting {
     /// Khách cùng gốc đi cùng nhau, gốc nối tiếp nhau (không mở nhiều database cùng lúc). Gốc đang
     /// bảo trì: số liệu của cây đó chờ lần sau, các cây khác vẫn đẩy.
     pub(crate) async fn forward_database(&self, all: AllTenants<'_>) -> Result<u64, Error> {
+        // Danh sách quyết khách nào còn việc: đọc bản đã commit mới nhất (bản sao trễ bỏ sót số liệu vừa ghi tới lượt
+        // sau).
         let tenants: Vec<(TenantKey,)> = all
-            .read()
+            .read_latest()
             .find::<LocalFactRow>()
             .filter(LocalFactRow::FORWARDED_AT.is_null())
             .select((LocalFactRow::TENANT_ID,))
@@ -68,7 +70,7 @@ impl Reporting {
         }
         let mut moved = 0;
         for (root, sources) in by_root {
-            let store = match self.store(root).await {
+            let store = match self.store(root, &FORWARD_FACTS).await {
                 Ok(store) => store,
                 Err(error) => {
                     tracing::info!(%root, %error, "the report store is not available; facts wait");
@@ -76,7 +78,7 @@ impl Reporting {
                 }
             };
             for source in sources {
-                let source = match self.databases.tenant(source).await {
+                let source = match self.tenants.open_other_tenant(source, &FORWARD_FACTS).await {
                     Ok(source) => source,
                     Err(error) => {
                         tracing::warn!(tenant_id = %source, %error, "reporting forward skipped a tenant");
@@ -89,9 +91,13 @@ impl Reporting {
         Ok(moved)
     }
 
-    /// Ngữ cảnh của khách gốc `root` (chủ kho), khi kho phục vụ được.
-    pub(crate) async fn store(&self, root: TenantId) -> Result<TenantContext, Error> {
-        let store = self.databases.tenant(root).await?;
+    /// Ngữ cảnh của khách gốc `root` (chủ kho), khi kho phục vụ được; mở vì lý do `reason`.
+    pub(crate) async fn store(
+        &self,
+        root: TenantId,
+        reason: &CrossTenant,
+    ) -> Result<TenantContext, Error> {
+        let store = self.tenants.open_other_tenant(root, reason).await?;
         ensure_serving(&store).map_err(|_| crate::service::store_unavailable())?;
         Ok(store)
     }
@@ -105,8 +111,9 @@ impl Reporting {
         let db = source.db();
         let mut moved = 0;
         loop {
+            // Lô quyết "hết việc" và dòng sẽ đánh dấu: đọc bản đã commit mới nhất.
             let batch = db
-                .read()
+                .read_latest()
                 .find::<LocalFactRow>()
                 .filter(LocalFactRow::FORWARDED_AT.is_null())
                 .order_asc(LocalFactRow::ID)
@@ -137,7 +144,7 @@ impl Reporting {
     /// Xoá số liệu cục bộ đã đẩy quá hạn giữ ở database của `all`; trả số dòng đã xoá.
     pub(crate) async fn prune_local(&self, all: AllTenants<'_>) -> Result<u64, Error> {
         let cutoff = now() - Duration::from_hours(24 * self.config.local_retention_days);
-        // Handle mọi khách (`JobContext::all_tenants`): hạn giữ là của cả bản cài, cố ý không lọc theo khách.
+        // Handle mọi khách (lý do `reporting.prune_local`): hạn giữ là của cả bản cài, cố ý không lọc theo khách.
         let tx = all.begin_write().await?;
         let deleted = tx
             .delete::<LocalFactRow>()

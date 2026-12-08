@@ -102,10 +102,22 @@ pub(crate) fn tree<'a>(builder: TestAppBuilder<'a>, sales: &Sales) -> TestAppBui
         .module(crate::module())
 }
 
+/// Manifest thật của `reporting`: cửa xuyên khách trong test chỉ nhận lý do module khai, như lúc chạy.
+pub(crate) fn manifest() -> autoxide_kernel::module::Manifest {
+    use autoxide_kernel::module::Module as _;
+    crate::module().manifest()
+}
+
 /// Service dựng trên sổ database của app (như module thật dựng lúc khởi động).
 pub(crate) fn service(app: &TestApp) -> Reporting {
     let sources = vec![("sales", sources().remove(0))];
-    Reporting::new(app.registry().clone(), None, None, &sources, ReportingConfig::default())
+    Reporting::new(
+        app.tenant_directory(&manifest()),
+        None,
+        None,
+        &sources,
+        ReportingConfig::default(),
+    )
 }
 
 /// Giao event và đẩy số liệu trên mọi database cho tới khi hết việc.

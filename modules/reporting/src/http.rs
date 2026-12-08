@@ -390,7 +390,7 @@ async fn list_kinds(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<KindResponse>, Error> {
-    principal.require(&REPORTING_READ)?;
+    principal.may_attempt(&REPORTING_READ)?;
     kind_list(&service, &PageRequest::try_from(page)?)
 }
 
@@ -432,7 +432,7 @@ async fn summary(
     Query(filter): Query<FilterQuery>,
     Query(options): Query<SummaryOptions>,
 ) -> Result<Data<SummaryResponse>, Error> {
-    principal.require(&REPORTING_READ)?;
+    principal.may_attempt(&REPORTING_READ)?;
     let mut problems = Vec::new();
     let filter = filter.read(&mut problems);
     let query = checked(options.read(filter, &mut problems), problems)?;
@@ -465,7 +465,7 @@ async fn list_facts(
     Query(filter): Query<FilterQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<FactResponse>, Error> {
-    principal.require(&REPORTING_READ)?;
+    principal.may_attempt(&REPORTING_READ)?;
     let mut problems = Vec::new();
     let filter = filter.read(&mut problems);
     let filter = checked(filter, problems)?;

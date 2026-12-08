@@ -21,6 +21,7 @@ use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::cross_tenant;
 use crate::entity::{DailyRow, DimensionRow, FactRow, RehomeRow};
 use crate::service::Reporting;
 
@@ -121,8 +122,14 @@ impl Reporting {
         let tx = tenant.db().begin_write().await?;
         tx.insert(log).exec().await?;
         tx.commit().await?;
-        let from_store = self.databases.tenant(TenantId::from_uuid(from_root)).await?;
-        let to_store = self.databases.tenant(TenantId::from_uuid(to_root)).await?;
+        let from_store = self
+            .tenants
+            .open_other_tenant(TenantId::from_uuid(from_root), &cross_tenant::REHOME)
+            .await?;
+        let to_store = self
+            .tenants
+            .open_other_tenant(TenantId::from_uuid(to_root), &cross_tenant::REHOME)
+            .await?;
         // Kho cũ (handle của khách gốc cũ: chỉ số liệu của kho đó).
         let from_read = from_store.db().read();
         let mut select = from_read.find::<FactRow>().filter(FactRow::SOURCE_TENANT_ID.eq(source));
@@ -175,17 +182,19 @@ impl Reporting {
             // Hai kho chung một database, nên chung bảng `reporting_facts` có khoá chính chỉ là `id`: không chèn được
             // bản ở kho mới khi bản ở kho cũ còn đó. Xoá ở kho cũ rồi chèn ở kho mới trong CÙNG một transaction — qua
             // handle mọi khách của database đó (cố ý ghi dòng của hai khách gốc), mỗi câu tự nêu khách gốc của nó.
-            let control = self.control.as_ref().ok_or_else(|| {
-                Error::internal(
-                    "reporting rehome between two stores of one database needs the control plane",
-                )
-            })?;
-            let database = self.databases.placement_database(from_store.placement()).await?;
-            let all = control.all_tenants_in(
-                &database,
-                "reporting rehome: move facts between two stores on the same database",
-            );
-            let write = all.begin_write().await?;
+            let placement = from_store.placement();
+            let database = self
+                .tenants
+                .every_database(&cross_tenant::REHOME)
+                .await?
+                .into_iter()
+                .find(|sweep| sweep.placement() == placement)
+                .ok_or_else(|| {
+                    Error::internal(format!(
+                        "reporting rehome: the database of placement {placement} is not served here"
+                    ))
+                })?;
+            let write = database.all_tenants().begin_write().await?;
             for chunk in ids.chunks(500) {
                 write
                     .delete::<DimensionRow>()

@@ -28,11 +28,9 @@ fn merge(from: &TenantContext, to: &TenantContext) -> Rehome {
     .unwrap()
 }
 
-/// Service như module thật dựng lúc khởi động: có handle control-plane để dời giữa hai kho cùng database.
+/// Service như module thật dựng lúc khởi động (cửa xuyên khách từ manifest thật).
 fn reporting(app: &TestApp) -> Reporting {
-    let mut reporting = service(app);
-    reporting.control = Some(autoxide_testkit::control_plane(app.database(), "reporting"));
-    reporting
+    service(app)
 }
 
 /// Số liệu ở kho của khách gốc `root`.
