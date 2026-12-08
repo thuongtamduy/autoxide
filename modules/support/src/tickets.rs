@@ -293,7 +293,7 @@ impl SupportService {
     ) -> Result<Opened, Error> {
         let org =
             OrgId::from_uuid(opening.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
-        let target = autoxide_kernel::access::OrgTarget::new(org, None);
+        let target = autoxide_kernel::access::OrgTarget::unowned(org);
         principal.require_write_at_unlocked(&tenant.db().read(), &TICKETS_REPLY, target).await?;
         self.open_ticket(tenant, Actor::from(principal), None, opening, None).await
     }

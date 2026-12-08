@@ -67,7 +67,7 @@ pub(crate) async fn suggest_reply(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<DraftResponse>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     let draft = service.suggest_reply(&tenant, &principal, id).await?;
     Ok(Data { data: draft.into() })
 }
@@ -98,7 +98,7 @@ pub(crate) async fn list_drafts(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<DraftResponse>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     let drafts = service.drafts(&tenant, &principal, id, &PageRequest::try_from(page)?).await?;
     Ok(drafts.map(DraftResponse::from))
 }

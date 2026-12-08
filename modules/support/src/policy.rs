@@ -276,7 +276,7 @@ impl SupportService {
         finish(problems)?;
         let body = serde_json::to_string(&policy).map_err(Error::internal)?;
         let transaction = tenant.db().begin_write().await?;
-        let target = OrgTarget::new(OrgId::from_uuid(org), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(org));
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         let existing = transaction
             .find::<policy::Model>()
@@ -322,7 +322,7 @@ impl SupportService {
         org: Uuid,
     ) -> Result<Effective, Error> {
         let transaction = tenant.db().begin_write().await?;
-        let target = OrgTarget::new(OrgId::from_uuid(org), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(org));
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction.delete::<policy::Model>().filter(policy::Model::ORG_ID.eq(org)).exec().await?;
         self.settings_event(

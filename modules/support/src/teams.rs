@@ -56,7 +56,7 @@ impl SupportService {
         };
         // Luật ghi: người được giao / định tuyến tới phải trả lời được phiếu ở nút này (độ sâu `own` chỉ trong nhánh
         // của nó), không thì phiếu kẹt ở người bị 403 khi trả lời.
-        let target = OrgTarget::new(org, Some(user));
+        let target = OrgTarget::owned(org, Some(user));
         Ok(them
             .require_write_at_unlocked(&tenant.db().read(), &TICKETS_REPLY, target)
             .await
@@ -203,8 +203,11 @@ impl SupportService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<Team>, Error> {
-        let permission =
-            if principal.has(&SETTINGS_MANAGE) { &SETTINGS_MANAGE } else { &TICKETS_REPLY };
+        let permission = if principal.may_attempt(&SETTINGS_MANAGE).is_ok() {
+            &SETTINGS_MANAGE
+        } else {
+            &TICKETS_REPLY
+        };
         let scope = principal.scope(
             permission,
             Team::ORG_ID,
@@ -227,9 +230,12 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| team_not_found(id))?;
-        let permission =
-            if principal.has(&SETTINGS_MANAGE) { &SETTINGS_MANAGE } else { &TICKETS_REPLY };
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let permission = if principal.may_attempt(&SETTINGS_MANAGE).is_ok() {
+            &SETTINGS_MANAGE
+        } else {
+            &TICKETS_REPLY
+        };
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&read, permission, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { team_not_found(id) } else { error }
         })?;
@@ -258,9 +264,7 @@ impl SupportService {
         }
         finish(problems)?;
         let transaction = tenant.db().begin_write().await?;
-        principal
-            .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::unowned(org)).await?;
         let at = now();
         let row = Team {
             id: Uuid::now_v7(),
@@ -301,7 +305,7 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| team_not_found(id))?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction.delete::<Member>().filter(Member::TEAM_ID.eq(id)).exec().await?;
         transaction.delete::<Rule>().filter(Rule::TEAM_ID.eq(id)).exec().await?;
@@ -338,7 +342,7 @@ impl SupportService {
         let org = OrgId::from_uuid(team.org_id);
         let existing = members.iter().find(|member| member.user_id == user).cloned();
         let manager = principal
-            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::unowned(org))
             .await;
         // Chính thành viên tự bật / tắt "nhận việc" không cần quyền cài đặt.
         let self_toggle = user == principal.user_id() && existing.is_some();
@@ -400,7 +404,7 @@ impl SupportService {
     ) -> Result<(), Error> {
         let (team, _) = self.team(tenant, principal, team_id).await?;
         let transaction = tenant.db().begin_write().await?;
-        let target = OrgTarget::new(OrgId::from_uuid(team.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(team.org_id));
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction
             .delete::<Member>()
@@ -433,7 +437,7 @@ impl SupportService {
         page: &PageRequest,
     ) -> Result<Page<Rule>, Error> {
         let read = tenant.db().read();
-        let target = OrgTarget::new(OrgId::from_uuid(org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(org_id));
         principal.require_at(&read, &SETTINGS_MANAGE, target).await?;
         // Thứ tự tự nhiên: vị trí rồi ID (quy tắc khớp trước đứng trước); `order=desc` đảo lại.
         read.find::<Rule>()
@@ -476,9 +480,7 @@ impl SupportService {
         }
         finish(problems)?;
         let transaction = tenant.db().begin_write().await?;
-        principal
-            .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::unowned(org)).await?;
         let row = Rule {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -520,7 +522,7 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| rule_not_found(id))?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction.delete::<Rule>().filter(Rule::ID.eq(id)).exec().await?;
         self.settings_event(

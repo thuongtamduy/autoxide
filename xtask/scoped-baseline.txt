@@ -67,12 +67,5 @@ scoped-legacy 1 modules/plans/src/service.rs
 scoped-legacy 1 modules/plans/src/service/overrides.rs
 scoped-legacy 1 modules/reporting/src/permissions.rs
 scoped-legacy 1 modules/reporting/src/service.rs
-scoped-legacy 2 modules/support/src/autoreply_admin.rs
-scoped-legacy 5 modules/support/src/extras.rs
-scoped-legacy 5 modules/support/src/permissions.rs
-scoped-legacy 2 modules/support/src/policy.rs
-scoped-legacy 1 modules/support/src/service.rs
-scoped-legacy 9 modules/support/src/teams.rs
-scoped-legacy 1 modules/support/src/tickets.rs
 scoped-legacy 1 modules/webhooks/src/permissions.rs
 scoped-legacy 7 modules/webhooks/src/scope.rs

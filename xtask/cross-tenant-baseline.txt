@@ -55,4 +55,7 @@ shipping.cleanup_webhook_inbox
 shipping.cod_aging
 shipping.poll_tracking
 shipping.reconcile_bookings
+support.auto_close
+support.form_nonces
+support.sla_check
 tax.platform_pack_event

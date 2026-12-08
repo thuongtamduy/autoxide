@@ -8,6 +8,7 @@ mod extras;
 mod guests;
 mod scope;
 mod sla;
+mod sla_latest;
 mod tickets;
 mod tools;
 

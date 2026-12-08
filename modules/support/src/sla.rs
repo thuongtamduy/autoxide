@@ -18,7 +18,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
@@ -98,9 +98,10 @@ impl SupportService {
                     .with(Ticket::FIRST_RESPONSE_DUE_AT.lt(Some(at))),
             )
             .with(Ticket::SLA_PAUSED_AT.is_null().with(Ticket::RESOLVE_DUE_AT.lt(Some(at))));
+        // Dòng đọc ra dẫn tới lần ghi và thành ảnh "trước" của event: đọc bản vừa commit, không bản sao có thể trễ.
         let rows = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Ticket>()
             .filter(Ticket::STATUS.is_in(active()))
             .filter(Ticket::BREACHED.eq(false))
@@ -116,6 +117,8 @@ impl SupportService {
                 .set(Ticket::BREACHED, true)
                 .filter(Ticket::ID.eq(before.id))
                 .filter(Ticket::BREACHED.eq(false))
+                // Phiếu vừa được giải quyết / đóng giữa lúc đọc và lúc ghi thì không còn "quá hạn".
+                .filter(Ticket::STATUS.eq(before.status.clone()))
                 .exec()
                 .await?;
             if updated == 0 {
@@ -148,7 +151,8 @@ impl SupportService {
         // Đi hết các phiếu ứng viên theo lô (con trỏ theo `id`): chỉ lấy một lô thì phiếu chưa tới hạn (đơn vị đặt
         // hạn dài) chiếm chỗ mãi, phiếu đã tới hạn phía sau không bao giờ được đóng.
         let mut after: Option<Uuid> = None;
-        let read = tenant.db().read();
+        // Ứng viên dẫn tới lần ghi: đọc bản vừa commit (`close_solved` còn xét lại trên dòng khoá).
+        let read = tenant.db().read_latest();
         loop {
             let mut query = read
                 .find::<Ticket>()
@@ -223,7 +227,8 @@ fn due_to_close(ticket: &Ticket, policy: &Policy, at: Timestamp) -> bool {
 /// Job của một database: chạy `work` cho từng khách có phiếu còn mở trên database đó.
 pub(crate) struct Sweep {
     pub service: Arc<SupportService>,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác (lý do ở `cross_tenant`): mở khách có phiếu cần xét.
+    pub tenants: TenantDirectory,
     pub kind: &'static str,
 }
 
@@ -233,20 +238,21 @@ impl JobHandler for Sweep {
         if self.kind == AUTO_CLOSE {
             // Nonce của token form (phiếu của khách vãng lai) không gắn một khách: dọn phần hết hạn trên handle quét
             // mọi khách, mỗi giờ một lần cùng lịch tự đóng — không thì bảng lớn mãi.
-            let sweep = job.all_tenants("expired form nonces").begin_write().await?;
+            let sweep =
+                job.sweep_all_tenants(&crate::cross_tenant::FORM_NONCES)?.begin_write().await?;
             self.service.parts.guard.purge_nonces(&sweep, "support").await?;
             sweep.commit().await?;
         }
-        let statuses: Vec<String> = if self.kind == AUTO_CLOSE {
-            vec![Status::Solved.as_str().to_owned()]
+        let (statuses, reason): (Vec<String>, _) = if self.kind == AUTO_CLOSE {
+            (vec![Status::Solved.as_str().to_owned()], &crate::cross_tenant::AUTO_CLOSE)
         } else {
-            active().collect()
+            (active().collect(), &crate::cross_tenant::SLA_CHECK)
         };
         // tenant-scope: lịch chạy một lần cho cả database, tìm khách còn phiếu cần xét; mỗi khách sau đó xử lý qua
-        // `TenantContext` của đúng khách.
-        let sweep = job.all_tenants("tenants with open support tickets");
+        // `TenantContext` của đúng khách. Danh sách khách dẫn tới lần ghi: đọc bản vừa commit.
+        let sweep = job.sweep_all_tenants(reason)?;
         let tenants: Vec<(TenantKey,)> = sweep
-            .read()
+            .read_latest()
             .find::<Ticket>()
             .filter(Ticket::STATUS.is_in(statuses))
             .select((Ticket::TENANT_ID,))
@@ -256,7 +262,8 @@ impl JobHandler for Sweep {
         let at = now();
         for (id,) in tenants {
             let id = id.as_uuid();
-            let tenant = match self.databases.tenant(TenantId::from_uuid(id)).await {
+            let tenant = match self.tenants.open_other_tenant(TenantId::from_uuid(id), reason).await
+            {
                 Ok(tenant) => tenant,
                 Err(error) => {
                     tracing::warn!(tenant_id = %id, code = error.code(), "support sweep skipped a tenant");
@@ -300,7 +307,7 @@ impl WorkSource for Waiting {
     }
 
     fn permission(&self) -> Permission {
-        TICKETS_READ
+        TICKETS_READ.permission()
     }
 
     async fn count(

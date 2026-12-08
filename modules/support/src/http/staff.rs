@@ -98,7 +98,7 @@ pub(crate) async fn list_tickets(
     Query(query): Query<TicketQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<TicketResponse>, Error> {
-    principal.require(&TICKETS_READ)?;
+    principal.may_attempt(&TICKETS_READ)?;
     let filter = query.filter(&principal)?;
     let page = service.list(&tenant, &principal, &filter, &PageRequest::try_from(page)?).await?;
     Ok(page.map(|ticket| TicketResponse::new(ticket, true)))
@@ -163,7 +163,7 @@ pub(crate) async fn create_ticket(
     principal: Principal,
     ValidJson(input): ValidJson<CreateTicketRequest>,
 ) -> Result<Created<OpenedTicket>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     let requester = match (input.requester.user_id, input.requester.email, input.requester.phone) {
         (Some(user), None, None) => Who::User(user),
         (None, Some(email), None) if autoxide_kernel::unstable::email::is_valid(email.trim()) => {
@@ -232,7 +232,7 @@ pub(crate) async fn get_ticket(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<TicketDetail>, Error> {
-    principal.require(&TICKETS_READ)?;
+    principal.may_attempt(&TICKETS_READ)?;
     let viewer = Viewer::Staff(&principal);
     let ticket = service.get(&tenant, viewer, id).await?;
     let messages = service.messages(&tenant, viewer, &ticket).await?;
@@ -302,7 +302,7 @@ pub(crate) async fn update_ticket(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateTicketRequest>,
 ) -> Result<Tagged<TicketResponse>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     let changes = TicketChanges {
         status: input.status,
         resolution: input.resolution,
@@ -366,7 +366,7 @@ pub(crate) async fn add_message(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AddMessageRequest>,
 ) -> Result<Created<MessageResponse>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     let new = NewMessage {
         body: input.body,
         internal: input.internal,
@@ -414,7 +414,7 @@ pub(crate) async fn hide_message(
     Path((id, message_id)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<HideMessageRequest>,
 ) -> Result<Data<MessageResponse>, Error> {
-    principal.require(&TICKETS_MANAGE)?;
+    principal.may_attempt(&TICKETS_MANAGE)?;
     let message = service.hide_message(&tenant, &principal, id, message_id, &input.reason).await?;
     Ok(Data { data: message.into() })
 }

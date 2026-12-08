@@ -15,7 +15,7 @@ use super::{call, harness, service_of};
 use crate::entity::ticket;
 
 /// Chính sách: làm cả tuần 00:00–23:59 giờ UTC, không ngày nghỉ — để tính được bằng tay.
-fn always_open() -> Value {
+pub(super) fn always_open() -> Value {
     let hours: Vec<Value> =
         (1..=7).map(|day| json!({"day": day, "opens": "00:00", "closes": "23:59"})).collect();
     json!({
@@ -28,7 +28,7 @@ fn always_open() -> Value {
     })
 }
 
-async fn set_policy(app: &TestApp, policy: Value) {
+pub(super) async fn set_policy(app: &TestApp, policy: Value) {
     let root = app.default_tenant().id().as_uuid();
     let (status, body) =
         call(app, "PUT", &format!("/policies/{root}"), "agent", Some(policy)).await;
@@ -39,7 +39,7 @@ fn time(value: &Value) -> Timestamp {
     value.as_str().unwrap().parse().unwrap()
 }
 
-async fn shift(
+pub(super) async fn shift(
     app: &TestApp,
     id: &str,
     column: Col<ticket::Model, Option<Timestamp>>,

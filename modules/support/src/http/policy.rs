@@ -74,8 +74,8 @@ pub(crate) async fn get_policy(
     principal: Principal,
     Path(org_id): Path<Uuid>,
 ) -> Result<Data<PolicyResponse>, Error> {
-    if !principal.has(&SETTINGS_MANAGE) {
-        principal.require(&TICKETS_REPLY)?;
+    if principal.may_attempt(&SETTINGS_MANAGE).is_err() {
+        principal.may_attempt(&TICKETS_REPLY)?;
     }
     let effective = service.policy(&tenant, org_id).await?;
     Ok(Data { data: PolicyResponse::new(org_id, effective) })
@@ -107,7 +107,7 @@ pub(crate) async fn set_policy(
     Path(org_id): Path<Uuid>,
     ValidJson(input): ValidJson<PolicyRequest>,
 ) -> Result<Data<PolicyResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let effective = service.set_policy(&tenant, &principal, org_id, input.policy).await?;
     Ok(Data { data: PolicyResponse::new(org_id, effective) })
 }
@@ -137,7 +137,7 @@ pub(crate) async fn reset_policy(
     principal: Principal,
     Path(org_id): Path<Uuid>,
 ) -> Result<Data<PolicyResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let effective = service.reset_policy(&tenant, &principal, org_id).await?;
     Ok(Data { data: PolicyResponse::new(org_id, effective) })
 }
@@ -179,7 +179,7 @@ pub(crate) async fn report_summary(
     principal: Principal,
     Query(query): Query<ReportQuery>,
 ) -> Result<Data<Summary>, Error> {
-    principal.require(&TICKETS_READ)?;
+    principal.may_attempt(&TICKETS_READ)?;
     let summary = service.summary(&tenant, &principal, query.org_id, query.from, query.to).await?;
     Ok(Data { data: summary })
 }
