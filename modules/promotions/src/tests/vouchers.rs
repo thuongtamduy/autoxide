@@ -194,8 +194,7 @@ async fn het_han_voucher_cua_moi_khach_trong_mot_luot_quet() {
             .multi_tenant()
             .tenant("a")
             .tenant("b")
-            .provide::<dyn autoxide_catalog::api::Catalog>(catalog.clone())
-            .provide::<dyn autoxide_catalog::api::CatalogExtensions>(catalog)
+            .provide::<dyn autoxide_catalog::api::Catalog>(catalog)
             .provide::<dyn autoxide_notifications::api::Notifier>(Arc::new(
                 super::FakeNotifier::default(),
             ))
