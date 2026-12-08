@@ -576,17 +576,13 @@ impl Modules {
         let mut modules: Vec<ModuleMigrations> = self
             .modules
             .iter()
-            .map(|module| {
-                ModuleMigrations::new(module.name(), module.migrations())
-                    .with_upgrades(module.upgrades())
-            })
+            .map(|module| ModuleMigrations::of_manifest(module.manifest()))
             .collect();
         // Module đang tắt (chế độ "nghỉ"): migration chỉ áp ở database đã có bảng của nó, để phần xuất / xoá dữ
         // liệu cá nhân chạy trên schema mới sau nâng cấp; database mới không bao giờ có bảng của nó.
         // Module tắt nêu trong `dormant` (nguồn của lần chép có bảng của nó): áp ở mọi nơi, để đích nhận bảng của nó.
         modules.extend(self.dormant.iter().map(|module| {
-            let migrations = ModuleMigrations::new(module.name(), module.migrations())
-                .with_upgrades(module.upgrades());
+            let migrations = ModuleMigrations::of_manifest(module.manifest());
             if dormant.contains(&module.name()) { migrations } else { migrations.where_installed() }
         }));
         Ok(Migrator::new(modules)?.with_keys(self.keys.clone()))

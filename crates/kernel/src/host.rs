@@ -105,6 +105,16 @@ pub mod testing {
         AllTenants { database }
     }
 
+    /// The door to other tenants module `manifest` gets at start (`context.kernel::<TenantDirectory>()`), over
+    /// `registry`, for a test that builds a service by hand: it accepts only the cross-tenant reasons the manifest
+    /// declares, as in production.
+    pub fn tenant_directory(
+        registry: crate::tenancy::DatabaseRegistry,
+        manifest: &crate::module::Manifest,
+    ) -> crate::tenancy::TenantDirectory {
+        crate::tenancy::TenantDirectory::declared_by(registry, manifest)
+    }
+
     /// The control-plane handle module `module` gets at start, for a test that builds a service by hand.
     pub fn control_plane(database: &Database, module: &'static str) -> ControlPlane {
         ControlPlane::new(database.clone(), module)
