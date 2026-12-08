@@ -353,3 +353,136 @@ async fn het_han_yeu_cau_vua_tao() {
     .await
     .unwrap();
 }
+
+/// Chép cuộc gọi `from` thành một cuộc gọi chờ tải bản ghi (mã bản ghi có ở nhà cung cấp giả, chưa có bản sao).
+async fn waiting_recording(v: &Voice, from: Uuid) -> Uuid {
+    let tenant = v.h.app.default_tenant();
+    let id = copy_call(&v.h.app, &tenant, from, |row| {
+        row.recording_ref = None;
+        row.recording_expires_at = None;
+        row.provider_recording_id = Some(format!("rec-{}", row.id));
+    })
+    .await;
+    v.fake.emit(id, CallStatus::Completed, Some(1), true);
+    assert!(v.fake.has_recording(&format!("rec-{id}")));
+    id
+}
+
+fn account_deleted(v: &Voice) -> Delivered {
+    Delivered::new(
+        v.h.app.default_tenant(),
+        "auth",
+        autoxide_kernel::privacy::USER_DELETED,
+        json!({"before": {"id": Uuid::from_u128(BUYER)}}),
+    )
+}
+
+/// Tài khoản bị xoá giữa lúc job tải bản ghi về nơi lưu và lúc ghi vào dòng: bản vừa tải không nằm lại trong nơi lưu.
+#[tokio::test]
+async fn xoa_tai_khoan_giua_luc_tai_ban_ghi() {
+    use crate::pause::PAUSE;
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, true).await;
+        let (_, from) = recorded_call(&v).await;
+        let service = with_storage(&v);
+        // Bản ghi của cuộc gọi đầu đã lưu; xoá nó để chỉ còn bản sắp tải.
+        let tenant = v.h.app.default_tenant();
+        let (status, _) =
+            call(&v.h.app, "DELETE", &format!("/calls/{from}/recording"), "agent", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let id = waiting_recording(&v, from).await;
+
+        let pause = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let fetch = PAUSE.scope(pause.clone(), service.fetch_recording(&tenant, id));
+        let delete = async {
+            // Bản ghi đã nằm trong nơi lưu, dòng chưa ghi: tài khoản bị xoá đúng lúc này.
+            pause.0.notified().await;
+            assert_eq!(recordings(&v).await.len(), 1);
+            service.handle(&account_deleted(&v)).await.unwrap();
+            pause.1.notify_one();
+        };
+        let (fetched, ()) = tokio::join!(fetch, delete);
+        fetched.unwrap();
+        assert!(recordings(&v).await.is_empty(), "the copy just fetched is gone");
+        assert!(!v.fake.has_recording(&format!("rec-{id}")));
+        let row = call_row(&tenant, id).await;
+        assert_eq!((row.recording_ref, row.provider_recording_id), (None, None));
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản bị xoá khi cuộc gọi còn đang diễn ra; bản ghi tới sau: job không tải nó về, xoá nó ở nhà cung cấp.
+#[tokio::test]
+async fn ban_ghi_toi_sau_khi_xoa_tai_khoan_khong_tai_ve() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, true).await;
+        let (_, from) = recorded_call(&v).await;
+        let service = with_storage(&v);
+        let tenant = v.h.app.default_tenant();
+        let (status, _) =
+            call(&v.h.app, "DELETE", &format!("/calls/{from}/recording"), "agent", None).await;
+        assert_eq!(status, StatusCode::OK);
+        // Cuộc gọi chưa có bản ghi lúc tài khoản bị xoá.
+        let id = copy_call(&v.h.app, &tenant, from, |row| {
+            row.recording_ref = None;
+            row.recording_expires_at = None;
+            row.provider_recording_id = None;
+        })
+        .await;
+        service.handle(&account_deleted(&v)).await.unwrap();
+        // Webhook kết thúc tới sau: nhà cung cấp có bản ghi, dòng có mã của nó.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<call_entity::Model>()
+            .set(call_entity::Model::PROVIDER_RECORDING_ID, Some(format!("rec-{id}")))
+            .filter(call_entity::Model::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        v.fake.emit(id, CallStatus::Completed, Some(1), true);
+
+        service.fetch_recording(&tenant, id).await.unwrap();
+        assert!(recordings(&v).await.is_empty(), "nothing fetched");
+        assert!(!v.fake.has_recording(&format!("rec-{id}")), "deleted at the provider");
+        let row = call_row(&tenant, id).await;
+        assert_eq!(row.provider_recording_id, None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lỗi giữa chừng sau khi đã đếm lượt gọi (ở đây: không mã hoá được số vì thiếu khoá bí mật): không tạo gì nên lượt
+/// được trả lại.
+#[tokio::test]
+async fn loi_giua_chung_tra_lai_luot_goi() {
+    TestDatabase::run(async |test| {
+        let v = voice(test, true, false).await;
+        let id = start(&v.h.app, "buyer", "Gọi lại giúp mình").await;
+        let mut service = Arc::try_unwrap(with_storage(&v)).ok().unwrap();
+        service.parts.accounts = Some(Arc::new(Accounts));
+        assert!(service.parts.secret.is_none());
+        let tenant = v.h.app.default_tenant();
+        let buyer = Uuid::from_u128(BUYER);
+        let tomorrow = Timestamp::now().date_utc().succ().unwrap().start_of_day_utc()
+            + Duration::from_hours(10);
+        let new = crate::voice::callbacks::NewCallback {
+            client_id: "cb-fail".to_owned(),
+            window_start: tomorrow,
+            window_end: tomorrow + Duration::from_hours(1),
+            phone_source: "account".to_owned(),
+            recording_ack: false,
+        };
+        let failed =
+            service.request_callback(&tenant, buyer, id.parse().unwrap(), new).await.unwrap_err();
+        assert_eq!(failed.code(), "internal_error");
+        // Còn đủ 5 / 5 lượt hôm nay.
+        for _ in 0..5 {
+            service.count_call(&tenant, buyer).await.unwrap();
+        }
+        assert!(service.count_call(&tenant, buyer).await.is_err());
+    })
+    .await
+    .unwrap();
+}

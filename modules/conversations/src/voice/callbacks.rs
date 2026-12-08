@@ -132,56 +132,73 @@ impl ConversationsService {
         }
         let phone = self.verified_phone(tenant, customer).await?;
         self.count_call(tenant, customer).await?;
-        let id = Uuid::now_v7();
-        let sealed = self.seal_phone(tenant, id, &phone).await?;
-        let row = callback::Model {
-            id,
-            tenant_id: TenantKey::new(tenant.id()),
-            org_id: thread.org_id,
-            thread_id,
-            requester_user_id: Some(customer),
-            client_id: client_id.clone(),
-            phone_sealed: Some(sealed),
-            phone_masked: phone.masked(),
-            phone_source: "account".to_owned(),
-            window_start: new.window_start,
-            window_end: new.window_end,
-            recording_ack_at: (line.recording_enabled && new.recording_ack).then_some(at),
-            status: "open".to_owned(),
-            open_key: Some(thread_id.to_string()),
-            assigned_user_id: None,
-            attempts: 0,
-            last_call_id: None,
-            created_at: at,
-            updated_at: at,
-        };
-        let transaction = tenant.db().begin_write().await?;
-        // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`, mọi khoá duy nhất).
-        let inserted = transaction.insert(row.clone()).on_conflict_do_nothing([]).exec().await?;
-        if inserted == 0 {
-            transaction.rollback().await?;
-            // Không tạo gì: trả lượt vừa đếm. Lượt đếm trước khi chèn (không đếm được trong transaction ghi: trên SQLite
-            // nó chờ chính transaction này), nên hai lần gửi cùng lúc cùng `client_id` từng tốn hai lượt.
-            self.refund_call(tenant, customer).await?;
-            if let Some(existing) = self.callback_by_client(tenant, thread_id, &client_id).await? {
-                return Ok((existing, false));
+        // Lượt đếm trước khi tạo (không đếm được trong transaction ghi: trên SQLite nó chờ chính transaction này). Không
+        // tạo được yêu cầu mới — trùng `client_id`, còn yêu cầu mở, hay lỗi giữa chừng — thì trả lượt vừa đếm: hai lần
+        // gửi cùng lúc cùng `client_id` từng tốn hai lượt.
+        let created: Result<(Callback, bool), Error> = async {
+            let id = Uuid::now_v7();
+            let sealed = self.seal_phone(tenant, id, &phone).await?;
+            let row = callback::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: thread.org_id,
+                thread_id,
+                requester_user_id: Some(customer),
+                client_id: client_id.clone(),
+                phone_sealed: Some(sealed),
+                phone_masked: phone.masked(),
+                phone_source: "account".to_owned(),
+                window_start: new.window_start,
+                window_end: new.window_end,
+                recording_ack_at: (line.recording_enabled && new.recording_ack).then_some(at),
+                status: "open".to_owned(),
+                open_key: Some(thread_id.to_string()),
+                assigned_user_id: None,
+                attempts: 0,
+                last_call_id: None,
+                created_at: at,
+                updated_at: at,
+            };
+            let transaction = tenant.db().begin_write().await?;
+            // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`, mọi khoá duy nhất).
+            let inserted =
+                transaction.insert(row.clone()).on_conflict_do_nothing([]).exec().await?;
+            if inserted == 0 {
+                transaction.rollback().await?;
+                if let Some(existing) =
+                    self.callback_by_client(tenant, thread_id, &client_id).await?
+                {
+                    return Ok((existing, false));
+                }
+                return Err(Error::new(
+                    ErrorKind::Conflict,
+                    "conversations.callback_pending",
+                    "You already have a call-back request waiting.",
+                ));
             }
-            return Err(Error::new(
-                ErrorKind::Conflict,
-                "conversations.callback_pending",
-                "You already have a call-back request waiting.",
+            let event = events::CallbackRequested(Changed::created(
+                callback_snapshot(&row),
+                audience(&thread),
             ));
+            let subject = events::thread_subject(thread_id);
+            self.parts
+                .outbox
+                .record(&transaction, tenant, Actor::user(customer), subject, &event)
+                .await?;
+            transaction.commit().await?;
+            tracing::info!(callback_id = %id, phone = %row.phone_masked, "call-back requested");
+            Ok((row, true))
         }
-        let event =
-            events::CallbackRequested(Changed::created(callback_snapshot(&row), audience(&thread)));
-        let subject = events::thread_subject(thread_id);
-        self.parts
-            .outbox
-            .record(&transaction, tenant, Actor::user(customer), subject, &event)
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(callback_id = %id, phone = %row.phone_masked, "call-back requested");
-        Ok((row, true))
+        .await;
+        if !matches!(created, Ok((_, true)))
+            && let Err(error) = self.refund_call(tenant, customer).await
+        {
+            tracing::warn!(
+                code = error.code(),
+                "a call-back request that created nothing kept its call"
+            );
+        }
+        created
     }
 
     async fn callback_by_client(

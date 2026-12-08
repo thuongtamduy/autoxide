@@ -466,3 +466,67 @@ async fn ban_nhap_ai_thay_cau_hoi_vua_gui() {
     .await
     .unwrap();
 }
+
+/// Nhân viên trả lời, và job trả lời tự động chạy đúng lúc tin của nhân viên đã chèn mà chưa commit: job phải chờ
+/// (dòng cuộc trò chuyện đã khoá trước khi chèn) rồi thấy tin của nhân viên, không chen tin tự động vào sau. Kịch bản
+/// chỉ tách bạch trên Postgres; trên SQLite hai lệnh ghi luôn nối tiếp nhau.
+#[tokio::test]
+async fn tra_loi_tu_dong_cho_tin_nhan_vien_chua_commit() {
+    use crate::messages::NewMessage;
+    use crate::pause::PAUSE;
+    TestDatabase::run(async |test| {
+        let h = harness_with(test, true, |builder| builder).await;
+        let decision = autoxide_support::api::ReplyDecision::Send {
+            text: "Shop mở cửa 8:00.".to_owned(),
+            source: autoxide_support::api::AutoSource::Macro(Uuid::now_v7()),
+        };
+        *h.responder.decision.lock().unwrap() = Some(decision);
+        let id = start(&h.app, "buyer", "Mấy giờ mở cửa?").await;
+        let thread_id: Uuid = id.parse().unwrap();
+        let tenant = h.app.default_tenant();
+        let agent = Principal::new(
+            Uuid::from_u128(AGENT),
+            ["conversations.read".to_owned(), "conversations.reply".to_owned()],
+        )
+        .in_tenant(tenant.id());
+        let pause = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let service = service_of();
+        let reply = NewMessage {
+            body: "Mình trả lời đây".to_owned(),
+            client_id: "agent-1".to_owned(),
+            media_ids: Vec::new(),
+        };
+        let send = PAUSE.scope(
+            pause.clone(),
+            service.send(&tenant, crate::service::Viewer::Staff(&agent), thread_id, reply),
+        );
+        let race = async {
+            // Tin của nhân viên đã chèn, transaction còn mở: chạy job trả lời tự động, cho nó thời gian chen vào.
+            pause.0.notified().await;
+            let worker = run_jobs(&h.app);
+            tokio::pin!(worker);
+            let raced =
+                tokio::time::timeout(std::time::Duration::from_millis(500), &mut worker).await;
+            pause.1.notify_one();
+            if raced.is_err() {
+                worker.await;
+            }
+        };
+        let (sent, ()) = tokio::join!(send, race);
+        sent.unwrap();
+        run_jobs(&h.app).await;
+        let rows = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::message::Model>()
+            .filter(crate::entity::message::Model::THREAD_ID.eq(thread_id))
+            .order_asc(crate::entity::message::Model::ID)
+            .all()
+            .await
+            .unwrap();
+        let kinds: Vec<&str> = rows.iter().map(|row| row.author_kind.as_str()).collect();
+        assert_eq!(kinds, ["customer", "agent"], "no automatic reply after the agent's");
+    })
+    .await
+    .unwrap();
+}

@@ -21,3 +21,10 @@
   - Unread notifications and call-back expiry see the latest rows.
 - Module `conversations`: two call-back requests sent at the same time with the same `client_id` cost one call of
   `AUTOXIDE_CONVERSATIONS_CALLS_PER_DAY`, not two; a request that creates nothing gives its call back.
+- Module `conversations`: an automatic reply no longer lands after an agent's reply sent at the same moment
+  (Postgres): sending a message locks the conversation before adding the message.
+- Module `conversations`: the recording of an account deleted while its call was fetched, or still going on, is no
+  longer kept. A copy fetched meanwhile is deleted from the file store; a recording that arrives later is deleted at
+  the voice provider without being fetched.
+- Module `conversations`: a call-back request that fails after counting the customer's daily calls gives the call
+  back.

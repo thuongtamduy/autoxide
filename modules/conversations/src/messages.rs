@@ -187,6 +187,15 @@ impl ConversationsService {
         call_id: Option<Uuid>,
         at: Timestamp,
     ) -> Result<Option<Message>, Error> {
+        // Khoá dòng cuộc trò chuyện TRƯỚC khi chèn tin: job trả lời tự động khoá cùng dòng (`FOR UPDATE`) rồi mới xét
+        // "nhân viên đã trả lời chưa". Khoá sau (ở lệnh `UPDATE` dưới) thì trên Postgres job chen được vào giữa lệnh
+        // chèn và lệnh cập nhật, không thấy tin chưa commit, và tin tự động nằm sau tin của nhân viên.
+        connection
+            .find::<Thread>()
+            .for_update()
+            .filter(thread::Model::ID.eq(thread.id))
+            .one()
+            .await?;
         let row = message::Model {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -215,6 +224,8 @@ impl ConversationsService {
         if inserted == 0 {
             return Ok(None);
         }
+        #[cfg(test)]
+        crate::pause::point().await;
         let plus_one = |column| column + Expr::value(1);
         let mut update = connection
             .update::<Thread>()

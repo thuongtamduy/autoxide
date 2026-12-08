@@ -212,23 +212,50 @@ impl ConversationsService {
         }
         let provider = self.provider(&row.provider).ok_or_else(super::lines::voice_unavailable)?;
         if row.recording_ref.is_none() {
+            // Cuộc trò chuyện đã mất người mua (tài khoản bị xoá khi cuộc gọi còn đang diễn ra) hay đã bị xoá theo hạn
+            // lưu: không tải bản ghi về — xoá ở nhà cung cấp và bỏ dấu vết.
+            let owner = tenant
+                .db()
+                .read_latest()
+                .find::<thread::Model>()
+                .filter(thread::Model::ID.eq(row.thread_id))
+                .one()
+                .await?
+                .and_then(|thread| thread.customer_user_id);
+            if owner.is_none() {
+                provider.delete_recording(tenant.id(), &provider_id).await?;
+                let transaction = tenant.db().begin_write().await?;
+                clear_recording(&transaction, call_id).await?;
+                return transaction.commit().await;
+            }
             // Ngoài transaction ghi: tải từ nhà cung cấp, ghi vào nơi lưu.
             let content = provider.fetch_recording(tenant.id(), &provider_id).await?;
             let key = key_of(call_id);
-            self.store(tenant)?.put(&key, content).await?;
+            let store = self.store(tenant)?;
+            store.put(&key, content).await?;
+            #[cfg(test)]
+            crate::pause::point().await;
             let ended = row.ended_at.unwrap_or_else(now);
             let expires = ended
                 + Duration::from_hours(24 * (i64::from(self.config.recording_retention_days)));
             let transaction = tenant.db().begin_write().await?;
-            transaction
+            // Chỉ khi dòng vẫn chờ tải đúng bản ghi này: tài khoản bị xoá giữa lúc tải và lúc ghi (bản ghi đã bị xoá ở
+            // nhà cung cấp, cột đã dọn) thì không gắn bản vừa tải vào dòng — xoá nó khỏi nơi lưu.
+            let stored = transaction
                 .update::<Call>()
-                .set(call::Model::RECORDING_REF, Some(key))
+                .set(call::Model::RECORDING_REF, Some(key.clone()))
                 .set(call::Model::RECORDING_EXPIRES_AT, Some(expires))
                 .set(call::Model::UPDATED_AT, now())
                 .filter(call::Model::ID.eq(call_id))
+                .filter(call::Model::PROVIDER_RECORDING_ID.eq(Some(provider_id.clone())))
+                .filter(call::Model::RECORDING_REF.is_null())
                 .exec()
                 .await?;
             transaction.commit().await?;
+            if stored == 0 {
+                store.delete(&key).await?;
+                return Ok(());
+            }
         }
         // Đã lưu về: xoá ở nhà cung cấp (xoá lại cái đã xoá vẫn thành công).
         provider.delete_recording(tenant.id(), &provider_id).await?;
