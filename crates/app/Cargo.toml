@@ -79,6 +79,9 @@ uuid.workspace = true
 
 
 # jemalloc chỉ ở binary chính thức (`main.rs`); không có bản cho Windows MSVC.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 tikv-jemallocator.workspace = true
 

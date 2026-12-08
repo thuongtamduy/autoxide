@@ -60,7 +60,11 @@ pub(crate) async fn open_checked(
     // khi xong nên không có): lỗ hổng RUSTSEC-2026-0459 của SQLite đóng gói chỉ khai thác được qua một file `-wal` do
     // kẻ tấn công chuẩn bị.
     let copy = scratch.join(DATABASE_FILE);
-    std::fs::copy(directory.join(DATABASE_FILE), &copy)
+    let mut original = open_regular(&directory.join(DATABASE_FILE))
+        .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
+    let mut target = std::fs::File::create(&copy)
+        .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
+    std::io::copy(&mut original, &mut target)
         .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
     let source = open_sqlite(&copy, migrator).await.map_err(describe)?;
     // Xem CHÍNH bản sao (không phải database đang cấu hình): module tắt có bảng trong bản backup thì bảng của nó cũng
@@ -219,6 +223,29 @@ impl FileIdentity {
 
 /// Các file thường của `files/` (đường dẫn tương đối → danh tính lúc kiểm).
 pub(crate) type Inventory = std::collections::BTreeMap<std::path::PathBuf, FileIdentity>;
+
+/// Mở file của bản backup để đọc, từ chối nếu không phải file thường. Trên unix mở bằng `O_NONBLOCK`: mở FIFO chỉ
+/// đọc kiểu thường chặn mãi tới khi có bên ghi, nên một file bị tráo thành FIFO sau lúc kiểm (hay `database.sqlite` là
+/// FIFO) làm restore treo; mở không chặn thì trả ngay, rồi `fstat` trên chính file đã mở loại nó. Cờ này không ảnh
+/// hưởng đọc file thường.
+pub(crate) fn open_regular(path: &Path) -> Result<std::fs::File, String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let metadata = file.metadata().map_err(|error| format!("{}: {error}", path.display()))?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "{} is not a regular file; a backup made by `autoxide backup` holds only files",
+            path.display()
+        ));
+    }
+    Ok(file)
+}
 
 /// Mọi file thường trong `directory` (thư mục không có: rỗng). Symlink, file đặc biệt, tên không làm khoá của kho được,
 /// hay đường dẫn nằm trong chỗ của bản backup theo lịch (`kernel/backups/`, bản backup không bao giờ chép nó) thì từ
