@@ -227,10 +227,8 @@ impl RequestAuthenticator {
         user_id: uuid::Uuid,
         facts: Option<&RequestFacts>,
     ) -> Result<Option<Principal>, Error> {
-        let found = match facts {
-            Some(facts) => self.roles.user_principal_at(tenant, user_id, facts).await?,
-            None => self.roles.user_principal(tenant, user_id).await?,
-        };
+        // Bản vừa commit: tài khoản bị khoá hay hạ quyền ngay trước lần chạy phải có hiệu lực ở chính lần chạy đó.
+        let found = self.roles.latest_user_principal(tenant, user_id, facts).await?;
         let principal = found.and_then(|(user, principal)| {
             (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
                 .then_some(principal)
