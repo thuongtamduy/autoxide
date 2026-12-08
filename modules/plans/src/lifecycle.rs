@@ -29,7 +29,7 @@ use crate::service::{
 
 mod payments;
 mod proration;
-mod reminders;
+pub(crate) mod reminders;
 mod renewals;
 mod self_service;
 

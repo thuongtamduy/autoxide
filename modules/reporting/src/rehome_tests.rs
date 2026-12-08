@@ -162,3 +162,50 @@ async fn doi_kho_doc_ban_moi_nhat_khi_ban_sao_tre() {
     .await
     .unwrap();
 }
+
+/// Lượt tách: nhánh đi theo khách mới đọc trong transaction ghi nhật ký (bản mới nhất). Cây của khách nhận ghi sau khi bản
+/// sao đọc ngừng theo kịp vẫn chọn đúng số liệu của nhánh để dời.
+#[tokio::test]
+async fn tach_doc_cay_nut_ban_moi_nhat_khi_ban_sao_tre() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let sales = Sales::default();
+        let app = TestApp::builder(test)
+            .tenant("a")
+            .tenant("b")
+            .module(sales.clone())
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let reporting = reporting(&app);
+        let (branch, shop) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
+        sales.sell(&a, Some(shop), Money::new(1000, Currency::VND)).await;
+        sales.sell(&a, None, Money::new(5, Currency::VND)).await;
+        settle(&app, &reporting).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        // Cây của khách nhận (nhánh `branch` > `shop`) ghi sau khi bản sao đọc đã đóng băng.
+        let write = autoxide_testkit::all_tenants(b.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, b.id()).await.unwrap();
+        OrgTree::insert(&write, b.id(), branch, root, 8).await.unwrap();
+        OrgTree::insert(&write, b.id(), shop, branch, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let split: Rehome = serde_json::from_value(json!({
+            "relocation_id": Uuid::now_v7(),
+            "kind": "split",
+            "source_tenant_id": a.id().as_uuid(),
+            "target_tenant_id": b.id().as_uuid(),
+            "org_id": branch.as_uuid(),
+            "from_root": a.id().as_uuid(),
+            "to_root": b.id().as_uuid(),
+        }))
+        .unwrap();
+        assert_eq!(reporting.rehome(&b, &split).await.unwrap(), 2);
+        let left = a.db().read_latest().find::<FactRow>().all().await.unwrap();
+        assert_eq!(left.len(), 2, "the facts outside the branch stay");
+        assert!(left.iter().all(|fact| fact.org_id != shop.as_uuid()));
+    })
+    .await
+    .unwrap();
+}

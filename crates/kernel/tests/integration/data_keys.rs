@@ -358,6 +358,23 @@ async fn khoa_gan_voi_mot_khach() {
         assert_eq!(ids, [first.id()]);
         assert_eq!(theirs.all("audit.chain", KeyKind::Chain).await.unwrap().len(), 2);
 
+        // `for_tenant` gắn đúng khách của ngữ cảnh (không phải khách mặc định): cùng khoá như qua handle quét.
+        let third = TenantId::from_uuid(uuid::Uuid::now_v7());
+        let context = autoxide_kernel::tenancy::TenantContext::new(
+            third,
+            "third".to_owned(),
+            "Third".to_owned(),
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            database.clone(),
+        );
+        let bound = keys.for_tenant(&context);
+        assert_eq!(bound.tenant(), third);
+        let own = bound.active("audit.chain", KeyKind::Chain).await.unwrap();
+        assert_ne!(own.id(), first.id());
+        let swept = keys.in_sweep(&sweep, third).active("audit.chain", KeyKind::Chain).await;
+        assert_eq!(swept.unwrap().id(), own.id());
+
         // Nghỉ khoá qua handle của khách này chỉ nghỉ khoá của nó.
         assert_eq!(mine.retire("audit.chain", KeyKind::Chain, Some(1)).await.unwrap(), 1);
         let still = theirs.active("audit.chain", KeyKind::Chain).await.unwrap();

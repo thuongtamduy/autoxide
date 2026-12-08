@@ -307,3 +307,64 @@ async fn job_ky_checkpoint_doc_ban_moi_nhat() {
     .await
     .unwrap();
 }
+
+/// Hai khách (khách nền tảng và khách `b`): job ký checkpoint mở đúng khách của từng chuỗi và ký bằng khoá của chính
+/// khách đó — checkpoint của `b` nêu `b`, đúng đầu chuỗi của `b`, ký bằng khoá ký của `b` (không phải của khách nền tảng).
+#[tokio::test]
+async fn job_ky_checkpoint_dung_khach_dung_khoa() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    use autoxide_kernel::unstable::security::DataKeys;
+    TestDatabase::run(async |test| {
+        let app = autoxide_testkit::TestApp::builder(test)
+            .tenant("b")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
+        let keys = (*app.api::<DataKeys>().unwrap()).clone();
+        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        for (tenant, count) in [(&platform, 1), (&b, 3)] {
+            for index in 0..count {
+                let event = autoxide_kernel::event::Delivered::new(
+                    tenant.clone(),
+                    "auth",
+                    "auth.user_updated".to_owned(),
+                    json!({"after": {"name": format!("n{index}")}}),
+                );
+                recorder.handle(&event).await.unwrap();
+            }
+        }
+        let (_scratch, anchor) = scratch();
+        let manifest = crate::chain::tests::manifest();
+        let job = AnchorJob {
+            anchors: Anchors {
+                connector: autoxide_kernel::module::Later::ready(None),
+                directory: Some(anchor.clone()),
+            },
+            keys: keys.clone(),
+            tenants: app.tenant_directory(&manifest),
+        };
+        let context = JobContext::for_database(
+            app.database().clone(),
+            ANCHOR_JOB,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&manifest);
+        job.run(&context).await.unwrap();
+
+        let saved = anchor.checkpoints(b.id()).await.unwrap();
+        assert_eq!(saved.iter().map(|checkpoint| checkpoint.sequence).collect::<Vec<_>>(), [3]);
+        assert_eq!(saved[0].tenant, b.id());
+        let own = keys.for_tenant(&b).all(SIGN_PURPOSE, KeyKind::Sign).await.unwrap();
+        assert!(own.iter().any(|key| saved[0].is_signed_by(key)));
+        let platform_keys =
+            keys.for_tenant(&platform).all(SIGN_PURPOSE, KeyKind::Sign).await.unwrap();
+        assert!(!platform_keys.iter().any(|key| saved[0].is_signed_by(key)));
+        let mine = anchor.checkpoints(platform.id()).await.unwrap();
+        assert_eq!(mine.iter().map(|checkpoint| checkpoint.sequence).collect::<Vec<_>>(), [1]);
+    })
+    .await
+    .unwrap();
+}

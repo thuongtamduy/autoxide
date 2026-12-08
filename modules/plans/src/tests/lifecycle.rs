@@ -618,3 +618,54 @@ async fn lenh_ghi_tra_ket_qua_vua_ghi_khi_ban_sao_tre() {
     .await
     .unwrap();
 }
+
+/// Hai lượt nhắc chồng nhau cùng giành một mốc của một kỳ: đúng một lượt giành được (và gửi), mốc ghi một lần.
+#[tokio::test]
+async fn hai_luot_nhac_dong_thoi_chi_mot_luot_gianh_moc() {
+    use crate::entity::billing_period;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        assign_unpaid(&app, &pro, false).await;
+        let every = autoxide_testkit::all_tenants(app.registry().control());
+        let period =
+            every.read_latest().find::<billing_period::Model>().one().await.unwrap().unwrap();
+        let claim = crate::lifecycle::reminders::claim_reminder;
+        let (first, second) =
+            tokio::join!(claim(&every, &period, "overdue"), claim(&every, &period, "overdue"));
+        let won = [first.unwrap(), second.unwrap()].into_iter().flatten().count();
+        assert_eq!(won, 1);
+        let stored = every
+            .read_latest()
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::ID.eq(period.id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.reminders, r#"["overdue"]"#);
+        // Lượt sau đọc lại kỳ: mốc đã có, không giành lại.
+        assert!(claim(&every, &stored, "overdue").await.unwrap().is_none());
+    })
+    .await
+    .unwrap();
+}
+
+/// Danh sách khách gần chạm hạn mức (lọc danh sách khách của kernel, báo sau đối soát) đọc bản mới nhất: lượng dùng
+/// vượt 80% sau khi bản sao đọc ngừng theo kịp vẫn được thấy.
+#[tokio::test]
+async fn gan_cham_han_muc_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let app = super::app_with(test, super::Demo::default()).await;
+        let acme = super::limited(&app, 10).await;
+        super::handle(&app).reserve(acme, &super::ITEMS, 1, "demo.item:one").await.unwrap();
+        test.freeze_reads(app.database()).await.unwrap();
+        super::sql(&app, "UPDATE plans_usage SET used = 9 WHERE limit_key = 'demo.items'").await;
+        let near = super::handle(&app).tenants_near_limit().await.unwrap();
+        assert_eq!(near, [acme]);
+    })
+    .await
+    .unwrap();
+}

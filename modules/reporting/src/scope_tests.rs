@@ -307,3 +307,42 @@ async fn do_tre_va_loai_so_lieu_phan_trang() {
     .await
     .unwrap();
 }
+
+/// Người quản lý báo cáo của cây chỉ đẩy lại số liệu của khách trong cây mình: nêu khách lạ (ngoài cây) là 404
+/// `reporting.tenant_not_found`, số liệu cục bộ của khách lạ không bị đổi.
+#[tokio::test]
+async fn day_lai_khach_ngoai_cay_la_404_va_khong_doi_gi() {
+    use crate::entity::LocalFactRow;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let fixture = fixture(test).await;
+        let pending = async |tenant: &TenantContext| {
+            let read = tenant.db().read_latest();
+            let rows = read.find::<LocalFactRow>().all().await.unwrap();
+            rows.iter().filter(|row| row.forwarded_at.is_none()).count()
+        };
+        assert_eq!(pending(&fixture.stranger).await, 0);
+        let rebuild = async |tenant: &TenantContext| {
+            let body = json!({"tenant_id": tenant.id().as_uuid()});
+            let response = fixture
+                .app
+                .post("/api/v1/reporting/rebuild")
+                .token("manager")
+                .json(body)
+                .send()
+                .await
+                .unwrap();
+            (response.status_code().as_u16(), response.json())
+        };
+        let (status, body) = rebuild(&fixture.stranger).await;
+        assert_eq!(status, 404, "{body}");
+        assert_eq!(body["code"], "reporting.tenant_not_found");
+        assert_eq!(pending(&fixture.stranger).await, 0, "the stranger's facts are untouched");
+        // Khách trong cây: được.
+        let (status, body) = rebuild(&fixture.shop_a).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(pending(&fixture.shop_a).await > 0);
+    })
+    .await
+    .unwrap();
+}
