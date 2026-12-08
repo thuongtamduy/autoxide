@@ -121,6 +121,10 @@ impl SmsReceipt {
 }
 
 /// An SMS sending provider.
+///
+/// The module that implements it sends personal data to a party outside the installation: it also registers a
+/// [`DataProcessors`](crate::privacy::DataProcessors) that names that party, per tenant, so the tenant's register of
+/// processors (and cross-border transfer check) sees it.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]

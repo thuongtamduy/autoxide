@@ -59,7 +59,8 @@ impl DataProcessors for MailProcessors {
             Processor::new("mail.smtp", host, ProcessorService::Mail)
                 .data([data_kind::EMAIL, data_kind::NAME, data_kind::FREE_TEXT])
                 .subjects(["customers", "staff", "subscribers"])
-                .country(country.as_deref()),
+                .country(country.as_deref())
+                .purpose("Sending the tenant's mail (account, order and marketing messages)"),
         ])
     }
 }

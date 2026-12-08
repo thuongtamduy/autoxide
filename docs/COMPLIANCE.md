@@ -290,22 +290,35 @@ not handle yet. Until they are done, the deployer covers them:
   staff across borders, and data given to sign contracts or carry out cross-border shipping, logistics, money
   transfer, payment, hotel, visa or scholarship procedures (Decree Article 17.3).
   - **The register of processors.** Every module that sends personal data out declares it for each tenant: the AI
-    provider (`ai`), the mail server (`mail`, the tenant's own SMTP server when set), S3 file storage (`files`),
+    provider (`ai`), the mail server (`mail`, the tenant's own SMTP server when set), S3 file storage or the
+    placement's own file store when the tenant's placement has one (`files`, with the placement's country —
+    `autoxide placement country`; unknown counts as abroad),
     carriers with an active account (`shipping`), the SePay e-invoice account (`einvoice_sepay`), webhook endpoints
     (`webhooks`) and tracking tags (`compliance`). `GET /api/v1/compliance/processors` lists them with their country
     and `abroad`; a country that is not known counts as abroad. Set the country where the server cannot know it:
     `AUTOXIDE_AI_COUNTRY`, `AUTOXIDE_EMBEDDING_COUNTRY` (Anthropic, OpenAI, Gemini, OpenRouter and Voyage AI are
     known: `US`), `AUTOXIDE_MAIL_SMTP_COUNTRY`, the tenant setting `mail.connection.smtp.country`,
     `AUTOXIDE_FILES_S3_COUNTRY` (Amazon S3 counts as `US`: the provider is a US company). The tenant can declare a
-    country or an exception per processor with `PUT /api/v1/compliance/processors/{key}`, and answers for it. Not yet
-    in the register: SMS (phone codes go through `auth`), payment gateways (MoMo, SePay payments) and a placement's
-    own file storage (the shared one is listed instead) — add them as recipients of their purposes.
+    country, an exception or the first transfer per processor with `PUT /api/v1/compliance/processors/{key}`, and
+    answers for it; overriding a country the module knows needs a `note` saying why. A declaration is tied to the
+    party and country the module named when it was made: when the module names another one (another AI provider,
+    mail server, webhook address or file store), the declaration stops applying (`declaration_stale`,
+    `stale_reason = processor_changed`) and `autoxide doctor` asks to declare again; an exception the legal rule in
+    force no longer lists stops applying too (`exemption_not_allowed`). Not yet in the register: SMS (phone codes go
+    through `auth`), payment gateways (MoMo, SePay payments) — add them as recipients of their purposes. The
+    operator's own services (an OpenTelemetry collector set with `OTEL_EXPORTER_OTLP_ENDPOINT`, log shipping,
+    backups) are processors of the operator, not of a tenant: the operator lists them in its own register.
   - **Filing.** `GET /api/v1/compliance/transfer-assessment` drafts what the server knows of Form 09 (kinds of
     transfer and data, groups of people, recipients abroad, when the filing is due). Record each submission with
-    `POST /api/v1/compliance/transfer-filings`; a processor counts as filed until it changes. A daily snapshot keeps
-    when each processor was first seen (the start of the 60 days — the day it was configured, at or before the first
-    transfer) and when it last changed. `autoxide doctor` (`compliance.cross_border`) warns about recipients abroad
-    with no filing after their last change, with the due date. The numbers are the legal rule
+    `POST /api/v1/compliance/transfer-filings`; a processor counts as filed until it changes (the first snapshot is
+    not a change: a filing made before it still counts). A daily snapshot keeps when each processor was first seen and
+    when it last changed. First seen is **not** the first transfer: a processor seen at the tenant's first snapshot
+    (an upgraded server, a tenant older than this feature) may have received data long before, so it is marked
+    `first_transfer_unknown` — the filing may already be overdue. Declare `first_transfer_at` when you know it: the
+    due date then counts from it; otherwise from first seen. Before the first snapshot there is no due date.
+    `autoxide doctor` (`compliance.cross_border`) warns about recipients abroad with no filing after their last
+    change (with the due date, or that the first transfer is unknown), declarations that no longer apply and
+    countries the tenant declared against the module's. The numbers and form names are the legal rule
     `privacy.cross_border`.
 
 ### Data residency

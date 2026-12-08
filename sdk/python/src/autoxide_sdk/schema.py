@@ -5582,6 +5582,9 @@ class ComplianceProcessor(TypedDict):
     #: Kinds of personal data it receives, e.g. `email`, `free_text`.
     data: list[str]
 
+    #: Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.
+    declaration_stale: bool
+
     #: Country the tenant declared; replaces `module_country`.
     declared_country: NotRequired[str | None]
 
@@ -5591,11 +5594,20 @@ class ComplianceProcessor(TypedDict):
     #: Whether a recorded filing names it, made after its last change.
     filed: bool
 
-    #: When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.
+    #: When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
+    #: daily snapshot when the tenant declared no first transfer.
     filing_due_at: NotRequired[str | None]
 
-    #: When the register first saw it (the daily snapshot); `null`: not recorded yet.
+    #: When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.
     first_seen_at: NotRequired[str | None]
+
+    #: When the first transfer happened, as the tenant declared; the filing is due from it.
+    first_transfer_at: NotRequired[str | None]
+
+    #: Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
+    #: may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
+    #: the filing.
+    first_transfer_unknown: bool
 
     #: `<module>.<name>`, e.g. `ai.text`.
     key: str
@@ -5608,8 +5620,16 @@ class ComplianceProcessor(TypedDict):
 
     note: NotRequired[str | None]
 
+    #: What the data is sent for, as the module states it; `null`: not stated.
+    purpose: NotRequired[str | None]
+
     #: `ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.
     service: str
+
+    #: `processor_changed` (the module now names another party or country than when the tenant declared: nothing
+    #: of the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared
+    #: exception: the exception does not apply); `null` when the declaration applies or there is none.
+    stale_reason: NotRequired[str | None]
 
     #: Whose data, e.g. `customers`.
     subjects: list[str]
@@ -5627,7 +5647,12 @@ class ComplianceProcessorDeclarationRequest(TypedDict):
     #: An exception of the legal rule `privacy.cross_border` that applies, e.g. `contract_logistics_payment`.
     exemption: NotRequired[str | None]
 
-    #: Why, for the record (at most 2000 characters).
+    #: When personal data was first sent to this party (RFC 3339), if known: the filing is due from it instead of
+    #: when the register first saw the party.
+    first_transfer_at: NotRequired[str | None]
+
+    #: Why, for the record (at most 2000 characters). Required when `country` differs from the country the module
+    #: knows.
     note: NotRequired[str | None]
 
 
@@ -6220,8 +6245,12 @@ class ComplianceTransferAssessment(TypedDict):
     #: Reminder that a legal professional should review it.
     disclaimer: str
 
-    #: Earliest due date among recipients without a filing; `null`: nothing due.
+    #: Earliest due date among recipients without a filing; `null`: nothing due (or not known yet).
     filing_due_at: NotRequired[str | None]
+
+    #: Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may
+    #: already be overdue.
+    first_transfer_unknown: bool
 
     generated_at: str
 
@@ -6232,6 +6261,9 @@ class ComplianceTransferAssessment(TypedDict):
 
     #: Legal basis of the rule used.
     legal_basis: NotRequired[str | None]
+
+    #: Purposes of the transfers, as the modules state them.
+    purposes: list[str]
 
     #: Form 09 part B.II: the parties abroad that receive data, not exempt.
     recipients: list[ComplianceProcessor]
@@ -6250,7 +6282,7 @@ class ComplianceTransferFiling(TypedDict):
 
     id: str
 
-    #: `initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).
+    #: `initial` (first submission) or `update`.
     kind: str
 
     note: NotRequired[str | None]

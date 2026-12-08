@@ -18,15 +18,19 @@ use serde_json::{Value, json};
 use crate::entity::processor;
 use crate::tests::{call, run_jobs};
 
-/// Bên xử lý module giả khai: đổi được giữa các bước của test. Khách `shop` có thêm một bên riêng.
+/// Bên xử lý module giả khai: đổi được giữa các bước của test. Khách `shop` có thêm một bên riêng; bật `1` thì module
+/// lỗi khi hỏi bên của `shop`.
 #[derive(Clone, Default)]
-struct Vendors(Arc<Mutex<Vec<Processor>>>);
+struct Vendors(Arc<Mutex<Vec<Processor>>>, Arc<std::sync::atomic::AtomicBool>);
 
 #[autoxide_kernel::async_trait]
 impl DataProcessors for Vendors {
     async fn processors(&self, tenant: &TenantContext) -> Result<Vec<Processor>, Error> {
         let mut all = self.0.lock().unwrap().clone();
         if tenant.slug() == "shop" {
+            if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Error::internal("the vendor module is down for shop"));
+            }
             all.push(
                 Processor::new("vendor.shop_only", "shop.example", ProcessorService::Other)
                     .country(Some("SG")),
@@ -120,6 +124,10 @@ async fn so_ben_xu_ly_khai_bao_va_ho_so() {
         let vendors = Vendors::default();
         *vendors.0.lock().unwrap() = vec![ai(), sms(), storage()];
         let app = app(test, &vendors).await;
+        // Chưa chụp lần nào: chưa có hạn (không tính trôi theo bây giờ); doctor vẫn nêu.
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        assert!(by_key(&listed, "vendor.ai")["filing_due_at"].is_null(), "{listed}");
+        snapshot(&app).await;
 
         let (status, _) = call(&app, "GET", "/processors", "alice", None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -135,6 +143,8 @@ async fn so_ben_xu_ly_khai_bao_va_ho_so() {
             (Some(true), Some(false))
         );
         assert!(found["filing_due_at"].is_string(), "{found}");
+        // Thấy ở lần chụp đầu của khách: lần chuyển đầu không biết.
+        assert_eq!(found["first_transfer_unknown"], true, "{found}");
         let found = by_key(&listed, "vendor.sms");
         assert_eq!(found["abroad"], false);
         assert!(found["filing_due_at"].is_null());
@@ -357,6 +367,218 @@ async fn ban_sao_doc_tre_khong_lam_sai_ket_qua_ghi() {
         .await;
         assert_eq!(status, StatusCode::CREATED, "{filed}");
         assert_eq!(filed["data"]["processor_keys"], json!(["vendor.ai"]), "{filed}");
+    })
+    .await
+    .unwrap();
+}
+
+fn at(raw: &str) -> autoxide_kernel::time::Timestamp {
+    raw.parse().unwrap()
+}
+
+#[tokio::test]
+async fn quy_tac_that_cua_goi_vn_theo_ba_moc() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai()];
+        let app = app(test, &vendors).await;
+        let rules = app.api::<dyn crate::api::ComplianceRules>().unwrap();
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+        // Trước 01/01/2026 (Luật 91/2025 chưa hiệu lực): không có nghĩa vụ.
+        let before = rules
+            .effective(tenant, "privacy.cross_border", at("2025-12-31T00:00:00Z"))
+            .await
+            .unwrap();
+        assert!(before.is_none());
+        // Giữa năm 2026: bản 1 (cơ quan trả kết quả 15 ngày); sau 15/11/2026 (NĐ 392/2026): bản 2 (11 ngày làm việc).
+        let middle = rules
+            .effective(tenant, "privacy.cross_border", at("2026-06-01T00:00:00Z"))
+            .await
+            .unwrap()
+            .unwrap();
+        let after = rules
+            .effective(tenant, "privacy.cross_border", at("2026-11-20T00:00:00Z"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((middle.version, middle.body["review_working_days"].as_i64()), (1, Some(15)));
+        assert_eq!((after.version, after.body["review_working_days"].as_i64()), (2, Some(11)));
+        for rule in [&middle, &after] {
+            assert_eq!(
+                (rule.body["filing_days"].as_i64(), rule.body["update_months"].as_i64()),
+                (Some(60), Some(6))
+            );
+        }
+
+        // Hạn qua API theo quy tắc đang hiệu lực: lần đầu thấy + 60 ngày.
+        snapshot(&app).await;
+        let first_seen = rows(&app).await[0].first_seen_at;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.ai");
+        assert_eq!(
+            crate::privacy_tests::at(&found["filing_due_at"]),
+            first_seen + autoxide_kernel::time::Duration::from_hours(24 * 60),
+            "{found}"
+        );
+        // Đã nộp; bên đổi sau đó → hạn cập nhật là mốc 6 tháng kể từ lần nộp đầu.
+        let submitted = at("2026-01-10T00:00:00Z");
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/transfer-filings",
+            "admin",
+            Some(json!({"kind": "initial", "submitted_at": submitted.to_rfc3339()})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        *vendors.0.lock().unwrap() = vec![ai().country(Some("SG"))];
+        snapshot(&app).await;
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.ai");
+        let mut mark = submitted;
+        while mark < rows(&app).await[0].changed_at {
+            mark = mark.checked_add_months(6).unwrap();
+        }
+        assert_eq!(crate::privacy_tests::at(&found["filing_due_at"]), mark, "{found}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khai_bao_gan_voi_ben_nhan_va_lan_chuyen_dau() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai(), storage()];
+        let app = app(test, &vendors).await;
+        snapshot(&app).await;
+
+        // Đè nước module đã biết (`US`) phải có ghi chú.
+        let (status, problem) =
+            call(&app, "PUT", "/processors/vendor.ai", "admin", Some(json!({"country": "VN"})))
+                .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "note", "{problem}");
+        let body = json!({"country": "VN", "note": "The contract keeps processing in Vietnam."});
+        let (status, declared) =
+            call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{declared}");
+        assert_eq!(declared["data"]["abroad"], false);
+        let doctor = || async {
+            app.modules()
+                .checks()
+                .into_iter()
+                .find(|(module, check)| *module == "compliance" && check.name == "cross_border")
+                .unwrap()
+                .1
+                .run()
+                .await
+        };
+        let finding = doctor().await;
+        assert!(
+            finding.message.contains("the tenant declared VN, the module knows US"),
+            "{finding:?}"
+        );
+
+        // Khai nước cho kho chưa biết nước; rồi module đổi kho (sang nơi khác): khai báo cũ không che bên mới.
+        let (status, _) = call(
+            &app,
+            "PUT",
+            "/processors/vendor.storage",
+            "admin",
+            Some(json!({"country": "VN"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        *vendors.0.lock().unwrap() = vec![ai(), storage().country(Some("US"))];
+        let (_, listed) = call(&app, "GET", "/processors", "reader", None).await;
+        let found = by_key(&listed, "vendor.storage");
+        assert_eq!(
+            (
+                found["abroad"].as_bool(),
+                found["declaration_stale"].as_bool(),
+                found["stale_reason"].as_str()
+            ),
+            (Some(true), Some(true), Some("processor_changed")),
+            "{found}"
+        );
+        assert!(found["declared_country"].is_null(), "{found}");
+        let finding = doctor().await;
+        assert_eq!(finding.status, Status::Warning, "{finding:?}");
+        assert!(
+            finding.message.contains("s3.example: the declaration no longer applies"),
+            "{finding:?}"
+        );
+
+        // Lần chuyển đầu khách khai: hạn tính từ đó (có thể đã quá); ở tương lai thì 422.
+        let future = (autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(24))
+        .to_rfc3339();
+        let (status, problem) = call(
+            &app,
+            "PUT",
+            "/processors/vendor.storage",
+            "admin",
+            Some(json!({"first_transfer_at": future})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        let first = at("2026-02-01T00:00:00Z");
+        let (status, declared) = call(
+            &app,
+            "PUT",
+            "/processors/vendor.storage",
+            "admin",
+            Some(json!({"first_transfer_at": first.to_rfc3339()})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{declared}");
+        let found = &declared["data"];
+        assert_eq!(found["first_transfer_unknown"], false, "{found}");
+        assert_eq!(
+            crate::privacy_tests::at(&found["filing_due_at"]),
+            first + autoxide_kernel::time::Duration::from_hours(24 * 60)
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn hai_khach_khong_lan_va_doctor_khong_bi_mot_khach_che() {
+    TestDatabase::run(async |test| {
+        let vendors = Vendors::default();
+        *vendors.0.lock().unwrap() = vec![ai()];
+        let app = app(test, &vendors).await;
+        snapshot(&app).await;
+        let keys =
+            |rows: Vec<processor::Model>| rows.into_iter().map(|row| row.key).collect::<Vec<_>>();
+        assert_eq!(keys(rows(&app).await), ["vendor.ai"]);
+        let shop = app.tenant("shop").await.unwrap();
+        let of_shop = shop
+            .db()
+            .read()
+            .find::<processor::Model>()
+            .order_asc(processor::Model::KEY)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(keys(of_shop), ["vendor.ai", "vendor.shop_only"]);
+
+        // Module lỗi với `shop`: doctor vẫn nêu khách mặc định, báo lỗi của `shop`.
+        vendors.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        let finding = app
+            .modules()
+            .checks()
+            .into_iter()
+            .find(|(module, check)| *module == "compliance" && check.name == "cross_border")
+            .unwrap()
+            .1
+            .run()
+            .await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains("the vendor module is down for shop"), "{finding:?}");
+        assert!(finding.message.contains("api.example.com (US"), "{finding:?}");
     })
     .await
     .unwrap();

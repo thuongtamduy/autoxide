@@ -39,6 +39,7 @@ impl DataProcessors for WebhookProcessors {
                 )
                 .data([data_kind::NAME, data_kind::EMAIL, data_kind::PHONE, data_kind::FREE_TEXT])
                 .subjects(["customers", "staff"])
+                .purpose("Delivering events to an address the tenant chose")
             })
             .collect())
     }

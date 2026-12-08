@@ -275,20 +275,32 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
   sự xuyên biên giới, cung cấp dữ liệu để ký hợp đồng hay làm thủ tục vận chuyển xuyên biên giới, hậu cần, chuyển
   tiền, thanh toán, khách sạn, thị thực, học bổng (Nghị định Điều 17 khoản 3).
   - **Sổ bên xử lý.** Mỗi module gửi dữ liệu cá nhân ra ngoài tự khai theo từng khách: nhà cung cấp AI (`ai`), máy chủ
-    mail (`mail`, SMTP riêng của khách khi có), lưu file S3 (`files`), hãng vận chuyển có tài khoản đang bật
+    mail (`mail`, SMTP riêng của khách khi có), lưu file S3 hay kho file riêng của placement khi placement của khách có
+    (`files`, với nước của placement — `autoxide placement country`; chưa biết thì tính là nước ngoài), hãng vận chuyển
+    có tài khoản đang bật
     (`shipping`), tài khoản hoá đơn SePay (`einvoice_sepay`), địa chỉ webhook (`webhooks`), mã theo dõi (`compliance`).
     `GET /api/v1/compliance/processors` liệt kê kèm nước và `abroad`; nước chưa biết coi như nước ngoài. Đặt nước ở chỗ
     máy chủ không tự biết: `AUTOXIDE_AI_COUNTRY`, `AUTOXIDE_EMBEDDING_COUNTRY` (Anthropic, OpenAI, Gemini, OpenRouter,
     Voyage AI đã biết: `US`), `AUTOXIDE_MAIL_SMTP_COUNTRY`, cài đặt khách `mail.connection.smtp.country`,
-    `AUTOXIDE_FILES_S3_COUNTRY` (Amazon S3 tính là `US`: nhà cung cấp là công ty Mỹ). Khách khai nước hay ngoại lệ cho
-    từng bên bằng `PUT /api/v1/compliance/processors/{key}` và chịu trách nhiệm về khai báo. Chưa vào sổ: SMS (mã đăng
-    nhập đi qua `auth`), cổng thanh toán (MoMo, thanh toán SePay), nơi lưu file riêng của placement (sổ nêu nơi lưu
-    chung) — thêm chúng làm bên nhận của mục đích dùng chúng.
+    `AUTOXIDE_FILES_S3_COUNTRY` (Amazon S3 tính là `US`: nhà cung cấp là công ty Mỹ). Khách khai nước, ngoại lệ hay lần
+    chuyển đầu cho từng bên bằng `PUT /api/v1/compliance/processors/{key}` và chịu trách nhiệm về khai báo; đè nước mà
+    module đã biết phải kèm `note` nêu lý do. Khai báo gắn với bên nhận và nước module nêu lúc khai: module nêu bên
+    khác (nhà cung cấp AI, máy chủ mail, địa chỉ webhook, kho file khác) thì khai báo hết hiệu lực
+    (`declaration_stale`, `stale_reason = processor_changed`) và `autoxide doctor` nhắc khai lại; ngoại lệ mà quy tắc
+    đang hiệu lực không còn liệt kê cũng hết hiệu lực (`exemption_not_allowed`). Chưa vào sổ: SMS (mã đăng nhập đi qua
+    `auth`), cổng thanh toán (MoMo, thanh toán SePay) — thêm chúng làm bên nhận của mục đích dùng chúng. Dịch vụ riêng
+    của người vận hành (bộ thu OpenTelemetry đặt bằng `OTEL_EXPORTER_OTLP_ENDPOINT`, chuyển log, sao lưu) là bên xử lý
+    của người vận hành, không của khách: người vận hành tự ghi vào sổ của mình.
   - **Nộp hồ sơ.** `GET /api/v1/compliance/transfer-assessment` soạn nháp phần Mẫu 09 máy chủ biết (loại chuyển, loại
     dữ liệu, nhóm người, bên nhận ở nước ngoài, hạn nộp). Ghi mỗi lần nộp bằng `POST /api/v1/compliance/transfer-filings`;
-    một bên tính là đã nộp tới khi nó đổi. Bản chụp hằng ngày giữ lúc mỗi bên được thấy lần đầu (mốc 60 ngày — ngày cấu
-    hình, sớm hơn hay bằng lần chuyển đầu) và lúc đổi gần nhất. `autoxide doctor` (`compliance.cross_border`) cảnh báo
-    bên nhận ở nước ngoài chưa có hồ sơ sau lần đổi cuối, kèm hạn. Các con số là quy tắc pháp lý `privacy.cross_border`.
+    một bên tính là đã nộp tới khi nó đổi (lần chụp đầu không tính là đổi: hồ sơ nộp trước đó vẫn tính). Bản chụp hằng
+    ngày giữ lúc mỗi bên được thấy lần đầu và lúc đổi gần nhất. Lần thấy đầu **không** phải lần chuyển đầu: bên thấy ở
+    lần chụp đầu của khách (máy chủ vừa nâng cấp, khách có trước tính năng này) có thể đã nhận dữ liệu từ lâu, nên được
+    đánh dấu `first_transfer_unknown` — hồ sơ có thể đã quá hạn. Biết lần chuyển đầu thì khai `first_transfer_at`: hạn
+    tính từ đó; không thì từ lần thấy đầu. Chưa chụp lần nào thì chưa có hạn. `autoxide doctor`
+    (`compliance.cross_border`) cảnh báo bên nhận ở nước ngoài chưa có hồ sơ sau lần đổi cuối (kèm hạn, hay báo lần
+    chuyển đầu không biết), khai báo hết hiệu lực, và nước khách khai khác nước module biết. Các con số và tên mẫu là
+    quy tắc pháp lý `privacy.cross_border`.
 
 ### Nơi lưu dữ liệu
 

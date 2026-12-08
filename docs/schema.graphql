@@ -7609,6 +7609,10 @@ type ComplianceProcessor {
 	"""
 	data: [String]
 	"""
+	Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.
+	"""
+	declaration_stale: Boolean
+	"""
 	Country the tenant declared; replaces `module_country`.
 	"""
 	declared_country: String
@@ -7621,13 +7625,24 @@ type ComplianceProcessor {
 	"""
 	filed: Boolean
 	"""
-	When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.
+	When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
+	daily snapshot when the tenant declared no first transfer.
 	"""
 	filing_due_at: String
 	"""
-	When the register first saw it (the daily snapshot); `null`: not recorded yet.
+	When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.
 	"""
 	first_seen_at: String
+	"""
+	When the first transfer happened, as the tenant declared; the filing is due from it.
+	"""
+	first_transfer_at: String
+	"""
+	Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
+	may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
+	the filing.
+	"""
+	first_transfer_unknown: Boolean
 	"""
 	`<module>.<name>`, e.g. `ai.text`.
 	"""
@@ -7642,9 +7657,19 @@ type ComplianceProcessor {
 	name: String
 	note: String
 	"""
+	What the data is sent for, as the module states it; `null`: not stated.
+	"""
+	purpose: String
+	"""
 	`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.
 	"""
 	service: String
+	"""
+	`processor_changed` (the module now names another party or country than when the tenant declared: nothing
+	of the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared
+	exception: the exception does not apply); `null` when the declaration applies or there is none.
+	"""
+	stale_reason: String
 	"""
 	Whose data, e.g. `customers`.
 	"""
@@ -7679,7 +7704,13 @@ input ComplianceProcessorDeclarationRequestInput {
 	"""
 	exemption: String
 	"""
-	Why, for the record (at most 2000 characters).
+	When personal data was first sent to this party (RFC 3339), if known: the filing is due from it instead of
+	when the register first saw the party.
+	"""
+	first_transfer_at: String
+	"""
+	Why, for the record (at most 2000 characters). Required when `country` differs from the country the module
+	knows.
 	"""
 	note: String
 }
@@ -8467,9 +8498,14 @@ type ComplianceTransferAssessment {
 	"""
 	disclaimer: String
 	"""
-	Earliest due date among recipients without a filing; `null`: nothing due.
+	Earliest due date among recipients without a filing; `null`: nothing due (or not known yet).
 	"""
 	filing_due_at: String
+	"""
+	Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may
+	already be overdue.
+	"""
+	first_transfer_unknown: Boolean
 	generated_at: String
 	"""
 	Country of the tenant's legal rules; `null` when they set no cross-border rule.
@@ -8480,6 +8516,10 @@ type ComplianceTransferAssessment {
 	Legal basis of the rule used.
 	"""
 	legal_basis: String
+	"""
+	Purposes of the transfers, as the modules state them.
+	"""
+	purposes: [String]
 	"""
 	Form 09 part B.II: the parties abroad that receive data, not exempt.
 	"""
@@ -8501,7 +8541,7 @@ type ComplianceTransferFiling {
 	created_at: String
 	id: ID
 	"""
-	`initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).
+	`initial` (first submission) or `update`.
 	"""
 	kind: String
 	note: String
@@ -21966,7 +22006,9 @@ type Mutation {
 	Declare the country of a processor, or an exception for it.
 	
 	Requires `compliance.privacy.manage`. The tenant answers for what it declares; the declaration is kept with who
-	made it.
+	made it, and with the party and country the module named then: when the module names another party or country
+	(another provider, mail server, webhook address, file store), the declaration stops applying
+	(`declaration_stale`) until the tenant declares again.
 	
 	REST: `PUT /api/v1/compliance/processors/{key}`. Permission: `compliance.privacy.manage`.
 	"""

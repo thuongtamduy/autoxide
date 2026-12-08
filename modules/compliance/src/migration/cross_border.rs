@@ -2,9 +2,11 @@
 //! từng bên, và lần khách ghi đã nộp hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài (Luật 91/2025/QH15 Điều 20,
 //! NĐ 356/2025/NĐ-CP Điều 18, 20).
 //!
-//! - `compliance_processors`: bản chụp hằng ngày từ `DataProcessors` của mọi module; `first_seen_at` là mốc hạn 60
-//!   ngày, `removed_at` khi bên đó thôi nhận dữ liệu.
-//! - `compliance_processor_declarations`: khách khai nước (khi module không biết) và ngoại lệ của luật.
+//! - `compliance_processors`: bản chụp hằng ngày từ `DataProcessors` của mọi module; `first_seen_at` là lần đầu thấy
+//!   (mốc hạn khi khách không khai lần chuyển đầu), `baseline` khi thấy ở lần chụp đầu của khách (lần chuyển thật
+//!   có thể sớm hơn nhiều), `removed_at` khi bên đó thôi nhận dữ liệu.
+//! - `compliance_processor_declarations`: khách khai nước, ngoại lệ của luật, lần chuyển đầu; kèm tên và nước module
+//!   khai lúc đó — bên đổi thì khai báo hết hiệu lực.
 //! - `compliance_transfer_filings`: chỉ thêm; mỗi lần nộp (lần đầu hay cập nhật) một dòng.
 
 use autoxide_kernel::migration::prelude::*;
@@ -35,15 +37,19 @@ impl autoxide_kernel::migration::Migration for CrossBorder {
                 .column(schema::timestamp_with_time_zone("first_seen_at"))
                 .column(schema::timestamp_with_time_zone("changed_at"))
                 .column(schema::timestamp_with_time_zone("last_seen_at"))
-                .column(schema::timestamp_with_time_zone_null("removed_at")),
+                .column(schema::timestamp_with_time_zone_null("removed_at"))
+                .column(schema::boolean("baseline").default(false)),
         );
         super::index(plan, PROCESSORS, "compliance_processors_key", &["tenant_id", "key"], true);
         plan.create_table(
             Table::new(DECLARATIONS)
                 .column(schema::uuid("tenant_id"))
                 .column(schema::string_len("key", 100))
+                .column(schema::string_len("processor_name", 200))
+                .column(schema::string_len_null("module_country", 2))
                 .column(schema::string_len_null("country", 2))
                 .column(schema::string_len_null("exemption", 64))
+                .column(schema::timestamp_with_time_zone_null("first_transfer_at"))
                 .column(schema::text_null("note"))
                 .column(schema::uuid_null("updated_by"))
                 .column(schema::timestamp_with_time_zone("updated_at"))

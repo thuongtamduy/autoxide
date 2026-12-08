@@ -13927,7 +13927,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The tenant declared the country of a data processor or an exception for it (`key`, `country`, `exemption`).",
+      "description": "The tenant declared the country of a data processor, an exception for it or its first transfer (`key`, `country`, `exemption`, `first_transfer_at`).",
       "module": "compliance",
       "name": "compliance.processor_declared",
       "payload": {
@@ -13949,6 +13949,14 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "first_transfer_at": {
+            "description": "First transfer declared; `null`: not declared.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "key": {
             "description": "The processor, `<module>.<name>`.",

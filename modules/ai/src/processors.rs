@@ -23,7 +23,10 @@ impl AiProcessors {
                 )
                 .data([data_kind::FREE_TEXT, data_kind::NAME, data_kind::EMAIL])
                 .subjects(["customers", "staff"])
-                .country(text.country.as_deref()),
+                .country(text.country.as_deref())
+                .purpose(
+                    "Generating text the tenant's AI features ask for (drafts, summaries, answers)",
+                ),
             );
         }
         if let Some(embedding) = &config.embedding {
@@ -35,7 +38,8 @@ impl AiProcessors {
                 )
                 .data([data_kind::FREE_TEXT])
                 .subjects(["customers"])
-                .country(embedding.country.as_deref()),
+                .country(embedding.country.as_deref())
+                .purpose("Turning text into vectors for search and recommendations"),
             );
         }
         AiProcessors(all)

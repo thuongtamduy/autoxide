@@ -10,3 +10,9 @@
 - Settings `AUTOXIDE_AI_COUNTRY`, `AUTOXIDE_EMBEDDING_COUNTRY`, `AUTOXIDE_MAIL_SMTP_COUNTRY`,
   `AUTOXIDE_FILES_S3_COUNTRY` and tenant setting `mail.connection.smtp.country`: where those providers receive
   the data.
+- A tenant's declaration about a processor is tied to the party and country the module named when it was made: when
+  the module names another provider, mail server, webhook address or file store, the declaration stops applying
+  (`declaration_stale`) and `autoxide doctor` asks to declare it again. Overriding a country the module knows needs a
+  `note`. The tenant can declare `first_transfer_at`; processors seen at the tenant's first snapshot are marked
+  `first_transfer_unknown` (the filing may be overdue). Processors state a `purpose`; the `files` module declares the
+  placement's own file store when the tenant uses one.

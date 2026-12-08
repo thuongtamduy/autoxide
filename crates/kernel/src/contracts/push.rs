@@ -71,6 +71,10 @@ impl std::fmt::Debug for WebPushSubscription {
 }
 
 /// Sender of web push.
+///
+/// The module that implements it sends personal data to a party outside the installation: it also registers a
+/// [`DataProcessors`](crate::privacy::DataProcessors) that names that party, per tenant, so the tenant's register of
+/// processors (and cross-border transfer check) sees it.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -127,6 +131,10 @@ impl std::fmt::Debug for DeviceToken {
 }
 
 /// Sender of push notifications to mobile apps (FCM, APNs…).
+///
+/// The module that implements it sends personal data to a party outside the installation: it also registers a
+/// [`DataProcessors`](crate::privacy::DataProcessors) that names that party, per tenant, so the tenant's register of
+/// processors (and cross-border transfer check) sees it.
 #[async_trait::async_trait]
 pub trait MobilePushSender: Send + Sync {
     fn provider(&self) -> &'static str;

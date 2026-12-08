@@ -22,13 +22,15 @@ pub(crate) mod processor {
         pub subjects: String,
         /// Nước module khai (không gồm khai báo của khách).
         pub country: Option<String>,
-        /// Lần đầu thấy (mốc hạn nộp hồ sơ).
+        /// Lần đầu thấy (mốc hạn nộp hồ sơ khi khách không khai lần chuyển đầu).
         pub first_seen_at: Timestamp,
-        /// Lần đổi tên / nước / loại dữ liệu gần nhất (mốc cập nhật hồ sơ).
+        /// Lần đổi tên / nước / loại dữ liệu gần nhất (mốc cập nhật hồ sơ); bằng `first_seen_at` khi chưa đổi lần nào.
         pub changed_at: Timestamp,
         pub last_seen_at: Timestamp,
         /// Thôi thấy từ lúc này; thấy lại thì về `None`.
         pub removed_at: Option<Timestamp>,
+        /// Thấy ở lần chụp đầu của khách: lần chuyển đầu thật không biết (có thể trước khi cài bản này).
+        pub baseline: bool,
     }
 }
 
@@ -44,10 +46,16 @@ pub(crate) mod declaration {
     pub struct Model {
         pub tenant_id: TenantKey,
         pub key: String,
+        /// Tên bên nhận module khai lúc khách khai: khác bây giờ thì khai báo hết hiệu lực.
+        pub processor_name: String,
+        /// Nước module khai lúc khách khai: khác bây giờ thì khai báo hết hiệu lực.
+        pub module_country: Option<String>,
         /// Nước khách khai; thay nước module khai.
         pub country: Option<String>,
         /// Ngoại lệ của quy tắc `privacy.cross_border` khách nêu.
         pub exemption: Option<String>,
+        /// Lần chuyển đầu khách khai: hạn nộp hồ sơ tính từ đây.
+        pub first_transfer_at: Option<Timestamp>,
         pub note: Option<String>,
         pub updated_by: Option<Uuid>,
         pub updated_at: Timestamp,

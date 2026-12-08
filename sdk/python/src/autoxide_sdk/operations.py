@@ -6740,7 +6740,9 @@ class Operations:
         """`PUT /api/v1/compliance/processors/{key}`: Declare the country of a processor, or an exception for it.
 
         Requires `compliance.privacy.manage`. The tenant answers for what it declares; the declaration is kept with who
-        made it.
+        made it, and with the party and country the module named then: when the module names another party or country
+        (another provider, mail server, webhook address, file store), the declaration stops applying
+        (`declaration_stale`) until the tenant declares again.
         """
         return cast(
             'ComplianceProcessor',

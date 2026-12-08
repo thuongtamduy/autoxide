@@ -43,6 +43,7 @@ mod phone_lock;
 mod phone_locks;
 mod privacy;
 mod provider;
+mod purposes;
 mod service;
 mod sign_in_codes;
 mod sms_templates;
@@ -166,7 +167,7 @@ impl Module for ComplianceModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules(schedules())
-        .cross_tenant([kyc::PENDING_ATTEMPTS])
+        .cross_tenant([kyc::PENDING_ATTEMPTS, transfers::CROSS_BORDER, privacy::RESIDENCY])
         .translation("vi", include_str!("../locales/vi.json"))
         .unstable(|unstable| unstable.blocks(blocks::all()))
     }
@@ -181,6 +182,7 @@ impl Module for ComplianceModule {
         let service = Arc::new(ComplianceService {
             // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu của trường cho trình biên dịch biết lấy handle nào.
             databases: context.kernel()?,
+            tenants: context.kernel()?,
             control: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,

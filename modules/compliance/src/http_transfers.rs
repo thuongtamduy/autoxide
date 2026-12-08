@@ -68,14 +68,20 @@ pub(crate) struct DeclarationRequest {
     pub country: Option<String>,
     /// An exception of the legal rule `privacy.cross_border` that applies, e.g. `contract_logistics_payment`.
     pub exemption: Option<String>,
-    /// Why, for the record (at most 2000 characters).
+    /// When personal data was first sent to this party (RFC 3339), if known: the filing is due from it instead of
+    /// when the register first saw the party.
+    pub first_transfer_at: Option<Timestamp>,
+    /// Why, for the record (at most 2000 characters). Required when `country` differs from the country the module
+    /// knows.
     pub note: Option<String>,
 }
 
 /// Declare the country of a processor, or an exception for it.
 ///
 /// Requires `compliance.privacy.manage`. The tenant answers for what it declares; the declaration is kept with who
-/// made it.
+/// made it, and with the party and country the module named then: when the module names another party or country
+/// (another provider, mail server, webhook address, file store), the declaration stops applying
+/// (`declaration_stale`) until the tenant declares again.
 #[endpoint(
     put,
     path = "/processors/{key}",
@@ -88,7 +94,7 @@ pub(crate) struct DeclarationRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `compliance.privacy.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No module sends data to this processor now; code `compliance.processor_not_found`.", body = Problem),
-        (status = 422, description = "A value is invalid (country code, unknown exception, note too long); every problem in `errors`.", body = Problem),
+        (status = 422, description = "A value is invalid (country code, unknown exception, first transfer in the future, note too long or missing when overriding the module's country); every problem in `errors`.", body = Problem),
     )
 )]
 async fn declare_processor(
@@ -103,7 +109,12 @@ async fn declare_processor(
             &tenant,
             &principal,
             &key,
-            Declaration { country: input.country, exemption: input.exemption, note: input.note },
+            Declaration {
+                country: input.country,
+                exemption: input.exemption,
+                first_transfer_at: input.first_transfer_at,
+                note: input.note,
+            },
         )
         .await?;
     Ok(Data { data: found })

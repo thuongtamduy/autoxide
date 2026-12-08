@@ -628,6 +628,18 @@ mod tests {
                 send(app.get(&format!("/api/v1/files/{id}/content")).token("bob")).await;
             assert_eq!((status, body.as_slice()), (StatusCode::OK, b"of b".as_slice()));
 
+            // Sổ bên xử lý theo nơi lưu thật: `b` khai kho riêng của placement (nước chưa đặt → không biết), `a` lưu
+            // ổ đĩa chung của máy chủ → không có bên nhận.
+            let shared_disk = crate::config::Backend::Local { dir: dir.clone() };
+            let processors =
+                crate::processors::FileProcessors::new(&shared_disk, app.registry().clone());
+            use autoxide_kernel::privacy::DataProcessors as _;
+            let of_b = processors.processors(&b).await.unwrap();
+            assert_eq!(of_b.len(), 1);
+            assert_eq!((of_b[0].key.as_str(), of_b[0].country.as_deref()), ("files.storage", None));
+            assert!(of_b[0].name.contains("`b`"), "{}", of_b[0].name);
+            assert!(processors.processors(&a).await.unwrap().is_empty());
+
             // Mồ côi ở nơi lưu riêng (của `b`) và ở nơi lưu chung (của `a`): bị xoá. Khoá của `b` ở
             // nơi lưu chung (`b` không lưu ở đó): để nguyên.
             let put = async |storage: &dyn autoxide_kernel::unstable::storage::Storage,

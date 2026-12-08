@@ -288,7 +288,8 @@ impl autoxide_kernel::privacy::DataProcessors for SepayEInvoice {
                     data_kind::IDENTIFIER,
                 ])
                 .subjects(["customers"])
-                .country(Some("VN")),
+                .country(Some("VN"))
+                .purpose("Issuing e-invoices to buyers"),
         ])
     }
 }

@@ -91,6 +91,7 @@ impl autoxide_kernel::privacy::DataProcessors for CarrierProcessors {
                 .data([data_kind::NAME, data_kind::PHONE, data_kind::ADDRESS])
                 .subjects(["customers"])
                 .country(country)
+                .purpose("Delivering parcels to buyers")
             })
             .collect())
     }

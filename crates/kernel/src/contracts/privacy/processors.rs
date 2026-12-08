@@ -120,6 +120,9 @@ pub struct Processor {
     /// Where the data goes (ISO 3166-1 alpha-2): the receiving company's country, or the country its servers are in
     /// when that is another one. `None`: not known — the tenant declares it.
     pub country: Option<String>,
+    /// What the data is sent for, in English, e.g. `Generating text the tenant asked for` (the purpose line of a
+    /// transfer impact assessment); `None`: not stated. At most 200 characters.
+    pub purpose: Option<String>,
 }
 
 impl Processor {
@@ -131,6 +134,7 @@ impl Processor {
             data: Vec::new(),
             subjects: Vec::new(),
             country: None,
+            purpose: None,
         }
     }
 
@@ -155,6 +159,13 @@ impl Processor {
         self
     }
 
+    /// Sets [`purpose`](Self::purpose).
+    #[must_use]
+    pub fn purpose(mut self, purpose: impl Into<String>) -> Self {
+        self.purpose = Some(purpose.into());
+        self
+    }
+
     /// Whether the data leaves `home` (ISO 3166-1 alpha-2): the country differs, or is not known.
     pub fn outside(&self, home: &str) -> bool {
         self.country.as_deref() != Some(home)
@@ -174,6 +185,13 @@ impl Processor {
         }
         if self.name.trim().is_empty() || self.name.chars().count() > 200 {
             return Err(format!("processor `{}` needs a name of 1 to 200 characters", self.key));
+        }
+        if self
+            .purpose
+            .as_ref()
+            .is_some_and(|purpose| purpose.trim().is_empty() || purpose.chars().count() > 200)
+        {
+            return Err(format!("processor `{}` needs a purpose of 1 to 200 characters", self.key));
         }
         if let Some(kind) = self.data.iter().chain(&self.subjects).find(|kind| !name_ok(kind)) {
             return Err(format!("processor `{}`: `{kind}` is not a snake case name", self.key));
@@ -213,9 +231,9 @@ pub struct DataProcessorRegistry {
 }
 
 impl DataProcessorRegistry {
-    /// Registers the processors of module `module`. Modules use `context.contribute::<dyn DataProcessors>(…)`;
-    /// calling this function directly is for tests only.
-    pub fn register(
+    // Đăng ký bên xử lý của module `module`: chỉ kernel gọi (từ `context.contribute::<dyn DataProcessors>(…)`), nên
+    // không thuộc hợp đồng công khai.
+    pub(crate) fn register(
         &self,
         module: &'static str,
         processors: Arc<dyn DataProcessors>,

@@ -4298,16 +4298,29 @@ export type ComplianceProcessor = {
   country?: string | null;
   /** Kinds of personal data it receives, e.g. `email`, `free_text`. */
   data: string[];
+  /** Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again. */
+  declaration_stale: boolean;
   /** Country the tenant declared; replaces `module_country`. */
   declared_country?: string | null;
   /** The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`. */
   exemption?: string | null;
   /** Whether a recorded filing names it, made after its last change. */
   filed: boolean;
-  /** When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise. */
+  /**
+   * When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
+   * daily snapshot when the tenant declared no first transfer.
+   */
   filing_due_at?: string | null;
-  /** When the register first saw it (the daily snapshot); `null`: not recorded yet. */
+  /** When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer. */
   first_seen_at?: string | null;
+  /** When the first transfer happened, as the tenant declared; the filing is due from it. */
+  first_transfer_at?: string | null;
+  /**
+   * Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
+   * may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
+   * the filing.
+   */
+  first_transfer_unknown: boolean;
   /** `<module>.<name>`, e.g. `ai.text`. */
   key: string;
   /** Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known. */
@@ -4315,8 +4328,16 @@ export type ComplianceProcessor = {
   /** Who receives the data, e.g. `api.anthropic.com`. */
   name: string;
   note?: string | null;
+  /** What the data is sent for, as the module states it; `null`: not stated. */
+  purpose?: string | null;
   /** `ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`. */
   service: string;
+  /**
+   * `processor_changed` (the module now names another party or country than when the tenant declared: nothing
+   * of the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared
+   * exception: the exception does not apply); `null` when the declaration applies or there is none.
+   */
+  stale_reason?: string | null;
   /** Whose data, e.g. `customers`. */
   subjects: string[];
 };
@@ -4333,7 +4354,15 @@ export type ComplianceProcessorDeclarationRequest = {
   country?: string | null;
   /** An exception of the legal rule `privacy.cross_border` that applies, e.g. `contract_logistics_payment`. */
   exemption?: string | null;
-  /** Why, for the record (at most 2000 characters). */
+  /**
+   * When personal data was first sent to this party (RFC 3339), if known: the filing is due from it instead of
+   * when the register first saw the party.
+   */
+  first_transfer_at?: string | null;
+  /**
+   * Why, for the record (at most 2000 characters). Required when `country` differs from the country the module
+   * knows.
+   */
   note?: string | null;
 };
 
@@ -4741,14 +4770,21 @@ export type ComplianceTransferAssessment = {
   controller: string;
   /** Reminder that a legal professional should review it. */
   disclaimer: string;
-  /** Earliest due date among recipients without a filing; `null`: nothing due. */
+  /** Earliest due date among recipients without a filing; `null`: nothing due (or not known yet). */
   filing_due_at?: string | null;
+  /**
+   * Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may
+   * already be overdue.
+   */
+  first_transfer_unknown: boolean;
   generated_at: string;
   /** Country of the tenant's legal rules; `null` when they set no cross-border rule. */
   home_country?: string | null;
   last_filing?: ComplianceTransferFiling | null;
   /** Legal basis of the rule used. */
   legal_basis?: string | null;
+  /** Purposes of the transfers, as the modules state them. */
+  purposes: string[];
   /** Form 09 part B.II: the parties abroad that receive data, not exempt. */
   recipients: ComplianceProcessor[];
   /** Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4). */
@@ -4761,7 +4797,7 @@ export type ComplianceTransferAssessment = {
 export type ComplianceTransferFiling = {
   created_at: string;
   id: string;
-  /** `initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b). */
+  /** `initial` (first submission) or `update`. */
   kind: string;
   note?: string | null;
   /** Processors the submission covers. */
@@ -8341,16 +8377,29 @@ export type Data_ComplianceProcessor = {
     country?: string | null;
     /** Kinds of personal data it receives, e.g. `email`, `free_text`. */
     data: string[];
+    /** Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again. */
+    declaration_stale: boolean;
     /** Country the tenant declared; replaces `module_country`. */
     declared_country?: string | null;
     /** The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`. */
     exemption?: string | null;
     /** Whether a recorded filing names it, made after its last change. */
     filed: boolean;
-    /** When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise. */
+    /**
+     * When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
+     * daily snapshot when the tenant declared no first transfer.
+     */
     filing_due_at?: string | null;
-    /** When the register first saw it (the daily snapshot); `null`: not recorded yet. */
+    /** When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer. */
     first_seen_at?: string | null;
+    /** When the first transfer happened, as the tenant declared; the filing is due from it. */
+    first_transfer_at?: string | null;
+    /**
+     * Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
+     * may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
+     * the filing.
+     */
+    first_transfer_unknown: boolean;
     /** `<module>.<name>`, e.g. `ai.text`. */
     key: string;
     /** Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known. */
@@ -8358,8 +8407,16 @@ export type Data_ComplianceProcessor = {
     /** Who receives the data, e.g. `api.anthropic.com`. */
     name: string;
     note?: string | null;
+    /** What the data is sent for, as the module states it; `null`: not stated. */
+    purpose?: string | null;
     /** `ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`. */
     service: string;
+    /**
+     * `processor_changed` (the module now names another party or country than when the tenant declared: nothing
+     * of the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared
+     * exception: the exception does not apply); `null` when the declaration applies or there is none.
+     */
+    stale_reason?: string | null;
     /** Whose data, e.g. `customers`. */
     subjects: string[];
   };
@@ -8551,14 +8608,21 @@ export type Data_ComplianceTransferAssessment = {
     controller: string;
     /** Reminder that a legal professional should review it. */
     disclaimer: string;
-    /** Earliest due date among recipients without a filing; `null`: nothing due. */
+    /** Earliest due date among recipients without a filing; `null`: nothing due (or not known yet). */
     filing_due_at?: string | null;
+    /**
+     * Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may
+     * already be overdue.
+     */
+    first_transfer_unknown: boolean;
     generated_at: string;
     /** Country of the tenant's legal rules; `null` when they set no cross-border rule. */
     home_country?: string | null;
     last_filing?: ComplianceTransferFiling | null;
     /** Legal basis of the rule used. */
     legal_basis?: string | null;
+    /** Purposes of the transfers, as the modules state them. */
+    purposes: string[];
     /** Form 09 part B.II: the parties abroad that receive data, not exempt. */
     recipients: ComplianceProcessor[];
     /** Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4). */
@@ -8574,7 +8638,7 @@ export type Data_ComplianceTransferFiling = {
   data: {
     created_at: string;
     id: string;
-    /** `initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b). */
+    /** `initial` (first submission) or `update`. */
     kind: string;
     note?: string | null;
     /** Processors the submission covers. */
@@ -22933,16 +22997,29 @@ export type Page_ComplianceProcessor = {
     country?: string | null;
     /** Kinds of personal data it receives, e.g. `email`, `free_text`. */
     data: string[];
+    /** Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again. */
+    declaration_stale: boolean;
     /** Country the tenant declared; replaces `module_country`. */
     declared_country?: string | null;
     /** The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`. */
     exemption?: string | null;
     /** Whether a recorded filing names it, made after its last change. */
     filed: boolean;
-    /** When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise. */
+    /**
+     * When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
+     * daily snapshot when the tenant declared no first transfer.
+     */
     filing_due_at?: string | null;
-    /** When the register first saw it (the daily snapshot); `null`: not recorded yet. */
+    /** When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer. */
     first_seen_at?: string | null;
+    /** When the first transfer happened, as the tenant declared; the filing is due from it. */
+    first_transfer_at?: string | null;
+    /**
+     * Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
+     * may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
+     * the filing.
+     */
+    first_transfer_unknown: boolean;
     /** `<module>.<name>`, e.g. `ai.text`. */
     key: string;
     /** Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known. */
@@ -22950,8 +23027,16 @@ export type Page_ComplianceProcessor = {
     /** Who receives the data, e.g. `api.anthropic.com`. */
     name: string;
     note?: string | null;
+    /** What the data is sent for, as the module states it; `null`: not stated. */
+    purpose?: string | null;
     /** `ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`. */
     service: string;
+    /**
+     * `processor_changed` (the module now names another party or country than when the tenant declared: nothing
+     * of the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared
+     * exception: the exception does not apply); `null` when the declaration applies or there is none.
+     */
+    stale_reason?: string | null;
     /** Whose data, e.g. `customers`. */
     subjects: string[];
   }[];
@@ -23160,7 +23245,7 @@ export type Page_ComplianceTransferFiling = {
   data: {
     created_at: string;
     id: string;
-    /** `initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b). */
+    /** `initial` (first submission) or `update`. */
     kind: string;
     note?: string | null;
     /** Processors the submission covers. */

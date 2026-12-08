@@ -368,7 +368,8 @@ pub(crate) fn known_country(base_url: &str) -> Option<String> {
 /// Tên máy của địa chỉ `http(s)://host[:port]/…` (chữ thường).
 pub(crate) fn host_of(base_url: &str) -> Option<String> {
     let rest = base_url.strip_prefix("https://").or_else(|| base_url.strip_prefix("http://"))?;
-    let authority = rest.split('/').next()?;
+    // Phần máy dừng ở `/`, `?` hay `#` (`https://host?x=1` không có `/`).
+    let authority = rest.split(['/', '?', '#']).next()?;
     let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
     let host = if host.starts_with('[') {
         host.split_once(']').map(|(inner, _)| inner.trim_start_matches('['))?
@@ -485,5 +486,8 @@ mod tests {
             Some("api.openai.com")
         );
         assert_eq!(host_of("http://[::1]:8080/v1").as_deref(), Some("::1"));
+        // Không có `/` trước query hay fragment: tên máy vẫn sạch, nước quen biết vẫn nhận ra.
+        assert_eq!(host_of("https://api.openai.com?x=1").as_deref(), Some("api.openai.com"));
+        assert_eq!(host_of("https://api.openai.com#v1").as_deref(), Some("api.openai.com"));
     }
 }

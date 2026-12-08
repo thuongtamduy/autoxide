@@ -18209,6 +18209,10 @@
                 },
                 "type": "array"
               },
+              "declaration_stale": {
+                "description": "Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.",
+                "type": "boolean"
+              },
               "declared_country": {
                 "description": "Country the tenant declared; replaces `module_country`.",
                 "type": [
@@ -18228,7 +18232,7 @@
                 "type": "boolean"
               },
               "filing_due_at": {
-                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.",
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first\ndaily snapshot when the tenant declared no first transfer.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -18236,12 +18240,24 @@
                 ]
               },
               "first_seen_at": {
-                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet.",
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.",
                 "format": "date-time",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "first_transfer_at": {
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_unknown": {
+                "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
+                "type": "boolean"
               },
               "key": {
                 "description": "`<module>.<name>`, e.g. `ai.text`.",
@@ -18264,9 +18280,23 @@
                   "null"
                 ]
               },
+              "purpose": {
+                "description": "What the data is sent for, as the module states it; `null`: not stated.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "service": {
                 "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
                 "type": "string"
+              },
+              "stale_reason": {
+                "description": "`processor_changed` (the module now names another party or country than when the tenant declared: nothing\nof the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared\nexception: the exception does not apply); `null` when the declaration applies or there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "subjects": {
                 "description": "Whose data, e.g. `customers`.",
@@ -18283,6 +18313,8 @@
               "data",
               "subjects",
               "abroad",
+              "declaration_stale",
+              "first_transfer_unknown",
               "filed"
             ],
             "type": "object"
@@ -18599,6 +18631,10 @@
                 },
                 "type": "array"
               },
+              "declaration_stale": {
+                "description": "Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.",
+                "type": "boolean"
+              },
               "declared_country": {
                 "description": "Country the tenant declared; replaces `module_country`.",
                 "type": [
@@ -18618,7 +18654,7 @@
                 "type": "boolean"
               },
               "filing_due_at": {
-                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.",
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first\ndaily snapshot when the tenant declared no first transfer.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -18626,12 +18662,24 @@
                 ]
               },
               "first_seen_at": {
-                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet.",
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.",
                 "format": "date-time",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "first_transfer_at": {
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_unknown": {
+                "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
+                "type": "boolean"
               },
               "key": {
                 "description": "`<module>.<name>`, e.g. `ai.text`.",
@@ -18654,9 +18702,23 @@
                   "null"
                 ]
               },
+              "purpose": {
+                "description": "What the data is sent for, as the module states it; `null`: not stated.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "service": {
                 "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
                 "type": "string"
+              },
+              "stale_reason": {
+                "description": "`processor_changed` (the module now names another party or country than when the tenant declared: nothing\nof the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared\nexception: the exception does not apply); `null` when the declaration applies or there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "subjects": {
                 "description": "Whose data, e.g. `customers`.",
@@ -18673,6 +18735,8 @@
               "data",
               "subjects",
               "abroad",
+              "declaration_stale",
+              "first_transfer_unknown",
               "filed"
             ],
             "type": "object"
@@ -20351,6 +20415,10 @@
                 },
                 "type": "array"
               },
+              "declaration_stale": {
+                "description": "Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.",
+                "type": "boolean"
+              },
               "declared_country": {
                 "description": "Country the tenant declared; replaces `module_country`.",
                 "type": [
@@ -20370,7 +20438,7 @@
                 "type": "boolean"
               },
               "filing_due_at": {
-                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.",
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first\ndaily snapshot when the tenant declared no first transfer.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -20378,12 +20446,24 @@
                 ]
               },
               "first_seen_at": {
-                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet.",
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.",
                 "format": "date-time",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "first_transfer_at": {
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_unknown": {
+                "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
+                "type": "boolean"
               },
               "key": {
                 "description": "`<module>.<name>`, e.g. `ai.text`.",
@@ -20406,9 +20486,23 @@
                   "null"
                 ]
               },
+              "purpose": {
+                "description": "What the data is sent for, as the module states it; `null`: not stated.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "service": {
                 "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
                 "type": "string"
+              },
+              "stale_reason": {
+                "description": "`processor_changed` (the module now names another party or country than when the tenant declared: nothing\nof the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared\nexception: the exception does not apply); `null` when the declaration applies or there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "subjects": {
                 "description": "Whose data, e.g. `customers`.",
@@ -20425,6 +20519,8 @@
               "data",
               "subjects",
               "abroad",
+              "declaration_stale",
+              "first_transfer_unknown",
               "filed"
             ],
             "type": "object"
@@ -20441,7 +20537,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).",
+                "description": "`initial` (first submission) or `update`.",
                 "type": "string"
               },
               "note": {
@@ -20513,12 +20609,16 @@
                 "type": "string"
               },
               "filing_due_at": {
-                "description": "Earliest due date among recipients without a filing; `null`: nothing due.",
+                "description": "Earliest due date among recipients without a filing; `null`: nothing due (or not known yet).",
                 "format": "date-time",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "first_transfer_unknown": {
+                "description": "Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may\nalready be overdue.",
+                "type": "boolean"
               },
               "generated_at": {
                 "format": "date-time",
@@ -20548,6 +20648,13 @@
                   "null"
                 ]
               },
+              "purposes": {
+                "description": "Purposes of the transfers, as the modules state them.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "recipients": {
                 "description": "Form 09 part B.II: the parties abroad that receive data, not exempt.",
                 "items": {
@@ -20573,10 +20680,12 @@
             "required": [
               "controller",
               "cases",
+              "purposes",
               "basic_data",
               "sensitive_data",
               "subjects",
               "recipients",
+              "first_transfer_unknown",
               "generated_at",
               "disclaimer"
             ],
