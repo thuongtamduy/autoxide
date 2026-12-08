@@ -11,7 +11,7 @@ use autoxide_testkit::{TestDatabase, all_tenants};
 use serde_json::json;
 
 use super::*;
-use crate::chain::tests::{database, keys, probe_with, recorder};
+use crate::chain::tests::{database, probe_with, recorder, tenant_keys};
 use crate::entity::ChainHead;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 
@@ -55,8 +55,7 @@ async fn head(database: &Database) -> ChainHead {
 }
 
 async fn take_checkpoint(database: &Database, anchor: &DirectoryAnchor) -> Result<bool, Error> {
-    let tenant = TenantKey::new(DEFAULT_TENANT);
-    checkpoint(anchor, &keys(database).on(database), &all_tenants(database).read(), tenant).await
+    checkpoint(anchor, &tenant_keys(database), &all_tenants(database).read()).await
 }
 
 async fn sql(database: &Database, statement: &str) {
@@ -71,7 +70,7 @@ async fn checkpoint_bat_duoc_dat_lai_dau_chuoi_cu_va_xoa_duoi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let (_scratch, anchor) = scratch();
-        let doctor = probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        let doctor = probe_with(&database, Some(anchor.clone()));
         record(&database, 3).await;
         let old = head(&database).await;
         assert!(take_checkpoint(&database, &anchor).await.unwrap());
@@ -121,12 +120,11 @@ async fn checkpoint_sua_hay_khoa_la_bi_bao() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let (_scratch, anchor) = scratch();
-        let doctor = probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        let doctor = probe_with(&database, Some(anchor.clone()));
         record(&database, 2).await;
         assert!(take_checkpoint(&database, &anchor).await.unwrap());
-        let task = crate::chain::VerifyAnchors {
-            probe: probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone())),
-        };
+        let task =
+            crate::chain::VerifyAnchors { probe: probe_with(&database, Some(anchor.clone())) };
         let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
             .await
             .unwrap();
@@ -165,9 +163,7 @@ async fn khach_con_checkpoint_ma_mat_chuoi_bi_bao() {
         assert!(take_checkpoint(&database, &anchor).await.unwrap());
         sql(&database, "DELETE FROM audit_entry").await;
         sql(&database, "DELETE FROM audit_chain").await;
-        let task = crate::chain::VerifyAnchors {
-            probe: probe_with(DatabaseRegistry::single(database.clone()), Some(anchor)),
-        };
+        let task = crate::chain::VerifyAnchors { probe: probe_with(&database, Some(anchor)) };
         let error = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
             .await
             .unwrap_err();
@@ -183,7 +179,7 @@ async fn khong_co_noi_luu_thi_tat() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 1).await;
-        let doctor = probe_with(DatabaseRegistry::single(database.clone()), None);
+        let doctor = probe_with(&database, None);
         assert_eq!(doctor.probe().await.status, Status::Ok);
         let task = crate::chain::VerifyAnchors { probe: doctor };
         let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
@@ -202,9 +198,8 @@ async fn dong_chua_neo_qua_lau_thi_doctor_bao() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let (_scratch, anchor) = scratch();
-        let fresh = probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
-        let mut strict =
-            probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        let fresh = probe_with(&database, Some(anchor.clone()));
+        let mut strict = probe_with(&database, Some(anchor.clone()));
         strict.late = autoxide_kernel::time::Duration::from_secs(0);
         record(&database, 2).await;
         assert_eq!(fresh.probe().await.status, Status::Ok, "dòng còn mới");
@@ -266,22 +261,109 @@ async fn checkpoint_gui_trong_luc_kiem_khong_bao_nham() {
         record(&database, 2).await;
         assert!(take_checkpoint(&database, &directory).await.unwrap());
         // Như job vừa ký dòng #3 (đã commit sau khi snapshot mở): snapshot không thấy dòng đó.
-        let key = keys(&database)
-            .on(&database)
-            .active(DEFAULT_TENANT, SIGN_PURPOSE, KeyKind::Sign)
-            .await
-            .unwrap();
+        let key = tenant_keys(&database).active(SIGN_PURPOSE, KeyKind::Sign).await.unwrap();
         let newer =
             Checkpoint::sign(DEFAULT_TENANT, 3, "not-yet-visible", Timestamp::now(), &key).unwrap();
         let racing: Arc<dyn AuditAnchor> =
             Arc::new(PublishedMidway { inner: directory.clone(), newer });
-        let mut doctor = probe_with(DatabaseRegistry::single(database.clone()), None);
+        let mut doctor = probe_with(&database, None);
         doctor.anchors.connector = autoxide_kernel::module::Later::ready(Some(racing));
         let task = crate::chain::VerifyAnchors { probe: doctor };
         let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
             .await
             .unwrap();
         assert!(done.contains("1 checkpoint(s)"), "{done}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job ký checkpoint chạy qua cửa có lý do (`audit.anchor_checkpoints`, khai trong manifest thật) và đọc khách có chuỗi
+/// cùng đầu chuỗi từ bản đã commit mới nhất: bản sao đọc trễ (đóng băng trước khi ghi) không làm dòng mới chờ lượt sau.
+#[tokio::test]
+async fn job_ky_checkpoint_doc_ban_moi_nhat() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, anchor) = scratch();
+        test.freeze_reads(&database).await.unwrap();
+        record(&database, 2).await;
+        let manifest = crate::chain::tests::manifest();
+        let job = AnchorJob {
+            anchors: Anchors {
+                connector: autoxide_kernel::module::Later::ready(None),
+                directory: Some(anchor.clone()),
+            },
+            keys: crate::chain::tests::keys(&database),
+            tenants: autoxide_testkit::tenant_directory(&database, &manifest),
+        };
+        let context =
+            JobContext::for_database(database.clone(), ANCHOR_JOB, serde_json::Value::Null, 1)
+                .declared_by(&manifest);
+        job.run(&context).await.unwrap();
+        let saved = anchor.checkpoints(DEFAULT_TENANT).await.unwrap();
+        assert_eq!(saved.iter().map(|checkpoint| checkpoint.sequence).collect::<Vec<_>>(), [2]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai khách (khách nền tảng và khách `b`): job ký checkpoint mở đúng khách của từng chuỗi và ký bằng khoá của chính
+/// khách đó — checkpoint của `b` nêu `b`, đúng đầu chuỗi của `b`, ký bằng khoá ký của `b` (không phải của khách nền tảng).
+#[tokio::test]
+async fn job_ky_checkpoint_dung_khach_dung_khoa() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    use autoxide_kernel::unstable::security::DataKeys;
+    TestDatabase::run(async |test| {
+        let app = autoxide_testkit::TestApp::builder(test)
+            .tenant("b")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
+        let keys = (*app.api::<DataKeys>().unwrap()).clone();
+        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        for (tenant, count) in [(&platform, 1), (&b, 3)] {
+            for index in 0..count {
+                let event = autoxide_kernel::event::Delivered::new(
+                    tenant.clone(),
+                    "auth",
+                    "auth.user_updated".to_owned(),
+                    json!({"after": {"name": format!("n{index}")}}),
+                );
+                recorder.handle(&event).await.unwrap();
+            }
+        }
+        let (_scratch, anchor) = scratch();
+        let manifest = crate::chain::tests::manifest();
+        let job = AnchorJob {
+            anchors: Anchors {
+                connector: autoxide_kernel::module::Later::ready(None),
+                directory: Some(anchor.clone()),
+            },
+            keys: keys.clone(),
+            tenants: app.tenant_directory(&manifest),
+        };
+        let context = JobContext::for_database(
+            app.database().clone(),
+            ANCHOR_JOB,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&manifest);
+        job.run(&context).await.unwrap();
+
+        let saved = anchor.checkpoints(b.id()).await.unwrap();
+        assert_eq!(saved.iter().map(|checkpoint| checkpoint.sequence).collect::<Vec<_>>(), [3]);
+        assert_eq!(saved[0].tenant, b.id());
+        let own = keys.for_tenant(&b).all(SIGN_PURPOSE, KeyKind::Sign).await.unwrap();
+        assert!(own.iter().any(|key| saved[0].is_signed_by(key)));
+        let platform_keys =
+            keys.for_tenant(&platform).all(SIGN_PURPOSE, KeyKind::Sign).await.unwrap();
+        assert!(!platform_keys.iter().any(|key| saved[0].is_signed_by(key)));
+        let mine = anchor.checkpoints(platform.id()).await.unwrap();
+        assert_eq!(mine.iter().map(|checkpoint| checkpoint.sequence).collect::<Vec<_>>(), [1]);
     })
     .await
     .unwrap();

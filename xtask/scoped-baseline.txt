@@ -27,9 +27,6 @@ scoped-legacy 5 modules/organizations/src/permissions.rs
 scoped-legacy 1 modules/organizations/src/profile.rs
 scoped-legacy 1 modules/organizations/src/service.rs
 scoped-legacy 2 modules/organizations/src/settings.rs
-scoped-legacy 1 modules/plans/src/service.rs
-scoped-legacy 1 modules/plans/src/service/overrides.rs
-scoped-legacy 1 modules/reporting/src/permissions.rs
 scoped-legacy 1 modules/reporting/src/service.rs
 scoped-legacy 1 modules/webhooks/src/permissions.rs
 scoped-legacy 7 modules/webhooks/src/scope.rs

@@ -11,6 +11,7 @@ mod activity_tests;
 mod anchor;
 pub mod api;
 mod chain;
+mod cross_tenant;
 mod entity;
 mod http;
 mod migration;
@@ -21,7 +22,7 @@ mod tools;
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::{ControlPlane, RecordInfo, TenantKey};
+use autoxide_kernel::db::{RecordInfo, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
@@ -30,7 +31,7 @@ use autoxide_kernel::tenancy::TenantSeed;
 use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::unstable::resource::RecordHistory;
 use autoxide_kernel::unstable::security::DataKeys;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::recorder::Recorder;
 use crate::service::AuditService;
@@ -68,6 +69,8 @@ impl Module for AuditModule {
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (bước 71 G16; không có nơi lưu thì job không làm gì).
         .schedules([anchor::schedule()])
         .permissions([http::AUDIT_READ])
+        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
@@ -107,8 +110,7 @@ impl Module for AuditModule {
         // Gieo đầu chuỗi băm trống (đã ký) cho khách mới (bước 33).
         context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed { keys: keys.clone() }))?;
         self.keys.fill(keys.clone());
-        let databases: DatabaseRegistry = context.kernel()?;
-        let control: ControlPlane = context.kernel()?;
+        let tenants: TenantDirectory = context.kernel()?;
         // Nơi lưu checkpoint: của module bộ nối (đăng ký sau) nếu có, không thì thư mục đã cấu hình.
         let anchors = anchor::Anchors {
             connector: context.later::<dyn autoxide_kernel::unstable::security::AuditAnchor>(),
@@ -119,7 +121,7 @@ impl Module for AuditModule {
             Arc::new(anchor::AnchorJob {
                 anchors: anchors.clone(),
                 keys: keys.clone(),
-                databases: databases.clone(),
+                tenants: tenants.clone(),
             }),
         ))?;
         context.task(autoxide_kernel::unstable::task::Task::new(
@@ -128,8 +130,7 @@ impl Module for AuditModule {
              Changes nothing.",
             Arc::new(chain::VerifyAnchors {
                 probe: chain::ChainProbe {
-                    databases: databases.clone(),
-                    control: context.kernel()?,
+                    tenants: tenants.clone(),
                     keys: keys.clone(),
                     anchors: anchors.clone(),
                     late: anchor::LATE,
@@ -142,8 +143,7 @@ impl Module for AuditModule {
                 "No audit log entry was changed, removed or inserted after it was written \
                  (hash chain).",
                 Arc::new(chain::ChainProbe {
-                    databases: databases.clone(),
-                    control,
+                    tenants,
                     keys: keys.clone(),
                     anchors: anchors.clone(),
                     late: anchor::LATE,
@@ -167,7 +167,7 @@ struct HeadSeed {
 impl TenantSeed for HeadSeed {
     async fn seed(&self, tenant: &autoxide_kernel::tenancy::TenantContext) -> Result<(), Error> {
         let id = TenantKey::new(tenant.id());
-        let key = chain::active_key(&self.keys.for_tenant(tenant), id).await?;
+        let key = chain::active_key(&self.keys.for_tenant(tenant)).await?;
         let transaction = tenant.db().begin_write().await?;
         chain::seed_head(&transaction, id, &key).await?;
         transaction.commit().await

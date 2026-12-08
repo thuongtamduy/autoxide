@@ -27,8 +27,9 @@ impl PlansService {
         let Some(mailer) = self.mailer.clone() else {
             return Ok(0);
         };
-        let every = self.every("send payment reminders of every tenant");
-        let read = every.read();
+        let every = self.every(&crate::cross_tenant::REMINDERS)?;
+        // Danh sách quyết việc còn phải làm: đọc bản đã commit mới nhất, không bản sao đọc có thể trễ.
+        let read = every.read_latest();
         let horizon = at
             + Duration::from_hours(
                 24 * (i64::from(self.reminder_days.iter().copied().max().unwrap_or(0))),
@@ -73,7 +74,7 @@ impl PlansService {
         Ok(sent)
     }
 
-    /// Gửi mail nhắc mốc `key` cho kỳ `period` rồi ghi mốc đã gửi; `false` khi không có email để gửi.
+    /// Giành mốc `key` của kỳ `period` rồi gửi mail nhắc; `false` khi không có email để gửi hay lượt khác đã giành mốc.
     async fn remind(
         &self,
         every: &autoxide_kernel::db::AllTenants<'_>,
@@ -119,28 +120,63 @@ impl PlansService {
             ("plan", plan_name.as_str()),
         ];
         let template = if key.starts_with("before:") { REMINDER } else { OVERDUE };
-        let tenant = self.databases.tenant(TenantId::from_uuid(period.tenant_id.as_uuid())).await?;
+        let tenant = self
+            .open(TenantId::from_uuid(period.tenant_id.as_uuid()), &crate::cross_tenant::REMINDERS)
+            .await?;
         let mail =
             template.mail(&email, &self.translations, autoxide_kernel::i18n::Language::Vi, &params);
-        mailer.send(&tenant, mail).await?;
+        // Giành mốc TRƯỚC khi gửi: hai lượt chồng nhau chỉ một lượt gửi. Gửi lỗi thì trả mốc để lượt sau gửi lại.
+        let Some(claimed) = claim_reminder(every, period, key).await? else {
+            return Ok(false);
+        };
+        if let Err(error) = mailer.send(&tenant, mail).await {
+            set_reminders(every, period, &claimed, &period.reminders).await?;
+            return Err(error);
+        }
         sent_keys.push(key.to_owned());
-        // Ghi mốc đã gửi trong transaction ghi ngắn; gửi mail ở trên, ngoài transaction.
-        let transaction = every.begin_write().await?;
-        transaction
-            .update::<billing_period::Model>()
-            .set(
-                billing_period::Model::REMINDERS,
-                serde_json::to_string(&sent_keys).map_err(Error::internal)?,
-            )
-            .set(billing_period::Model::UPDATED_AT, now())
-            .filter(billing_period::Model::ID.eq(period.id))
-            .filter(billing_period::Model::TENANT_ID.eq(period.tenant_id))
-            .exec()
-            .await?;
-        transaction.commit().await?;
         Ok(true)
     }
+}
 
+/// Ghi mốc `key` vào kỳ `period` nếu cột mốc còn đúng như lúc đọc (`period.reminders`): giá trị mới khi giành được,
+/// `None` khi lượt khác đã đổi mốc trước (UPDATE có điều kiện, trong transaction ghi ngắn, ngoài lúc gửi mail).
+pub(crate) async fn claim_reminder(
+    every: &autoxide_kernel::db::AllTenants<'_>,
+    period: &billing_period::Model,
+    key: &str,
+) -> Result<Option<String>, Error> {
+    let mut keys: Vec<String> = serde_json::from_str(&period.reminders).unwrap_or_default();
+    if keys.iter().any(|known| known == key) {
+        return Ok(None);
+    }
+    keys.push(key.to_owned());
+    let claimed = serde_json::to_string(&keys).map_err(Error::internal)?;
+    let changed = set_reminders(every, period, &period.reminders, &claimed).await?;
+    Ok((changed == 1).then_some(claimed))
+}
+
+/// Đổi cột mốc của kỳ `period` từ `from` sang `to` (chỉ khi còn là `from`); số dòng đã đổi.
+async fn set_reminders(
+    every: &autoxide_kernel::db::AllTenants<'_>,
+    period: &billing_period::Model,
+    from: &str,
+    to: &str,
+) -> Result<u64, Error> {
+    let transaction = every.begin_write().await?;
+    let changed = transaction
+        .update::<billing_period::Model>()
+        .set(billing_period::Model::REMINDERS, to.to_owned())
+        .set(billing_period::Model::UPDATED_AT, now())
+        .filter(billing_period::Model::ID.eq(period.id))
+        .filter(billing_period::Model::TENANT_ID.eq(period.tenant_id))
+        .filter(billing_period::Model::REMINDERS.eq(from.to_owned()))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(changed)
+}
+
+impl PlansService {
     /// Mốc nhắc của kỳ `period` tại `at`, nếu có: `before:<n>` (còn ≤ n ngày), `overdue` (vừa quá
     /// hạn), `grace:<k>` (mỗi 3 ngày quá hạn).
     fn reminder_due(&self, period: &billing_period::Model, at: Timestamp) -> Option<String> {

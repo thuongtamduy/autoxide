@@ -906,7 +906,14 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       vẫn xanh (test chỉ chạy khô); job hỏng giữ `created_by`; thư nháp tạo qua tool `newsletter.create_campaign` — xoá tài
       khoản có bỏ ID người dùng khỏi nháp do AI tạo không; nits: thông báo `step_up` của `holds()`, `lock_for_links` kiểm lại
       trả 403 thay 404 (thấp) — đang làm ở `claude/g21-content-ai-followups`
-- [ ] B3. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+- [x] B3a (plans, reporting, audit; 21 lý do xuyên khách; `DataKeysOn` gắn với một khách qua `DataKeys::for_tenant`, gỡ
+      `DataKeys::on`) — xong 08/12 (kiểm độc lập 2 vòng đạt)
+- [ ] Sau B3a: `reporting::visible()` còn dùng `principal.grants` (cần API kernel liệt kê nút người gọi tới được);
+      `plans.operator` rộng; rehome thêm một dòng nhật ký `running` mỗi lần retry; nhắc thanh toán: test đường trả mốc khi
+      gửi lỗi, lệnh giành mốc lọc `status = open`; `ensure_not_store_billed` kiểm lại trong transaction ghi của
+      change / cancel / resume; test `PruneLocalJob` qua `declared_by`, `ChainProbe` nhiều placement (thấp, phần lớn có từ
+      trước)
+- [ ] B3b (compliance, sau LG-6). Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
@@ -915,6 +922,9 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       với `sweep_all_tenants`. Cầu tạm của đợt kernel cụm B: hàm tự do `unstable::tenancy::resolve_link_token(&DatabaseRegistry)`,
       `impl PurgeTarget for Database` + `Connection::legacy` (bound của `Throttle::purge` về `Executor`),
       `UpgradeContext::all_tenants(&str)`; `UpgradeContext::new` chỉ với `testing`; cân nhắc `ModuleMigrations::declared_by`
+      ; `DataKeys::in_sweep` nhận khách không có dòng trên database đang quét (chỉ cho `all` / `retire`, `active` tạo khoá
+      chỉ qua `for_tenant`, hay kiểm khách có dòng trước khi tạo khoá); `DataKeys::{active, all, rotate, retire}(&Database, …)`
+      và `UpgradeContext::database()` còn pub
 - [ ] Test số đo `kernel_cross_tenant_access_total` của `resolve_link_token`; `AllTenants::write_with_retry` chỉ có test
       đường không xung đột (thấp)
 - [ ] Số đo `kernel_cross_tenant_access_total{auth}` bị đăng nhập thường lấn át — cân nhắc nhãn `reason` (tập nhỏ cố

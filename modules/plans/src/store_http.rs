@@ -217,7 +217,8 @@ async fn claim_store_purchase(
     principal.require(&BILLING_MANAGE)?;
     let store = store_of(&input.store)?;
     service.claim_store_purchase(Actor::from(&principal), tenant.id(), store, &input.proof).await?;
-    let row = service.subscription(tenant.id()).await?.ok_or_else(subscription_not_found)?;
+    let row =
+        service.written_subscription(tenant.id()).await?.ok_or_else(subscription_not_found)?;
     Ok(Data { data: row.into() })
 }
 

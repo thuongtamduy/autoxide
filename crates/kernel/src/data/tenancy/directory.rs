@@ -277,6 +277,19 @@ impl TenantDirectory {
             .collect())
     }
 
+    /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
+    /// must change rows of several tenants on that one database in one transaction (moving a tenant's report
+    /// figures between two root tenants' stores that share a database). Counted like
+    /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants).
+    pub fn sweep_database_of<'t>(
+        &self,
+        tenant: &'t TenantContext,
+        reason: &CrossTenant,
+    ) -> Result<crate::db::AllTenants<'t>, Error> {
+        self.admit(reason, Kind::Sweep)?;
+        Ok(crate::db::AllTenants::counted(tenant.database(), self.module, reason.key()))
+    }
+
     /// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
     /// own; `None` when no module publishes one.
     pub fn shared_file_store(
@@ -392,6 +405,9 @@ mod tests {
         // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
         assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
         assert!(directory.every_database(&other).await.is_err());
+        let platform = directory.platform_tenant(&GOOD).unwrap();
+        assert!(directory.sweep_database_of(&platform, &other).is_err());
+        assert!(directory.sweep_database_of(&platform, &GOOD).is_ok());
         assert!(
             directory
                 .open_other_tenant(TenantId::from_uuid(uuid::Uuid::nil()), &other)
@@ -451,6 +467,9 @@ mod tests {
                 let _handle = sweeps[0].all_tenants().read();
                 let platform = directory.platform_tenant(&GOOD).unwrap();
                 assert!(platform.is_platform());
+                // Quét database của một khách đã mở: đúng database của khách đó.
+                let sweep = directory.sweep_database_of(&platform, &GOOD).unwrap();
+                assert!(std::ptr::eq(sweep.database, platform.database()));
                 // Chế độ nhiều khách đọc `kernel_tenants` đủ cột (cần mọi migration của kernel): chỉ mở ở chế độ một
                 // khách, nơi sổ trả thẳng khách mặc định.
                 if mode == TenancyMode::Single {

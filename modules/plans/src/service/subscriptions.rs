@@ -10,7 +10,28 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<SubscriptionRow>, Error> {
-        let read = self.control.tenant(tenant).read();
+        subscription_in(&self.control.tenant(tenant).read(), tenant).await
+    }
+
+    /// Thuê bao của khách `tenant` sau một lệnh ghi: đọc bản đã commit mới nhất (bản sao đọc có thể chưa thấy thuê bao
+    /// vừa ghi — trả 404 sai cho lệnh đã thành công).
+    pub(crate) async fn written_subscription(
+        &self,
+        tenant: TenantId,
+    ) -> Result<Option<SubscriptionRow>, Error> {
+        subscription_in(&self.control.tenant(tenant).read_latest(), tenant).await
+    }
+}
+
+/// Thuê bao của khách `tenant` kèm gói thêm và mã, tên gói, đọc qua `read`.
+async fn subscription_in<H: Queries>(
+    read: &H,
+    tenant: TenantId,
+) -> Result<Option<SubscriptionRow>, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    {
         let Some(subscription) = read
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
@@ -33,14 +54,16 @@ impl PlansService {
             .map(|row| (row.code, row.name));
         Ok(Some(SubscriptionRow { subscription, addons, plan }))
     }
+}
 
+impl PlansService {
     pub(crate) async fn list_subscriptions(
         &self,
         filter: &SubscriptionFilter,
         page: &PageRequest,
     ) -> Result<Page<SubscriptionRow>, Error> {
         // Nhà vận hành: thuê bao của mọi khách.
-        let read = self.every("list subscriptions of every tenant").read();
+        let read = self.every(&crate::cross_tenant::OPERATOR)?.read();
         let mut select = read.find::<subscription::Model>();
         if let Some(status) = &filter.status {
             select = select.filter(subscription::Model::STATUS.eq(status.clone()));
@@ -69,7 +92,7 @@ impl PlansService {
             return Ok(Vec::new());
         }
         let rows = self
-            .every("read the subscriptions of several tenants")
+            .every(&crate::cross_tenant::OPERATOR)?
             .read()
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.is_in(tenants.iter().map(|id| key(*id))))
@@ -118,9 +141,9 @@ impl PlansService {
             return Err(platform_exempt());
         }
         // Khách phải tồn tại (lỗi 404 của kernel khi không có).
-        self.databases.tenant(tenant).await?;
+        self.open(tenant, &crate::cross_tenant::OPERATOR).await?;
         let at = now();
-        let transaction = self.every("assign a plan to a tenant").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
         let chosen = transaction
             .find::<plan::Model>()
             .filter(plan::Model::ID.eq(input.plan_id))
@@ -328,7 +351,7 @@ impl PlansService {
             self.cancel_period_payments(period).await;
         }
         tracing::info!(tenant_id = %tenant, plan_id = %row.plan_id, status = %row.status, "subscription assigned");
-        self.subscription(tenant).await?.ok_or_else(subscription_not_found)
+        self.written_subscription(tenant).await?.ok_or_else(subscription_not_found)
     }
 }
 

@@ -339,9 +339,10 @@ impl PlansService {
     /// Trả các chỗ `held` đã quá hạn (tiến trình giữ chỗ chết, hay module quên xác nhận), tối đa
     /// `batch` chỗ một lượt. Trả số chỗ đã trả.
     pub(crate) async fn expire_holds(&self, at: Timestamp, batch: u64) -> Result<usize, Error> {
+        // Danh sách quyết việc còn phải làm: đọc bản đã commit mới nhất, không bản sao đọc có thể trễ.
         let due = self
-            .every("expire limit holds of every tenant")
-            .read()
+            .every(&crate::cross_tenant::EXPIRE_HOLDS)?
+            .read_latest()
             .find::<reservation::Model>()
             .filter(reservation::Model::STATUS.eq("held".to_owned()))
             .filter(reservation::Model::EXPIRES_AT.lt(at))
@@ -383,9 +384,10 @@ impl PlansService {
         if limits.is_empty() {
             return Ok(0);
         }
-        let every = self.every("reconcile the usage of every tenant");
+        let every = self.every(&crate::cross_tenant::RECONCILE_USAGE)?;
+        // Danh sách quyết việc còn phải làm: đọc bản đã commit mới nhất, không bản sao đọc có thể trễ.
         let tenants = every
-            .read()
+            .read_latest()
             .find::<crate::entity::subscription::Model>()
             .filter(crate::entity::subscription::Model::STATUS.ne("deleted".to_owned()))
             .all()
@@ -394,7 +396,7 @@ impl PlansService {
         for row in tenants {
             let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
             // Khách không còn (đã xoá ở sổ khách): bỏ qua.
-            let Ok(context) = self.databases.tenant(tenant).await else {
+            let Ok(context) = self.open(tenant, &crate::cross_tenant::RECONCILE_USAGE).await else {
                 continue;
             };
             // Lỗi của một khách (database của placement riêng hỏng, bộ đếm lỗi) chỉ ghi log: khách sau vẫn được đối
@@ -495,7 +497,7 @@ impl PlansService {
     pub(crate) async fn tenants_with_status(&self, status: &str) -> Result<Vec<TenantId>, Error> {
         use crate::entity::subscription;
         let ids: Vec<(TenantKey,)> = self
-            .every("find tenants by subscription status")
+            .every(&crate::cross_tenant::OPERATOR)?
             .read()
             .find::<subscription::Model>()
             .filter(subscription::Model::STATUS.eq(status.to_owned()))
@@ -505,11 +507,15 @@ impl PlansService {
         Ok(ids.into_iter().map(|(id,)| TenantId::from_uuid(id.as_uuid())).collect())
     }
 
-    /// Khách đã dùng từ 80% một hạn mức (đếm hay lượng) trở lên.
-    pub(crate) async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
+    /// Khách đã dùng từ 80% một hạn mức (đếm hay lượng) trở lên; quét mọi khách vì lý do `reason`.
+    pub(crate) async fn tenants_near_limit(
+        &self,
+        reason: &autoxide_kernel::tenancy::CrossTenant,
+    ) -> Result<Vec<TenantId>, Error> {
+        // Quyết khách nào được báo (ngay sau lượt đối soát vừa sửa bộ đếm): đọc bản đã commit mới nhất.
         let rows = self
-            .every("find tenants near a limit")
-            .read()
+            .every(reason)?
+            .read_latest()
             .find::<usage::Model>()
             .filter(usage::Model::PERIOD_START.eq(NO_PERIOD.to_owned()))
             .filter(usage::Model::USED.gt(0))
@@ -583,7 +589,7 @@ impl PlansService {
             return Ok(found);
         }
         let rows = self
-            .every("read the usage of several tenants")
+            .every(&crate::cross_tenant::OPERATOR)?
             .read()
             .find::<usage::Model>()
             .filter(usage::Model::TENANT_ID.is_in(tenants.iter().map(|id| tenant_key(*id))))

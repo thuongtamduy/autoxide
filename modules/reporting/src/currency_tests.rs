@@ -193,7 +193,7 @@ async fn quy_doi_lam_tron_mot_lan_moi_ngay_va_tien() {
         let parent = app.tenant("parent").await.unwrap();
         let shop_b = app.tenant("shop-b").await.unwrap();
         let reporting = Reporting::new(
-            app.registry().clone(),
+            app.tenant_directory(&crate::test_support::manifest()),
             None,
             Some(Arc::new(Rates)),
             &[("sales", sources().remove(0))],

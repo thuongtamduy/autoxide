@@ -201,6 +201,6 @@ pub(super) async fn tenant_entitlements(
     operator(&principal, &SUBSCRIPTIONS_READ)?;
     let tenant = TenantId::from_uuid(tenant_id);
     // Khách phải có thật (404 của kernel), không trả "không giới hạn" cho ID bịa.
-    service.databases.tenant(tenant).await?;
+    service.open(tenant, &crate::cross_tenant::OPERATOR).await?;
     Ok(Data { data: describe_entitlements(&service, tenant).await? })
 }

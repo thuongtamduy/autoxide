@@ -453,3 +453,219 @@ async fn chuyen_trang_thai_va_nhan_tien_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Job vòng đời chạy qua lý do đã khai (`plans.lifecycle`) và tìm thuê bao tới hạn trên bản đã commit mới nhất: bản sao
+/// đọc trễ (đóng băng trước khi thuê bao tới hạn) không làm thuê bao tới hạn bị bỏ qua.
+#[tokio::test]
+async fn vong_doi_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    use crate::entity::subscription;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let free = priced(&app, "free", 0, 14).await;
+        assign(&app, &free, true).await;
+        assert_eq!(status(&app).await, "trialing");
+        test.freeze_reads(app.database()).await.unwrap();
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = {PAST}")).await;
+        tick(&app).await;
+        let row = autoxide_testkit::all_tenants(app.registry().control())
+            .read_latest()
+            .find::<subscription::Model>()
+            .filter(subscription::Model::TENANT_ID.eq(crate::service::key(acme(&app).await)))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.status, "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch gia hạn và lịch nhắc (lý do `plans.renewals` / `plans.reminders`) tìm việc trên bản đã commit mới nhất: thuê bao
+/// sắp hết kỳ sau khi bản sao đọc ngừng theo kịp vẫn được lập kỳ gia hạn và nhắc đúng một lần.
+#[tokio::test]
+async fn gia_han_va_nhac_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    use crate::entity::billing_period;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        assign(&app, &pro, false).await;
+        let body =
+            json!({"plan_id": pro.0, "price_id": pro.1, "billing_email": "billing@acme.example"});
+        ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let soon = Timestamp::now() + Duration::from_hours(12);
+        sql(
+            &app,
+            &format!("UPDATE plans_subscription SET current_period_end = '{}'", soon.to_rfc3339()),
+        )
+        .await;
+        tick(&app).await;
+        tick(&app).await;
+        let renewals = autoxide_testkit::all_tenants(app.registry().control())
+            .read_latest()
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::KIND.eq("renewal".to_owned()))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(renewals.len(), 1, "{renewals:?}");
+        let sent = mails.sent();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].to, "billing@acme.example");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượng dùng của hạn mức `key` của khách `tenant`, đọc bản đã commit mới nhất.
+async fn used_latest(app: &TestApp, tenant: TenantId, key: &str) -> i64 {
+    use crate::entity::usage;
+    use autoxide_kernel::db::Queries as _;
+    autoxide_testkit::all_tenants(app.registry().control())
+        .read_latest()
+        .find::<usage::Model>()
+        .filter(usage::Model::TENANT_ID.eq(crate::service::key(tenant)))
+        .filter(usage::Model::LIMIT_KEY.eq(key.to_owned()))
+        .one()
+        .await
+        .unwrap()
+        .map_or(0, |row| row.used)
+}
+
+/// Chạy worker tới khi hết job (lịch của `plans` và của module thử).
+async fn drain(app: &TestApp) {
+    let worker = app.modules().worker(4).unwrap();
+    for _ in 0..5 {
+        if worker.run_once().await.unwrap() == 0 {
+            break;
+        }
+    }
+}
+
+/// Lịch trả chỗ giữ quá hạn (`plans.expire_holds`) đọc bản mới nhất: chỗ giữ quá hạn sau khi bản sao đọc ngừng theo kịp
+/// vẫn được trả.
+#[tokio::test]
+async fn tra_cho_giu_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let demo = super::Demo::default();
+        demo.real.store(2, std::sync::atomic::Ordering::SeqCst);
+        let app = super::app_with(test, demo).await;
+        let acme = super::limited(&app, 10).await;
+        let handle = super::handle(&app);
+        handle.reserve(acme, &super::ITEMS, 3, "demo.item:lost").await.unwrap();
+        handle.reserve(acme, &super::ITEMS, 2, "demo.item:kept").await.unwrap();
+        handle.confirm(acme, &super::ITEMS, "demo.item:kept").await.unwrap();
+        test.freeze_reads(app.database()).await.unwrap();
+        super::sql(&app, "UPDATE plans_reservation SET expires_at = '2000-01-01T00:00:00Z'").await;
+        drain(&app).await;
+        assert_eq!(used_latest(&app, acme, "demo.items").await, 2);
+        let missing = handle.confirm(acme, &super::ITEMS, "demo.item:lost").await.unwrap_err();
+        assert_eq!(missing.code(), "limit_hold_missing", "{missing:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch đối soát (`plans.reconcile_usage`) tìm khách có thuê bao trên bản mới nhất: thuê bao đổi trạng thái sau khi bản
+/// sao đọc ngừng theo kịp vẫn được đối soát.
+#[tokio::test]
+async fn doi_soat_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let demo = super::Demo::default();
+        let real = demo.real.clone();
+        let app = super::app_with(test, demo).await;
+        let acme = super::limited(&app, 100).await;
+        // Bản sao trễ thấy thuê bao đã xoá (không đối soát); bản mới nhất thấy thuê bao đang dùng.
+        super::sql(&app, "UPDATE plans_subscription SET status = 'deleted'").await;
+        test.freeze_reads(app.database()).await.unwrap();
+        super::sql(&app, "UPDATE plans_subscription SET status = 'active'").await;
+        real.store(7, std::sync::atomic::Ordering::SeqCst);
+        drain(&app).await;
+        assert_eq!(used_latest(&app, acme, "demo.items").await, 7);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh ghi đã thành công không bao giờ trả 404 vì đọc lại kết quả từ bản sao đọc trễ: tạo gói, thêm giá, gán gói, đổi
+/// gói, huỷ cuối kỳ, tiếp tục — mọi phản hồi mang đúng trạng thái vừa ghi dù bản sao ngừng theo kịp từ đầu.
+#[tokio::test]
+async fn lenh_ghi_tra_ket_qua_vua_ghi_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let basic = priced(&app, "basic", 99_000, 0).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        let assigned = assign_unpaid(&app, &basic, false).await;
+        assert_eq!(assigned["data"]["plan_id"], basic.0.as_str(), "{assigned}");
+        let body = json!({"plan_id": pro.0, "price_id": pro.1});
+        let changed =
+            ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
+        assert_eq!(changed["data"]["plan_id"], pro.0.as_str(), "{changed}");
+        let body = json!({"at_period_end": true});
+        let canceled =
+            ok(&app, Method::POST, "/plans/subscription/cancel", "owner", Some(body)).await;
+        assert_eq!(canceled["data"]["cancel_at_period_end"], true, "{canceled}");
+        let resumed = ok(&app, Method::POST, "/plans/subscription/resume", "owner", None).await;
+        assert_eq!(resumed["data"]["cancel_at_period_end"], false, "{resumed}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lượt nhắc chồng nhau cùng giành một mốc của một kỳ: đúng một lượt giành được (và gửi), mốc ghi một lần.
+#[tokio::test]
+async fn hai_luot_nhac_dong_thoi_chi_mot_luot_gianh_moc() {
+    use crate::entity::billing_period;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        assign_unpaid(&app, &pro, false).await;
+        let every = autoxide_testkit::all_tenants(app.registry().control());
+        let period =
+            every.read_latest().find::<billing_period::Model>().one().await.unwrap().unwrap();
+        let claim = crate::lifecycle::reminders::claim_reminder;
+        let (first, second) =
+            tokio::join!(claim(&every, &period, "overdue"), claim(&every, &period, "overdue"));
+        let won = [first.unwrap(), second.unwrap()].into_iter().flatten().count();
+        assert_eq!(won, 1);
+        let stored = every
+            .read_latest()
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::ID.eq(period.id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.reminders, r#"["overdue"]"#);
+        // Lượt sau đọc lại kỳ: mốc đã có, không giành lại.
+        assert!(claim(&every, &stored, "overdue").await.unwrap().is_none());
+    })
+    .await
+    .unwrap();
+}
+
+/// Danh sách khách gần chạm hạn mức (lọc danh sách khách của kernel, báo sau đối soát) đọc bản mới nhất: lượng dùng
+/// vượt 80% sau khi bản sao đọc ngừng theo kịp vẫn được thấy.
+#[tokio::test]
+async fn gan_cham_han_muc_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let app = super::app_with(test, super::Demo::default()).await;
+        let acme = super::limited(&app, 10).await;
+        super::handle(&app).reserve(acme, &super::ITEMS, 1, "demo.item:one").await.unwrap();
+        test.freeze_reads(app.database()).await.unwrap();
+        super::sql(&app, "UPDATE plans_usage SET used = 9 WHERE limit_key = 'demo.items'").await;
+        let near = super::handle(&app).tenants_near_limit().await.unwrap();
+        assert_eq!(near, [acme]);
+    })
+    .await
+    .unwrap();
+}

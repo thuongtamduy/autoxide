@@ -22,7 +22,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::security::{
     AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyKind,
 };
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::chain::{self, HEAD};
 use crate::entity::{AuditEntry, ChainHead};
@@ -229,18 +229,20 @@ async fn blocking<T: Send + 'static>(
 pub(crate) struct AnchorJob {
     pub anchors: Anchors,
     pub keys: DataKeys,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách của từng chuỗi tìm được (lý do `audit.anchor_checkpoints`).
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for AnchorJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(anchor) = self.anchors.get()? else { return Ok(()) };
-        // tenant-scope: lịch chạy một lần cho cả database, chỉ để biết khách nào có chuỗi; mỗi khách sau đó đọc đầu chuỗi
-        // qua `tenant.db()` (đúng placement hiện tại — bản sao cũ để lại sau khi dời khách bị bỏ qua).
+        // Lịch chạy một lần cho cả database, chỉ để biết khách nào có chuỗi; mỗi khách sau đó đọc đầu chuỗi qua
+        // `tenant.db()` (đúng placement hiện tại — bản sao cũ để lại sau khi dời khách bị bỏ qua). Danh sách quyết khách
+        // nào được ký: đọc bản đã commit mới nhất (bản sao trễ bỏ sót chuỗi vừa có dòng đầu tiên tới lượt sau).
         let tenants: Vec<(TenantKey,)> = job
-            .all_tenants("sign audit chain checkpoints of every tenant")
-            .read()
+            .sweep_all_tenants(&crate::cross_tenant::ANCHOR_CHECKPOINTS)?
+            .read_latest()
             .find::<ChainHead>()
             .filter(ChainHead::NAME.eq(HEAD.to_owned()))
             .filter(ChainHead::SEQUENCE.gt(0))
@@ -251,7 +253,11 @@ impl JobHandler for AnchorJob {
         let mut failed = 0;
         for (key,) in tenants {
             let id = TenantId::from_uuid(key.as_uuid());
-            let tenant = match self.databases.tenant(id).await {
+            let tenant = match self
+                .tenants
+                .open_other_tenant(id, &crate::cross_tenant::ANCHOR_CHECKPOINTS)
+                .await
+            {
                 // Khách đang dời / chưa xong khởi tạo: để lượt sau (khoá ký đầu tiên không được tạo trên bản
                 // sắp bỏ). Khách đã xoá / gộp: không còn chuỗi để neo.
                 Ok(tenant) => match tenant.status() {
@@ -266,13 +272,9 @@ impl JobHandler for AnchorJob {
                     continue;
                 }
             };
-            let outcome = checkpoint(
-                anchor.as_ref(),
-                &self.keys.for_tenant(&tenant),
-                &tenant.db().read(),
-                key,
-            )
-            .await;
+            // Checkpoint ký đầu chuỗi mới nhất đã commit (bản sao đọc trễ sẽ ký đầu chuỗi cũ, dòng mới chờ lượt sau).
+            let keys = self.keys.for_tenant(&tenant);
+            let outcome = checkpoint(anchor.as_ref(), &keys, &tenant.db().read_latest()).await;
             if let Err(error) = outcome {
                 failed += 1;
                 tracing::error!(tenant_id = %id, %error, "audit anchor failed for a tenant");
@@ -287,19 +289,19 @@ impl JobHandler for AnchorJob {
     }
 }
 
-/// Ký và gửi checkpoint cho chuỗi của khách `tenant` (đọc qua `handle`) nếu có dòng mới từ checkpoint trước; `true`
+/// Ký và gửi checkpoint cho chuỗi của khách mà `keys` gắn với (đọc qua `handle`) nếu có dòng mới từ checkpoint trước; `true`
 /// khi đã gửi. Trước khi ký: đầu chuỗi phải ký đúng VÀ checkpoint trước phải còn khớp chuỗi — ký tiếp lên chuỗi đã bị
 /// cắt đuôi (đặt lại đầu chuỗi cũ rồi ghi tiếp) là "rửa" nó.
 pub(crate) async fn checkpoint<H: Handle>(
     anchor: &dyn AuditAnchor,
     keys: &DataKeysOn,
     handle: &H,
-    tenant: TenantKey,
 ) -> Result<bool, Error>
 where
     autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
 {
-    let id = TenantId::from_uuid(tenant.as_uuid());
+    let id = keys.tenant();
+    let tenant = TenantKey::new(id);
     let Some(head) = handle
         .find::<ChainHead>()
         .filter(ChainHead::TENANT_ID.eq(tenant))
@@ -309,12 +311,12 @@ where
     else {
         return Ok(false);
     };
-    let known = chain::keys_of(keys, tenant).await?;
+    let known = chain::keys_of(keys).await?;
     if !matches!(chain::head_state(&head, tenant, &known), chain::HeadState::Signed(_)) {
         return Err(Error::internal("the audit chain head is not validly signed; no checkpoint"));
     }
     if let Some(latest) = anchor.latest(id).await? {
-        let sign_keys = sign_keys(keys, tenant).await?;
+        let sign_keys = sign_keys(keys).await?;
         if let Some(reason) = check(handle, tenant, &latest, &sign_keys).await? {
             return Err(Error::internal(format!(
                 "the audit chain does not match checkpoint #{}: {reason}; no new checkpoint",
@@ -325,15 +327,15 @@ where
             return Ok(false);
         }
     }
-    let key = keys.active(id, SIGN_PURPOSE, KeyKind::Sign).await?;
+    let key = keys.active(SIGN_PURPOSE, KeyKind::Sign).await?;
     let checkpoint = Checkpoint::sign(id, head.sequence, &head.hash, Timestamp::now(), &key)?;
     anchor.publish(&checkpoint).await?;
     Ok(true)
 }
 
-/// Mọi khoá ký checkpoint của khách `tenant` (kể cả khoá đã nghỉ).
-pub(crate) async fn sign_keys(keys: &DataKeysOn, tenant: TenantKey) -> Result<Vec<DataKey>, Error> {
-    keys.all(TenantId::from_uuid(tenant.as_uuid()), SIGN_PURPOSE, KeyKind::Sign).await
+/// Mọi khoá ký checkpoint của khách mà `keys` gắn với (kể cả khoá đã nghỉ).
+pub(crate) async fn sign_keys(keys: &DataKeysOn) -> Result<Vec<DataKey>, Error> {
+    keys.all(SIGN_PURPOSE, KeyKind::Sign).await
 }
 
 /// Kiểm `checkpoint` với chuỗi của khách `tenant` đọc qua `handle`: ký bởi một khoá ký của khách, và chuỗi còn đúng dòng

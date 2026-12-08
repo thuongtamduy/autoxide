@@ -14,6 +14,7 @@ pub mod api;
 mod billing;
 mod billing_profile;
 mod config;
+mod cross_tenant;
 mod entity;
 mod events;
 mod http;
@@ -105,6 +106,8 @@ impl Module for PlansModule {
             "plans_store_notification",
         ])
         .permissions(permissions::all())
+        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
         .events(events::all())
         .schedules(jobs::schedules())
         // Tách / gộp khách (bước 38).
@@ -143,7 +146,7 @@ impl Module for PlansModule {
             .clone()
             .ok_or_else(|| Error::internal("module `plans` started before `configure`"))?;
         let service = Arc::new(PlansService {
-            databases: context.kernel()?,
+            directory: context.kernel()?,
             control: context.kernel()?,
             outbox: context.kernel()?,
             entitlements: context.kernel()?,

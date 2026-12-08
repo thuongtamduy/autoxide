@@ -13,12 +13,13 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of}
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::decimal::Rounding;
 use autoxide_kernel::unstable::report::{FactKind, FactSource};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_ledger::api::Ledger;
 use autoxide_organizations::api::{OrgDirectory, OrgGroups};
 use uuid::Uuid;
 
 use crate::config::ReportingConfig;
+use crate::cross_tenant::{TREE_STORE, TREE_TENANTS};
 use crate::entity::{DailyRow, DimensionRow, FactRow, LocalFactRow};
 use crate::permissions::{REPORTING_MANAGE, REPORTING_READ};
 
@@ -30,21 +31,20 @@ pub(crate) struct KindInfo {
 }
 
 pub(crate) struct Reporting {
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác (chỉ với lý do khai trong `cross_tenant.rs`): kho của khách gốc cây, khách nguồn của số
+    /// liệu, khách cấp dưới trong cây; cây khách (chỉ id) không cần lý do.
+    pub tenants: TenantDirectory,
     pub directory: Option<Arc<dyn OrgDirectory>>,
     /// Nhóm nút ngoài cây; `None`: app không có module `organizations`.
     pub groups: Option<Arc<dyn OrgGroups>>,
     pub ledger: Option<Arc<dyn Ledger>>,
-    /// Handle control-plane của module: mở handle mọi khách trên database của một kho khi dời số liệu giữa hai kho
-    /// cùng database (`rehome`). `None`: service dựng tay trong test không dời kho.
-    pub control: Option<autoxide_kernel::db::ControlPlane>,
     pub kinds: Vec<KindInfo>,
     pub config: ReportingConfig,
 }
 
 impl Reporting {
     pub(crate) fn new(
-        databases: DatabaseRegistry,
+        tenants: TenantDirectory,
         directory: Option<Arc<dyn OrgDirectory>>,
         ledger: Option<Arc<dyn Ledger>>,
         sources: &[(&'static str, FactSource)],
@@ -61,7 +61,7 @@ impl Reporting {
                 }
             }
         }
-        Reporting { databases, directory, groups: None, ledger, control: None, kinds, config }
+        Reporting { tenants, directory, groups: None, ledger, kinds, config }
     }
 }
 
@@ -232,7 +232,7 @@ fn kind_unknown(kind: &str) -> Error {
 impl Reporting {
     /// Khách gốc của cây chứa `tenant` (chính nó khi không có khách cha).
     pub(crate) async fn root_of(&self, tenant: TenantId) -> Result<TenantId, Error> {
-        Ok(self.databases.tenant_ancestors(tenant).await?.last().copied().unwrap_or(tenant))
+        Ok(self.tenants.tenant_ancestors(tenant).await?.last().copied().unwrap_or(tenant))
     }
 
     pub(crate) fn kinds(&self) -> &[KindInfo] {
@@ -251,7 +251,7 @@ impl Reporting {
         principal: &Principal,
         filter: &Filter,
     ) -> Result<Visible, Error> {
-        principal.require(&REPORTING_READ)?;
+        principal.may_attempt(&REPORTING_READ)?;
         let grants = principal.grants(&REPORTING_READ);
         let tenant_wide = grants.iter().any(|grant| grant.scope == Scope::Tenant);
         let fence = principal.fence();
@@ -260,7 +260,7 @@ impl Reporting {
             // cha thấy mọi thứ của con).
             let mut tenants = vec![viewer.id().as_uuid()];
             tenants.extend(
-                self.databases
+                self.tenants
                     .tenant_descendants(viewer.id())
                     .await?
                     .into_iter()
@@ -410,7 +410,7 @@ impl Reporting {
         principal: &Principal,
         query: &SummaryQuery,
     ) -> Result<Summary, Error> {
-        principal.require(&REPORTING_READ)?;
+        principal.may_attempt(&REPORTING_READ)?;
         let kind = query.filter.kind.as_deref().ok_or_else(|| {
             Error::validation(vec![FieldError::new(
                 "kind",
@@ -428,7 +428,7 @@ impl Reporting {
             )]));
         }
         let visible = self.visible(viewer, principal, &query.filter).await?;
-        let store = self.store(visible.root).await?;
+        let store = self.store(visible.root, &TREE_STORE).await?;
         // Kho của cây (handle của khách gốc: chỉ dòng của kho đó).
         let read = store.db().read();
         let mut select = read
@@ -600,7 +600,7 @@ impl Reporting {
         filter: &Filter,
         page: &PageRequest,
     ) -> Result<Page<FactRow>, Error> {
-        principal.require(&REPORTING_READ)?;
+        principal.may_attempt(&REPORTING_READ)?;
         let kind = match filter.kind.as_deref() {
             Some(kind) => Some(self.kind(kind)?),
             None => None,
@@ -618,7 +618,7 @@ impl Reporting {
         }
         let (from, to) = Self::range(filter, GroupBy::Day)?;
         let visible = self.visible(viewer, principal, filter).await?;
-        let store = self.store(visible.root).await?;
+        let store = self.store(visible.root, &TREE_STORE).await?;
         let read = store.db().read();
         let mut select = read
             .find::<FactRow>()
@@ -645,7 +645,7 @@ impl Reporting {
     async fn tree(&self, viewer: &TenantContext) -> Result<Vec<TenantId>, Error> {
         let mut tenants = vec![viewer.id()];
         tenants.extend(
-            self.databases.tenant_descendants(viewer.id()).await?.into_iter().map(|child| child.id),
+            self.tenants.tenant_descendants(viewer.id()).await?.into_iter().map(|child| child.id),
         );
         Ok(tenants)
     }
@@ -659,14 +659,14 @@ impl Reporting {
     ) -> Result<Page<Lag>, Error> {
         principal.require(&REPORTING_MANAGE)?;
         let root = self.root_of(viewer.id()).await?;
-        let store = self.store(root).await.ok();
+        let store = self.store(root, &TREE_STORE).await.ok();
         // Cây khách trải trên nhiều database: chia trang danh sách khách (`page_of` theo id) trước, rồi chỉ
         // đếm cho các khách của trang này. Khách không mở được bị bỏ (trang có thể ngắn hơn `limit`).
         let tenants =
             page_of(self.tree(viewer).await?, |tenant| tenant.as_uuid().to_string(), page)?;
         let mut lags = Vec::new();
         for tenant in tenants.data {
-            let context = match self.databases.tenant(tenant).await {
+            let context = match self.tenants.open_other_tenant(tenant, &TREE_TENANTS).await {
                 Ok(context) => context,
                 Err(_) => continue,
             };
@@ -716,7 +716,11 @@ impl Reporting {
         if !self.tree(viewer).await?.contains(&tenant) {
             return Err(tenant_not_found());
         }
-        let context = self.databases.tenant(tenant).await.map_err(|_| tenant_not_found())?;
+        let context = self
+            .tenants
+            .open_other_tenant(tenant, &TREE_TENANTS)
+            .await
+            .map_err(|_| tenant_not_found())?;
         let tx = context.db().begin_write().await?;
         let requeued = tx
             .update::<LocalFactRow>()

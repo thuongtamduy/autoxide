@@ -399,7 +399,7 @@ impl PlansService {
 
     pub(crate) async fn provisioning(&self, id: Uuid) -> Result<entity::Model, Error> {
         self.control
-            .read()
+            .read_latest() // bản mới nhất: đọc lại sau mỗi bước ghi; job quyết bước kế theo dòng này
             .find::<entity::Model>()
             .filter(entity::Model::ID.eq(id))
             .one()
@@ -604,7 +604,7 @@ impl PlansService {
                         "Inviting the administrator needs the `auth` module.",
                     )
                 })?;
-                let context = self.databases.tenant(tenant).await?;
+                let context = self.open(tenant, &crate::cross_tenant::PROVISIONING).await?;
                 let mut invitation = autoxide_auth::api::NewInvitation::new(
                     row.admin_email.clone(),
                     vec!["admin".to_owned()],

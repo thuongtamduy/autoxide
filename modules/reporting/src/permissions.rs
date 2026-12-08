@@ -1,15 +1,14 @@
 //! Permission của module `reporting`.
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, ScopedPermission};
 
 // Theo nút (bước 34): độ sâu `tenant` ở khách X thấy số liệu của X và mọi khách cấp dưới của X;
 // `subtree` / `unit` ở nút N chỉ thấy số liệu của X thuộc nhánh / nút đó.
-pub(crate) const REPORTING_READ: Permission = Permission::new(
+pub(crate) const REPORTING_READ: ScopedPermission = ScopedPermission::new(
     "reporting.read",
     "See report figures: with scope `tenant`, of this tenant and every tenant below it; with a \
      narrower scope, only of your units.",
-)
-.scoped();
+);
 
 pub(crate) const REPORTING_MANAGE: Permission = Permission::new(
     "reporting.manage",
@@ -17,5 +16,5 @@ pub(crate) const REPORTING_MANAGE: Permission = Permission::new(
 );
 
 pub(crate) fn all() -> Vec<Permission> {
-    vec![REPORTING_READ, REPORTING_MANAGE]
+    vec![REPORTING_READ.permission(), REPORTING_MANAGE]
 }

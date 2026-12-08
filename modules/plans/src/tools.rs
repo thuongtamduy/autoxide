@@ -258,7 +258,7 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
                     service.ensure_not_store_billed(tenant.id()).await?;
                     service.change(Actor::from(&principal), tenant.id(), change).await?;
                     let row = service
-                        .subscription(tenant.id())
+                        .written_subscription(tenant.id())
                         .await?
                         .ok_or_else(subscription_not_found)?;
                     Ok::<_, Error>(SubscriptionResponse::from(row))

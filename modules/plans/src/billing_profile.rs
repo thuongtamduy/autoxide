@@ -171,9 +171,10 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<entity::Model>, Error> {
+        // Bản mới nhất: đọc lại ngay sau khi ghi, và hồ sơ quyết người mua trên hoá đơn / email nhắc (đọc dẫn tới ghi).
         self.control
             .tenant(tenant)
-            .read()
+            .read_latest()
             .find::<entity::Model>()
             .filter(entity::Model::TENANT_ID.eq(crate::service::key(tenant)))
             .one()
@@ -251,7 +252,8 @@ impl PlansService {
             updated_by: actor.user_id,
             updated_at: now(),
         };
-        let transaction = self.every("set the billing profile of a tenant").begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
         transaction
             .insert(row)
             .on_conflict_update(

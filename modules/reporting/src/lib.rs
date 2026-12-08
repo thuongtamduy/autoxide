@@ -13,6 +13,7 @@
 //! `crates/app/src/modules.rs` (cần `dyn Ledger` cho tỉ giá, `dyn OrgDirectory` cho múi giờ).
 
 mod config;
+mod cross_tenant;
 mod entity;
 mod extract;
 mod forward;
@@ -45,7 +46,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobQueue, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, Relocation};
+use autoxide_kernel::unstable::tenancy::{Relocation, TenantDirectory};
 
 use crate::config::ReportingConfig;
 use crate::service::Reporting;
@@ -93,6 +94,8 @@ impl Module for ReportingModule {
             RecordInfo::of::<entity::RehomeRow>(),
         ])
         .permissions(permissions::all())
+        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([
             Schedule::new(
@@ -111,9 +114,9 @@ impl Module for ReportingModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let sources = context.fact_sources();
-        let databases: DatabaseRegistry = context.kernel()?;
+        let tenants: TenantDirectory = context.kernel()?;
         let mut service = Reporting::new(
-            databases,
+            tenants,
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             &sources,
@@ -121,8 +124,6 @@ impl Module for ReportingModule {
         );
         // Nhóm nút ngoài cây để lọc / gom báo cáo.
         service.groups = context.require::<dyn autoxide_organizations::api::OrgGroups>().ok();
-        // Dời số liệu giữa hai kho cùng database (`rehome`) đi trong một transaction của handle mọi khách.
-        service.control = Some(context.kernel()?);
         let service = Arc::new(service);
         // Nghe đúng các event mà module khác khai số liệu cho nó.
         for (_, source) in sources {

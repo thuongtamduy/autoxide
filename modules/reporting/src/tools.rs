@@ -91,7 +91,7 @@ pub(crate) fn all(service: &Arc<Reporting>) -> Vec<Tool> {
             move |_tenant: TenantContext, principal: Principal, input: KindsInput| {
                 let service = kinds.clone();
                 async move {
-                    principal.require(&REPORTING_READ)?;
+                    principal.may_attempt(&REPORTING_READ)?;
                     // Cùng kiểu tham số trang với REST (`NaturalOrderPageQuery`, theo tên).
                     let paging = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
                         input.limit.map(|limit| limit.to_string()),

@@ -144,7 +144,8 @@ async fn own_subscription(
     service: &PlansService,
     tenant: TenantId,
 ) -> Result<Data<SubscriptionResponse>, Error> {
-    let row = service.subscription(tenant).await?.ok_or_else(subscription_not_found)?;
+    // Sau lệnh ghi: bản mới nhất (bản sao đọc trễ không được biến lệnh đã thành công thành 404).
+    let row = service.written_subscription(tenant).await?.ok_or_else(subscription_not_found)?;
     Ok(Data { data: row.into() })
 }
 
@@ -452,7 +453,14 @@ async fn mark_paid(
 ) -> Result<Data<BillingPeriodResponse>, Error> {
     operator(&principal, &SUBSCRIPTIONS_MANAGE)?;
     let row = service
-        .mark_paid(Actor::from(&principal), id, input.provider_reference, input.paid_at, None, None)
+        .mark_paid(
+            crate::lifecycle::PaidBy::Staff(Actor::from(&principal)),
+            id,
+            input.provider_reference,
+            input.paid_at,
+            None,
+            None,
+        )
         .await?;
     Ok(Data { data: row.into() })
 }

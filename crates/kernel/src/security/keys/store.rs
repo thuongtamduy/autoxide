@@ -177,55 +177,56 @@ impl std::fmt::Debug for DataKeys {
     }
 }
 
-/// [`DataKeys`] bound to one database: what a module uses (it never holds a raw database itself). Get one with
-/// [`DataKeys::for_tenant`], [`DataKeys::on`], or from a data upgrade.
+/// The keys of ONE tenant, on the database that tenant's data lives on: what a module uses (it never holds a raw
+/// database, and it never names another tenant to a handle it was given). Get one with [`DataKeys::for_tenant`]
+/// (the tenant a request or job works on), [`DataKeys::in_sweep`] (a tenant found while sweeping every tenant of a
+/// database), [`DataKeys::relocation_source`] / [`DataKeys::relocation_target`] (a split / merge).
 #[derive(Clone, Debug)]
 pub struct DataKeysOn {
     keys: DataKeys,
     database: Database,
+    tenant: TenantId,
 }
 
 impl DataKeysOn {
-    /// See [`DataKeys::active`].
-    pub async fn active(
-        &self,
-        tenant: TenantId,
-        purpose: &str,
-        kind: KeyKind,
-    ) -> Result<DataKey, Error> {
-        self.keys.active(&self.database, tenant, purpose, kind).await
+    // Mọi cách dựng đi qua đây: khoá gắn với đúng một khách — module không truyền id khách nào khác vào lời gọi sau đó.
+    pub(crate) fn bound(keys: &DataKeys, database: &Database, tenant: TenantId) -> Self {
+        DataKeysOn { keys: keys.clone(), database: database.clone(), tenant }
     }
 
-    /// See [`DataKeys::all`].
-    pub async fn all(
-        &self,
-        tenant: TenantId,
-        purpose: &str,
-        kind: KeyKind,
-    ) -> Result<Vec<DataKey>, Error> {
-        self.keys.all(&self.database, tenant, purpose, kind).await
+    /// The tenant these keys belong to.
+    pub fn tenant(&self) -> TenantId {
+        self.tenant
     }
 
-    /// See [`DataKeys::retire`].
+    /// The active key of (`purpose`, `kind`) of this tenant; created when there is none. See [`DataKeys::active`].
+    pub async fn active(&self, purpose: &str, kind: KeyKind) -> Result<DataKey, Error> {
+        self.keys.active(&self.database, self.tenant, purpose, kind).await
+    }
+
+    /// Every key of (`purpose`, `kind`) of this tenant, retired ones included. See [`DataKeys::all`].
+    pub async fn all(&self, purpose: &str, kind: KeyKind) -> Result<Vec<DataKey>, Error> {
+        self.keys.all(&self.database, self.tenant, purpose, kind).await
+    }
+
+    /// Retires the active key of (`purpose`, `kind`) of this tenant. See [`DataKeys::retire`].
     pub async fn retire(
         &self,
-        tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
         last_sequence: Option<i64>,
     ) -> Result<u64, Error> {
-        self.keys.retire(&self.database, tenant, purpose, kind, last_sequence).await
+        self.keys.retire(&self.database, self.tenant, purpose, kind, last_sequence).await
     }
 
-    /// See [`DataKeys::rotate`].
+    /// Retires the active key of (`purpose`, `kind`) of this tenant and creates a new one. See [`DataKeys::rotate`].
     pub async fn rotate(
         &self,
-        tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
         last_sequence: Option<i64>,
     ) -> Result<DataKey, Error> {
-        self.keys.rotate(&self.database, tenant, purpose, kind, last_sequence).await
+        self.keys.rotate(&self.database, self.tenant, purpose, kind, last_sequence).await
     }
 }
 
@@ -247,14 +248,32 @@ impl DataKeys {
         }))
     }
 
-    /// The keys on the database of `tenant`.
+    /// The keys of `tenant`, on its database.
     pub fn for_tenant(&self, tenant: &crate::tenancy::TenantContext) -> DataKeysOn {
-        DataKeysOn { keys: self.clone(), database: tenant.database().clone() }
+        DataKeysOn::bound(self, tenant.database(), tenant.id())
     }
 
-    /// The keys on `database` (a placement's database, when walking every database).
-    pub fn on(&self, database: &Database) -> DataKeysOn {
-        DataKeysOn { keys: self.clone(), database: database.clone() }
+    /// The keys of `tenant` on the database `sweep` reads: for a job, a check or a data upgrade that already
+    /// sweeps every tenant of that database under a declared reason (`JobContext::sweep_all_tenants`,
+    /// `UpgradeContext::sweep_all_tenants`, `DatabaseSweep::all_tenants`) and found rows of `tenant` there.
+    pub fn in_sweep(&self, sweep: &crate::db::AllTenants<'_>, tenant: TenantId) -> DataKeysOn {
+        DataKeysOn::bound(self, sweep.database, tenant)
+    }
+
+    /// The keys of the tenant whose data leaves in a split / merge, on its database.
+    pub fn relocation_source(
+        &self,
+        context: &crate::data::tenancy::relocate::RelocationContext,
+    ) -> DataKeysOn {
+        DataKeysOn::bound(self, context.source(), context.source_tenant())
+    }
+
+    /// The keys of the tenant that receives the data in a split / merge, on its database.
+    pub fn relocation_target(
+        &self,
+        context: &crate::data::tenancy::relocate::RelocationContext,
+    ) -> DataKeysOn {
+        DataKeysOn::bound(self, context.target(), context.target_tenant())
     }
 
     /// The key store directory of the default provider, if configured.

@@ -29,7 +29,7 @@ impl PlansService {
         page: &PageRequest,
     ) -> Result<Page<grant::Model>, Error> {
         // Nhà vận hành: ghi đè của mọi khách; mỗi bộ lọc một `filter` (AND).
-        let read = self.every("list the overrides of every tenant").read();
+        let read = self.every(&crate::cross_tenant::OPERATOR)?.read();
         let mut select = read.find::<grant::Model>();
         if let Some(tenant_id) = filter.tenant_id {
             select = select.filter(grant::Model::TENANT_ID.eq(key(TenantId::from_uuid(tenant_id))));
@@ -65,7 +65,7 @@ impl PlansService {
         if tenant == DEFAULT_TENANT {
             return Err(platform_exempt());
         }
-        self.databases.tenant(tenant).await?;
+        self.open(tenant, &crate::cross_tenant::OPERATOR).await?;
         let catalog = self.entitlements.catalog();
         let mut problems = Vec::new();
         let kind = OverrideKind::parse(&input.kind);
@@ -107,7 +107,7 @@ impl PlansService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let transaction = self.every("set an override of a tenant").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
         transaction
             .delete::<grant::Model>()
             .filter(grant::Model::TENANT_ID.eq(key(tenant)))
@@ -149,7 +149,7 @@ impl PlansService {
         tenant: TenantId,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = self.every("remove an override of a tenant").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
         let row = transaction
             .find::<grant::Model>()
             .filter(grant::Model::ID.eq(id))
@@ -196,10 +196,11 @@ impl PlansService {
 
     /// Khách mang quyền dùng của `tenant`: khách gốc khi `tenant` là sandbox, còn lại chính nó.
     async fn entitled_tenant(&self, tenant: TenantId) -> Result<TenantId, Error> {
-        if self.databases.mode() == autoxide_kernel::unstable::tenancy::TenancyMode::Single {
+        if self.directory.tenancy_mode() == autoxide_kernel::unstable::tenancy::TenancyMode::Single
+        {
             return Ok(tenant);
         }
-        match self.databases.tenant(tenant).await {
+        match self.open(tenant, &crate::cross_tenant::SANDBOX_ENTITLEMENTS).await {
             Ok(context) => Ok(context.sandbox_of().unwrap_or(tenant)),
             Err(error) if error.code() == "tenant_not_found" => Ok(tenant),
             Err(error) => Err(error),
@@ -247,7 +248,7 @@ impl PlansService {
         };
         let mut ids: Vec<Uuid> = vec![base_id];
         ids.extend(addons.iter().map(|row| row.plan_id));
-        let mut grants = self.grants(&ids).await?;
+        let mut grants = crate::service::plan_grants(&self.control.read(), &ids).await?;
         let base = grants.remove(&base_id).unwrap_or_default();
         let extras: Vec<(Grants, i64)> = addons
             .iter()

@@ -285,7 +285,7 @@ async fn local_day_uses_org_timezone() {
         let shop = app.tenant("shop-a").await.unwrap();
         let sources = vec![("sales", crate::test_support::sources().remove(0))];
         let reporting = Reporting::new(
-            app.registry().clone(),
+            app.tenant_directory(&crate::test_support::manifest()),
             Some(Arc::new(VietnamTime)),
             None,
             &sources,
@@ -324,7 +324,7 @@ async fn loai_khai_giong_het_o_hai_event_chi_mot_dong() {
             ("sales", FactSource::new("sales.refunded", vec![SALES_AMOUNT], none)),
         ];
         let reporting = Reporting::new(
-            app.registry().clone(),
+            app.tenant_directory(&crate::test_support::manifest()),
             None,
             None,
             &sources,
@@ -332,6 +332,81 @@ async fn loai_khai_giong_het_o_hai_event_chi_mot_dong() {
         );
         let kinds: Vec<&str> = reporting.kinds().iter().map(|info| info.kind.kind).collect();
         assert_eq!(kinds, [SALES_AMOUNT.kind]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Job đẩy số liệu chạy qua cửa có lý do (`reporting.forward_facts`, khai trong manifest thật) và đọc danh sách việc
+/// từ bản đã commit mới nhất: bản sao đọc trễ (đóng băng trước khi ghi) không làm số liệu vừa ghi phải chờ lượt sau.
+#[tokio::test]
+async fn job_day_so_lieu_doc_ban_moi_nhat() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let sales = Sales::default();
+        let app = tree(TestApp::builder(test), &sales).build().await.unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let reporting = Arc::new(service(&app));
+        test.freeze_reads(app.database()).await.unwrap();
+        let fact = Fact::new(SALES_AMOUNT.kind, Timestamp::now()).amount(vnd(7));
+        reporting.record_local(&parent, uuid::Uuid::now_v7(), vec![fact]).await.unwrap();
+        let job = JobContext::for_database(
+            app.database().clone(),
+            crate::forward::FORWARD,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&crate::test_support::manifest());
+        crate::forward::ForwardJob(reporting.clone()).run(&job).await.unwrap();
+        let stored = parent.db().read_latest().find::<FactRow>().all().await.unwrap();
+        assert_eq!(stored.iter().map(|row| row.amount_minor).collect::<Vec<_>>(), [Some(7)]);
+        let pending = parent
+            .db()
+            .read_latest()
+            .find::<LocalFactRow>()
+            .filter(LocalFactRow::FORWARDED_AT.is_null())
+            .all()
+            .await
+            .unwrap();
+        assert!(pending.is_empty(), "{pending:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job dọn số liệu cục bộ chạy qua lý do đã khai (`reporting.prune_local`, manifest thật): xoá số liệu đã đẩy quá hạn
+/// giữ, giữ số liệu chưa đẩy.
+#[tokio::test]
+async fn job_don_so_lieu_cuc_bo_qua_ly_do_da_khai() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let sales = Sales::default();
+        let app = tree(TestApp::builder(test), &sales).build().await.unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let reporting = Arc::new(service(&app));
+        for amount in [1, 2] {
+            let fact = Fact::new(SALES_AMOUNT.kind, Timestamp::now()).amount(vnd(amount));
+            reporting.record_local(&parent, uuid::Uuid::now_v7(), vec![fact]).await.unwrap();
+        }
+        let old = Timestamp::parse_rfc3339("2000-01-01T00:00:00Z").unwrap();
+        let tx = parent.db().begin_write().await.unwrap();
+        tx.update::<LocalFactRow>()
+            .set(LocalFactRow::FORWARDED_AT, Some(old))
+            .filter(LocalFactRow::AMOUNT_MINOR.eq(Some(1)))
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let job = JobContext::for_database(
+            app.database().clone(),
+            crate::forward::PRUNE_LOCAL,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&crate::test_support::manifest());
+        crate::forward::PruneLocalJob(reporting.clone()).run(&job).await.unwrap();
+        let left = parent.db().read_latest().find::<LocalFactRow>().all().await.unwrap();
+        assert_eq!(left.iter().map(|row| row.amount_minor).collect::<Vec<_>>(), [Some(2)]);
     })
     .await
     .unwrap();
