@@ -262,7 +262,7 @@ impl MediaService {
         filter: &ItemFilter,
         page: &PageRequest,
     ) -> Result<Page<Item>, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         // Theo nút (bước 34): chỉ item trong phạm vi `media.read`; `own` = item mình tải lên.
         let scope = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY))?;
         let read = tenant.db().read();
@@ -361,7 +361,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Item, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         let item = tenant
             .db()
             .read()
@@ -410,7 +410,7 @@ impl MediaService {
         }
         // Item riêng tư: chỉ người có `media.read` phủ item (bước 34).
         match principal {
-            Some(principal) if principal.has(&MEDIA_READ) => {
+            Some(principal) if principal.may_attempt(&MEDIA_READ).is_ok() => {
                 self.check_item(tenant, principal, &item).await?;
                 Ok(item)
             }
@@ -457,7 +457,7 @@ impl MediaService {
         changes: ItemChanges,
         expected: Option<Timestamp>,
     ) -> Result<Item, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let mut problems = Vec::new();
         let name = changes.name.as_deref().map(|name| check_name(name, &mut problems));
         for (field, value, max) in [
@@ -566,7 +566,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Item, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         self.set_trashed(tenant, principal, id, true).await
     }
 
@@ -577,7 +577,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Item, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         self.set_trashed(tenant, principal, id, false).await
     }
 
@@ -638,10 +638,11 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&MEDIA_PURGE)?;
+        principal.may_attempt(&MEDIA_PURGE)?;
+        // Bản vừa commit: quyền xét theo người tải lên và nút của item, bản sao trễ có thể còn giá trị cũ.
         let item = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Item>()
             .filter(Item::ID.eq(id))
             .one()
@@ -821,7 +822,7 @@ async fn unlink_deleted_user(event: &Delivered) -> Result<(), Error> {
 /// Đích kiểm quyền của item: nút sở hữu và người tải lên.
 pub(crate) fn item_target(tenant: &TenantContext, item: &Item) -> OrgTarget {
     let org = item.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-    OrgTarget::new(org, item.uploaded_by)
+    OrgTarget::owned(org, item.uploaded_by)
 }
 
 /// Khoá dòng thư mục `folder` tới hết `transaction` (`FOR UPDATE`), nên lệnh xoá thư mục chạy cùng lúc phải chờ rồi thấy item / thư mục con

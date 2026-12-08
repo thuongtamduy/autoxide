@@ -162,10 +162,12 @@ pub(crate) fn with_activity() -> Vec<EventInfo> {
         .map(|event| match event.name() {
             // Stream SSE (bước 40 P5): thư viện media cập nhật ngay.
             "media.item_uploaded" => event
-                .activity("{actor} uploaded “{name}”", crate::permissions::MEDIA_READ)
-                .streamable(crate::permissions::MEDIA_READ),
-            "media.item_trashed" => event
-                .activity("{actor} moved “{name}” to the trash", crate::permissions::MEDIA_READ),
+                .activity("{actor} uploaded “{name}”", crate::permissions::MEDIA_READ.permission())
+                .streamable(crate::permissions::MEDIA_READ.permission()),
+            "media.item_trashed" => event.activity(
+                "{actor} moved “{name}” to the trash",
+                crate::permissions::MEDIA_READ.permission(),
+            ),
             _ => event,
         })
         .collect()

@@ -209,7 +209,7 @@ impl ConversationsService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<BrowserSession, Error> {
-        let target = OrgTarget::new(OrgId::from_uuid(org), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(org));
         principal.require_at(&tenant.db().read(), &CALL, target).await?;
         let line = self.line_of(tenant, org).await?.ok_or_else(voice_unavailable)?;
         let provider = self.provider(&line.provider).ok_or_else(voice_unavailable)?;
@@ -263,7 +263,7 @@ impl ConversationsService {
         principal: &Principal,
         thread: &Thread,
     ) -> Result<(), Error> {
-        let target = OrgTarget::new(OrgId::from_uuid(thread.org_id), thread.assignee_user_id);
+        let target = OrgTarget::owned(OrgId::from_uuid(thread.org_id), thread.assignee_user_id);
         let result = principal.require_at(&tenant.db().read(), &CALL, target).await;
         crate::service::hidden(result, thread.id)
     }

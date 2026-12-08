@@ -102,7 +102,7 @@ pub(crate) async fn list_threads(
     Query(query): Query<ThreadQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ThreadResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let filter = query.filter(&principal)?;
     let page = service.list(&tenant, &principal, &filter, &PageRequest::try_from(page)?).await?;
     Ok(page.map(|thread| ThreadResponse::new(thread, true)))
@@ -132,7 +132,7 @@ pub(crate) async fn get_thread(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ThreadDetail>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let thread = service.get(&tenant, Viewer::Staff(&principal), id).await?;
     let reads = service.reads(&tenant, &thread).await?;
     Ok(Data {
@@ -168,7 +168,7 @@ pub(crate) async fn list_messages(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<MessageResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let viewer = Viewer::Staff(&principal);
     let (_, page) = service.messages(&tenant, viewer, id, &PageRequest::try_from(page)?).await?;
     Ok(page.map(MessageResponse::from))
@@ -205,7 +205,7 @@ pub(crate) async fn reply(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<MessageRequest>,
 ) -> Result<Saved<MessageResponse>, Error> {
-    principal.require(&REPLY)?;
+    principal.may_attempt(&REPLY)?;
     let new = NewMessage::from(input);
     let (message, created) = service.send(&tenant, Viewer::Staff(&principal), id, new).await?;
     Ok(sent(format!("/conversations/threads/{id}"), message, created))
@@ -239,7 +239,7 @@ pub(crate) async fn read(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ReadRequest>,
 ) -> Result<Data<ThreadResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let thread =
         service.mark_read(&tenant, Viewer::Staff(&principal), id, input.message_id).await?;
     Ok(Data { data: ThreadResponse::new(thread, true) })
@@ -270,7 +270,7 @@ pub(crate) async fn typing(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     service.typing(&tenant, Viewer::Staff(&principal), id).await?;
     Ok(NoContent)
 }
@@ -303,7 +303,7 @@ pub(crate) async fn recall(
     principal: Principal,
     Path((id, message_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<MessageResponse>, Error> {
-    principal.require(&REPLY)?;
+    principal.may_attempt(&REPLY)?;
     let message = service.recall(&tenant, Viewer::Staff(&principal), id, message_id).await?;
     Ok(Data { data: message.into() })
 }
@@ -346,7 +346,7 @@ pub(crate) async fn assign(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AssignRequest>,
 ) -> Result<Data<ThreadResponse>, Error> {
-    principal.require(&REPLY)?;
+    principal.may_attempt(&REPLY)?;
     let thread = service.assign(&tenant, &principal, id, input.assignee_user_id).await?;
     Ok(Data { data: ThreadResponse::new(thread, true) })
 }
@@ -375,7 +375,7 @@ pub(crate) async fn close(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ThreadResponse>, Error> {
-    principal.require(&REPLY)?;
+    principal.may_attempt(&REPLY)?;
     let thread = service.close(&tenant, Viewer::Staff(&principal), id).await?;
     Ok(Data { data: ThreadResponse::new(thread, true) })
 }
@@ -407,7 +407,7 @@ pub(crate) async fn escalate(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<EscalatedResponse>, Error> {
-    principal.require(&REPLY)?;
+    principal.may_attempt(&REPLY)?;
     let (thread, ticket) = service.escalate(&tenant, &principal, id).await?;
     Ok(Data {
         data: EscalatedResponse {
@@ -443,7 +443,7 @@ pub(crate) async fn suggest_reply(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ThreadResponse>, Error> {
-    principal.require(&REPLY)?;
+    principal.may_attempt(&REPLY)?;
     let thread = service.suggest_reply(&tenant, &principal, id).await?;
     Ok(Data { data: ThreadResponse::new(thread, true) })
 }
@@ -485,7 +485,7 @@ pub(crate) async fn block(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<BlockRequest>,
 ) -> Result<Data<BlockResponse>, Error> {
-    principal.require(&MANAGE)?;
+    principal.may_attempt(&MANAGE)?;
     let blocked = service.set_block(&tenant, &principal, id, true, &input.reason).await?;
     Ok(Data { data: BlockResponse { blocked } })
 }
@@ -513,7 +513,7 @@ pub(crate) async fn unblock(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<BlockResponse>, Error> {
-    principal.require(&MANAGE)?;
+    principal.may_attempt(&MANAGE)?;
     let blocked = service.set_block(&tenant, &principal, id, false, "").await?;
     Ok(Data { data: BlockResponse { blocked } })
 }
@@ -545,7 +545,7 @@ pub(crate) async fn report(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ReportRequest>,
 ) -> Result<autoxide_kernel::response::Created<ReportResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let viewer = Viewer::Staff(&principal);
     let row = service.report(&tenant, viewer, id, input.message_id, &input.reason).await?;
     Ok(autoxide_kernel::response::Created::new("/conversations/reports", row.into()))
@@ -583,7 +583,7 @@ pub(crate) async fn list_reports(
     Query(query): Query<ReportQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ReportResponse>, Error> {
-    principal.require(&MANAGE)?;
+    principal.may_attempt(&MANAGE)?;
     let request = PageRequest::try_from(page)?;
     let page = service.reports(&tenant, &principal, query.status.as_deref(), &request).await?;
     Ok(page.map(ReportResponse::from))
@@ -612,7 +612,7 @@ pub(crate) async fn resolve_report(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ReportResponse>, Error> {
-    principal.require(&MANAGE)?;
+    principal.may_attempt(&MANAGE)?;
     let row = service.resolve_report(&tenant, &principal, id).await?;
     Ok(Data { data: row.into() })
 }

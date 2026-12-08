@@ -12,11 +12,12 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::storage::{Storage, StoredFile, TenantStorage};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::calls::{Call, call_not_found};
+use crate::cross_tenant::PURGE_RECORDINGS as SWEEP;
 use crate::entity::{call, callback, thread};
 use crate::events::{self, Changed};
 use crate::permissions::{RECORDINGS_READ, VOICE_MANAGE};
@@ -49,7 +50,7 @@ impl JobHandler for Fetcher {
 }
 
 /// Job mỗi ngày: xoá bản ghi quá hạn của mọi khách trên database của job.
-pub(crate) struct Purger(pub Arc<ConversationsService>, pub DatabaseRegistry);
+pub(crate) struct Purger(pub Arc<ConversationsService>, pub TenantDirectory);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Purger {
@@ -63,7 +64,7 @@ impl JobHandler for Purger {
 /// `DormantContext::retention_job`): cùng việc với lúc bật, xoá bằng kho dùng chung (đọc lúc chạy) và bộ nối thoại
 /// của module đang bật; không ghi event.
 pub(crate) struct DormantPurger {
-    pub tenancy: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
     /// `AUTOXIDE_CONVERSATIONS_RECORDING_RETENTION_DAYS` (thiếu cấu hình: chỉ bản ghi đã có hạn lưu).
     pub retention_days: Option<u32>,
@@ -72,25 +73,25 @@ pub(crate) struct DormantPurger {
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantPurger {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let eraser =
-            RecordingEraser::Dormant { storage: self.tenancy.shared_storage(), voice: &self.voice };
-        purge_expired(&eraser, &self.tenancy, job, self.retention_days).await
+        let storage = self.tenants.shared_file_store(&SWEEP)?;
+        let eraser = RecordingEraser::Dormant { storage, voice: &self.voice };
+        purge_expired(&eraser, &self.tenants, job, self.retention_days).await
     }
 }
 
 /// Xoá bản ghi quá hạn của mọi khách trên database của `job`.
 async fn purge_expired(
     eraser: &RecordingEraser<'_>,
-    registry: &DatabaseRegistry,
+    tenants: &TenantDirectory,
     job: &JobContext,
     retention_days: Option<u32>,
 ) -> Result<(), Error> {
     let at = now();
     // tenant-scope: lịch chạy một lần cho cả database, tìm khách có bản ghi quá hạn; mỗi khách sau đó xử lý qua
-    // `TenantContext` của đúng khách.
-    let tenants: Vec<(TenantKey,)> = job
-        .all_tenants("tenants with expired call recordings")
-        .read()
+    // `TenantContext` của đúng khách. `read_latest()`: bản sao đọc trễ có thể bỏ sót khách, job tưởng hết việc.
+    let due: Vec<(TenantKey,)> = job
+        .sweep_all_tenants(&SWEEP)?
+        .read_latest()
         .find::<Call>()
         .filter(expired(at, retention_days))
         .select((call::Model::TENANT_ID,))
@@ -100,9 +101,9 @@ async fn purge_expired(
     // Một khách lỗi (vd bộ nối nhà cung cấp đang tắt) không chặn các khách sau trên cùng database; báo lỗi đầu
     // tiên ở cuối để job được thử lại.
     let mut failed = None;
-    for (id,) in tenants {
+    for (id,) in due {
         let id = id.as_uuid();
-        let tenant = match registry.tenant(TenantId::from_uuid(id)).await {
+        let tenant = match tenants.open_other_tenant(TenantId::from_uuid(id), &SWEEP).await {
             Ok(tenant) => tenant,
             Err(error) => {
                 tracing::warn!(tenant_id = %id, code = error.code(), "recording purge skipped a tenant");
@@ -144,8 +145,9 @@ async fn purge_recordings(
     at: Timestamp,
     retention_days: Option<u32>,
 ) -> Result<u64, Error> {
+    // `read_latest()`: danh sách dẫn tới lần xoá; bản sao đọc trễ có thể trả dòng vừa được tải về hay vừa xoá.
     let expired =
-        tenant.db().read().find::<Call>().filter(expired(at, retention_days)).all().await?;
+        tenant.db().read_latest().find::<Call>().filter(expired(at, retention_days)).all().await?;
     // Một bản ghi không xoá được (vd bộ nối nhà cung cấp đang tắt) không chặn các bản ghi khác; báo lỗi đầu tiên
     // ở cuối để job được thử lại.
     let mut count = 0;
@@ -285,9 +287,17 @@ impl ConversationsService {
         tenant: &TenantContext,
         principal: &Principal,
         call_id: Uuid,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
     ) -> Result<Call, Error> {
-        let row = self.call(tenant, call_id).await?;
+        // Bản vừa commit: quyền xét theo nhân viên của cuộc gọi; xoá bản ghi là ghi.
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<Call>()
+            .filter(call::Model::ID.eq(call_id))
+            .one()
+            .await?
+            .ok_or_else(|| call_not_found(call_id))?;
         let target = call_target(&row);
         principal.require_at(&tenant.db().read(), permission, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { call_not_found(call_id) } else { error }
@@ -625,5 +635,5 @@ pub(crate) async fn erase_provider_copies(
 
 /// Đích kiểm quyền của cuộc gọi: nút của nó, chủ là nhân viên nghe máy.
 fn call_target(row: &Call) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(row.org_id), row.agent_user_id)
+    OrgTarget::owned(OrgId::from_uuid(row.org_id), row.agent_user_id)
 }

@@ -211,7 +211,8 @@ impl ConversationsService {
             .ok_or_else(|| not_found(id))
     }
 
-    /// Cuộc trò chuyện `id` cho người xem `viewer`; ngoài phạm vi / không phải của mình → 404.
+    /// Cuộc trò chuyện `id` cho người xem `viewer`; ngoài phạm vi / không phải của mình → 404. Đọc bản đọc (có thể
+    /// trễ): chỉ cho dữ liệu trả về; lệnh ghi dùng [`get_latest`](Self::get_latest).
     pub(crate) async fn get(
         &self,
         tenant: &TenantContext,
@@ -219,20 +220,22 @@ impl ConversationsService {
         id: Uuid,
     ) -> Result<Thread, Error> {
         let read = tenant.db().read();
-        let row = read
-            .find::<Thread>()
-            .filter(thread::Model::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| not_found(id))?;
-        match viewer {
-            Viewer::Staff(principal) => {
-                hidden(principal.require_at(&read, &READ, target(&row)).await, id)?;
-            }
-            Viewer::Customer(user) if row.customer_user_id == Some(user) => {}
-            Viewer::Customer(_) => return Err(not_found(id)),
-        }
-        Ok(row)
+        let row = read.find::<Thread>().filter(thread::Model::ID.eq(id)).one().await?;
+        visible(&read, viewer, id, row).await
+    }
+
+    /// Như [`get`](Self::get), đọc bản vừa commit (`read_latest()`): cho lệnh ghi. Quyền ghi xét theo người được giao
+    /// (chủ ở độ sâu `own`) và nút của cuộc trò chuyện; bản sao trễ còn người được giao cũ thì người đó vẫn đóng /
+    /// trả lời được cuộc vừa chuyển cho người khác.
+    pub(crate) async fn get_latest(
+        &self,
+        tenant: &TenantContext,
+        viewer: Viewer<'_>,
+        id: Uuid,
+    ) -> Result<Thread, Error> {
+        let latest = tenant.db().read_latest();
+        let row = latest.find::<Thread>().filter(thread::Model::ID.eq(id)).one().await?;
+        visible(&tenant.db().read(), viewer, id, row).await
     }
 
     /// Hộp thư chung: một trang cuộc trò chuyện trong phạm vi `conversations.read`, tin mới nhất trước
@@ -369,7 +372,7 @@ impl ConversationsService {
         let Some(other) = authenticator.principal_of(tenant, assignee).await? else {
             return Err(assignee_out_of_scope(assignee));
         };
-        let target = autoxide_kernel::access::OrgTarget::new(
+        let target = autoxide_kernel::access::OrgTarget::owned(
             OrgId::from_uuid(thread.org_id),
             Some(assignee),
         );
@@ -388,17 +391,16 @@ impl ConversationsService {
         viewer: Viewer<'_>,
         id: Uuid,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, viewer, id).await?;
-        if let Viewer::Staff(principal) = viewer {
-            principal
-                .require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&before))
-                .await?;
-        }
+        // Bản vừa commit: quyền ghi xét theo người được giao, bản sao trễ có thể còn người cũ.
+        let before = self.get_latest(tenant, viewer, id).await?;
         if before.status == CLOSED {
             return Ok(before);
         }
         let at = now();
         let transaction = tenant.db().begin_write().await?;
+        if let Viewer::Staff(principal) = viewer {
+            principal.require_write_at(&transaction, &REPLY, target(&before)).await?;
+        }
         // Chỉ đóng khi còn mở: hai lời gọi cùng lúc thì một bên đổi, một bên thấy đã đóng.
         let changed = transaction
             .update::<Thread>()
@@ -552,6 +554,24 @@ fn message_newer_than(transaction: &TenantTx, thread: Uuid, latest: Uuid) -> Con
         .filter(message::Model::THREAD_ID.eq(thread))
         .filter(message::Model::ID.gt(latest));
     thread::Model::ID.in_sub(newer)
+}
+
+/// `row` (cuộc `id`) nếu `viewer` được thấy; không thì 404 (không lộ cuộc có tồn tại). `read` chỉ để đọc cây nút.
+async fn visible(
+    read: &TenantRead<'_>,
+    viewer: Viewer<'_>,
+    id: Uuid,
+    row: Option<Thread>,
+) -> Result<Thread, Error> {
+    let row = row.ok_or_else(|| not_found(id))?;
+    match viewer {
+        Viewer::Staff(principal) => {
+            hidden(principal.require_at(read, &READ, target(&row)).await, id)?;
+        }
+        Viewer::Customer(user) if row.customer_user_id == Some(user) => {}
+        Viewer::Customer(_) => return Err(not_found(id)),
+    }
+    Ok(row)
 }
 
 /// Một trang cuộc trò chuyện khớp `condition`, tin mới nhất trước (mặc định): theo `last_message_at` rồi `id`.

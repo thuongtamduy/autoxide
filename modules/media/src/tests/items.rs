@@ -520,15 +520,10 @@ async fn job_don_thung_rac_va_mo_coi() {
         media.trash(&tenant, &ada, kept.id).await.unwrap();
 
         // Hôm nay: chưa quá hạn.
-        let registry =
-            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
+        let tenants = crate::testing::tenants(&database);
         assert_eq!(
             media
-                .purge_expired(
-                    &registry,
-                    autoxide_testkit::all_tenants(&database),
-                    Timestamp::now()
-                )
+                .purge_expired(&tenants, autoxide_testkit::all_tenants(&database), Timestamp::now())
                 .await
                 .unwrap(),
             0
@@ -537,7 +532,7 @@ async fn job_don_thung_rac_va_mo_coi() {
         let later = Timestamp::now() + Duration::from_hours(24 * 31);
         assert_eq!(
             media
-                .purge_expired(&registry, autoxide_testkit::all_tenants(&database), later)
+                .purge_expired(&tenants, autoxide_testkit::all_tenants(&database), later)
                 .await
                 .unwrap(),
             2
@@ -560,7 +555,7 @@ async fn job_don_thung_rac_va_mo_coi() {
         let foreign = put(format!("files/{}", Uuid::now_v7())).await;
         let odd = put("media/readme.txt".to_owned()).await;
 
-        assert_eq!(media.clean_orphans(&registry, Timestamp::now()).await.unwrap(), 2);
+        assert_eq!(media.clean_orphans(&tenants, Timestamp::now()).await.unwrap(), 2);
         let mut expected = vec![live.storage_key(), fresh, foreign, odd];
         expected.sort();
         assert_eq!(storage.keys().await.unwrap(), expected);
@@ -744,9 +739,8 @@ async fn khoa_file_co_tien_to_khach() {
         let old = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 1_700_000_000, 0));
         let orphan = format!("tenants/{}/media/{}/{old}", other.id(), Uuid::now_v7());
         storage.put(&orphan, body(b"x")).await.unwrap();
-        let registry =
-            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
-        assert_eq!(media.clean_orphans(&registry, Timestamp::now()).await.unwrap(), 0);
+        let tenants = crate::testing::tenants(&database);
+        assert_eq!(media.clean_orphans(&tenants, Timestamp::now()).await.unwrap(), 0);
         assert!(storage.get(&orphan).await.unwrap().is_some());
         assert!(storage.get(&prefixed).await.unwrap().is_some());
     })

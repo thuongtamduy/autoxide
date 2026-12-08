@@ -259,7 +259,8 @@ impl ConversationsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, Viewer::Staff(principal), id).await?;
+        // Bản vừa commit: quyền ghi xét theo người được giao, bản sao trễ có thể còn người cũ.
+        let before = self.get_latest(tenant, Viewer::Staff(principal), id).await?;
         principal.require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&before)).await?;
         let Some(model) = &self.parts.ai else {
             return Err(ai_unavailable());
@@ -334,7 +335,7 @@ impl ConversationsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(Thread, autoxide_support::api::TicketRef), Error> {
-        let before = self.get(tenant, Viewer::Staff(principal), id).await?;
+        let before = self.get_latest(tenant, Viewer::Staff(principal), id).await?;
         principal.require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&before)).await?;
         let Some(intake) = &self.parts.intake else {
             return Err(Error::unavailable(

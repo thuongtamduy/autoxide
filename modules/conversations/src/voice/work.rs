@@ -31,7 +31,7 @@ impl WorkSource for Callbacks {
     }
 
     fn permission(&self) -> Permission {
-        CALL
+        CALL.permission()
     }
 
     async fn count(

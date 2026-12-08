@@ -39,14 +39,6 @@ scoped-legacy 2 modules/content/src/site/mod.rs
 scoped-legacy 2 modules/content/src/theme/mod.rs
 scoped-legacy 3 modules/content/src/theme/variants.rs
 scoped-legacy 3 modules/content/src/types/mod.rs
-scoped-legacy 1 modules/conversations/src/abuse.rs
-scoped-legacy 6 modules/conversations/src/permissions.rs
-scoped-legacy 1 modules/conversations/src/service.rs
-scoped-legacy 1 modules/conversations/src/threads.rs
-scoped-legacy 1 modules/conversations/src/voice/callbacks.rs
-scoped-legacy 2 modules/conversations/src/voice/calls.rs
-scoped-legacy 2 modules/conversations/src/voice/lines.rs
-scoped-legacy 1 modules/conversations/src/voice/recordings.rs
 scoped-legacy 2 modules/customers/src/loyalty/admin.rs
 scoped-legacy 1 modules/customers/src/membership.rs
 scoped-legacy 5 modules/customers/src/permissions.rs
@@ -54,10 +46,6 @@ scoped-legacy 3 modules/customers/src/profiles.rs
 scoped-legacy 2 modules/customers/src/segments.rs
 scoped-legacy 9 modules/inventory/src/permissions.rs
 scoped-legacy 1 modules/inventory/src/service.rs
-scoped-legacy 2 modules/media/src/library/direct.rs
-scoped-legacy 2 modules/media/src/library/upload.rs
-scoped-legacy 3 modules/media/src/permissions.rs
-scoped-legacy 1 modules/media/src/service.rs
 scoped-legacy 2 modules/menus/src/permissions.rs
 scoped-legacy 2 modules/menus/src/service.rs
 scoped-legacy 2 modules/notes/src/permissions.rs

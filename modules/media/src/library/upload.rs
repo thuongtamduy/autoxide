@@ -72,6 +72,30 @@ struct Intake {
     markup: sniff::ActiveMarkup,
 }
 
+/// Nút của item mới: nút người tải nêu, không thì nút mặc định của họ với `media.write` (`default_unit`). Người làm
+/// việc ở nhiều nút mà không nêu: thêm lỗi ô `org_id` vào `problems` (báo cùng các lỗi khác của đầu vào), trả `None`.
+pub(crate) fn unit_of_new_item(
+    principal: &Principal,
+    org_id: Option<Uuid>,
+    problems: &mut Vec<FieldError>,
+) -> Result<Option<OrgId>, Error> {
+    if let Some(org) = org_id {
+        return Ok(Some(OrgId::from_uuid(org)));
+    }
+    match principal.default_unit(&MEDIA_WRITE) {
+        Ok(org) => Ok(Some(org)),
+        Err(error) if error.code() == "org_required" => {
+            problems.push(FieldError::new(
+                "org_id",
+                "required",
+                "you work in several organization units: choose the unit of the item",
+            ));
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 impl MediaService {
     /// Tải lên item mới. Cần `media.write`. Tên và thư mục kiểm TRƯỚC khi đọc nội dung,
     /// mọi lỗi báo một lần.
@@ -82,20 +106,10 @@ impl MediaService {
         input: NewUpload,
         content: ByteStream,
     ) -> Result<Uploaded, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let mut problems = Vec::new();
         let name = check_name(&input.name, &mut problems);
-        let org = match input.org_id {
-            Some(org) => Some(OrgId::from_uuid(org)),
-            None => principal.home_org(tenant.id(), &MEDIA_WRITE),
-        };
-        if org.is_none() {
-            problems.push(FieldError::new(
-                "org_id",
-                "required",
-                "you work in several organization units: choose the unit of the item",
-            ));
-        }
+        let org = unit_of_new_item(principal, input.org_id, &mut problems)?;
         if let Some(folder) = input.folder_id {
             self.check_folder_exists(tenant, folder, "folder_id", &mut problems).await?;
         }
@@ -141,7 +155,7 @@ impl MediaService {
         content: ByteStream,
         expected: Option<Timestamp>,
     ) -> Result<Item, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let current = tenant
             .db()
             .read()
@@ -235,7 +249,7 @@ impl MediaService {
         let now = now();
         let folder = stored_folder(folder_id);
         // Nút do người tải nêu (hay nút mặc định): ngoài phạm vi → 403; nút đang khoá → `org_frozen`.
-        let at = OrgTarget::new(org, Some(principal.user_id()));
+        let at = OrgTarget::owned(org, Some(principal.user_id()));
         principal.require_write_at(transaction, &MEDIA_WRITE, at).await?;
         if !touch_folder(transaction, folder).await? {
             // Thư mục vừa bị xoá giữa lúc kiểm và lúc ghi.

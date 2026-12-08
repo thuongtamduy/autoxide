@@ -33,7 +33,8 @@ impl ConversationsService {
         blocked: bool,
         reason: &str,
     ) -> Result<bool, Error> {
-        let thread = self.get(tenant, Viewer::Staff(principal), id).await?;
+        // Bản vừa commit: quyền ghi xét theo người được giao, bản sao trễ có thể còn người cũ.
+        let thread = self.get_latest(tenant, Viewer::Staff(principal), id).await?;
         principal.require_write_at_unlocked(&tenant.db().read(), &MANAGE, target(&thread)).await?;
         let reason = reason.trim();
         if reason.chars().count() > BLOCK_REASON_MAX {
@@ -97,7 +98,7 @@ impl ConversationsService {
         message_id: Option<Uuid>,
         reason: &str,
     ) -> Result<Report, Error> {
-        let thread = self.get(tenant, viewer, id).await?;
+        let thread = self.get_latest(tenant, viewer, id).await?;
         let mut problems = Vec::new();
         let reason = reason.trim();
         if !(1..=REASON_MAX).contains(&reason.chars().count()) {
@@ -184,7 +185,7 @@ impl ConversationsService {
             .one()
             .await?
             .ok_or_else(missing)?;
-        let at = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(before.org_id), None);
+        let at = autoxide_kernel::access::OrgTarget::unowned(OrgId::from_uuid(before.org_id));
         principal
             .require_at(&read, &MANAGE, at)
             .await

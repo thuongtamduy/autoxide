@@ -17,6 +17,10 @@ comments.bench_seed
 comments.cleanup
 comments.link_token
 compliance.kyc_pending_attempts
+conversations.deleted_account_recordings
+conversations.expire_callbacks
+conversations.purge_expired
+conversations.purge_recordings
 forms.cleanup
 invoices.poll_submitting
 invoices.purge_expired
@@ -31,6 +35,11 @@ ledger.release_holds
 ledger.retry_refunds
 ledger.seal_entries
 mail.bounces_retention
+media.bench_seed
+media.clean_orphans
+media.purge_trash
+media.purge_uploads
+media.refresh_variants
 newsletter.cleanup
 newsletter.consent_backfill
 newsletter.link_token

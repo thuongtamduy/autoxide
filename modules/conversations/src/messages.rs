@@ -89,7 +89,8 @@ impl ConversationsService {
         thread_id: Uuid,
         new: NewMessage,
     ) -> Result<(Message, bool), Error> {
-        let thread = self.get(tenant, viewer, thread_id).await?;
+        // Bản vừa commit: quyền ghi xét theo người được giao, bản sao trễ có thể còn người cũ.
+        let thread = self.get_latest(tenant, viewer, thread_id).await?;
         if let Viewer::Staff(principal) = viewer {
             // Gửi tin là ghi: luật ghi (độ sâu `own` chỉ trong nhánh của nó; nút đang khoá → `org_frozen`).
             principal
@@ -408,7 +409,7 @@ impl ConversationsService {
         thread_id: Uuid,
         message_id: Uuid,
     ) -> Result<Message, Error> {
-        let thread = self.get(tenant, viewer, thread_id).await?;
+        let thread = self.get_latest(tenant, viewer, thread_id).await?;
         let found = tenant
             .db()
             .read()

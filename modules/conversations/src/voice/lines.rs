@@ -63,7 +63,7 @@ impl ConversationsService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<Option<Line>, Error> {
-        let target = OrgTarget::new(OrgId::from_uuid(org), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(org));
         let read = tenant.db().read();
         principal.require_at(&read, &VOICE_MANAGE, target).await?;
         read.find::<Line>().filter(voice_line::Model::ORG_ID.eq(org)).one().await
@@ -77,7 +77,7 @@ impl ConversationsService {
         org: Uuid,
         input: LineInput,
     ) -> Result<(Line, Option<String>), Error> {
-        let target = OrgTarget::new(OrgId::from_uuid(org), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(org));
         principal.require_at(&tenant.db().read(), &VOICE_MANAGE, target).await?;
         let mut problems = Vec::new();
         if !org_exists(tenant, OrgId::from_uuid(org)).await? {

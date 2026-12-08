@@ -16,7 +16,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -40,14 +40,14 @@ const SAMPLES: u8 = 4;
 /// Số file ghi song song vào Storage.
 const PARALLEL_WRITES: usize = 32;
 
-pub(crate) fn task(service: Arc<MediaService>, databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(service: Arc<MediaService>, tenants: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
             "Make `count` made-up public images (default 50000) with their smaller copies for load \
              tests: files are written to the storage, rows in batches, and the ids to the `ids` \
              file. Refuses to run when the customer already has media.",
-            Arc::new(Seed { service, databases }),
+            Arc::new(Seed { service, tenants }),
         ),
         Task::argument,
     )
@@ -55,7 +55,7 @@ pub(crate) fn task(service: Arc<MediaService>, databases: DatabaseRegistry) -> T
 
 struct Seed {
     service: Arc<MediaService>,
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
 }
 
 /// Một ảnh mẫu đã mã hoá cùng các bản nhỏ của nó.
@@ -69,7 +69,10 @@ struct Sample {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 50_000)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = self
+            .tenants
+            .open_tenant_by_slug(&args.tenant, &crate::cross_tenant::BENCH_SEED)
+            .await?;
         let existing = tenant.db().read().find::<item::Model>().count().await?;
         if existing > 0 {
             return Err(bench_seed::refused(&format!(
@@ -266,7 +269,7 @@ mod tests {
                 crate::testing::service(test, crate::testing::limits()).await;
             let tenant = TenantContext::default_on(database.clone());
             let ids = std::env::temp_dir().join(format!("autoxide-bench-{}.json", Uuid::now_v7()));
-            let task = task(service.clone(), DatabaseRegistry::single(database.clone()));
+            let task = task(service.clone(), crate::testing::tenants(&database));
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=1003".to_owned(),

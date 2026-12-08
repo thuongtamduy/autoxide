@@ -80,7 +80,7 @@ impl MediaService {
         name: &str,
         parent: Option<Uuid>,
     ) -> Result<Folder, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let mut problems = Vec::new();
         let name = check_name(name, &mut problems);
         if let Some(parent) = parent {
@@ -127,7 +127,7 @@ impl MediaService {
         sort: FolderSort,
         page: &PageRequest,
     ) -> Result<Page<Folder>, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         let read = tenant.db().read();
         let select = read.find::<FolderRow>();
         let select = match parent {
@@ -157,7 +157,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Folder, Error> {
-        principal.require(&MEDIA_READ)?;
+        principal.may_attempt(&MEDIA_READ)?;
         tenant
             .db()
             .read()
@@ -177,7 +177,7 @@ impl MediaService {
         changes: FolderChanges,
         expected: Option<Timestamp>,
     ) -> Result<Folder, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let mut problems = Vec::new();
         let name = changes.name.as_deref().map(|name| check_name(name, &mut problems));
         if let Some(Some(parent)) = changes.parent_id {
@@ -259,7 +259,7 @@ impl MediaService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let transaction = tenant.db().begin_write().await?;
         let folder = transaction
             .find::<FolderRow>()

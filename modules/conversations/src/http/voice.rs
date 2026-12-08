@@ -396,7 +396,7 @@ pub(crate) async fn list_callbacks(
     Query(query): Query<CallbackQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CallbackResponse>, Error> {
-    principal.require(&CALL)?;
+    principal.may_attempt(&CALL)?;
     let filter = CallbackFilter {
         status: query.status,
         org_id: query.org_id,
@@ -440,7 +440,7 @@ pub(crate) async fn call_back(
     headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Created<CallResponse>, Error> {
-    principal.require(&CALL)?;
+    principal.may_attempt(&CALL)?;
     if headers.get("idempotency-key").is_none() {
         return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
             "Idempotency-Key",
@@ -476,7 +476,7 @@ pub(crate) async fn close_callback(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CallbackResponse>, Error> {
-    principal.require(&CALL)?;
+    principal.may_attempt(&CALL)?;
     let row = service.close_callback(&tenant, &principal, id).await?;
     Ok(Data { data: row.into() })
 }
@@ -507,7 +507,7 @@ pub(crate) async fn list_calls(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CallResponse>, Error> {
-    principal.require(&CALL)?;
+    principal.may_attempt(&CALL)?;
     let page = PageRequest::try_from(page)?;
     let calls = service.calls_of(&tenant, &principal, id, &page).await?;
     Ok(calls.map(CallResponse::from))
@@ -546,7 +546,7 @@ pub(crate) async fn agent_session(
     principal: Principal,
     Query(query): Query<SessionQuery>,
 ) -> Result<Data<SessionResponse>, Error> {
-    principal.require(&CALL)?;
+    principal.may_attempt(&CALL)?;
     let org = query.org_id.unwrap_or_else(|| tenant.id().as_uuid());
     let session = service.agent_session(&tenant, &principal, org).await?;
     Ok(Data { data: SessionResponse { token: session.token, expires_at: session.expires_at } })
@@ -576,7 +576,7 @@ pub(crate) async fn get_recording(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StreamedDownload, Error> {
-    principal.require(&RECORDINGS_READ)?;
+    principal.may_attempt(&RECORDINGS_READ)?;
     let file = service.open_recording(&tenant, &principal, id).await?;
     Ok(StreamedDownload::new(file.content, "application/octet-stream", format!("recording-{id}"))
         .length(file.size)
@@ -611,7 +611,7 @@ pub(crate) async fn delete_recording(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CallResponse>, Error> {
-    principal.require(&VOICE_MANAGE)?;
+    principal.may_attempt(&VOICE_MANAGE)?;
     let call = service.delete_recording(&tenant, &principal, id).await?;
     Ok(Data { data: call.into() })
 }
@@ -639,7 +639,7 @@ pub(crate) async fn get_line(
     principal: Principal,
     Path(org_id): Path<Uuid>,
 ) -> Result<Data<LineResponse>, Error> {
-    principal.require(&VOICE_MANAGE)?;
+    principal.may_attempt(&VOICE_MANAGE)?;
     let line = service
         .get_line(&tenant, &principal, org_id)
         .await?
@@ -699,7 +699,7 @@ pub(crate) async fn set_line(
     Path(org_id): Path<Uuid>,
     ValidJson(input): ValidJson<LineRequest>,
 ) -> Result<Data<LineResponse>, Error> {
-    principal.require(&VOICE_MANAGE)?;
+    principal.may_attempt(&VOICE_MANAGE)?;
     let input = LineInput {
         provider: input.provider,
         hotline: input.hotline,

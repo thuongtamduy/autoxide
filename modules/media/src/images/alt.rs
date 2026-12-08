@@ -43,7 +43,7 @@ impl MediaService {
         locale: &str,
         context: Option<&str>,
     ) -> Result<AltSuggestion, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         self.ai.ready()?;
         let locale = locale.trim();
         let context = context.map(str::trim).unwrap_or("");

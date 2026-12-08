@@ -14,6 +14,7 @@ pub mod api;
 mod bench_seed;
 mod client_config;
 mod config;
+mod cross_tenant;
 mod entity;
 mod events;
 mod find;
@@ -70,7 +71,7 @@ impl Module for MediaModule {
         let navigation =
             Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
                 NavItem::new("content.media", "content", "Media library", 40)
-                    .permissions(&[crate::permissions::MEDIA_READ])
+                    .permissions(&[crate::permissions::MEDIA_READ.permission()])
                     .mobile(MobilePlacement::Primary, 50),
             );
         // Tải lên và thay nội dung nhận tới giới hạn của item, thay cho giới hạn chung.
@@ -109,6 +110,7 @@ impl Module for MediaModule {
         .events(events::with_activity())
         .body_limits([BodyLimit::post("/", bytes), BodyLimit::put("/{id}/content", bytes)])
         .tenant_settings([config::TENANT_ALT_LOCALES])
+        .cross_tenant(cross_tenant::all())
         .retention(self.retention())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([
@@ -143,7 +145,7 @@ impl Module for MediaModule {
                 .with_resources(context.kernel()?)
                 .with_settings(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?),
         );
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
+        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         // Ngôn ngữ dịch `alt` là cấu hình theo khách: request xác định được khách thì lấy của khách.
         if let Some(section) = section {
             context.client_config(
@@ -167,17 +169,17 @@ impl Module for MediaModule {
         ))?;
         context.job(JobRegistration::new(
             PURGE_TRASH,
-            Arc::new(PurgeTrash { service: service.clone(), databases: databases.clone() }),
+            Arc::new(PurgeTrash { service: service.clone(), tenants: tenants.clone() }),
         ))?;
         context.job(JobRegistration::new(
             CLEAN_ORPHANS,
-            Arc::new(CleanOrphans { service: service.clone(), databases: databases.clone() }),
+            Arc::new(CleanOrphans { service: service.clone(), tenants: tenants.clone() }),
         ))?;
         context.job(JobRegistration::new(
             library::direct::PURGE_UPLOADS,
             Arc::new(library::direct::PurgeUploads {
                 service: service.clone(),
-                databases: databases.clone(),
+                tenants: tenants.clone(),
             }),
         ))?;
         context.job(JobRegistration::new(MAKE_VARIANTS, Arc::new(Generator(service.clone()))))?;
@@ -185,8 +187,8 @@ impl Module for MediaModule {
             images::avif::MAKE_AVIF,
             Arc::new(images::avif::AvifGenerator(service.clone())),
         ))?;
-        context.task(images::refresh::task(service.clone(), databases.clone()))?;
-        for task in bench_tasks(service.clone(), databases) {
+        context.task(images::refresh::task(service.clone(), tenants.clone()))?;
+        for task in bench_tasks(service.clone(), tenants) {
             context.task(task)?;
         }
         context.tools(tools::all(&service))?;
@@ -209,7 +211,7 @@ impl Module for MediaModule {
                 PURGE_TRASH,
                 Arc::new(trash::DormantPurgeTrash {
                     trash_days: config.trash_days,
-                    databases: context.tenancy(),
+                    tenants: context.tenants(),
                 }),
             ))?;
         } else {
@@ -220,7 +222,7 @@ impl Module for MediaModule {
         // Nội dung mồ côi (xoá file lỗi sau khi đã xoá dòng) vẫn được dọn khi module tắt; không cần cấu hình.
         context.retention_job(autoxide_kernel::job::JobRegistration::new(
             CLEAN_ORPHANS,
-            Arc::new(jobs::DormantCleanOrphans { databases: context.tenancy() }),
+            Arc::new(jobs::DormantCleanOrphans { tenants: context.tenants() }),
         ))?;
         Ok(())
     }
@@ -249,15 +251,15 @@ impl MediaModule {
 #[cfg(feature = "bench-seed")]
 fn bench_tasks(
     service: Arc<MediaService>,
-    databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
 ) -> Vec<autoxide_kernel::unstable::task::Task> {
-    vec![bench_seed::task(service, databases)]
+    vec![bench_seed::task(service, tenants)]
 }
 
 #[cfg(not(feature = "bench-seed"))]
 fn bench_tasks(
     _: Arc<MediaService>,
-    _: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    _: autoxide_kernel::unstable::tenancy::TenantDirectory,
 ) -> Vec<autoxide_kernel::unstable::task::Task> {
     Vec::new()
 }
@@ -296,6 +298,13 @@ pub(crate) mod testing {
 
     use crate::config::{Limits, MediaConfig};
     use crate::service::MediaService;
+
+    /// Cửa sang khách khác mà module nhận lúc khởi động, trên sổ một khách của `database`: chỉ nhận lý do xuyên khách
+    /// `media` khai trong manifest, như lúc chạy thật.
+    pub fn tenants(database: &Database) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+        use autoxide_kernel::module::Module as _;
+        autoxide_testkit::tenant_directory(database, &crate::MediaModule::default().manifest())
+    }
 
     pub fn limits() -> Limits {
         let source = ConfigSource::default();
@@ -358,6 +367,24 @@ pub(crate) mod testing {
             .await
             .unwrap();
         let storage = Arc::new(MemoryStorage::default());
+        let service = on_storage(storage.clone(), limits, ai, send_private, avif);
+        (service, storage, database)
+    }
+
+    /// Service với cấu hình test trên nơi lưu chung `storage` (khách có nơi lưu riêng của placement thì dùng nơi
+    /// đó, như lúc chạy thật), không đụng database: cho test dựng app (`TestApp`) với nhiều khách.
+    pub fn service_on(storage: Arc<MemoryStorage>) -> Arc<MediaService> {
+        let ai = Arc::new(autoxide_testkit::ai::FakeTextModel::disabled());
+        on_storage(storage, limits(), ai, false, false)
+    }
+
+    fn on_storage(
+        storage: Arc<MemoryStorage>,
+        limits: Limits,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
+        send_private: bool,
+        avif: bool,
+    ) -> Arc<MediaService> {
         let config = MediaConfig {
             limits,
             trash_days: 30,
@@ -368,14 +395,13 @@ pub(crate) mod testing {
             direct: crate::config::Direct::default(),
             image_jobs: 2,
         };
-        let service = MediaService::new(
-            storage.clone(),
+        Arc::new(MediaService::new(
+            storage,
             Outbox::standalone("media", crate::events::all()),
             autoxide_kernel::job::JobQueue::new("media"),
             ai,
             config,
-        );
-        (Arc::new(service), storage, database)
+        ))
     }
 
     pub fn body(bytes: &[u8]) -> ByteStream {

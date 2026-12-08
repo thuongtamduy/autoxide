@@ -315,14 +315,17 @@ impl ConversationsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Callback, Error> {
-        let read = tenant.db().read();
-        let row = read
+        // Bản vừa commit: mọi chỗ gọi đều ghi, quyền xét theo người được giao (bản sao trễ có thể còn người cũ).
+        let row = tenant
+            .db()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::ID.eq(id))
             .one()
             .await?
             .ok_or_else(|| callback_not_found(id))?;
-        let target = autoxide_kernel::access::OrgTarget::new(
+        let read = tenant.db().read();
+        let target = autoxide_kernel::access::OrgTarget::owned(
             autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id),
             row.assigned_user_id,
         );
@@ -520,17 +523,18 @@ impl ConversationsService {
 /// Job quét yêu cầu quá hạn của mọi khách có yêu cầu trên database của job.
 pub(crate) struct ExpireCallbacks(
     pub std::sync::Arc<ConversationsService>,
-    pub autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    pub autoxide_kernel::unstable::tenancy::TenantDirectory,
 );
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireCallbacks {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         // tenant-scope: lịch chạy một lần cho cả database, tìm khách còn yêu cầu mở; mỗi khách sau đó xử lý qua
-        // `TenantContext` của đúng khách.
+        // `TenantContext` của đúng khách. `read_latest()`: bản sao đọc trễ có thể bỏ sót khách, job tưởng hết việc.
+        let reason = &crate::cross_tenant::EXPIRE_CALLBACKS;
         let tenants: Vec<(TenantKey,)> = job
-            .all_tenants("tenants with open call-back requests")
-            .read()
+            .sweep_all_tenants(reason)?
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::STATUS.eq("open".to_owned()))
             .select((callback::Model::TENANT_ID,))
@@ -540,7 +544,7 @@ impl JobHandler for ExpireCallbacks {
         for (tenant,) in tenants {
             let tenant = tenant.as_uuid();
             let id = autoxide_kernel::tenancy::TenantId::from_uuid(tenant);
-            let context = match self.1.tenant(id).await {
+            let context = match self.1.open_other_tenant(id, reason).await {
                 Ok(context) => context,
                 Err(error) => {
                     tracing::warn!(tenant_id = %tenant, code = error.code(), "call-back sweep skipped a tenant");

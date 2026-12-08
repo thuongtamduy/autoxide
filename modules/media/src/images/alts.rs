@@ -100,7 +100,7 @@ impl MediaService {
         alt: Option<&str>,
         expected: Option<Timestamp>,
     ) -> Result<Item, Error> {
-        principal.require(&MEDIA_WRITE)?;
+        principal.may_attempt(&MEDIA_WRITE)?;
         let locale = self.alt_locale(tenant, locale).await?;
         let alt = alt.map(str::trim);
         if alt.is_some_and(|alt| alt.chars().count() > ALT_MAX_LENGTH) {

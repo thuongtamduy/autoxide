@@ -31,12 +31,11 @@ async fn het_han_luu_thi_xoa() {
             .unwrap();
         transaction.commit().await.unwrap();
         let service = service_of();
-        let database = h.app.database();
-        let all = autoxide_testkit::all_tenants(database);
-        let removed = service.purge(&all, database, crate::service::now()).await.unwrap();
+        let all = autoxide_testkit::all_tenants(h.app.database());
+        let removed = service.purge(&all, crate::service::now()).await.unwrap();
         assert_eq!(removed, 1);
         // Chạy lại: không còn gì để xoá.
-        assert_eq!(service.purge(&all, database, crate::service::now()).await.unwrap(), 0);
+        assert_eq!(service.purge(&all, crate::service::now()).await.unwrap(), 0);
         let (status, _) = call(&h.app, "GET", &format!("/threads/{old}"), "agent", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let left = tenant

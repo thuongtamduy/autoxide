@@ -83,7 +83,7 @@ async fn anh_thu_nho_theo_phien_ban() {
         assert_eq!(
             media
                 .clean_orphans(
-                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
+                    &crate::testing::tenants(&database),
                     Timestamp::now() + Duration::from_hours(24 * 2),
                 )
                 .await
