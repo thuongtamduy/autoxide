@@ -599,23 +599,237 @@ pub(crate) struct CleanRunner {
     pub registry: DatabaseRegistry,
 }
 
+/// Expired files read per round of the cleanup; also the most files one run leaves behind before it stops.
+const CLEAN_BATCH: usize = 500;
+/// Rounds per run at most (`CLEAN_BATCH` files each); what is left waits for the next day.
+const CLEAN_ROUNDS: usize = 100;
+
 #[async_trait::async_trait]
 impl JobHandler for CleanRunner {
+    /// Deletes every expired file of the job's database and drops it from the job's row. A file that cannot be
+    /// deleted (tenant gone, store unreachable) is logged and counted, and the cleanup goes on with the next one: it
+    /// is tried again the next day.
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let due = runs::expired_files(&job.database, now()).await?;
-        for (tenant_id, id) in due {
-            let tenant = self.registry.tenant(TenantId::from_uuid(tenant_id)).await?;
-            if let Err(error) = storage(&self.registry, &tenant)?.delete(&key(id)).await {
-                tracing::warn!(job_id = %id, error = %error, "cannot delete an expired job file");
-                continue;
+        let now = now();
+        let (mut deleted, mut failed) = (0_u64, Vec::new());
+        for _ in 0..CLEAN_ROUNDS {
+            let limit = u64::try_from(CLEAN_BATCH).unwrap_or(u64::MAX);
+            let due = runs::expired_files(&job.database, now, &failed, limit).await?;
+            let last_round = due.len() < CLEAN_BATCH;
+            for file in due {
+                match self.clean(job, file).await {
+                    Ok(()) => deleted += 1,
+                    Err(error) => {
+                        tracing::warn!(
+                            job_id = %file.id,
+                            tenant_id = %file.tenant,
+                            error = %error,
+                            "cannot delete an expired job file"
+                        );
+                        failed.push(file.id);
+                    }
+                }
             }
-            runs::clear_file(job.database.write(), id).await?;
+            // Bỏ qua dòng lỗi bằng `NOT IN`: danh sách lớn quá thì dừng lượt, phần còn lại để hôm sau.
+            if last_round || failed.len() >= CLEAN_BATCH {
+                break;
+            }
+        }
+        if !failed.is_empty() {
+            tracing::warn!(
+                deleted,
+                failed = failed.len(),
+                "expired job files left for the next cleanup"
+            );
         }
         Ok(())
+    }
+}
+
+impl CleanRunner {
+    /// Deletes one expired file from its tenant's store, then drops it from the job's row.
+    async fn clean(&self, job: &JobContext, file: runs::ExpiredFile) -> Result<(), Error> {
+        let tenant = self.registry.tenant(TenantId::from_uuid(file.tenant)).await?;
+        storage(&self.registry, &tenant)?.delete(&key(file.id)).await?;
+        runs::clear_file(job.database.write(), file.id).await
     }
 }
 
 /// Daily cleanup schedule, on every data database.
 pub(crate) fn schedule() -> crate::job::Schedule {
     crate::job::Schedule::new(CLEAN_FILES, CLEAN_FILES, std::time::Duration::from_secs(86_400))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Config, ConfigReader, ConfigSource};
+    use crate::database::Database;
+    use crate::migration::{Migrator, ModuleMigrations};
+    use crate::storage::{ByteStream, StoredFile};
+    use autoxide_testkit::TestDatabase;
+    use futures_util::{StreamExt as _, TryStreamExt as _};
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    // Kho trong bộ nhớ: test của kernel không dùng được `MemoryStorage` của testkit (testkit dựa vào một bản kernel
+    // khác, trait `Storage` của hai bản không phải một).
+    #[derive(Default)]
+    struct MemoryStorage(Mutex<BTreeMap<String, bytes::Bytes>>);
+
+    #[async_trait::async_trait]
+    impl Storage for MemoryStorage {
+        async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
+            let chunks: Vec<bytes::Bytes> = content.try_collect().await?;
+            let bytes = bytes::Bytes::from(chunks.concat());
+            let size = u64::try_from(bytes.len()).unwrap();
+            self.0.lock().unwrap().insert(key.to_owned(), bytes);
+            Ok(size)
+        }
+
+        async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
+            Ok(self.0.lock().unwrap().get(key).map(|bytes| StoredFile {
+                size: u64::try_from(bytes.len()).unwrap(),
+                content: futures_util::stream::iter([Ok(bytes.clone())]).boxed(),
+            }))
+        }
+
+        async fn delete(&self, key: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+
+        async fn keys(&self) -> Result<Vec<String>, Error> {
+            Ok(self.0.lock().unwrap().keys().cloned().collect())
+        }
+    }
+
+    async fn registry(test: &TestDatabase) -> (DatabaseRegistry, Arc<MemoryStorage>) {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
+            .unwrap()
+            .up(&database)
+            .await
+            .unwrap();
+        let registry = DatabaseRegistry::single(database);
+        let memory = Arc::new(MemoryStorage::default());
+        registry.use_storage(Some(memory.clone()), None);
+        (registry, memory)
+    }
+
+    // Một job có file của khách `tenant`, hết hạn lúc `expires_at`; file nằm trong kho của khách mặc định.
+    async fn exported(
+        registry: &DatabaseRegistry,
+        tenant: TenantId,
+        expires_at: Timestamp,
+    ) -> Uuid {
+        let database = registry.default_tenant().database().clone();
+        let owner = TenantContext::new(
+            tenant,
+            "owner",
+            "owner",
+            crate::tenancy::TenantStatus::Active,
+            crate::tenancy::MAIN_PLACEMENT,
+            database.clone(),
+        );
+        let id = Uuid::now_v7();
+        let raw = crate::db::Raw::of(database.write());
+        runs::track(&raw, &owner, "kernel", id, "kernel.export_list", "Export", None, None)
+            .await
+            .unwrap();
+        let file = runs::JobFile { url: String::new(), name: "x".to_owned(), size: 1, expires_at };
+        runs::set_file(database.write(), id, &file).await.unwrap();
+        let content = futures_util::stream::iter([Ok(bytes::Bytes::from("a,b"))]).boxed();
+        storage(registry, &registry.default_tenant())
+            .unwrap()
+            .put(&key(id), content)
+            .await
+            .unwrap();
+        id
+    }
+
+    // Hạn sớm trước, cùng hạn theo id; dòng bỏ qua không chặn dòng sau.
+    #[tokio::test]
+    async fn file_het_han_theo_thu_tu_han_va_bo_qua_dong_loi() {
+        TestDatabase::run(async |test| {
+            let (registry, _) = registry(test).await;
+            let database = registry.default_tenant().database().clone();
+            let now = now();
+            let later = exported(
+                &registry,
+                crate::tenancy::DEFAULT_TENANT,
+                now - SignedDuration::from_mins(1),
+            )
+            .await;
+            let first = exported(
+                &registry,
+                crate::tenancy::DEFAULT_TENANT,
+                now - SignedDuration::from_hours(1),
+            )
+            .await;
+            let _fresh = exported(
+                &registry,
+                crate::tenancy::DEFAULT_TENANT,
+                now + SignedDuration::from_hours(1),
+            )
+            .await;
+            let ids = |files: Vec<runs::ExpiredFile>| {
+                files.iter().map(|file| file.id).collect::<Vec<_>>()
+            };
+            assert_eq!(
+                ids(runs::expired_files(&database, now, &[], 10).await.unwrap()),
+                [first, later]
+            );
+            assert_eq!(ids(runs::expired_files(&database, now, &[], 1).await.unwrap()), [first]);
+            assert_eq!(
+                ids(runs::expired_files(&database, now, &[first], 1).await.unwrap()),
+                [later]
+            );
+        })
+        .await
+        .unwrap();
+    }
+
+    // Một dòng không dọn được (khách không còn) không dừng cả lượt: các file sau vẫn bị xoá, lượt kết thúc không lỗi,
+    // dòng lỗi giữ lại cho lần sau.
+    #[tokio::test]
+    async fn mot_dong_loi_khong_dung_ca_luot_don() {
+        TestDatabase::run(async |test| {
+            let (registry, memory) = registry(test).await;
+            let database = registry.default_tenant().database().clone();
+            let now = now();
+            let gone = TenantId::from_uuid(Uuid::now_v7());
+            let broken = exported(&registry, gone, now - SignedDuration::from_hours(2)).await;
+            let _fine = exported(
+                &registry,
+                crate::tenancy::DEFAULT_TENANT,
+                now - SignedDuration::from_hours(1),
+            )
+            .await;
+            let runner = CleanRunner { registry: registry.clone() };
+            let job = JobContext::claimed(
+                Uuid::now_v7(),
+                CLEAN_FILES.to_owned(),
+                Value::Null,
+                1,
+                None,
+                database.clone(),
+                crate::job::Sweeps::declared("kernel", []),
+            );
+            runner.run(&job).await.unwrap();
+            let left = runs::expired_files(&database, now, &[], 10).await.unwrap();
+            assert_eq!(left.iter().map(|file| file.id).collect::<Vec<_>>(), [broken]);
+            assert_eq!(
+                memory.keys().await.unwrap().len(),
+                1,
+                "only the file of the broken row is left"
+            );
+        })
+        .await
+        .unwrap();
+    }
 }
