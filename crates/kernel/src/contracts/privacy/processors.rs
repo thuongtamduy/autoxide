@@ -200,12 +200,15 @@ pub trait DataProcessors: Send + Sync {
     async fn processors(&self, tenant: &TenantContext) -> Result<Vec<Processor>, Error>;
 }
 
+/// A module's processors: (module name, its [`DataProcessors`]).
+type Source = (&'static str, Arc<dyn DataProcessors>);
+
 /// Registry of every module's [`DataProcessors`]. Cheap to clone: every clone sees the same registry, including
 /// registrations made after the clone.
 #[derive(Clone, Default)]
 pub struct DataProcessorRegistry {
     // Ghi chỉ lúc khởi động; đọc mỗi lần hỏi. Không giữ khoá qua `await` (chép danh sách ra trước).
-    entries: Arc<RwLock<Vec<(&'static str, Arc<dyn DataProcessors>)>>>,
+    entries: Arc<RwLock<Vec<Source>>>,
     released: Arc<AtomicBool>,
 }
 
