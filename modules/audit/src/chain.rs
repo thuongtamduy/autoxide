@@ -33,12 +33,9 @@
 //! Cách băm dưới đây là định dạng lưu trữ: đổi nó làm mọi chuỗi đã ghi thành "bị sửa". Cần đổi
 //! thì thêm phiên bản mới, không sửa bản `v1` / `v2`.
 
-use autoxide_kernel::db::{
-    AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
-};
+use autoxide_kernel::db::{AcceptedBy, Access, Handle, Queries as _, Tenant, TenantKey, Tx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Precision, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
@@ -58,14 +55,14 @@ pub(crate) const KEY_PURPOSE: &str = "kernel.audit_chain";
 /// Mọi khoá chuỗi của một khách (kể cả khoá đã nghỉ), theo id.
 pub(crate) type ChainKeys = HashMap<Uuid, DataKey>;
 
-/// Khoá chuỗi đang ký của khách `tenant` (tạo nếu chưa có), trên database `keys` trỏ tới. Gọi trước transaction ghi.
-pub(crate) async fn active_key(keys: &DataKeysOn, tenant: TenantKey) -> Result<DataKey, Error> {
-    keys.active(TenantId::from_uuid(tenant.as_uuid()), KEY_PURPOSE, KeyKind::Chain).await
+/// Khoá chuỗi đang ký của khách mà `keys` gắn với (tạo nếu chưa có). Gọi trước transaction ghi.
+pub(crate) async fn active_key(keys: &DataKeysOn) -> Result<DataKey, Error> {
+    keys.active(KEY_PURPOSE, KeyKind::Chain).await
 }
 
-/// Mọi khoá chuỗi của khách `tenant`, để kiểm.
-pub(crate) async fn keys_of(keys: &DataKeysOn, tenant: TenantKey) -> Result<ChainKeys, Error> {
-    let all = keys.all(TenantId::from_uuid(tenant.as_uuid()), KEY_PURPOSE, KeyKind::Chain).await?;
+/// Mọi khoá chuỗi của khách mà `keys` gắn với, để kiểm.
+pub(crate) async fn keys_of(keys: &DataKeysOn) -> Result<ChainKeys, Error> {
+    let all = keys.all(KEY_PURPOSE, KeyKind::Chain).await?;
     Ok(all.into_iter().map(|key| (key.id(), key)).collect())
 }
 

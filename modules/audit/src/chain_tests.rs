@@ -11,7 +11,6 @@ use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::security::DataKeys;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::all_tenants;
 use serde_json::json;
@@ -135,28 +134,42 @@ pub(crate) async fn empty_chain(tenant: &autoxide_kernel::tenancy::TenantContext
     tx.commit().await.unwrap();
 }
 
-/// Bước kiểm chuỗi của doctor trên mọi database của `databases` (dùng cả ở test HTTP).
-pub(crate) fn probe(databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry) -> ChainProbe {
-    probe_with(databases, None)
+/// Manifest thật của `audit`: cửa xuyên khách trong test chỉ nhận lý do module khai, như lúc chạy.
+pub(crate) fn manifest() -> autoxide_kernel::module::Manifest {
+    use autoxide_kernel::module::Module as _;
+    crate::module().manifest()
 }
 
-/// Như [`probe`], kèm nơi lưu checkpoint `anchor`.
+/// Khoá của khách mặc định trên `database`, qua handle quét mọi khách (như bước kiểm và bản nâng cấp dùng).
+pub(crate) fn tenant_keys(database: &Database) -> DataKeysOn {
+    keys(database)
+        .in_sweep(&all_tenants(database), autoxide_kernel::unstable::tenancy::DEFAULT_TENANT)
+}
+
+/// Bước kiểm chuỗi của doctor trên `database` (sổ một khách), kèm nơi lưu checkpoint `anchor` nếu có.
 pub(crate) fn probe_with(
-    databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    database: &Database,
     anchor: Option<Arc<crate::anchor::DirectoryAnchor>>,
 ) -> ChainProbe {
-    let database = databases.default_tenant().database().clone();
-    let control = autoxide_testkit::control_plane(&database, "audit");
+    probe_through(autoxide_testkit::tenant_directory(database, &manifest()), keys(database), anchor)
+}
+
+/// Bước kiểm chuỗi qua cửa `tenants` (dựng từ manifest thật), với khoá `keys`.
+pub(crate) fn probe_through(
+    tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
+    keys: DataKeys,
+    anchor: Option<Arc<crate::anchor::DirectoryAnchor>>,
+) -> ChainProbe {
     let anchors = crate::anchor::Anchors {
         connector: autoxide_kernel::module::Later::ready(None),
         directory: anchor,
     };
-    ChainProbe { databases, control, keys: keys(&database), anchors, late: crate::anchor::LATE }
+    ChainProbe { tenants, keys, anchors, late: crate::anchor::LATE }
 }
 
 async fn verdict(database: &Database) -> Verdict {
     let tenant = TenantKey::new(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
-    let known = keys_of(&keys(database).on(database), tenant).await.unwrap();
+    let known = keys_of(&tenant_keys(database)).await.unwrap();
     verify(&all_tenants(database).read(), tenant, &known).await.unwrap()
 }
 
@@ -194,10 +207,7 @@ async fn chuoi_nguyen_ven_ke_ca_khi_giao_lai() {
         recorder.handle(&again).await.unwrap();
         recorder.handle(&again).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(4));
-        let finding =
-            probe(autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()))
-                .probe()
-                .await;
+        let finding = probe_with(&database, None).probe().await;
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
     })
     .await
@@ -218,10 +228,7 @@ async fn bao_dong_dau_tien_bi_sua() {
             broken,
             Verdict::Broken { sequence: 3, id: Some(ids[2]), reason: "its data was changed" }
         );
-        let finding =
-            probe(autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()))
-                .probe()
-                .await;
+        let finding = probe_with(&database, None).probe().await;
         assert_eq!(finding.status, Status::Failed);
         assert!(finding.message.contains("entry #3"), "{}", finding.message);
         set(&database, ids[2], "after", Some(r#"{"name":"b2"}"#)).await;
@@ -622,15 +629,8 @@ async fn xoay_khoa_chuoi_giu_khoa_cu_de_kiem() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
-        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
-        let fresh = keys(&database)
-            .on(&database)
-            .rotate(
-                tenant,
-                KEY_PURPOSE,
-                autoxide_kernel::unstable::security::KeyKind::Chain,
-                Some(2),
-            )
+        let fresh = tenant_keys(&database)
+            .rotate(KEY_PURPOSE, autoxide_kernel::unstable::security::KeyKind::Chain, Some(2))
             .await
             .unwrap();
         record(&database, 2).await;
@@ -671,12 +671,11 @@ async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
-        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let kind = autoxide_kernel::unstable::security::KeyKind::Chain;
-        keys(&database).on(&database).rotate(tenant, KEY_PURPOSE, kind, Some(2)).await.unwrap();
+        tenant_keys(&database).rotate(KEY_PURPOSE, kind, Some(2)).await.unwrap();
         record(&database, 2).await;
         assert_eq!(verdict(&database).await, Verdict::Intact(4));
-        let all = keys(&database).on(&database).all(tenant, KEY_PURPOSE, kind).await.unwrap();
+        let all = tenant_keys(&database).all(KEY_PURPOSE, kind).await.unwrap();
         let old = all.iter().find(|key| key.is_retired()).unwrap().clone();
         assert_eq!(old.retired_sequence(), Some(2));
 
@@ -716,7 +715,7 @@ async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
                 ..
             }
         ));
-        let known = keys_of(&keys(&database).on(&database), tenant_key).await.unwrap();
+        let known = keys_of(&tenant_keys(&database)).await.unwrap();
         let head = all_tenants(&database)
             .read()
             .find::<ChainHead>()
@@ -739,22 +738,20 @@ async fn sua_moc_nghi_cua_khoa_chuoi_bi_lo() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
-        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let kind = autoxide_kernel::unstable::security::KeyKind::Chain;
-        keys(&database).on(&database).rotate(tenant, KEY_PURPOSE, kind, Some(2)).await.unwrap();
+        tenant_keys(&database).rotate(KEY_PURPOSE, kind, Some(2)).await.unwrap();
         record(&database, 1).await;
         let edit = async |statement: &str| {
             let tx = all_tenants(&database).begin_write().await.unwrap();
             tx.sql(statement).execute().await.unwrap();
             tx.commit().await.unwrap();
         };
-        let tenant_key = TenantKey::new(tenant);
         edit("UPDATE kernel_data_keys SET retired_sequence = 999 WHERE retired_at IS NOT NULL")
             .await;
-        assert!(keys_of(&keys(&database).on(&database), tenant_key).await.is_err());
+        assert!(keys_of(&tenant_keys(&database)).await.is_err());
         edit("UPDATE kernel_data_keys SET retired_sequence = NULL WHERE retired_at IS NOT NULL")
             .await;
-        assert!(keys_of(&keys(&database).on(&database), tenant_key).await.is_err());
+        assert!(keys_of(&tenant_keys(&database)).await.is_err());
         edit("UPDATE kernel_data_keys SET retired_sequence = 2 WHERE retired_at IS NOT NULL").await;
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
 
@@ -784,7 +781,8 @@ async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
         let context = autoxide_kernel::migration::UpgradeContext::new(
             database.clone(),
             SecretKey::new(database.clone(), None),
-        );
+        )
+        .declared_by(&manifest());
         let upgrade = crate::migration::upgrades().remove(0);
 
         set(&database, ids[0], "after", Some(r#"{"name":"forged"}"#)).await;

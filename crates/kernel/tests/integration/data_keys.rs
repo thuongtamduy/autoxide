@@ -322,3 +322,47 @@ async fn kho_khoa_nguoi_khac_doc_duoc_thi_khong_khoi_dong() {
     .await
     .unwrap();
 }
+
+/// `DataKeysOn` gắn với đúng một khách (G20): mọi lời gọi qua nó chỉ chạm khoá của khách đó — khoá của khách khác cùng
+/// database không lộ ra, xoay / nghỉ khoá không lan sang khách khác. Cùng một khách lấy qua `for_tenant` hay qua handle
+/// quét mọi khách (`in_sweep`) là cùng một khoá.
+#[tokio::test]
+async fn khoa_gan_voi_mot_khach() {
+    TestDatabase::run(async |test| {
+        let (database, keys) = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await;
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
+        let sweep = autoxide_testkit::all_tenants(&database);
+        let other = TenantId::from_uuid(uuid::Uuid::now_v7());
+        let mine = keys.for_tenant(&registry.default_tenant());
+        let theirs = keys.in_sweep(&sweep, other);
+        assert_eq!(mine.tenant(), DEFAULT_TENANT);
+        assert_eq!(theirs.tenant(), other);
+
+        let first = mine.active("audit.chain", KeyKind::Chain).await.unwrap();
+        let same = keys.in_sweep(&sweep, DEFAULT_TENANT).active("audit.chain", KeyKind::Chain);
+        assert_eq!(same.await.unwrap().id(), first.id());
+        let foreign = theirs.active("audit.chain", KeyKind::Chain).await.unwrap();
+        assert_ne!(foreign.id(), first.id());
+
+        // Xoay khoá của khách kia: khoá đang hoạt động của khách này không đổi, danh sách khoá không lẫn khoá kia.
+        let rotated = theirs.rotate("audit.chain", KeyKind::Chain, Some(3)).await.unwrap();
+        assert_eq!(mine.active("audit.chain", KeyKind::Chain).await.unwrap().id(), first.id());
+        let ids: Vec<uuid::Uuid> = mine
+            .all("audit.chain", KeyKind::Chain)
+            .await
+            .unwrap()
+            .iter()
+            .map(|key| key.id())
+            .collect();
+        assert_eq!(ids, [first.id()]);
+        assert_eq!(theirs.all("audit.chain", KeyKind::Chain).await.unwrap().len(), 2);
+
+        // Nghỉ khoá qua handle của khách này chỉ nghỉ khoá của nó.
+        assert_eq!(mine.retire("audit.chain", KeyKind::Chain, Some(1)).await.unwrap(), 1);
+        let still = theirs.active("audit.chain", KeyKind::Chain).await.unwrap();
+        assert_eq!(still.id(), rotated.id());
+    })
+    .await
+    .unwrap();
+}

@@ -61,10 +61,10 @@ impl EventHandler for Recorder {
         // Khoá chuỗi lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi. Đầu chuỗi
         // thường ký bằng chính khoá đang hoạt động; ký bằng khoá khác (vừa xoay khoá) thì đọc mọi khoá rồi chạy lại.
         let keys = self.keys.for_tenant(&event.tenant);
-        let key = chain::active_key(&keys, tenant).await?;
+        let key = chain::active_key(&keys).await?;
         let mut known: chain::ChainKeys = [(key.id(), key.clone())].into_iter().collect();
         if !self.append(event, row.clone(), &key, &known).await? {
-            known = chain::keys_of(&keys, tenant).await?;
+            known = chain::keys_of(&keys).await?;
             if !self.append(event, row.clone(), &key, &known).await? {
                 return Err(chain::head_refused(chain::HeadState::UnknownKey));
             }

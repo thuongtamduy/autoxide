@@ -140,11 +140,12 @@ impl UpgradeContext {
         &self.secret
     }
 
-    /// Data keys wrapped with the installation key (kinds `chain`, `sign`) on the database being upgraded:
-    /// built from the program key; tenant keys are not available here (no key store).
+    /// Data keys wrapped with the installation key (kinds `chain`, `sign`), built from the program key; tenant keys
+    /// are not available here (no key store). The keys of one tenant on the database being upgraded:
+    /// `data_keys().in_sweep(&context.sweep_all_tenants(&reason)?, tenant)`.
     #[cfg(feature = "unstable")]
-    pub fn data_keys(&self) -> crate::security::keys::DataKeysOn {
-        crate::security::keys::DataKeys::new(self.secret.clone(), None).on(&self.database)
+    pub fn data_keys(&self) -> crate::security::keys::DataKeys {
+        crate::security::keys::DataKeys::new(self.secret.clone(), None)
     }
 }
 

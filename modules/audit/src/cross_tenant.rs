@@ -1,0 +1,32 @@
+//! Mọi lý do `audit` chạm dữ liệu của khách khác khách nó được trao (G20), khai một chỗ trong `Manifest::cross_tenant`
+//! để người kiểm thấy trọn bề mặt xuyên khách của module. Kernel từ chối lý do không có ở đây; mỗi khoá cũng nằm trong
+//! `xtask/cross-tenant-baseline.txt`.
+
+use autoxide_kernel::tenancy::CrossTenant;
+
+/// Lịch ký checkpoint chạy một job cho cả database: tìm khách có chuỗi trên database đó rồi ký ở khách của từng chuỗi.
+pub(crate) const ANCHOR_CHECKPOINTS: CrossTenant = CrossTenant::new(
+    "audit.anchor_checkpoints",
+    "The checkpoint schedule (one job per database) finds the tenants with an audit hash chain on that database, \
+     then signs and publishes a checkpoint of each chain in the tenant it belongs to.",
+);
+
+/// Bước kiểm `audit.chain` của `autoxide doctor` và task `audit.verify_anchors`: đọc chuỗi của mọi khách trên mọi
+/// database, đối chiếu với sổ khách và checkpoint ngoài database. Chỉ đọc.
+pub(crate) const VERIFY_CHAINS: CrossTenant = CrossTenant::new(
+    "audit.verify_chains",
+    "The `audit.chain` doctor check and the `audit.verify_anchors` task read the audit hash chain of every tenant \
+     on every database and compare it with the tenant registry and the checkpoints kept outside the database. They \
+     change nothing.",
+);
+
+/// Bản nâng cấp dữ liệu `u0001_sign_chain_heads` ký (lùi: bỏ ký) đầu chuỗi của mọi khách trên database đang nâng cấp.
+pub(crate) const SIGN_CHAIN_HEADS: CrossTenant = CrossTenant::new(
+    "audit.sign_chain_heads",
+    "The data upgrade `u0001_sign_chain_heads` signs the audit chain head of every tenant on the database being \
+     upgraded (going back: turns every chain back to the unkeyed format).",
+);
+
+pub(crate) fn all() -> [CrossTenant; 3] {
+    [ANCHOR_CHECKPOINTS, VERIFY_CHAINS, SIGN_CHAIN_HEADS]
+}

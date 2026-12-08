@@ -141,13 +141,12 @@ impl RelocateTable for AuditRelocation {
         // Khoá chuỗi của nguồn, để `copy_into` kiểm chuỗi nguồn trước khi ký lại dòng ở đích (trong transaction chép
         // chỉ được đọc snapshot).
         let source = context.source_tenant();
-        let known =
-            chain::keys_of(&self.keys.get()?.on(context.source()), TenantKey::new(source)).await?;
+        let known = chain::keys_of(&self.keys.get()?.relocation_source(context)).await?;
         lock(&self.sources).insert(source, known);
         let tenant = context.target_tenant();
-        let keys = self.keys.get()?.on(context.target());
-        let key = chain::active_key(&keys, TenantKey::new(tenant)).await?;
-        let target_keys = chain::keys_of(&keys, TenantKey::new(tenant)).await?;
+        let keys = self.keys.get()?.relocation_target(context);
+        let key = chain::active_key(&keys).await?;
+        let target_keys = chain::keys_of(&keys).await?;
         lock(&self.prepared).insert(tenant, (key, target_keys));
         Ok(())
     }

@@ -2,7 +2,11 @@
 //! từng database, so với checkpoint neo ra ngoài.
 
 use super::*;
+use crate::cross_tenant::VERIFY_CHAINS;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::security::Checkpoint;
+use autoxide_kernel::unstable::tenancy::DatabaseSweep;
 
 /// Bước kiểm `audit.chain` của `autoxide doctor`: kiểm chuỗi của từng khách trên từng database.
 /// Kết quả kiểm một database.
@@ -19,9 +23,8 @@ pub(crate) struct Checked {
 }
 
 pub(crate) struct ChainProbe {
-    pub databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
-    /// Handle control-plane của `audit`: mở handle quét mọi khách trên từng database (đếm theo module).
-    pub control: ControlPlane,
+    /// Cửa sang mọi database và mọi khách (lý do `audit.verify_chains`; đếm theo module).
+    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     /// Khoá chuỗi của mọi khách.
     pub keys: DataKeys,
     /// Nơi lưu checkpoint neo ra ngoài (không có: bỏ phần so checkpoint).
@@ -31,14 +34,21 @@ pub(crate) struct ChainProbe {
 }
 
 impl ChainProbe {
-    /// Kiểm mọi chuỗi trên `database`, và chuỗi với checkpoint ngoài database — checkpoint mới nhất, hay mọi checkpoint
-    /// khi `every_checkpoint`: (số dòng đã kiểm, số checkpoint đã so, chỗ hỏng đầu tiên nếu có).
-    async fn check(
-        &self,
-        placement: autoxide_kernel::unstable::tenancy::PlacementId,
-        database: &autoxide_kernel::database::Database,
-        every_checkpoint: bool,
-    ) -> Result<Checked, Error> {
+    /// Mọi database của bản cài, mỗi cái kèm handle quét mọi khách trên nó.
+    async fn databases(&self) -> Result<Vec<DatabaseSweep>, Error> {
+        self.tenants.every_database(&VERIFY_CHAINS).await
+    }
+
+    /// Khách `id` trong sổ khách (kể cả khách đã xoá / gộp), để biết placement và trạng thái.
+    async fn registered(&self, id: TenantId) -> Result<TenantContext, Error> {
+        self.tenants.open_other_tenant(id, &VERIFY_CHAINS).await
+    }
+
+    /// Kiểm mọi chuỗi trên database `sweep`, và chuỗi với checkpoint ngoài database — checkpoint mới nhất, hay mọi
+    /// checkpoint khi `every_checkpoint`: (số dòng đã kiểm, số checkpoint đã so, chỗ hỏng đầu tiên nếu có).
+    async fn check(&self, sweep: &DatabaseSweep, every_checkpoint: bool) -> Result<Checked, Error> {
+        let placement = sweep.placement();
+        let all = sweep.all_tenants();
         // Sổ khách đọc TRƯỚC khi mở snapshot: trong lúc snapshot mở, một kết nối đọc đã bận (pool đọc có thể chỉ có
         // một kết nối). Tra cả khách đã xoá / gộp (không có trong `all_tenants`) để biết placement và trạng thái của
         // họ; khách tra lỗi thì coi như đang phục vụ ở đây (đóng khi lỗi).
@@ -52,17 +62,11 @@ impl ChainProbe {
         let mut anchored: HashMap<Uuid, Checkpoint> = HashMap::new();
         if let Some(anchor) = self.anchors.get()? {
             // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
-            let chained: Vec<(TenantKey,)> = self
-                .control
-                .all_tenants_in(database, "list tenants with an audit chain")
-                .read()
-                .find::<ChainHead>()
-                .select((ChainHead::TENANT_ID,))
-                .all()
-                .await?;
+            let chained: Vec<(TenantKey,)> =
+                all.read().find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
             for (tenant,) in chained {
                 let id = TenantId::from_uuid(tenant.as_uuid());
-                if let Ok(found) = self.databases.tenant(id).await {
+                if let Ok(found) = self.registered(id).await {
                     registry.insert(tenant.as_uuid(), (found.placement(), found.status()));
                 }
                 if let Some(latest) = anchor.latest(id).await? {
@@ -72,17 +76,14 @@ impl ChainProbe {
         }
         // Một bức ảnh nhất quán: dòng mới ghi giữa chừng không làm lệch đầu chuỗi với các dòng. Bước kiểm đọc
         // chuỗi của mọi khách nên dùng handle quét mọi khách (có lý do, đếm trong số đo của kernel).
-        let snapshot = self
-            .control
-            .all_tenants_in(database, "verify every tenant's audit hash chain")
-            .begin_snapshot()
-            .await?;
+        let snapshot = all.begin_snapshot().await?;
         let tenants: Vec<(TenantKey,)> =
             snapshot.find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
         let mut checked = Checked::default();
         let anchor = self.anchors.get()?;
         for (tenant,) in tenants {
-            let keys = keys_of(&self.keys.on(database), tenant).await?;
+            let keys =
+                keys_of(&self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid()))).await?;
             match verify(&snapshot, tenant, &keys).await? {
                 Verdict::Intact(count) => checked.entries += count,
                 Verdict::Broken { sequence, id, reason } => {
@@ -160,7 +161,7 @@ impl ChainProbe {
             if checkpoints.is_empty() {
                 continue;
             }
-            let sign_keys = crate::anchor::sign_keys(&self.keys.on(database), tenant).await?;
+            let sign_keys = crate::anchor::sign_keys(&self.keys.in_sweep(&all, id)).await?;
             for checkpoint in &checkpoints {
                 if let Some(reason) =
                     crate::anchor::check(&snapshot, tenant, checkpoint, &sign_keys).await?
@@ -184,13 +185,14 @@ impl ChainProbe {
 #[autoxide_kernel::async_trait]
 impl Probe for ChainProbe {
     async fn probe(&self) -> Finding {
-        let databases = match self.databases.databases().await {
+        let databases = match self.databases().await {
             Ok(databases) => databases,
             Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
         };
         let (mut total, mut stale) = (0, None);
-        for (placement, name, database) in databases {
-            match self.check(placement, &database, false).await {
+        for sweep in databases {
+            let name = sweep.name();
+            match self.check(&sweep, false).await {
                 Ok(Checked { entries, broken: None, stale: late, .. }) => {
                     total += entries;
                     stale = stale.or(late);
@@ -213,7 +215,7 @@ impl Probe for ChainProbe {
             }
         }
         // Xoá trọn đầu chuỗi cùng mọi dòng của một khách thì không còn chuỗi để kiểm: đối chiếu với sổ khách.
-        let tenants = match self.databases.all_tenants().await {
+        let tenants = match self.tenants.every_tenant(&VERIFY_CHAINS).await {
             Ok(tenants) => tenants,
             Err(error) => return Finding::failed(format!("cannot list the tenants: {error}")),
         };
@@ -275,9 +277,10 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
         let mut chained = std::collections::HashSet::new();
         // Chuỗi bị sửa báo trước; checkpoint trễ báo sau khi đã kiểm mọi placement.
         let mut late = None;
-        for (placement, name, database) in self.probe.databases.databases().await? {
+        for sweep in self.probe.databases().await? {
+            let (placement, name) = (sweep.placement(), sweep.name());
             let Checked { entries, checkpoints, broken, stale, .. } =
-                self.probe.check(placement, &database, true).await?;
+                self.probe.check(&sweep, true).await?;
             if late.is_none() {
                 late = stale.map(|stale| format!("placement `{name}`: {stale}"));
             }
@@ -289,10 +292,8 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
             total += entries;
             anchored += checkpoints;
             // tenant-scope: liệt kê khách có chuỗi trên database này, để đối chiếu với nơi lưu checkpoint.
-            let heads: Vec<(TenantKey,)> = self
-                .probe
-                .control
-                .all_tenants_in(&database, "list tenants with an audit chain")
+            let heads: Vec<(TenantKey,)> = sweep
+                .all_tenants()
                 .read()
                 .find::<ChainHead>()
                 .select((ChainHead::TENANT_ID,))
@@ -301,7 +302,7 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
             // Chỉ đầu chuỗi ở placement hiện tại của khách: bản sao cũ sau khi dời khách không che việc xoá chuỗi thật.
             for (tenant,) in heads {
                 let id = TenantId::from_uuid(tenant.as_uuid());
-                match self.probe.databases.tenant(id).await {
+                match self.probe.registered(id).await {
                     Ok(current) if current.placement() != placement => {}
                     _ => {
                         chained.insert(tenant.as_uuid());
@@ -316,7 +317,7 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
                 continue;
             }
             let erased = matches!(
-                self.probe.databases.tenant(id).await.map(|tenant| tenant.status()),
+                self.probe.registered(id).await.map(|tenant| tenant.status()),
                 Ok(autoxide_kernel::unstable::tenancy::TenantStatus::Deleted
                     | autoxide_kernel::unstable::tenancy::TenantStatus::Merged)
             );
