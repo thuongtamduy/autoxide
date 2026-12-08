@@ -24,6 +24,8 @@ use std::sync::Arc;
 use crate::database::Database;
 use crate::error::Error;
 use crate::secret::SecretKey;
+use crate::tenancy::CrossTenant;
+use crate::tenancy::directory::{DeclaredReasons, Kind};
 
 mod helpers;
 // Chạy migration của mọi module và lỗi của nó: hạng thử nghiệm, mở ra ngoài ở `crate::unstable::migration`.
@@ -70,27 +72,61 @@ pub trait DataUpgrade: Send + Sync {
 pub struct UpgradeContext {
     database: Database,
     secret: SecretKey,
-    // Module của upgrade đang chạy (nhãn của số đo `kernel_all_tenant_queries`); `Migrator` đặt trước mỗi upgrade.
+    // Module của upgrade đang chạy (nhãn của số đo `kernel_all_tenant_queries`) và lý do xuyên khách nó khai
+    // (`Manifest::cross_tenant`, kiểm ở `sweep_all_tenants`); `Migrator` đặt trước mỗi upgrade.
     module: &'static str,
+    reasons: DeclaredReasons,
 }
 
 impl UpgradeContext {
     /// Context on `database` with the key `secret`; for module tests. The program builds it inside
-    /// `Migrator`.
+    /// `Migrator`. No cross-tenant reason is accepted until [`declared_by`](Self::declared_by) loads the module's
+    /// manifest.
     pub fn new(database: Database, secret: SecretKey) -> Self {
-        UpgradeContext { database, secret, module: "" }
+        UpgradeContext { database, secret, module: "", reasons: DeclaredReasons::of([]) }
     }
 
-    /// The same context for an upgrade of `module`.
-    pub(crate) fn of_module(&self, module: &'static str) -> Self {
-        UpgradeContext { module, ..self.clone() }
+    /// Accepts the cross-tenant reasons `manifest` declares (`Manifest::cross_tenant`), as the migrator does for an
+    /// upgrade of that module: a test passes the manifest of the module under test, so a reason the module forgot
+    /// to declare fails the test as it would fail in production. For tests only (feature `testing`).
+    #[autoxide_macros::unstable_pub(feature = "testing")]
+    #[must_use]
+    pub fn declared_by(self, manifest: &crate::module::Manifest) -> Self {
+        // Ngữ cảnh đã gắn module (do `Migrator` trao) không đổi sang module khác: manifest của module khác thì không
+        // nhận lý do nào, như `JobContext::declared_by`.
+        if !self.module.is_empty() && self.module != manifest.name {
+            return UpgradeContext { reasons: DeclaredReasons::of([]), ..self };
+        }
+        let module = manifest.name;
+        UpgradeContext { module, reasons: DeclaredReasons::of_manifest(module, manifest), ..self }
+    }
+
+    /// The same context for an upgrade of `module`, which declares `reasons`.
+    pub(crate) fn of_module(&self, module: &'static str, reasons: DeclaredReasons) -> Self {
+        UpgradeContext { module, reasons, ..self.clone() }
+    }
+
+    /// Handles of `db` that read and write tenant records of **every** tenant on the database being upgraded,
+    /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
+    /// `reason` is one the upgrade's module declares in
+    /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant); another reason is refused
+    /// (`internal_error`, nothing is swept). Each use is counted in
+    /// `kernel_cross_tenant_access_total{module, kind = "sweep"}` and `kernel_all_tenant_queries{module}`. Replaces
+    /// [`all_tenants`](Self::all_tenants), which goes before 1.0.
+    pub fn sweep_all_tenants(
+        &self,
+        reason: &CrossTenant,
+    ) -> Result<crate::db::AllTenants<'_>, Error> {
+        self.reasons.admit(self.module, reason, Kind::Sweep)?;
+        Ok(crate::db::AllTenants::counted(&self.database, self.module, reason.key()))
     }
 
     /// Handles of `db` that read and write tenant records of **every** tenant on the database being upgraded,
     /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
     /// `reason` says why, in a few words; each use is counted in `kernel_all_tenant_queries{module}` like
     /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Only data upgrades the `Migrator` runs get
-    /// one, labelled with their module.
+    /// one, labelled with their module. Being replaced by [`sweep_all_tenants`](Self::sweep_all_tenants), which takes
+    /// a declared reason; removed before 1.0.
     pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
         crate::db::AllTenants::counted(&self.database, self.module, reason)
     }
@@ -133,6 +169,9 @@ pub struct ModuleMigrations {
     /// migration (a turned-off module, dormant mode): its tables stay up to date where it ran, and a new
     /// database never gets them.
     where_installed: bool,
+    // Lý do xuyên khách module khai (`Manifest::cross_tenant`), trao cho upgrade dữ liệu của nó
+    // (`UpgradeContext::sweep_all_tenants`). Kernel điền khi dựng từ module; bộ dựng tay không nhận lý do nào.
+    cross_tenant: DeclaredReasons,
 }
 
 impl ModuleMigrations {
@@ -144,7 +183,19 @@ impl ModuleMigrations {
             migrations: migrations.into_iter().map(Arc::from).collect(),
             upgrades: Vec::new(),
             where_installed: false,
+            cross_tenant: DeclaredReasons::of([]),
         }
+    }
+
+    /// The migrations of the module `manifest` describes, with its data upgrades and the cross-tenant reasons it
+    /// declares (for [`UpgradeContext::sweep_all_tenants`]).
+    pub(crate) fn of_manifest(manifest: crate::module::Manifest) -> Self {
+        let reasons = DeclaredReasons::of_manifest(manifest.name, &manifest);
+        let migrations = manifest.migrations.map(|build| build()).unwrap_or_default();
+        let upgrades = manifest.upgrades.map(|build| build()).unwrap_or_default();
+        let mut set = ModuleMigrations::new(manifest.name, migrations).with_upgrades(upgrades);
+        set.cross_tenant = reasons;
+        set
     }
 
     /// Applies these migrations only to a database where the module is installed: its history table records
@@ -325,5 +376,83 @@ mod tests {
             ModuleMigrations::new("notes", duplicated()),
         ]);
         assert!(message.contains("`Auth`") && message.contains("declared twice"), "{message}");
+    }
+
+    const SEAL: CrossTenant = CrossTenant::new("notes.seal", "Seal the notes of every tenant.");
+
+    // Upgrade quét mọi khách với lý do `SEAL`.
+    struct Sweeping;
+
+    #[async_trait::async_trait]
+    impl DataUpgrade for Sweeping {
+        fn name(&self) -> &'static str {
+            "u0001_seal"
+        }
+
+        fn after(&self) -> &'static str {
+            "m0001_first"
+        }
+
+        async fn up(&self, context: &UpgradeContext) -> Result<(), Error> {
+            context.sweep_all_tenants(&SEAL).map(|_| ())
+        }
+
+        async fn down(&self, context: &UpgradeContext) -> Result<(), Error> {
+            context.sweep_all_tenants(&SEAL).map(|_| ())
+        }
+    }
+
+    fn notes(reasons: &[CrossTenant]) -> crate::module::Manifest {
+        crate::module::Manifest::new("notes", "")
+            .migrations(one)
+            .upgrades(|| vec![Box::new(Sweeping) as Box<dyn DataUpgrade>])
+            .cross_tenant(reasons.iter().copied())
+    }
+
+    // Ngữ cảnh dựng tay không nhận lý do nào cho tới khi nạp manifest của module (như `JobContext::declared_by`);
+    // manifest của module khác hay khai sai thì vẫn không nhận.
+    #[test]
+    fn ngu_canh_upgrade_chi_nhan_ly_do_module_khai() {
+        let database = Database::detached();
+        let context = UpgradeContext::new(database.clone(), SecretKey::new(database, None));
+        assert!(context.sweep_all_tenants(&SEAL).is_err());
+        assert!(context.clone().declared_by(&notes(&[SEAL])).sweep_all_tenants(&SEAL).is_ok());
+        assert!(context.clone().declared_by(&notes(&[])).sweep_all_tenants(&SEAL).is_err());
+        assert!(
+            context.clone().declared_by(&notes(&[SEAL, SEAL])).sweep_all_tenants(&SEAL).is_err()
+        );
+        // Ngữ cảnh của một module không mượn được lý do của module khác.
+        let of_notes = context.of_module("notes", DeclaredReasons::of([]));
+        let other = crate::module::Manifest::new("other", "")
+            .cross_tenant([CrossTenant::new("other.seal", "Seal every tenant.")]);
+        let borrowed = of_notes.declared_by(&other);
+        assert!(borrowed.sweep_all_tenants(&CrossTenant::new("other.seal", "x")).is_err());
+    }
+
+    // `Migrator` trao cho upgrade lý do module khai trong manifest: khai thì chạy, quên khai thì migrate báo lỗi (lên
+    // và xuống), trên cả hai database.
+    #[tokio::test]
+    async fn migrator_trao_ly_do_cua_manifest_cho_upgrade() {
+        use autoxide_testkit::TestDatabase;
+
+        TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let database = Database::connect(&config.database).await.unwrap();
+            let forgot = Migrator::new(vec![ModuleMigrations::of_manifest(notes(&[]))]).unwrap();
+            let error = forgot.up(&database).await.unwrap_err().to_string();
+            assert!(error.contains("does not declare"), "{error}");
+            let declared =
+                Migrator::new(vec![ModuleMigrations::of_manifest(notes(&[SEAL]))]).unwrap();
+            let done = declared.up(&database).await.unwrap();
+            assert!(done.iter().any(|state| state.name == "u0001_seal"), "{done:?}");
+            let error = forgot.down(&database, "notes", 1).await.unwrap_err().to_string();
+            assert!(error.contains("does not declare"), "{error}");
+            declared.down(&database, "notes", 2).await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

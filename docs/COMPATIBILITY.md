@@ -365,8 +365,8 @@ through `ControlPlane`. Anything wider goes through a door with its own name:
   whole database runs on: `JobContext::sweep_all_tenants` (refused for a job of one tenant). Both take a `CrossTenant`
   reason the module declares (see below; for a job, the module of the job kind), each counted in
   `kernel_all_tenant_queries{module}`;
-- a data upgrade (`UpgradeContext::all_tenants`) rewrites the rows of every tenant by design, like a migration, and
-  takes a reason in a few words without declaring it;
+- a data upgrade rewrites the rows of every tenant by design, like a migration: `UpgradeContext::sweep_all_tenants`,
+  with a `CrossTenant` reason the upgrade's module declares (a test loads it with `UpgradeContext::declared_by`);
 - opening another tenant, the platform tenant, every tenant, every database or every file store:
   `unstable::tenancy::TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
   `shared_file_store`, `every_file_store`), from `context.kernel::<TenantDirectory>()` or `DormantContext::tenants()`.
@@ -374,9 +374,10 @@ through `ControlPlane`. Anything wider goes through a door with its own name:
   sentence) that the module declares in `Manifest::cross_tenant`; a reason the module did not declare is refused when
   the call runs, and every use is counted in `kernel_cross_tenant_access_total{module, kind}`.
 
-Building or changing a `TenantContext`, and building a `JobContext` (`for_tenant`, `for_database`; they accept no
-reason until `declared_by(&manifest)` loads the job's own module manifest), is open only to the test kit (feature
-`testing`). Opening a database (`Database::connect`), its raw
+Building or changing a `TenantContext`, building a `JobContext` (`for_tenant`, `for_database`; they accept no
+reason until `declared_by(&manifest)` loads the job's own module manifest), and building a `TenantDirectory` by hand
+(`autoxide_testkit::tenant_directory`, `TestApp::tenant_directory`: it accepts only the reasons of the manifest given) is
+open only to the test kit (feature `testing`). Opening a database (`Database::connect`), its raw
 connections (`read`, `write`, `begin_write`, `begin_snapshot`, `database::statement`) and the database configuration
 (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::load` / `get`, `unstable::config::Config::read`) are open
 only to the binary and the test kit (feature `host`), even when a module turns `unstable` on. A module that declares a
@@ -386,8 +387,11 @@ feature on for its tests.
 
 Still open before 1.0 (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
 and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
-`JobContext::database` still reach a raw database, and `ControlPlane::all_tenants` and `JobContext::all_tenants` still
-take a free-form reason rather than a declared `CrossTenant` (the `sweep_all_tenants` of both already do). New code
+`JobContext::database` still reach a raw database (and `unstable::throttle::Throttle::purge` still accepts one),
+`ControlPlane::all_tenants`, `JobContext::all_tenants` and `UpgradeContext::all_tenants` still take a free-form reason
+rather than a declared `CrossTenant` (the `sweep_all_tenants` of each already do), and
+`unstable::tenancy::resolve_link_token` still takes the whole registry (`TenantDirectory::resolve_link_token` takes a
+declared reason). New code
 uses `TenantDirectory`; the rest leaves the module-facing API before 1.0.
 
 **What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a

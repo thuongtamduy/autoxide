@@ -19,6 +19,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use uuid::Uuid;
 
+use super::directory::{CrossTenant, Kind, TenantDirectory};
 use super::{DEFAULT_TENANT, DatabaseRegistry, TenantContext, TenantId, ensure_serving};
 use crate::error::{Error, ErrorKind};
 
@@ -45,21 +46,50 @@ pub fn split_link_token(token: &str) -> Option<(Option<TenantId>, &str)> {
     (!raw.is_empty() && !raw.contains('.')).then_some((Some(TenantId::from_uuid(id)), raw))
 }
 
-/// The tenant and raw part of a token in a link. `request`: the request's tenant (`None`: cannot be determined,
-/// e.g. main domain with no header).
-///
-/// - Token with a prefix: the tenant written in the token, looked up through `registry`. A tenant that does
-///   not exist, cannot be served (suspended, maintenance), a tenant other than the request's when the request
-///   came from a page on the request tenant's own domain (CORS), or a malformed token → `Ok(None)`, like a
-///   wrong token: it does not reveal which tenant exists.
-/// - Token without a prefix: the request's tenant, else the default tenant (tokens issued before step 33
-///   belong to the default tenant).
-///
-/// Other errors of the database registry (e.g. the control database not answering) are returned as they are.
+/// The tenant and raw part of a token in a link, through the module's [`TenantDirectory`] (see
+/// [`TenantDirectory::resolve_link_token`]). The old path, taking the whole registry; goes in G20 C.
 pub async fn resolve_link_token<'t>(
     registry: &DatabaseRegistry,
     request: Option<&TenantContext>,
     token: &'t str,
+) -> Result<Option<(TenantContext, &'t str)>, Error> {
+    resolve(registry, request, token, |_| Ok(())).await
+}
+
+impl TenantDirectory {
+    /// The tenant and raw part of a token in a link. `request`: the request's tenant (`None`: cannot be determined,
+    /// e.g. main domain with no header). `reason` is the cross-tenant reason the module declares for its link
+    /// tokens (`Manifest::cross_tenant`): a token may name a tenant other than the request's.
+    ///
+    /// - Token with a prefix: the tenant written in the token. A tenant that does not exist, cannot be served
+    ///   (suspended, maintenance), a tenant other than the request's when the request came from a page on the
+    ///   request tenant's own domain (CORS), or a malformed token → `Ok(None)`, like a wrong token: it does not
+    ///   reveal which tenant exists.
+    /// - Token without a prefix: the request's tenant, else the default tenant (tokens issued before step 33
+    ///   belong to the default tenant).
+    ///
+    /// A `reason` the module does not declare is refused (`internal_error`) before the token is looked at, whatever
+    /// the token. Other errors of the registry (e.g. the control database not answering) are returned as they are.
+    pub async fn resolve_link_token<'t>(
+        &self,
+        reason: &CrossTenant,
+        request: Option<&TenantContext>,
+        token: &'t str,
+    ) -> Result<Option<(TenantContext, &'t str)>, Error> {
+        // Kiểm lý do trước mọi thứ (quên khai thì test đỏ cả với token không tiền tố); chỉ đếm khi thật sự mở một
+        // khách không phải khách của request.
+        self.check(reason)?;
+        resolve(self.registry(), request, token, |kind| self.admit(reason, kind)).await
+    }
+}
+
+// Phần chung của hai đường: `admit` được gọi ngay trước khi mở một khách mà request không trao (token nêu khách, hay
+// khách mặc định khi request không có khách).
+async fn resolve<'t>(
+    registry: &DatabaseRegistry,
+    request: Option<&TenantContext>,
+    token: &'t str,
+    admit: impl Fn(Kind) -> Result<(), Error>,
 ) -> Result<Option<(TenantContext, &'t str)>, Error> {
     let token = token.trim();
     if token.is_empty() || token.len() > MAX_TOKEN_LEN {
@@ -69,7 +99,13 @@ pub async fn resolve_link_token<'t>(
         return Ok(None);
     };
     let tenant = match id {
-        None => request.cloned().unwrap_or_else(|| registry.default_tenant()),
+        None => match request {
+            Some(request) => request.clone(),
+            None => {
+                admit(Kind::Platform)?;
+                registry.default_tenant()
+            }
+        },
         // Request đến từ trang trên tên miền của khách khác (CORS), dù khách được nêu bằng cách nào: như token sai.
         // Ngoài trang của một khách thì token tự nêu khách như trước — vd người đang đăng nhập ở khách X mở link huỷ
         // nhận thư của khách Y.
@@ -79,12 +115,18 @@ pub async fn resolve_link_token<'t>(
         {
             return Ok(None);
         }
-        Some(id) => match registry.tenant(id).await {
-            Ok(tenant) if ensure_serving(&tenant).is_ok() => tenant,
-            Ok(_) => return Ok(None),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        },
+        Some(id) => {
+            // Token nêu đúng khách của request thì không xuyên khách: không đếm.
+            if !request.is_some_and(|request| request.id() == id) {
+                admit(Kind::Tenant)?;
+            }
+            match registry.tenant(id).await {
+                Ok(tenant) if ensure_serving(&tenant).is_ok() => tenant,
+                Ok(_) => return Ok(None),
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        }
     };
     Ok(Some((tenant, raw)))
 }
@@ -179,6 +221,36 @@ mod tests {
         let long = "a".repeat(MAX_TOKEN_LEN + 1);
         for bad in [forged.as_str(), "x.raw", "", "  ", long.as_str()] {
             assert!(resolve_link_token(&registry, None, bad).await.unwrap().is_none(), "{bad}");
+        }
+    }
+
+    // Đường qua `TenantDirectory`: cùng kết quả như đường cũ với lý do đã khai; lý do chưa khai bị từ chối trước khi
+    // nhìn token, kể cả token không tiền tố (quên khai thì test đỏ ngay).
+    #[tokio::test]
+    async fn tim_khach_qua_so_cua_module() {
+        const LINKS: CrossTenant = CrossTenant::new("notes.links", "Open the tenant a link names.");
+        let registry = DatabaseRegistry::single(Database::detached());
+        let directory = TenantDirectory::new(registry, "notes", [LINKS]);
+        let other = other();
+        let (tenant, raw) =
+            directory.resolve_link_token(&LINKS, None, " raw ").await.unwrap().unwrap();
+        assert_eq!((tenant.id(), raw), (DEFAULT_TENANT, "raw"));
+        let (tenant, _) =
+            directory.resolve_link_token(&LINKS, Some(&other), "raw").await.unwrap().unwrap();
+        assert_eq!(tenant, other);
+        let token = format!("t{}.raw", DEFAULT_TENANT.as_uuid().simple());
+        let (tenant, _) =
+            directory.resolve_link_token(&LINKS, Some(&other), &token).await.unwrap().unwrap();
+        assert_eq!(tenant.id(), DEFAULT_TENANT);
+        let page = other.clone().reached_from_page();
+        assert!(directory.resolve_link_token(&LINKS, Some(&page), &token).await.unwrap().is_none());
+        let forged = link_token(&other, "raw");
+        assert!(directory.resolve_link_token(&LINKS, None, &forged).await.unwrap().is_none());
+        let undeclared = CrossTenant::new("notes.other", "Not declared.");
+        for token in ["raw", token.as_str(), forged.as_str(), ""] {
+            let refused =
+                directory.resolve_link_token(&undeclared, Some(&other), token).await.unwrap_err();
+            assert_eq!(refused.code(), "internal_error", "{token}");
         }
     }
 }

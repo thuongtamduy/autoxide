@@ -83,6 +83,9 @@ fn key(backend: DatabaseBackend, migrator: &Migrator) -> std::io::Result<String>
     let mut hasher = DefaultHasher::new();
     format!("{backend:?}").hash(&mut hasher);
     migrator.names().hash(&mut hasher);
+    // Module tắt (chỉ migrate nơi đã cài) không tạo bảng ở database mới: cùng tên migration nhưng tập module tắt khác
+    // thì schema khác, nên khoá phải khác.
+    migrator.where_installed_modules().hash(&mut hasher);
     executable.hash(&mut hasher);
     metadata.len().hash(&mut hasher);
     metadata.modified()?.hash(&mut hasher);
