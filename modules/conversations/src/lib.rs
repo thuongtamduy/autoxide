@@ -18,6 +18,8 @@ mod mask;
 mod messages;
 mod migration;
 mod notify;
+#[cfg(test)]
+mod pause;
 mod permissions;
 mod privacy;
 mod relocation;

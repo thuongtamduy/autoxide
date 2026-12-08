@@ -885,10 +885,12 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       nối) — xong 08/12 (cả hai kiểm độc lập đạt)
 - [x] B4a (media, conversations) và B4b (comments, newsletter, forms) — xong 08/12 (kiểm độc lập đạt; B4b đóng cả race rút
       đồng ý bản tin giữa lúc ghi sổ)
-- [ ] conversations sau B4a: test `freeze_reads` cho `staff_callback` / `scoped_call`; `mark_read`, `typing` và đường ghi
-      của người mua (`handoff`, `start_call`, `request_callback`, `cancel_callback`, `callback_by_client` sau conflict)
-      quyết trên bản đọc trễ; job `fetch_recording` đọc `read()` rồi quyết "hết việc" nên có thể không bao giờ tải bản ghi
-      về (thấp, có từ trước)
+- [x] conversations sau B4a: mọi quyết định ghi đọc bản vừa commit (gửi lại theo `client_id`, mở cuộc, trả lời tự động
+      kiểm lại dưới khoá, gọi lại, thu hồi, đánh dấu đọc, báo cáo vi phạm); xoá tài khoản xoá cả bản ghi âm đang tải / tới
+      sau; hoàn lượt gọi lại khi không tạo mới — xong 08/12 (kiểm độc lập 3 vòng đạt)
+- [ ] Còn sau conversations (thấp): `fetch_recording` lọc `recording_ref IS NULL` khiến hai lần chạy chồng nhau xoá tệp bên
+      thắng vừa gắn (bỏ lọc hay chỉ xoá khi dòng trỏ khoá khác; thêm test); `forget` xoá bản ghi trước rồi mới ẩn danh hoá
+      cuộc — đảo thứ tự để không còn khe vài mili giây
 - [x] B5b (idempotency, analytics, automations, notifications, support, catalog; 20 lý do xuyên khách) — xong 08/12 (kiểm
       độc lập đạt)
 - [x] Sau B5b (automations lần chạy có cột chủ; test hai khách và `freeze_reads` cho mọi lượt quét / job; nháp từ ảnh kiểm

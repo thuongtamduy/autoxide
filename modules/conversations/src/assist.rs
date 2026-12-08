@@ -82,7 +82,9 @@ impl ConversationsService {
         let Some(responder) = &self.parts.responder else {
             return Ok(());
         };
-        let read = tenant.db().read();
+        // Bản vừa commit: tin của người mua vừa ghi (bản sao trễ chưa có) thì job tưởng hết việc, tin không bao giờ
+        // được trả lời.
+        let read = tenant.db().read_latest();
         let Some(thread) =
             read.find::<Thread>().filter(thread::Model::ID.eq(thread_id)).one().await?
         else {
@@ -138,6 +140,18 @@ impl ConversationsService {
             return Ok(());
         };
         if current.status == CLOSED || current.auto_reply_paused {
+            transaction.rollback().await?;
+            return Ok(());
+        }
+        // Kiểm lại dưới khoá hội thoại: nhân viên trả lời trong lúc chờ bộ trả lời thì không chen tin tự động vào sau.
+        let answered = transaction
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(thread_id))
+            .filter(message::Model::ID.gt(message_id))
+            .filter(message::Model::AUTHOR_KIND.eq(AuthorKind::Agent.as_str().to_owned()))
+            .exists()
+            .await?;
+        if answered {
             transaction.rollback().await?;
             return Ok(());
         }
@@ -229,24 +243,41 @@ impl ConversationsService {
         customer: Uuid,
         id: Uuid,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, Viewer::Customer(customer), id).await?;
+        // Bản vừa commit: cuộc vừa đóng không nhận yêu cầu, và `before` của event là trạng thái thật trước khi đổi.
+        let before = self.get_latest(tenant, Viewer::Customer(customer), id).await?;
         if before.status == CLOSED {
             return Err(thread_closed(id));
         }
         if before.auto_reply_paused && before.needs_agent {
             return Ok(before);
         }
+        self.mark_waiting(tenant, customer, &before).await
+    }
+
+    /// Phần ghi của [`handoff`](Self::handoff) trên `before` đã đọc: dừng trả lời tự động, chờ người, ghi event.
+    pub(crate) async fn mark_waiting(
+        &self,
+        tenant: &TenantContext,
+        customer: Uuid,
+        before: &Thread,
+    ) -> Result<Thread, Error> {
+        let id = before.id;
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        // Chỉ khi còn mở: cuộc bị đóng giữa lúc đọc và lúc ghi thì báo như đã đóng.
+        let changed = transaction
             .update::<Thread>()
             .set(thread::Model::AUTO_REPLY_PAUSED, true)
             .set(thread::Model::NEEDS_AGENT, true)
             .set(thread::Model::UPDATED_AT, now())
             .filter(thread::Model::ID.eq(id))
+            .filter(thread::Model::STATUS.eq(crate::service::OPEN.to_owned()))
             .exec()
             .await?;
-        let after =
-            self.record_update(&transaction, tenant, Actor::user(customer), &before).await?;
+        if changed == 0 {
+            transaction.rollback().await?;
+            return Err(thread_closed(id));
+        }
+        let after = self.record_update(&transaction, tenant, Actor::user(customer), before).await?;
         transaction.commit().await?;
         Ok(after)
     }
@@ -314,9 +345,10 @@ impl ConversationsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Vec<crate::service::Message>, Error> {
+        // Bản vừa commit: nội dung được ghi lại (bản nháp, phiếu hỗ trợ) và `draft_for` phải tính cả tin vừa gửi.
         let mut rows = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<message::Model>()
             .filter(message::Model::THREAD_ID.eq(id))
             .order_desc(message::Model::ID)

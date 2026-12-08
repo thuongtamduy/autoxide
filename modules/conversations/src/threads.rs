@@ -191,19 +191,22 @@ impl ConversationsService {
         tenant: &TenantContext,
         open_key: &str,
     ) -> Result<Option<Thread>, Error> {
+        // Bản vừa commit: cuộc vừa đóng (bản sao còn thấy mở) không nhận tin mới, cuộc vừa mở (bản sao chưa có) được
+        // viết tiếp — kể cả khi tra lại sau khi thua khoá `open_key`.
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Thread>()
             .filter(thread::Model::OPEN_KEY.eq(Some(open_key.to_owned())))
             .one()
             .await
     }
 
+    /// Cuộc `id` vừa ghi, đọc lại bản vừa commit (bản sao trễ chưa có thay đổi, hay chưa có cả cuộc).
     pub(crate) async fn reload(&self, tenant: &TenantContext, id: Uuid) -> Result<Thread, Error> {
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Thread>()
             .filter(thread::Model::ID.eq(id))
             .one()
@@ -297,17 +300,9 @@ impl ConversationsService {
         id: Uuid,
         assignee: Option<Uuid>,
     ) -> Result<Thread, Error> {
-        // Kiểm phạm vi nhìn thấy (404) như mọi đường đọc, rồi lấy bản vừa commit: điều kiện chống ghi đè ở dưới so
-        // với người đang nhận — đọc từ bản sao trễ thì lần nào cũng lệch, người gọi nhận 409 mãi.
-        self.get(tenant, Viewer::Staff(principal), id).await?;
-        let before = tenant
-            .db()
-            .read_latest()
-            .find::<Thread>()
-            .filter(thread::Model::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| not_found(id))?;
+        // Bản vừa commit, cả khi kiểm phạm vi nhìn thấy (404): cuộc vừa mở giao được ngay, và điều kiện chống ghi đè ở
+        // dưới so với người đang nhận — đọc từ bản sao trễ thì lần nào cũng lệch, người gọi nhận 409 mãi.
+        let before = self.get_latest(tenant, Viewer::Staff(principal), id).await?;
         let me = Some(principal.user_id());
         // Tự nhận chỉ là "của mình" khi cuộc chưa ai nhận (hay đã là của mình): nhận cuộc đang giao đồng nghiệp là bỏ
         // giao người khác, cần `conversations.manage`.
@@ -439,8 +434,10 @@ impl ConversationsService {
         id: Uuid,
         upto: Option<Uuid>,
     ) -> Result<Thread, Error> {
-        let before = self.get(tenant, viewer, id).await?;
-        let read = tenant.db().read();
+        // Bản vừa commit: người được giao cũ (độ sâu `own`) không tiến con trỏ đọc sau khi cuộc đã chuyển đi, và tin
+        // vừa gửi (bản sao trễ chưa có) vẫn đánh dấu được.
+        let before = self.get_latest(tenant, viewer, id).await?;
+        let read = tenant.db().read_latest();
         let latest = read
             .find::<message::Model>()
             .filter(message::Model::THREAD_ID.eq(id))

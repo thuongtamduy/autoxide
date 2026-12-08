@@ -140,7 +140,8 @@ impl ConversationsService {
         thread_id: Uuid,
         recording_ack: bool,
     ) -> Result<(Call, BrowserSession), Error> {
-        let thread = self.get(tenant, Viewer::Customer(customer), thread_id).await?;
+        // Bản vừa commit: không gọi vào cuộc vừa đóng (bản sao trễ còn thấy mở).
+        let thread = self.get_latest(tenant, Viewer::Customer(customer), thread_id).await?;
         if thread.status == CLOSED {
             return Err(crate::messages::thread_closed(thread_id));
         }
@@ -223,11 +224,12 @@ impl ConversationsService {
         provider.browser_session(tenant.id(), &request).await
     }
 
-    /// Cuộc gọi `id`.
+    /// Cuộc gọi `id`, đọc bản vừa commit: mọi chỗ gọi đọc lại ngay sau khi ghi (cuộc gọi vừa đặt, bản ghi vừa xoá) —
+    /// bản sao trễ chưa có dòng thì trả 404 dù cuộc gọi đã đặt.
     pub(crate) async fn call(&self, tenant: &TenantContext, id: Uuid) -> Result<Call, Error> {
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Call>()
             .filter(call::Model::ID.eq(id))
             .one()
@@ -461,9 +463,10 @@ impl ConversationsService {
             )
             .with_param("max", self.config.voice_webhook_max_bytes));
         }
+        // Bản vừa commit: token vừa xoay thì token cũ bị từ chối ngay, đường dây vừa tạo nhận webhook ngay.
         let line = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Line>()
             .filter(voice_line::Model::LINE_TOKEN_HASH.eq(sha256(token)))
             .filter(voice_line::Model::PROVIDER.eq(provider_name.to_owned()))
@@ -541,7 +544,8 @@ impl ConversationsService {
         tenant: &TenantContext,
         event_id: Uuid,
     ) -> Result<(), Error> {
-        let read = tenant.db().read();
+        // Bản vừa commit: thông báo vừa lưu (bản sao trễ chưa có) thì job tưởng hết việc, thông báo không bao giờ được áp.
+        let read = tenant.db().read_latest();
         let Some(row) = read
             .find::<voice_event::Model>()
             .filter(voice_event::Model::ID.eq(event_id))

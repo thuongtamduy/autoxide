@@ -192,7 +192,16 @@ impl ConversationsService {
         tenant: &TenantContext,
         call_id: Uuid,
     ) -> Result<(), Error> {
-        let row = self.call(tenant, call_id).await?;
+        // Bản vừa commit: job quyết "hết việc" theo dòng này — bản sao trễ chưa có mã bản ghi (webhook vừa ghi) thì bản
+        // ghi không bao giờ được tải về.
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<Call>()
+            .filter(call::Model::ID.eq(call_id))
+            .one()
+            .await?
+            .ok_or_else(|| call_not_found(call_id))?;
         let Some(provider_id) = row.provider_recording_id.clone() else {
             return Ok(());
         };
@@ -203,23 +212,50 @@ impl ConversationsService {
         }
         let provider = self.provider(&row.provider).ok_or_else(super::lines::voice_unavailable)?;
         if row.recording_ref.is_none() {
+            // Cuộc trò chuyện đã mất người mua (tài khoản bị xoá khi cuộc gọi còn đang diễn ra) hay đã bị xoá theo hạn
+            // lưu: không tải bản ghi về — xoá ở nhà cung cấp và bỏ dấu vết.
+            let owner = tenant
+                .db()
+                .read_latest()
+                .find::<thread::Model>()
+                .filter(thread::Model::ID.eq(row.thread_id))
+                .one()
+                .await?
+                .and_then(|thread| thread.customer_user_id);
+            if owner.is_none() {
+                provider.delete_recording(tenant.id(), &provider_id).await?;
+                let transaction = tenant.db().begin_write().await?;
+                clear_recording(&transaction, call_id).await?;
+                return transaction.commit().await;
+            }
             // Ngoài transaction ghi: tải từ nhà cung cấp, ghi vào nơi lưu.
             let content = provider.fetch_recording(tenant.id(), &provider_id).await?;
             let key = key_of(call_id);
-            self.store(tenant)?.put(&key, content).await?;
+            let store = self.store(tenant)?;
+            store.put(&key, content).await?;
+            #[cfg(test)]
+            crate::pause::point().await;
             let ended = row.ended_at.unwrap_or_else(now);
             let expires = ended
                 + Duration::from_hours(24 * (i64::from(self.config.recording_retention_days)));
             let transaction = tenant.db().begin_write().await?;
-            transaction
+            // Chỉ khi dòng vẫn chờ tải đúng bản ghi này: tài khoản bị xoá giữa lúc tải và lúc ghi (bản ghi đã bị xoá ở
+            // nhà cung cấp, cột đã dọn) thì không gắn bản vừa tải vào dòng — xoá nó khỏi nơi lưu.
+            let stored = transaction
                 .update::<Call>()
-                .set(call::Model::RECORDING_REF, Some(key))
+                .set(call::Model::RECORDING_REF, Some(key.clone()))
                 .set(call::Model::RECORDING_EXPIRES_AT, Some(expires))
                 .set(call::Model::UPDATED_AT, now())
                 .filter(call::Model::ID.eq(call_id))
+                .filter(call::Model::PROVIDER_RECORDING_ID.eq(Some(provider_id.clone())))
+                .filter(call::Model::RECORDING_REF.is_null())
                 .exec()
                 .await?;
             transaction.commit().await?;
+            if stored == 0 {
+                store.delete(&key).await?;
+                return Ok(());
+            }
         }
         // Đã lưu về: xoá ở nhà cung cấp (xoá lại cái đã xoá vẫn thành công).
         provider.delete_recording(tenant.id(), &provider_id).await?;
@@ -516,9 +552,11 @@ pub(crate) async fn forget_calls(
     user: Uuid,
     threads: &[Uuid],
 ) -> Result<(), Error> {
+    // Bản vừa commit: cuộc gọi vừa kết thúc, mã bản ghi / bản sao vừa ghi (bản sao trễ chưa có) vẫn phải bị xoá —
+    // không thì bản ghi âm của người đã xoá tài khoản nằm lại ở nơi lưu hay nhà cung cấp.
     let calls = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<Call>()
         .filter(
             Cond::any()
@@ -597,9 +635,10 @@ pub(crate) async fn erase_provider_copies(
     voice: &[Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>],
     tenant: &TenantContext,
 ) -> Result<u64, Error> {
+    // Bản vừa commit: mã bản ghi vừa ghi (bản sao trễ chưa có) cũng phải bị xoá ở nhà cung cấp trước khi xoá khách.
     let held: Vec<(Uuid, String, Option<String>)> = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<Call>()
         .filter(call::Model::PROVIDER_RECORDING_ID.is_not_null())
         .select((call::Model::ID, call::Model::PROVIDER, call::Model::PROVIDER_RECORDING_ID))

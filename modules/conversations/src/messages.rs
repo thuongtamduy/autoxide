@@ -144,9 +144,11 @@ impl ConversationsService {
         thread_id: Uuid,
         client_id: &str,
     ) -> Result<Option<Message>, Error> {
+        // Bản vừa commit: gửi lại cùng `client_id` ngay sau lần đầu (hay tra lại sau khi thua `ON CONFLICT`) phải thấy
+        // tin vừa ghi — bản sao trễ thì lần gửi lại đụng khoá trùng rồi không tìm thấy tin (500).
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Message>()
             .filter(message::Model::THREAD_ID.eq(thread_id))
             .filter(message::Model::CLIENT_ID.eq(client_id.to_owned()))
@@ -185,6 +187,15 @@ impl ConversationsService {
         call_id: Option<Uuid>,
         at: Timestamp,
     ) -> Result<Option<Message>, Error> {
+        // Khoá dòng cuộc trò chuyện TRƯỚC khi chèn tin: job trả lời tự động khoá cùng dòng (`FOR UPDATE`) rồi mới xét
+        // "nhân viên đã trả lời chưa". Khoá sau (ở lệnh `UPDATE` dưới) thì trên Postgres job chen được vào giữa lệnh
+        // chèn và lệnh cập nhật, không thấy tin chưa commit, và tin tự động nằm sau tin của nhân viên.
+        connection
+            .find::<Thread>()
+            .for_update()
+            .filter(thread::Model::ID.eq(thread.id))
+            .one()
+            .await?;
         let row = message::Model {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -213,6 +224,8 @@ impl ConversationsService {
         if inserted == 0 {
             return Ok(None);
         }
+        #[cfg(test)]
+        crate::pause::point().await;
         let plus_one = |column| column + Expr::value(1);
         let mut update = connection
             .update::<Thread>()
@@ -312,9 +325,10 @@ impl ConversationsService {
         customer: Uuid,
         org: OrgId,
     ) -> Result<(), Error> {
+        // Bản vừa commit: người vừa bị chặn không gửi thêm được tin nào.
         let blocked = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<block::Model>()
             .filter(block::Model::ORG_ID.eq(org.as_uuid()))
             .filter(block::Model::USER_ID.eq(customer))
@@ -410,9 +424,10 @@ impl ConversationsService {
         message_id: Uuid,
     ) -> Result<Message, Error> {
         let thread = self.get_latest(tenant, viewer, thread_id).await?;
+        // Bản vừa commit: tin vừa gửi (bản sao trễ chưa có) thu hồi được ngay.
         let found = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Message>()
             .filter(message::Model::ID.eq(message_id))
             .filter(message::Model::THREAD_ID.eq(thread_id))
@@ -472,7 +487,8 @@ impl ConversationsService {
         viewer: Viewer<'_>,
         thread_id: Uuid,
     ) -> Result<(), Error> {
-        let thread = self.get(tenant, viewer, thread_id).await?;
+        // Bản vừa commit: người được giao cũ không còn phát "đang gõ" vào cuộc đã chuyển đi hay vừa đóng.
+        let thread = self.get_latest(tenant, viewer, thread_id).await?;
         if thread.status == CLOSED {
             return Err(thread_closed(thread_id));
         }

@@ -28,6 +28,7 @@ use uuid::Uuid;
 use super::{BUYER, Harness, call, harness_with, messages, run_jobs, start};
 use crate::entity::{call as call_entity, callback};
 
+mod latest;
 mod own;
 
 const PHONE: &str = "+84901234567";

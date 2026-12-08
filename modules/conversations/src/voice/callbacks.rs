@@ -71,6 +71,13 @@ impl ConversationsService {
         }
     }
 
+    /// Trả lại lượt [`count_call`](Self::count_call) vừa đếm khi không có gì được tạo (yêu cầu trùng thua khi chèn).
+    async fn refund_call(&self, tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
+        let throttle =
+            Throttle::new(MODULE, self.config.calls_per_day, StdDuration::from_secs(24 * 3600))?;
+        throttle.refund(tenant, &format!("calls:{user}")).await
+    }
+
     /// Người mua xin gọi lại trong cuộc `thread_id`. `Ok((yêu cầu, mới tạo))`.
     pub(crate) async fn request_callback(
         &self,
@@ -79,7 +86,8 @@ impl ConversationsService {
         thread_id: Uuid,
         new: NewCallback,
     ) -> Result<(Callback, bool), Error> {
-        let thread = self.get(tenant, Viewer::Customer(customer), thread_id).await?;
+        // Bản vừa commit: không tạo yêu cầu trên cuộc vừa đóng (bản sao trễ còn thấy mở).
+        let thread = self.get_latest(tenant, Viewer::Customer(customer), thread_id).await?;
         if let Some(existing) = self.callback_by_client(tenant, thread_id, &new.client_id).await? {
             return Ok((existing, false));
         }
@@ -124,53 +132,73 @@ impl ConversationsService {
         }
         let phone = self.verified_phone(tenant, customer).await?;
         self.count_call(tenant, customer).await?;
-        let id = Uuid::now_v7();
-        let sealed = self.seal_phone(tenant, id, &phone).await?;
-        let row = callback::Model {
-            id,
-            tenant_id: TenantKey::new(tenant.id()),
-            org_id: thread.org_id,
-            thread_id,
-            requester_user_id: Some(customer),
-            client_id: client_id.clone(),
-            phone_sealed: Some(sealed),
-            phone_masked: phone.masked(),
-            phone_source: "account".to_owned(),
-            window_start: new.window_start,
-            window_end: new.window_end,
-            recording_ack_at: (line.recording_enabled && new.recording_ack).then_some(at),
-            status: "open".to_owned(),
-            open_key: Some(thread_id.to_string()),
-            assigned_user_id: None,
-            attempts: 0,
-            last_call_id: None,
-            created_at: at,
-            updated_at: at,
-        };
-        let transaction = tenant.db().begin_write().await?;
-        // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`, mọi khoá duy nhất).
-        let inserted = transaction.insert(row.clone()).on_conflict_do_nothing([]).exec().await?;
-        if inserted == 0 {
-            transaction.rollback().await?;
-            if let Some(existing) = self.callback_by_client(tenant, thread_id, &client_id).await? {
-                return Ok((existing, false));
+        // Lượt đếm trước khi tạo (không đếm được trong transaction ghi: trên SQLite nó chờ chính transaction này). Không
+        // tạo được yêu cầu mới — trùng `client_id`, còn yêu cầu mở, hay lỗi giữa chừng — thì trả lượt vừa đếm: hai lần
+        // gửi cùng lúc cùng `client_id` từng tốn hai lượt.
+        let created: Result<(Callback, bool), Error> = async {
+            let id = Uuid::now_v7();
+            let sealed = self.seal_phone(tenant, id, &phone).await?;
+            let row = callback::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: thread.org_id,
+                thread_id,
+                requester_user_id: Some(customer),
+                client_id: client_id.clone(),
+                phone_sealed: Some(sealed),
+                phone_masked: phone.masked(),
+                phone_source: "account".to_owned(),
+                window_start: new.window_start,
+                window_end: new.window_end,
+                recording_ack_at: (line.recording_enabled && new.recording_ack).then_some(at),
+                status: "open".to_owned(),
+                open_key: Some(thread_id.to_string()),
+                assigned_user_id: None,
+                attempts: 0,
+                last_call_id: None,
+                created_at: at,
+                updated_at: at,
+            };
+            let transaction = tenant.db().begin_write().await?;
+            // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`, mọi khoá duy nhất).
+            let inserted =
+                transaction.insert(row.clone()).on_conflict_do_nothing([]).exec().await?;
+            if inserted == 0 {
+                transaction.rollback().await?;
+                if let Some(existing) =
+                    self.callback_by_client(tenant, thread_id, &client_id).await?
+                {
+                    return Ok((existing, false));
+                }
+                return Err(Error::new(
+                    ErrorKind::Conflict,
+                    "conversations.callback_pending",
+                    "You already have a call-back request waiting.",
+                ));
             }
-            return Err(Error::new(
-                ErrorKind::Conflict,
-                "conversations.callback_pending",
-                "You already have a call-back request waiting.",
+            let event = events::CallbackRequested(Changed::created(
+                callback_snapshot(&row),
+                audience(&thread),
             ));
+            let subject = events::thread_subject(thread_id);
+            self.parts
+                .outbox
+                .record(&transaction, tenant, Actor::user(customer), subject, &event)
+                .await?;
+            transaction.commit().await?;
+            tracing::info!(callback_id = %id, phone = %row.phone_masked, "call-back requested");
+            Ok((row, true))
         }
-        let event =
-            events::CallbackRequested(Changed::created(callback_snapshot(&row), audience(&thread)));
-        let subject = events::thread_subject(thread_id);
-        self.parts
-            .outbox
-            .record(&transaction, tenant, Actor::user(customer), subject, &event)
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(callback_id = %id, phone = %row.phone_masked, "call-back requested");
-        Ok((row, true))
+        .await;
+        if !matches!(created, Ok((_, true)))
+            && let Err(error) = self.refund_call(tenant, customer).await
+        {
+            tracing::warn!(
+                code = error.code(),
+                "a call-back request that created nothing kept its call"
+            );
+        }
+        created
     }
 
     async fn callback_by_client(
@@ -179,9 +207,11 @@ impl ConversationsService {
         thread_id: Uuid,
         client_id: &str,
     ) -> Result<Option<Callback>, Error> {
+        // Bản vừa commit: gửi lại cùng `client_id` ngay sau lần đầu phải thấy yêu cầu vừa tạo — bản sao trễ thì lần gửi
+        // lại bị trừ thêm một lượt gọi rồi nhận 409 thay vì yêu cầu cũ.
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::THREAD_ID.eq(thread_id))
             .filter(callback::Model::CLIENT_ID.eq(client_id.trim().to_owned()))
@@ -247,10 +277,11 @@ impl ConversationsService {
         thread_id: Uuid,
         callback_id: Uuid,
     ) -> Result<Callback, Error> {
-        self.get(tenant, Viewer::Customer(customer), thread_id).await?;
+        // Bản vừa commit: yêu cầu vừa tạo (bản sao trễ chưa có) huỷ được ngay.
+        self.get_latest(tenant, Viewer::Customer(customer), thread_id).await?;
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::ID.eq(callback_id))
             .filter(callback::Model::THREAD_ID.eq(thread_id))
@@ -480,9 +511,10 @@ impl ConversationsService {
     /// Job: yêu cầu còn mở quá `window_end` + 2 giờ → `expired`, báo người mua một lần.
     pub(crate) async fn expire_callbacks(&self, tenant: &TenantContext) -> Result<u64, Error> {
         let before = now() - EXPIRE_AFTER;
+        // Bản vừa commit: danh sách dẫn tới lần ghi (job quyết "hết việc").
         let expired = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::STATUS.eq("open".to_owned()))
             .filter(callback::Model::WINDOW_END.lt(before))

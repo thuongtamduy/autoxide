@@ -108,9 +108,10 @@ impl ConversationsService {
             );
         }
         if let Some(message_id) = message_id {
+            // Bản vừa commit: tin vừa gửi (bản sao trễ chưa có) báo được ngay.
             let known = tenant
                 .db()
-                .read()
+                .read_latest()
                 .find::<message::Model>()
                 .filter(message::Model::ID.eq(message_id))
                 .filter(message::Model::THREAD_ID.eq(id))
@@ -178,13 +179,16 @@ impl ConversationsService {
             )
             .with_param("id", id)
         };
-        let read = tenant.db().read();
-        let before = read
+        // Bản vừa commit: báo cáo vừa được người khác xử lý thì không ghi đè người xử lý, không ghi event lần hai.
+        let before = tenant
+            .db()
+            .read_latest()
             .find::<Report>()
             .filter(report::Model::ID.eq(id))
             .one()
             .await?
             .ok_or_else(missing)?;
+        let read = tenant.db().read();
         let at = autoxide_kernel::access::OrgTarget::unowned(OrgId::from_uuid(before.org_id));
         principal
             .require_at(&read, &MANAGE, at)
@@ -193,22 +197,53 @@ impl ConversationsService {
         if before.status == "resolved" {
             return Ok(before);
         }
+        self.mark_resolved(tenant, principal, &before).await
+    }
+
+    /// Phần ghi của [`resolve_report`](Self::resolve_report) trên `before` đã đọc (chưa xử lý, quyền đã kiểm).
+    pub(crate) async fn mark_resolved(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        before: &Report,
+    ) -> Result<Report, Error> {
+        let id = before.id;
+        let missing = || {
+            Error::not_found(
+                "conversations.report_not_found",
+                "There is no report `{id}` you can see.",
+            )
+            .with_param("id", id)
+        };
         let transaction = tenant.db().begin_write().await?;
         let moment = now();
-        transaction
+        let changed = transaction
             .update::<Report>()
             .set(report::Model::STATUS, "resolved".to_owned())
             .set(report::Model::RESOLVED_BY, Some(principal.user_id()))
             .set(report::Model::RESOLVED_AT, Some(moment))
             .filter(report::Model::ID.eq(id))
+            .filter(report::Model::STATUS.ne("resolved".to_owned()))
             .exec()
             .await?;
+        if changed == 0 {
+            // Người khác vừa xử lý giữa lúc đọc và lúc ghi: trả bản của họ.
+            transaction.rollback().await?;
+            return tenant
+                .db()
+                .read_latest()
+                .find::<Report>()
+                .filter(report::Model::ID.eq(id))
+                .one()
+                .await?
+                .ok_or_else(missing);
+        }
         let mut after = before.clone();
         after.status = "resolved".to_owned();
         after.resolved_by = Some(principal.user_id());
         after.resolved_at = Some(moment);
         let event = events::ReportResolved(Changed::updated(
-            report_snapshot(&before),
+            report_snapshot(before),
             report_snapshot(&after),
             Vec::new(),
         ));
