@@ -309,3 +309,26 @@ async fn san_sang_o_khach_khac() {
 async fn san_sang_ban_sao_tre() {
     TestDatabase::run(async |test| readiness(test, true).await).await.unwrap();
 }
+
+/// Mở bán sản phẩm vừa tạo khi bản sao đọc còn trễ: cổng mở bán đọc bản vừa commit, không trả 404.
+#[tokio::test]
+async fn mo_ban_san_pham_vua_tao_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let (app, _) = super::app(test).await;
+        // Sàn: cổng mở bán đọc sản phẩm (hàng của chính sàn ở nút gốc không cần định danh người bán).
+        marketplace(&app, app.default_tenant().id()).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let root = autoxide_kernel::tenancy::root_of(app.default_tenant().id());
+        let body = Some(product_body(root, "F-1", "Hàng mới"));
+        let (status, made) = call(&app, "POST", "/products", "boss", body).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let id = made["data"]["id"].as_str().unwrap();
+        let body = Some(json!({"status": "active"}));
+        let (status, sold) =
+            call(&app, "POST", &format!("/products/{id}/status"), "boss", body).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        assert_eq!(sold["data"]["status"], "active");
+    })
+    .await
+    .unwrap();
+}
