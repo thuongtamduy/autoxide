@@ -80,6 +80,8 @@ async fn list_rounding_rules(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<RoundingRuleResponse>, Error> {
+    // scoped-check: quy tắc làm tròn là dữ liệu dùng chung của cả khách; người sửa giá ở một nhánh cần thấy chúng
+    // để chọn cho bảng giá của nhánh mình (tạo thì cần quyền ở nút gốc).
     principal.may_attempt(&PRICES_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_rounding_rules(&tenant, &page).await?;
@@ -103,8 +105,8 @@ pub(crate) struct CreateRoundingRuleRequest {
 
 /// Create a rounding rule.
 ///
-/// Requires `catalog.prices.write`. Rounding is done on whole minor units, never with floating
-/// point.
+/// Requires `catalog.prices.write` for the whole tenant (a rule is shared by every unit). Rounding
+/// is done on whole minor units, never with floating point.
 #[endpoint(
     post,
     path = "/rounding-rules",
@@ -114,7 +116,7 @@ pub(crate) struct CreateRoundingRuleRequest {
     responses(
         (status = 201, description = "Created.", body = Data<RoundingRuleResponse>, headers(("Location" = String, description = "Path of the rule."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `catalog.prices.write`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `catalog.prices.write` (`permission_denied`), or held only below the tenant's root (`org_out_of_scope`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

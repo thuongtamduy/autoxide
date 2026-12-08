@@ -76,14 +76,14 @@ pub(crate) fn derive_amount(
 }
 
 impl CatalogService {
-    /// Tạo quy tắc làm tròn của khách (cần `catalog.prices.write`).
+    /// Tạo quy tắc làm tròn của khách: dữ liệu của cả khách (không gắn nút), nên cần `catalog.prices.write` ở nút gốc.
     pub(crate) async fn create_rounding_rule(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         input: NewRoundingRule,
     ) -> Result<RoundingRuleRow, Error> {
-        principal.may_attempt(&PRICES_WRITE)?;
+        principal.require_at_root(&PRICES_WRITE)?;
         let mut problems = Vec::new();
         check_length(&mut problems, "name", input.name.trim(), 1, 200);
         if input.step_minor <= 0 {

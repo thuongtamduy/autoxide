@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::public::drain;
 use super::{Tree, app_with, call};
 
-const PHOTO: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_0101);
+pub(super) const PHOTO: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_0101);
 
 /// Câu trả lời của mô hình giả; `category` thay được giữa các bài.
 fn model(category: Arc<Mutex<String>>) -> Arc<FakeTextModel> {
@@ -45,6 +45,11 @@ fn photo_library() -> Arc<FakeMedia> {
     media.insert(image(PHOTO, true));
     media.set_ai_image(PHOTO, AiImage::new("image/jpeg", vec![0xff, 0xd8, 0xff]));
     Arc::new(media)
+}
+
+/// App có mô hình và thư viện ảnh giả, cho test ở file khác.
+pub(super) async fn shop_for_test(test: &TestDatabase) -> (TestApp, Tree) {
+    shop(test, model(Arc::new(Mutex::new(String::new())))).await
 }
 
 async fn shop(test: &TestDatabase, ai: Arc<FakeTextModel>) -> (TestApp, Tree) {
