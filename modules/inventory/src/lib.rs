@@ -8,6 +8,7 @@ pub mod api;
 mod config;
 mod contract;
 mod counts;
+mod cross_tenant;
 mod delivery;
 mod entity;
 mod errors;
@@ -106,6 +107,7 @@ impl Module for InventoryModule {
         .features(service::features())
         .limits([service::WAREHOUSES_LIMIT])
         .relocation(relocation::relocation())
+        .cross_tenant(cross_tenant::ALL)
         .org_settings([lots::EXPIRING_DAYS])
         .reason_lists(levels::reason_lists())
         .tenant_settings([config::RESTOCK_CONFIRM_LINK])
@@ -119,12 +121,10 @@ impl Module for InventoryModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self.config.clone().unwrap_or_default();
-        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
             outbox: context.kernel()?,
             entitlements: context.kernel()?,
-            databases: databases.clone(),
+            tenants: context.kernel()?,
             // `catalog` đăng ký trước `inventory` và là bắt buộc: tồn là của biến thể.
             catalog: context.require::<dyn autoxide_catalog::api::Catalog>()?,
             // `organizations` không bắt buộc: thiếu thì không kiểm loại nút kho.
@@ -162,8 +162,8 @@ impl Module for InventoryModule {
         for job in contract::registrations(&service) {
             context.job(job)?;
         }
-        context.task(verify::task(service.clone(), databases.clone()))?;
-        context.check(verify::check(service.clone(), databases))?;
+        context.task(verify::task(service.clone()))?;
+        context.check(verify::check(service.clone()))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         // `Arc<InventoryService>` tự đổi thành `Arc<dyn Inventory>`: module khác chỉ thấy trait.

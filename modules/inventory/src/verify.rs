@@ -14,7 +14,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::doctor::{Check, Finding, Probe};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::entity::{level, movement, reservation, reservation_line};
@@ -153,12 +152,12 @@ fn describe(tenant: &TenantContext, mismatches: &[Mismatch]) -> Vec<String> {
 }
 
 /// Lệnh `inventory.verify_levels`.
-pub(crate) fn task(service: Arc<InventoryService>, databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(service: Arc<InventoryService>) -> Task {
     Task::new(
         "verify_levels",
         "Check that every stock level matches its movement ledger (on hand) and its reservations \
          (available). Only reports; nothing is changed.",
-        Arc::new(Verify { service, databases }),
+        Arc::new(Verify { service }),
     )
     .argument(TaskArgument::optional(
         "tenant",
@@ -169,15 +168,19 @@ pub(crate) fn task(service: Arc<InventoryService>, databases: DatabaseRegistry) 
 
 struct Verify {
     service: Arc<InventoryService>,
-    databases: DatabaseRegistry,
 }
 
 #[autoxide_kernel::async_trait]
 impl TaskRun for Verify {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let tenant = match args.get("tenant") {
-            Some(slug) => self.databases.tenant_by_slug(slug.trim()).await?,
-            None => self.databases.default_tenant(),
+            Some(slug) => {
+                self.service
+                    .tenants
+                    .open_tenant_by_slug(slug.trim(), &crate::cross_tenant::VERIFY_TASK)
+                    .await?
+            }
+            None => self.service.tenants.platform_tenant(&crate::cross_tenant::VERIFY_TASK)?,
         };
         let org = match args.get("org_id") {
             Some(raw) => Some(raw.trim().parse::<Uuid>().map_err(|_| {
@@ -204,27 +207,27 @@ impl TaskRun for Verify {
 }
 
 /// Bước kiểm `inventory.levels` của `autoxide doctor`.
-pub(crate) fn check(service: Arc<InventoryService>, databases: DatabaseRegistry) -> Check {
+pub(crate) fn check(service: Arc<InventoryService>) -> Check {
     Check::new(
         "inventory.levels",
         "A sample of stock levels matches the movement ledger and the reservations.",
-        Arc::new(Sample { service, databases }),
+        Arc::new(Sample { service }),
     )
     .with_timeout(Duration::from_secs(30))
 }
 
 struct Sample {
     service: Arc<InventoryService>,
-    databases: DatabaseRegistry,
 }
 
 #[autoxide_kernel::async_trait]
 impl Probe for Sample {
     async fn probe(&self) -> Finding {
-        let tenants = match self.databases.all_tenants().await {
-            Ok(tenants) => tenants,
-            Err(error) => return Finding::failed(format!("cannot list tenants: {error}")),
-        };
+        let tenants =
+            match self.service.tenants.every_tenant(&crate::cross_tenant::DOCTOR_LEVELS).await {
+                Ok(tenants) => tenants,
+                Err(error) => return Finding::failed(format!("cannot list tenants: {error}")),
+            };
         let mut problems = Vec::new();
         for tenant in &tenants {
             match self.service.verify_levels(tenant, None, Some(SAMPLE)).await {

@@ -296,7 +296,7 @@ impl InventoryService {
         // Nêu thẳng nhà cung cấp: không có `purchasing.read` ở đâu cả thì từ chối trước khi tra, để 403 / 404
         // không cho biết một ID nhà cung cấp có thật hay không.
         if input.supplier_id.is_some() {
-            principal.require(&PURCHASING_READ)?;
+            principal.may_attempt(&PURCHASING_READ)?;
         }
         self.ensure_warehouse(tenant, input.org_id).await?;
         let amount =
@@ -680,7 +680,7 @@ impl InventoryService {
         };
         self.require_feature(tenant, &crate::service::PURCHASING_FEATURE).await?;
         // Như phiếu nhập nêu thẳng nhà cung cấp: thiếu `purchasing.read` ở mọi nơi thì 403 trước khi tra.
-        principal.require(&PURCHASING_READ)?;
+        principal.may_attempt(&PURCHASING_READ)?;
         self.check_stock_unit(tenant, input.org_id).await?;
         let fingerprint = reference::fingerprint(&ReturnFingerprint {
             org_id: input.org_id,

@@ -183,7 +183,7 @@ async fn list_transfers(
     Query(query): Query<TransfersQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<TransferResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service
         .list_transfers(&tenant, &principal, query.status.as_deref(), query.org_id, &page)
@@ -216,7 +216,7 @@ async fn create_transfer(
     principal: Principal,
     ValidJson(input): ValidJson<TransferRequest>,
 ) -> Result<Created<TransferResponse>, Error> {
-    principal.require(&TRANSFER)?;
+    principal.may_attempt(&TRANSFER)?;
     let input = NewTransfer {
         from_org_id: input.from_org_id,
         to_org_id: input.to_org_id,
@@ -259,7 +259,7 @@ async fn get_transfer(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<TransferResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     Ok(Data { data: service.get_transfer(&tenant, &principal, id).await?.into() })
 }
 
@@ -287,7 +287,7 @@ async fn ship_transfer(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<TransferResponse>, Error> {
-    principal.require(&TRANSFER)?;
+    principal.may_attempt(&TRANSFER)?;
     Ok(Data { data: service.ship_transfer(&tenant, &principal, id).await?.into() })
 }
 
@@ -318,7 +318,7 @@ async fn receive_transfer(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ReceiveRequest>,
 ) -> Result<Data<TransferResponse>, Error> {
-    principal.require(&TRANSFER)?;
+    principal.may_attempt(&TRANSFER)?;
     let lines = input
         .lines
         .into_iter()
@@ -354,7 +354,7 @@ async fn close_transfer(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<TransferResponse>, Error> {
-    principal.require(&TRANSFER)?;
+    principal.may_attempt(&TRANSFER)?;
     Ok(Data { data: service.finish_transfer(&tenant, &principal, id, false).await?.into() })
 }
 
@@ -381,7 +381,7 @@ async fn cancel_transfer(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<TransferResponse>, Error> {
-    principal.require(&TRANSFER)?;
+    principal.may_attempt(&TRANSFER)?;
     Ok(Data { data: service.finish_transfer(&tenant, &principal, id, true).await?.into() })
 }
 
@@ -513,7 +513,7 @@ async fn list_counts(
     Query(query): Query<CountsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CountResponse>, Error> {
-    principal.require(&COUNT)?;
+    principal.may_attempt(&COUNT)?;
     let page = PageRequest::try_from(page)?;
     let found = service
         .list_counts(&tenant, &principal, query.org_id, query.status.as_deref(), &page)
@@ -544,7 +544,7 @@ async fn open_count(
     principal: Principal,
     ValidJson(input): ValidJson<CountRequest>,
 ) -> Result<Created<CountResponse>, Error> {
-    principal.require(&COUNT)?;
+    principal.may_attempt(&COUNT)?;
     let count = CountResponse::from(
         service.open_count(&tenant, &principal, input.org_id, input.note).await?,
     );
@@ -573,8 +573,8 @@ async fn get_count(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CountResponse>, Error> {
-    if !principal.has(&READ) {
-        principal.require(&COUNT)?;
+    if !principal.may_attempt(&READ).is_ok() {
+        principal.may_attempt(&COUNT)?;
     }
     Ok(Data { data: service.get_count(&tenant, &principal, id).await?.into() })
 }
@@ -606,7 +606,7 @@ async fn put_count_lines(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CountLinesRequest>,
 ) -> Result<Data<CountResponse>, Error> {
-    principal.require(&COUNT)?;
+    principal.may_attempt(&COUNT)?;
     let lines = input
         .lines
         .into_iter()
@@ -647,7 +647,7 @@ async fn import_count(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CountImportRequest>,
 ) -> Result<Data<CountResponse>, Error> {
-    principal.require(&COUNT)?;
+    principal.may_attempt(&COUNT)?;
     Ok(Data { data: service.import_counts(&tenant, &principal, id, &input.csv).await?.into() })
 }
 
@@ -676,7 +676,7 @@ async fn apply_count(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CountResponse>, Error> {
-    principal.require(&ADJUST)?;
+    principal.may_attempt(&ADJUST)?;
     Ok(Data { data: service.apply_count(&tenant, &principal, id).await?.into() })
 }
 
@@ -703,6 +703,6 @@ async fn cancel_count(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CountResponse>, Error> {
-    principal.require(&COUNT)?;
+    principal.may_attempt(&COUNT)?;
     Ok(Data { data: service.cancel_count(&tenant, &principal, id).await?.into() })
 }

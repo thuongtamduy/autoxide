@@ -499,8 +499,9 @@ impl crate::service::InventoryService {
         // Duyệt theo id từng trang `expire_batch`: lô trừ không được (dữ liệu lệch, lỗi) chỉ bị bỏ qua lần này chứ
         // không đứng đầu mọi lượt sau và chặn lô của mọi khách khác.
         let mut after: Option<Uuid> = None;
-        // Quét mọi khách của database: job lịch chạy một lần cho cả database.
-        let read = all.read();
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database. Đọc bản vừa commit (`read_latest`):
+        // danh sách này dẫn tới lệnh ghi, và bản sao trễ trả lại lô vừa trừ.
+        let read = all.read_latest();
         loop {
             let mut query = read
                 .find::<lot::Model>()
@@ -519,8 +520,11 @@ impl crate::service::InventoryService {
             after = due.last().map(|(_, id)| *id);
             for (tenant, id) in due {
                 let tenant = self
-                    .databases
-                    .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant.as_uuid()))
+                    .tenants
+                    .open_other_tenant(
+                        autoxide_kernel::tenancy::TenantId::from_uuid(tenant.as_uuid()),
+                        &crate::cross_tenant::EXPIRE_LOTS,
+                    )
                     .await?;
                 match self.expire_lot(&tenant, id).await {
                     Ok(true) => expired += 1,

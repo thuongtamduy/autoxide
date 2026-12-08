@@ -150,7 +150,7 @@ async fn list_reservations(
     Query(query): Query<ReservationsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ReservationResponse>, Error> {
-    principal.require(&RESERVATIONS_READ)?;
+    principal.may_attempt(&RESERVATIONS_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service
         .list_reservations(&tenant, &principal, query.order_id, query.status.map(Into::into), &page)
@@ -182,7 +182,7 @@ async fn release_reservation(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ReservationResponse>, Error> {
-    principal.require(&ADJUST)?;
+    principal.may_attempt(&ADJUST)?;
     let reservation = service.release_by_hand(&tenant, &principal, id).await?;
     Ok(Data { data: reservation.into() })
 }
@@ -238,7 +238,7 @@ async fn get_sources(
     principal: Principal,
     Path(selling_org_id): Path<Uuid>,
 ) -> Result<Data<SourcesResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let sources = service.sources(&tenant, &principal, selling_org_id).await?;
     Ok(Data { data: present_sources(sources) })
 }
@@ -281,7 +281,7 @@ async fn put_sources(
     Path(selling_org_id): Path<Uuid>,
     ValidJson(input): ValidJson<SourcesRequest>,
 ) -> Result<Data<SourcesResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let sources = input
         .sources
         .into_iter()
@@ -334,7 +334,7 @@ async fn get_settings(
     principal: Principal,
     Path(org_id): Path<Uuid>,
 ) -> Result<Data<SettingsDto>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.store_settings(&tenant, &principal, org_id).await?.into() })
 }
 
@@ -361,7 +361,7 @@ async fn put_settings(
     Path(org_id): Path<Uuid>,
     ValidJson(input): ValidJson<SettingsDto>,
 ) -> Result<Data<SettingsDto>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let settings =
         StoreSettings { prefer_nearby: input.prefer_nearby, allow_split: input.allow_split };
     Ok(Data {

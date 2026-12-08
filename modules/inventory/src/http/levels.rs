@@ -80,7 +80,7 @@ async fn list_levels(
     Query(query): Query<LevelsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<LevelResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service.list_levels(&tenant, &principal, &query.into(), &page).await?;
     Ok(found.map(LevelResponse::from))
@@ -108,7 +108,7 @@ async fn get_level(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<LevelResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let row = service.get_level(&tenant, &principal, id).await?;
     Ok(Data { data: row.into() })
 }
@@ -148,7 +148,7 @@ async fn update_level(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<LevelUpdateRequest>,
 ) -> Result<Data<LevelResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let row = service.set_reorder_point(&tenant, &principal, id, input.reorder_point).await?;
     Ok(Data { data: row.into() })
 }
@@ -194,7 +194,7 @@ async fn list_movements(
     Query(query): Query<MovementsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<MovementResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let filter = MovementFilter {
         org_id: query.org_id,
         variant_id: query.variant_id,
@@ -234,7 +234,7 @@ async fn create_adjustment(
     principal: Principal,
     ValidJson(input): ValidJson<AdjustmentRequest>,
 ) -> Result<Saved<AdjustmentResponse>, Error> {
-    principal.require(&ADJUST)?;
+    principal.may_attempt(&ADJUST)?;
     let input = AdjustInput {
         org_id: input.org_id,
         reference: input.reference,
@@ -275,7 +275,7 @@ async fn get_adjustment(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<AdjustmentResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let adjustment = service.get_adjustment(&tenant, &principal, id).await?;
     Ok(Data { data: adjustment.into() })
 }
@@ -350,7 +350,7 @@ async fn list_lots(
     Query(query): Query<LotsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<LotResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let filter = crate::lots::LotFilter {
         org_id: query.org_id,
         variant_id: query.variant_id,
@@ -403,7 +403,7 @@ async fn valuation(
     Query(query): Query<ValuationQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ValuationResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.valuation(&tenant, &principal, query.org_id, &page).await?;
     let mut data = Vec::with_capacity(rows.data.len());

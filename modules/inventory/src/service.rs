@@ -11,14 +11,14 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_catalog::api::{Catalog, MAX_IDS, VariantSnapshot};
-use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{Executor, Queries as _, TenantDb};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::unstable::reasons::ReasonCodes;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_organizations::api::OrgDirectory;
 use uuid::Uuid;
 
@@ -66,7 +66,8 @@ const STOCK_UNIT_TYPES: [&str; 2] = ["warehouse", "store"];
 pub(crate) struct Parts {
     pub outbox: Outbox,
     pub entitlements: EntitlementsHandle,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của `inventory`, chỉ với lý do khai ở `cross_tenant`.
+    pub tenants: TenantDirectory,
     pub catalog: Arc<dyn Catalog>,
     /// `dyn OrgDirectory` của `organizations` khi đã cài: kiểm loại nút kho.
     pub orgs: Option<Arc<dyn OrgDirectory>>,
@@ -82,11 +83,11 @@ pub(crate) struct Parts {
 }
 
 /// Mọi việc của module. Không giữ database: database là của khách, đi theo `TenantContext` của
-/// từng lời gọi (job và event mở ngữ cảnh qua `databases`).
+/// từng lời gọi (lịch quét mọi khách, link trong thư và lệnh vận hành mở khách qua `tenants`, với lý do đã khai).
 pub(crate) struct InventoryService {
     pub(crate) outbox: Outbox,
     pub(crate) entitlements: EntitlementsHandle,
-    pub(crate) databases: DatabaseRegistry,
+    pub(crate) tenants: TenantDirectory,
     pub(crate) catalog: Arc<dyn Catalog>,
     pub(crate) orgs: Option<Arc<dyn OrgDirectory>>,
     pub(crate) reasons: ReasonCodes,
@@ -102,7 +103,7 @@ impl InventoryService {
         InventoryService {
             outbox: parts.outbox,
             entitlements: parts.entitlements,
-            databases: parts.databases,
+            tenants: parts.tenants,
             catalog: parts.catalog,
             orgs: parts.orgs,
             reasons: parts.reasons,
@@ -200,16 +201,16 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Đích kiểm quyền của bản ghi thuộc nút `org`.
+/// Đích kiểm quyền của bản ghi thuộc nút `org` (bản ghi tồn kho không có cột chủ).
 pub(crate) fn at(org: Uuid) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(org), None)
+    OrgTarget::unowned(OrgId::from_uuid(org))
 }
 
 /// Đọc bản ghi thuộc nút `org`: cần `permission` phủ nút; không phủ thì báo như không có.
 pub(crate) async fn readable<C: Executor>(
     principal: &Principal,
     connection: &C,
-    permission: &Permission,
+    permission: &ScopedPermission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
@@ -224,7 +225,7 @@ pub(crate) async fn readable<C: Executor>(
 pub(crate) async fn writable<C: Executor>(
     principal: &Principal,
     transaction: &C,
-    permission: &Permission,
+    permission: &ScopedPermission,
     org: Uuid,
 ) -> Result<(), Error> {
     principal.require_write_at(transaction, permission, at(org)).await
