@@ -147,3 +147,77 @@ async fn lich_giu_rao_cua_key_va_khong_ghi_vao_nut_khoa() {
     .await
     .unwrap();
 }
+
+/// Lịch chạy khi bản sao đọc trễ (chưa thấy nút bị khoá): kiểm sớm trên kết nối đọc cho qua, nhưng lần kiểm trong
+/// transaction thấy nút khoá → `content.schedule_blocked`, mục không đổi. Lịch không có bản chụp quyền (đặt trước khi
+/// lưu nó) → cũng `content.schedule_blocked`.
+#[tokio::test]
+async fn lich_kiem_trong_transaction_va_lich_khong_ban_chup() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::tenancy::{OrgId, OrgTree};
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let (content, _, database) = service(test, config(&[])).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let shop = OrgId::from_uuid(Uuid::now_v7());
+        let tree = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tree).await.unwrap();
+        OrgTree::insert(&write, tree, shop, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let ada = editor();
+        let at = Timestamp::now() + Duration::from_hours(1);
+        let planned = async |title: &str| {
+            let mut new = post(title);
+            new.org_id = Some(shop.as_uuid());
+            let entry = content.create(&tenant, &ada, new).await.unwrap();
+            let schedule = content
+                .create_schedule(&tenant, &ada, entry.id, Action::Publish, at, None)
+                .await
+                .unwrap();
+            (entry.id, schedule.id)
+        };
+        let outcome = async |id: Uuid| {
+            let rows = autoxide_testkit::all_tenants(&database)
+                .read_latest()
+                .find::<crate::entity::schedule::ScheduleRow>()
+                .filter(crate::entity::schedule::ScheduleRow::ID.eq(id))
+                .all()
+                .await
+                .unwrap();
+            (rows[0].status.clone(), rows[0].error_code.clone())
+        };
+        let blocked = ("failed".to_owned(), Some("content.schedule_blocked".to_owned()));
+
+        // Không có bản chụp quyền.
+        let (_, id) = planned("No snapshot").await;
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        write
+            .sql("UPDATE content_schedules SET principal = NULL WHERE id = :id")
+            .bind("id", id)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        content.run_schedule(&tenant, id, Timestamp::now()).await.unwrap();
+        assert_eq!(outcome(id).await, blocked);
+
+        // Bản sao đọc trễ, nút bị khoá.
+        let (entry, id) = planned("Frozen later").await;
+        test.freeze_reads(&database).await.unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, tree, shop, false).await.unwrap();
+        write.commit().await.unwrap();
+        content.run_schedule(&tenant, id, Timestamp::now()).await.unwrap();
+        assert_eq!(outcome(id).await, blocked);
+        let latest = autoxide_testkit::all_tenants(&database)
+            .read_latest()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(entry))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(latest[0].status, "draft");
+    })
+    .await
+    .unwrap();
+}

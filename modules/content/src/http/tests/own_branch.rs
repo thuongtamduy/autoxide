@@ -35,10 +35,35 @@ async fn own_app(test: &TestDatabase) -> (TestApp, Tree) {
             ("content.write".to_owned(), Grant::new(tree.a, Scope::Own)),
         ],
     );
+    // `pubown`: đọc và viết cả khách, nhưng chỉ đăng `own` ở A.
+    let pubown = Principal::with_grants(
+        Uuid::from_u128(7),
+        [
+            ("content.read".to_owned(), Grant::new(root, Scope::Subtree)),
+            ("content.write".to_owned(), Grant::new(root, Scope::Subtree)),
+            ("content.publish".to_owned(), Grant::new(tree.a, Scope::Own)),
+        ],
+    );
+    // `manager`: quản lý chuyển hướng và kiểm website trong nhánh A.
+    let manager = [
+        ("content.read", Scope::Subtree),
+        ("content.write", Scope::Subtree),
+        ("content.manage", Scope::Subtree),
+    ];
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_CONTENT_PREVIEW_SECRET", SECRET)
         .member("own", 4, tree.a, &grants)
+        .member("manager", 6, tree.a, &manager)
         .principal("mixed", mixed)
+        .principal("pubown", pubown)
+        // Chỉ `content.write_own` / `content.publish_own` (như AI agent), không có `content.read`.
+        .principal(
+            "writer-own",
+            Principal::new(
+                Uuid::from_u128(8),
+                ["content.write_own".to_owned(), "content.publish_own".to_owned()],
+            ),
+        )
         .provide::<dyn Media>(media)
         .provide::<dyn TextModel>(text)
         .provide::<dyn Embedder>(embedder)
@@ -245,25 +270,164 @@ async fn own_nut_khoa_thi_org_frozen() {
 async fn kiem_lai_trong_transaction_khi_ban_sao_doc_tre() {
     TestDatabase::run(async |test| {
         let (app, tree) = own_app(test).await;
-        let id = create(&app, "post", "Trong A1", tree.a1).await;
-        let tag = etag(&app, &id).await;
+        let draft = create(&app, "post", "Nháp", tree.a1).await;
+        let page = create(&app, "page", "Trang", tree.a1).await;
+        let published = create(&app, "post", "Đã đăng", tree.a1).await;
+        let archived = create(&app, "post", "Đã lưu trữ", tree.a1).await;
+        let scheduled = create(&app, "post", "Có lịch", tree.a1).await;
+        for (id, actions) in [(&published, &["publish"][..]), (&archived, &["publish", "archive"])]
+        {
+            for action in actions {
+                let uri = format!("/entries/{id}/{action}");
+                let (status, code) = write_call(&app, "POST", &uri, id, None).await;
+                assert_eq!(status, StatusCode::OK, "{action}: {code:?}");
+            }
+        }
+        let run_at = autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(1);
+        let plan = || Some(json!({"action": "publish", "run_at": run_at}));
+        let tag = etag(&app, &scheduled).await;
+        let made = send(
+            &app,
+            "POST",
+            &format!("/entries/{scheduled}/schedules"),
+            Some("own"),
+            &[("if-match", &tag)],
+            plan(),
+        )
+        .await;
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
+        let schedule = made.json()["data"]["id"].as_str().unwrap().to_owned();
+        let mut tags = std::collections::HashMap::new();
+        for id in [&draft, &page, &published, &archived] {
+            tags.insert(id.clone(), etag(&app, id).await);
+        }
+
         test.freeze_reads(app.database()).await.unwrap();
         let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
         write.commit().await.unwrap();
-        let path = format!("/entries/{id}");
-        let cases: Vec<(&str, String, Option<Value>)> = vec![
-            ("PATCH", path.clone(), Some(json!({"excerpt": "x"}))),
-            ("POST", format!("{path}/publish"), None),
-            ("POST", format!("{path}/request-review"), None),
-            ("PUT", format!("{path}/terms"), Some(json!({"term_ids": []}))),
-            ("DELETE", path.clone(), None),
+        let on = |id: &String, tail: &str| format!("/entries/{id}{tail}");
+        let cases: Vec<(&str, String, Option<&String>, Option<Value>)> = vec![
+            ("PATCH", on(&draft, ""), Some(&draft), Some(json!({"excerpt": "x"}))),
+            ("POST", on(&draft, "/publish"), Some(&draft), None),
+            ("POST", on(&draft, "/request-review"), Some(&draft), None),
+            ("PUT", on(&draft, "/terms"), Some(&draft), Some(json!({"term_ids": []}))),
+            ("PUT", on(&draft, "/authors"), Some(&draft), Some(json!({"author_ids": []}))),
+            ("POST", on(&draft, "/edit-lock"), None, None),
+            ("POST", on(&draft, "/schedules"), Some(&draft), plan()),
+            ("POST", on(&page, "/move"), Some(&page), Some(json!({"parent_id": null}))),
+            ("POST", on(&published, "/unpublish"), Some(&published), None),
+            ("POST", on(&published, "/archive"), Some(&published), None),
+            ("POST", on(&archived, "/unarchive"), Some(&archived), None),
+            ("DELETE", format!("/schedules/{schedule}"), None, None),
+            ("DELETE", on(&draft, ""), Some(&draft), None),
         ];
-        for (method, uri, body) in cases {
-            let answer = send(&app, method, &uri, Some("own"), &[("if-match", &tag)], body).await;
+        for (method, uri, versioned, body) in cases {
+            let headers: Vec<(&str, &str)> =
+                versioned.map(|id| vec![("if-match", tags[id].as_str())]).unwrap_or_default();
+            let answer = send(&app, method, &uri, Some("own"), &headers, body).await;
             assert_eq!(
                 (answer.status_code(), answer.json()["code"].as_str()),
                 (StatusCode::FORBIDDEN, Some("org_frozen")),
+                "{method} {uri}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm lại quyền ĐĂNG trong transaction (bản sao đọc trễ): `pubown` viết được cả khách nhưng chỉ đăng `own` ở A. Trang
+/// đã đăng của họ bị dời sang B (bản sao đọc chưa thấy): dời trang, gắn tác giả, gỡ đều 403 `org_out_of_scope` từ lần
+/// kiểm trong transaction — quyền viết vẫn qua, chỉ quyền đăng không.
+#[tokio::test]
+async fn kiem_lai_quyen_dang_trong_transaction() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let page = create_as(&app, "pubown", "page", "Trang của tôi", tree.a1).await;
+        let uri = format!("/entries/{page}/publish");
+        let (status, code) = write_as(&app, "pubown", "POST", &uri, &page, None).await;
+        assert_eq!(status, StatusCode::OK, "{code:?}");
+        let tag = etag_as(&app, "pubown", &page).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        move_to(&app, &page, tree.b).await;
+        let cases: Vec<(&str, &str, Option<Value>)> = vec![
+            ("POST", "/move", Some(json!({"parent_id": null}))),
+            ("PUT", "/authors", Some(json!({"author_ids": []}))),
+            ("POST", "/unpublish", None),
+        ];
+        for (method, tail, body) in cases {
+            let uri = format!("/entries/{page}{tail}");
+            let answer =
+                send(&app, method, &uri, Some("pubown"), &[("if-match", &tag)], body).await;
+            assert_eq!(
+                (answer.status_code(), answer.json()["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
+                "{method} {uri}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Chuyển hướng và kiểm website ghi ở nút: nút đang khoá thì tạo / sửa / xoá chuyển hướng và bấm kiểm website đều 403
+/// `org_frozen` — kể cả khi bản sao đọc chưa thấy nút bị khoá (lần kiểm trong transaction).
+#[tokio::test]
+async fn chuyen_huong_va_kiem_website_o_nut_khoa() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let redirect = |from: &str| {
+            json!({"org_id": tree.a.as_uuid(), "from_path": from, "to_url": "https://example.com/", "status_code": 301})
+        };
+        let made = send(&app, "POST", "/redirects", Some("manager"), &[], Some(redirect("/cu"))).await;
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
+        let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
+        let tag = send(&app, "GET", &format!("/redirects/{id}"), Some("manager"), &[], None).await.header("etag").to_owned();
+        test.freeze_reads(app.database()).await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        write.commit().await.unwrap();
+        let path = format!("/redirects/{id}");
+        let run = format!("/site-health/{}/run", tree.a.as_uuid());
+        let cases: Vec<(&str, &str, Option<Value>)> = vec![
+            ("POST", "/redirects", Some(redirect("/moi"))),
+            ("PATCH", &path, Some(redirect("/cu-2"))),
+            ("DELETE", &path, None),
+            ("POST", &run, None),
+        ];
+        for (method, uri, body) in cases {
+            let answer = send(&app, method, uri, Some("manager"), &[("if-match", &tag)], body).await;
+            assert_eq!(
+                (answer.status_code(), answer.json()["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_frozen")),
+                "{method} {uri}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Người chỉ có `content.write_own` (không có `content.read`) sửa mục của người khác: 404 như không có — không phải 403
+/// `content.not_owner` (lộ mục tồn tại).
+#[tokio::test]
+async fn chi_viet_own_khong_biet_muc_cua_nguoi_khac_ton_tai() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let id = create_as(&app, "mixed", "post", "Của người khác", tree.a).await;
+        let path = format!("/entries/{id}");
+        for (method, uri, body) in [
+            ("PATCH", path.clone(), Some(json!({"excerpt": "x"}))),
+            ("POST", format!("{path}/publish"), None),
+            ("POST", format!("{path}/request-review"), None),
+        ] {
+            let answer =
+                send(&app, method, &uri, Some("writer-own"), &[("if-match", "*")], body).await;
+            assert_eq!(
+                (answer.status_code(), answer.json()["code"].as_str()),
+                (StatusCode::NOT_FOUND, Some("content.not_found")),
                 "{method} {uri}"
             );
         }

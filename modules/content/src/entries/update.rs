@@ -40,8 +40,8 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| entry_not_found(id))?;
-        permissions::require_write(principal, &before)?;
         permissions::require_org(principal, tenant, &before, permissions::Need::Write).await?;
+        permissions::require_write(principal, &before)?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
@@ -363,8 +363,8 @@ impl ContentService {
         let current = self.load_checked(tenant, id, None).await?;
         // Quyền trước mọi thứ đọc từ bản nháp (phiên bản, loại thân, kết quả op `test` của patch): không thì người
         // không đọc được mục dò được nội dung của nó qua mã lỗi. `update` kiểm lại khi ghi.
-        permissions::require_write(principal, &current)?;
         permissions::require_org(principal, tenant, &current, permissions::Need::Write).await?;
+        permissions::require_write(principal, &current)?;
         crate::publishing::check_version(&current, expected)?;
         let body: Value = serde_json::from_str(&current.body).unwrap_or_else(|_| body::empty());
         let body = if layout::is_layout(&body) {

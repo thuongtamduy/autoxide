@@ -412,16 +412,13 @@ impl ContentService {
     /// key bị thu hồi thì không còn ai), nếu họ còn được đăng `entry` (quyền đăng và phạm vi theo nút, luật ghi; kiểm
     /// lại trong transaction). Không còn ai (tài khoản bị xoá, khoá; người vào khách bằng đường khác như hỗ trợ, khách
     /// cha), lịch không có bản chụp (đặt trước khi lưu nó), hay mất quyền: `content.schedule_blocked`. App không có bộ
-    /// xác thực (không có module `auth`): `None` — không có ai để tra, chỉ còn kiểm nút đang hoạt động.
+    /// xác thực (không có module `auth`) cũng vậy: không có ai để chạy thay, như việc AI.
     async fn schedule_requester(
         &self,
         tenant: &TenantContext,
         row: &Schedule,
         entry: &Entry,
-    ) -> Result<Option<Principal>, Error> {
-        if self.authenticator.is_none() {
-            return Ok(None);
-        }
+    ) -> Result<Principal, Error> {
         let (Some(snapshot), Some(_)) = (&row.principal, row.created_by) else {
             return Err(schedule_blocked());
         };
@@ -437,7 +434,7 @@ impl ContentService {
         )
         .await
         .map_err(blocked_or)?;
-        Ok(Some(principal))
+        Ok(principal)
     }
 
     async fn execute(
@@ -477,24 +474,15 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         // Trong transaction (khoá nút, thấy cây mới nhất): người đặt vẫn được đăng ở nút của mục (luật ghi), và nút
         // đang hoạt động. Không qua: lịch `failed`, không ghi gì.
-        let allowed = match &acting {
-            Some(principal) => {
-                crate::permissions::require_write_in(
-                    principal,
-                    &transaction,
-                    tenant,
-                    &entry,
-                    crate::permissions::Need::Publish,
-                )
-                .await
-            }
-            None => {
-                let org = crate::permissions::target(tenant, &entry).org;
-                autoxide_kernel::tenancy::OrgTree::ensure_writable(&transaction, tenant.id(), org)
-                    .await
-            }
-        };
-        allowed.map_err(blocked_or)?;
+        crate::permissions::require_write_in(
+            &acting,
+            &transaction,
+            tenant,
+            &entry,
+            crate::permissions::Need::Publish,
+        )
+        .await
+        .map_err(blocked_or)?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Nhận lịch: chỉ một lần chạy qua được câu này.
         if set_schedule_status(&transaction, row.id, "succeeded", None).await?.is_none() {

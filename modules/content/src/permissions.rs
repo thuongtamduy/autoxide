@@ -280,18 +280,18 @@ pub(crate) async fn require_org_reading(
 }
 
 /// Phần "thấy được" của [`require_org`] (luật ĐỌC): không thấy → 404 `content.not_found`. Người có `content.read`
-/// thấy theo phạm vi của nó; người không có thấy theo phạm vi của chính việc `need`.
+/// thấy theo phạm vi của nó; người không có thấy theo phạm vi của chính việc `need` — và nếu việc đó chỉ là bản
+/// `_own` (`content.write_own`, `content.publish_own`), chỉ thấy mục do chính mình tạo: mục của người khác như không
+/// có (không phải 403 `content.not_owner`, lộ mục tồn tại).
 async fn require_visible(
     principal: &Principal,
     tenant: &TenantContext,
     entry: &Entry,
     need: Need,
 ) -> Result<(), Error> {
-    let permission = if need == Need::Read || !principal.has(&CONTENT_READ) {
-        permission_for(principal, need)
-    } else {
-        &CONTENT_READ
-    };
+    let reads = principal.has(&CONTENT_READ);
+    let permission =
+        if need == Need::Read || !reads { permission_for(principal, need) } else { &CONTENT_READ };
     principal.require_at(&tenant.db().read(), permission, target(tenant, entry)).await.map_err(
         |error| {
             if error.code() == "org_out_of_scope" {
@@ -300,7 +300,17 @@ async fn require_visible(
                 error
             }
         },
-    )
+    )?;
+    let own_only = !reads
+        && match need {
+            Need::Write => write_own_only(principal),
+            Need::Publish => publish_own_only(principal),
+            Need::Read | Need::Delete => false,
+        };
+    if own_only && !owns(principal, entry) {
+        return Err(crate::service::entry_not_found(entry.id));
+    }
+    Ok(())
 }
 
 /// Luật GHI của việc `need` (không phải `Read`) trên mục `entry`, TRONG transaction ghi `transaction` (khoá nút,

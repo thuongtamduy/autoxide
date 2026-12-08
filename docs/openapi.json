@@ -172309,7 +172309,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` or `content.write_own`; code `permission_denied`. Code `org_out_of_scope` when your write permission does not reach the entry; an inactive unit does not stop you releasing your own lock. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -179020,7 +179020,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.manage`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.manage`; code `permission_denied`. Code `org_frozen` when the redirect's unit (website) is not active. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "409": {
             "content": {
@@ -179139,7 +179139,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.manage`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.manage`; code `permission_denied`. Code `org_frozen` when the redirect's unit (website) is not active. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -179362,7 +179362,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.manage`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.manage`; code `permission_denied`. Code `org_frozen` when the redirect's unit (website) is not active. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -180670,7 +180670,7 @@
                 }
               }
             },
-            "description": "Missing permission `content.write` at the unit; code `permission_denied` or `org_out_of_scope`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `content.write` at the unit; code `permission_denied` or `org_out_of_scope`; `org_frozen` when the unit is not active. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

@@ -35,10 +35,9 @@ scoped-legacy 2 modules/compliance/src/tracking.rs
 scoped-legacy 3 modules/compliance/src/websites.rs
 scoped-legacy 2 modules/content/src/banners/items.rs
 scoped-legacy 1 modules/content/src/entries/create.rs
-scoped-legacy 2 modules/content/src/health.rs
-scoped-legacy 3 modules/content/src/page_templates.rs
+scoped-legacy 2 modules/content/src/page_templates.rs
 scoped-legacy 9 modules/content/src/permissions.rs
-scoped-legacy 2 modules/content/src/shared/mod.rs
+scoped-legacy 1 modules/content/src/shared/mod.rs
 scoped-legacy 2 modules/content/src/site/mod.rs
 scoped-legacy 2 modules/content/src/theme/mod.rs
 scoped-legacy 3 modules/content/src/theme/variants.rs

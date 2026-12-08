@@ -87,7 +87,7 @@ impl ContentService {
         principal.require(&CONTENT_READ)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let read = tenant.db().read();
-        principal.require_at(&read, &CONTENT_READ, OrgTarget::new(site.org(), None)).await?;
+        principal.require_at(&read, &CONTENT_READ, OrgTarget::unowned(site.org())).await?;
         read.find::<HealthReport>().filter(HealthReport::ORG_ID.eq(org)).one().await
     }
 
@@ -103,7 +103,10 @@ impl ContentService {
         principal.require(&CONTENT_WRITE)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let read = tenant.db().read();
-        principal.require_at(&read, &CONTENT_WRITE, OrgTarget::new(site.org(), None)).await?;
+        // Kiểm việc ghi trước bước kiểm website (tốn thời gian): nút đang khoá → `org_frozen`. Kiểm lại khi ghi.
+        principal
+            .require_write_at_unlocked(&read, &CONTENT_WRITE, OrgTarget::unowned(site.org()))
+            .await?;
         let before = read.find::<HealthReport>().filter(HealthReport::ORG_ID.eq(org)).one().await?;
         if let Some(before) = &before
             && now.since(before.checked_at) < MIN_INTERVAL
@@ -113,24 +116,30 @@ impl ContentService {
                 "This website was checked less than an hour ago; read the result with GET /api/v1/content/site-health.",
             ));
         }
-        self.save_site_health(tenant, &site, before, Some(principal.user_id()), now).await
+        self.save_site_health(tenant, &site, before, Some(principal), now).await
     }
 
-    /// Kiểm website `site` và ghi kết quả (dòng cũ `before` nếu có). `checked_by`: `None` khi job hằng
-    /// ngày kiểm.
+    /// Kiểm website `site` và ghi kết quả (dòng cũ `before` nếu có). `checker`: người bấm kiểm — kiểm lại luật ghi
+    /// trong transaction; `None` khi job hằng ngày kiểm.
     pub(crate) async fn save_site_health(
         &self,
         tenant: &TenantContext,
         site: &Site,
         before: Option<HealthReport>,
-        checked_by: Option<Uuid>,
+        checker: Option<&Principal>,
         now: Timestamp,
     ) -> Result<HealthReport, Error> {
+        let checked_by = checker.map(Principal::user_id);
         let org = site.org().as_uuid();
         let findings = self.check_site(tenant, site, now).await?;
         let text = serde_json::to_string(&findings).map_err(Error::internal)?;
         let count = i32::try_from(findings.len()).unwrap_or(i32::MAX);
         let transaction = tenant.db().begin_write().await?;
+        if let Some(principal) = checker {
+            principal
+                .require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::unowned(site.org()))
+                .await?;
+        }
         let saved = match before {
             Some(row) => {
                 let changed = transaction

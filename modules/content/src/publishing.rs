@@ -76,8 +76,8 @@ impl ContentService {
         }
         // Quyền trước, phiên bản sau: người không có quyền không biết được mục có đổi hay không.
         let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_publish(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
+        permissions::require_publish(principal, &entry)?;
         let own_only = permissions::publish_own_only(principal);
         if own_only {
             if Status::of(&entry) == Status::Archived {
@@ -255,11 +255,12 @@ impl ContentService {
             principal.require(&CONTENT_PUBLISH)?;
         }
         let entry = self.load_checked(tenant, id, None).await?;
+        // Gỡ hay lưu trữ: quyền đăng phải phủ nút của mục (như bỏ lưu trữ), không chỉ "có ở đâu đó". Thấy được trước,
+        // của mình sau: không lộ mục người gọi không thấy.
+        permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         if to == Status::Draft {
             permissions::require_publish(principal, &entry)?;
         }
-        // Gỡ hay lưu trữ: quyền đăng phải phủ nút của mục (như bỏ lưu trữ), không chỉ "có ở đâu đó".
-        permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         check_version(&entry, expected)?;
         if to == Status::Draft && Status::of(&entry) != Status::Published {
             return Err(Error::conflict("content.not_published", "The entry is not published."));

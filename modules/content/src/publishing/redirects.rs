@@ -110,6 +110,19 @@ impl ContentService {
         principal.require_at(&tenant.db().read(), &CONTENT_MANAGE, OrgTarget::unowned(org)).await
     }
 
+    /// [`require_manage`](Self::require_manage) cho việc GHI chuyển hướng ở nút `org`, TRONG transaction ghi
+    /// `transaction`: luật ghi của kernel (nút hay nút cấp trên đang khoá → 403 `org_frozen`).
+    async fn require_manage_in<C: autoxide_kernel::db::Executor>(
+        &self,
+        transaction: &C,
+        tenant: &TenantContext,
+        principal: &Principal,
+        org: Option<Uuid>,
+    ) -> Result<(), Error> {
+        let org = OrgId::from_uuid(paths::redirect_org(tenant, org));
+        principal.require_write_at(transaction, &CONTENT_MANAGE, OrgTarget::unowned(org)).await
+    }
+
     /// Tạo chuyển hướng làm tay. Chặn vòng lặp và đường dẫn đang có nội dung công khai.
     pub(crate) async fn create_redirect(
         &self,
@@ -123,6 +136,7 @@ impl ContentService {
             self.check_redirect(tenant, Uuid::now_v7(), input, principal.user_id(), now).await?;
         self.require_manage(tenant, principal, row.org_id).await?;
         let transaction = tenant.db().begin_write().await?;
+        self.require_manage_in(&transaction, tenant, principal, row.org_id).await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
@@ -168,6 +182,9 @@ impl ContentService {
         self.require_manage(tenant, principal, row.org_id).await?;
         row.created_at = before.created_at;
         let transaction = tenant.db().begin_write().await?;
+        // Đổi chuyển hướng là ghi ở cả nút cũ lẫn nút mới của nó.
+        self.require_manage_in(&transaction, tenant, principal, before.org_id).await?;
+        self.require_manage_in(&transaction, tenant, principal, row.org_id).await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
@@ -228,6 +245,7 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| redirect_not_found(id))?;
+        self.require_manage_in(&transaction, tenant, principal, before.org_id).await?;
         transaction.delete::<Redirect>().filter(Redirect::ID.eq(id)).exec().await?;
         let change = Change::deleted(redirect_summary(&before));
         self.outbox

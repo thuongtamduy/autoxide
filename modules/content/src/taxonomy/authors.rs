@@ -302,9 +302,9 @@ impl ContentService {
     ) -> Result<Vec<Uuid>, Error> {
         crate::permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, entry_id, None).await?;
-        crate::permissions::require_write(principal, &entry)?;
         crate::permissions::require_org(principal, tenant, &entry, crate::permissions::Need::Write)
             .await?;
+        crate::permissions::require_write(principal, &entry)?;
         let mut ids: Vec<Uuid> = Vec::new();
         for id in author_ids {
             if !ids.contains(&id) {

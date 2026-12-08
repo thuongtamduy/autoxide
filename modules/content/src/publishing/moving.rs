@@ -18,8 +18,8 @@ impl ContentService {
     ) -> Result<Entry, Error> {
         permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
+        permissions::require_write(principal, &entry)?;
         check_version(&entry, expected)?;
         if entry.kind != Kind::Page.as_str() {
             return Err(invalid(vec![FieldError::new(

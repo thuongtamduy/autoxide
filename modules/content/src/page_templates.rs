@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
@@ -73,8 +73,10 @@ pub(crate) struct FromTemplate {
     pub org_id: Option<Uuid>,
 }
 
+// Loại có chủ (`created_by`): độ sâu `own` chỉ với tới dòng của chính người gọi, dòng mất người tạo là của không ai —
+// khớp điều kiện danh sách (lọc theo cột chủ).
 fn target(row: &PageTemplate) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(row.org_id), row.created_by)
+    OrgTarget::owned(OrgId::from_uuid(row.org_id), row.created_by)
 }
 
 impl ContentService {
@@ -88,11 +90,8 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<PageTemplate>, Error> {
         principal.require(&CONTENT_READ)?;
-        let scope = principal.scope(
-            &CONTENT_READ,
-            PageTemplate::ORG_ID,
-            None::<Col<PageTemplate, Uuid>>,
-        )?;
+        let scope =
+            principal.scope(&CONTENT_READ, PageTemplate::ORG_ID, Some(PageTemplate::CREATED_BY))?;
         let read = tenant.db().read();
         let mut select = read.find::<PageTemplate>().filter(scope);
         if let Some(industry) = industry {

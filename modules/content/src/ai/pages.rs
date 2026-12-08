@@ -127,8 +127,8 @@ impl ContentService {
     ) -> Result<AiTurn, Error> {
         permissions::require_create(principal)?;
         let current = self.load_checked(tenant, id, None).await?;
-        permissions::require_write(principal, &current)?;
         permissions::require_org(principal, tenant, &current, permissions::Need::Write).await?;
+        permissions::require_write(principal, &current)?;
         self.entitlements.require_feature(tenant.id(), &crate::service::AI_SUGGESTIONS).await?;
         self.ai.ready()?;
         let mut problems = Vec::new();
@@ -174,6 +174,15 @@ impl ContentService {
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let at = now();
         let transaction = tenant.db().begin_write().await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Write,
+        )
+        .await?;
         let turn = AiTurnRow {
             id: turn_id,
             tenant_id: TenantKey::new(tenant.id()),
@@ -469,6 +478,15 @@ impl ContentService {
             return Ok(row.id);
         }
         let transaction = tenant.db().begin_write().await?;
+        // Revision ghi lên mục: luật ghi như mọi lần sửa (nút đang khoá → `org_frozen`).
+        crate::permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            current,
+            crate::permissions::Need::Write,
+        )
+        .await?;
         let row = revisions::record(
             &transaction,
             tenant,

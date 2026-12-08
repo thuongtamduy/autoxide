@@ -85,8 +85,8 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| entry_not_found(source_id))?;
-        permissions::require_write(principal, &source)?;
         permissions::require_org(principal, tenant, &source, permissions::Need::Write).await?;
+        permissions::require_write(principal, &source)?;
         let mut problems = Vec::new();
         let target_locale = self.check_locale(
             &self.languages(tenant).await?,
@@ -114,9 +114,9 @@ impl ContentService {
             .await?;
         match &target {
             Some(target) => {
-                permissions::require_write(principal, target)?;
                 permissions::require_org(principal, tenant, target, permissions::Need::Write)
                     .await?;
+                permissions::require_write(principal, target)?;
             }
             None => self.check_parent_translated(tenant, &source, &target_locale).await?,
         }
@@ -139,6 +139,25 @@ impl ContentService {
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &source,
+            permissions::Need::Write,
+        )
+        .await?;
+        if let Some(target) = &target {
+            permissions::require_write_in(
+                principal,
+                &transaction,
+                tenant,
+                target,
+                permissions::Need::Write,
+            )
+            .await?;
+        }
         // Ghim đúng nội dung lúc yêu cầu: bản nháp đã đổi so với revision gần nhất thì lưu một
         // revision mới — sửa bản gốc sau đó không đổi bản dịch đang làm.
         let revision_id = match pinned {

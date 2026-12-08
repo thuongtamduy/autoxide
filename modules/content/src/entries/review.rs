@@ -28,8 +28,8 @@ impl ContentService {
     ) -> Result<Entry, Error> {
         permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
+        permissions::require_write(principal, &entry)?;
         crate::publishing::check_version(&entry, expected)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
