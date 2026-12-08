@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantContext;
@@ -82,6 +84,70 @@ async fn xoa_tai_khoan_va_xuat_du_lieu() {
             content.export(&tenant, ada.user_id()).await.unwrap(),
             json!({"authors": [], "entries": []})
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá tài khoản: việc AI người đó xin không còn mang bản chụp quyền hay ID của họ — lượt trang AI đang chờ kết thúc
+/// `content.ai_requester_gone`, lượt đã xong giữ kết quả nhưng mất người yêu cầu; khoá sửa họ giữ được nhả. Việc của
+/// người khác không đổi.
+#[tokio::test]
+async fn xoa_tai_khoan_an_danh_viec_ai_va_nha_khoa_sua() {
+    use crate::ai::pages::TurnKind;
+    use crate::entity::ai_turn::AiTurnRow;
+    TestDatabase::run(async |test| {
+        let ai = Arc::new(autoxide_testkit::ai::FakeTextModel::new(|_| Ok(json!({}))));
+        let embedder = Arc::new(autoxide_testkit::ai::FakeEmbedder::disabled());
+        let (content, _, database) =
+            crate::testing::service_with(test, config(&[]), ai, embedder).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let (ada, bob) = (editor(), editor());
+        let page_of = async |who: &autoxide_kernel::access::Principal| {
+            let made = content.create(&tenant, who, page("Sale", None)).await.unwrap();
+            let turn = content
+                .request_ai_page(&tenant, who, made.id, TurnKind::Compose, "Trang sale", None)
+                .await
+                .unwrap();
+            (made.id, turn.id)
+        };
+        let (page, mine) = page_of(&ada).await;
+        let (_, theirs) = page_of(&bob).await;
+        content.acquire_edit_lock(&tenant, &ada, page).await.unwrap();
+
+        let deleted = Delivered::new(
+            tenant.clone(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": ada.user_id()}}),
+        );
+        content.handle(&deleted).await.unwrap();
+        content.handle(&deleted).await.unwrap();
+
+        let rows = autoxide_testkit::all_tenants(&database);
+        let turn = async |id: Uuid| {
+            rows.read()
+                .find::<AiTurnRow>()
+                .filter(AiTurnRow::ID.eq(id))
+                .one()
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let gone = turn(mine).await;
+        assert_eq!(
+            (gone.status.as_str(), gone.error_code.as_deref()),
+            ("failed", Some("content.ai_requester_gone"))
+        );
+        assert_eq!((gone.principal.as_str(), gone.requested_by), ("", Uuid::nil()));
+        // Job chạy tới sau đó: lượt không còn chờ, không làm gì.
+        content.run_ai_page(&tenant, mine).await.unwrap();
+        assert_eq!(turn(mine).await.status, "failed");
+        let kept = turn(theirs).await;
+        assert_eq!((kept.status.as_str(), kept.requested_by), ("queued", bob.user_id()));
+        assert!(!kept.principal.is_empty());
+        // Khoá sửa của người đã xoá không còn: người khác lấy được ngay.
+        content.acquire_edit_lock(&tenant, &bob, page).await.unwrap();
     })
     .await
     .unwrap();

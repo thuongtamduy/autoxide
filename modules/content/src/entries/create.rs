@@ -150,6 +150,12 @@ impl ContentService {
         let field_target = self.entry_field_target(tenant, &candidate).await?;
         for _ in 0..SLUG_ATTEMPTS {
             let transaction = tenant.db().begin_write().await?;
+            if candidate.parent_id.is_some() {
+                // Khoá cây của ngôn ngữ (cùng khoá với xoá, chuyển, đăng; trước khoá nút như các lệnh đó) để kiểm lại
+                // trang cha trong transaction bên dưới.
+                crate::publishing::paths::lock_tree(&transaction, tenant, &candidate.locale)
+                    .await?;
+            }
             // Nút của mục mới phải trong phạm vi viết của người tạo, và đang hoạt động (bước 34).
             permissions::require_write_in(
                 principal,
@@ -160,12 +166,8 @@ impl ContentService {
             )
             .await?;
             if let Some(parent) = candidate.parent_id {
-                // Khoá cây của ngôn ngữ (cùng khoá với xoá, chuyển, đăng) rồi kiểm lại trang cha
-                // trong transaction: không tạo được trang con dưới một trang đang bị xoá, và độ
-                // sâu tính trên cây hiện tại (một lệnh `move` vừa xong có thể đã đổi nó; bản dịch
-                // lấy cha trong ngôn ngữ khác, có thể đã sâu hơn).
-                crate::publishing::paths::lock_tree(&transaction, tenant, &candidate.locale)
-                    .await?;
+                // Cây đã khoá: không tạo được trang con dưới một trang đang bị xoá, và độ sâu tính trên cây hiện tại
+                // (một lệnh `move` vừa xong có thể đã đổi nó; bản dịch lấy cha trong ngôn ngữ khác, có thể đã sâu hơn).
                 let mut problems = Vec::new();
                 self.check_parent(&transaction, tenant, &candidate, parent, &mut problems).await?;
                 if !problems.is_empty() {

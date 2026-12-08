@@ -150,6 +150,10 @@ impl ContentService {
         tenant: &TenantContext,
         snapshot: &str,
     ) -> Result<Option<Principal>, Error> {
+        // Bản chụp đã xoá cùng tài khoản (`privacy.rs`): không còn ai đứng sau yêu cầu.
+        if snapshot.is_empty() {
+            return Ok(None);
+        }
         let limit = serde_json::from_str::<PrincipalSnapshot>(snapshot)
             .map_err(|error| Error::internal(format!("stored principal: {error}")))?
             .restore();

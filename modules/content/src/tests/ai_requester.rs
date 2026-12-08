@@ -199,3 +199,122 @@ async fn bo_xac_thuc_loi_thi_lich_dang_ket_thuc_khi_job_bo_cuoc() {
     .await
     .unwrap();
 }
+
+/// Bộ xác thực tra được lúc đầu, rồi lỗi từ khi mô hình được gọi (database của `auth` ngắt giữa chừng).
+struct Flaky {
+    inner: Arc<dyn Authenticator>,
+    broken: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Flaky {
+    fn up(&self) -> Result<(), Error> {
+        if self.broken.load(std::sync::atomic::Ordering::SeqCst) { Err(broken()) } else { Ok(()) }
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl Authenticator for Flaky {
+    async fn authenticate(
+        &self,
+        token: Option<&str>,
+        hint: &TenantHint,
+    ) -> Result<Principal, Error> {
+        self.up()?;
+        self.inner.authenticate(token, hint).await
+    }
+
+    async fn principal_of(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.up()?;
+        self.inner.principal_of(tenant, user).await
+    }
+
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.up()?;
+        self.inner.acting_principal_of(tenant, user).await
+    }
+
+    async fn credential_active(&self, tenant: &TenantContext, key: Uuid) -> Result<bool, Error> {
+        self.up()?;
+        self.inner.credential_active(tenant, key).await
+    }
+}
+
+/// Bố cục hợp lệ mà mô hình giả trả cho lượt trang AI (không khối nào: service của test không có sổ khối).
+fn layout() -> Value {
+    json!({"layout_json": json!({"type": "layout", "schema": 1, "sections": []}).to_string()})
+}
+
+/// Kiểm lại người yêu cầu NGAY TRƯỚC khi ghi: mất quyền hay bộ xác thực lỗi trong lúc mô hình làm thì lượt kết thúc
+/// `failed` (không kẹt `queued`) và không ghi bản nháp nào — dù mô hình đã trả bố cục hợp lệ.
+#[tokio::test]
+async fn luot_trang_ai_kiem_lai_nguoi_yeu_cau_truoc_khi_ghi() {
+    TestDatabase::run(async |test| {
+        let broken = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gone: Arc<std::sync::Mutex<Option<String>>> = Default::default();
+        let (switch, leaving) = (broken.clone(), gone.clone());
+        let ai = Arc::new(FakeTextModel::new(move |_: &Prompt| {
+            // Mô hình đang làm: bộ xác thực ngắt, hay người yêu cầu bị xoá khỏi danh bạ.
+            if let Some(user) = leaving.lock().unwrap().take() {
+                crate::testing::directory().remove(&user);
+            } else {
+                switch.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(layout())
+        }));
+        let embedder = || Arc::new(FakeEmbedder::disabled());
+        let (content, _, database) = service_with(test, config(&[]), ai.clone(), embedder()).await;
+        let (other, _, _) = service_with(test, config(&[]), ai.clone(), embedder()).await;
+        let flaky = Flaky { inner: crate::testing::directory().authenticator(), broken };
+        let flaky =
+            Arc::into_inner(other).unwrap().with_access(Some(Arc::new(flaky)), Default::default());
+        let tenant = TenantContext::default_on(database.clone());
+        let rows = autoxide_testkit::all_tenants(&database);
+        let turn_of = async |id: Uuid| {
+            let read = rows.read();
+            read.find::<AiTurnRow>().filter(AiTurnRow::ID.eq(id)).one().await.unwrap().unwrap()
+        };
+
+        // Bộ xác thực lỗi sau khi mô hình trả lời.
+        let ada = editor();
+        let made = content.create(&tenant, &ada, page("Sale", None)).await.unwrap();
+        let turn = content
+            .request_ai_page(&tenant, &ada, made.id, TurnKind::Compose, "Trang sale", None)
+            .await
+            .unwrap();
+        flaky.run_ai_page(&tenant, turn.id).await.unwrap();
+        let after = turn_of(turn.id).await;
+        assert_eq!(
+            (after.status.as_str(), after.error_code.as_deref(), after.revision_id),
+            ("failed", Some("internal_error"), None)
+        );
+        assert_eq!(ai.calls(), 1, "the model answered before the check failed");
+
+        // Người yêu cầu bị xoá khi mô hình đang làm.
+        let bob = editor();
+        *gone.lock().unwrap() = Some(bob.user_id().to_string());
+        let made = content.create(&tenant, &bob, page("Sale 2", None)).await.unwrap();
+        let turn = content
+            .request_ai_page(&tenant, &bob, made.id, TurnKind::Compose, "Trang sale", None)
+            .await
+            .unwrap();
+        content.run_ai_page(&tenant, turn.id).await.unwrap();
+        let after = turn_of(turn.id).await;
+        assert_eq!(
+            (after.status.as_str(), after.error_code.as_deref(), after.revision_id),
+            ("failed", Some("content.ai_requester_gone"), None)
+        );
+        assert_eq!(ai.calls(), 2);
+        let page = content.get(&tenant, &editor(), made.id).await.unwrap();
+        assert!(!page.ai_assisted, "nothing written");
+    })
+    .await
+    .unwrap();
+}

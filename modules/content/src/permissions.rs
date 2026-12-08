@@ -333,3 +333,44 @@ pub(crate) async fn require_write_in<C: autoxide_kernel::db::Executor>(
     let permission = permission_for(principal, need);
     principal.require_write_at(transaction, permission, target(tenant, entry)).await
 }
+
+/// Khoá dòng mục `seen` trong `transaction` để đổi liên kết của nó (term, tác giả) và kiểm luật ghi: `content.write`
+/// ở nút của mục, thêm `content.publish` khi mục đang công khai (thay đổi người đọc thấy ngay). Kiểm nút TRƯỚC khi
+/// khoá dòng — thứ tự khoá chung của module (`publishing::paths`), không deadlock với lệnh đăng / dời đang giữ nút —
+/// rồi kiểm lại trên bản đã khoá nếu nó khác bản đã kiểm ở chỗ quyết định quyền (vừa dời nút, đổi trạng thái).
+pub(crate) async fn lock_for_links(
+    principal: &Principal,
+    transaction: &autoxide_kernel::db::TenantTx,
+    tenant: &TenantContext,
+    seen: &Entry,
+) -> Result<Entry, Error> {
+    check_links(principal, transaction, tenant, seen).await?;
+    let entry = crate::entries::lock_entry(transaction, seen.id).await?;
+    let decides = |entry: &Entry| {
+        (
+            entry.org_id,
+            entry.created_by,
+            entry.created_by_api_key_id,
+            crate::entries::Status::of(entry),
+        )
+    };
+    if decides(&entry) != decides(seen) {
+        check_links(principal, transaction, tenant, &entry).await?;
+    }
+    Ok(entry)
+}
+
+async fn check_links(
+    principal: &Principal,
+    transaction: &autoxide_kernel::db::TenantTx,
+    tenant: &TenantContext,
+    entry: &Entry,
+) -> Result<(), Error> {
+    require_write(principal, entry)?;
+    require_write_in(principal, transaction, tenant, entry, Need::Write).await?;
+    if crate::entries::Status::of(entry) == crate::entries::Status::Published {
+        require_publish(principal, entry)?;
+        require_write_in(principal, transaction, tenant, entry, Need::Publish).await?;
+    }
+    Ok(())
+}

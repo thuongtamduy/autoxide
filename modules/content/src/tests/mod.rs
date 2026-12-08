@@ -75,6 +75,7 @@ mod dormant;
 mod entries;
 mod history;
 mod library;
+mod lock_order;
 mod privacy;
 mod public;
 mod publishing;

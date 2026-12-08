@@ -525,3 +525,27 @@ async fn patch_bo_cuc_muc_khong_thay_khong_do_duoc_noi_dung() {
     .await
     .unwrap();
 }
+
+/// Nhả khoá sửa của chính mình không bị chặn ở nút đang khoá: không đổi mục, chỉ xoá khoá của người gọi (luật đọc).
+#[tokio::test]
+async fn nha_khoa_sua_cua_minh_o_nut_dang_khoa() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let id = create(&app, "post", "Đang sửa", tree.a1).await;
+        let lock = format!("/entries/{id}/edit-lock");
+        let taken = send(&app, "POST", &lock, Some("own"), &[], None).await;
+        assert_eq!(taken.status_code(), StatusCode::OK, "{}", taken.json());
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        write.commit().await.unwrap();
+        // Lấy lại khoá là ghi: bị chặn; nhả khoá: được.
+        let again = send(&app, "POST", &lock, Some("own"), &[], None).await;
+        assert_eq!(again.json()["code"], "org_frozen", "{}", again.json());
+        let released = send(&app, "DELETE", &lock, Some("own"), &[], None).await;
+        assert_eq!(released.status_code(), StatusCode::NO_CONTENT);
+        let now = send(&app, "GET", &lock, Some("own"), &[], None).await;
+        assert_eq!(now.json()["data"], Value::Null, "{}", now.json());
+    })
+    .await
+    .unwrap();
+}

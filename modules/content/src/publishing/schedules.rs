@@ -472,6 +472,8 @@ impl ContentService {
         };
         let acting = self.schedule_requester(tenant, row, &entry).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá cây trước khoá nút, như mọi lệnh đổi đường dẫn (`paths::lock_tree`): cùng thứ tự thì không deadlock.
+        paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Trong transaction (khoá nút, thấy cây mới nhất): người đặt vẫn được đăng ở nút của mục (luật ghi), và nút
         // đang hoạt động. Không qua: lịch `failed`, không ghi gì.
         crate::permissions::require_write_in(
@@ -483,7 +485,6 @@ impl ContentService {
         )
         .await
         .map_err(blocked_or)?;
-        paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Nhận lịch: chỉ một lần chạy qua được câu này.
         if set_schedule_status(&transaction, row.id, "succeeded", None).await?.is_none() {
             return Ok(());
