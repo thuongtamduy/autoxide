@@ -983,12 +983,20 @@ CLAUDE.md. Chặn 1.0.
       động); đổi hợp đồng `PhoneCodes` của `auth` theo thiết kế đã chọn (bảo mật — kiểm độc lập)
 - [ ] 3. `catalog`: `CatalogExtensions::set_listing_gate` thôi giữ `Arc` trong `OnceLock` của service; chuyển sang
       `provide` + `later` như `SalePriceSource`, có test module giả cắm cổng mà `e2e::runtime_close` vẫn xanh
-- [ ] 4. LG-5 dữ liệu trẻ em: tra văn bản gốc (Luật Bảo vệ dữ liệu cá nhân, nghị định hướng dẫn, NĐ 147/2024 sửa đổi)
-      → ghi căn cứ và độ tuổi vào `docs/DECISIONS.md` ("do AI rà <ngày>"); rồi code: cấu hình theo khách "dịch vụ hướng
-      tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi người đồng ý thay (vai, quan hệ) (pháp lý — kiểm độc lập)
-- [ ] 5. LG-6 chuyển dữ liệu ra nước ngoài: tra văn bản gốc → căn cứ ở `docs/DECISIONS.md`; rồi code:
-      `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình đang chạy (ai, mail, SMS, lưu
-      trữ), sổ xử lý gộp tự động, `doctor` cảnh báo bên nhận ngoài Việt Nam (pháp lý — kiểm độc lập)
+- [ ] 4. LG-5 dữ liệu trẻ em — tra luật xong 08/12 (`docs/legal/g22-children-and-transfer.md`, căn cứ ở
+      `docs/DECISIONS.md` "Dữ liệu trẻ em"). Còn code: `birth_date` tự khai khi đăng ký ở `auth`, quy tắc
+      `privacy.minors` theo khách (`not_directed` mặc định / `age_gate` / …), luồng người đại diện xác minh qua email /
+      số điện thoại, sổ đồng ý ghi người đồng ý thay (định danh băm, vai, quan hệ, cách xác minh) và nhóm tuổi; mục đích
+      `discloses_private_life` với trẻ 7–15 cần cả hai bên. Làm sau mục 5 và sau khi G20 B1 gộp (chạm `auth`)
+      (pháp lý, bảo mật — kiểm độc lập)
+- [ ] 5. LG-6 chuyển dữ liệu ra nước ngoài — tra luật xong 08/12 (cùng báo cáo, căn cứ ở `docs/DECISIONS.md`
+      "Chuyển dữ liệu ra nước ngoài", "Sổ bên xử lý"). Còn code: trait kernel `privacy::DataProcessors` nộp qua
+      `context.contribute` theo từng khách (không dùng `Module::processors()` tĩnh); `compliance` chụp sổ hằng ngày
+      (`first_seen_at` làm mốc 60 ngày), gộp sổ xử lý, xuất nháp phần Mẫu 09 core biết, khách ghi đã nộp hồ sơ; doctor
+      `compliance.cross_border` cảnh báo bên nhận ở nước ngoài chưa có hồ sơ hay cần cập nhật (pháp lý — kiểm độc lập)
+- [ ] 6. Nhật ký hệ thống ≥ 12 tháng (Luật An ninh mạng 116/2025 Điều 25 khoản 2 điểm b, NĐ 333/2026 Điều 20 khoản 3 —
+      do AI rà 08/12): xét lại mặc định giữ log đăng nhập / phiên / request của core, hay ít nhất `doctor` cảnh báo khách
+      vùng `vn` đặt hạn giữ dưới 12 tháng; `COMPLIANCE.md` đã nhắc người vận hành
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
