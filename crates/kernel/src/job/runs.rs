@@ -30,6 +30,9 @@ use crate::migration::{Alter, Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
+mod files;
+pub(crate) use files::{ExpiredFile, clear_file, expired_files, set_file};
+
 pub(crate) const TABLE: &str = "kernel_job_runs";
 
 /// View every trackable job of the tenant (not only one's own jobs).
@@ -142,52 +145,6 @@ pub(crate) async fn set_result<C: crate::db::Executor>(
         .to_owned();
     connection.execute(&update).await?;
     Ok(())
-}
-
-/// The file the job just wrote (the list export, P16).
-pub(crate) async fn set_file<C: ConnectionTrait>(
-    connection: &C,
-    id: Uuid,
-    file: &JobFile,
-) -> Result<(), Error> {
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("file_name"), file.name.clone())
-        .value(Alias::new("file_size"), file.size)
-        .value(Alias::new("file_expires_at"), file.expires_at)
-        .value(Alias::new("updated_at"), crate::job::queue::now())
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
-}
-
-/// Drops a deleted file from the row of job `id`.
-pub(crate) async fn clear_file<C: ConnectionTrait>(connection: &C, id: Uuid) -> Result<(), Error> {
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("file_name"), Option::<String>::None)
-        .value(Alias::new("file_size"), Option::<i64>::None)
-        .value(Alias::new("file_expires_at"), Option::<Timestamp>::None)
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
-}
-
-/// (tenant, job) pairs with a file expiring before `at` in this database, at most 500 per pass.
-pub(crate) async fn expired_files(
-    database: &crate::database::Database,
-    at: Timestamp,
-) -> Result<Vec<(Uuid, Uuid)>, Error> {
-    let select = SqlQuery::select()
-        .columns(["tenant_id", "id"])
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("file_expires_at")).lte(at))
-        .limit(500)
-        .to_owned();
-    let rows = database.read().query_all(&select).await?;
-    rows.iter().map(|row| Ok((row.try_get("", "tenant_id")?, row.try_get("", "id")?))).collect()
 }
 
 /// Event: a user-tracked job finished or failed permanently (step 51 P15/P16) - the notifications module

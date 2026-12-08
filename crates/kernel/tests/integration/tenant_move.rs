@@ -670,12 +670,12 @@ async fn worker_chet_o_luot_thu_cuoi_cua_job_doi_khach_danh_dau_bo_cuoc() {
             .to_owned();
         let job: Uuid =
             control.query_one(&select).await.unwrap().unwrap().try_get("", "id").unwrap();
-        // Như worker đã lấy lượt thử cuối, giành lease của lượt dời, rồi chết.
+        // Như worker đã lấy lượt thử cuối, giành lease của lượt dời, rồi chết (hạn giữ hết từ lâu, quá ân hạn).
         let crashed = Query::update()
             .table(Alias::new("kernel_jobs"))
             .value(Alias::new("attempts"), Expr::col(Alias::new("max_attempts")))
             .value(Alias::new("claimed_by"), "dead-worker")
-            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_secs(1))
+            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_mins(10))
             .and_where(Expr::col(Alias::new("id")).eq(job))
             .to_owned();
         control.execute(&crashed).await.unwrap();
