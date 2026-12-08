@@ -13,6 +13,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::permissions::PRIVACY_READ;
 use crate::service::ComplianceService;
 use crate::transfers::{Declaration, FilingView, NewFiling, ProcessorView, TransferAssessment};
 
@@ -52,6 +53,7 @@ async fn list_processors(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ProcessorView>, Error> {
+    principal.require(&PRIVACY_READ)?;
     service.list_processors(&tenant, &principal, &PageRequest::try_from(page)?).await
 }
 
@@ -154,6 +156,7 @@ async fn list_transfer_filings(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<FilingView>, Error> {
+    principal.require(&PRIVACY_READ)?;
     service.list_filings(&tenant, &principal, &PageRequest::try_from(page)?).await
 }
 
