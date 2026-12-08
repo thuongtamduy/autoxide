@@ -955,12 +955,14 @@ Kernel và vận hành:
 - [x] K2 (e): `Throttle::purge`, `OneTimeTokens::purge` xoá theo lô (không trần số vòng) — xong 08/12
 - [x] K4: request_log với `DAYS=0` dọn theo nhịp và dọn hết một lần lúc khởi động — xong 08/12
 - [x] K4: job dọn file export không dừng vì một dòng lỗi; `runs::expired_files` có `ORDER BY` cùng `LIMIT` — xong 08/12
-- [ ] K4: getter `Tool::not_for_api_keys`; phần automation chỉ cho phiên đăng nhập chỉ còn một chỗ kiểm
-- [ ] K4: restore không treo khi file bị tráo thành FIFO
+- [x] K4: getter `Tool::is_not_for_api_keys`; automation chỉ còn một chỗ kiểm phiên đăng nhập — xong 08/12
+- [x] K4: restore không treo khi file bị tráo thành FIFO (`open_regular`, `O_NONBLOCK` + `fstat`) — xong 08/12
 - [x] K4: `testkit/template.rs key()` tính `migrator.where_installed_modules()` — xong 08/12
-- [ ] K4: soak RSS bản release
-- [ ] Phòng lỗ hổng mới công bố: `audit.yml` quét image Docker (Trivy hay Grype, đỏ khi HIGH / CRITICAL đã có bản sửa) và
-      `npm audit` cho `sdk/typescript`, `scripts/mcp-oauth`; Node của CI lên 22.23.5 (`ci.yml`, `release.yml`), ghi `STACK.md`
+- [ ] K4: soak RSS bản release (`LOADTEST_SOAK=15m scripts/loadtest.sh`; cần binary release + `oha`, chưa chạy được ở
+      phiên đám mây)
+- [x] Phòng lỗ hổng mới công bố: `audit.yml` quét image bằng Trivy (HIGH / CRITICAL đã có bản sửa) và `npm audit` cho
+      `sdk/typescript`, `scripts/mcp-oauth`; Node `ci.yml` lên 22.23.5 (`release.yml` giữ Node 26 vì Trusted Publishing cần
+      npm ≥ 11.5.1) — xong 08/12; lần chạy đêm thật đầu tiên chưa xem
 - [x] `gate.sh` làm mới `examples/external-module/Cargo.lock` trước bước "module outside the repository" — xong 07/12,
       cùng sửa `compile-alone` chỉ dùng `--locked` khi workspace của chính module có lock (CI `main` đỏ 07/12); lock chép
       sang được cargo chỉnh (thêm crate `acme-*`) trước bước `--locked`
@@ -979,8 +981,8 @@ Kernel và vận hành:
 - [x] `cargo clippy -p autoxide-idempotency -D warnings` (một mình) đỏ vì field `detached` của testkit `app.rs` — xong
       08/12 (field chỉ có khi testkit bật `unstable`)
 - [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
-- [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
-      ghim 0.23.46), ghi `docs/DECISIONS.md`
+- [ ] TLS: đã quyết đích `aws-lc-rs` (`docs/DECISIONS.md`); còn chuyển: sqlx / lettre / reqwest, license `OpenSSL` trong
+      `deny.toml`, NASM cho Windows, kiểm musl / arm64; đang ghim rustls 0.23.46
 
 ### G22 — Mang lên trước 1.0 (chủ dự án 08/12/2026)
 
