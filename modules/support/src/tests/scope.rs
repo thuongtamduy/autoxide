@@ -68,6 +68,8 @@ async fn tree_app(test: &TestDatabase) -> (Harness, Tree) {
         ("cat", staff(0x53, tree.a, Scope::Subtree, &[READ])),
         // Độ sâu `own`: chỉ phiếu giao cho mình.
         ("own", staff(0x60, tree.a, Scope::Own, &[READ, REPLY])),
+        // Chỉ cài đặt hỗ trợ ở nhánh A.
+        ("settings_a", staff(0x70, tree.a, Scope::Subtree, &[SETTINGS])),
     ];
     let directory: HashMap<Uuid, Principal> =
         people.iter().map(|(_, principal)| (principal.user_id(), principal.clone())).collect();
@@ -467,6 +469,15 @@ async fn chinh_sach_doc_theo_nut() {
         }
         let (status, _) = call(app, "GET", &get(tree.b), "boss", None).await;
         assert_eq!(status, StatusCode::OK);
+        // Chỉ giữ `support.settings.manage` (không có `support.tickets.reply`): nút ngoài phạm vi vẫn là
+        // `org_out_of_scope`, không phải `permission_denied`.
+        let (status, body) = call(app, "GET", &get(tree.a), "settings_a", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, problem) = call(app, "GET", &get(tree.b), "settings_a", None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("org_out_of_scope"))
+        );
     })
     .await
     .unwrap();

@@ -20,7 +20,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         autoxide_kernel::event::outbox_access_migration("m0006_event_access", "automations"),
         Box::new(RuleCredential),
-        Box::new(RunOwner),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0001_trace_context",
@@ -30,6 +29,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        Box::new(RunOwner),
     ]
 }
 
