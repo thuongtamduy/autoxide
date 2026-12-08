@@ -233,7 +233,7 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | khai bản dịch |
 | `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (nâng bảng lên khoá theo khách) |
-| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETag (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
+| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETag (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, bộ dựng request, bản giả của hợp đồng ổn định |
 | `autoxide` | `Autoxide` |
 
