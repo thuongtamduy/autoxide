@@ -544,7 +544,7 @@ impl StorageLocation {
                     problems.push(FieldError::new(
                         "s3_country",
                         "invalid",
-                        "must be a two-letter ISO 3166-1 country code, like `VN`",
+                        "must be a two-letter ISO 3166-1 country code, e.g. `VN`",
                     ));
                 }
                 StorageLocation::S3(S3Location {
