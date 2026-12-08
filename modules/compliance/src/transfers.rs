@@ -98,8 +98,12 @@ pub(crate) struct ProcessorView {
     pub stale_reason: Option<String>,
     /// When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.
     pub first_seen_at: Option<Timestamp>,
-    /// When the first transfer happened, as the tenant declared; the filing is due from it.
+    /// When the first transfer happened, as the tenant declared; the filing is due from it or from when the register
+    /// first saw the party abroad, whichever is earlier.
     pub first_transfer_at: Option<Timestamp>,
+    /// Whether the declared first transfer is later than when the register first saw the party abroad: it does not
+    /// explain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.
+    pub first_transfer_late: bool,
     /// Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
     /// may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
     /// the filing.
@@ -109,6 +113,9 @@ pub(crate) struct ProcessorView {
     /// When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
     /// daily snapshot when the tenant declared no first transfer.
     pub filing_due_at: Option<Timestamp>,
+    /// When the modules stopped sending data to it; set only for a party that stopped after data went abroad without
+    /// a filing naming it — the duty to file stays.
+    pub removed_at: Option<Timestamp>,
 }
 
 /// What a tenant declares about a processor.

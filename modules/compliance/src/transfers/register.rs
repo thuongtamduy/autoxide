@@ -73,13 +73,47 @@ impl ComplianceService {
             seen.into_iter().map(|row| (row.key.clone(), row)).collect();
         let declared: BTreeMap<String, declaration::Model> =
             declared.into_iter().map(|row| (row.key.clone(), row)).collect();
-        Ok(live
+        // Hồ sơ nêu khoá cũ của cùng bên nhận (trước khi đổi khoá) cũng tính cho khoá mới.
+        let aliases = |key: &str| -> Vec<String> {
+            seen.values()
+                .filter(|row| row.replaced_by.as_deref() == Some(key))
+                .map(|row| row.key.clone())
+                .collect()
+        };
+        let live_keys: BTreeSet<String> = live.iter().map(|item| item.key.clone()).collect();
+        let mut views: Vec<ProcessorView> = live
             .into_iter()
             .map(|item| {
                 let key = item.key.clone();
-                view(item, seen.get(&key), declared.get(&key), &filings, rule.as_ref())
+                let mut found =
+                    view(item, seen.get(&key), declared.get(&key), &filings, rule.as_ref());
+                if !found.filed && !aliases(&key).is_empty() {
+                    let names = aliases(&key);
+                    found.filed = covered(&filings, &names, seen.get(&key));
+                    if found.filed {
+                        found.filing_due_at = None;
+                        found.first_transfer_unknown = false;
+                    }
+                }
+                found
             })
-            .collect())
+            .collect();
+        // Bên đã thôi mà đã chuyển ra nước ngoài, chưa có hồ sơ nêu nó: nghĩa vụ nộp (Luật 91/2025 Điều 20 khoản 2)
+        // không mất khi thôi gửi — vẫn nằm trong sổ và doctor ("đã chuyển, chưa nộp").
+        for row in seen.values() {
+            if live_keys.contains(&row.key) || row.removed_at.is_none() || row.replaced_by.is_some() {
+                continue;
+            }
+            let Some(rule) = rule.as_ref() else { continue };
+            if row.abroad_since.is_none() {
+                continue;
+            }
+            if let Some(found) = stopped(row, declared.get(&row.key), &filings, rule) {
+                views.push(found);
+            }
+        }
+        views.sort_by(|a, b| a.key.cmp(&b.key));
+        Ok(views)
     }
 
     pub(crate) async fn list_processors(
@@ -146,6 +180,29 @@ impl ComplianceService {
         let note = input.note.clone().filter(|value| !value.trim().is_empty());
         if note.as_ref().is_some_and(|note| note.chars().count() > NOTE_MAX) {
             problems.push(FieldError::new("note", "too_long", "must be at most 2000 characters"));
+        }
+        // Lần chuyển đầu khai muộn hơn lúc sổ đã thấy bên này ở nước ngoài: phải nói vì sao (khai muộn hơn làm hạn
+        // muộn đi chỉ khi có lý do; hạn vẫn tính từ mốc sớm hơn — xem `view`).
+        let seen_abroad = tenant
+            .db()
+            .read_latest()
+            .find::<processor::Model>()
+            .filter(processor::Model::KEY.eq(key.to_owned()))
+            .one()
+            .await?
+            .and_then(|row| row.abroad_since);
+        if let (Some(first), Some(seen)) = (input.first_transfer_at, seen_abroad)
+            && first > seen
+            && note.is_none()
+        {
+            problems.push(
+                FieldError::new(
+                    "note",
+                    "required",
+                    "is required when the first transfer you declare is later than when the register saw this party abroad ({seen}): say why",
+                )
+                .with_param("seen", seen.to_rfc3339()),
+            );
         }
         // Đè nước mà module đã biết (vd `api.openai.com` → `US`): phải nói vì sao (hợp đồng nêu nơi xử lý khác…).
         if let (Some(item), Some(country)) = (&live, &country)
@@ -244,7 +301,25 @@ impl ComplianceService {
             let subjects = json!(item.subjects).to_string();
             let abroad = applied(item, declared.get(&item.key), rule.as_ref()).abroad;
             let Some(row) = known.get(&item.key) else {
-                let module = item.key.split('.').next().unwrap_or_default();
+                let module = module_of(&item.key);
+                // Cùng bên nhận dưới khoá mới (xoá rồi tạo lại địa chỉ webhook, đổi khoá trong module): kế thừa các mốc
+                // của dòng đã thôi — đổi khoá không được làm mới hạn nộp hồ sơ.
+                let previous = known.values().find(|old| {
+                    old.removed_at.is_some()
+                        && old.replaced_by.is_none()
+                        && module_of(&old.key) == module
+                        && old.name == item.name
+                        && old.country == item.country
+                });
+                if let Some(old) = previous {
+                    transaction
+                        .update::<processor::Model>()
+                        .set(processor::Model::REPLACED_BY, Some(item.key.clone()))
+                        .filter(processor::Model::ID.eq(old.id))
+                        .exec()
+                        .await?;
+                }
+                let seen_abroad = abroad.then_some(at);
                 // Lần chụp khác vừa thêm cùng bên (hai tiến trình): bỏ qua, lần sau tự khớp. `ON CONFLICT DO
                 // NOTHING` thay vì bắt lỗi trùng khoá: trên Postgres một câu lỗi làm hỏng cả transaction.
                 transaction
@@ -257,12 +332,16 @@ impl ComplianceService {
                         data,
                         subjects,
                         country: item.country.clone(),
-                        first_seen_at: at,
+                        first_seen_at: previous.map_or(at, |old| old.first_seen_at),
                         changed_at: at,
                         last_seen_at: at,
                         removed_at: None,
-                        baseline: !sources.contains(module),
-                        abroad_since: abroad.then_some(at),
+                        baseline: previous.map_or(!sources.contains(module), |old| old.baseline),
+                        abroad_since: match previous.and_then(|old| old.abroad_since) {
+                            Some(since) => Some(since),
+                            None => seen_abroad,
+                        },
+                        replaced_by: None,
                     })
                     .on_conflict_do_nothing([
                         processor::Model::TENANT_ID.key(),
@@ -413,15 +492,22 @@ pub(super) fn view(
     // chụp kế) thì chưa báo.
     let abroad_from_start =
         seen.is_some_and(|row| row.abroad_since.is_some_and(|since| since <= row.first_seen_at));
+    // Lần chuyển đầu khách khai muộn hơn lúc sổ thấy bên này ở nước ngoài: không giải thích được lần chuyển trước đó —
+    // không bỏ cờ, không lùi hạn, doctor nêu.
+    let seen_abroad = seen.and_then(|row| row.abroad_since);
+    let first_transfer_late = first_transfer_at
+        .zip(seen_abroad)
+        .is_some_and(|(declared, seen)| declared > seen);
     let first_transfer_unknown = needs_filing
-        && first_transfer_at.is_none()
+        && (first_transfer_at.is_none() || first_transfer_late)
         && seen.is_some_and(|row| row.baseline)
         && abroad_from_start;
     // Mốc tính hạn: lần chuyển đầu khách khai; không thì lần đầu bản chụp thấy bên này ra nước ngoài; không thì lần
     // thấy đầu. Chưa chụp lần nào (và không khai) thì chưa có hạn — không tính trôi theo bây giờ.
-    let start = first_transfer_at
-        .or_else(|| seen.and_then(|row| row.abroad_since))
-        .or_else(|| seen.map(|row| row.first_seen_at));
+    let start = match (first_transfer_at, seen_abroad.or_else(|| seen.map(|row| row.first_seen_at))) {
+        (Some(declared), Some(seen)) => Some(declared.min(seen)),
+        (declared, seen) => declared.or(seen),
+    };
     let filing_due_at = match (rule, start) {
         (Some(rule), Some(start)) if needs_filing => due_at(rule, start, changed_at, filings),
         _ => None,
@@ -443,10 +529,57 @@ pub(super) fn view(
         stale_reason,
         first_seen_at: seen.map(|row| row.first_seen_at),
         first_transfer_at,
+        first_transfer_late,
         first_transfer_unknown,
+        removed_at: None,
         filed,
         filing_due_at,
     }
+}
+
+/// Module của khoá `<module>.<tên>`.
+fn module_of(key: &str) -> &str {
+    key.split('.').next().unwrap_or_default()
+}
+
+/// Có hồ sơ nêu một trong các khoá `keys` (khoá cũ của cùng bên nhận), nộp từ lúc bên này cần hồ sơ.
+fn covered(filings: &[filing::Model], keys: &[String], seen: Option<&processor::Model>) -> bool {
+    let from = seen.map(|row| row.first_seen_at - Duration::from_hours(SNAPSHOT_SLACK_HOURS));
+    filings.iter().any(|row| {
+        from.is_none_or(|from| row.submitted_at >= from)
+            && serde_json::from_str::<Vec<String>>(&row.processor_keys)
+                .is_ok_and(|named| named.iter().any(|key| keys.contains(key)))
+    })
+}
+
+/// Dòng sổ của bên đã thôi mà đã chuyển ra nước ngoài: `None` khi đã có hồ sơ nêu nó, hay khách khai ngoại lệ.
+fn stopped(
+    row: &processor::Model,
+    declared: Option<&declaration::Model>,
+    filings: &[filing::Model],
+    rule: &CrossBorderRule,
+) -> Option<ProcessorView> {
+    let mut item = Processor::new(
+        row.key.clone(),
+        row.name.clone(),
+        autoxide_kernel::privacy::ProcessorService::parse(&row.service)
+            .unwrap_or(autoxide_kernel::privacy::ProcessorService::Other),
+    );
+    item.data = serde_json::from_str(&row.data).unwrap_or_default();
+    item.subjects = serde_json::from_str(&row.subjects).unwrap_or_default();
+    item.country = row.country.clone();
+    let mut found = view(item, Some(row), declared, filings, Some(rule));
+    if found.filed || found.exemption.is_some() {
+        return None;
+    }
+    // Đã ra nước ngoài lúc còn gửi: nghĩa vụ còn, dù khai báo bây giờ nói gì về nước.
+    found.abroad = true;
+    if found.filing_due_at.is_none() {
+        let start = found.first_transfer_at.or(row.abroad_since).unwrap_or(row.first_seen_at);
+        found.filing_due_at = due_at(rule, start, None, filings);
+    }
+    found.removed_at = row.removed_at;
+    Some(found)
 }
 
 /// Hạn: chưa từng nộp → `start` (lần chuyển đầu, hay lần đầu thấy) + `filing_days` (Luật 91/2025 Điều 20 khoản 2);
@@ -523,6 +656,7 @@ mod tests {
             baseline,
             // Bản chụp thấy nó ở nước ngoài ngay từ lần thấy đầu.
             abroad_since: Some(first),
+            replaced_by: None,
         }
     }
 

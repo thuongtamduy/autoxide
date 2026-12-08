@@ -19,13 +19,15 @@ pub(crate) struct MailProcessors {
 
 impl MailProcessors {
     pub(crate) fn new(config: &MailConfig, settings: Arc<dyn TenantSettings>) -> Self {
-        let server = config
-            .smtp_url
-            .as_deref()
-            .and_then(smtp_host)
-            .map(|host| (host, config.smtp_country.clone()));
+        let server = server_of(config.smtp_url.as_deref(), config.smtp_country.clone());
         MailProcessors { server, settings }
     }
+}
+
+/// Bên nhận của máy chủ SMTP chung `smtp_url`. Tên máy một nhãn (`smtp://relay:25`) không qua được kiểm tên máy: vẫn
+/// là một máy chủ SMTP nhận dữ liệu — ghi tên chung thay vì bỏ dòng khỏi sổ.
+fn server_of(smtp_url: Option<&str>, country: Option<String>) -> Option<(String, Option<String>)> {
+    smtp_url.map(|url| (smtp_host(url).unwrap_or_else(|| "SMTP server".to_owned()), country))
 }
 
 /// Tên máy của URL SMTP, bỏ tên đăng nhập / mật khẩu (không bao giờ vào sổ).
@@ -87,5 +89,11 @@ mod tests {
             None
         );
         assert_eq!(smtp_host("smtp://host?tls=required"), None);
+        // Máy chủ chung tên một nhãn vẫn vào sổ, dưới tên chung.
+        assert_eq!(
+            server_of(Some("smtp://mailhog:1025"), None),
+            Some(("SMTP server".to_owned(), None))
+        );
+        assert_eq!(server_of(None, None), None);
     }
 }

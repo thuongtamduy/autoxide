@@ -82,7 +82,17 @@ fn attention(item: &ProcessorView) -> Vec<String> {
                 None => "due date known after the first daily snapshot".to_owned(),
             }
         };
-        found.push(format!("{} ({country}, {when})", item.name));
+        let stopped = item
+            .removed_at
+            .map(|at| format!(", stopped on {} — transferred, not filed", at.to_rfc3339()))
+            .unwrap_or_default();
+        found.push(format!("{} ({country}, {when}{stopped})", item.name));
+    }
+    if item.first_transfer_late {
+        found.push(format!(
+            "{}: the first transfer the tenant declared is later than when the register first saw it abroad",
+            item.name
+        ));
     }
     if let Some(reason) = &item.stale_reason {
         found.push(format!(

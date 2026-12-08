@@ -42,7 +42,9 @@ impl autoxide_kernel::migration::Migration for CrossBorder {
                 .column(schema::timestamp_with_time_zone("last_seen_at"))
                 .column(schema::timestamp_with_time_zone_null("removed_at"))
                 .column(schema::boolean("baseline").default(false))
-                .column(schema::timestamp_with_time_zone_null("abroad_since")),
+                .column(schema::timestamp_with_time_zone_null("abroad_since"))
+                // Khoá của bên mới (cùng module, tên, nước) kế thừa dòng đã thôi này.
+                .column(schema::string_len_null("replaced_by", 100)),
         );
         plan.create_table(
             Table::new(SOURCES)

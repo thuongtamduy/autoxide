@@ -94,13 +94,11 @@ fn merged(mut kept: declaration::Model, other: &declaration::Model) -> declarati
     if let Some(note) = other.note.as_ref().filter(|note| kept.note.as_ref() != Some(*note)) {
         differences.push(format!("note: {note}"));
     }
-    if !differences.is_empty() {
-        let line = format!(
-            "Merged tenant {} declared ({}): {}",
-            other.tenant_id.as_uuid(),
-            other.processor_name,
-            differences.join("; ")
-        );
+    // Kernel chạy lại bước chép (bị ngắt sau khi commit): ghi chú đã có dòng của khách này thì thôi, không nhân đôi.
+    let prefix = format!("Merged tenant {} declared ({})", other.tenant_id.as_uuid(), other.processor_name);
+    let already = kept.note.as_deref().is_some_and(|note| note.lines().any(|line| line.starts_with(&prefix)));
+    if !differences.is_empty() && !already {
+        let line = format!("{prefix}: {}", differences.join("; "));
         kept.note = Some(match kept.note.take() {
             Some(note) => format!("{note}\n{line}"),
             None => line,
@@ -286,5 +284,11 @@ mod tests {
         assert_eq!(kept.country.as_deref(), Some("SG"));
         let note = kept.note.unwrap();
         assert!(note.starts_with("ours\n") && note.contains("country VN"), "{note}");
+        // Bước chép chạy lại: không nhân đôi dòng của khách bị gộp.
+        let again = merged(
+            declaration::Model { note: Some(note.clone()), ..declared(1, Some("SG"), None) },
+            &declared(2, Some("VN"), None),
+        );
+        assert_eq!(again.note.as_deref(), Some(note.as_str()));
     }
 }

@@ -32,8 +32,10 @@ pub(crate) mod processor {
         /// Module khai bên này chưa có trong lần chụp nào trước của khách (lần chụp đầu, hay module mới khai sau nâng
         /// cấp): lần chuyển đầu thật không biết.
         pub baseline: bool,
-        /// Lần đầu bản chụp thấy bên này ra nước ngoài (theo nước và khai báo lúc đó); về `None` khi về trong nước.
+        /// Lần đầu bản chụp thấy bên này ra nước ngoài (theo nước và khai báo lúc đó); đặt một lần, không lùi.
         pub abroad_since: Option<Timestamp>,
+        /// Bên đã thôi mà một khoá mới (cùng module, tên, nước) kế thừa: khoá đó.
+        pub replaced_by: Option<String>,
     }
 }
 
