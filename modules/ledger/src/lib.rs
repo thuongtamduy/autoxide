@@ -56,7 +56,7 @@ mod vietqr_tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::{ControlPlane, RecordInfo};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
@@ -75,14 +75,14 @@ struct LedgerModule {
 
 const SEAL_ENTRIES: &str = "ledger.seal_entries";
 
-/// Niêm phong bút toán mới vào chuỗi băm của từng sổ (mỗi database, 10 giây). Giữ handle control-plane của
-/// `ledger`: job quét bút toán của mọi khách trên database của nó (`ControlPlane::all_tenants_in`).
-struct SealEntries(ControlPlane);
+/// Niêm phong bút toán mới vào chuỗi băm của từng sổ (mỗi database, 10 giây): job quét bút toán của mọi khách trên
+/// database của nó (`JobContext::sweep_all_tenants`, lý do `chain::SEAL`).
+struct SealEntries;
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for SealEntries {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        LedgerService::seal_entries(&self.0, &job.database).await.map(|_| ())
+        LedgerService::seal_entries(job.sweep_all_tenants(&chain::SEAL)?).await.map(|_| ())
     }
 }
 
@@ -96,7 +96,7 @@ impl Module for LedgerModule {
         let navigation =
             Navigation::default().group(NavGroup::new("finance", "Finance", "wallet", 80)).item(
                 NavItem::new("finance.ledger", "finance", "Ledger", 10)
-                    .permissions(&[crate::permissions::READ]),
+                    .permissions(&[crate::permissions::READ.permission()]),
             );
         let webhook = self.config.webhook_max_bytes;
         Manifest::new(
@@ -207,6 +207,18 @@ impl Module for LedgerModule {
             BodyLimit::post("/webhooks/{provider}/{hook}", webhook),
             BodyLimit::post("/bank-feeds/{provider}/{hook}", webhook),
         ])
+        .cross_tenant([
+            chain::SEAL,
+            chain::DOCTOR_CHAIN,
+            chain::DOCTOR_BALANCES,
+            payments::SWEEP_EXPIRE,
+            refund_retry::SWEEP_REFUNDS,
+            flows::SWEEP_HOLDS,
+            resolving::SWEEP_RESOLVING,
+            payouts::SWEEP_PAYOUTS,
+            bank::SWEEP_BANK_FEEDS,
+            reconcile::SWEEP_RECONCILE,
+        ])
         .schedules([
             Schedule::new(SEAL_ENTRIES, SEAL_ENTRIES, Duration::from_secs(10)),
             Schedule::new(
@@ -255,8 +267,7 @@ impl Module for LedgerModule {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu của trường cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(LedgerService {
-            databases: context.kernel()?,
-            control: context.kernel()?,
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
             directory: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             gateways: context
@@ -285,10 +296,7 @@ impl Module for LedgerModule {
         let mut tools = tools::all(&service);
         tools.extend(tools_flows::all(&service));
         context.tools(tools)?;
-        context.job(JobRegistration::new(
-            SEAL_ENTRIES,
-            Arc::new(SealEntries(service.control.clone())),
-        ))?;
+        context.job(JobRegistration::new(SEAL_ENTRIES, Arc::new(SealEntries)))?;
         context.job(JobRegistration::new(
             payments::PROCESS_GATEWAY_EVENT,
             Arc::new(payments::ProcessGatewayEventJob(service.clone())),
@@ -330,10 +338,7 @@ impl Module for LedgerModule {
                 "chain",
                 "No ledger entry was changed or removed after it was sealed, and new entries \
                  get sealed (hash chain).",
-                Arc::new(chain::ChainProbe {
-                    databases: service.databases.clone(),
-                    control: service.control.clone(),
-                }),
+                Arc::new(chain::ChainProbe { tenants: service.tenants.clone() }),
             )
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
@@ -341,10 +346,7 @@ impl Module for LedgerModule {
             autoxide_kernel::unstable::doctor::Check::new(
                 "balances",
                 "Every ledger account balance matches the sum of its entry lines.",
-                Arc::new(chain::BalancesProbe {
-                    databases: service.databases.clone(),
-                    control: service.control.clone(),
-                }),
+                Arc::new(chain::BalancesProbe { tenants: service.tenants.clone() }),
             )
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;

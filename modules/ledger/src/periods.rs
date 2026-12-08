@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{
-    AcceptedBy, ControlPlane, Expr, Handle, InTenant, Queries as _, Tenant, TenantKey, count, sum,
+    AcceptedBy, Expr, Handle, InTenant, Queries as _, Tenant, TenantKey, count, sum,
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
@@ -281,7 +281,7 @@ impl LedgerService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Period, Error> {
-        principal.require(&PERIODS_CLOSE)?;
+        principal.may_attempt(&PERIODS_CLOSE)?;
         let read = tenant.db().read();
         let found = read
             .find::<Period>()
@@ -296,7 +296,7 @@ impl LedgerService {
             .await?
             .ok_or_else(period_not_found)?;
         let org = OrgId::from_uuid(owner.org_id);
-        principal.require_at(&read, &PERIODS_CLOSE, OrgTarget::new(org, None)).await.map_err(
+        principal.require_at(&read, &PERIODS_CLOSE, OrgTarget::unowned(org)).await.map_err(
             |error| {
                 if error.code() == "org_out_of_scope" { period_not_found() } else { error }
             },
@@ -306,7 +306,7 @@ impl LedgerService {
         db.write_with_retry(move || async move {
             let transaction = db.begin_write().await?;
             principal
-                .require_write_at(&transaction, &PERIODS_CLOSE, OrgTarget::new(org, None))
+                .require_write_at(&transaction, &PERIODS_CLOSE, OrgTarget::unowned(org))
                 .await?;
             // Khoá độc quyền dòng sổ: chờ mọi bút toán đang giữ khoá chia sẻ trên nó.
             let book = transaction
@@ -425,17 +425,13 @@ impl LedgerService {
     }
 
     /// Tài khoản lệch giữa bảng số dư cộng dồn và tổng các dòng (doctor `ledger.balances`), trên
-    /// `database`: (khách, tài khoản, số trong bảng, số tính lại).
+    /// database của `all`: (khách, tài khoản, số trong bảng, số tính lại).
     pub(crate) async fn drifted(
-        control: &ControlPlane,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<Vec<(Uuid, Uuid, i64, i64)>, Error> {
         // Bước kiểm của `autoxide doctor` so số dư của MỌI khách trên database (không có khách nào để lọc): handle
-        // quét mọi khách, có lý do, đếm trong số đo `kernel_all_tenant_queries` của kernel.
-        let snapshot = control
-            .all_tenants_in(database, "doctor: compare every ledger balance with its lines")
-            .begin_snapshot()
-            .await?;
+        // quét mọi khách (lý do `chain::DOCTOR_BALANCES`), đếm trong số đo của kernel.
+        let snapshot = all.begin_snapshot().await?;
         let found = drifted_in(&snapshot).await;
         snapshot.finish().await?;
         found

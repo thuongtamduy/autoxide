@@ -66,7 +66,7 @@ impl Module for InvoicesModule {
         .navigation(
             Navigation::default().group(NavGroup::new("finance", "Finance", "wallet", 80)).item(
                 NavItem::new("finance.invoices", "finance", "Invoices", 20)
-                    .permissions(&[permissions::READ]),
+                    .permissions(&[permissions::READ.permission()]),
             ),
         )
         .migrations(migration::all)
@@ -90,6 +90,7 @@ impl Module for InvoicesModule {
                 Duration::from_secs(86_400),
             ),
         ])
+        .cross_tenant([issue::SWEEP_SUBMITTING, retention::SWEEP_EXPIRED])
         // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
@@ -108,7 +109,7 @@ impl Module for InvoicesModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let service = Arc::new(InvoicesService {
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>()?,

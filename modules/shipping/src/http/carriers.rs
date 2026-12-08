@@ -127,7 +127,7 @@ pub(crate) async fn list_accounts(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<AccountResponse>, Error> {
-    principal.require(&CARRIERS_MANAGE)?;
+    principal.may_attempt(&CARRIERS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     Ok(service.list_accounts(&tenant, &principal, &page).await?.map(AccountResponse::from))
 }
@@ -156,7 +156,7 @@ pub(crate) async fn create_account(
     principal: Principal,
     ValidJson(input): ValidJson<NewAccountRequest>,
 ) -> Result<Created<AccountResponse>, Error> {
-    principal.require(&CARRIERS_MANAGE)?;
+    principal.may_attempt(&CARRIERS_MANAGE)?;
     let draft = AccountDraft {
         org_id: input.org_id,
         carrier_code: Some(input.carrier_code),
@@ -194,7 +194,7 @@ pub(crate) async fn update_account(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AccountChangesRequest>,
 ) -> Result<Data<AccountResponse>, Error> {
-    principal.require(&CARRIERS_MANAGE)?;
+    principal.may_attempt(&CARRIERS_MANAGE)?;
     let draft = AccountDraft {
         name: input.name,
         credentials: input.credentials,
@@ -230,7 +230,7 @@ pub(crate) async fn test_account(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<AccountResponse>, Error> {
-    principal.require(&CARRIERS_MANAGE)?;
+    principal.may_attempt(&CARRIERS_MANAGE)?;
     Ok(Data { data: service.test_account(&tenant, &principal, id).await?.into() })
 }
 

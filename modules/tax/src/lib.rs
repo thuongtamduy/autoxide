@@ -60,7 +60,7 @@ impl Module for TaxModule {
         let navigation =
             Navigation::default().group(NavGroup::new("finance", "Finance", "wallet", 80)).item(
                 NavItem::new("finance.tax", "finance", "Tax", 30)
-                    .permissions(&[crate::permissions::READ]),
+                    .permissions(&[crate::permissions::READ.permission()]),
             );
         Manifest::new(
             "tax",
@@ -75,6 +75,7 @@ impl Module for TaxModule {
         .navigation(navigation)
         // Tách / gộp khách (bước 38).
         .relocation(Relocation::new().by_org(&["tax_profiles"]))
+        .cross_tenant([service::PLATFORM_PACK_EVENT])
         .migrations(migration::all)
         .control_plane_tables([
             "tax_packs",
@@ -113,7 +114,7 @@ impl Module for TaxModule {
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu của trường cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(TaxService {
             control: context.kernel()?,
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
             tables: TablesCache::new(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),

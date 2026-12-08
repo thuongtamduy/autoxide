@@ -47,7 +47,7 @@ pub(crate) fn routes(service: Arc<TaxService>) -> Routes {
 
 /// `tax.read` ở bất kỳ nút nào (dữ liệu luật, không thuộc nút nào).
 fn reader(principal: &Principal) -> Result<(), Error> {
-    principal.require(&READ)
+    principal.may_attempt(&READ)
 }
 
 // Danh sách dữ liệu luật phân trang trong bộ nhớ (`page_of`): bảng thuế là dữ

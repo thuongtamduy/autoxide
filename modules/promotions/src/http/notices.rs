@@ -74,7 +74,7 @@ async fn export_notice(
     Path(id): Path<Uuid>,
     Query(query): Query<ExportQuery>,
 ) -> Result<JsonOrCsv, Error> {
-    principal.require(&COMPLIANCE)?;
+    principal.may_attempt(&COMPLIANCE)?;
     let export = service.notice_export(&tenant, &principal, id).await?;
     Ok(match query.format.unwrap_or_default() {
         ExportFormat::Json => Ok(Data { data: export }),

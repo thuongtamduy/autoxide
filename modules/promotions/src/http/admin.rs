@@ -90,7 +90,7 @@ async fn list_promotions(
     Query(query): Query<PromotionsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PromotionListItem>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let filter = PromotionFilter {
         status: query.status,
@@ -126,7 +126,7 @@ async fn list_promotions(
         (status = 201, description = "Created as a draft.", body = Data<PromotionResponse>, headers(("Location" = String, description = "Path of the promotion."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `promotions.write` (`permission_denied`) or the unit is outside your scope (`org_out_of_scope`).", body = Problem),
-        (status = 422, description = "A value is invalid (see `errors`; shares not adding up to 100% are `promotions.invalid_funding`), or you work in several units and gave no `org_id` (`promotions.org_required`).", body = Problem),
+        (status = 422, description = "A value is invalid (see `errors`; shares not adding up to 100% are `promotions.invalid_funding`), or you work in several units and gave no `org_id` (`org_required`).", body = Problem),
     )
 )]
 async fn create_promotion(
@@ -135,7 +135,7 @@ async fn create_promotion(
     principal: Principal,
     ValidJson(input): ValidJson<PromotionInput>,
 ) -> Result<Created<PromotionResponse>, Error> {
-    principal.require(&WRITE)?;
+    principal.may_attempt(&WRITE)?;
     let view = service.create_promotion(&tenant, &principal, input).await?;
     Ok(Created::new(
         format!("/promotions/promotions/{}", view.row.id),
@@ -165,7 +165,7 @@ async fn get_promotion(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<PromotionResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let view = service.promotion(&tenant, &principal, id).await?;
     Ok(Data { data: PromotionResponse::from(&view) })
 }
@@ -200,7 +200,7 @@ async fn update_promotion(
     Path(id): Path<Uuid>,
     ValidJson(patch): ValidJson<Patch>,
 ) -> Result<Data<PromotionResponse>, Error> {
-    principal.require(&WRITE)?;
+    principal.may_attempt(&WRITE)?;
     let view = service.update_promotion(&tenant, &principal, id, patch.0).await?;
     Ok(Data { data: PromotionResponse::from(&view) })
 }
@@ -236,7 +236,7 @@ async fn delete_promotion(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&WRITE)?;
+    principal.may_attempt(&WRITE)?;
     service.delete_promotion(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -280,7 +280,7 @@ async fn put_translation(
     Path((id, locale)): Path<(Uuid, String)>,
     ValidJson(body): ValidJson<TranslationRequest>,
 ) -> Result<Data<PromotionResponse>, Error> {
-    principal.require(&WRITE)?;
+    principal.may_attempt(&WRITE)?;
     let view =
         service.put_translation(&tenant, &principal, id, &locale, &body.title, &body.terms).await?;
     Ok(Data { data: PromotionResponse::from(&view) })
@@ -321,7 +321,7 @@ async fn put_targets(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<TargetsRequest>,
 ) -> Result<Data<PromotionResponse>, Error> {
-    principal.require(&WRITE)?;
+    principal.may_attempt(&WRITE)?;
     let view = service.put_targets(&tenant, &principal, id, body.targets).await?;
     Ok(Data { data: PromotionResponse::from(&view) })
 }
@@ -362,7 +362,7 @@ async fn put_flash_items(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<FlashItemsRequest>,
 ) -> Result<Data<PromotionResponse>, Error> {
-    principal.require(&WRITE)?;
+    principal.may_attempt(&WRITE)?;
     let view = service.put_flash_items(&tenant, &principal, id, body.items).await?;
     Ok(Data { data: PromotionResponse::from(&view) })
 }
@@ -399,7 +399,7 @@ async fn activation_check(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ChecksResponse>, Error> {
-    principal.require(&PUBLISH)?;
+    principal.may_attempt(&PUBLISH)?;
     let checks = service.activation_check(&tenant, &principal, id).await?;
     Ok(Data { data: ChecksResponse { checks } })
 }
@@ -439,7 +439,7 @@ async fn activate(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ActivatedResponse>, Error> {
-    principal.require(&PUBLISH)?;
+    principal.may_attempt(&PUBLISH)?;
     let activated = service.activate(&tenant, &principal, id).await?;
     Ok(Data {
         data: ActivatedResponse {
@@ -474,7 +474,7 @@ macro_rules! transition_handler {
             principal: Principal,
             Path(id): Path<Uuid>,
         ) -> Result<Data<PromotionResponse>, Error> {
-            principal.require(&PUBLISH)?;
+            principal.may_attempt(&PUBLISH)?;
             let view = service.transition(&tenant, &principal, id, $transition).await?;
             Ok(Data { data: PromotionResponse::from(&view) })
         }
@@ -537,7 +537,7 @@ async fn list_codes(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CodeDto>, Error> {
-    principal.require(&CODES_MANAGE)?;
+    principal.may_attempt(&CODES_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     Ok(service.codes(&tenant, &principal, id, &page).await?.map(|row| CodeDto::from(&row)))
 }
@@ -570,7 +570,7 @@ async fn add_codes(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<NewCodes>,
 ) -> Result<Created<CodesAdded>, Error> {
-    principal.require(&CODES_MANAGE)?;
+    principal.may_attempt(&CODES_MANAGE)?;
     let added = match service.generate_codes(&tenant, &principal, id, &body).await? {
         Generated::Created(rows) => {
             CodesAdded { codes: rows.iter().map(CodeDto::from).collect(), queued: 0 }
@@ -602,7 +602,7 @@ async fn export_codes(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoStore<Download>, Error> {
-    principal.require(&CODES_MANAGE)?;
+    principal.may_attempt(&CODES_MANAGE)?;
     let csv = service.export_codes(&tenant, &principal, id).await?;
     Ok(csv_response(csv, &format!("promotion-{id}-codes.csv")))
 }
@@ -657,7 +657,7 @@ async fn grant_voucher(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<GrantRequest>,
 ) -> Result<Saved<Voucher>, Error> {
-    principal.require(&VOUCHERS_GRANT)?;
+    principal.may_attempt(&VOUCHERS_GRANT)?;
     let granted = service
         .grant_by_hand(&tenant, &principal, id, &body.reason, body.user_id, body.reference)
         .await?;
@@ -696,7 +696,7 @@ async fn versions(
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<VersionDto>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.versions(&tenant, &principal, id, &page).await?;
     Ok(rows.map(|row| VersionDto::from(&row)))
@@ -752,7 +752,7 @@ async fn record_notice(
     Path((id, authority)): Path<(Uuid, String)>,
     ValidJson(body): ValidJson<NoticeRequest>,
 ) -> Result<Data<NoticeResponse>, Error> {
-    principal.require(&COMPLIANCE)?;
+    principal.may_attempt(&COMPLIANCE)?;
     let row = service
         .submit_notice(
             &tenant,

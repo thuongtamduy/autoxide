@@ -797,12 +797,9 @@ async fn so_du_nhieu_khoa_niem_phong_va_tool_mcp() {
         assert_eq!(seal["data"]["total"], 1);
         assert_eq!(seal["data"]["sealed"], 0);
         assert!(seal["data"]["oldest_unsealed_at"].is_string());
-        crate::service::LedgerService::seal_entries(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        crate::service::LedgerService::seal_entries(autoxide_testkit::all_tenants(app.database()))
+            .await
+            .unwrap();
         let (_, seal) = call(app, "GET", &format!("/books/{book}/seal-status"), None).await;
         assert_eq!(seal["data"]["sealed"], 1, "{seal}");
         assert!(seal["data"]["oldest_unsealed_at"].is_null());

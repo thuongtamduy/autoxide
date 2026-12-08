@@ -15,13 +15,13 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Precision, Timestamp};
 use std::collections::HashMap;
 
-use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
-    AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
+    AcceptedBy, Access, AllTenants, Handle, Queries as _, Tenant, TenantKey, Tx,
 };
 use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::CrossTenant;
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use crate::entity::{ChainHead, Entry as EntryRow, Line, Seal};
@@ -139,16 +139,33 @@ where
     Ok(grouped)
 }
 
+/// Lý do xuyên khách của job `ledger.seal_entries`: chuỗi băm niêm phong bút toán của mọi khách, job chạy theo
+/// database (mỗi 10 giây) nên quét bút toán chưa niêm phong của mọi khách trên đó.
+pub(crate) const SEAL: CrossTenant = CrossTenant::new(
+    "ledger.seal_entries",
+    "Seal the new ledger entries of every tenant into the hash chain of their book.",
+);
+
+/// Lý do xuyên khách của bước kiểm `ledger.chain` của `autoxide doctor`: người vận hành kiểm chuỗi băm của mọi khách
+/// trên mọi database (không có khách nào để lọc).
+pub(crate) const DOCTOR_CHAIN: CrossTenant = CrossTenant::new(
+    "ledger.doctor_chain",
+    "Let `autoxide doctor` verify the ledger hash chains of every tenant on every database.",
+);
+
+/// Lý do xuyên khách của bước kiểm `ledger.balances` của `autoxide doctor`: so số dư với các dòng của mọi khách trên
+/// mọi database.
+pub(crate) const DOCTOR_BALANCES: CrossTenant = CrossTenant::new(
+    "ledger.doctor_balances",
+    "Let `autoxide doctor` compare every ledger balance of every tenant on every database with its lines.",
+);
+
 impl LedgerService {
-    /// Niêm phong bút toán chưa niêm phong trên `database` (job `ledger.seal_entries`). Trả số bút
+    /// Niêm phong bút toán chưa niêm phong trên database của `all` (job `ledger.seal_entries`). Trả số bút
     /// toán vừa niêm phong.
-    pub(crate) async fn seal_entries(
-        control: &ControlPlane,
-        database: &Database,
-    ) -> Result<u64, Error> {
+    pub(crate) async fn seal_entries(all: AllTenants<'_>) -> Result<u64, Error> {
         // Job chạy theo database, không theo khách: tìm sổ có bút toán chưa niêm phong của MỌI khách trên database
-        // rồi niêm phong từng sổ — handle quét mọi khách, có lý do (đếm trong số đo của kernel).
-        let all = control.all_tenants_in(database, "seal new ledger entries of every tenant");
+        // rồi niêm phong từng sổ — handle quét mọi khách, lý do [`SEAL`] (đếm trong số đo của kernel).
         let read = all.read();
         let books: Vec<(TenantKey, Uuid)> = read
             .find::<EntryRow>()
@@ -161,7 +178,8 @@ impl LedgerService {
             .await?;
         let mut sealed = 0;
         for (tenant, book) in books {
-            sealed += database
+            // Một transaction ngắn mỗi sổ; xung đột ghi tạm thời (hai worker cùng niêm phong) thì chạy lại sổ đó.
+            sealed += all
                 .write_with_retry(move || async move {
                     let transaction = all.begin_write().await?;
                     let count = seal_book(&transaction, tenant, book).await?;
@@ -347,18 +365,14 @@ where
     Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
 }
 
-/// Kiểm mọi chuỗi trên `database`: (số bút toán đã kiểm, chỗ hỏng đầu tiên, số bút toán chưa
+/// Kiểm mọi chuỗi trên database của `all`: (số bút toán đã kiểm, chỗ hỏng đầu tiên, số bút toán chưa
 /// niêm phong quá [`UNSEALED_WARNING`]).
 pub(crate) async fn check_database(
-    control: &ControlPlane,
-    database: &Database,
+    all: AllTenants<'_>,
 ) -> Result<(u64, Option<String>, u64), Error> {
     // Một bức ảnh nhất quán: niêm phong mới giữa chừng không làm lệch đầu chuỗi với các dấu. Bước kiểm của doctor
-    // đọc chuỗi của MỌI khách trên database nên dùng handle quét mọi khách (có lý do, đếm trong số đo của kernel).
-    let snapshot = control
-        .all_tenants_in(database, "doctor: verify every tenant's ledger hash chain")
-        .begin_snapshot()
-        .await?;
+    // đọc chuỗi của MỌI khách trên database nên dùng handle quét mọi khách (lý do [`DOCTOR_CHAIN`]).
+    let snapshot = all.begin_snapshot().await?;
     let found = check_in(&snapshot).await;
     snapshot.finish().await?;
     found
@@ -397,21 +411,21 @@ where
 
 /// Bước kiểm `ledger.chain` của `autoxide doctor`.
 pub(crate) struct ChainProbe {
-    pub databases: DatabaseRegistry,
-    /// Handle control-plane của `ledger`: mở handle quét mọi khách trên từng database.
-    pub control: ControlPlane,
+    /// Cửa sang khách khác của `ledger`: mọi database của bản cài, quét mọi khách trên từng cái.
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl Probe for ChainProbe {
     async fn probe(&self) -> Finding {
-        let databases = match self.databases.databases().await {
+        let databases = match self.tenants.every_database(&DOCTOR_CHAIN).await {
             Ok(databases) => databases,
             Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
         };
         let (mut checked, mut stale) = (0, 0);
-        for (_, name, database) in databases {
-            match check_database(&self.control, &database).await {
+        for database in databases {
+            let name = database.name();
+            match check_database(database.all_tenants()).await {
                 Ok((count, None, unsealed)) => {
                     checked += count;
                     stale += unsealed;
@@ -440,20 +454,20 @@ impl Probe for ChainProbe {
 
 /// Bước kiểm `ledger.balances` của `autoxide doctor`: số dư cộng dồn khớp tổng các dòng.
 pub(crate) struct BalancesProbe {
-    pub databases: DatabaseRegistry,
-    /// Handle control-plane của `ledger`: mở handle quét mọi khách trên từng database.
-    pub control: ControlPlane,
+    /// Cửa sang khách khác của `ledger`: mọi database của bản cài, quét mọi khách trên từng cái.
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl Probe for BalancesProbe {
     async fn probe(&self) -> Finding {
-        let databases = match self.databases.databases().await {
+        let databases = match self.tenants.every_database(&DOCTOR_BALANCES).await {
             Ok(databases) => databases,
             Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
         };
-        for (_, name, database) in databases {
-            match LedgerService::drifted(&self.control, &database).await {
+        for database in databases {
+            let name = database.name();
+            match LedgerService::drifted(database.all_tenants()).await {
                 Ok(drifted) if drifted.is_empty() => {}
                 Ok(drifted) => {
                     let first: Vec<String> = drifted

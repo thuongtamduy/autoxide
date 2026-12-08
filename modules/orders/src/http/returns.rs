@@ -377,7 +377,7 @@ pub(crate) async fn list_returns(
 ) -> Result<Page<ReturnResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (như `x-permissions`); service còn giới hạn
     // theo phạm vi.
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let filter =
         ReturnFilter { status: query.status, org_id: query.org_id, order_id: query.order_id };
     let page = PageRequest::try_from(page)?;
@@ -472,7 +472,7 @@ pub(crate) async fn transition_return(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<ReturnTransitionRequest>,
 ) -> Result<Data<ReturnResponse>, Error> {
-    principal.require(&crate::permissions::RETURNS_MANAGE)?;
+    principal.may_attempt(&crate::permissions::RETURNS_MANAGE)?;
     let action = return_action(&service, &tenant, &principal, id, body).await?;
     let row = service.transition_return(&tenant, &principal, id, action).await?;
     Ok(Data { data: ReturnResponse::new(row)? })
@@ -658,7 +658,7 @@ pub(crate) async fn order_refunds(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<RefundResponse>, Error> {
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.order_refunds(&tenant, &principal, id, &page).await?;
     let pagination = rows.pagination;

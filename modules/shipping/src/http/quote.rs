@@ -238,7 +238,7 @@ pub(crate) async fn quote(
     principal: Principal,
     ValidJson(body): ValidJson<QuoteBody>,
 ) -> Result<Data<QuoteResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let request = request_of(&service, body).await?;
     let quote = service.quote_for(&tenant, &principal, &request).await?;
     Ok(Data { data: quote.into() })

@@ -180,3 +180,79 @@ async fn tool_vi_voucher_cua_nguoi_dung_chi_tra_voucher_trong_pham_vi() {
     .await
     .unwrap();
 }
+
+/// Lịch hết hạn voucher chạy một lần cho cả database (G20): một lượt quét tìm voucher quá hạn của MỌI khách, rồi đổi
+/// từng khách trong ngữ cảnh của chính khách đó — voucher còn hạn của khách nào cũng giữ nguyên.
+#[tokio::test]
+async fn het_han_voucher_cua_moi_khach_trong_mot_luot_quet() {
+    use crate::entity::voucher;
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::time::{Duration, Timestamp};
+    TestDatabase::run(async |test| {
+        let catalog = Arc::new(super::FakeCatalog::default());
+        let app = autoxide_testkit::TestApp::builder(test)
+            .multi_tenant()
+            .tenant("a")
+            .tenant("b")
+            .provide::<dyn autoxide_catalog::api::Catalog>(catalog.clone())
+            .provide::<dyn autoxide_catalog::api::CatalogExtensions>(catalog)
+            .provide::<dyn autoxide_notifications::api::Notifier>(Arc::new(
+                super::FakeNotifier::default(),
+            ))
+            .provide::<dyn autoxide_compliance::api::ConsentLedger>(Arc::new(
+                super::FakeConsentLedger::new(),
+            ))
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let now = Timestamp::now();
+        let mut seeded = Vec::new();
+        for slug in ["a", "b"] {
+            let tenant = app.tenant(slug).await.unwrap();
+            let row = |expires_at: Timestamp| voucher::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                promotion_id: Uuid::now_v7(),
+                holder_user_id: Some(Uuid::now_v7()),
+                status: "available".to_owned(),
+                source: "manual".to_owned(),
+                source_ref: String::new(),
+                valid_from: now - Duration::from_hours(48),
+                expires_at,
+                issued_at: now - Duration::from_hours(48),
+                used_order_id: None,
+                updated_at: now - Duration::from_hours(48),
+            };
+            let (old, fresh) =
+                (row(now - Duration::from_hours(1)), row(now + Duration::from_hours(24)));
+            let write = tenant.db().begin_write().await.unwrap();
+            write.insert(old.clone()).exec().await.unwrap();
+            write.insert(fresh.clone()).exec().await.unwrap();
+            write.commit().await.unwrap();
+            seeded.push((tenant, old.id, fresh.id));
+        }
+        #[derive(serde::Serialize)]
+        struct ExpireNow {}
+        impl autoxide_kernel::job::Job for ExpireNow {
+            const KIND: &'static str = crate::jobs::EXPIRE_VOUCHERS;
+        }
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        autoxide_kernel::job::JobQueue::new("promotions")
+            .enqueue_database(&write, &ExpireNow {}, Default::default())
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
+        for (tenant, old, fresh) in seeded {
+            let rows = tenant.db().read().find::<voucher::Model>().all().await.unwrap();
+            // Mỗi khách chỉ thấy hai voucher của mình.
+            assert_eq!(rows.len(), 2, "{rows:?}");
+            let status = |id: Uuid| rows.iter().find(|row| row.id == id).unwrap().status.clone();
+            assert_eq!(status(old), "expired", "tenant {}", tenant.id().as_uuid());
+            assert_eq!(status(fresh), "available", "tenant {}", tenant.id().as_uuid());
+        }
+    })
+    .await
+    .unwrap();
+}

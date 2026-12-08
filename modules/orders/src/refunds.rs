@@ -18,7 +18,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use autoxide_ledger::api::NewRefund;
@@ -496,8 +496,7 @@ impl OrdersService {
         let mut sent = 0;
         for ((tenant_id, id), before) in due {
             // Một khách lỗi (vd đã gỡ khỏi danh bạ) không chặn cả lô.
-            let tenant = match self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await
-            {
+            let tenant = match self.open_swept(tenant_id, &crate::jobs::SWEEP_REFUNDS).await {
                 Ok(tenant) => tenant,
                 Err(error) => {
                     tracing::warn!(refund_id = %id, code = error.code(), "refund's tenant not available; skipped");
@@ -836,11 +835,10 @@ impl OrdersService {
         reason: String,
         reference: String,
     ) -> Result<Submitted<Refund>, Error> {
-        principal.require(&crate::permissions::REFUND)?;
+        principal.may_attempt(&crate::permissions::REFUND)?;
         let row = self.order(tenant, order_id).await?;
-        let target = autoxide_kernel::access::OrgTarget::new(
+        let target = autoxide_kernel::access::OrgTarget::unowned(
             autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id),
-            None,
         );
         principal.require_at(&tenant.db().read(), &crate::permissions::REFUND, target).await?;
         let request = RefundRequest {

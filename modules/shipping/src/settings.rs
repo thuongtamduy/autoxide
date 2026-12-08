@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{AcceptedBy, Col, Executor, Queries, Tenant, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::MethodKind;
@@ -100,42 +100,15 @@ pub(crate) fn method_name(names: &str, locale: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Nút của bản ghi mới khi người tạo không nêu: gốc nếu họ có `permission` cho cả khách; nút
-/// duy nhất nếu mọi grant ở một nút; nhiều nút thì phải chọn.
-pub(crate) fn default_org(
-    tenant: &TenantContext,
-    principal: &Principal,
-    permission: &Permission,
-) -> Result<OrgId, Error> {
-    let grants = principal.grants(permission);
-    if grants.is_empty() || grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-        return Ok(root_of(tenant.id()));
-    }
-    let first = grants[0].org;
-    if grants.iter().all(|grant| grant.org == first) {
-        return Ok(first);
-    }
-    Err(Error::new(
-        ErrorKind::Validation,
-        "shipping.org_required",
-        "You work in several organization units: give `org_id`.",
-    )
-    .with_field(FieldError::new(
-        "org_id",
-        "required",
-        "you work in several organization units: choose one",
-    )))
-}
-
 /// Đọc bản ghi thuộc nút `org`: không phủ thì báo như không có.
 pub(crate) async fn readable<D: Executor>(
     principal: &Principal,
     connection: &D,
-    permission: &Permission,
+    permission: &ScopedPermission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
-    let target = OrgTarget::new(OrgId::from_uuid(org), None);
+    let target = OrgTarget::unowned(OrgId::from_uuid(org));
     match principal.require_at(connection, permission, target).await {
         Err(error) if error.code() == "org_out_of_scope" => Err(not_found()),
         other => other,
@@ -146,13 +119,13 @@ pub(crate) async fn readable<D: Executor>(
 pub(crate) async fn writable<D: Executor>(
     principal: &Principal,
     transaction: &D,
-    permission: &Permission,
+    permission: &ScopedPermission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
     readable(principal, transaction, permission, org, not_found).await?;
     principal
-        .require_write_at(transaction, permission, OrgTarget::new(OrgId::from_uuid(org), None))
+        .require_write_at(transaction, permission, OrgTarget::unowned(OrgId::from_uuid(org)))
         .await
 }
 
@@ -161,7 +134,7 @@ pub(crate) async fn writable<D: Executor>(
 pub(crate) async fn writable_now(
     principal: &Principal,
     tenant: &TenantContext,
-    permission: &Permission,
+    permission: &ScopedPermission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
@@ -176,7 +149,7 @@ pub(crate) async fn writable_now(
 pub(crate) async fn require_write_now(
     principal: &Principal,
     tenant: &TenantContext,
-    permission: &Permission,
+    permission: &ScopedPermission,
     target: OrgTarget,
 ) -> Result<(), Error> {
     let check = tenant.db().begin_write().await?;
@@ -339,7 +312,7 @@ impl ShippingService {
     ) -> Result<ZoneView, Error> {
         let org = match org {
             Some(org) => org,
-            None => default_org(tenant, principal, &SETTINGS_MANAGE)?.as_uuid(),
+            None => principal.default_unit(&SETTINGS_MANAGE)?.as_uuid(),
         };
         let mut problems = Vec::new();
         let name = name.trim().to_owned();
@@ -351,7 +324,7 @@ impl ShippingService {
             .require_write_at(
                 &transaction,
                 &SETTINGS_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(org), None),
+                OrgTarget::unowned(OrgId::from_uuid(org)),
             )
             .await?;
         let at = now();

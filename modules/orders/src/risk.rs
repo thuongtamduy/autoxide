@@ -232,7 +232,7 @@ impl OrdersService {
     }
 
     fn require_risk(principal: &Principal) -> Result<(), Error> {
-        principal.require(&RISK_MANAGE)
+        principal.may_attempt(&RISK_MANAGE)
     }
 
     /// Khoá liên hệ của `phone` (422 khi không phải số điện thoại).
@@ -281,7 +281,7 @@ impl OrdersService {
         rule: NewRule,
     ) -> Result<CodRule, Error> {
         Self::require_risk(principal)?;
-        let target = autoxide_kernel::access::OrgTarget::new(rule.org_id, None);
+        let target = autoxide_kernel::access::OrgTarget::unowned(rule.org_id);
         principal.require_at(&tenant.db().read(), &RISK_MANAGE, target).await?;
         let mut problems = Vec::new();
         if !(1..=1000).contains(&rule.min_orders) {
@@ -340,7 +340,7 @@ impl OrdersService {
             .one()
             .await?
             .ok_or_else(errors::cod_rule_not_found)?;
-        let target = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(found.org_id), None);
+        let target = autoxide_kernel::access::OrgTarget::unowned(OrgId::from_uuid(found.org_id));
         principal.require_at(&db.read(), &RISK_MANAGE, target).await?;
         let at = now();
         if found.effective_to.is_some_and(|to| to <= at) {

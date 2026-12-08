@@ -491,13 +491,21 @@ async fn cleanup(retention_days: u32, sweep: AllTenants<'_>, at: Timestamp) -> R
 /// Loại job dọn hằng ngày.
 pub(crate) const CLEANUP: &str = "mail.bounces_cleanup";
 
+/// Thời hạn giữ là một cấu hình cho cả máy chủ và lịch dọn chạy theo database (không có khách): xoá dòng quá hạn của
+/// mọi khách trên database đó, lúc module bật cũng như lúc tắt.
+pub(crate) const SWEEP_RETENTION: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "mail.bounces_retention",
+        "Delete the bounce records (email addresses) of every tenant past the retention period.",
+    );
+
 /// Job dọn sổ dội theo thời hạn giữ.
 pub(crate) struct Cleanup(pub Arc<Bounces>);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("mail bounce records past retention, every tenant");
+        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         let deleted = self.0.cleanup(sweep, now()).await?;
         tracing::info!(deleted, "mail bounce records past their retention deleted");
         Ok(())
@@ -511,7 +519,7 @@ pub(crate) struct DormantCleanup(pub u32);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantCleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("mail bounce records past retention (module turned off)");
+        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         let deleted = cleanup(self.0, sweep, now()).await?;
         tracing::info!(
             deleted,

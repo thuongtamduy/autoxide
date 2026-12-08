@@ -55,6 +55,17 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     (app, Tree { x, y })
 }
 
+/// Chạy bước kiểm `ledger.<name>` của `autoxide doctor` như app thật dựng (cửa sang khách khác của `ledger`).
+async fn doctor(app: &TestApp, name: &str) -> autoxide_kernel::unstable::doctor::Finding {
+    let (_, check) = app
+        .modules()
+        .checks()
+        .into_iter()
+        .find(|(module, check)| *module == "ledger" && check.name == name)
+        .unwrap();
+    check.run().await
+}
+
 fn ledger(app: &TestApp) -> Arc<dyn Ledger> {
     app.api::<dyn Ledger>().unwrap()
 }
@@ -210,13 +221,10 @@ async fn ghi_dong_thoi_mot_tai_khoan_so_du_chinh_xac() {
         assert_eq!(balance_of(&app, &tenant, "cash.bank").await, expected);
         assert_eq!(balance_of(&app, &tenant, "revenue.sales").await, expected);
         assert!(
-            LedgerService::drifted(
-                &autoxide_testkit::control_plane(app.database(), "ledger"),
-                app.database()
-            )
-            .await
-            .unwrap()
-            .is_empty()
+            LedgerService::drifted(autoxide_testkit::all_tenants(app.database()))
+                .await
+                .unwrap()
+                .is_empty()
         );
     })
     .await
@@ -568,12 +576,7 @@ async fn doctor_phat_hien_so_du_lech_voi_dong() {
             .post(&tenant, Actor::system(), transfer("cash.bank", "revenue.sales", 100, "A"))
             .await
             .unwrap();
-        let probe = chain::BalancesProbe {
-            databases: app.registry().clone(),
-            control: autoxide_testkit::control_plane(app.database(), "ledger"),
-        };
-        use autoxide_kernel::unstable::doctor::Probe as _;
-        let finding = format!("{:?}", probe.probe().await);
+        let finding = format!("{:?}", doctor(&app, "balances").await);
         assert!(finding.contains("Ok"), "{finding}");
         let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         raw.update::<Balance>()
@@ -582,14 +585,10 @@ async fn doctor_phat_hien_so_du_lech_voi_dong() {
             .await
             .unwrap();
         raw.commit().await.unwrap();
-        let drifted = LedgerService::drifted(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        let drifted =
+            LedgerService::drifted(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         assert_eq!(drifted.len(), 2);
-        let finding = format!("{:?}", probe.probe().await);
+        let finding = format!("{:?}", doctor(&app, "balances").await);
         assert!(finding.contains("differ from their lines"), "{finding}");
     })
     .await
@@ -616,50 +615,30 @@ async fn chuoi_bam_phat_hien_sua_va_xoa() {
             ids.push(posted.id);
         }
         assert_eq!(
-            LedgerService::seal_entries(
-                &autoxide_testkit::control_plane(app.database(), "ledger"),
-                app.database()
-            )
-            .await
-            .unwrap(),
+            LedgerService::seal_entries(autoxide_testkit::all_tenants(app.database()))
+                .await
+                .unwrap(),
             3
         );
         assert_eq!(
-            LedgerService::seal_entries(
-                &autoxide_testkit::control_plane(app.database(), "ledger"),
-                app.database()
-            )
-            .await
-            .unwrap(),
+            LedgerService::seal_entries(autoxide_testkit::all_tenants(app.database()))
+                .await
+                .unwrap(),
             0
         );
-        let (checked, broken, stale) = chain::check_database(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        let (checked, broken, stale) =
+            chain::check_database(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         assert_eq!((checked, broken, stale), (3, None, 0));
         // Sửa một dòng của bút toán thứ hai.
         let bump = |delta: i64| bump_line(&app, ids[1], delta);
         bump(1).await;
-        let (_, broken, _) = chain::check_database(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        let (_, broken, _) =
+            chain::check_database(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         let broken = broken.unwrap();
         assert!(broken.contains("#2") && broken.contains("changed"), "{broken}");
         bump(-1).await;
         assert_eq!(
-            chain::check_database(
-                &autoxide_testkit::control_plane(app.database(), "ledger"),
-                app.database()
-            )
-            .await
-            .unwrap()
-            .1,
+            chain::check_database(autoxide_testkit::all_tenants(app.database())).await.unwrap().1,
             None
         );
         // Xoá bút toán cuối.
@@ -667,20 +646,11 @@ async fn chuoi_bam_phat_hien_sua_va_xoa() {
         raw.delete::<Line>().filter(Line::ENTRY_ID.eq(ids[2])).exec().await.unwrap();
         raw.delete::<EntryRow>().filter(EntryRow::ID.eq(ids[2])).exec().await.unwrap();
         raw.commit().await.unwrap();
-        let (_, broken, _) = chain::check_database(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        let (_, broken, _) =
+            chain::check_database(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         assert!(broken.unwrap().contains("deleted"));
         // Bước kiểm của doctor báo hỏng.
-        use autoxide_kernel::unstable::doctor::Probe as _;
-        let probe = chain::ChainProbe {
-            databases: app.registry().clone(),
-            control: autoxide_testkit::control_plane(app.database(), "ledger"),
-        };
-        let finding = format!("{:?}", probe.probe().await);
+        let finding = format!("{:?}", doctor(&app, "chain").await);
         assert!(finding.contains("deleted"), "{finding}");
     })
     .await
@@ -698,12 +668,7 @@ async fn chuoi_bam_khong_phu_thuoc_tenant_id() {
             .await
             .unwrap()
             .into_inner();
-        LedgerService::seal_entries(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        LedgerService::seal_entries(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         // Chuyển sổ sang khách khác (như tách khách ở bước 38): chuỗi vẫn nguyên.
         let moved = Uuid::now_v7();
         // Lớp `db` không cho đổi `tenant_id` (`TenantKey` không `Settable`): SQL tay trên handle quét mọi khách của test.
@@ -935,12 +900,7 @@ async fn danh_sach_ky_kem_so_but_toan_va_so_da_niem_phong() {
             counts(&listed),
             [("2026-01-01".to_owned(), 2, 0), ("2026-02-01".to_owned(), 1, 0)]
         );
-        LedgerService::seal_entries(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        LedgerService::seal_entries(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         let (_, listed) = call(&app, "GET", &uri, "acct", None).await;
         assert_eq!(
             counts(&listed),
@@ -977,12 +937,7 @@ async fn kiem_chuoi_bam_cua_so_theo_yeu_cau() {
                 .into_inner();
             ids.push((posted.id, posted.book_id));
         }
-        LedgerService::seal_entries(
-            &autoxide_testkit::control_plane(app.database(), "ledger"),
-            app.database(),
-        )
-        .await
-        .unwrap();
+        LedgerService::seal_entries(autoxide_testkit::all_tenants(app.database())).await.unwrap();
         let uri = format!("/books/{}/integrity", ids[0].1);
         let (status, check) = call(&app, "GET", &uri, "acct", None).await;
         assert_eq!(status, StatusCode::OK, "{check}");
