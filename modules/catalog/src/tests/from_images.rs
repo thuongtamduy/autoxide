@@ -76,6 +76,10 @@ async fn shoes(app: &TestApp) -> String {
     let (status, saved) =
         call(app, "PUT", &format!("/categories/{category}/attributes"), "boss", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, listed) =
+        call(app, "GET", &format!("/categories/{category}/attributes"), "boss", None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["data"].as_array().map(Vec::len), Some(2), "{listed}");
     category
 }
 
