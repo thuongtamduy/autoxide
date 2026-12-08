@@ -254,8 +254,9 @@ pub const HSTS_DEFAULT_SECONDS: u64 = 31_536_000;
 
 pub const REQUEST_LOG_DAYS: Setting = Setting::new(
     "AUTOXIDE_REQUEST_LOG_DAYS",
-    "Days the per-tenant log of signed-in API and MCP calls is kept (0 to 365); `0` turns the \
-     log off. No bodies, tokens or query strings are logged.",
+    "Days the per-tenant log of signed-in API and MCP calls is kept (0 to 365); expired rows are \
+     deleted at startup and every hour. `0` turns the log off and deletes the rows logged before at \
+     startup. No bodies, tokens or query strings are logged.",
 )
 .with_default("14");
 
