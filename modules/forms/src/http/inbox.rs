@@ -375,7 +375,7 @@ pub(crate) async fn get_email_data(
     Query(query): Query<EmailQuery>,
 ) -> Result<Data<EmailDataResponse>, Error> {
     // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
-    principal.require(&crate::permissions::FORMS_EXPORT)?;
+    principal.may_attempt(&crate::permissions::FORMS_EXPORT)?;
     let found = service.submissions_of_email(&tenant, &principal, query.email()?).await?;
     let email = autoxide_kernel::unstable::email::normalize(query.email()?);
     let submissions = found.into_iter().map(SubmissionResponse::from).collect();
@@ -407,7 +407,7 @@ pub(crate) async fn delete_email_data(
     Query(query): Query<EmailQuery>,
 ) -> Result<Data<ErasedResponse>, Error> {
     // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
-    principal.require(&crate::permissions::FORMS_EXPORT)?;
+    principal.may_attempt(&crate::permissions::FORMS_EXPORT)?;
     let deleted = service.erase_email(&tenant, &principal, query.email()?).await?;
     Ok(Data { data: ErasedResponse { deleted } })
 }

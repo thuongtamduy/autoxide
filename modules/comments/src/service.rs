@@ -24,7 +24,7 @@ use autoxide_kernel::unstable::access::PostingVerification;
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::resource::ResourceDirectory;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use serde::{Deserialize, Serialize};
 
@@ -37,8 +37,9 @@ use crate::entity::{comment, profile, target};
 pub(crate) const MODULE: &str = "comments";
 
 pub(crate) struct CommentsService {
-    /// Sổ database: endpoint nhận token trong link tìm khách từ token.
-    pub(crate) databases: DatabaseRegistry,
+    /// Cửa sang khách khác (lý do ở `cross_tenant.rs`): endpoint nhận token trong link tìm khách từ token, job dọn
+    /// mở khách của từng dòng quét được.
+    pub(crate) tenants: TenantDirectory,
     pub(crate) outbox: Outbox,
     pub(crate) guard: Arc<SpamGuard>,
     pub(crate) secret: SecretKey,
@@ -56,7 +57,7 @@ pub(crate) struct CommentsService {
 
 /// Thứ service cần từ kernel và module khác.
 pub(crate) struct Parts {
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     pub guard: Arc<SpamGuard>,
     pub secret: SecretKey,
@@ -71,7 +72,7 @@ pub(crate) struct Parts {
 impl CommentsService {
     pub(crate) fn new(parts: Parts, config: CommentsConfig) -> Self {
         CommentsService {
-            databases: parts.databases,
+            tenants: parts.tenants,
             outbox: parts.outbox,
             guard: parts.guard,
             secret: parts.secret,

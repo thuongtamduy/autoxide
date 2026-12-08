@@ -686,7 +686,7 @@ async fn hai_khach_cung_email_cung_key_token_mang_khach() {
             .build()
             .await
             .unwrap();
-        let h = service_in(test, config(), app.registry().clone()).await;
+        let h = service_in(test, config(), app.tenant_directory(&crate::testing::manifest())).await;
         let other = app.tenant("other").await.unwrap();
         let other_id = other.id().as_uuid().simple().to_string();
         let o = crate::testing::Harness { tenant: other, ..h.clone() };

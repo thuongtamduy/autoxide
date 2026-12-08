@@ -12,6 +12,7 @@ mod consents;
 mod dormant;
 mod sending;
 mod subscribe;
+mod sweep;
 
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;

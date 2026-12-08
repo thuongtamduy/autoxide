@@ -19,14 +19,13 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::antispam::SpamGuard;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
@@ -68,15 +67,13 @@ pub(crate) enum Expired {
 
 pub(crate) struct Cleanup {
     pub service: Arc<CommentsService>,
-    /// Sổ database: tra ngữ cảnh của từng khách có dữ liệu trên database của job.
-    pub databases: DatabaseRegistry,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("comments retention sweep");
-        self.service.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        self.service.cleanup(all, now()).await.map(|_| ())
     }
 }
 
@@ -85,7 +82,8 @@ impl JobHandler for Cleanup {
 /// nếu có (nonce không chứa dữ liệu cá nhân).
 pub(crate) struct DormantCleanup {
     pub config: CommentsConfig,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của module tắt: mở khách của từng dòng quét được.
+    pub tenants: TenantDirectory,
     pub guard: Option<Arc<SpamGuard>>,
 }
 
@@ -95,18 +93,21 @@ impl JobHandler for DormantCleanup {
         let tokens = OneTimeTokens::new(MODULE);
         let sweep = Sweep {
             config: &self.config,
+            tenants: &self.tenants,
             tokens: &tokens,
             guard: self.guard.as_deref(),
             outbox: None,
         };
-        let all = job.all_tenants("comments retention sweep (module turned off)");
-        sweep.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        sweep.cleanup(all, now()).await.map(|_| ())
     }
 }
 
 /// Thứ việc dọn theo hạn cần: của service khi module bật, của phần "nghỉ" khi tắt.
 pub(crate) struct Sweep<'a> {
     pub config: &'a CommentsConfig,
+    /// Mở khách của từng dòng đích quét được (lý do `comments.cleanup`).
+    pub tenants: &'a TenantDirectory,
     pub tokens: &'a OneTimeTokens,
     /// Dọn nonce của bộ chống spam; thiếu thì bỏ qua.
     pub guard: Option<&'a SpamGuard>,
@@ -119,32 +120,29 @@ impl CommentsService {
     pub(crate) fn sweep(&self) -> Sweep<'_> {
         Sweep {
             config: &self.config,
+            tenants: &self.tenants,
             tokens: &self.tokens,
             guard: Some(&self.guard),
             outbox: Some(&self.outbox),
         }
     }
 
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
-    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
+    /// Dọn database của `all` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của database của job (`JobContext::sweep_all_tenants`).
     pub(crate) async fn cleanup(
         &self,
-        databases: &DatabaseRegistry,
-        database: &Database,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        self.sweep().cleanup(databases, database, all, now).await
+        self.sweep().cleanup(all, now).await
     }
 }
 
 impl Sweep<'_> {
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
-    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
+    /// Dọn database của `all` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của database của job (`JobContext::sweep_all_tenants`).
     pub(crate) async fn cleanup(
         &self,
-        databases: &DatabaseRegistry,
-        database: &Database,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
@@ -164,7 +162,11 @@ impl Sweep<'_> {
             .await?;
         for (id,) in tenants {
             let id = id.as_uuid();
-            match databases.tenant(TenantId::from_uuid(id)).await {
+            match self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(id), &crate::cross_tenant::CLEANUP)
+                .await
+            {
                 Ok(tenant) => self.expire_tenant(&tenant, before, &mut cleaned).await?,
                 // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
                 Err(error) => {
@@ -224,9 +226,12 @@ impl Sweep<'_> {
         }
         self.tokens.purge(&write, now).await?;
         write.commit().await?;
+        // Bộ đếm quá một ngày (kernel tự dọn sau 25 giờ; ở đây sớm hơn một giờ), transaction riêng của lượt quét.
+        let write = all.begin_write().await?;
         Throttle::new(MODULE, 1, Duration::from_secs(3600))?
-            .purge(database, now - autoxide_kernel::time::Duration::from_hours(24))
+            .purge(&write, now - autoxide_kernel::time::Duration::from_hours(24))
             .await?;
+        write.commit().await?;
         if cleaned != Cleaned::default() {
             tracing::info!(
                 deleted = cleaned.deleted,

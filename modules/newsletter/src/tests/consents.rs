@@ -210,3 +210,43 @@ async fn ban_tin_ca_nhan_hoa_moi_nguoi_nhan() {
     .await
     .unwrap();
 }
+
+/// Đồng bộ phần còn sót (job `newsletter.backfill_consents`, lý do đã khai) đọc bản vừa commit: người vừa huỷ khi sổ
+/// đang lỗi không được ghi "đồng ý" từ bản sao trễ còn thấy họ `confirmed`.
+#[tokio::test]
+async fn backfill_doc_ban_moi_nhat_khong_ghi_dong_y_vua_huy() {
+    use autoxide_kernel::job::{JobContext, JobHandler};
+    TestDatabase::run(async |test| {
+        let (h, ledger) = harness(test).await;
+        let weekly = list(&h, "weekly", false).await;
+        ledger.set_failing(true);
+        import(&h, weekly.row.id, &["an@example.com".to_owned()]).await;
+        let row = subscriptions(&h.database).await.remove(0);
+        assert_eq!((row.status.as_str(), row.ledger_state.as_str()), ("confirmed", ""));
+        // Bản sao dừng ở đây: còn thấy `confirmed`.
+        test.freeze_reads(&h.database).await.unwrap();
+        let change = crate::audience::subscribers::SubscriberChange {
+            unsubscribe_list_ids: vec![weekly.row.id],
+            ..crate::audience::subscribers::SubscriberChange::default()
+        };
+        h.service
+            .update_subscriber(&h.tenant, &admin(), row.subscriber_id, change, None)
+            .await
+            .unwrap();
+        ledger.set_failing(false);
+
+        let job = JobContext::for_database(
+            h.database.clone(),
+            crate::consents::BACKFILL,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&crate::testing::manifest());
+        crate::consents::Backfill(h.service.clone()).run(&job).await.unwrap();
+        let key = crate::consents::consent_key(weekly.row.id);
+        assert_ne!(ledger.state_of(&email("an@example.com"), &key).as_deref(), Some("granted"));
+        assert!(ledger.source_refs().is_empty(), "{:?}", ledger.source_refs());
+    })
+    .await
+    .unwrap();
+}

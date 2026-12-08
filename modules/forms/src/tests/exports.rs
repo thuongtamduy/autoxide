@@ -332,8 +332,7 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
         FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
         let cleaned = service
             .cleanup(
-                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                &database,
+                &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                 autoxide_testkit::all_tenants(&database),
                 now() + Duration::from_hours(23),
             )
@@ -342,8 +341,7 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
         assert_eq!(cleaned.exports, 0);
         let cleaned = service
             .cleanup(
-                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                &database,
+                &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                 autoxide_testkit::all_tenants(&database),
                 now() + Duration::from_hours(25),
             )

@@ -8,6 +8,7 @@
 
 mod blocks;
 mod config;
+mod cross_tenant;
 mod entity;
 mod events;
 mod forms;
@@ -66,8 +67,8 @@ impl Module for FormsModule {
             .item(
                 NavItem::new("marketing.forms", "marketing", "Forms", 20)
                     .permissions(&[
-                        crate::permissions::FORMS_READ,
-                        crate::permissions::FORMS_EXPORT,
+                        crate::permissions::FORMS_READ.permission(),
+                        crate::permissions::FORMS_EXPORT.permission(),
                     ])
                     .counter("forms.new_submissions"),
             );
@@ -99,6 +100,7 @@ impl Module for FormsModule {
         .permissions(permissions::all())
         .events(events::with_activity())
         .retention(self.retention())
+        .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
         // Khối cho trang dựng bằng khối (bước 67): hạng thử nghiệm, khai trong `unstable`.
         .unstable(|unstable| unstable.blocks(blocks::all()))
@@ -134,7 +136,7 @@ impl Module for FormsModule {
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             sensitive: context.require::<autoxide_kernel::privacy::SensitiveReads>()?,
         };
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
+        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         let service = Arc::new(FormsService::new(parts, config));
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
@@ -157,7 +159,7 @@ impl Module for FormsModule {
         ))?;
         context.job(JobRegistration::new(
             retention::CLEANUP,
-            Arc::new(retention::Cleanup { service: service.clone(), databases }),
+            Arc::new(retention::Cleanup { service: service.clone(), tenants }),
         ))?;
         context.job(JobRegistration::new(
             submissions::exports::EXPORT,
@@ -182,7 +184,7 @@ impl Module for FormsModule {
                 retention::CLEANUP,
                 Arc::new(retention::DormantCleanup {
                     config: config.clone(),
-                    databases: context.tenancy(),
+                    tenants: context.tenants(),
                     guard: context.api::<autoxide_kernel::unstable::antispam::SpamGuard>(),
                     settings: context.api::<dyn autoxide_kernel::tenancy::TenantSettings>(),
                 }),
@@ -239,6 +241,12 @@ pub(crate) mod testing {
 
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
+
+    /// Manifest của module (lý do xuyên khách mà sổ khách của test nhận, như lúc chạy thật).
+    pub fn manifest() -> autoxide_kernel::module::Manifest {
+        use autoxide_kernel::module::Module as _;
+        crate::FormsModule::default().manifest()
+    }
 
     use std::sync::Arc;
     use std::time::Duration;

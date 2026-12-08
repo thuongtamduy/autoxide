@@ -15,7 +15,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
@@ -23,7 +22,7 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::throttle::Throttle;
 use uuid::Uuid;
 
@@ -49,24 +48,25 @@ pub(crate) struct Cleaned {
 
 pub(crate) struct Cleanup {
     pub service: Arc<FormsService>,
-    /// Sổ database: tra ngữ cảnh của từng khách có dữ liệu trên database của job.
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác: mở khách của từng dòng quét được (lý do `forms.cleanup`).
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("forms retention sweep");
-        self.service.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        self.service.cleanup(&self.tenants, all, now()).await.map(|_| ())
     }
 }
 
 /// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
-/// lúc bật, không có service — không ghi event (không ai giao event của module tắt), kho file đọc lúc chạy từ sổ
-/// database (kho của `files` đang bật hay `files` "nghỉ"), cấu hình theo khách và bộ chống spam của kernel nếu có.
+/// lúc bật, không có service — không ghi event (không ai giao event của module tắt), kho file chung đọc lúc chạy qua
+/// cửa sang khách khác (kho của `files` đang bật hay `files` "nghỉ"), cấu hình theo khách và bộ chống spam của kernel nếu có.
 pub(crate) struct DormantCleanup {
     pub config: FormsConfig,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của module tắt: khách của từng dòng quét được, kho file chung.
+    pub tenants: TenantDirectory,
     pub guard: Option<Arc<SpamGuard>>,
     pub settings: Option<Arc<dyn TenantSettings>>,
 }
@@ -79,10 +79,10 @@ impl JobHandler for DormantCleanup {
             settings: self.settings.as_deref(),
             guard: self.guard.as_deref(),
             outbox: None,
-            storage: self.databases.shared_storage(),
+            storage: self.tenants.shared_file_store(&crate::cross_tenant::CLEANUP)?,
         };
-        let all = job.all_tenants("forms retention sweep (module turned off)");
-        sweep.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        sweep.cleanup(&self.tenants, all, now()).await.map(|_| ())
     }
 }
 
@@ -111,26 +111,24 @@ impl FormsService {
         }
     }
 
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
-    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
+    /// Dọn database của `all` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của database của job (`JobContext::sweep_all_tenants`); `tenants` mở khách của từng dòng quét được.
     pub(crate) async fn cleanup(
         &self,
-        databases: &DatabaseRegistry,
-        database: &Database,
+        tenants: &TenantDirectory,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        self.sweep().cleanup(databases, database, all, now).await
+        self.sweep().cleanup(tenants, all, now).await
     }
 }
 
 impl Sweep<'_> {
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
-    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
+    /// Dọn database của `all` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của database của job (`JobContext::sweep_all_tenants`); `tenants` mở khách của từng dòng quét được.
     pub(crate) async fn cleanup(
         &self,
-        databases: &DatabaseRegistry,
-        database: &Database,
+        tenants: &TenantDirectory,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
@@ -138,7 +136,7 @@ impl Sweep<'_> {
         // Khách có form hay bản xuất trên database này (quét cả database, qua index có
         // `tenant_id` đứng đầu).
         let read = all.read();
-        let mut tenants: BTreeSet<Uuid> = read
+        let mut found: BTreeSet<Uuid> = read
             .find::<form::Model>()
             .select((form::Model::TENANT_ID,))
             .group_by(form::Model::TENANT_ID)
@@ -147,7 +145,7 @@ impl Sweep<'_> {
             .into_iter()
             .map(|(id,): (TenantKey,)| id.as_uuid())
             .collect();
-        tenants.extend(
+        found.extend(
             read.find::<export::Model>()
                 .select((export::Model::TENANT_ID,))
                 .group_by(export::Model::TENANT_ID)
@@ -159,8 +157,11 @@ impl Sweep<'_> {
         // Một khách lỗi (vd thiếu kho file khi module tắt) không chặn các khách sau và phần quét cả database; báo lỗi
         // đầu tiên ở cuối để job được thử lại.
         let mut failed = None;
-        for id in tenants {
-            match databases.tenant(TenantId::from_uuid(id)).await {
+        for id in found {
+            match tenants
+                .open_other_tenant(TenantId::from_uuid(id), &crate::cross_tenant::CLEANUP)
+                .await
+            {
                 Ok(tenant) => {
                     if let Err(error) = self.cleanup_tenant(&tenant, now, &mut cleaned).await {
                         tracing::warn!(tenant_id = %id, code = error.code(), "forms cleanup failed for a tenant");
@@ -201,9 +202,12 @@ impl Sweep<'_> {
             guard.purge_nonces(&write, "forms").await?;
         }
         write.commit().await?;
+        // Bộ đếm quá một ngày (kernel tự dọn sau 25 giờ; ở đây sớm hơn một giờ), transaction riêng của lượt quét.
+        let write = all.begin_write().await?;
         Throttle::new("forms", 1, Duration::from_secs(3600))?
-            .purge(database, now - autoxide_kernel::time::Duration::from_hours(24))
+            .purge(&write, now - autoxide_kernel::time::Duration::from_hours(24))
             .await?;
+        write.commit().await?;
         if cleaned != Cleaned::default() {
             tracing::info!(
                 spam = cleaned.spam,
@@ -231,7 +235,8 @@ impl Sweep<'_> {
             - autoxide_kernel::time::Duration::from_hours(
                 24 * (i64::from(self.config.spam_retention_days)),
             );
-        let forms = tenant.db().read().find::<form::Model>().all().await?;
+        // Bản vừa commit: thời hạn giữ của form quyết bài nào bị xoá (bản sao trễ có thể còn thời hạn cũ, ngắn hơn).
+        let forms = tenant.db().read_latest().find::<form::Model>().all().await?;
         let default_days = self.retention_days(tenant).await?;
         for form in &forms {
             cleaned.spam += self

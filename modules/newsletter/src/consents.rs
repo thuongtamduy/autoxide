@@ -161,7 +161,8 @@ impl NewsletterService {
         if self.consents.is_none() {
             return Ok(0);
         }
-        let read = tenant.db().read();
+        // Bản vừa commit (gọi ngay sau commit; trạng thái đọc được ghi lên sổ đồng ý).
+        let read = tenant.db().read_latest();
         let Some(person) =
             read.find::<SubscriberRow>().filter(SubscriberRow::ID.eq(subscriber_id)).one().await?
         else {
@@ -188,7 +189,9 @@ impl NewsletterService {
         if self.consents.is_none() {
             return Ok(0);
         }
-        let read = all.read();
+        // Bản vừa commit: trạng thái đọc ở đây được ghi lên sổ đồng ý (bản sao trễ có thể ghi lại một đồng ý vừa bị
+        // huỷ, và `ledger_state` không còn đánh dấu được để sửa).
+        let read = all.read_latest();
         let rows = read
             .find::<SubscriptionRow>()
             .filter(needs_sync())
@@ -366,7 +369,8 @@ pub(crate) struct Backfill(pub Arc<NewsletterService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Backfill {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.backfill_consents(job.all_tenants("newsletter consent backfill")).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CONSENT_BACKFILL)?;
+        self.0.backfill_consents(all).await.map(|_| ())
     }
 }
 

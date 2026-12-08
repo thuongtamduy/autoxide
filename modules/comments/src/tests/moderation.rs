@@ -55,7 +55,7 @@ async fn bao_cao_dong_thoi_toi_nguong_chi_giu_mot_lan() {
             tasks.push(tokio::spawn(async move {
                 service
                     .report(
-                        &service.databases.default_tenant(),
+                        &service.default_tenant(),
                         Some(&reporter),
                         &ClientInfo::default(),
                         id,
@@ -506,23 +506,13 @@ async fn don_theo_thoi_han() {
         assert_eq!(counts(&h.database, POST).await, (1, 1));
 
         let now = crate::service::now();
-        let early = h
-            .service
-            .cleanup(
-                &h.service.databases,
-                &h.database,
-                autoxide_testkit::all_tenants(&h.database),
-                now,
-            )
-            .await
-            .unwrap();
+        let early =
+            h.service.cleanup(autoxide_testkit::all_tenants(&h.database), now).await.unwrap();
         assert_eq!((early.deleted, early.cleared, early.fingerprints), (0, 0, 0));
         // Cả hai từng hiện (rồi bị giữ lại / đánh spam): không bao giờ tự bị xoá.
         let shown_once = h
             .service
             .cleanup(
-                &h.service.databases,
-                &h.database,
                 autoxide_testkit::all_tenants(&h.database),
                 now + Duration::from_hours(24 * 31),
             )
@@ -539,8 +529,6 @@ async fn don_theo_thoi_han() {
         let later = h
             .service
             .cleanup(
-                &h.service.databases,
-                &h.database,
                 autoxide_testkit::all_tenants(&h.database),
                 now + Duration::from_hours(24 * 31),
             )
@@ -562,8 +550,6 @@ async fn don_theo_thoi_han() {
         let ips = h
             .service
             .cleanup(
-                &h.service.databases,
-                &h.database,
                 autoxide_testkit::all_tenants(&h.database),
                 now + Duration::from_hours(24 * 91),
             )
@@ -573,8 +559,6 @@ async fn don_theo_thoi_han() {
         assert_eq!(
             h.service
                 .cleanup(
-                    &h.service.databases,
-                    &h.database,
                     autoxide_testkit::all_tenants(&h.database),
                     now + Duration::from_hours(24 * 91)
                 )
@@ -746,8 +730,6 @@ async fn bao_cao_khong_lam_binh_luan_da_hien_bi_xoa() {
         let cleaned = h
             .service
             .cleanup(
-                &h.service.databases,
-                &h.database,
                 autoxide_testkit::all_tenants(&h.database),
                 now + Duration::from_hours(24 * 31),
             )
@@ -779,8 +761,6 @@ async fn bao_cao_khong_lam_binh_luan_da_hien_bi_xoa() {
         let later = h
             .service
             .cleanup(
-                &h.service.databases,
-                &h.database,
                 autoxide_testkit::all_tenants(&h.database),
                 now + Duration::from_hours(24 * 91),
             )
@@ -805,8 +785,6 @@ async fn bao_cao_khong_lam_binh_luan_da_hien_bi_xoa() {
         assert_eq!(
             h.service
                 .cleanup(
-                    &h.service.databases,
-                    &h.database,
                     autoxide_testkit::all_tenants(&h.database),
                     now + Duration::from_hours(24 * 91)
                 )
@@ -852,16 +830,8 @@ async fn duyet_trong_luc_don_thi_khong_xoa() {
 
         // Lần dọn sau (đọc mới): spam chưa từng hiện bị xoá, bình luận đã duyệt thì không.
         let later = crate::service::now() + Duration::from_hours(24 * 31);
-        let cleaned = h
-            .service
-            .cleanup(
-                &h.service.databases,
-                &h.database,
-                autoxide_testkit::all_tenants(&h.database),
-                later,
-            )
-            .await
-            .unwrap();
+        let cleaned =
+            h.service.cleanup(autoxide_testkit::all_tenants(&h.database), later).await.unwrap();
         assert_eq!((cleaned.deleted, cleaned.cleared), (1, 0));
         assert!(
             autoxide_testkit::all_tenants(&h.database)

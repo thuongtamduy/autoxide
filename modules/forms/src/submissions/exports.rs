@@ -135,10 +135,10 @@ impl FormsService {
         status: Option<SubmissionStatus>,
         ids: &[Uuid],
     ) -> Result<ExportView, Error> {
-        principal.require(&FORMS_EXPORT)?;
+        principal.may_attempt(&FORMS_EXPORT)?;
         // Bản CSV mang câu trả lời đầy đủ (dữ liệu nhạy cảm, bước 54 P8): cần cả `forms.read_personal`; event yêu cầu
         // xuất là dấu vết audit của lần đọc này.
-        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
+        principal.may_attempt(&crate::permissions::FORMS_READ_PERSONAL)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, form_id).await?;
         self.require_personal_at_form(tenant, principal, form_id).await?;
         let transaction = tenant.db().begin_write().await?;
@@ -216,10 +216,10 @@ impl FormsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ExportView, Error> {
-        principal.require(&FORMS_EXPORT)?;
+        principal.may_attempt(&FORMS_EXPORT)?;
         // Link tải mở CSV đầy đủ câu trả lời (dữ liệu nhạy cảm, bước 54 P8): cần `forms.read_personal`, và mỗi lần cấp
         // link có sẵn được ghi audit.
-        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
+        principal.may_attempt(&crate::permissions::FORMS_READ_PERSONAL)?;
         let row = tenant
             .db()
             .read()

@@ -15,6 +15,7 @@ mod dormant;
 mod exports;
 mod privacy;
 mod submissions;
+mod sweep;
 
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::net::IpAddr;

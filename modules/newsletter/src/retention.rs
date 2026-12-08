@@ -17,7 +17,7 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::antispam::SpamGuard;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
@@ -39,15 +39,13 @@ pub(crate) struct Cleaned {
 
 pub(crate) struct Cleanup {
     pub service: Arc<NewsletterService>,
-    /// Sổ database: tra ngữ cảnh của từng khách có dữ liệu trên database của job.
-    pub databases: DatabaseRegistry,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("newsletter cleanup sweep");
-        self.service.cleanup(&self.databases, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        self.service.cleanup(all, now()).await.map(|_| ())
     }
 }
 
@@ -56,7 +54,8 @@ impl JobHandler for Cleanup {
 /// nếu có (nonce không chứa dữ liệu cá nhân).
 pub(crate) struct DormantCleanup {
     pub config: NewsletterConfig,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của module tắt: mở khách của từng dòng quét được.
+    pub tenants: TenantDirectory,
     pub guard: Option<Arc<SpamGuard>>,
 }
 
@@ -66,18 +65,21 @@ impl JobHandler for DormantCleanup {
         let tokens = OneTimeTokens::new(MODULE);
         let sweep = Sweep {
             config: &self.config,
+            tenants: &self.tenants,
             tokens: &tokens,
             guard: self.guard.as_deref(),
             outbox: None,
         };
-        let all = job.all_tenants("newsletter cleanup sweep (module turned off)");
-        sweep.cleanup(&self.databases, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        sweep.cleanup(all, now()).await.map(|_| ())
     }
 }
 
 /// Thứ việc dọn theo hạn cần: của service khi module bật, của phần "nghỉ" khi tắt.
 pub(crate) struct Sweep<'a> {
     pub config: &'a NewsletterConfig,
+    /// Mở khách của từng dòng quét được (lý do `newsletter.cleanup`).
+    pub tenants: &'a TenantDirectory,
     pub tokens: &'a OneTimeTokens,
     /// Dọn nonce của bộ chống spam; thiếu thì bỏ qua.
     pub guard: Option<&'a SpamGuard>,
@@ -90,6 +92,7 @@ impl NewsletterService {
     pub(crate) fn sweep(&self) -> Sweep<'_> {
         Sweep {
             config: &self.config,
+            tenants: &self.tenants,
             tokens: &self.tokens,
             guard: Some(&self.guard),
             outbox: Some(&self.outbox),
@@ -99,19 +102,18 @@ impl NewsletterService {
     /// Dọn database của `all` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
     pub(crate) async fn cleanup(
         &self,
-        databases: &DatabaseRegistry,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        self.sweep().cleanup(databases, all, now).await
+        self.sweep().cleanup(all, now).await
     }
 }
 
 impl Sweep<'_> {
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
+    /// Dọn database của `all` (handle mọi khách, `JobContext::sweep_all_tenants`) theo thời hạn, coi `now` là bây giờ
+    /// (test truyền thời điểm tương lai).
     pub(crate) async fn cleanup(
         &self,
-        databases: &DatabaseRegistry,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
@@ -138,7 +140,11 @@ impl Sweep<'_> {
                 .map(|(id,)| id.as_uuid()),
         );
         for id in tenants {
-            match databases.tenant(TenantId::from_uuid(id)).await {
+            match self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(id), &crate::cross_tenant::CLEANUP)
+                .await
+            {
                 Ok(tenant) => {
                     let part = self.cleanup_tenant(&tenant, now).await?;
                     cleaned.subscriptions += part.subscriptions;

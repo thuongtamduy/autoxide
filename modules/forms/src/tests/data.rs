@@ -154,8 +154,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                    &database,
+                    &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                     autoxide_testkit::all_tenants(&database),
                     now
                 )
@@ -165,8 +164,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         );
         let later = service
             .cleanup(
-                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                &database,
+                &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                 autoxide_testkit::all_tenants(&database),
                 now + Duration::from_hours(24 * 31),
             )
@@ -175,8 +173,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         assert_eq!((later.spam, later.expired, later.fingerprints), (1, 0, 0));
         let much_later = service
             .cleanup(
-                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                &database,
+                &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                 autoxide_testkit::all_tenants(&database),
                 now + Duration::from_hours(24 * 91),
             )
@@ -186,8 +183,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                    &database,
+                    &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                     autoxide_testkit::all_tenants(&database),
                     now + Duration::from_hours(24 * 91)
                 )
@@ -324,8 +320,7 @@ async fn don_dep_xoa_bai_mo_coi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                    &database,
+                    &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                     autoxide_testkit::all_tenants(&database),
                     now
                 )
@@ -337,8 +332,7 @@ async fn don_dep_xoa_bai_mo_coi() {
         assert_eq!(
             service
                 .cleanup(
-                    &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
-                    &database,
+                    &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
                     autoxide_testkit::all_tenants(&database),
                     now
                 )
@@ -381,6 +375,39 @@ async fn migration_go_ban_sao_dau_vet_ip_khoi_bang_chung_dong_y() {
         let row = service.get_submission(&tenant, &admin(), sent.id).await.unwrap().row;
         let stored: Value = serde_json::from_str(row.consent.as_deref().unwrap()).unwrap();
         assert_eq!(stored, json!({"text": "You may contact me.", "version": "1", "field": "agree"}));
+    })
+    .await
+    .unwrap();
+}
+
+/// Thời hạn giữ của form quyết bài nào bị xoá: job dọn đọc bản vừa commit, không xoá theo thời hạn cũ ngắn hơn mà bản
+/// sao trễ còn thấy.
+#[tokio::test]
+async fn don_theo_thoi_han_doc_ban_moi_nhat() {
+    TestDatabase::run(async |test| {
+        let (service, _, database) = service(test, FormsConfig::default()).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let mut short = contact("short");
+        short.retention_days = Some(Some(10));
+        let form = service.create_form(&tenant, &admin(), short).await.unwrap();
+        let client = visitor("203.0.113.9");
+        send(&tenant, &service, "short", &client, answers("A", "a@example.com")).await.unwrap();
+        // Bản sao dừng ở thời hạn 10 ngày; rồi người quản lý kéo dài lên 365 ngày.
+        test.freeze_reads(&database).await.unwrap();
+        let longer = FormInput { retention_days: Some(Some(365)), ..FormInput::default() };
+        service.update_form(&tenant, &admin(), form.row.id, longer, None).await.unwrap();
+        let later = Timestamp::now() + Duration::from_hours(24 * 30);
+        let cleaned = service
+            .cleanup(
+                &autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()),
+                autoxide_testkit::all_tenants(&database),
+                later,
+            )
+            .await
+            .unwrap();
+        assert_eq!(cleaned.expired, 0, "{cleaned:?}");
+        let all = autoxide_testkit::all_tenants(&database);
+        assert_eq!(all.read_latest().find::<submission::Model>().count().await.unwrap(), 1);
     })
     .await
     .unwrap();

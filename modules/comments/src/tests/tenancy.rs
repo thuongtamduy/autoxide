@@ -140,10 +140,7 @@ async fn hai_khach_cung_dich_cung_ten_khong_dung_nhau_token_mang_khach() {
         assert_eq!(h.service.unsubscribe(None, &stop, false).await.unwrap(), 1);
         // Dọn theo thời hạn chạy một lần cho database, theo từng khách.
         let later = crate::service::now() + Duration::from_hours(24 * 400);
-        h.service
-            .cleanup(app.registry(), &h.database, autoxide_testkit::all_tenants(&h.database), later)
-            .await
-            .unwrap();
+        h.service.cleanup(autoxide_testkit::all_tenants(&h.database), later).await.unwrap();
     })
     .await
     .unwrap();
@@ -229,6 +226,77 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         assert_eq!(removed.unwrap().status_code(), 204);
         let again = o.service.post(&o.tenant, Some(&ada), &client, signed("Chơi casino"));
         assert!(again.await.is_ok());
+    })
+    .await
+    .unwrap();
+}
+
+/// Bình luận chờ duyệt của khách ở khách của `h`, lùi ngày tạo 40 ngày (quá hạn giữ 30 ngày).
+async fn expired_pending(h: &Harness, ip: &str) -> uuid::Uuid {
+    let posted = post_as_guest(h, ip, guest("Ada", "Chờ duyệt")).await.unwrap().comment.row;
+    assert_eq!(posted.status, "pending");
+    let old = crate::service::now() - Duration::from_hours(24 * 40);
+    let write = h.tenant.db().begin_write().await.unwrap();
+    write
+        .update::<crate::entity::comment::Model>()
+        .set(crate::entity::comment::Model::CREATED_AT, old)
+        .filter(crate::entity::comment::Model::ID.eq(posted.id))
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+    posted.id
+}
+
+/// Job dọn theo hạn (một job mỗi database) chạy qua `JobContext` với lý do `comments.cleanup` mà module khai: dọn
+/// bình luận hết hạn của MỌI khách trên database, mỗi khách ở đúng khách của nó; phần nghỉ (module tắt) cũng vậy.
+#[tokio::test]
+async fn job_don_quet_moi_khach_bang_ly_do_da_khai() {
+    use autoxide_kernel::job::{JobContext, JobHandler};
+    TestDatabase::run(async |test| {
+        let mailer: Arc<dyn Mailer> = Arc::new(crate::testing::FakeMailer::default());
+        let app = TestApp::builder(test)
+            .tenant("other")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let config = crate::config::CommentsConfig {
+            guest_mode: crate::config::Mode::Pre,
+            ..crate::testing::config()
+        };
+        let h = service_in(test, config.clone(), &app).await;
+        let o = Harness { tenant: app.tenant("other").await.unwrap(), ..h.clone() };
+        let job = || {
+            JobContext::for_database(
+                app.database().clone(),
+                crate::retention::CLEANUP,
+                serde_json::Value::Null,
+                1,
+            )
+            .declared_by(&crate::testing::manifest())
+        };
+        let gone = async |harness: &Harness, id| {
+            harness.service.find(&harness.tenant, id).await.unwrap_err().code().to_owned()
+        };
+
+        let ids =
+            [expired_pending(&h, "203.0.113.70").await, expired_pending(&o, "203.0.113.71").await];
+        crate::retention::Cleanup { service: h.service.clone() }.run(&job()).await.unwrap();
+        assert_eq!(gone(&h, ids[0]).await, "comments.not_found");
+        assert_eq!(gone(&o, ids[1]).await, "comments.not_found");
+
+        let ids =
+            [expired_pending(&h, "203.0.113.72").await, expired_pending(&o, "203.0.113.73").await];
+        let dormant = crate::retention::DormantCleanup {
+            config,
+            tenants: app.tenant_directory(&crate::testing::manifest()),
+            guard: None,
+        };
+        dormant.run(&job()).await.unwrap();
+        assert_eq!(gone(&h, ids[0]).await, "comments.not_found");
+        assert_eq!(gone(&o, ids[1]).await, "comments.not_found");
     })
     .await
     .unwrap();

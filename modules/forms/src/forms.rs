@@ -3,7 +3,7 @@
 
 pub(crate) mod fields;
 
-use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{AcceptedBy, Col, Queries, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
@@ -126,7 +126,7 @@ impl FormsService {
         principal: &Principal,
         input: FormInput,
     ) -> Result<Form, Error> {
-        principal.require(&FORMS_MANAGE)?;
+        principal.may_attempt(&FORMS_MANAGE)?;
         let mut problems = Vec::new();
         for (name, missing) in [
             ("key", input.key.is_none()),
@@ -163,8 +163,8 @@ impl FormsService {
         let sets_notify = input.notify_emails.as_ref().is_some_and(|emails| !emails.is_empty());
         if sets_notify {
             // Thư báo mang câu trả lời đầy đủ tới hộp thư người nhận (bước 54 P8).
-            principal.require(&FORMS_READ)?;
-            principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
+            principal.may_attempt(&FORMS_READ)?;
+            principal.may_attempt(&crate::permissions::FORMS_READ_PERSONAL)?;
         }
         self.apply(&mut candidate, input, &mut problems)?;
         if !problems.is_empty() {
@@ -173,7 +173,7 @@ impl FormsService {
         let transaction = tenant.db().begin_write().await?;
         // Form của nút: cần `forms.manage` ở nút đó (nút đang khoá thì từ chối); form của cả khách:
         // cần nó cho cả khách.
-        let at = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
+        let at = OrgTarget::unowned(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid));
         principal.require_write_at(&transaction, &FORMS_MANAGE, at).await?;
         if sets_notify {
             // `forms.read_personal` theo nút: phải phủ đơn vị của form mới cho thư báo mang câu trả lời đầy đủ.
@@ -216,7 +216,7 @@ impl FormsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Form, Error> {
-        principal.require(&FORMS_READ)?;
+        principal.may_attempt(&FORMS_READ)?;
         let form = self.find_form(tenant, id).await?;
         self.check_form(tenant, principal, &FORMS_READ, &form.row).await?;
         Ok(form)
@@ -228,7 +228,7 @@ impl FormsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &ScopedPermission,
         form_id: Uuid,
     ) -> Result<(), Error> {
         let row = tenant
@@ -248,9 +248,9 @@ impl FormsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &ScopedPermission,
     ) -> Result<(), Error> {
-        let at = OrgTarget::new(root_of(tenant.id()), None);
+        let at = OrgTarget::unowned(root_of(tenant.id()));
         principal.require_at(&tenant.db().read(), permission, at).await
     }
 
@@ -279,7 +279,7 @@ impl FormsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &ScopedPermission,
         row: &form::Model,
     ) -> Result<(), Error> {
         let read = tenant.db().read();
@@ -348,7 +348,7 @@ impl FormsService {
         owner_org: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<Form>, Error> {
-        principal.require(&FORMS_READ)?;
+        principal.may_attempt(&FORMS_READ)?;
         // Form của cả khách (`org_id` NULL) chỉ hiện với người có quyền cho cả khách.
         let scope =
             principal.scope(&FORMS_READ, form::Model::ORG_ID, None::<Col<form::Model, Uuid>>)?;
@@ -377,7 +377,7 @@ impl FormsService {
         input: FormInput,
         expected: Option<Timestamp>,
     ) -> Result<Form, Error> {
-        principal.require(&FORMS_MANAGE)?;
+        principal.may_attempt(&FORMS_MANAGE)?;
         let before = self.find_form(tenant, id).await?;
         self.check_form(tenant, principal, &FORMS_MANAGE, &before.row).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
@@ -392,8 +392,8 @@ impl FormsService {
         let notify_problem =
             problems.iter().any(|problem| problem.field.starts_with("notify_emails"));
         if notify_given && (candidate.notify_emails != before.notify_emails || notify_problem) {
-            principal.require(&FORMS_READ)?;
-            principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
+            principal.may_attempt(&FORMS_READ)?;
+            principal.may_attempt(&crate::permissions::FORMS_READ_PERSONAL)?;
             // Theo nút: `forms.read_personal` phải phủ đơn vị của form.
             self.require_personal_at_form(tenant, principal, before.row.id).await?;
         }
@@ -483,7 +483,7 @@ impl FormsService {
         key: Option<String>,
         name: Option<String>,
     ) -> Result<Form, Error> {
-        principal.require(&FORMS_MANAGE)?;
+        principal.may_attempt(&FORMS_MANAGE)?;
         let source = self.get_form(tenant, principal, id).await?;
         let key = match key.map(|key| key.trim().to_owned()).filter(|key| !key.is_empty()) {
             Some(key) => key,
@@ -536,7 +536,7 @@ impl FormsService {
         id: Uuid,
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        principal.require(&FORMS_MANAGE)?;
+        principal.may_attempt(&FORMS_MANAGE)?;
         let before = self.find_form(tenant, id).await?;
         self.check_form(tenant, principal, &FORMS_MANAGE, &before.row).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
@@ -795,7 +795,7 @@ pub(crate) fn normalize_origin(raw: &str) -> Option<String> {
 
 /// Đích kiểm quyền của form: nút của nó, form của cả khách là nút gốc.
 pub(crate) fn form_target(tenant: &TenantContext, row: &form::Model) -> OrgTarget {
-    OrgTarget::new(row.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None)
+    OrgTarget::unowned(row.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid))
 }
 
 /// Tên mặc định của bản sao: "<tên> (copy)", vừa `NAME_MAX` ký tự.
