@@ -191,10 +191,10 @@ lực ngay trước một thời điểm — "giá trước khuyến mại"), `p
 gọi nhận tối đa 500 ID và chạy số câu query cố định. Danh sách event ở
 `autoxide_catalog::api::events`.
 
-Module đăng ký sau `catalog` cắm vào qua `dyn CatalogExtensions`: module khuyến mại đưa giá giảm tự động
-vào danh sách công khai bằng `set_sale_price_source` (một `SalePriceSource`), và phát
+Module đăng ký sau `catalog` cắm vào bằng cách công bố một trait với `context.provide`; `catalog` đọc muộn.
+Module khuyến mại công bố `dyn SalePriceSource` để đưa giá giảm tự động vào danh sách công khai, và phát
 `promotions.automatic_prices_changed` (`after.variant_ids`) khi giá giảm đổi. Module sàn có thể từ chối
-mở bán một sản phẩm bằng `set_listing_gate` (một `ListingGate`); lúc đó đổi trạng thái trả 422
+mở bán một sản phẩm bằng cách công bố `dyn ListingGate` (chỉ một); lúc đó đổi trạng thái trả 422
 `catalog.listing_denied`.
 
 `catalog.display_price_changed` báo khi giá công khai của một sản phẩm trên một website đổi (giá sau giảm

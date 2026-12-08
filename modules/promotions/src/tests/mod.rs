@@ -115,7 +115,6 @@ pub(crate) async fn setup(test: &TestDatabase, legal: bool) -> Setup {
         .member("store_a", 2, tree.a, &scoped(Scope::Unit))
         .member("store_b", 3, tree.b, &scoped(Scope::Unit))
         .provide::<dyn Catalog>(catalog.clone())
-        .provide::<dyn autoxide_catalog::api::CatalogExtensions>(catalog.clone())
         .provide::<dyn autoxide_notifications::api::Notifier>(notifier.clone())
         .provide::<dyn autoxide_compliance::api::ConsentLedger>(consents.clone());
     // Người mua thật: tài khoản `customer`, không permission nào.

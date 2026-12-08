@@ -192,7 +192,7 @@ impl Module for CatalogModule {
             jobs: context.kernel()?,
             organizations: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             sale_prices: context.later(),
-            listing_gate: std::sync::OnceLock::new(),
+            listing_gate: context.later(),
             kyc: context.require::<dyn autoxide_compliance::api::KycGate>().ok(),
             suggestions: context.kernel()?,
             embedder: context.require::<dyn autoxide_kernel::unstable::ai::Embedder>().ok(),
@@ -287,7 +287,6 @@ impl Module for CatalogModule {
         context.tools(tools::all(&service))?;
         self.service = Some(service.clone());
         // `Arc<CatalogService>` tự đổi thành `Arc<dyn Catalog>`: module khác chỉ thấy trait.
-        context.provide::<dyn api::CatalogExtensions>(service.clone())?;
         context.provide::<dyn api::Catalog>(service)
     }
 
