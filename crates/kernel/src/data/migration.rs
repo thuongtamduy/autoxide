@@ -92,6 +92,11 @@ impl UpgradeContext {
     #[autoxide_macros::unstable_pub(feature = "testing")]
     #[must_use]
     pub fn declared_by(self, manifest: &crate::module::Manifest) -> Self {
+        // Ngữ cảnh đã gắn module (do `Migrator` trao) không đổi sang module khác: manifest của module khác thì không
+        // nhận lý do nào, như `JobContext::declared_by`.
+        if !self.module.is_empty() && self.module != manifest.name {
+            return UpgradeContext { reasons: DeclaredReasons::of([]), ..self };
+        }
         let module = manifest.name;
         UpgradeContext { module, reasons: DeclaredReasons::of_manifest(module, manifest), ..self }
     }
@@ -413,7 +418,15 @@ mod tests {
         assert!(context.sweep_all_tenants(&SEAL).is_err());
         assert!(context.clone().declared_by(&notes(&[SEAL])).sweep_all_tenants(&SEAL).is_ok());
         assert!(context.clone().declared_by(&notes(&[])).sweep_all_tenants(&SEAL).is_err());
-        assert!(context.declared_by(&notes(&[SEAL, SEAL])).sweep_all_tenants(&SEAL).is_err());
+        assert!(
+            context.clone().declared_by(&notes(&[SEAL, SEAL])).sweep_all_tenants(&SEAL).is_err()
+        );
+        // Ngữ cảnh của một module không mượn được lý do của module khác.
+        let of_notes = context.of_module("notes", DeclaredReasons::of([]));
+        let other = crate::module::Manifest::new("other", "")
+            .cross_tenant([CrossTenant::new("other.seal", "Seal every tenant.")]);
+        let borrowed = of_notes.declared_by(&other);
+        assert!(borrowed.sweep_all_tenants(&CrossTenant::new("other.seal", "x")).is_err());
     }
 
     // `Migrator` trao cho upgrade lý do module khai trong manifest: khai thì chạy, quên khai thì migrate báo lỗi (lên

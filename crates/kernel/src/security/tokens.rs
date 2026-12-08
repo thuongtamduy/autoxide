@@ -339,9 +339,8 @@ impl OneTimeTokens {
 
     /// Deletes tokens (all tenants) that expired before `before` (the module's cleanup job) — used tokens go
     /// away when they expire (a few minutes to a day). One condition on an indexed column instead of `OR`
-    /// with `used_at` (not indexed, forcing a full table scan). Deletes in batches of a thousand rows, at most ten
-    /// batches per call (a backlog goes over several runs), so no single statement deletes a huge table. Returns
-    /// the number of rows deleted.
+    /// with `used_at` (not indexed, forcing a full table scan). Deletes in batches of a thousand rows until none is
+    /// left, so no single statement deletes a huge table. Returns the number of rows deleted.
     pub async fn purge<C: crate::db::Executor>(
         &self,
         connection: &C,
@@ -349,7 +348,7 @@ impl OneTimeTokens {
     ) -> Result<u64, Error> {
         let connection = &crate::db::Via::of(connection);
         let mut deleted = 0;
-        for _ in 0..PURGE_ROUNDS {
+        loop {
             // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra.
             let batch = Query::select()
                 .column(Alias::new("id"))
@@ -371,9 +370,8 @@ impl OneTimeTokens {
     }
 }
 
-/// Rows deleted per statement of [`OneTimeTokens::purge`], and statements per call.
+/// Rows deleted per statement of [`OneTimeTokens::purge`].
 const PURGE_BATCH: u64 = 1000;
-const PURGE_ROUNDS: usize = 10;
 
 fn now() -> Timestamp {
     Timestamp::now()

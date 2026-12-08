@@ -305,7 +305,7 @@ impl Throttle {
     }
 
     /// Deletes, through `target`, the rows (all tenants) whose window started before `before` and that are no longer
-    /// blocked, in batches of a thousand rows, at most ten batches per call (a backlog goes over several runs). The
+    /// blocked, in batches of a thousand rows until none is left (no single statement over the whole table). The
     /// kernel already does this every hour for rows older than 25 hours; a module calls it in its own clean-up only
     /// to keep rows for a shorter time. `target` is a write handle of `db` across every tenant: the write
     /// transaction of `job.sweep_all_tenants(&REASON)?.begin_write()`, committed afterwards. Returns the number of
@@ -319,7 +319,7 @@ impl Throttle {
         let now = now();
         let table = Alias::new(&self.table);
         let mut deleted = 0;
-        for _ in 0..PURGE_ROUNDS {
+        loop {
             // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra.
             // Khoá chính là (tenant_id, key): xoá theo lô bằng cặp cột (`(a, b) IN (SELECT a, b … LIMIT n)`), cú pháp
             // chung của Postgres và SQLite (≥ 3.15).
@@ -381,9 +381,8 @@ fn expired(before: Timestamp, now: Timestamp) -> Condition {
     )
 }
 
-/// Rows deleted per statement of [`Throttle::purge`], and statements per call.
+/// Rows deleted per statement of [`Throttle::purge`].
 const PURGE_BATCH: u64 = 1000;
-const PURGE_ROUNDS: usize = 10;
 
 /// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction
 /// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that goes before 1.0.

@@ -273,6 +273,11 @@ async fn don_theo_lo() {
         assert_eq!(tokens.purge(&write, before).await.unwrap(), 0);
         assert!(tokens.peek(&write, &tenant, "confirm", &kept.token).await.unwrap().is_some());
         write.commit().await.unwrap();
+        // Handle của một khách không dọn được mọi khách: chốt chặn khách từ chối câu không lọc theo khách (bảng đăng ký là
+        // bảng cấp khách như khi module khởi động).
+        autoxide_testkit::register_tenant_tables(&["demo_tokens"]);
+        let one = tenant.db().begin_write().await.unwrap();
+        assert!(tokens.purge(&one, before).await.is_err());
     })
     .await
     .unwrap();

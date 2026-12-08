@@ -90,7 +90,8 @@ pub(crate) enum Kind {
     EveryDatabase,
     FileStore,
     /// Every tenant of one database: `ControlPlane::sweep_all_tenants` (the control database) and
-    /// `JobContext::sweep_all_tenants` (the database a job of the whole database runs on).
+    /// `JobContext::sweep_all_tenants` (the database a job of the whole database runs on),
+    /// `UpgradeContext::sweep_all_tenants` (the database being upgraded).
     Sweep,
 }
 
