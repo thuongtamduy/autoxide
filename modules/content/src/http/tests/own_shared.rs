@@ -94,7 +94,10 @@ async fn khu_dung_chung_theo_chu_o_do_sau_own() {
         let lost = lost.unwrap();
         orphan(&app, "content_shared_sections", &lost).await;
 
-        assert_eq!(listed(&app, "own", "/shared-sections?limit=50").await, [mine.clone()]);
+        assert_eq!(
+            listed(&app, "own", "/shared-sections?limit=50").await,
+            std::slice::from_ref(&mine)
+        );
         for (id, expected) in [
             (&mine, StatusCode::OK),
             (&theirs, StatusCode::NOT_FOUND),
