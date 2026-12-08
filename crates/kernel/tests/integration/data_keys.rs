@@ -340,8 +340,8 @@ async fn khoa_gan_voi_mot_khach() {
         assert_eq!(theirs.tenant(), other);
 
         let first = mine.active("audit.chain", KeyKind::Chain).await.unwrap();
-        let same = keys.in_sweep(&sweep, DEFAULT_TENANT).active("audit.chain", KeyKind::Chain);
-        assert_eq!(same.await.unwrap().id(), first.id());
+        let same = keys.in_sweep(&sweep, DEFAULT_TENANT);
+        assert_eq!(same.active("audit.chain", KeyKind::Chain).await.unwrap().id(), first.id());
         let foreign = theirs.active("audit.chain", KeyKind::Chain).await.unwrap();
         assert_ne!(foreign.id(), first.id());
 
