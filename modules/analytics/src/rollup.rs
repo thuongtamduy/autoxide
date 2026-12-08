@@ -41,7 +41,7 @@ pub(crate) struct Rollup(pub Arc<AnalyticsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Rollup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("analytics rollup: find the tenants with raw events");
+        let all = job.sweep_all_tenants(&crate::cross_tenant::ROLLUP)?;
         self.0.rollup_database(all, now()).await.map(|_| ())
     }
 }
@@ -74,7 +74,11 @@ impl AnalyticsService {
         let mut rolled = 0;
         for (id,) in tenants {
             let id = id.as_uuid();
-            match self.registry.tenant(TenantId::from_uuid(id)).await {
+            match self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(id), &crate::cross_tenant::ROLLUP)
+                .await
+            {
                 Ok(tenant) => rolled += self.rollup_tenant(&tenant, now).await?,
                 Err(error) => {
                     tracing::warn!(tenant_id = %id, error = %error, "analytics rollup skipped a tenant");

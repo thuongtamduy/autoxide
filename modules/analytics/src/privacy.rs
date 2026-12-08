@@ -13,7 +13,6 @@
 use std::sync::Arc;
 
 use autoxide_compliance::api::ConsentSubject;
-use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
@@ -43,8 +42,8 @@ pub(crate) struct Cleanup(pub Arc<AnalyticsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("analytics cleanup: retention applies to the whole installation");
-        self.0.cleanup(&job.database, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        self.0.cleanup(all, now()).await.map(|_| ())
     }
 }
 
@@ -55,30 +54,26 @@ pub(crate) struct DormantCleanup(pub crate::config::AnalyticsConfig);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantCleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants(
-            "analytics cleanup (module turned off): retention applies to the whole installation",
-        );
-        cleanup(&self.0, &job.database, all, now()).await.map(|_| ())
+        let all = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
+        cleanup(&self.0, all, now()).await.map(|_| ())
     }
 }
 
 impl AnalyticsService {
-    /// Dọn `database` theo hạn lưu, coi `now` là bây giờ (test truyền thời điểm tương lai).
+    /// Dọn database của `all` theo hạn lưu, coi `now` là bây giờ (test truyền thời điểm tương lai).
     pub(crate) async fn cleanup(
         &self,
-        database: &Database,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        cleanup(&self.config, database, all, now).await
+        cleanup(&self.config, all, now).await
     }
 }
 
-/// Dọn `database` theo hạn lưu của `config`. Hạn lưu là của cả bản cài, nên quét cả database (index có `tenant_id`
+/// Dọn database của `all` theo hạn lưu của `config`. Hạn lưu là của cả bản cài, nên quét cả database (index có `tenant_id`
 /// đứng đầu vẫn dùng được cho điều kiện ngày). Dùng chung cho module bật (service) và tắt ([`DormantCleanup`]).
 async fn cleanup(
     config: &crate::config::AnalyticsConfig,
-    database: &Database,
     all: AllTenants<'_>,
     now: Timestamp,
 ) -> Result<Cleaned, Error> {
@@ -87,7 +82,7 @@ async fn cleanup(
         let kept_before =
             day_of(now - Duration::from_hours(24 * (i64::from(config.retention_days))));
         let today = day_of(now);
-        // Handle mọi khách (`JobContext::all_tenants`): hạn lưu là của cả bản cài, cố ý không lọc theo khách.
+        // Handle mọi khách (`JobContext::sweep_all_tenants`): hạn lưu là của cả bản cài, cố ý không lọc theo khách.
         let tx = all.begin_write().await?;
         let events =
             tx.delete::<EventRow>().filter(EventRow::OCCURRED_AT.lt(raw_before)).exec().await?;
@@ -97,10 +92,11 @@ async fn cleanup(
         let keys = tx.delete::<DayKeyRow>().filter(DayKeyRow::DAY.lt(today)).exec().await?;
         // Dấu "đã gộp" chỉ cần cho ngày còn sự kiện thô.
         tx.delete::<RollupRow>().filter(RollupRow::DAY.lt(day_of(raw_before))).exec().await?;
-        tx.commit().await?;
+        // Bộ đếm tần suất cũ xoá cùng transaction của lượt quét (`Throttle::purge` nhận handle ghi mọi khách).
         Throttle::new("analytics", 1, std::time::Duration::from_secs(60))?
-            .purge(database, now - Duration::from_hours(1))
+            .purge(&tx, now - Duration::from_hours(1))
             .await?;
+        tx.commit().await?;
         let cleaned = Cleaned { events, daily, keys };
         if cleaned != Cleaned::default() {
             tracing::info!(events, daily, keys, "analytics cleanup");

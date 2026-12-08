@@ -178,7 +178,7 @@ impl AnalyticsService {
             }
         };
         principal
-            .require_at(&tenant.db().read(), &ANALYTICS_READ, OrgTarget::new(site, None))
+            .require_at(&tenant.db().read(), &ANALYTICS_READ, OrgTarget::unowned(site))
             .await?;
         Ok(Range { site, from, to })
     }

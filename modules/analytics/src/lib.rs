@@ -14,6 +14,7 @@
 pub mod api;
 mod client;
 mod config;
+mod cross_tenant;
 mod entity;
 mod errors;
 mod http;
@@ -104,6 +105,7 @@ impl Module for AnalyticsModule {
             Schedule::new(rollup::ROLLUP, rollup::ROLLUP, hour),
             Schedule::new(privacy::CLEANUP, privacy::CLEANUP, hour * 24),
         ])
+        .cross_tenant(cross_tenant::ALL)
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -121,7 +123,7 @@ impl Module for AnalyticsModule {
             catalog,
             secret: (*context.require::<SecretKey>()?).clone(),
             consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
-            registry: context.kernel()?,
+            tenants: context.kernel()?,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
         });
         // Nghe event của module khác bằng tên — chỉ khi module đó có trong chương trình (đăng ký nhận một event

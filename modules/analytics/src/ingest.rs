@@ -231,7 +231,7 @@ impl AnalyticsService {
             return Ok(true);
         }
         Ok(matches!(
-            self.registry.domain_site(page_host).await?,
+            self.tenants.site_of_domain(page_host).await?,
             Some((owner, _)) if owner == tenant.id()
         ))
     }

@@ -13,8 +13,6 @@ scoped-legacy 1 crates/kernel/src/ops/navigation.rs
 scoped-legacy 1 crates/kernel/src/ops/summary.rs
 scoped-legacy 1 crates/kernel/src/ops/views.rs
 scoped-legacy 1 crates/kernel/src/ops/work.rs
-scoped-legacy 1 modules/analytics/src/permissions.rs
-scoped-legacy 1 modules/analytics/src/reports.rs
 scoped-legacy 1 modules/automations/src/metrics/mod.rs
 scoped-legacy 3 modules/automations/src/permissions.rs
 scoped-legacy 4 modules/automations/src/service/rules.rs

@@ -9,7 +9,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::analytics::AnalyticsCatalog;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use crate::config::AnalyticsConfig;
@@ -23,8 +23,8 @@ pub(crate) struct AnalyticsService {
     pub secret: SecretKey,
     /// Sổ đồng ý của `compliance`; không cài thì không theo dõi theo người.
     pub consents: Option<Arc<dyn ConsentLedger>>,
-    /// Sổ database: tên miền đã xác minh của khách, ngữ cảnh khách cho job.
-    pub registry: DatabaseRegistry,
+    /// Cửa sang khách khác: tên miền đã xác minh của khách, ngữ cảnh khách cho job gộp (lý do ở `cross_tenant`).
+    pub tenants: TenantDirectory,
     /// Cấu hình theo khách (`analytics.allowed_hosts`); `None` trong test dựng tay.
     pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
 }
