@@ -877,13 +877,21 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
 - [x] A. Biên kernel — xong 07/12: `JobContext::sweep_all_tenants` + sổ lý do theo module (worker), job có khách bị từ
       chối, `for_tenant` / `for_database` chỉ với `testing` (`declared_by(&Manifest)`), `Database::connect/read/write` và
       `statement` chỉ với `host`, đọc cấu hình database chỉ với `host`; luật `tenant-context` bắt `for_*` ngoài test
+- [x] Kernel cho cụm B — xong 08/12: testkit `tenant_directory(&Database, &Manifest)` / `TestApp::tenant_directory`,
+      `TenantDirectory::resolve_link_token(&CrossTenant, …)`, `Throttle::purge(&impl PurgeTarget)`,
+      `UpgradeContext::sweep_all_tenants` (lý do theo manifest, kể cả module nghỉ), `AllTenants::write_with_retry`, purge
+      theo lô (kiểm độc lập 2 vòng đạt)
 - [ ] B1–B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
       `ControlPlane::all_tenants` / `all_tenants_in`, trường công khai `JobContext::{tenant, database}` → riêng tư + getter,
       `DatabaseRegistry` khỏi `unstable`, câu "Still open / Còn mở" trong COMPATIBILITY; test đường `gave_up` và module nghỉ
-      với `sweep_all_tenants`
+      với `sweep_all_tenants`. Cầu tạm của đợt kernel cụm B: hàm tự do `unstable::tenancy::resolve_link_token(&DatabaseRegistry)`,
+      `impl PurgeTarget for Database` + `Connection::legacy` (bound của `Throttle::purge` về `Executor`),
+      `UpgradeContext::all_tenants(&str)`; `UpgradeContext::new` chỉ với `testing`; cân nhắc `ModuleMigrations::declared_by`
+- [ ] Test số đo `kernel_cross_tenant_access_total` của `resolve_link_token`; `AllTenants::write_with_retry` chỉ có test
+      đường không xung đột (thấp)
 
 Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ liệu khách khác ngoài API đã lọc khách. Chặn 1.0.
 
@@ -929,15 +937,15 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
 
 Kernel và vận hành:
 
-- [ ] K2 (a): `ConnectionStatus::record` không ghi khi trạng thái không đổi trong 60 giây
-- [ ] K2 (b): backoff của `job/execute.rs` và `event/dispatcher.rs` có jitter (hệ số ngẫu nhiên 0,5–1,0)
-- [ ] K2 (d): `keep_claim` dừng job khi lần gia hạn thành công gần nhất đã cũ hơn lease
-- [ ] K2 (e): `Throttle::purge`, `OneTimeTokens::purge` xoá theo lô như `job/runs.rs::purge`
-- [ ] K4: request_log với `DAYS=0` dọn theo nhịp và dọn hết một lần lúc khởi động
-- [ ] K4: job dọn file export không dừng vì một dòng lỗi; `runs::expired_files` có `ORDER BY` cùng `LIMIT`
+- [x] K2 (a): `ConnectionStatus::record` không ghi khi trạng thái không đổi trong 60 giây — xong 08/12
+- [x] K2 (b): backoff của `job/execute.rs` và `event/dispatcher.rs` có jitter (hệ số ngẫu nhiên 0,5–1,0) — xong 08/12
+- [x] K2 (d): `keep_claim` dừng job khi lần gia hạn thành công gần nhất đã cũ hơn lease — xong 08/12
+- [x] K2 (e): `Throttle::purge`, `OneTimeTokens::purge` xoá theo lô (không trần số vòng) — xong 08/12
+- [x] K4: request_log với `DAYS=0` dọn theo nhịp và dọn hết một lần lúc khởi động — xong 08/12
+- [x] K4: job dọn file export không dừng vì một dòng lỗi; `runs::expired_files` có `ORDER BY` cùng `LIMIT` — xong 08/12
 - [ ] K4: getter `Tool::not_for_api_keys`; phần automation chỉ cho phiên đăng nhập chỉ còn một chỗ kiểm
 - [ ] K4: restore không treo khi file bị tráo thành FIFO
-- [ ] K4: `testkit/template.rs key()` tính `migrator.where_installed_modules()`
+- [x] K4: `testkit/template.rs key()` tính `migrator.where_installed_modules()` — xong 08/12
 - [ ] K4: soak RSS bản release
 - [ ] Phòng lỗ hổng mới công bố: `audit.yml` quét image Docker (Trivy hay Grype, đỏ khi HIGH / CRITICAL đã có bản sửa) và
       `npm audit` cho `sdk/typescript`, `scripts/mcp-oauth`; Node của CI lên 22.23.5 (`ci.yml`, `release.yml`), ghi `STACK.md`
@@ -948,12 +956,16 @@ Kernel và vận hành:
       `e2e::startup::migrate_luc_khoi_dong_nang_ca_placement` đỏ trên Postgres): worker hết giữ job bị cắt ngay, lần chạy
       vẫn tính, hết lượt vào dead-letter qua lượt dọn; hạn tắt máy của k8s 60 s, compose 45 s — xong 07/12 (kiểm độc lập
       2 vòng đạt)
-- [ ] Job bị cắt đúng lần thử cuối nằm tới ~1 giờ mới vào dead-letter (lượt dọn chạy mỗi giờ; như đường máy chết cũ) (thấp)
+- [x] Job bị cắt đúng lần thử cuối nằm tới ~1 giờ mới vào dead-letter — xong 08/12: lượt riêng mỗi lease/5 (1 phút);
+      job bị cắt vào ngay lượt kế, tiến trình chết thì sau hạn giữ + ân hạn lease/5 (kiểm độc lập 2 vòng đạt)
+- [ ] Lượt tìm job kẹt mỗi phút không có index trên `claimed_until` (quét job chưa xong qua `_pending_sweep_idx`; cần
+      migration); `gave_up` vẫn tuần tự trên vòng nhận job; tắt máy đúng lúc lệnh ghi kết quả lần cuối đang bay thì job đã
+      xong vẫn vào dead-letter (thấp)
 - [ ] Job bị cắt khi tắt máy: phần việc ngoài future (`spawn_blocking`, câu SQL còn chạy phía server) có thể chạy chồng
       ngắn với lần chạy lại ở worker khác (thấp)
 - [x] Test `idempotency` khoá hết hạn giữa chừng dựa cửa sổ thời gian → đồng bộ tường minh bằng `Notify` — xong 07/12
-- [ ] `cargo clippy -p autoxide-idempotency -D warnings` (một mình) đỏ vì field `detached` của testkit `app.rs` không đọc
-      khi build riêng; clippy toàn workspace xanh (thấp)
+- [x] `cargo clippy -p autoxide-idempotency -D warnings` (một mình) đỏ vì field `detached` của testkit `app.rs` — xong
+      08/12 (field chỉ có khi testkit bật `unstable`)
 - [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
 - [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
       ghim 0.23.46), ghi `docs/DECISIONS.md`
