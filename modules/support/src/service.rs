@@ -92,7 +92,7 @@ impl Viewer<'_> {
 
 /// Đích kiểm quyền của phiếu: nút của phiếu, người được giao là "chủ" (độ sâu `own`).
 pub(crate) fn target(ticket: &Ticket) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(ticket.org_id), ticket.assignee_user_id)
+    OrgTarget::owned(OrgId::from_uuid(ticket.org_id), ticket.assignee_user_id)
 }
 
 /// Nút `org` có trong cây tổ chức của khách (nút gốc luôn có, kể cả khi khách chưa dựng cây).

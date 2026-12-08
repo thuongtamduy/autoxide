@@ -6,7 +6,6 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::resolve_link_token;
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, Notification, Outcome, Reason};
@@ -113,7 +112,11 @@ impl NotificationsService {
         request: Option<&TenantContext>,
         token: &str,
     ) -> Result<(), Error> {
-        let Some((tenant, raw)) = resolve_link_token(&self.databases, request, token).await? else {
+        let Some((tenant, raw)) = self
+            .directory
+            .resolve_link_token(&crate::cross_tenant::UNSUBSCRIBE_LINK, request, token)
+            .await?
+        else {
             return Err(link_invalid());
         };
         let row = tenant

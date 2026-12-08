@@ -83,7 +83,7 @@ impl CatalogService {
         principal: &Principal,
         input: NewRoundingRule,
     ) -> Result<RoundingRuleRow, Error> {
-        principal.require(&PRICES_WRITE)?;
+        principal.may_attempt(&PRICES_WRITE)?;
         let mut problems = Vec::new();
         check_length(&mut problems, "name", input.name.trim(), 1, 200);
         if input.step_minor <= 0 {

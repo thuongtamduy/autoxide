@@ -150,7 +150,7 @@ async fn bot_bi_loai() {
             catalog: h.service.catalog.clone(),
             secret: h.service.secret.clone(),
             consents: None,
-            registry: h.service.registry.clone(),
+            tenants: h.service.tenants.clone(),
             settings: None,
         };
         let client = super::browser("192.0.2.9", SAFARI);
@@ -172,7 +172,7 @@ async fn bot_bi_loai() {
             catalog: h.service.catalog.clone(),
             secret: h.service.secret.clone(),
             consents: None,
-            registry: h.service.registry.clone(),
+            tenants: h.service.tenants.clone(),
             settings: None,
         };
         let chrome = super::browser("198.51.100.7", CHROME);
@@ -204,7 +204,7 @@ async fn ten_mien_da_xac_minh_va_cau_hinh_duoc_nhan() {
             catalog: h.service.catalog.clone(),
             secret: h.service.secret.clone(),
             consents: None,
-            registry: h.service.registry.clone(),
+            tenants: h.service.tenants.clone(),
             settings: None,
         };
         let site = h.site(None).await;
@@ -269,7 +269,7 @@ async fn host_rieng_cua_khach_khong_lan_sang_khach_khac() {
             catalog: h.service.catalog.clone(),
             secret: h.service.secret.clone(),
             consents: None,
-            registry: h.service.registry.clone(),
+            tenants: h.service.tenants.clone(),
             settings: Some(settings.clone()),
         };
         let mut partner = browser("192.0.2.1", CHROME);

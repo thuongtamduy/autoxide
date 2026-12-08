@@ -35,11 +35,14 @@ pub(crate) async fn check(
     }
     // Chỉ đổi mã lỗi khi thật sự không giữ permission; còn lại (cần xác nhận lại, ngoài phạm vi) trả nguyên lỗi
     // của kernel để client biết phải làm gì.
-    if !principal.has(&PREORDERS_STOP) {
-        return Err(errors::preorder_stop_denied());
+    match principal.may_attempt(&PREORDERS_STOP) {
+        Err(error) if error.code() == "permission_denied" => {
+            return Err(errors::preorder_stop_denied());
+        }
+        other => other?,
     }
     // Luật tự động không bao giờ tự hoàn tiền thay người (`step_up_not_automatable`); phiên tương tác phải vừa xác
     // nhận lại như mọi permission `money`.
-    principal.require_fresh(&PREORDERS_STOP)?;
+    principal.require_fresh(PREORDERS_STOP.as_ref())?;
     principal.require_write_at(transaction, &PREORDERS_STOP, at(org)).await
 }

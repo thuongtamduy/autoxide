@@ -184,7 +184,7 @@ pub(crate) struct Cleanup;
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let transaction =
-            job.all_tenants("expired idempotency keys of every tenant").begin_write().await?;
+            job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?.begin_write().await?;
         let removed = transaction.delete::<Row>().filter(Row::EXPIRES_AT.lt(now())).exec().await?;
         transaction.commit().await?;
         tracing::info!(removed, "expired idempotency keys removed");

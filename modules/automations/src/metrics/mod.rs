@@ -281,7 +281,7 @@ impl Automations {
         if !principal.has(&metric.permission()) {
             return Ok(None);
         }
-        let target = OrgTarget::new(OrgId::from_uuid(rule.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(rule.org_id));
         let (value, unit) = match metric.value(tenant, &principal, target).await? {
             MetricValue::Money { amount_minor, currency } => (amount_minor, currency),
             MetricValue::Count(count) => (i64::try_from(count).unwrap_or(i64::MAX), String::new()),

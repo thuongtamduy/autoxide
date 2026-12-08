@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use autoxide_kernel::db::{
-    AllTenants, Col, Cond, Expr, Queries as _, TenantKey, TenantRead, count, count_distinct, sum,
+    AllTenants, Col, Cond, Expr, Queries as _, TenantKey, count, count_distinct, sum,
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
@@ -41,7 +41,7 @@ pub(crate) struct Rollup(pub Arc<AnalyticsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Rollup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("analytics rollup: find the tenants with raw events");
+        let all = job.sweep_all_tenants(&crate::cross_tenant::ROLLUP)?;
         self.0.rollup_database(all, now()).await.map(|_| ())
     }
 }
@@ -64,8 +64,9 @@ impl AnalyticsService {
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<usize, Error> {
+        // Danh sách khách và sự kiện thô dẫn tới lần ghi bảng gộp: đọc bản vừa commit, không bản sao có thể trễ.
         let tenants: Vec<(TenantKey,)> = all
-            .read()
+            .read_latest()
             .find::<EventRow>()
             .select((EventRow::TENANT_ID,))
             .group_by(EventRow::TENANT_ID)
@@ -74,7 +75,11 @@ impl AnalyticsService {
         let mut rolled = 0;
         for (id,) in tenants {
             let id = id.as_uuid();
-            match self.registry.tenant(TenantId::from_uuid(id)).await {
+            match self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(id), &crate::cross_tenant::ROLLUP)
+                .await
+            {
                 Ok(tenant) => rolled += self.rollup_tenant(&tenant, now).await?,
                 Err(error) => {
                     tracing::warn!(tenant_id = %id, error = %error, "analytics rollup skipped a tenant");
@@ -91,7 +96,7 @@ impl AnalyticsService {
         now: Timestamp,
     ) -> Result<usize, Error> {
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         let raw_days: BTreeSet<String> = read
             .find::<EventRow>()
             .select((EventRow::DAY,))
@@ -126,7 +131,7 @@ impl AnalyticsService {
         now: Timestamp,
     ) -> Result<(), Error> {
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         let mut rows: Rows = BTreeMap::new();
         // Sự kiện của ngày (bộ lọc khách do handle thêm).
         let of_day = || read.find::<EventRow>().filter(EventRow::DAY.eq(day.to_owned()));
@@ -296,7 +301,7 @@ impl AnalyticsService {
 /// Lượt xem trang và khách theo (website, giá trị) của cột chữ NOT NULL `value` trong ngày `day`, thêm điều kiện
 /// `extra`.
 async fn by_value(
-    read: &TenantRead<'_>,
+    read: &autoxide_kernel::db::TenantLatest<'_>,
     day: &str,
     value: Col<EventRow, String>,
     extra: Cond<EventRow>,

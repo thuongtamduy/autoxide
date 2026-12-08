@@ -64,7 +64,7 @@ pub(crate) async fn approve_macro(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ApproveRequest>,
 ) -> Result<Data<MacroResponse>, Error> {
-    principal.require(&AUTO_REPLY_MANAGE)?;
+    principal.may_attempt(&AUTO_REPLY_MANAGE)?;
     let row = service
         .approve_reply(&tenant, &principal, id, input.enabled, input.questions, input.review_due_on)
         .await?;
@@ -155,7 +155,7 @@ pub(crate) async fn preview(
     principal: Principal,
     ValidJson(input): ValidJson<PreviewRequest>,
 ) -> Result<Data<DecisionResponse>, Error> {
-    principal.require(&AUTO_REPLY_MANAGE)?;
+    principal.may_attempt(&AUTO_REPLY_MANAGE)?;
     let locale = input.locale.unwrap_or_else(|| "vi".to_owned());
     let decision = service.preview(&tenant, &principal, input.org_id, &input.text, &locale).await?;
     Ok(Data { data: decision.into() })
@@ -219,7 +219,7 @@ pub(crate) async fn list_auto_replies(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<AutoReplyResponse>, Error> {
-    principal.require(&AUTO_REPLY_MANAGE)?;
+    principal.may_attempt(&AUTO_REPLY_MANAGE)?;
     let page = service.auto_replies(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(AutoReplyResponse::from))
 }

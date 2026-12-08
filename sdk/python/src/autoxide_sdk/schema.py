@@ -7473,7 +7473,7 @@ class CreateRuleRequest(TypedDict):
 
     #: The organization unit of the rule; you need `automations.manage` there. Omit when you
     #: manage rules in one unit only (or for the whole tenant); otherwise
-    #: `automations.org_required`.
+    #: `org_required`.
     org_id: NotRequired[str | None]
 
     #: See `trigger` of the rule.

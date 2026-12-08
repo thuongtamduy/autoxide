@@ -94,8 +94,8 @@ pub(crate) async fn list_teams(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<TeamResponse>, Error> {
-    if !principal.has(&SETTINGS_MANAGE) {
-        principal.require(&TICKETS_REPLY)?;
+    if principal.may_attempt(&SETTINGS_MANAGE).is_err() {
+        principal.may_attempt(&TICKETS_REPLY)?;
     }
     let page = service.list_teams(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(TeamResponse::from))
@@ -137,7 +137,7 @@ pub(crate) async fn create_team(
     principal: Principal,
     ValidJson(input): ValidJson<CreateTeamRequest>,
 ) -> Result<Created<TeamResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let team = service.create_team(&tenant, &principal, input.org_id, &input.name).await?;
     Ok(Created::new(format!("/support/teams/{}", team.id), team.into()))
 }
@@ -165,8 +165,8 @@ pub(crate) async fn get_team(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<TeamDetail>, Error> {
-    if !principal.has(&SETTINGS_MANAGE) {
-        principal.require(&TICKETS_REPLY)?;
+    if principal.may_attempt(&SETTINGS_MANAGE).is_err() {
+        principal.may_attempt(&TICKETS_REPLY)?;
     }
     let (team, members) = service.team(&tenant, &principal, id).await?;
     let data = TeamDetail {
@@ -202,7 +202,7 @@ pub(crate) async fn delete_team(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     service.delete_team(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -244,8 +244,8 @@ pub(crate) async fn set_member(
     Path((id, user)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<MemberRequest>,
 ) -> Result<Data<MemberResponse>, Error> {
-    if !principal.has(&SETTINGS_MANAGE) {
-        principal.require(&TICKETS_REPLY)?;
+    if principal.may_attempt(&SETTINGS_MANAGE).is_err() {
+        principal.may_attempt(&TICKETS_REPLY)?;
     }
     let member = service.set_member(&tenant, &principal, id, user, input.accepting).await?;
     Ok(Data { data: member.into() })
@@ -276,7 +276,7 @@ pub(crate) async fn remove_member(
     principal: Principal,
     Path((id, user)): Path<(Uuid, Uuid)>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     service.remove_member(&tenant, &principal, id, user).await?;
     Ok(NoContent)
 }
@@ -343,7 +343,7 @@ pub(crate) async fn list_rules(
     Query(query): Query<RuleQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<RuleResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let rules = service.rules(&tenant, &principal, query.org_id, &page).await?;
     Ok(rules.map(RuleResponse::from))
@@ -390,7 +390,7 @@ pub(crate) async fn create_rule(
     principal: Principal,
     ValidJson(input): ValidJson<CreateRuleRequest>,
 ) -> Result<Created<RuleResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let rule = NewRule {
         org_id: input.org_id,
         category: input.category,
@@ -427,7 +427,7 @@ pub(crate) async fn delete_rule(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     service.delete_rule(&tenant, &principal, id).await?;
     Ok(NoContent)
 }

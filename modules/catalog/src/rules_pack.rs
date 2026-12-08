@@ -109,11 +109,10 @@ impl CatalogService {
     /// mọi khách; danh mục và sản phẩm nằm ở database của khách).
     async fn queue_rule_refresh(&self, codes: Vec<String>) -> Result<(), Error> {
         let job = RefreshInput { any_hour: true, codes };
-        for (_, _, database) in self.databases.databases().await? {
-            let all = self
-                .control
-                .all_tenants_in(&database, "queue a readiness refresh after a rules pack load");
-            let transaction = all.begin_write().await?;
+        for database in
+            self.tenants.every_database(&crate::cross_tenant::RULES_PACK_REFRESH).await?
+        {
+            let transaction = database.all_tenants().begin_write().await?;
             self.jobs.enqueue_database(&transaction, &job, EnqueueOptions::default()).await?;
             transaction.commit().await?;
         }
@@ -281,8 +280,13 @@ impl TaskRun for LoadTask {
         };
         let rules = self.0.load_restrictions(&text).await?;
         let tenant = match args.get("tenant") {
-            Some(slug) => self.0.databases.tenant_by_slug(slug).await?,
-            None => self.0.databases.default_tenant(),
+            Some(slug) => {
+                self.0
+                    .tenants
+                    .open_tenant_by_slug(slug, &crate::cross_tenant::LOAD_RULES_TASK)
+                    .await?
+            }
+            None => self.0.tenants.platform_tenant(&crate::cross_tenant::LOAD_RULES_TASK)?,
         };
         let attributes = self.0.load_label_attributes(&tenant, &text).await?;
         Ok(format!(
@@ -336,8 +340,8 @@ impl JobHandler for RefreshDocuments {
         // Job hệ thống quét cả database (handle mọi khách) để biết khách nào có sản phẩm có giấy tờ; `GROUP BY` thay
         // cho `DISTINCT`. Mỗi khách sau đó tính lại trên handle của chính khách đó.
         let rows: Vec<(TenantKey, Uuid)> = job
-            .all_tenants("products with documents, every tenant (documents expire by date)")
-            .read()
+            .sweep_all_tenants(&crate::cross_tenant::REFRESH_READINESS)?
+            .read_latest()
             .find::<ProductDocumentRow>()
             .select((ProductDocumentRow::TENANT_ID, ProductDocumentRow::PRODUCT_ID))
             .group_by(ProductDocumentRow::TENANT_ID)
@@ -369,11 +373,11 @@ impl JobHandler for RefreshDocuments {
             .map(|rule| rule.code)
             .chain(input.codes)
             .collect();
-        let all = job.all_tenants("categories whose rules change on a date, every tenant");
+        let all = job.sweep_all_tenants(&crate::cross_tenant::REFRESH_READINESS)?;
         let mut categories: Vec<(TenantKey, Uuid)> = Vec::new();
         if !codes.is_empty() {
             categories.extend(
-                all.read()
+                all.read_latest()
                     .find::<CategoryRestrictionRow>()
                     .filter(CategoryRestrictionRow::RULE_CODE.is_in(codes))
                     .select((
@@ -385,7 +389,7 @@ impl JobHandler for RefreshDocuments {
             );
         }
         let attributes: Vec<(TenantKey, Uuid, Date, Option<Date>)> = all
-            .read()
+            .read_latest()
             .find::<CategoryAttributeRow>()
             .filter(CategoryAttributeRow::REQUIRED.eq(true))
             .filter(
@@ -412,14 +416,28 @@ impl JobHandler for RefreshDocuments {
             changed.entry(tenant.as_uuid()).or_default().insert(category);
         }
         for (tenant, categories) in changed {
-            let handle = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let handle = self
+                .0
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant),
+                    &crate::cross_tenant::REFRESH_READINESS,
+                )
+                .await?;
             let products = by_tenant.entry(tenant).or_default();
             for category in categories {
-                products.extend(self.0.products_below(&handle.db().read(), category).await?);
+                products.extend(self.0.products_below(&handle.db().read_latest(), category).await?);
             }
         }
         for (tenant, products) in by_tenant {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self
+                .0
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant),
+                    &crate::cross_tenant::REFRESH_READINESS,
+                )
+                .await?;
             let products: Vec<Uuid> = products.into_iter().collect();
             for chunk in products.chunks(REFRESH_CHUNK) {
                 let transaction = tenant.db().begin_write().await?;

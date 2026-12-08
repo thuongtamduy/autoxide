@@ -117,7 +117,7 @@ impl SummaryMetric for Visitors {
     }
 
     fn permission(&self) -> Permission {
-        ANALYTICS_READ
+        ANALYTICS_READ.permission()
     }
 
     async fn value(

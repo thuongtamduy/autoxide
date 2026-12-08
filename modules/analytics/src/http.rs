@@ -190,7 +190,7 @@ async fn list_funnels(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<FunnelInfo>, Error> {
-    principal.require(&ANALYTICS_READ)?;
+    principal.may_attempt(&ANALYTICS_READ)?;
     let page = PageRequest::try_from(page)?;
     // Phễu do module khai trong code: phân trang trong bộ nhớ.
     let funnels: Vec<FunnelInfo> = service
@@ -260,7 +260,7 @@ async fn ranked(
     dimension: Dimension,
     prefix: Option<&str>,
 ) -> Result<Page<Ranked>, Error> {
-    principal.require(&ANALYTICS_READ)?;
+    principal.may_attempt(&ANALYTICS_READ)?;
     let page = PageRequest::try_from(page)?;
     let range = service.range(tenant, principal, query.site, query.from, query.to).await?;
     service.ranking_page(tenant, &range, dimension, prefix, &page).await

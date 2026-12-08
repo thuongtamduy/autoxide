@@ -5,6 +5,7 @@
 //! module này thì kernel bỏ qua header.
 
 pub mod api;
+mod cross_tenant;
 mod entity;
 mod migration;
 mod store;
@@ -40,6 +41,7 @@ impl Module for IdempotencyModule {
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([store::cleanup_schedule()])
+        .cross_tenant(cross_tenant::ALL)
         // Tách / gộp khách (bước 38): key là dữ liệu tạm, không chép.
         .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
     }

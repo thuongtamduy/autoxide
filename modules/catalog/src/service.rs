@@ -9,11 +9,11 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::access::{OrgTarget, Principal, Scope};
+use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::Executor;
-use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit};
 
 use crate::config::CatalogConfig;
@@ -53,8 +53,8 @@ pub(crate) struct CatalogService {
     /// `dyn TaxEngine` của module `tax` khi đã cài: luật giá bán cho người tiêu dùng Việt Nam.
     pub(crate) tax: Option<Arc<dyn autoxide_tax::api::TaxEngine>>,
     pub(crate) config: CatalogConfig,
-    /// Sổ database: database điều khiển (dữ liệu luật dùng chung) và ngữ cảnh khách cho job.
-    pub(crate) databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
+    /// Cửa sang khách khác (chỉ với lý do khai ở `cross_tenant`): job quét mọi khách, lệnh vận hành nêu khách.
+    pub(crate) tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     /// Bảng dùng chung mọi khách của module (`catalog_restriction_rules`).
     pub(crate) control: autoxide_kernel::db::ControlPlane,
     /// Hàng đợi job: ghi giá suy ra, ghi giá của lần đổi hàng loạt.
@@ -138,43 +138,19 @@ pub(crate) fn micros(at: Timestamp) -> Timestamp {
     at.truncate_to(autoxide_kernel::time::TimeUnit::Microsecond)
 }
 
-/// Nút của bản ghi mới khi người tạo không nêu: gốc nếu họ có `permission` cho cả khách; nút
-/// duy nhất nếu mọi grant ở một nút; nhiều nút thì phải chọn (`catalog.org_required`).
-pub(crate) fn default_org(
-    tenant: &TenantContext,
-    principal: &Principal,
-    permission: &autoxide_kernel::access::Permission,
-) -> Result<OrgId, Error> {
-    let grants = principal.grants(permission);
-    if grants.is_empty() || grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-        return Ok(root_of(tenant.id()));
-    }
-    let first = grants[0].org;
-    if grants.iter().all(|grant| grant.org == first) {
-        return Ok(first);
-    }
-    Err(Error::new(
-        ErrorKind::Validation,
-        "catalog.org_required",
-        "You work in several organization units: give `org_id`.",
-    )
-    .with_field(FieldError::new(
-        "org_id",
-        "required",
-        "you work in several organization units: choose one",
-    )))
-}
-
 /// Đích kiểm quyền của bản ghi thuộc nút `org` (không có người sở hữu riêng).
 pub(crate) fn at(org: uuid::Uuid) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(org), None)
+    OrgTarget::unowned(OrgId::from_uuid(org))
 }
 
 /// Đọc bản ghi thuộc nút `org`: cần `permission` phủ nút; không phủ thì báo như không có.
-pub(crate) async fn readable<D: Executor>(
+pub(crate) async fn readable<
+    D: Executor,
+    P: AsRef<autoxide_kernel::access::Permission> + ?Sized,
+>(
     principal: &Principal,
     connection: &D,
-    permission: &autoxide_kernel::access::Permission,
+    permission: &P,
     org: uuid::Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
@@ -189,8 +165,8 @@ pub(crate) async fn readable<D: Executor>(
 pub(crate) async fn writable<D: Executor>(
     principal: &Principal,
     transaction: &D,
-    read: &autoxide_kernel::access::Permission,
-    write: &autoxide_kernel::access::Permission,
+    read: &autoxide_kernel::access::ScopedPermission,
+    write: &autoxide_kernel::access::ScopedPermission,
     org: uuid::Uuid,
     not_found: impl FnOnce() -> Error,
 ) -> Result<(), Error> {

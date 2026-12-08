@@ -156,7 +156,7 @@ pub(super) async fn harness(test: &TestDatabase) -> Harness {
             Some(b"analytics-test-secret-0123456789".to_vec()),
         ),
         consents: Some(consents),
-        registry: app.registry().clone(),
+        tenants: app.tenant_directory(&crate::module().manifest()),
         settings: app.api::<dyn autoxide_kernel::tenancy::TenantSettings>(),
     });
     let tenant = app.default_tenant();
@@ -232,6 +232,6 @@ impl Harness {
     /// Dọn theo hạn lưu lúc `now`.
     pub async fn cleanup(&self, now: Timestamp) -> crate::privacy::Cleaned {
         let all = autoxide_testkit::all_tenants(self.app.database());
-        self.service.cleanup(self.app.database(), all, now).await.unwrap()
+        self.service.cleanup(all, now).await.unwrap()
     }
 }

@@ -71,7 +71,7 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| saved_reply_not_found(id))?;
-        let target = OrgTarget::new(OrgId::from_uuid(current.org_id), None);
+        let target = OrgTarget::owned(OrgId::from_uuid(current.org_id), current.created_by);
         principal.require_write_at(&transaction, &AUTO_REPLY_MANAGE, target).await?;
         let mut update = transaction
             .update::<SavedReply>()
@@ -118,7 +118,7 @@ impl SupportService {
             .require_at(
                 &tenant.db().read(),
                 &AUTO_REPLY_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(org), None),
+                OrgTarget::unowned(OrgId::from_uuid(org)),
             )
             .await?;
         if self.parts.ai.is_none() {

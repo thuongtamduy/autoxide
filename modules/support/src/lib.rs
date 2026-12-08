@@ -9,6 +9,7 @@ pub mod api;
 mod autoreply;
 mod autoreply_admin;
 mod config;
+mod cross_tenant;
 mod entity;
 mod events;
 mod extras;
@@ -81,6 +82,7 @@ impl Module for SupportModule {
             // Mỗi giờ: đóng phiếu đã xử lý quá số ngày tự đóng (hạn tính theo ngày, một giờ là đủ).
             Schedule::new(sla::AUTO_CLOSE, sla::AUTO_CLOSE, std::time::Duration::from_secs(3600)),
         ])
+        .cross_tenant(cross_tenant::ALL)
         .relocation(relocation::relocation())
         .translation("vi", include_str!("../locales/vi.json"))
     }
@@ -146,9 +148,9 @@ impl Module for SupportModule {
             events::MessageAdded::NAME,
             Arc::new(notify::MessageNotices(service.clone())),
         ))?;
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
+        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         for kind in [sla::SLA_CHECK, sla::AUTO_CLOSE] {
-            let sweep = sla::Sweep { service: service.clone(), databases: databases.clone(), kind };
+            let sweep = sla::Sweep { service: service.clone(), tenants: tenants.clone(), kind };
             context.job(JobRegistration::new(kind, Arc::new(sweep)))?;
         }
         context.job(JobRegistration::new(

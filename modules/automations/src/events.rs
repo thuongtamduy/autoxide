@@ -52,7 +52,7 @@ pub(crate) const RULE_CHANGED: EventInfo = EventInfo::of::<RuleChanged>(
     "An automation rule was created, changed, enabled, disabled or deleted.",
 )
 .about_unit()
-.activity("{actor} changed the automation rule {name}", AUTOMATIONS_READ);
+.activity("{actor} changed the automation rule {name}", AUTOMATIONS_READ.permission());
 pub(crate) const RUN_FAILED: EventInfo =
     EventInfo::of::<RunFailed>("A run of an automation rule failed at a step.").about_unit();
 pub(crate) const RULE_PAUSED: EventInfo = EventInfo::of::<RulePaused>(

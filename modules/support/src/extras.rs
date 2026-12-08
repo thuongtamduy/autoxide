@@ -330,7 +330,7 @@ impl SupportService {
     ) -> Result<Page<SavedReply>, Error> {
         let node = OrgId::from_uuid(org);
         let read = tenant.db().read();
-        principal.require_at(&read, &TICKETS_READ, OrgTarget::new(node, None)).await?;
+        principal.require_at(&read, &TICKETS_READ, OrgTarget::unowned(node)).await?;
         let lineage = self.replies_lineage(tenant, org).await?;
         // Thứ tự theo tên do database quyết (collation); khoá phụ ID giữ thứ tự ổn định, không trùng / sót khi
         // duyệt.
@@ -424,12 +424,11 @@ impl SupportService {
         let bodies = serde_json::to_string(&input.bodies).map_err(Error::internal)?;
         let transaction = tenant.db().begin_write().await?;
         let org = OrgId::from_uuid(input.org_id);
-        principal
-            .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
-            .await?;
         let at = now();
         let saved = match id {
             None => {
+                let mine = OrgTarget::owned(org, Some(principal.user_id()));
+                principal.require_write_at(&transaction, &SETTINGS_MANAGE, mine).await?;
                 let row = SavedReply {
                     id: Uuid::now_v7(),
                     tenant_id: TenantKey::new(tenant.id()),
@@ -455,8 +454,11 @@ impl SupportService {
                     .one()
                     .await?
                     .ok_or_else(|| saved_reply_not_found(id))?;
-                let target = OrgTarget::new(OrgId::from_uuid(current.org_id), None);
-                principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
+                // Chỗ cũ và chỗ mới (dời nút) đều xét với chủ thật của câu (`created_by`).
+                for at_org in [OrgId::from_uuid(current.org_id), org] {
+                    let target = OrgTarget::owned(at_org, current.created_by);
+                    principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
+                }
                 let changed = current.bodies != bodies;
                 let mut update = transaction
                     .update::<SavedReply>()
@@ -500,7 +502,7 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| saved_reply_not_found(id))?;
-        let target = OrgTarget::new(OrgId::from_uuid(current.org_id), None);
+        let target = OrgTarget::owned(OrgId::from_uuid(current.org_id), current.created_by);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction.delete::<SavedReply>().filter(SavedReply::ID.eq(id)).exec().await?;
         self.settings_event(
@@ -529,9 +531,8 @@ impl SupportService {
         reply: Uuid,
     ) -> Result<String, Error> {
         let ticket = self.get(tenant, Viewer::Staff(principal), ticket_id).await?;
-        let node = OrgId::from_uuid(ticket.org_id);
         principal
-            .require_at(&tenant.db().read(), &TICKETS_READ, OrgTarget::new(node, None))
+            .require_at(&tenant.db().read(), &TICKETS_READ, crate::service::target(&ticket))
             .await?;
         let reply = self
             .saved_reply_at(tenant, ticket.org_id, reply)

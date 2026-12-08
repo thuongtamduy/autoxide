@@ -68,7 +68,7 @@ async fn put_store_override(
     Path((org_id, product_id)): Path<(Uuid, Uuid)>,
     ValidJson(body): ValidJson<StoreOverrideRequest>,
 ) -> Result<Data<StoreOverrideResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let row =
         service.set_store_override(&tenant, &principal, org_id, product_id, body.hidden).await?;
     Ok(Data {

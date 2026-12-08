@@ -2,6 +2,8 @@
 # `cross-tenant` của `cargo xtask check` (xtask/src/cross_tenant.rs). Mỗi lý do cho module mở khách khác, quét mọi khách
 # hay mọi database: thêm một dòng ở đây là thay đổi chạm cách ly khách, phải qua kiểm độc lập (CLAUDE.md). Một khoá mỗi
 # dòng; khoá không còn module nào khai thì xoá dòng.
+analytics.cleanup
+analytics.rollup
 auth.bench_seed
 auth.cleanup
 auth.credential_tenant
@@ -13,6 +15,16 @@ auth.role_activations
 auth.sandbox
 auth.seal_totp
 auth.support
+automations.prune
+automations.tick
+catalog.load_rules_task
+catalog.rebuild_storefront_task
+catalog.refresh_readiness
+catalog.refresh_sales
+catalog.rules_pack_refresh
+catalog.scheduled_prices
+catalog.seller_kyc_sweep
+catalog.transfer_cleanup
 comments.bench_seed
 comments.cleanup
 comments.link_token
@@ -22,6 +34,7 @@ conversations.expire_callbacks
 conversations.purge_expired
 conversations.purge_recordings
 forms.cleanup
+idempotency.cleanup
 invoices.poll_submitting
 invoices.purge_expired
 ledger.check_payouts
@@ -43,6 +56,10 @@ media.refresh_variants
 newsletter.cleanup
 newsletter.consent_backfill
 newsletter.link_token
+notifications.notifier
+notifications.platform_notice
+notifications.purge
+notifications.unsubscribe_link
 orders.complete_delivered
 orders.expire_pickups
 orders.expire_preorder_balances
@@ -62,4 +79,7 @@ shipping.cleanup_webhook_inbox
 shipping.cod_aging
 shipping.poll_tracking
 shipping.reconcile_bookings
+support.auto_close
+support.form_nonces
+support.sla_check
 tax.platform_pack_event

@@ -17329,7 +17329,7 @@
             "x-autoxide-untrusted": true
           },
           "org_id": {
-            "description": "The organization unit of the rule; you need `automations.manage` there. Omit when you\nmanage rules in one unit only (or for the whole tenant); otherwise\n`automations.org_required`.",
+            "description": "The organization unit of the rule; you need `automations.manage` there. Omit when you\nmanage rules in one unit only (or for the whole tenant); otherwise\n`org_required`.",
             "format": "uuid",
             "type": [
               "string",
@@ -146161,7 +146161,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`), the language is not configured (`catalog.unsupported_locale`), or you work in several units and gave no `org_id` (`catalog.org_required`)."
+            "description": "A value is invalid (see `errors`), the language is not configured (`catalog.unsupported_locale`), or you work in several units and gave no `org_id` (`org_required`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

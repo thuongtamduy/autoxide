@@ -28,7 +28,7 @@ impl WorkSource for Approvals {
     }
 
     fn permission(&self) -> Permission {
-        AUTOMATIONS_RUN
+        AUTOMATIONS_RUN.permission()
     }
 
     async fn count(
@@ -83,7 +83,7 @@ impl WorkSource for Paused {
     }
 
     fn permission(&self) -> Permission {
-        AUTOMATIONS_MANAGE
+        AUTOMATIONS_MANAGE.permission()
     }
 
     async fn count(

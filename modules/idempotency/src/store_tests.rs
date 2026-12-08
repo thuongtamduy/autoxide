@@ -376,7 +376,8 @@ async fn key_het_han_va_lan_dau_chet_giua_chung() {
         let fresh = store.begin(&tenant, "s", "fresh", "f", soon).await.unwrap();
         assert!(matches!(fresh, Begin::Started { .. }), "{fresh:?}");
         let context =
-            JobContext::for_database(database.clone(), CLEANUP, serde_json::Value::Null, 1);
+            JobContext::for_database(database.clone(), CLEANUP, serde_json::Value::Null, 1)
+                .declared_by(&crate::module().manifest());
         Cleanup.run(&context).await.unwrap();
         let rows = all_tenants(&database).read().find::<Row>().all().await.unwrap();
         assert_eq!(rows.iter().map(|row| row.key.as_str()).collect::<Vec<_>>(), ["fresh"]);
@@ -416,7 +417,8 @@ async fn cung_key_o_hai_khach_deu_chay() {
         set_all(b.database(), Row::EXPIRES_AT).await;
         set_all(a.database(), Row::EXPIRES_AT).await;
         let on_b =
-            JobContext::for_database(b.database().clone(), CLEANUP, serde_json::Value::Null, 1);
+            JobContext::for_database(b.database().clone(), CLEANUP, serde_json::Value::Null, 1)
+                .declared_by(&crate::module().manifest());
         Cleanup.run(&on_b).await.unwrap();
         assert!(b.db().read().find::<Row>().all().await.unwrap().is_empty());
         assert_eq!(

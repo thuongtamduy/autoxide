@@ -67,7 +67,7 @@ async fn put_media_alt(
     if_match: IfMatch,
     ValidJson(input): ValidJson<MediaAltRequest>,
 ) -> Result<Tagged<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let expected = if_match.expected()?;
     let detail = service
         .put_media_alt(&tenant, &principal, id, media_id, &locale, &input.alt, expected)
@@ -109,7 +109,7 @@ async fn delete_media_alt(
     Path((id, media_id, locale)): Path<(Uuid, Uuid, String)>,
     if_match: IfMatch,
 ) -> Result<Tagged<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let expected = if_match.expected()?;
     let detail =
         service.delete_media_alt(&tenant, &principal, id, media_id, &locale, expected).await?;

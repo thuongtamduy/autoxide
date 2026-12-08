@@ -87,7 +87,7 @@ impl NotificationsService {
             return Err(Error::validation(problems));
         }
         let notice_id = Uuid::now_v7();
-        let platform = self.databases.default_tenant();
+        let platform = self.directory.platform_tenant(&crate::cross_tenant::PLATFORM_NOTICE)?;
         let job = PlatformNoticeJob {
             notice_id,
             category: input.category.clone(),
@@ -145,7 +145,8 @@ impl NotificationsService {
     pub(crate) async fn fan_out(&self, job: &PlatformNoticeJob) -> Result<(), Error> {
         let Some(tenants) = &self.tenants else {
             // Bản cài không có sổ khách (test tối giản): chỉ khách mặc định.
-            return self.notice_to(&self.databases.default_tenant(), job).await;
+            let platform = self.directory.platform_tenant(&crate::cross_tenant::PLATFORM_NOTICE)?;
+            return self.notice_to(&platform, job).await;
         };
         let request = PageRequest::try_from(PageQuery::new(
             Some(BATCH.to_string()),
@@ -155,7 +156,14 @@ impl NotificationsService {
         let filter = TenantFilter::new().status("active");
         let page = tenants.list(&filter, &request).await?;
         for tenant in &page.data {
-            let context = match self.databases.tenant(TenantId::from_uuid(tenant.id)).await {
+            let context = match self
+                .directory
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant.id),
+                    &crate::cross_tenant::PLATFORM_NOTICE,
+                )
+                .await
+            {
                 Ok(context) => context,
                 Err(error) => {
                     tracing::warn!(tenant_id = %tenant.id, error = %error, "platform notice skipped a tenant");
@@ -168,7 +176,7 @@ impl NotificationsService {
             }
         }
         if let Some(next) = page.pagination.next_cursor {
-            let platform = self.databases.default_tenant();
+            let platform = self.directory.platform_tenant(&crate::cross_tenant::PLATFORM_NOTICE)?;
             let following = PlatformNoticeJob { cursor: Some(next.clone()), ..job.clone() };
             let transaction = platform.db().begin_write().await?;
             self.jobs

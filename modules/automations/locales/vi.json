@@ -21,7 +21,6 @@
   "field:is not a known field": "không phải trường đã biết",
   "field:is not a valid template": "không phải mẫu hợp lệ",
   "field:is required": "là bắt buộc",
-  "field:is required: you manage rules in several units, so name one": "là bắt buộc: bạn quản lý luật ở nhiều nút, hãy chọn một nút",
   "field:must be `fact:<kind>` or `summary:<metric id>` from the catalog": "phải là `fact:<loại>` hoặc `summary:<id số liệu>` có trong danh mục",
   "field:must be a UUID": "phải là một UUID",
   "field:must be a condition: an object with `all`, `any` or `not`, or with `field`, `op` and `value`": "phải là một điều kiện: object có `all`, `any` hoặc `not`, hoặc có `field`, `op` và `value`",

@@ -6,12 +6,12 @@
 //! nhiệm — luật do AI agent tạo nằm ở `pending_approval` tới khi một người có quyền bật nó, và từ đó
 //! chạy với quyền của người đó).
 
-use autoxide_kernel::access::{ActorKind, OrgTarget, Principal, Scope};
-use autoxide_kernel::db::{Col, InTenant, Queries as _, TenantKey, Update};
+use autoxide_kernel::access::{ActorKind, OrgTarget, Principal};
+use autoxide_kernel::db::{InTenant, Queries as _, TenantKey, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{TimeZone, Timestamp};
 use serde_json::Value;
 use uuid::Uuid;
@@ -69,11 +69,11 @@ impl Automations {
         principal: &Principal,
         input: NewRule,
     ) -> Result<Rule, Error> {
-        principal.require(&AUTOMATIONS_MANAGE)?;
+        principal.may_attempt(&AUTOMATIONS_MANAGE)?;
         check_name(&input.name)?;
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal)?,
+            None => principal.default_unit(&AUTOMATIONS_MANAGE)?,
         };
         let body = self.validate(tenant, principal, &input.body).await?;
         self.authorize_actions(principal, &body)?;
@@ -89,7 +89,11 @@ impl Automations {
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
         principal
-            .require_write_at(&transaction, &AUTOMATIONS_MANAGE, OrgTarget::new(org, None))
+            .require_write_at(
+                &transaction,
+                &AUTOMATIONS_MANAGE,
+                OrgTarget::owned(org, Some(principal.user_id())),
+            )
             .await?;
         let (key, limit) = super::credential(principal)?;
         let rule = Rule {
@@ -133,7 +137,7 @@ impl Automations {
         filter: &RuleFilter,
         page: &PageRequest,
     ) -> Result<Page<Rule>, Error> {
-        let scope = principal.scope(&AUTOMATIONS_READ, Rule::ORG_ID, None::<Col<Rule, Uuid>>)?;
+        let scope = principal.scope(&AUTOMATIONS_READ, Rule::ORG_ID, Some(Rule::CREATED_BY))?;
         let read = tenant.db().read();
         let mut select = read.find::<Rule>().filter(scope);
         if let Some(status) = &filter.status {
@@ -469,9 +473,9 @@ fn check_name(name: &str) -> Result<(), Error> {
     ]))
 }
 
-/// Đích kiểm quyền của luật: nút của nó.
+/// Đích kiểm quyền của luật: nút của nó, chủ là người tạo (`created_by`; độ sâu `own` chỉ tới luật mình tạo).
 pub(crate) fn target(rule: &Rule) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(rule.org_id), None)
+    OrgTarget::owned(OrgId::from_uuid(rule.org_id), Some(rule.created_by))
 }
 
 /// Luật ngoài phạm vi đọc báo như không có.
@@ -479,22 +483,6 @@ pub(crate) fn hidden(result: Result<(), Error>, id: Uuid) -> Result<(), Error> {
     result.map_err(
         |error| if error.code() == "org_out_of_scope" { rule_not_found(id) } else { error },
     )
-}
-
-/// Nút của luật mới khi người tạo không nêu: gốc nếu họ có `automations.manage` cho cả khách; nút
-/// duy nhất nếu mọi grant ở một nút; nhiều nút thì phải chọn (`automations.org_required`).
-fn default_org(tenant: &TenantContext, principal: &Principal) -> Result<OrgId, Error> {
-    let grants = principal.grants(&AUTOMATIONS_MANAGE);
-    if grants.is_empty() || grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-        return Ok(root_of(tenant.id()));
-    }
-    principal.home_org(tenant.id(), &AUTOMATIONS_MANAGE).ok_or_else(|| {
-        Error::validation(vec![FieldError::new(
-            "org_id",
-            "automations.org_required",
-            "is required: you manage rules in several units, so name one",
-        )])
-    })
 }
 
 /// Bản chụp của luật cho event (audit "trước / sau").

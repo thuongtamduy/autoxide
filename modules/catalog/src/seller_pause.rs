@@ -152,8 +152,8 @@ impl JobHandler for SellerKycSweep {
         // phẩm). Nút gốc của khách có ID bằng ID khách (`root_of`): so trong Rust vì cột `tenant_id` không so được với
         // cột `org_id` trong lớp `db`. Mỗi khách sau đó đọc theo trang, lọc theo chính khách đó.
         let sellers: Vec<(TenantKey, Uuid)> = job
-            .all_tenants("tenants selling goods of a unit other than their root, every tenant")
-            .read()
+            .sweep_all_tenants(&crate::cross_tenant::SELLER_KYC_SWEEP)?
+            .read_latest()
             .find::<ProductRow>()
             .filter(ProductRow::STATUS.eq("active".to_owned()))
             .select((ProductRow::TENANT_ID, ProductRow::ORG_ID))
@@ -170,9 +170,17 @@ impl JobHandler for SellerKycSweep {
         let mut failed = None;
         for tenant in tenants {
             let result = async {
-                let context = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
-                // Khách không phải sàn: `pause_unverified_sellers` thôi ngay, không đọc sản phẩm.
-                self.0.pause_unverified_sellers(&context.db().read(), &context, None).await
+                let context = self
+                    .0
+                    .tenants
+                    .open_other_tenant(
+                        TenantId::from_uuid(tenant),
+                        &crate::cross_tenant::SELLER_KYC_SWEEP,
+                    )
+                    .await?;
+                // Khách không phải sàn: `pause_unverified_sellers` thôi ngay, không đọc sản phẩm. Hàng đọc ra dẫn tới
+                // lần dừng: đọc bản vừa commit.
+                self.0.pause_unverified_sellers(&context.db().read_latest(), &context, None).await
             }
             .await;
             if let Err(error) = result {

@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::ProductKind;
+use crate::cross_tenant::TRANSFER_CLEANUP;
 use crate::entity::product::ProductRow;
 use crate::entity::transfer::TransferRow;
 use crate::entity::translation::TranslationRow;
@@ -610,7 +611,7 @@ impl CatalogService {
         principal: &Principal,
         row: &TransferRow,
     ) -> Result<Outcome, Error> {
-        principal.require(&PRODUCTS_READ)?;
+        principal.may_attempt(&PRODUCTS_READ)?;
         let db = tenant.db();
         let read = db.read();
         let header: Vec<String> = COLUMNS.iter().map(|name| (*name).to_owned()).collect();
@@ -785,12 +786,11 @@ pub(crate) struct Cleanup(pub(crate) Arc<CatalogService>);
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(storage) = self.0.storage.clone() else { return Ok(()) };
-        let before = now() - Duration::from_hours(24 * KEEP_DAYS);
-        // Việc nền quét mọi khách của database (handle mọi khách, rà soát bảo mật 2026-11); mỗi file xoá và mỗi dòng
-        // ghi lại trên handle của chính khách đó.
+        let (before, reason) = (now() - Duration::from_hours(24 * KEEP_DAYS), &TRANSFER_CLEANUP);
+        // Quét mọi khách (dòng dẫn tới lần ghi: đọc bản vừa commit); file và dòng xử lý ở khách của nó.
         let rows = job
-            .all_tenants("transfer files past retention, every tenant")
-            .read()
+            .sweep_all_tenants(reason)?
+            .read_latest()
             .find::<TransferRow>()
             .filter(TransferRow::CREATED_AT.lt(before))
             .filter(TransferRow::FILE_KEY.is_not_null())
@@ -798,8 +798,8 @@ impl JobHandler for Cleanup {
             .all()
             .await?;
         for row in rows {
-            let tenant =
-                self.0.databases.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
+            let id = TenantId::from_uuid(row.tenant_id.as_uuid());
+            let tenant = self.0.tenants.open_other_tenant(id, reason).await?;
             if let Some(key) = &row.file_key {
                 TenantStorage::new(storage.clone(), &tenant).delete(key).await?;
             }

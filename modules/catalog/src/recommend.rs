@@ -288,10 +288,11 @@ impl JobHandler for RefreshSales {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let since = now() - Duration::from_hours(24 * WINDOW_DAYS);
         // Job hệ thống quét cả database (handle mọi khách) tìm dòng bán cũ hơn cửa sổ; `GROUP BY` thay cho
-        // `DISTINCT`. Mỗi khách sau đó xoá và tính lại trên handle của chính khách đó.
+        // `DISTINCT`. Mỗi khách sau đó xoá và tính lại trên handle của chính khách đó. Danh sách dẫn tới lần ghi: đọc
+        // bản vừa commit.
         let rows: Vec<(TenantKey, Uuid)> = job
-            .all_tenants("sold products older than the sales window, every tenant")
-            .read()
+            .sweep_all_tenants(&crate::cross_tenant::REFRESH_SALES)?
+            .read_latest()
             .find::<SoldProductRow>()
             .filter(SoldProductRow::COMPLETED_AT.lt(since))
             .select((SoldProductRow::TENANT_ID, SoldProductRow::PRODUCT_ID))
@@ -304,7 +305,11 @@ impl JobHandler for RefreshSales {
             by_tenant.entry(tenant.as_uuid()).or_default().insert(product);
         }
         for (tenant, products) in by_tenant {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self
+                .0
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant), &crate::cross_tenant::REFRESH_SALES)
+                .await?;
             let write = tenant.db().begin_write().await?;
             write
                 .delete::<SoldProductRow>()

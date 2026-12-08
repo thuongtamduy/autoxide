@@ -113,7 +113,7 @@ impl CatalogService {
         variant_id: Uuid,
         input: NewAsset,
     ) -> Result<DigitalAssetRow, Error> {
-        principal.require(&PRODUCTS_WRITE)?;
+        principal.may_attempt(&PRODUCTS_WRITE)?;
         self.require_feature(tenant, &DIGITAL_FEATURE).await?;
         let mut problems = Vec::new();
         let limit = input.download_limit.unwrap_or(self.config.default_download_limit);
@@ -189,7 +189,7 @@ impl CatalogService {
         variant_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<DigitalAssetRow>, Error> {
-        principal.require(&PRODUCTS_READ)?;
+        principal.may_attempt(&PRODUCTS_READ)?;
         let db = tenant.db();
         let read = db.read();
         let (_, product) = self.variant_and_product(&read, variant_id).await?;
@@ -212,7 +212,7 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&PRODUCTS_WRITE)?;
+        principal.may_attempt(&PRODUCTS_WRITE)?;
         let transaction = tenant.db().begin_write().await?;
         let asset = transaction
             .find::<DigitalAssetRow>()

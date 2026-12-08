@@ -56,7 +56,7 @@ pub(crate) async fn add_link(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<LinkRequest>,
 ) -> Result<Data<Vec<String>>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     Ok(Data { data: service.add_link(&tenant, &principal, id, &input.target).await? })
 }
 
@@ -85,7 +85,7 @@ pub(crate) async fn remove_link(
     principal: Principal,
     Path((id, target)): Path<(Uuid, String)>,
 ) -> Result<Data<Vec<String>>, Error> {
-    principal.require(&TICKETS_REPLY)?;
+    principal.may_attempt(&TICKETS_REPLY)?;
     Ok(Data { data: service.remove_link(&tenant, &principal, id, &target).await? })
 }
 
@@ -130,7 +130,7 @@ pub(crate) async fn escalate(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<EscalateRequest>,
 ) -> Result<Data<TicketResponse>, Error> {
-    principal.require(&TICKETS_MANAGE)?;
+    principal.may_attempt(&TICKETS_MANAGE)?;
     let ticket = service.escalate(&tenant, &principal, id, input.to, input.note).await?;
     Ok(Data { data: TicketResponse::new(ticket, true) })
 }
@@ -284,7 +284,7 @@ pub(crate) async fn list_macros(
     Query(query): Query<MacroQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<MacroResponse>, Error> {
-    principal.require(&TICKETS_READ)?;
+    principal.may_attempt(&TICKETS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.saved_replies(&tenant, &principal, query.org_id, &page).await?;
     Ok(rows.map(MacroResponse::from))
@@ -332,7 +332,7 @@ pub(crate) async fn create_macro(
     principal: Principal,
     ValidJson(input): ValidJson<MacroRequest>,
 ) -> Result<Created<MacroResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let row = service.save_reply(&tenant, &principal, None, input.into()).await?;
     Ok(Created::new(format!("/support/macros/{}", row.id), row.into()))
 }
@@ -364,7 +364,7 @@ pub(crate) async fn update_macro(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<MacroRequest>,
 ) -> Result<Data<MacroResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let row = service.save_reply(&tenant, &principal, Some(id), input.into()).await?;
     Ok(Data { data: row.into() })
 }
@@ -394,7 +394,7 @@ pub(crate) async fn delete_macro(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     service.delete_reply(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -431,7 +431,7 @@ pub(crate) async fn render_macro(
     principal: Principal,
     Path((id, macro_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<RenderedMacro>, Error> {
-    principal.require(&TICKETS_READ)?;
+    principal.may_attempt(&TICKETS_READ)?;
     let body = service.render_reply(&tenant, &principal, id, macro_id).await?;
     Ok(Data { data: RenderedMacro { body } })
 }

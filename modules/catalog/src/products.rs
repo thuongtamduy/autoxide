@@ -25,7 +25,7 @@ use crate::errors;
 use crate::events;
 use crate::permissions::{PRODUCTS_PUBLISH, PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::{
-    CatalogService, PRODUCTS_LIMIT, check_length, default_org, fail_if_any, now, readable, writable,
+    CatalogService, PRODUCTS_LIMIT, check_length, fail_if_any, now, readable, writable,
 };
 use crate::variants::{NewVariant, VariantChecked};
 use autoxide_kernel::event::Change;
@@ -351,7 +351,7 @@ impl CatalogService {
         fail_if_any(problems)?;
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal, &PRODUCTS_WRITE)?,
+            None => principal.default_unit(&PRODUCTS_WRITE)?,
         };
         // Kiểm quyền ở nút trước: người không có quyền nhận `permission_denied`, không dò được hồ sơ thuế của nút.
         principal
@@ -629,7 +629,7 @@ impl CatalogService {
         transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
     ) -> Result<ProductRow, Error> {
         // Khoá dòng sản phẩm tới hết transaction ghi: mọi lệnh sửa sản phẩm, biến thể, giấy
         // tờ đi qua đây nên nối đuôi nhau trên Postgres — mở bán (kiểm giấy tờ bắt buộc) không chen

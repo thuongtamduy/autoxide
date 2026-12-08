@@ -75,7 +75,7 @@ async fn list_categories(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<CategoryResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_categories_page(&tenant, &page).await?;
     Ok(rows.map(CategoryResponse::from))
@@ -278,7 +278,7 @@ async fn list_price_lists(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PriceListResponse>, Error> {
-    principal.require(&PRICES_READ)?;
+    principal.may_attempt(&PRICES_READ)?;
     let page = service.list_price_lists(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(PriceListResponse::from))
 }
@@ -346,7 +346,7 @@ async fn create_price_list(
     principal: Principal,
     ValidJson(input): ValidJson<CreatePriceListRequest>,
 ) -> Result<Created<PriceListResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     let input = NewPriceList {
         org_id: input.org_id,
         name: input.name,
@@ -406,7 +406,7 @@ async fn update_price_list(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdatePriceListRequest>,
 ) -> Result<Tagged<PriceListResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     let changes = PriceListChanges {
         name: input.name,
         active: input.active,
@@ -451,7 +451,7 @@ async fn price_history(
     Query(query): Query<HistoryQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PriceResponse>, Error> {
-    principal.require(&PRICES_READ)?;
+    principal.may_attempt(&PRICES_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.price_history(&tenant, &principal, id, query.variant_id, &page).await?;
     Ok(rows.map(PriceResponse::from))
@@ -535,7 +535,7 @@ async fn add_prices(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AddPricesRequest>,
 ) -> Result<Data<AddedPricesResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     let mut problems = Vec::new();
     let reference = Reference::checked(&input.reference, "reference", &mut problems);
     let Some(reference) = reference else {
@@ -660,7 +660,7 @@ async fn resolve_price(
     Path(id): Path<Uuid>,
     Query(query): Query<ResolveQuery>,
 ) -> Result<Data<ResolvedPriceResponse>, Error> {
-    principal.require(&PRICES_READ)?;
+    principal.may_attempt(&PRICES_READ)?;
     let currency = Currency::parse(&query.currency)?;
     let at = query.at.unwrap_or_else(Timestamp::now);
     let mut price_query = PriceQuery::new(OrgId::from_uuid(query.org_id), currency, at, vec![id]);
@@ -695,7 +695,7 @@ async fn list_price_guards(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PriceGuardResponse>, Error> {
-    principal.require(&PRICES_READ)?;
+    principal.may_attempt(&PRICES_READ)?;
     let page = service.list_guards(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(PriceGuardResponse::from))
 }
@@ -742,7 +742,7 @@ async fn create_price_guard(
     principal: Principal,
     ValidJson(input): ValidJson<CreateGuardRequest>,
 ) -> Result<Created<PriceGuardResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     let currency = Currency::parse(&input.currency).map_err(|_| {
         Error::validation(vec![FieldError::new("currency", "unknown", "is not an ISO 4217 code")])
     })?;
@@ -783,7 +783,7 @@ async fn delete_price_guard(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     service.delete_guard(&tenant, &principal, id).await?;
     Ok(NoContent)
 }

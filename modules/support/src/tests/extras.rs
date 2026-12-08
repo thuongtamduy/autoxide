@@ -264,3 +264,37 @@ async fn mau_cau_phan_trang_theo_ten_va_con_tro_sai() {
     .await
     .unwrap();
 }
+
+/// Câu trả lời mẫu thuộc người tạo: độ sâu `own` của `support.settings.manage` chỉ sửa / xoá câu của mình (G20 B5b).
+#[tokio::test]
+async fn do_sau_own_chi_xoa_mau_cau_cua_minh() {
+    use autoxide_kernel::access::{Grant, Principal, Scope};
+    use autoxide_kernel::tenancy::root_of;
+    TestDatabase::run(async |test| {
+        let (harness, _) = app(test).await;
+        let app = &harness.app;
+        let service = super::service_of(app);
+        let tenant = app.default_tenant();
+        let root = root_of(tenant.id());
+        let input = |name: &str| crate::extras::SavedReplyInput {
+            org_id: root.as_uuid(),
+            name: name.to_owned(),
+            bodies: [("vi".to_owned(), "Chào {customer_name}".to_owned())].into(),
+        };
+        let boss = Principal::with_grants(
+            Uuid::from_u128(77),
+            [("support.settings.manage".to_owned(), Grant::new(root, Scope::Tenant))],
+        );
+        let theirs = service.save_reply(&tenant, &boss, None, input("Theirs")).await.unwrap();
+        let own = Principal::with_grants(
+            Uuid::from_u128(78),
+            [("support.settings.manage".to_owned(), Grant::new(root, Scope::Own))],
+        );
+        let error = service.delete_reply(&tenant, &own, theirs.id).await.unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+        let mine = service.save_reply(&tenant, &own, None, input("Mine")).await.unwrap();
+        service.delete_reply(&tenant, &own, mine.id).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

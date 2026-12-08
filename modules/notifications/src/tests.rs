@@ -927,9 +927,7 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
 
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let tenant =
-            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(fx.app.database().clone())
-                .default_tenant();
+        let tenant = fx.app.default_tenant();
         let outbox = autoxide_kernel::event::Outbox::standalone("kernel", []);
         let alice = Uuid::from_u128(2);
         let transaction = tenant.db().begin_write().await.unwrap();
