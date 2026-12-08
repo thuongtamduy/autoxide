@@ -42,6 +42,7 @@ impl SupportIntake for SupportService {
             reference: Some(ticket.reference),
             follow_up_of: None,
             locale: None,
+            assignee: None,
         };
         let opened = self.open_ticket(tenant, Actor::system(), None, opening, None).await?;
         Ok(TicketRef {

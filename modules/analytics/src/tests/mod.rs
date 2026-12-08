@@ -8,6 +8,7 @@ mod ingest;
 mod pages;
 mod privacy;
 mod reports;
+mod rollup_sweep;
 
 use autoxide_compliance::api::testing::FakeConsentLedger;
 use autoxide_kernel::time::Timestamp;
@@ -120,11 +121,24 @@ pub(super) const READ: &str = "analytics.read";
 /// App có module `analytics` và `shop`, sổ đồng ý giả, cây gốc → A, B; người dùng:
 /// `boss` (đọc mọi website), `north` (chỉ nhánh A), `buyer` (người mua, không permission).
 pub(super) async fn harness(test: &TestDatabase) -> Harness {
+    build(test, false).await
+}
+
+/// Như [`harness`] kèm khách thứ hai `other` (bản cài nhiều khách): test lượt gộp mọi khách.
+pub(super) async fn harness_with_other(test: &TestDatabase) -> Harness {
+    build(test, true).await
+}
+
+async fn build(test: &TestDatabase, other: bool) -> Harness {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org() };
     let ledger = Arc::new(FakeConsentLedger::new());
     let consents: Arc<dyn ConsentLedger> = ledger.clone();
-    let app = TestApp::builder(test)
+    let mut builder = TestApp::builder(test);
+    if other {
+        builder = builder.tenant("other");
+    }
+    let app = builder
         .provide::<dyn ConsentLedger>(consents.clone())
         .member("boss", 1, root_of(DEFAULT_TENANT), &[(READ, Scope::Tenant)])
         .member("north", 2, tree.a, &[(READ, Scope::Subtree)])

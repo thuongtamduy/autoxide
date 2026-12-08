@@ -155,21 +155,15 @@ impl CatalogService {
             ));
         }
         fail_if_any(problems)?;
+        // Nút của nháp phải là nút của khách, trong phạm vi người gọi (PT-8); không nêu thì nút mặc định của họ. Lệnh
+        // ghi (tạo nháp của người gọi): kiểm luật ghi sớm trước phần tốn kém, rồi kiểm lại trong transaction ghi.
         let org = match input.org_id {
-            Some(org) => {
-                // Nút của nháp phải là nút của khách, trong phạm vi người gọi (PT-8).
-                // Lệnh ghi (tạo nháp của người gọi) kiểm sớm trước phần tốn kém.
-                principal
-                    .require_write_at_unlocked(
-                        &tenant.db().read(),
-                        &PRODUCTS_WRITE,
-                        OrgTarget::owned(OrgId::from_uuid(org), Some(principal.user_id())),
-                    )
-                    .await?;
-                org
-            }
-            None => principal.default_unit(&PRODUCTS_WRITE)?.as_uuid(),
+            Some(org) => OrgId::from_uuid(org),
+            None => principal.default_unit(&PRODUCTS_WRITE)?,
         };
+        let target = OrgTarget::owned(org, Some(principal.user_id()));
+        principal.require_write_at_unlocked(&tenant.db().read(), &PRODUCTS_WRITE, target).await?;
+        let org = org.as_uuid();
         let id = Uuid::now_v7();
         let row = ImageDraftRow {
             id,
@@ -189,6 +183,7 @@ impl CatalogService {
         };
         let job = DraftJob { draft_id: id, principal: principal.snapshot() };
         let transaction = tenant.db().begin_write().await?;
+        principal.require_write_at(&transaction, &PRODUCTS_WRITE, target).await?;
         transaction.insert(row.clone()).exec().await?;
         let saved = row;
         let options = EnqueueOptions::default().max_attempts(1);

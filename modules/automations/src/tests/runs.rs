@@ -14,7 +14,7 @@ use crate::runner::triggers::EventTrigger;
 use crate::runner::{AWAITING_APPROVAL, FAILED, SKIPPED, SUCCEEDED, WAITING};
 use crate::service::rules::PAUSED;
 
-fn tag_action() -> serde_json::Value {
+pub(super) fn tag_action() -> serde_json::Value {
     json!([{"tool": "shop.tag_order", "arguments": {"order_id": "{{ event.code }}", "tag": "vip"}}])
 }
 

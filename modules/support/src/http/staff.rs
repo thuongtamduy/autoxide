@@ -191,6 +191,7 @@ pub(crate) async fn create_ticket(
         reference: None,
         follow_up_of: None,
         locale: None,
+        assignee: None,
     };
     let opened = service.open_by_staff(&tenant, &principal, opening).await?;
     let id = opened.ticket.id;

@@ -6,10 +6,12 @@
 
 mod dormant;
 mod metrics;
+mod own_runs;
 mod rules;
 mod run_hours;
 mod runs;
 mod step_up;
+mod sweeps;
 
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::module::Manifest;
@@ -123,7 +125,9 @@ impl Harness {
         let owner = person(1, &OWNER);
         people.set(owner.clone());
         let (module, shared) = crate::module_with_service();
+        // Khách thứ hai (`other`): test lượt quét mọi khách mở đúng khách của từng luật.
         let mut builder = TestApp::builder(test)
+            .tenant("other")
             .provide::<dyn Authenticator>(Arc::new(people.clone()))
             .provide::<dyn IdempotencyStore>(Arc::new(
                 autoxide_testkit::MemoryIdempotencyStore::default(),

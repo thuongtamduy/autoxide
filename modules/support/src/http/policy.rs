@@ -65,7 +65,7 @@ pub(crate) struct PolicyRequest {
     responses(
         (status = 200, description = "The policy in force.", body = Data<PolicyResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `support.tickets.reply`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `support.tickets.reply`; code `permission_denied`. The unit is outside your scope; code `org_out_of_scope`.", body = Problem),
     )
 )]
 pub(crate) async fn get_policy(
@@ -77,7 +77,7 @@ pub(crate) async fn get_policy(
     if principal.may_attempt(&SETTINGS_MANAGE).is_err() {
         principal.may_attempt(&TICKETS_REPLY)?;
     }
-    let effective = service.policy(&tenant, org_id).await?;
+    let effective = service.policy_for(&tenant, &principal, org_id).await?;
     Ok(Data { data: PolicyResponse::new(org_id, effective) })
 }
 

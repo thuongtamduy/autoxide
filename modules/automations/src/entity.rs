@@ -86,6 +86,8 @@ pub(crate) mod run {
         pub decided_by: Option<Uuid>,
         /// Người gọi chạy tay / chạy lại.
         pub triggered_by: Option<Uuid>,
+        /// Chủ của lần chạy: người tạo luật (độ sâu `own`); trống với lần chạy của luật đã xoá trước khi có cột.
+        pub rule_owner: Option<Uuid>,
         /// Lúc chạy tiếp sau `wait`.
         pub resume_at: Option<Timestamp>,
         pub created_at: Timestamp,
