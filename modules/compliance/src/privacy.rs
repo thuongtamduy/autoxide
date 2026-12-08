@@ -304,6 +304,8 @@ pub(crate) struct ProcessingRegister {
     pub purposes: Vec<Purpose>,
     pub retention: Vec<RetentionItem>,
     pub residency: ResidencyView,
+    /// Parties that receive the tenant's personal data (`GET /api/v1/compliance/processors`).
+    pub processors: Vec<crate::transfers::ProcessorView>,
     pub generated_at: Timestamp,
     /// Reminder that a legal professional should review it.
     pub disclaimer: String,
@@ -773,6 +775,7 @@ impl ComplianceService {
             purposes: self.public_purposes(tenant).await?,
             retention: self.retention_items(&jurisdiction).await?,
             residency: self.databases.residency(tenant.id()).await?.into(),
+            processors: self.current_processors(tenant).await?,
             generated_at: now(),
             disclaimer: DISCLAIMER.to_owned(),
         })

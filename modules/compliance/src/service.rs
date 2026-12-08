@@ -70,6 +70,8 @@ pub(crate) struct ComplianceService {
     pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
     /// Sổ thời hạn lưu của mọi module.
     pub retention: autoxide_kernel::privacy::RetentionCatalog,
+    /// Bên xử lý dữ liệu của mọi module (G22 mục 5).
+    pub processors: autoxide_kernel::privacy::DataProcessorRegistry,
     /// `AUTOXIDE_COMPLIANCE_COOKIE_CONSENTS_PER_IP_PER_HOUR`.
     pub cookie_consents_per_hour: u32,
     /// Chống spam cho hai kênh báo công khai.

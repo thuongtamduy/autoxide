@@ -75,6 +75,7 @@ impl Modules {
                 wake: &self.wake,
                 apis: &mut apis,
                 personal_data: &self.personal_data,
+                processors: &self.processors,
                 retention: &self.retention,
                 resources: &self.resources,
                 work: &work,

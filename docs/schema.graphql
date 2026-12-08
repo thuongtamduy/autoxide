@@ -7583,9 +7583,116 @@ type ComplianceProcessingRegister {
 	"""
 	disclaimer: String
 	generated_at: String
+	"""
+	Parties that receive the tenant's personal data (`GET /api/v1/compliance/processors`).
+	"""
+	processors: [ComplianceProcessor]
 	purposes: [CompliancePurpose]
 	residency: ComplianceResidency
 	retention: [ComplianceRetentionItem]
+}
+
+"""
+A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.
+"""
+type ComplianceProcessor {
+	"""
+	Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.
+	"""
+	abroad: Boolean
+	"""
+	The country used: `declared_country`, else `module_country`.
+	"""
+	country: String
+	"""
+	Kinds of personal data it receives, e.g. `email`, `free_text`.
+	"""
+	data: [String]
+	"""
+	Country the tenant declared; replaces `module_country`.
+	"""
+	declared_country: String
+	"""
+	The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.
+	"""
+	exemption: String
+	"""
+	Whether a recorded filing names it, made after its last change.
+	"""
+	filed: Boolean
+	"""
+	When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.
+	"""
+	filing_due_at: String
+	"""
+	When the register first saw it (the daily snapshot); `null`: not recorded yet.
+	"""
+	first_seen_at: String
+	"""
+	`<module>.<name>`, e.g. `ai.text`.
+	"""
+	key: String
+	"""
+	Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.
+	"""
+	module_country: String
+	"""
+	Who receives the data, e.g. `api.anthropic.com`.
+	"""
+	name: String
+	note: String
+	"""
+	`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.
+	"""
+	service: String
+	"""
+	Whose data, e.g. `customers`.
+	"""
+	subjects: [String]
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ComplianceProcessorConnection {
+	edges: [ComplianceProcessorEdge!]!
+	nodes: [ComplianceProcessor]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+What the tenant declares about a processor. Each field replaces the previous declaration; leave one out (or send
+`null`) to clear it.
+"""
+input ComplianceProcessorDeclarationRequestInput {
+	"""
+	Country (ISO 3166-1 alpha-2) where the data goes, when the module does not know it or the contract says
+	otherwise, e.g. `VN`.
+	"""
+	country: String
+	"""
+	An exception of the legal rule `privacy.cross_border` that applies, e.g. `contract_logistics_payment`.
+	"""
+	exemption: String
+	"""
+	Why, for the record (at most 2000 characters).
+	"""
+	note: String
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ComplianceProcessorEdge {
+	node: ComplianceProcessor
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -8336,6 +8443,128 @@ input ComplianceTrackingTagRequestInput {
 	The ID the provider gave, e.g. `G-XXXXXXXXXX`.
 	"""
 	tracking_id: String!
+}
+
+"""
+What core knows of Form 09 (report of the transfer impact assessment).
+"""
+type ComplianceTransferAssessment {
+	"""
+	Form 09 part II.3: kinds of basic personal data sent abroad.
+	"""
+	basic_data: [String]
+	"""
+	Form 09 part II.1: which kinds of transfer happen — `foreign_cloud` (storage on a foreign provider's cloud,
+	1.2), `foreign_platform` (processing on a platform abroad, 1.3).
+	"""
+	cases: [String]
+	"""
+	Name of the tenant (the party that transfers).
+	"""
+	controller: String
+	"""
+	Reminder that a legal professional should review it.
+	"""
+	disclaimer: String
+	"""
+	Earliest due date among recipients without a filing; `null`: nothing due.
+	"""
+	filing_due_at: String
+	generated_at: String
+	"""
+	Country of the tenant's legal rules; `null` when they set no cross-border rule.
+	"""
+	home_country: String
+	last_filing: ComplianceTransferFiling
+	"""
+	Legal basis of the rule used.
+	"""
+	legal_basis: String
+	"""
+	Form 09 part B.II: the parties abroad that receive data, not exempt.
+	"""
+	recipients: [ComplianceProcessor]
+	"""
+	Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4).
+	"""
+	sensitive_data: [String]
+	"""
+	Groups of data subjects concerned.
+	"""
+	subjects: [String]
+}
+
+"""
+A recorded submission of the transfer impact assessment.
+"""
+type ComplianceTransferFiling {
+	created_at: String
+	id: ID
+	"""
+	`initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).
+	"""
+	kind: String
+	note: String
+	"""
+	Processors the submission covers.
+	"""
+	processor_keys: [String]
+	recorded_by: ID
+	"""
+	Reference the authority gave, if any.
+	"""
+	reference: String
+	submitted_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ComplianceTransferFilingConnection {
+	edges: [ComplianceTransferFilingEdge!]!
+	nodes: [ComplianceTransferFiling]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ComplianceTransferFilingEdge {
+	node: ComplianceTransferFiling
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+A submission of the transfer impact assessment to record.
+"""
+input ComplianceTransferFilingRequestInput {
+	"""
+	`initial` (the first submission, Form 01a / 01b) or `update` (Form 03a / 03b).
+	"""
+	kind: String!
+	"""
+	At most 2000 characters.
+	"""
+	note: String
+	"""
+	Processors it covers, by key; leave it out for every processor that needs a filing now.
+	"""
+	processor_keys: [String]
+	"""
+	Reference the authority gave, if any (at most 200 characters).
+	"""
+	reference: String
+	"""
+	When it was submitted; not in the future.
+	"""
+	submitted_at: String!
 }
 
 """
@@ -21734,6 +21963,24 @@ type Mutation {
 		idempotency_key: String!,		input: ComplianceCaseDecisionInput!
 	): ComplianceCase
 	"""
+	Declare the country of a processor, or an exception for it.
+	
+	Requires `compliance.privacy.manage`. The tenant answers for what it declares; the declaration is kept with who
+	made it.
+	
+	REST: `PUT /api/v1/compliance/processors/{key}`. Permission: `compliance.privacy.manage`.
+	"""
+	compliance_declare_compliance_processor(
+		"""
+		The processor, e.g. `ai.text`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: ComplianceProcessorDeclarationRequestInput!
+	): ComplianceProcessor
+	"""
 	Remove a tracking tag.
 	
 	Requires `compliance.tracking.manage` on its unit.
@@ -21972,6 +22219,20 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: ComplianceSubjectRequestRequestInput!
 	): ComplianceSubjectRequest
+	"""
+	Record a submission of the transfer impact assessment.
+	
+	Requires `compliance.privacy.manage`. The register then counts the named processors as filed until they change.
+	Records only; it submits nothing to the authority.
+	
+	REST: `POST /api/v1/compliance/transfer-filings`. Permission: `compliance.privacy.manage`.
+	"""
+	compliance_record_compliance_transfer_filing(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ComplianceTransferFilingRequestInput!
+	): ComplianceTransferFiling
 	"""
 	Record seller details of a profile.
 	
@@ -45121,6 +45382,30 @@ type Query {
 		id: ID!
 	): ComplianceTrackingTag
 	"""
+	Get a draft of the transfer impact assessment.
+	
+	Requires `compliance.privacy.read`. The parts of the report (Vietnam: Form 09 of Decree 356/2025/ND-CP) the
+	server knows from its configuration: kinds of transfer, kinds of data, groups of people, recipients abroad and
+	when the filing is due. The tenant completes the rest (contracts, data protection staff, risk assessment) and has
+	a legal professional review it.
+	
+	REST: `GET /api/v1/compliance/transfer-assessment`. Permission: `compliance.privacy.read`.
+	"""
+	compliance_get_compliance_transfer_assessment: ComplianceTransferAssessment
+	"""
+	Get a recorded submission of the transfer impact assessment.
+	
+	Requires `compliance.privacy.read`.
+	
+	REST: `GET /api/v1/compliance/transfer-filings/{id}`. Permission: `compliance.privacy.read`.
+	"""
+	compliance_get_compliance_transfer_filing(
+		"""
+		Id of the filing.
+		"""
+		id: ID!
+	): ComplianceTransferFiling
+	"""
 	Get a website with its linked pages.
 	
 	Requires `compliance.legal.read` on its unit. Sends an `ETag` to use in `If-Match`.
@@ -45530,6 +45815,34 @@ type Query {
 		count: Boolean
 	): CompliancePolicyConnection
 	"""
+	List the parties that receive the tenant's personal data.
+	
+	Requires `compliance.privacy.read`. Built from what every module sends out now (AI provider, mail server, file
+	storage, carriers, webhook endpoints, tracking tags) and the tenant's declarations. `abroad` marks a cross-border
+	transfer (Vietnam: Personal Data Protection Law 91/2025/QH15 Article 20); `filing_due_at` is when the impact
+	assessment naming it is due.
+	
+	REST: `GET /api/v1/compliance/processors`. Permission: `compliance.privacy.read`.
+	"""
+	compliance_list_compliance_processors(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ComplianceProcessorConnection
+	"""
 	List the processing purposes of the tenant.
 	
 	Requires `compliance.privacy.read`. The defaults of the legal rules (`privacy.default_purposes`)
@@ -45712,6 +46025,31 @@ type Query {
 		"""
 		count: Boolean
 	): ComplianceTrackingTagConnection
+	"""
+	List the recorded submissions of the transfer impact assessment.
+	
+	Requires `compliance.privacy.read`. In the order they were recorded.
+	
+	REST: `GET /api/v1/compliance/transfer-filings`. Permission: `compliance.privacy.read`.
+	"""
+	compliance_list_compliance_transfer_filings(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ComplianceTransferFilingConnection
 	"""
 	List the websites you can see.
 	

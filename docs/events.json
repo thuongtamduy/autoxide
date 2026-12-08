@@ -13927,6 +13927,48 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "The tenant declared the country of a data processor or an exception for it (`key`, `country`, `exemption`).",
+      "module": "compliance",
+      "name": "compliance.processor_declared",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `compliance.processor_declared`.",
+        "properties": {
+          "country": {
+            "description": "Country declared (ISO 3166-1 alpha-2); `null`: the module's.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "exemption": {
+            "description": "Exception of the legal rule declared; `null`: none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "The processor, `<module>.<name>`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ProcessorDeclared",
+        "type": "object"
+      },
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A processing purpose of the tenant was added or changed (`key`, `legal_basis`, `active`).",
       "module": "compliance",
       "name": "compliance.purpose_updated",
@@ -14261,6 +14303,48 @@
         "type": "object"
       },
       "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tenant recorded that it submitted the impact assessment of transfers abroad (`filing_id`, `kind`, `submitted_at`, `processors`).",
+      "module": "compliance",
+      "name": "compliance.transfer_filing_recorded",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `compliance.transfer_filing_recorded`.",
+        "properties": {
+          "filing_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`initial` or `update`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "processors": {
+            "description": "How many processors the filing covers.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filing_id",
+          "kind",
+          "submitted_at",
+          "processors"
+        ],
+        "title": "TransferFilingRecorded",
+        "type": "object"
+      },
+      "scope": "tenant",
       "stability": "official",
       "stream_permission": null
     },

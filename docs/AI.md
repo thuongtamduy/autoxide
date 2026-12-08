@@ -138,10 +138,11 @@ and counted per server process) — past it, they match words only.
 Other modules send too: `conversations` sends the last messages of a conversation to draft a reply,
 `orders` sends product reviews to summarise them, `support` sends questions for suggested answers. These
 texts can hold **personal data**, and most providers process it outside Vietnam: that is a transfer of
-personal data abroad (Law 91/2025/QH15, Decree 356/2025/ND-CP — check with a legal professional). Name the
-provider as a recipient with its country in the purposes that use AI (`/api/v1/compliance/purposes`), keep an
-impact assessment for the transfer, or use a provider or a self-hosted model in Vietnam. The register does
-not list AI providers by itself yet (planned after 1.0).
+personal data abroad (Law 91/2025/QH15 Article 20, Decree 356/2025/ND-CP Articles 17-18). The register of
+processors lists the text and embedding providers by themselves (`GET /api/v1/compliance/processors`): Anthropic,
+OpenAI, Gemini, OpenRouter and Voyage AI count as `US`; for any other address set `AUTOXIDE_AI_COUNTRY` /
+`AUTOXIDE_EMBEDDING_COUNTRY` (`VN` for a model running in Vietnam). File the transfer impact assessment within 60
+days of the first transfer, or use a provider or a self-hosted model in Vietnam; see docs/COMPLIANCE.md.
 
 **Private images** are sent only with `AUTOXIDE_MEDIA_AI_SEND_PRIVATE=true`. Logs never contain
 prompts, content, images or keys — only the task, the model, token counts and timing.

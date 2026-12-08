@@ -261,15 +261,34 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
   04/12/2026 — cần đối chiếu văn bản gốc). Core không có ngày
   sinh, kiểm tuổi hay đồng ý của người giám hộ: dịch vụ hướng tới trẻ em phải tự thu và lưu đồng ý của người giám hộ.
   Sau 1.0: cấu hình theo khách, tự khai tuổi khi đăng ký và sổ đồng ý ghi người đồng ý thay.
-- **Dữ liệu gửi ra nước ngoài qua nhà cung cấp.** Nhà cung cấp AI của module `ai`, mail, SMS và nơi lưu file có thể
-  xử lý dữ liệu cá nhân ngoài Việt Nam; họ không tự vào sổ xử lý. Thêm từng nhà cung cấp làm bên nhận (tên, nước) của
-  mục đích dùng nó (`POST /purposes`, `PATCH /purposes/{key}`) và lập hồ sơ đánh giá tác động chuyển dữ liệu ra nước
-  ngoài trong 60 ngày kể từ lần chuyển đầu (Luật 91/2025/QH15 Điều 20; NĐ 356/2025/NĐ-CP Điều 18, Mẫu 09). Miễn trừ
-  cho doanh nghiệp nhỏ, khởi nghiệp, hộ kinh doanh (Luật Điều 38, Nghị định Điều 41) chỉ gồm hồ sơ đánh giá tác động
-  xử lý, việc cập nhật hồ sơ và nhân sự bảo vệ dữ liệu, **không** gồm hồ sơ chuyển dữ liệu này, và không áp cho bên
-  xử lý dữ liệu nhạy cảm hay dữ liệu của từ 100.000 người (nguồn thứ cấp, do AI đọc ngày 04/12/2026 — cần đối chiếu
-  văn bản gốc). Sau 1.0: module khai bên xử lý
-  (`Module::processors`) và `autoxide doctor` cảnh báo bên nhận ở nước ngoài.
+- **Dữ liệu gửi ra nước ngoài qua nhà cung cấp.** Gửi dữ liệu cá nhân thu ở Việt Nam cho bên ở nước ngoài — lưu trên
+  dịch vụ đám mây của nhà cung cấp nước ngoài, cho công ty ở nước ngoài, cho nền tảng ở nước ngoài xử lý tiếp — là
+  chuyển dữ liệu xuyên biên giới (Luật 91/2025/QH15 Điều 20; NĐ 356/2025/NĐ-CP Điều 17; do AI rà 08/12/2026, xem
+  `docs/legal/g22-children-and-transfer.md`). Khách lập hồ sơ đánh giá tác động (Mẫu 09, hợp đồng chuyển giao, chính
+  sách) và gửi kèm Mẫu 01a cho Cơ quan chuyên trách bảo vệ dữ liệu cá nhân thuộc Bộ Công an trong 60 ngày kể từ lần
+  chuyển đầu, làm một lần cho suốt thời gian hoạt động; cập nhật bằng Mẫu 03a 6 tháng một lần khi thêm hay đổi mục
+  đích, bên xử lý, trong 10 ngày khi tổ chức lại hay đổi ngành nghề (NĐ 356 Điều 18, 20, sửa bởi NĐ 392/2026/NĐ-CP từ
+  15/11/2026: cơ quan trả kết quả trong 11 ngày làm việc). **Không** miễn cho doanh nghiệp nhỏ, khởi nghiệp, hộ kinh
+  doanh (Luật Điều 38, Nghị định Điều 41 chỉ miễn hồ sơ đánh giá tác động xử lý, việc cập nhật và nhân sự bảo vệ dữ
+  liệu). Ngoại lệ: cơ quan nhà nước, dữ liệu người lao động của chính tổ chức trên điện toán đám mây, chủ thể tự
+  chuyển dữ liệu của mình (Luật Điều 20 khoản 6); báo chí, việc chuyển đã công khai theo luật, khẩn cấp, quản lý nhân
+  sự xuyên biên giới, cung cấp dữ liệu để ký hợp đồng hay làm thủ tục vận chuyển xuyên biên giới, hậu cần, chuyển
+  tiền, thanh toán, khách sạn, thị thực, học bổng (Nghị định Điều 17 khoản 3).
+  - **Sổ bên xử lý.** Mỗi module gửi dữ liệu cá nhân ra ngoài tự khai theo từng khách: nhà cung cấp AI (`ai`), máy chủ
+    mail (`mail`, SMTP riêng của khách khi có), lưu file S3 (`files`), hãng vận chuyển có tài khoản đang bật
+    (`shipping`), tài khoản hoá đơn SePay (`einvoice_sepay`), địa chỉ webhook (`webhooks`), mã theo dõi (`compliance`).
+    `GET /api/v1/compliance/processors` liệt kê kèm nước và `abroad`; nước chưa biết coi như nước ngoài. Đặt nước ở chỗ
+    máy chủ không tự biết: `AUTOXIDE_AI_COUNTRY`, `AUTOXIDE_EMBEDDING_COUNTRY` (Anthropic, OpenAI, Gemini, OpenRouter,
+    Voyage AI đã biết: `US`), `AUTOXIDE_MAIL_SMTP_COUNTRY`, cài đặt khách `mail.connection.smtp.country`,
+    `AUTOXIDE_FILES_S3_COUNTRY` (Amazon S3 tính là `US`: nhà cung cấp là công ty Mỹ). Khách khai nước hay ngoại lệ cho
+    từng bên bằng `PUT /api/v1/compliance/processors/{key}` và chịu trách nhiệm về khai báo. Chưa vào sổ: SMS (mã đăng
+    nhập đi qua `auth`), cổng thanh toán (MoMo, thanh toán SePay), nơi lưu file riêng của placement (sổ nêu nơi lưu
+    chung) — thêm chúng làm bên nhận của mục đích dùng chúng.
+  - **Nộp hồ sơ.** `GET /api/v1/compliance/transfer-assessment` soạn nháp phần Mẫu 09 máy chủ biết (loại chuyển, loại
+    dữ liệu, nhóm người, bên nhận ở nước ngoài, hạn nộp). Ghi mỗi lần nộp bằng `POST /api/v1/compliance/transfer-filings`;
+    một bên tính là đã nộp tới khi nó đổi. Bản chụp hằng ngày giữ lúc mỗi bên được thấy lần đầu (mốc 60 ngày — ngày cấu
+    hình, sớm hơn hay bằng lần chuyển đầu) và lúc đổi gần nhất. `autoxide doctor` (`compliance.cross_border`) cảnh báo
+    bên nhận ở nước ngoài chưa có hồ sơ sau lần đổi cuối, kèm hạn. Các con số là quy tắc pháp lý `privacy.cross_border`.
 
 ### Nơi lưu dữ liệu
 

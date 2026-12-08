@@ -758,7 +758,9 @@ pub(crate) mod cookie_consent {
 // ---- Vụ việc: báo vi phạm, khiếu nại, cung cấp thông tin cho cơ quan --------------------
 
 mod cases;
+mod transfers;
 pub(crate) use cases::{case, case_entry, case_respondent, disclosure};
+pub(crate) use transfers::{declaration, filing, processor};
 
 /// Bản ghi lớp `db` của module (`#[derive(Record)]`), cho bước đối chiếu lúc khởi động.
 pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
@@ -792,5 +794,8 @@ pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         RecordInfo::of::<phone_challenge::Model>(),
         RecordInfo::of::<phone_known_client::Model>(),
         RecordInfo::of::<phone_failure::Model>(),
+        RecordInfo::of::<processor::Model>(),
+        RecordInfo::of::<declaration::Model>(),
+        RecordInfo::of::<filing::Model>(),
     ]
 }

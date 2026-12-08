@@ -143,6 +143,7 @@ pub struct StartContext<'a> {
     wake: &'a Arc<tokio::sync::Notify>,
     apis: &'a mut Apis,
     personal_data: &'a PersonalDataExport,
+    processors: &'a crate::privacy::DataProcessorRegistry,
     retention: &'a crate::privacy::RetentionCatalog,
     resources: &'a crate::resource::ResourceDirectory,
     work: &'a crate::ops::work::WorkSources,
@@ -306,6 +307,10 @@ impl StartContext<'_> {
     /// registry includes parts registered by modules that start later.
     pub(crate) fn personal_data_export(&self) -> PersonalDataExport {
         self.personal_data.clone()
+    }
+
+    pub(crate) fn data_processors(&self) -> crate::privacy::DataProcessorRegistry {
+        self.processors.clone()
     }
 
     /// The registry of retention periods every module declares (`Manifest::retention`), complete even for
@@ -498,7 +503,7 @@ impl StartContext<'_> {
     ///
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
     /// (`dyn TenantSeed`), sample data (`dyn SampleData`), sandbox copy (`dyn SandboxCopy`), personal data
-    /// (`dyn PersonalData`), relocation switch hooks (`dyn SwitchHook`), work inbox, search, summary metrics,
+    /// (`dyn PersonalData`), data processors (`dyn DataProcessors`), relocation switch hooks (`dyn SwitchHook`), work inbox, search, summary metrics,
     /// list exports, bulk actions, code resolvers,
     /// setup steps, connection probes, references and the posting verifier — see the table in the
     /// `module::contribute` source, and `docs/MODULE_GUIDE.md`. The older one-function-per-concept

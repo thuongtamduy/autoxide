@@ -1,0 +1,80 @@
+//! Bên xử lý dữ liệu (G22 mục 5): máy chủ SMTP nhận địa chỉ, tên và nội dung thư. Của riêng khách khi khách đã đặt
+//! (`mail.connection.smtp.url`, nước ở `mail.connection.smtp.country`), không thì của máy chủ
+//! (`AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_SMTP_COUNTRY`). Thư ghi ra file (chưa đặt SMTP) không đi đâu cả.
+
+use std::sync::Arc;
+
+use autoxide_kernel::error::Error;
+use autoxide_kernel::privacy::{DataProcessors, Processor, ProcessorService, data_kind};
+use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
+
+use crate::config::MailConfig;
+use crate::service::{TENANT_SMTP_COUNTRY, TENANT_SMTP_URL};
+
+pub(crate) struct MailProcessors {
+    /// Máy chủ SMTP chung: (tên máy, nước).
+    server: Option<(String, Option<String>)>,
+    settings: Arc<dyn TenantSettings>,
+}
+
+impl MailProcessors {
+    pub(crate) fn new(config: &MailConfig, settings: Arc<dyn TenantSettings>) -> Self {
+        let server = config
+            .smtp_url
+            .as_deref()
+            .and_then(smtp_host)
+            .map(|host| (host, config.smtp_country.clone()));
+        MailProcessors { server, settings }
+    }
+}
+
+/// Tên máy của URL SMTP, bỏ tên đăng nhập / mật khẩu (không bao giờ vào sổ).
+pub(crate) fn smtp_host(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?']).next()?;
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = host.split(':').next()?.trim();
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+#[autoxide_kernel::async_trait]
+impl DataProcessors for MailProcessors {
+    async fn processors(&self, tenant: &TenantContext) -> Result<Vec<Processor>, Error> {
+        let own = self.settings.get(tenant, &TENANT_SMTP_URL).await?;
+        let (host, country) = match own {
+            Some(url) => {
+                let country = self
+                    .settings
+                    .get(tenant, &TENANT_SMTP_COUNTRY)
+                    .await?
+                    .map(|value| value.as_str().trim().to_ascii_uppercase());
+                (smtp_host(url.as_str()).unwrap_or_else(|| "SMTP server".to_owned()), country)
+            }
+            None => match &self.server {
+                Some((host, country)) => (host.clone(), country.clone()),
+                None => return Ok(Vec::new()),
+            },
+        };
+        Ok(vec![
+            Processor::new("mail.smtp", host, ProcessorService::Mail)
+                .data([data_kind::EMAIL, data_kind::NAME, data_kind::FREE_TEXT])
+                .subjects(["customers", "staff", "subscribers"])
+                .country(country.as_deref()),
+        ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ten_may_smtp_khong_lo_mat_khau() {
+        assert_eq!(
+            smtp_host("smtps://user:p%40ss@Smtp.Example.com:465").as_deref(),
+            Some("smtp.example.com")
+        );
+        assert_eq!(smtp_host("smtp://host?tls=required").as_deref(), Some("host"));
+        assert_eq!(smtp_host("nope"), None);
+    }
+}

@@ -227,5 +227,7 @@
   "compliance.mail.case_takedown_respondent.text": "Nội dung {target} của bạn đã bị tạm gỡ theo yêu cầu của chủ thể quyền tác giả (vụ {reference}). Bạn có thể phản đối tới {due} (UTC) kèm lý do và chứng cứ: POST /api/v1/compliance/cases/{id}/objections, hoặc từ danh sách vụ việc của bạn. Không phản đối trước mốc đó thì nội dung bị gỡ hẳn.\n",
   "compliance.mail.case_takedown_reporter.subject": "Nội dung bạn phản ánh đã bị tạm gỡ ({reference})",
   "compliance.mail.case_takedown_reporter.text": "Nội dung trong phản ánh {reference} của bạn đã bị tạm gỡ. Bên kia có thể phản đối tới {due} (UTC); không có phản đối thì nội dung bị gỡ hẳn.\n",
-  "text:An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).": "Vụ việc còn mở đã quá hạn xác nhận (`step` = `ack`), hạn tạm gỡ đích theo yêu cầu của chủ thể quyền (`restrict`) hay hạn quyết định (`decide`) (`case_id`, `kind`, `status`, `due_at`)."
+  "text:An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).": "Vụ việc còn mở đã quá hạn xác nhận (`step` = `ack`), hạn tạm gỡ đích theo yêu cầu của chủ thể quyền (`restrict`) hay hạn quyết định (`decide`) (`case_id`, `kind`, `status`, `due_at`).",
+  "compliance.processor_not_found": "Hiện không module nào gửi dữ liệu cá nhân của khách này tới `{key}`; xem `GET /api/v1/compliance/processors`.",
+  "compliance.transfer_filing_not_found": "Không có lần nộp hồ sơ này."
 }

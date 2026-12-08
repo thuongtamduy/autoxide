@@ -60,6 +60,8 @@ pub struct Modules {
     apis: Apis,
     /// The personal-data parts modules register at startup.
     personal_data: PersonalDataExport,
+    /// Every module's data processors (`dyn DataProcessors`), asked per tenant.
+    processors: crate::privacy::DataProcessorRegistry,
     retention: crate::privacy::RetentionCatalog,
     /// The object kinds modules register at startup.
     resources: crate::resource::ResourceDirectory,
@@ -369,6 +371,7 @@ impl Modules {
                 translations,
                 wake: Arc::new(tokio::sync::Notify::new()),
                 personal_data: PersonalDataExport::default(),
+                processors: crate::privacy::DataProcessorRegistry::default(),
                 retention: crate::privacy::RetentionCatalog::default(),
                 resources: crate::resource::ResourceDirectory::default(),
                 resource_events,
@@ -570,6 +573,7 @@ impl Drop for Modules {
         self.resources.release();
         self.automations.release();
         self.personal_data.release();
+        self.processors.release();
         self.verification.release();
     }
 }

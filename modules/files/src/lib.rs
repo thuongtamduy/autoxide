@@ -16,6 +16,7 @@ mod events;
 mod http;
 mod migration;
 mod permissions;
+mod processors;
 mod service;
 mod store;
 mod tools;
@@ -106,6 +107,9 @@ impl Module for FilesModule {
             }
         };
         let storage: Arc<dyn Storage> = Arc::new(ObjectStorage::open(&config.backend)?);
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
+            processors::FileProcessors::new(&config),
+        ))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
             "storage",
             "Files can be written, read back and deleted where they are stored.",

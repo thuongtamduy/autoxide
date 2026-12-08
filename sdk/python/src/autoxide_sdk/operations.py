@@ -6730,6 +6730,23 @@ class Operations:
             self._call('post', '/api/v1/compliance/cases/{id}/decision', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def compliance_declare_compliance_processor(
+        self,
+        key: str,
+        *,
+        body: ComplianceProcessorDeclarationRequest,
+        idempotency_key: str | None = None,
+    ) -> ComplianceProcessor:
+        """`PUT /api/v1/compliance/processors/{key}`: Declare the country of a processor, or an exception for it.
+
+        Requires `compliance.privacy.manage`. The tenant answers for what it declares; the declaration is kept with who
+        made it.
+        """
+        return cast(
+            'ComplianceProcessor',
+            self._call('put', '/api/v1/compliance/processors/{key}', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def compliance_delete_compliance_tracking_tag(
         self,
         id: str,
@@ -6949,6 +6966,34 @@ class Operations:
         return cast(
             'ComplianceTrackingTag',
             self._call('get', '/api/v1/compliance/tracking-tags/{id}', path_params={'id': id}),
+        )
+
+    def compliance_get_compliance_transfer_assessment(
+        self,
+    ) -> ComplianceTransferAssessment:
+        """`GET /api/v1/compliance/transfer-assessment`: Get a draft of the transfer impact assessment.
+
+        Requires `compliance.privacy.read`. The parts of the report (Vietnam: Form 09 of Decree 356/2025/ND-CP) the
+        server knows from its configuration: kinds of transfer, kinds of data, groups of people, recipients abroad and
+        when the filing is due. The tenant completes the rest (contracts, data protection staff, risk assessment) and has
+        a legal professional review it.
+        """
+        return cast(
+            'ComplianceTransferAssessment',
+            self._call('get', '/api/v1/compliance/transfer-assessment'),
+        )
+
+    def compliance_get_compliance_transfer_filing(
+        self,
+        id: str,
+    ) -> ComplianceTransferFiling:
+        """`GET /api/v1/compliance/transfer-filings/{id}`: Get a recorded submission of the transfer impact assessment.
+
+        Requires `compliance.privacy.read`.
+        """
+        return cast(
+            'ComplianceTransferFiling',
+            self._call('get', '/api/v1/compliance/transfer-filings/{id}', path_params={'id': id}),
         )
 
     def compliance_get_compliance_website(
@@ -7305,6 +7350,26 @@ class Operations:
             self._call('get', '/api/v1/compliance/policies', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def compliance_list_compliance_processors(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ComplianceProcessor:
+        """`GET /api/v1/compliance/processors`: List the parties that receive the tenant's personal data.
+
+        Requires `compliance.privacy.read`. Built from what every module sends out now (AI provider, mail server, file
+        storage, carriers, webhook endpoints, tracking tags) and the tenant's declarations. `abroad` marks a cross-border
+        transfer (Vietnam: Personal Data Protection Law 91/2025/QH15 Article 20); `filing_due_at` is when the impact
+        assessment naming it is due.
+        """
+        return cast(
+            'Page_ComplianceProcessor',
+            self._call('get', '/api/v1/compliance/processors', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def compliance_list_compliance_purposes(
         self,
         *,
@@ -7419,6 +7484,23 @@ class Operations:
         return cast(
             'Page_ComplianceTrackingTag',
             self._call('get', '/api/v1/compliance/tracking-tags', query={'org_id': org_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def compliance_list_compliance_transfer_filings(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ComplianceTransferFiling:
+        """`GET /api/v1/compliance/transfer-filings`: List the recorded submissions of the transfer impact assessment.
+
+        Requires `compliance.privacy.read`. In the order they were recorded.
+        """
+        return cast(
+            'Page_ComplianceTransferFiling',
+            self._call('get', '/api/v1/compliance/transfer-filings', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def compliance_list_compliance_websites(
@@ -7699,6 +7781,22 @@ class Operations:
         return cast(
             'ComplianceSubjectRequest',
             self._call('post', '/api/v1/compliance/subject-requests', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def compliance_record_compliance_transfer_filing(
+        self,
+        *,
+        body: ComplianceTransferFilingRequest,
+        idempotency_key: str | None = None,
+    ) -> ComplianceTransferFiling:
+        """`POST /api/v1/compliance/transfer-filings`: Record a submission of the transfer impact assessment.
+
+        Requires `compliance.privacy.manage`. The register then counts the named processors as filed until they change.
+        Records only; it submits nothing to the authority.
+        """
+        return cast(
+            'ComplianceTransferFiling',
+            self._call('post', '/api/v1/compliance/transfer-filings', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def compliance_record_kyc_details(

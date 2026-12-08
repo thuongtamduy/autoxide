@@ -143,6 +143,9 @@ impl Module for ShippingModule {
         };
         let service = Arc::new(ShippingService::new(parts, config));
         context.contribute::<dyn PersonalData>(Arc::new(privacy::Erasure))?;
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
+            privacy::CarrierProcessors(registry.clone()),
+        ))?;
         // `Arc<ShippingService>` tự đổi thành `Arc<dyn …>`: module khác chỉ thấy trait.
         context.provide::<dyn api::AddressBook>(service.clone())?;
         context.provide::<dyn api::ShippingRates>(service.clone())?;

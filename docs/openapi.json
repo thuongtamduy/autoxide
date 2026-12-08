@@ -13178,6 +13178,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "processors": {
+            "description": "Parties that receive the tenant's personal data (`GET /api/v1/compliance/processors`).",
+            "items": {
+              "$ref": "#/components/schemas/ComplianceProcessor"
+            },
+            "type": "array"
+          },
           "purposes": {
             "items": {
               "$ref": "#/components/schemas/CompliancePurpose"
@@ -13199,9 +13206,150 @@
           "purposes",
           "retention",
           "residency",
+          "processors",
           "generated_at",
           "disclaimer"
         ],
+        "type": "object"
+      },
+      "ComplianceProcessor": {
+        "description": "A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.",
+        "properties": {
+          "abroad": {
+            "description": "Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.",
+            "type": "boolean"
+          },
+          "country": {
+            "description": "The country used: `declared_country`, else `module_country`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "data": {
+            "description": "Kinds of personal data it receives, e.g. `email`, `free_text`.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "declared_country": {
+            "description": "Country the tenant declared; replaces `module_country`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "exemption": {
+            "description": "The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "filed": {
+            "description": "Whether a recorded filing names it, made after its last change.",
+            "type": "boolean"
+          },
+          "filing_due_at": {
+            "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_seen_at": {
+            "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "`<module>.<name>`, e.g. `ai.text`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "module_country": {
+            "description": "Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "name": {
+            "description": "Who receives the data, e.g. `api.anthropic.com`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "service": {
+            "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subjects": {
+            "description": "Whose data, e.g. `customers`.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "service",
+          "data",
+          "subjects",
+          "abroad",
+          "filed"
+        ],
+        "type": "object"
+      },
+      "ComplianceProcessorDeclarationRequest": {
+        "additionalProperties": false,
+        "description": "What the tenant declares about a processor. Each field replaces the previous declaration; leave one out (or send\n`null`) to clear it.",
+        "properties": {
+          "country": {
+            "description": "Country (ISO 3166-1 alpha-2) where the data goes, when the module does not know it or the contract says\notherwise, e.g. `VN`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "exemption": {
+            "description": "An exception of the legal rule `privacy.cross_border` that applies, e.g. `contract_logistics_payment`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "note": {
+            "description": "Why, for the record (at most 2000 characters).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
         "type": "object"
       },
       "CompliancePublicCaseReceipt": {
@@ -14519,6 +14667,217 @@
         "required": [
           "provider",
           "tracking_id"
+        ],
+        "type": "object"
+      },
+      "ComplianceTransferAssessment": {
+        "description": "What core knows of Form 09 (report of the transfer impact assessment).",
+        "properties": {
+          "basic_data": {
+            "description": "Form 09 part II.3: kinds of basic personal data sent abroad.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "cases": {
+            "description": "Form 09 part II.1: which kinds of transfer happen — `foreign_cloud` (storage on a foreign provider's cloud,\n1.2), `foreign_platform` (processing on a platform abroad, 1.3).",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "controller": {
+            "description": "Name of the tenant (the party that transfers).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "disclaimer": {
+            "description": "Reminder that a legal professional should review it.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "filing_due_at": {
+            "description": "Earliest due date among recipients without a filing; `null`: nothing due.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "generated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "home_country": {
+            "description": "Country of the tenant's legal rules; `null` when they set no cross-border rule.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "last_filing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComplianceTransferFiling"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "legal_basis": {
+            "description": "Legal basis of the rule used.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "recipients": {
+            "description": "Form 09 part B.II: the parties abroad that receive data, not exempt.",
+            "items": {
+              "$ref": "#/components/schemas/ComplianceProcessor"
+            },
+            "type": "array"
+          },
+          "sensitive_data": {
+            "description": "Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4).",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "subjects": {
+            "description": "Groups of data subjects concerned.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "controller",
+          "cases",
+          "basic_data",
+          "sensitive_data",
+          "subjects",
+          "recipients",
+          "generated_at",
+          "disclaimer"
+        ],
+        "type": "object"
+      },
+      "ComplianceTransferFiling": {
+        "description": "A recorded submission of the transfer impact assessment.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "processor_keys": {
+            "description": "Processors the submission covers.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "description": "Reference the authority gave, if any.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "submitted_at",
+          "processor_keys",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ComplianceTransferFilingRequest": {
+        "additionalProperties": false,
+        "description": "A submission of the transfer impact assessment to record.",
+        "properties": {
+          "kind": {
+            "description": "`initial` (the first submission, Form 01a / 01b) or `update` (Form 03a / 03b).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "note": {
+            "description": "At most 2000 characters.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "processor_keys": {
+            "description": "Processors it covers, by key; leave it out for every processor that needs a filing now.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reference": {
+            "description": "Reference the authority gave, if any (at most 200 characters).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "submitted_at": {
+            "description": "When it was submitted; not in the future.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "submitted_at"
         ],
         "type": "object"
       },
@@ -25533,6 +25892,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "processors": {
+                "description": "Parties that receive the tenant's personal data (`GET /api/v1/compliance/processors`).",
+                "items": {
+                  "$ref": "#/components/schemas/ComplianceProcessor"
+                },
+                "type": "array"
+              },
               "purposes": {
                 "items": {
                   "$ref": "#/components/schemas/CompliancePurpose"
@@ -25554,8 +25920,127 @@
               "purposes",
               "retention",
               "residency",
+              "processors",
               "generated_at",
               "disclaimer"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ComplianceProcessor": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.",
+            "properties": {
+              "abroad": {
+                "description": "Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.",
+                "type": "boolean"
+              },
+              "country": {
+                "description": "The country used: `declared_country`, else `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "data": {
+                "description": "Kinds of personal data it receives, e.g. `email`, `free_text`.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "declared_country": {
+                "description": "Country the tenant declared; replaces `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "exemption": {
+                "description": "The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "filed": {
+                "description": "Whether a recorded filing names it, made after its last change.",
+                "type": "boolean"
+              },
+              "filing_due_at": {
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_seen_at": {
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "description": "`<module>.<name>`, e.g. `ai.text`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "module_country": {
+                "description": "Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "name": {
+                "description": "Who receives the data, e.g. `api.anthropic.com`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "service": {
+                "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "subjects": {
+                "description": "Whose data, e.g. `customers`.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "service",
+              "data",
+              "subjects",
+              "abroad",
+              "filed"
             ],
             "type": "object"
           }
@@ -26148,6 +26633,187 @@
               "category",
               "created_at",
               "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ComplianceTransferAssessment": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "What core knows of Form 09 (report of the transfer impact assessment).",
+            "properties": {
+              "basic_data": {
+                "description": "Form 09 part II.3: kinds of basic personal data sent abroad.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "cases": {
+                "description": "Form 09 part II.1: which kinds of transfer happen — `foreign_cloud` (storage on a foreign provider's cloud,\n1.2), `foreign_platform` (processing on a platform abroad, 1.3).",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "controller": {
+                "description": "Name of the tenant (the party that transfers).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "disclaimer": {
+                "description": "Reminder that a legal professional should review it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "filing_due_at": {
+                "description": "Earliest due date among recipients without a filing; `null`: nothing due.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "generated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "home_country": {
+                "description": "Country of the tenant's legal rules; `null` when they set no cross-border rule.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "last_filing": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ComplianceTransferFiling"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "legal_basis": {
+                "description": "Legal basis of the rule used.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "recipients": {
+                "description": "Form 09 part B.II: the parties abroad that receive data, not exempt.",
+                "items": {
+                  "$ref": "#/components/schemas/ComplianceProcessor"
+                },
+                "type": "array"
+              },
+              "sensitive_data": {
+                "description": "Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4).",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "subjects": {
+                "description": "Groups of data subjects concerned.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "controller",
+              "cases",
+              "basic_data",
+              "sensitive_data",
+              "subjects",
+              "recipients",
+              "generated_at",
+              "disclaimer"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ComplianceTransferFiling": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A recorded submission of the transfer impact assessment.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "processor_keys": {
+                "description": "Processors the submission covers.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "recorded_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "Reference the authority gave, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "submitted_at",
+              "processor_keys",
+              "created_at"
             ],
             "type": "object"
           }
@@ -71505,6 +72171,132 @@
         ],
         "type": "object"
       },
+      "Page_ComplianceProcessor": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.",
+              "properties": {
+                "abroad": {
+                  "description": "Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.",
+                  "type": "boolean"
+                },
+                "country": {
+                  "description": "The country used: `declared_country`, else `module_country`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "data": {
+                  "description": "Kinds of personal data it receives, e.g. `email`, `free_text`.",
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                },
+                "declared_country": {
+                  "description": "Country the tenant declared; replaces `module_country`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "exemption": {
+                  "description": "The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "filed": {
+                  "description": "Whether a recorded filing names it, made after its last change.",
+                  "type": "boolean"
+                },
+                "filing_due_at": {
+                  "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "first_seen_at": {
+                  "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "description": "`<module>.<name>`, e.g. `ai.text`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "module_country": {
+                  "description": "Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "name": {
+                  "description": "Who receives the data, e.g. `api.anthropic.com`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "service": {
+                  "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "subjects": {
+                  "description": "Whose data, e.g. `customers`.",
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "service",
+                "data",
+                "subjects",
+                "abroad",
+                "filed"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_CompliancePurpose": {
         "description": "One page of a list.",
         "properties": {
@@ -72160,6 +72952,83 @@
                 "category",
                 "created_at",
                 "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_ComplianceTransferFiling": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A recorded submission of the transfer impact assessment.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "`initial` (first submission, Form 01a / 01b) or `update` (Form 03a / 03b).",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "processor_keys": {
+                  "description": "Processors the submission covers.",
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                },
+                "recorded_by": {
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reference": {
+                  "description": "Reference the authority gave, if any.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "submitted_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "submitted_at",
+                "processor_keys",
+                "created_at"
               ],
               "type": "object"
             },
@@ -164226,6 +165095,269 @@
         ]
       }
     },
+    "/api/v1/compliance/processors": {
+      "get": {
+        "description": "Requires `compliance.privacy.read`. Built from what every module sends out now (AI provider, mail server, file\nstorage, carriers, webhook endpoints, tracking tags) and the tenant's declarations. `abroad` marks a cross-border\ntransfer (Vietnam: Personal Data Protection Law 91/2025/QH15 Article 20); `filing_due_at` is when the impact\nassessment naming it is due.",
+        "operationId": "compliance_list_compliance_processors",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ComplianceProcessor"
+                }
+              }
+            },
+            "description": "One page of processors, by key."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `compliance.privacy.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; every problem in `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the parties that receive the tenant's personal data.",
+        "tags": [
+          "compliance"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "compliance.list_compliance_processors",
+        "x-permissions": [
+          "compliance.privacy.read"
+        ]
+      }
+    },
+    "/api/v1/compliance/processors/{key}": {
+      "put": {
+        "description": "Requires `compliance.privacy.manage`. The tenant answers for what it declares; the declaration is kept with who\nmade it.",
+        "operationId": "compliance_declare_compliance_processor",
+        "parameters": [
+          {
+            "description": "The processor, e.g. `ai.text`.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceProcessorDeclarationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ComplianceProcessor"
+                }
+              }
+            },
+            "description": "The processor with the declaration applied."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `compliance.privacy.manage`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No module sends data to this processor now; code `compliance.processor_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid (country code, unknown exception, note too long); every problem in `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Declare the country of a processor, or an exception for it.",
+        "tags": [
+          "compliance"
+        ],
+        "x-permissions": [
+          "compliance.privacy.manage"
+        ]
+      }
+    },
     "/api/v1/compliance/public/badge": {
       "get": {
         "description": "No sign-in (the tenant and website come from the domain, `?domain=` or `?site=`). Only a\nwebsite `notified` / `registered` has a logo; otherwise 404. A sandbox (test copy) never shows\nthe ministry's logo: it gets `kind = \"sandbox\"` and a \"test copy\" label instead.",
@@ -167666,6 +168798,422 @@
         ],
         "x-permissions": [
           "compliance.tracking.manage"
+        ]
+      }
+    },
+    "/api/v1/compliance/transfer-assessment": {
+      "get": {
+        "description": "Requires `compliance.privacy.read`. The parts of the report (Vietnam: Form 09 of Decree 356/2025/ND-CP) the\nserver knows from its configuration: kinds of transfer, kinds of data, groups of people, recipients abroad and\nwhen the filing is due. The tenant completes the rest (contracts, data protection staff, risk assessment) and has\na legal professional review it.",
+        "operationId": "compliance_get_compliance_transfer_assessment",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ComplianceTransferAssessment"
+                }
+              }
+            },
+            "description": "The draft."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `compliance.privacy.read`; code `permission_denied`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a draft of the transfer impact assessment.",
+        "tags": [
+          "compliance"
+        ],
+        "x-permissions": [
+          "compliance.privacy.read"
+        ]
+      }
+    },
+    "/api/v1/compliance/transfer-filings": {
+      "get": {
+        "description": "Requires `compliance.privacy.read`. In the order they were recorded.",
+        "operationId": "compliance_list_compliance_transfer_filings",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ComplianceTransferFiling"
+                }
+              }
+            },
+            "description": "One page of filings."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `compliance.privacy.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; every problem in `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the recorded submissions of the transfer impact assessment.",
+        "tags": [
+          "compliance"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "compliance.list_compliance_transfer_filings",
+        "x-permissions": [
+          "compliance.privacy.read"
+        ]
+      },
+      "post": {
+        "description": "Requires `compliance.privacy.manage`. The register then counts the named processors as filed until they change.\nRecords only; it submits nothing to the authority.",
+        "operationId": "compliance_record_compliance_transfer_filing",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceTransferFilingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ComplianceTransferFiling"
+                }
+              }
+            },
+            "description": "The filing.",
+            "headers": {
+              "Location": {
+                "description": "Path of the filing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `compliance.privacy.manage`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; every problem in `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Record a submission of the transfer impact assessment.",
+        "tags": [
+          "compliance"
+        ],
+        "x-permissions": [
+          "compliance.privacy.manage"
+        ]
+      }
+    },
+    "/api/v1/compliance/transfer-filings/{id}": {
+      "get": {
+        "description": "Requires `compliance.privacy.read`.",
+        "operationId": "compliance_get_compliance_transfer_filing",
+        "parameters": [
+          {
+            "description": "Id of the filing.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ComplianceTransferFiling"
+                }
+              }
+            },
+            "description": "The filing."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `compliance.privacy.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such filing; code `compliance.transfer_filing_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a recorded submission of the transfer impact assessment.",
+        "tags": [
+          "compliance"
+        ],
+        "x-permissions": [
+          "compliance.privacy.read"
         ]
       }
     },

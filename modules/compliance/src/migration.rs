@@ -7,6 +7,7 @@ use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, ForeignKey, Index, Plan, Table};
 
 mod case_takedown;
+mod cross_border;
 mod kyc_document_key;
 mod kyc_pending_index;
 mod kyc_seller_details;
@@ -67,6 +68,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(marketing_sends::MarketingSends),
         Box::new(case_takedown::CaseTakedown),
         Box::new(kyc_pending_index::KycPendingIndex),
+        Box::new(cross_border::CrossBorder),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

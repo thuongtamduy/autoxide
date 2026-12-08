@@ -432,6 +432,12 @@ pub trait ShippingCarrier: Send + Sync {
     /// Stable code (`ghn`, `ghtk`, `fake`…): appears in the webhook path and on the carrier account.
     fn code(&self) -> &'static str;
 
+    /// Country (ISO 3166-1 alpha-2) of the carrier that receives the buyer's name, phone and address, for the
+    /// register of data processors and transfers abroad; `None` (the default): not known, the tenant declares it.
+    fn country(&self) -> Option<&'static str> {
+        None
+    }
+
     fn capabilities(&self) -> CarrierCapabilities;
 
     /// Checks the credentials (the "Test connection" button); wrong → error `Unauthenticated`.

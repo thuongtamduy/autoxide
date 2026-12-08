@@ -275,16 +275,38 @@ not handle yet. Until they are done, the deployer covers them:
   birth date, age check or guardian consent: a service aimed at children must collect and keep the guardian's
   consent itself. Planned after 1.0: a per-tenant setting, self-declared age at sign-up and consent given on
   someone's behalf in the consent ledger.
-- **Data sent abroad by providers.** The AI providers of module `ai`, mail, SMS and file storage may process
-  personal data outside Vietnam; they are not added to the processing register by themselves. Add each provider
-  as a recipient (name, country) of the purposes that use it (`POST /purposes`, `PATCH /purposes/{key}`), and
-  prepare the impact assessment for transfers abroad within 60 days of the first transfer (Law 91/2025/QH15
-  Article 20; Decree 356/2025/ND-CP Article 18, Form 09). The exemption for small businesses, start-ups and
-  household businesses (Law Article 38, Decree Article 41) covers the processing impact assessment, its updates
-  and the data protection staff, **not** this transfer assessment, and does not apply to anyone processing
-  sensitive data or the data of 100,000 people or more (secondary sources read by AI on 2026-12-04 — check
-  the original). Planned after 1.0: modules declare their processors (`Module::processors`) and
-  `autoxide doctor` warns about recipients abroad.
+- **Data sent abroad by providers.** Sending personal data collected in Vietnam to a party abroad — storage on a
+  foreign provider's cloud, a company abroad, a platform abroad that processes it — is a cross-border transfer (Law
+  91/2025/QH15 Article 20; Decree 356/2025/ND-CP Article 17; read by AI on 2026-12-08, see
+  `docs/legal/g22-children-and-transfer.md`). The tenant prepares the impact assessment (Form 09, the transfer
+  contract, its policies) and sends it with Form 01a to the personal data protection agency of the Ministry of
+  Public Security within 60 days of the first transfer, once for its whole operation; it updates it with Form 03a
+  every six months when a purpose or a processor is added or changes, within 10 days on a reorganisation or a change
+  of business line (Decree 356 Articles 18 and 20, amended by Decree 392/2026/ND-CP from 15 November 2026: the
+  answer comes within 11 working days). There is **no** exemption for small businesses, start-ups or household
+  businesses (Law Article 38 and Decree Article 41 cover only the processing impact assessment, its updates and
+  the data protection staff). Exceptions: state agencies, an organisation's own staff data on a cloud service, a
+  person sending their own data (Law Article 20.6); the press, transfers made public by law, emergencies, managing
+  staff across borders, and data given to sign contracts or carry out cross-border shipping, logistics, money
+  transfer, payment, hotel, visa or scholarship procedures (Decree Article 17.3).
+  - **The register of processors.** Every module that sends personal data out declares it for each tenant: the AI
+    provider (`ai`), the mail server (`mail`, the tenant's own SMTP server when set), S3 file storage (`files`),
+    carriers with an active account (`shipping`), the SePay e-invoice account (`einvoice_sepay`), webhook endpoints
+    (`webhooks`) and tracking tags (`compliance`). `GET /api/v1/compliance/processors` lists them with their country
+    and `abroad`; a country that is not known counts as abroad. Set the country where the server cannot know it:
+    `AUTOXIDE_AI_COUNTRY`, `AUTOXIDE_EMBEDDING_COUNTRY` (Anthropic, OpenAI, Gemini, OpenRouter and Voyage AI are
+    known: `US`), `AUTOXIDE_MAIL_SMTP_COUNTRY`, the tenant setting `mail.connection.smtp.country`,
+    `AUTOXIDE_FILES_S3_COUNTRY` (Amazon S3 counts as `US`: the provider is a US company). The tenant can declare a
+    country or an exception per processor with `PUT /api/v1/compliance/processors/{key}`, and answers for it. Not yet
+    in the register: SMS (phone codes go through `auth`), payment gateways (MoMo, SePay payments) and a placement's
+    own file storage (the shared one is listed instead) — add them as recipients of their purposes.
+  - **Filing.** `GET /api/v1/compliance/transfer-assessment` drafts what the server knows of Form 09 (kinds of
+    transfer and data, groups of people, recipients abroad, when the filing is due). Record each submission with
+    `POST /api/v1/compliance/transfer-filings`; a processor counts as filed until it changes. A daily snapshot keeps
+    when each processor was first seen (the start of the 60 days — the day it was configured, at or before the first
+    transfer) and when it last changed. `autoxide doctor` (`compliance.cross_border`) warns about recipients abroad
+    with no filing after their last change, with the due date. The numbers are the legal rule
+    `privacy.cross_border`.
 
 ### Data residency
 

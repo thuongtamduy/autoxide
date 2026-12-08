@@ -1,7 +1,7 @@
 //! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
 //! [`SampleData`](crate::tenancy::SampleData), `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
-//! [`PersonalData`](crate::privacy::PersonalData), `PostingVerifier` (experimental), `WorkSource`,
+//! [`PersonalData`](crate::privacy::PersonalData), [`DataProcessors`](crate::privacy::DataProcessors), `PostingVerifier` (experimental), `WorkSource`,
 //! `FinderSource`, `SuggestSource`, `SummaryMetric`, `ExportSource`, `BulkAction`, `CodeResolver`, `SetupStep`,
 //! `ConnectionProbe`, `ReferenceSource`.
 
@@ -33,6 +33,7 @@ impl StartContext<'_> {
         }
         route! {
             dyn crate::privacy::PersonalData => self.personal_data;
+            dyn crate::privacy::DataProcessors => self.processors;
             dyn crate::access::PostingVerifier => self.verification;
             dyn crate::ops::work::WorkSource => self.work;
             dyn crate::ops::find::FinderSource => self.finders;
