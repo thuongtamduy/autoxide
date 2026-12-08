@@ -31,7 +31,7 @@
 - `content`: shared sections and page templates are records with an owner: with `content.read` at depth `own`, lists
   show only one's own, and one whose author account was deleted belongs to nobody (before, depth `own` acted like
   `unit` in their lists). With `content.write` at depth `own` they can be created anywhere inside the grant's branch,
-  as entries can. Built-in page templates (installed with `POST /page-templates/presets`) are shared: everyone with
-  `content.read` sees them and can build pages from them, at any depth.
+  as entries can. Built-in page templates (installed with `POST /page-templates/presets`) have no owner and are shared:
+  at depth `own` they count like `unit` (seen and usable at the units the grant reaches), like any unowned record.
 - `content`: the review inbox (`content.review` work items) with `content.publish` at depth `own` lists only one's own
   entries waiting for review (before, it showed the titles of other people's drafts at the grant's unit).

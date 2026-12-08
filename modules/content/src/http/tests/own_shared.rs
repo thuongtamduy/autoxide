@@ -113,11 +113,12 @@ async fn khu_dung_chung_theo_chu_o_do_sau_own() {
 }
 
 /// Mẫu trang: như khu dùng chung — tạo trong nhánh của grant, danh sách và dùng mẫu chỉ với mẫu của chính mình. Mẫu cài
-/// sẵn (`preset_key`) dùng chung: `own` thấy trong danh sách và dựng trang từ nó được.
+/// sẵn (`preset_key`, không có người tạo) không xét chủ nhưng vẫn xét nút: mẫu cài sẵn ở nút A hiện và dùng được với
+/// `own` ở A; ở nút B (ngoài phạm vi) thì không hiện, dựng trang từ nó → 404.
 #[tokio::test]
 async fn mau_trang_theo_chu_va_mau_cai_san_dung_chung() {
     TestDatabase::run(async |test| {
-        let (app, Tree { a, a1, .. }) = own_app(test).await;
+        let (app, Tree { a, b, a1 }) = own_app(test).await;
         let mine = template(&app, "own", "Mẫu của tôi", a1).await;
         let theirs = template(&app, "own2", "Mẫu của own2", a).await;
         let lost = template(&app, "own", "Mẫu sẽ mất người tạo", a).await;
@@ -131,18 +132,32 @@ async fn mau_trang_theo_chu_va_mau_cai_san_dung_chung() {
             .iter()
             .map(|row| row["id"].as_str().unwrap().to_owned())
             .collect();
-        assert!(!presets.is_empty());
+        assert!(presets.len() >= 2);
+        let (at_a, at_b) = (&presets[0], &presets[1]);
+        for (id, org) in [(at_a, a), (at_b, b)] {
+            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+            write
+                .sql("UPDATE content_page_templates SET org_id = :org WHERE id = :id")
+                .bind("org", org.as_uuid())
+                .bind("id", Uuid::parse_str(id).unwrap())
+                .execute()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+        }
 
         let seen = listed(&app, "own", "/page-templates?limit=200").await;
-        assert!(seen.contains(&mine));
-        assert!(!seen.contains(&theirs) && !seen.contains(&lost), "{seen:?}");
-        assert!(presets.iter().all(|id| seen.contains(id)), "mẫu cài sẵn dùng chung");
-        for (id, expected) in [(&theirs, StatusCode::NOT_FOUND), (&lost, StatusCode::NOT_FOUND)] {
+        assert!(seen.contains(&mine) && seen.contains(at_a), "{seen:?}");
+        assert!(
+            !seen.contains(&theirs) && !seen.contains(&lost) && !seen.contains(at_b),
+            "{seen:?}"
+        );
+        for id in [&theirs, &lost, at_b] {
             let (status, answer) = from_template(&app, "own", id, a).await;
-            assert_eq!(status, expected, "{answer}");
+            assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
             assert_eq!(answer["code"], "content.page_template_not_found");
         }
-        for id in [&mine, &presets[0]] {
+        for id in [&mine, at_a] {
             let (status, answer) = from_template(&app, "own", id, a).await;
             assert_eq!(status, StatusCode::CREATED, "{answer}");
         }
