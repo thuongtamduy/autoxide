@@ -695,7 +695,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         let (service, _, _, _) =
             crate::testing::service_with_settings(test, config, antispam, settings).await;
         let later = Timestamp::now() + Duration::from_hours(24 * 2);
-        let cleaned = service.cleanup(app.registry(), app.database(), autoxide_testkit::all_tenants(app.database()), later).await.unwrap();
+        let cleaned = service.cleanup(&app.tenant_directory(&crate::testing::manifest()), autoxide_testkit::all_tenants(app.database()), later).await.unwrap();
         assert_eq!(cleaned.expired, 1);
         // Chỉ bài của form `contact` ở khách B hết hạn.
         for (index, (admin, id)) in submissions.iter().enumerate() {

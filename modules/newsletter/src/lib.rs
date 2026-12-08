@@ -13,6 +13,7 @@ mod bulk;
 mod campaigns;
 mod config;
 mod consents;
+mod cross_tenant;
 mod entity;
 mod events;
 mod http;
@@ -102,6 +103,7 @@ impl Module for NewsletterModule {
                 ]),
         )
         .retention(self.retention())
+        .cross_tenant(cross_tenant::ALL)
         .migrations(migration::all)
         .records([
             RecordInfo::of::<entity::ListRow>(),
@@ -132,7 +134,6 @@ impl Module for NewsletterModule {
         let config = self.config.clone().ok_or_else(|| {
             Error::internal("module `newsletter` started before it was configured")
         })?;
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
             outbox: context.kernel()?,
             guard: context.require::<SpamGuard>()?,
@@ -142,7 +143,7 @@ impl Module for NewsletterModule {
             jobs: context.kernel()?,
             public_url: context.require::<PublicUrl>()?,
             resources: context.kernel()?,
-            databases: databases.clone(),
+            tenants: context.kernel()?,
         };
         // Nghe event của module khác bằng tên — chỉ khi module đó có trong chương trình (đăng ký
         // nhận một event không ai khai là lỗi khởi động).
@@ -225,7 +226,7 @@ impl Module for NewsletterModule {
         ))?;
         context.job(JobRegistration::new(
             retention::CLEANUP,
-            Arc::new(retention::Cleanup { service: service.clone(), databases }),
+            Arc::new(retention::Cleanup { service: service.clone() }),
         ))?;
         context.tools(tools::all(&service))?;
         context.routes(http::routes(service))
@@ -246,7 +247,7 @@ impl Module for NewsletterModule {
                 retention::CLEANUP,
                 Arc::new(retention::DormantCleanup {
                     config: config.clone(),
-                    databases: context.tenancy(),
+                    tenants: context.tenants(),
                     guard: context.api::<autoxide_kernel::unstable::antispam::SpamGuard>(),
                 }),
             ))?;
@@ -292,8 +293,9 @@ pub(crate) mod testing {
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
 
+    use autoxide_kernel::module::Module as _;
     use autoxide_kernel::tenancy::TenantContext;
-    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+    use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
     use std::sync::Arc;
     use std::time::Duration;
@@ -376,21 +378,27 @@ pub(crate) mod testing {
         build(test, config, antispam, None, None, Some(limits)).await
     }
 
-    /// Như [`service`], tra khách qua sổ `registry` (vd sổ nhiều khách của một `TestApp`).
+    /// Như [`service`], tra khách qua sổ khách `tenants` (vd sổ nhiều khách của một `TestApp`:
+    /// `app.tenant_directory(&manifest())`).
     pub async fn service_in(
         test: &TestDatabase,
         config: NewsletterConfig,
-        registry: DatabaseRegistry,
+        tenants: TenantDirectory,
     ) -> Harness {
         let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
-        build(test, config, antispam, Some(registry), None, None).await
+        build(test, config, antispam, Some(tenants), None, None).await
+    }
+
+    /// Manifest của module (lý do xuyên khách mà sổ khách của test nhận, như lúc chạy thật).
+    pub fn manifest() -> autoxide_kernel::module::Manifest {
+        crate::NewsletterModule::default().manifest()
     }
 
     async fn build(
         test: &TestDatabase,
         config: NewsletterConfig,
         antispam: AntispamConfig,
-        registry: Option<DatabaseRegistry>,
+        tenants: Option<TenantDirectory>,
         ledger: Option<Arc<dyn autoxide_compliance::api::ConsentLedger>>,
         limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     ) -> Harness {
@@ -425,7 +433,8 @@ pub(crate) mod testing {
             jobs: JobQueue::new("newsletter"),
             public_url: Arc::new(PublicUrl::new(Some("https://api.example.com".to_owned()))),
             resources: resources.clone(),
-            databases: registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
+            tenants: tenants
+                .unwrap_or_else(|| autoxide_testkit::tenant_directory(&database, &manifest())),
         };
         let service = Arc::new(
             NewsletterService::new(parts, config)

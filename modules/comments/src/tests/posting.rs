@@ -209,7 +209,7 @@ async fn gui_lai_cung_token_ra_cung_binh_luan() {
                 NewComment { form_token: Some(shared.clone()), ..guest("Ada", "Đồng thời") },
             );
             tasks.push(tokio::spawn(async move {
-                service.post(&service.databases.default_tenant(), None, &client, input).await
+                service.post(&service.default_tenant(), None, &client, input).await
             }));
         }
         let mut ids = Vec::new();
@@ -432,7 +432,7 @@ async fn tra_loi_dong_thoi_giu_so_dem_dung() {
             tasks.push(tokio::spawn(async move {
                 service
                     .post(
-                        &service.databases.default_tenant(),
+                        &service.default_tenant(),
                         Some(&principal),
                         &ClientInfo::default(),
                         input,
@@ -866,7 +866,7 @@ async fn tra_loi_dong_thoi_voi_xoa_han_luong() {
                 tasks.push(tokio::spawn(async move {
                     service
                         .post(
-                            &service.databases.default_tenant(),
+                            &service.default_tenant(),
                             Some(&principal),
                             &ClientInfo::default(),
                             input,
@@ -877,7 +877,7 @@ async fn tra_loi_dong_thoi_voi_xoa_han_luong() {
             }
             let (service, moderator) = (h.service.clone(), moderator.clone());
             let deleting = tokio::spawn(async move {
-                service.hard_delete(&service.databases.default_tenant(), &moderator, root).await
+                service.hard_delete(&service.default_tenant(), &moderator, root).await
             });
             for task in tasks {
                 if let Err(error) = task.await.unwrap() {

@@ -37,7 +37,7 @@ use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
-use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
+use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::throttle::Throttle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -422,17 +422,25 @@ impl NewsletterService {
             .user(Some(throttle(self.config.per_user_per_hour)?)))
     }
 
+    /// Khách và phần thô của token trong link: khách ghi trong token, không thì khách của request, không nữa thì khách
+    /// nền tảng (`TenantDirectory::resolve_link_token`, lý do `newsletter.link_token`). `None`: token sai.
+    async fn resolve<'t>(
+        &self,
+        request: Option<&TenantContext>,
+        token: &'t str,
+    ) -> Result<Option<(TenantContext, &'t str)>, Error> {
+        self.tenants.resolve_link_token(&crate::cross_tenant::LINK_TOKEN, request, token).await
+    }
+
     /// Xác nhận bằng token trong mail: các đăng ký đang chờ thành `confirmed`. Trả các danh sách
     /// vừa (hay đã) được xác nhận. Khách lấy từ token khi token mang khách; không thì `request`
-    /// (khách của request, `None`: khách mặc định) — xem
-    /// `autoxide_kernel::unstable::tenancy::resolve_link_token`.
+    /// (khách của request, `None`: khách mặc định) — xem [`resolve`](Self::resolve).
     pub(crate) async fn confirm(
         &self,
         request: Option<&TenantContext>,
         token: &str,
     ) -> Result<Vec<List>, Error> {
-        let Some((resolved, raw)) = resolve_link_token(&self.databases, request, token).await?
-        else {
+        let Some((resolved, raw)) = self.resolve(request, token).await? else {
             return Err(confirmation_invalid());
         };
         let tenant = &resolved;
@@ -534,8 +542,7 @@ impl NewsletterService {
         request: Option<&TenantContext>,
         token: &str,
     ) -> Result<(), Error> {
-        let Some((resolved, raw)) = resolve_link_token(&self.databases, request, token).await?
-        else {
+        let Some((resolved, raw)) = self.resolve(request, token).await? else {
             return Ok(());
         };
         let tenant = &resolved;
@@ -568,8 +575,7 @@ impl NewsletterService {
         request: Option<&TenantContext>,
         token: &str,
     ) -> Result<Preferences, Error> {
-        let (tenant, raw) =
-            resolve_link_token(&self.databases, request, token).await?.ok_or_else(link_invalid)?;
+        let (tenant, raw) = self.resolve(request, token).await?.ok_or_else(link_invalid)?;
         self.preferences_in(&tenant, raw).await
     }
 
@@ -635,8 +641,7 @@ impl NewsletterService {
         token: &str,
         change: PreferencesChange,
     ) -> Result<Preferences, Error> {
-        let (resolved, token) =
-            resolve_link_token(&self.databases, request, token).await?.ok_or_else(link_invalid)?;
+        let (resolved, token) = self.resolve(request, token).await?.ok_or_else(link_invalid)?;
         let tenant = &resolved;
         let before = self.preferences_in(tenant, token).await?;
         // Thư mang token: huỷ danh sách của chính thư đó thì ghi vào lượt gửi (số huỷ của chiến

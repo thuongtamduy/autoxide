@@ -44,12 +44,7 @@ pub(super) fn visitor(ip: &str) -> ClientInfo {
 }
 
 pub(super) async fn token(service: &CommentsService, kind: &str) -> String {
-    service
-        .guard
-        .issue(&service.databases.default_tenant(), &format!("comments:{kind}"))
-        .await
-        .unwrap()
-        .token
+    service.guard.issue(&service.default_tenant(), &format!("comments:{kind}")).await.unwrap().token
 }
 
 /// Bình luận của khách `name` trên bài `POST`.
@@ -80,7 +75,7 @@ pub(super) async fn as_guest(
     mut input: NewComment,
 ) -> Result<Posted, Error> {
     input.form_token = Some(token(service, &input.target_type).await);
-    service.post(&service.databases.default_tenant(), None, client, input).await
+    service.post(&service.default_tenant(), None, client, input).await
 }
 
 /// Người dùng có `comments.post` (và các permission khác) với tên hiển thị `name`.
@@ -92,7 +87,7 @@ pub(super) async fn member(
     let mut all = vec!["post"];
     all.extend_from_slice(permissions);
     let principal = crate::testing::user(&all);
-    service.set_profile(&service.databases.default_tenant(), &principal, name).await.unwrap();
+    service.set_profile(&service.default_tenant(), &principal, name).await.unwrap();
     principal
 }
 

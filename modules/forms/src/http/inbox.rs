@@ -270,7 +270,7 @@ pub(crate) struct UpdateSubmissionRequest {
     responses(
         (status = 200, description = "The submission after the change.", body = Data<SubmissionResponse>, headers(("ETag" = String, description = "New version of the submission."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.review`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.review` (code `permission_denied`), or the form's unit is not active (code `org_frozen`).", body = Problem),
         (status = 404, description = "No submission has this id; code `forms.submission_not_found`.", body = Problem),
         (status = 412, description = "The submission changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "The status is invalid; see `errors`.", body = Problem),
@@ -304,7 +304,7 @@ pub(crate) async fn update_submission(
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.review`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.review` (code `permission_denied`), or the form's unit is not active (code `org_frozen`).", body = Problem),
         (status = 404, description = "No submission has this id; code `forms.submission_not_found`.", body = Problem),
     )
 )]
@@ -375,7 +375,7 @@ pub(crate) async fn get_email_data(
     Query(query): Query<EmailQuery>,
 ) -> Result<Data<EmailDataResponse>, Error> {
     // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
-    principal.require(&crate::permissions::FORMS_EXPORT)?;
+    principal.may_attempt(&crate::permissions::FORMS_EXPORT)?;
     let found = service.submissions_of_email(&tenant, &principal, query.email()?).await?;
     let email = autoxide_kernel::unstable::email::normalize(query.email()?);
     let submissions = found.into_iter().map(SubmissionResponse::from).collect();
@@ -407,7 +407,7 @@ pub(crate) async fn delete_email_data(
     Query(query): Query<EmailQuery>,
 ) -> Result<Data<ErasedResponse>, Error> {
     // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
-    principal.require(&crate::permissions::FORMS_EXPORT)?;
+    principal.may_attempt(&crate::permissions::FORMS_EXPORT)?;
     let deleted = service.erase_email(&tenant, &principal, query.email()?).await?;
     Ok(Data { data: ErasedResponse { deleted } })
 }

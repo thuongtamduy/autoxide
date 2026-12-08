@@ -195,12 +195,12 @@ pub(crate) fn with_activity() -> Vec<EventInfo> {
     all()
         .into_iter()
         .map(|event| match event.name() {
-            "forms.form_created" => {
-                event.activity("{actor} created the form “{name}”", crate::permissions::FORMS_READ)
-            }
-            "forms.submission_received" => {
-                event.activity("A new submission came in", crate::permissions::FORMS_READ)
-            }
+            "forms.form_created" => event.activity(
+                "{actor} created the form “{name}”",
+                crate::permissions::FORMS_READ.permission(),
+            ),
+            "forms.submission_received" => event
+                .activity("A new submission came in", crate::permissions::FORMS_READ.permission()),
             _ => event,
         })
         .collect()

@@ -686,7 +686,7 @@ async fn hai_khach_cung_email_cung_key_token_mang_khach() {
             .build()
             .await
             .unwrap();
-        let h = service_in(test, config(), app.registry().clone()).await;
+        let h = service_in(test, config(), app.tenant_directory(&crate::testing::manifest())).await;
         let other = app.tenant("other").await.unwrap();
         let other_id = other.id().as_uuid().simple().to_string();
         let o = crate::testing::Harness { tenant: other, ..h.clone() };
@@ -725,7 +725,9 @@ async fn hai_khach_cung_email_cung_key_token_mang_khach() {
         );
         assert_eq!(h.service.confirm(None, &my_confirm).await.unwrap().len(), 1);
         // Token của khách kia, gọi ở tên miền chính (không biết khách): xác nhận ở khách kia.
-        assert_eq!(h.service.confirm(None, &their_confirm).await.unwrap().len(), 1);
+        // Gọi với khách của request là khách mặc định (không từ trang của khách nào): vẫn xác nhận ở khách ghi trong
+        // token, không tra token ở khách của request.
+        assert_eq!(h.service.confirm(Some(&h.tenant), &their_confirm).await.unwrap().len(), 1);
 
         // Mỗi khách chỉ thấy người đăng ký, danh sách của mình; cả hai đã xác nhận.
         let page = PageRequest::first(50, Order::Asc);
@@ -787,7 +789,10 @@ async fn hai_khach_cung_email_cung_key_token_mang_khach() {
         // thật ở khách kia; khách mặc định không đổi.
         let preferences = h.service.preferences(None, their_token).await.unwrap();
         assert_eq!(preferences.lists[0].0.row.id, theirs.row.id);
-        h.service.unsubscribe(None, their_token).await.unwrap();
+        // Request mang khách mặc định: token của khách kia vẫn chỉ đọc / huỷ ở khách kia.
+        let preferences = h.service.preferences(Some(&h.tenant), their_token).await.unwrap();
+        assert_eq!(preferences.lists[0].0.row.id, theirs.row.id);
+        h.service.unsubscribe(Some(&h.tenant), their_token).await.unwrap();
         assert_eq!(
             (status(&h).await, status(&o).await),
             ("confirmed".into(), "unsubscribed".into())

@@ -137,12 +137,7 @@ fn answer_to(id: Uuid, body: &str) -> NewComment {
 
 async fn ask(service: &CommentsService, who: &Principal, body: &str) -> Uuid {
     service
-        .post(
-            &service.databases.default_tenant(),
-            Some(who),
-            &ClientInfo::default(),
-            question(body),
-        )
+        .post(&service.default_tenant(), Some(who), &ClientInfo::default(), question(body))
         .await
         .unwrap()
         .comment
@@ -153,14 +148,7 @@ async fn ask(service: &CommentsService, who: &Principal, body: &str) -> Uuid {
 /// Nội dung các câu hỏi đang hiện của sản phẩm, theo thứ tự trả về.
 async fn shown(service: &CommentsService, search: Option<&str>) -> Vec<String> {
     let found = service
-        .thread(
-            &service.databases.default_tenant(),
-            PRODUCTS,
-            PRODUCT,
-            &page(Order::Desc),
-            3,
-            search,
-        )
+        .thread(&service.default_tenant(), PRODUCTS, PRODUCT, &page(Order::Desc), 3, search)
         .await
         .unwrap();
     found.data.into_iter().map(|thread| thread.root.row.body).collect()
@@ -168,8 +156,7 @@ async fn shown(service: &CommentsService, search: Option<&str>) -> Vec<String> {
 
 /// (số câu hỏi đang hiện, số câu hỏi chờ duyệt) của sản phẩm.
 async fn question_counts(service: &CommentsService) -> (i32, i32) {
-    let target =
-        service.target(&service.databases.default_tenant(), PRODUCTS, PRODUCT).await.unwrap();
+    let target = service.target(&service.default_tenant(), PRODUCTS, PRODUCT).await.unwrap();
     (target.published_threads, target.pending_threads)
 }
 
@@ -181,7 +168,7 @@ async fn cau_hoi_chi_hien_sau_khi_duyet() {
         let buyer = person(&shop, "Lan", &[]).await;
         let posted = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&buyer),
                 &ClientInfo::default(),
                 question("Bếp có kèm nồi không?"),
@@ -193,7 +180,7 @@ async fn cau_hoi_chi_hien_sau_khi_duyet() {
         assert_eq!(question_counts(service).await, (0, 1));
         assert_eq!(
             service
-                .counts(&service.databases.default_tenant(), PRODUCTS, &[PRODUCT.to_owned()])
+                .counts(&service.default_tenant(), PRODUCTS, &[PRODUCT.to_owned()])
                 .await
                 .unwrap(),
             [(PRODUCT.to_owned(), 0, 0)]
@@ -201,7 +188,7 @@ async fn cau_hoi_chi_hien_sau_khi_duyet() {
 
         service
             .set_status(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 &admin(),
                 posted.comment.row.id,
                 Status::Published,
@@ -213,7 +200,7 @@ async fn cau_hoi_chi_hien_sau_khi_duyet() {
         assert_eq!(question_counts(service).await, (1, 0));
         assert_eq!(
             service
-                .counts(&service.databases.default_tenant(), PRODUCTS, &[PRODUCT.to_owned()])
+                .counts(&service.default_tenant(), PRODUCTS, &[PRODUCT.to_owned()])
                 .await
                 .unwrap(),
             [(PRODUCT.to_owned(), 1, 1)]
@@ -233,7 +220,7 @@ async fn tra_loi_cua_nguoi_ban_co_nhan_seller() {
         let id = ask(service, &buyer, "Bảo hành bao lâu?").await;
         let answer = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&seller),
                 &ClientInfo::default(),
                 answer_to(id, "Bảo hành 24 tháng."),
@@ -242,14 +229,7 @@ async fn tra_loi_cua_nguoi_ban_co_nhan_seller() {
             .unwrap();
         assert_eq!(answer.comment.row.badges, "seller");
         let thread = service
-            .thread(
-                &service.databases.default_tenant(),
-                PRODUCTS,
-                PRODUCT,
-                &page(Order::Desc),
-                3,
-                None,
-            )
+            .thread(&service.default_tenant(), PRODUCTS, PRODUCT, &page(Order::Desc), 3, None)
             .await
             .unwrap();
         let reply = crate::http::PublicComment::from(thread.data[0].replies[0].clone());
@@ -273,7 +253,7 @@ async fn nguoi_chua_mua_khong_co_nhan_verified_buyer() {
         let id = ask(service, &asker, "Bếp có ồn không?").await;
         let guess = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&stranger),
                 &ClientInfo::default(),
                 answer_to(id, "Chắc là không."),
@@ -282,7 +262,7 @@ async fn nguoi_chua_mua_khong_co_nhan_verified_buyer() {
             .unwrap();
         let used = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&owner),
                 &ClientInfo::default(),
                 answer_to(id, "Rất êm, mình dùng rồi."),
@@ -292,10 +272,7 @@ async fn nguoi_chua_mua_khong_co_nhan_verified_buyer() {
         assert_eq!(guess.comment.row.badges, "");
         assert_eq!(used.comment.row.badges, "verified_buyer");
         let detail = CommentDetail::from(
-            service
-                .find_named(&service.databases.default_tenant(), used.comment.row.id)
-                .await
-                .unwrap(),
+            service.find_named(&service.default_tenant(), used.comment.row.id).await.unwrap(),
         );
         assert_eq!(detail.badges, ["verified_buyer"]);
     })
@@ -333,14 +310,7 @@ async fn tim_cau_hoi_khong_phan_biet_dau() {
             let query = PageQuery::new(Some("1".to_owned()), cursor.clone(), None);
             let request = PageRequest::try_from(query).unwrap();
             let found = service
-                .thread(
-                    &service.databases.default_tenant(),
-                    PRODUCTS,
-                    PRODUCT,
-                    &request,
-                    0,
-                    Some("bảo hành"),
-                )
+                .thread(&service.default_tenant(), PRODUCTS, PRODUCT, &request, 0, Some("bảo hành"))
                 .await
                 .unwrap();
             seen.extend(found.data.into_iter().map(|thread| thread.root.row.body));
@@ -370,7 +340,7 @@ async fn luu_tru_dich_thi_dong_va_an_hoi_dap() {
             events: crate::posting::targets::owner_events(&declared, &service.config.target_types),
         };
         let event = Delivered::new(
-            service.databases.default_tenant(),
+            service.default_tenant(),
             "catalog",
             "catalog.product_archived",
             json!({}),
@@ -379,21 +349,20 @@ async fn luu_tru_dich_thi_dong_va_an_hoi_dap() {
         handler.handle(&event).await.unwrap();
         handler.handle(&event).await.unwrap();
 
-        let target =
-            service.target(&service.databases.default_tenant(), PRODUCTS, PRODUCT).await.unwrap();
+        let target = service.target(&service.default_tenant(), PRODUCTS, PRODUCT).await.unwrap();
         assert!(target.hidden);
         assert_eq!(target.effective_state(), "closed");
         assert!(shown(service, None).await.is_empty());
         assert_eq!(
             service
-                .counts(&service.databases.default_tenant(), PRODUCTS, &[PRODUCT.to_owned()])
+                .counts(&service.default_tenant(), PRODUCTS, &[PRODUCT.to_owned()])
                 .await
                 .unwrap(),
             [(PRODUCT.to_owned(), 0, 0)]
         );
         let refused = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&asker),
                 &ClientInfo::default(),
                 question("Bao giờ có lại?"),
@@ -403,7 +372,7 @@ async fn luu_tru_dich_thi_dong_va_an_hoi_dap() {
         assert_eq!(refused.code(), "comments.target_closed");
         // Đích loại khác, hay event không khai: không đụng tới.
         let other = Delivered::new(
-            service.databases.default_tenant(),
+            service.default_tenant(),
             "catalog",
             "catalog.product_archived",
             json!({}),
@@ -411,10 +380,7 @@ async fn luu_tru_dich_thi_dong_va_an_hoi_dap() {
         .subject(Some("content.entry:public-1".to_owned()));
         handler.handle(&other).await.unwrap();
         assert!(
-            service
-                .target(&service.databases.default_tenant(), "content.entry", "public-1")
-                .await
-                .is_err(),
+            service.target(&service.default_tenant(), "content.entry", "public-1").await.is_err(),
             "kind not enabled"
         );
     })
@@ -428,10 +394,10 @@ async fn tai_khoan_chua_xac_thuc_khong_hoi_duoc() {
         let shop = shop(test, Mode::Post).await;
         let service = &shop.h.service;
         let unverified = Principal::new(Uuid::now_v7(), ["comments.post".to_owned()]);
-        service.set_profile(&service.databases.default_tenant(), &unverified, "Nam").await.unwrap();
+        service.set_profile(&service.default_tenant(), &unverified, "Nam").await.unwrap();
         let refused = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&unverified),
                 &ClientInfo::default(),
                 question("Có giao Đà Lạt không?"),
@@ -445,7 +411,7 @@ async fn tai_khoan_chua_xac_thuc_khong_hoi_duoc() {
         as_guest.author_name = Some("Khách".to_owned());
         as_guest.form_token = Some(super::token(service, PRODUCTS).await);
         let refused = service
-            .post(&service.databases.default_tenant(), None, &visitor("203.0.113.40"), as_guest)
+            .post(&service.default_tenant(), None, &visitor("203.0.113.40"), as_guest)
             .await
             .unwrap_err();
         assert_eq!(refused.code(), "comments.verification_required");
@@ -454,10 +420,10 @@ async fn tai_khoan_chua_xac_thuc_khong_hoi_duoc() {
         shop.verified.0.lock().unwrap().insert(unverified.user_id());
         let id = ask(service, &unverified, "Có giao Đà Lạt không?").await;
         let late = Principal::new(Uuid::now_v7(), ["comments.post".to_owned()]);
-        service.set_profile(&service.databases.default_tenant(), &late, "Tú").await.unwrap();
+        service.set_profile(&service.default_tenant(), &late, "Tú").await.unwrap();
         let refused = service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&late),
                 &ClientInfo::default(),
                 answer_to(id, "Có."),
@@ -502,7 +468,7 @@ async fn cau_hoi_chua_tra_loi() {
         let second = ask(service, &asker, "Câu hai").await;
         service
             .post(
-                &service.databases.default_tenant(),
+                &service.default_tenant(),
                 Some(&seller),
                 &ClientInfo::default(),
                 answer_to(first, "Đã trả lời"),
@@ -516,7 +482,7 @@ async fn cau_hoi_chua_tra_loi() {
             ..QueueFilter::default()
         };
         let found = service
-            .queue(&service.databases.default_tenant(), &admin(), &filter, &page(Order::Asc))
+            .queue(&service.default_tenant(), &admin(), &filter, &page(Order::Asc))
             .await
             .unwrap();
         let ids: Vec<Uuid> = found.data.iter().map(|comment| comment.row.id).collect();
@@ -546,7 +512,7 @@ async fn tra_loi_dong_thoi_khong_lam_lech_so_dem() {
                 let input = answer_to(id, &format!("Trả lời của {}", principal.user_id()));
                 service
                     .post(
-                        &service.databases.default_tenant(),
+                        &service.default_tenant(),
                         Some(&principal),
                         &ClientInfo::default(),
                         input,
@@ -558,12 +524,8 @@ async fn tra_loi_dong_thoi_khong_lam_lech_so_dem() {
         for task in tasks {
             task.await.unwrap().unwrap();
         }
-        assert_eq!(
-            service.find(&service.databases.default_tenant(), id).await.unwrap().reply_count,
-            6
-        );
-        let target =
-            service.target(&service.databases.default_tenant(), PRODUCTS, PRODUCT).await.unwrap();
+        assert_eq!(service.find(&service.default_tenant(), id).await.unwrap().reply_count, 6);
+        let target = service.target(&service.default_tenant(), PRODUCTS, PRODUCT).await.unwrap();
         assert_eq!((target.published_count, target.pending_count), (7, 0));
         assert_eq!((target.published_threads, target.pending_threads), (1, 0));
     })

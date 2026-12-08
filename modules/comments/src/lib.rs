@@ -12,6 +12,7 @@ mod bench_seed;
 mod blocks;
 mod bulk;
 mod config;
+mod cross_tenant;
 mod entity;
 mod events;
 mod http;
@@ -121,6 +122,7 @@ impl Module for CommentsModule {
         .unstable(|unstable| unstable.blocks(blocks::all()))
         .events(events::with_activity())
         .retention(self.retention())
+        .cross_tenant(cross_tenant::ALL)
         .tenant_settings(config::tenant_settings())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([Schedule::new(
@@ -149,9 +151,8 @@ impl Module for CommentsModule {
         // đích được bật — kernel đã kiểm event có thật, nên không cần biết module nào có mặt.
         let owner_events =
             posting::targets::owner_events(context.resource_events(), &config.target_types);
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
-            databases: databases.clone(),
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
             guard: context.require::<SpamGuard>()?,
             secret: (*context.require::<SecretKey>()?).clone(),
@@ -207,11 +208,11 @@ impl Module for CommentsModule {
         }
         context.job(JobRegistration::new(
             retention::CLEANUP,
-            Arc::new(retention::Cleanup { service: service.clone(), databases: databases.clone() }),
+            Arc::new(retention::Cleanup { service: service.clone() }),
         ))?;
         // Lệnh sinh dữ liệu đo (bước 39 B1): chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
-        context.task(bench_seed::task(databases))?;
+        context.task(bench_seed::task(service.tenants.clone()))?;
         for resource in mcp::resources() {
             context.mcp_resource(resource)?;
         }
@@ -237,7 +238,7 @@ impl Module for CommentsModule {
                 retention::CLEANUP,
                 Arc::new(retention::DormantCleanup {
                     config: config.clone(),
-                    databases: context.tenancy(),
+                    tenants: context.tenants(),
                     guard: context.api::<autoxide_kernel::unstable::antispam::SpamGuard>(),
                 }),
             ))?;
@@ -290,8 +291,9 @@ pub(crate) mod testing {
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
 
+    use autoxide_kernel::module::Module as _;
     use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
-    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+    use autoxide_kernel::unstable::tenancy::TenantDirectory;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -375,14 +377,26 @@ pub(crate) mod testing {
     pub async fn service_in(test: &TestDatabase, config: CommentsConfig, app: &TestApp) -> Harness {
         let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
         let settings = app.api::<dyn TenantSettings>().unwrap();
-        build(test, config, antispam, Some((app.registry().clone(), settings))).await
+        build(test, config, antispam, Some((app.tenant_directory(&manifest()), settings))).await
+    }
+
+    /// Manifest của module (lý do xuyên khách mà sổ khách của test nhận, như lúc chạy thật).
+    pub fn manifest() -> autoxide_kernel::module::Manifest {
+        crate::CommentsModule::default().manifest()
+    }
+
+    impl CommentsService {
+        /// Khách mặc định (khách nền tảng) của sổ khách mà service dùng — test gọi service trên khách đó.
+        pub fn default_tenant(&self) -> TenantContext {
+            self.tenants.platform_tenant(&crate::cross_tenant::LINK_TOKEN).unwrap()
+        }
     }
 
     async fn build(
         test: &TestDatabase,
         config: CommentsConfig,
         antispam: AntispamConfig,
-        tenancy: Option<(DatabaseRegistry, Arc<dyn TenantSettings>)>,
+        tenancy: Option<(TenantDirectory, Arc<dyn TenantSettings>)>,
     ) -> Harness {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let mut reader = ConfigReader::new(&source);
@@ -403,11 +417,12 @@ pub(crate) mod testing {
                 .unwrap();
         let resources = ResourceDirectory::default();
         resources.register("content", "content.entry", Arc::new(Entries)).unwrap();
-        let (registry, settings) = tenancy.unzip();
+        let (tenants, settings) = tenancy.unzip();
         let settings =
             settings.unwrap_or_else(|| Arc::new(autoxide_testkit::FakeTenantSettings::default()));
         let parts = Parts {
-            databases: registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
+            tenants: tenants
+                .unwrap_or_else(|| autoxide_testkit::tenant_directory(&database, &manifest())),
             outbox: Outbox::standalone("comments", crate::events::all()),
             guard,
             secret,

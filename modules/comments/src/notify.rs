@@ -26,7 +26,7 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::MailTemplate;
 use autoxide_kernel::unstable::resource::Resource;
-use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
+use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::Issued;
 use uuid::Uuid;
 
@@ -154,13 +154,16 @@ impl CommentsService {
     /// Xác minh email bằng token trong mail: bình luận được đánh dấu email đã xác minh và email đó
     /// theo dõi trả lời của nó. Khách lấy từ token khi token mang khách; không thì `request`
     /// (khách của request, `None`: khách mặc định) — xem
-    /// `autoxide_kernel::unstable::tenancy::resolve_link_token`.
+    /// `TenantDirectory::resolve_link_token` (lý do `comments.link_token`).
     pub(crate) async fn verify(
         &self,
         request: Option<&TenantContext>,
         token: &str,
     ) -> Result<(), Error> {
-        let Some((resolved, raw)) = resolve_link_token(&self.databases, request, token).await?
+        let Some((resolved, raw)) = self
+            .tenants
+            .resolve_link_token(&crate::cross_tenant::LINK_TOKEN, request, token)
+            .await?
         else {
             return Err(link_invalid());
         };
@@ -213,7 +216,10 @@ impl CommentsService {
         token: &str,
         all: bool,
     ) -> Result<u64, Error> {
-        let Some((resolved, raw)) = resolve_link_token(&self.databases, request, token).await?
+        let Some((resolved, raw)) = self
+            .tenants
+            .resolve_link_token(&crate::cross_tenant::LINK_TOKEN, request, token)
+            .await?
         else {
             return Ok(0);
         };

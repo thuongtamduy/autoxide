@@ -15,7 +15,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ const ROOT_PER_MILLE: u64 = 600;
 /// Phần bình luận của người dùng đăng nhập (còn lại là khách), theo phần nghìn.
 const USER_PER_MILLE: u64 = 700;
 
-pub(crate) fn task(databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(tenants: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -38,14 +38,14 @@ pub(crate) fn task(databases: DatabaseRegistry) -> Task {
              posts listed under `entries` in the `ids` file (written by `content.bench_seed`); \
              signed-in authors come from its `users` ids. Refuses to run when the customer \
              already has comments.",
-            Arc::new(Seed { databases }),
+            Arc::new(Seed { tenants }),
         ),
         Task::argument,
     )
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
 }
 
 /// Các dòng chờ ghi.
@@ -59,7 +59,10 @@ struct Batch {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 1_000_000)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = self
+            .tenants
+            .open_tenant_by_slug(&args.tenant, &crate::cross_tenant::BENCH_SEED)
+            .await?;
         let existing = tenant.db().read().find::<comment::Model>().count().await?;
         if existing > 0 {
             return Err(bench_seed::refused(&format!(
@@ -256,7 +259,7 @@ mod tests {
             let users: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
             bench_seed::write_ids(&ids, bench_seed::ENTRIES_KEY, &entries).unwrap();
             bench_seed::write_ids(&ids, bench_seed::USERS_KEY, &users).unwrap();
-            let task = task(harness.service.databases.clone());
+            let task = task(harness.service.tenants.clone());
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=2500".to_owned(),

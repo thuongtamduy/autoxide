@@ -5,7 +5,7 @@ use autoxide_kernel::db::{AcceptedBy, Cond, Queries, count};
 use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 
-use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
@@ -101,6 +101,11 @@ pub(crate) fn export_file_name(form: &Form) -> String {
     format!("{}-submissions.csv", form.row.key)
 }
 
+/// Nút của bài gửi `found` cho luật ghi: nút của form, form của cả khách thì gốc của khách.
+fn write_target(tenant: &TenantContext, found: &Submission) -> OrgTarget {
+    OrgTarget::unowned(found.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid))
+}
+
 pub(crate) fn summary(
     row: &submission::Model,
     form_key: &str,
@@ -168,7 +173,7 @@ impl FormsService {
         filter: &InboxFilter,
         page: &PageRequest,
     ) -> Result<Page<Submission>, Error> {
-        principal.require(&FORMS_READ)?;
+        principal.may_attempt(&FORMS_READ)?;
         self.check_form_id(tenant, principal, &FORMS_READ, form_id).await?;
         let read = tenant.db().read();
         let mut select =
@@ -180,7 +185,7 @@ impl FormsService {
         };
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
             // Tìm trong câu trả lời làm lộ câu trả lời (bước 54 P8): đòi `forms.read_personal` ở đơn vị của form.
-            principal.require(&FORMS_READ_PERSONAL)?;
+            principal.may_attempt(&FORMS_READ_PERSONAL)?;
             self.require_personal_at_form(tenant, principal, form_id).await?;
             // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
             select = select.filter(
@@ -213,9 +218,10 @@ impl FormsService {
                 Some((_, personal)) => *personal,
                 None => {
                     let org = submission.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-                    let target = OrgTarget::new(org, None);
-                    let personal =
-                        principal.sees_personal_at(&read, &FORMS_READ_PERSONAL, target).await?;
+                    let target = OrgTarget::unowned(org);
+                    let personal = principal
+                        .sees_personal_at(&read, FORMS_READ_PERSONAL.as_ref(), target)
+                        .await?;
                     seen.push((submission.org_id, personal));
                     personal
                 }
@@ -240,7 +246,7 @@ impl FormsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Submission, Error> {
-        principal.require(&FORMS_READ)?;
+        principal.may_attempt(&FORMS_READ)?;
         let found = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_READ, &found).await?;
         self.shown(tenant, principal, vec![found])
@@ -254,7 +260,7 @@ impl FormsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &ScopedPermission,
         found: &Submission,
     ) -> Result<(), Error> {
         let id = found.row.id;
@@ -295,9 +301,9 @@ impl FormsService {
         status: SubmissionStatus,
         expected: Option<Timestamp>,
     ) -> Result<Submission, Error> {
-        principal.require(&FORMS_REVIEW)?;
+        principal.may_attempt(&FORMS_REVIEW)?;
         // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
-        principal.sees_personal(&FORMS_READ_PERSONAL)?;
+        principal.sees_personal(FORMS_READ_PERSONAL.as_ref())?;
         let before = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_REVIEW, &before).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
@@ -318,6 +324,10 @@ impl FormsService {
         }
         row.updated_at = now;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: luật ghi ở nút của form, trong transaction (nút đang khoá → `org_frozen`).
+        principal
+            .require_write_at(&transaction, &FORMS_REVIEW, write_target(tenant, &before))
+            .await?;
         let after = transaction
             .update::<submission::Model>()
             .set(submission::Model::STATUS, row.status.clone())
@@ -366,10 +376,14 @@ impl FormsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&FORMS_REVIEW)?;
+        principal.may_attempt(&FORMS_REVIEW)?;
         let before = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_REVIEW, &before).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: luật ghi ở nút của form, trong transaction (nút đang khoá → `org_frozen`).
+        principal
+            .require_write_at(&transaction, &FORMS_REVIEW, write_target(tenant, &before))
+            .await?;
         let deleted = transaction
             .delete::<submission::Model>()
             .filter(submission::Model::ID.eq(id))
@@ -400,9 +414,9 @@ impl FormsService {
         principal: &Principal,
         email: &str,
     ) -> Result<Vec<Submission>, Error> {
-        principal.require(&FORMS_EXPORT)?;
+        principal.may_attempt(&FORMS_EXPORT)?;
         // Câu trả lời đầy đủ, có thể của người khác nhắc tới email này (bước 54 P8): cần `forms.read_personal`, có audit.
-        principal.require(&FORMS_READ_PERSONAL)?;
+        principal.may_attempt(&FORMS_READ_PERSONAL)?;
         self.require_whole_tenant(tenant, principal, &FORMS_EXPORT).await?;
         self.require_whole_tenant(tenant, principal, &FORMS_READ_PERSONAL).await?;
         let email = checked_email(email)?;
@@ -420,7 +434,7 @@ impl FormsService {
         principal: &Principal,
         email: &str,
     ) -> Result<u64, Error> {
-        principal.require(&FORMS_EXPORT)?;
+        principal.may_attempt(&FORMS_EXPORT)?;
         self.require_whole_tenant(tenant, principal, &FORMS_EXPORT).await?;
         let email = checked_email(email)?;
         let transaction = tenant.db().begin_write().await?;

@@ -198159,7 +198159,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.review`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `forms.review` (code `permission_denied`), or the form's unit is not active (code `org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -198389,7 +198389,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.review`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `forms.review` (code `permission_denied`), or the form's unit is not active (code `org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

@@ -17,7 +17,7 @@ use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::public_url::PublicUrl;
 use autoxide_kernel::unstable::resource::ResourceDirectory;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
@@ -36,8 +36,9 @@ pub(crate) struct NewsletterService {
     pub(crate) tokens: OneTimeTokens,
     pub(crate) public_url: Arc<PublicUrl>,
     pub(crate) resources: ResourceDirectory,
-    /// Sổ database: token trong link mang khách của nó (`autoxide_kernel::unstable::tenancy::link_token`).
-    pub(crate) databases: DatabaseRegistry,
+    /// Cửa sang khách khác (lý do ở `cross_tenant.rs`): token trong link mang khách của nó
+    /// (`autoxide_kernel::unstable::tenancy::link_token`), job dọn mở khách của từng dòng quét được.
+    pub(crate) tenants: TenantDirectory,
     pub(crate) config: NewsletterConfig,
     /// Link trong thư theo tên miền của khách (`kernel.public_url`); mặc định: địa chỉ máy chủ.
     pub(crate) links: autoxide_kernel::unstable::tenancy::SiteLinks,
@@ -63,7 +64,7 @@ pub(crate) struct Parts {
     pub jobs: JobQueue,
     pub public_url: Arc<PublicUrl>,
     pub resources: ResourceDirectory,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 impl NewsletterService {
@@ -78,7 +79,7 @@ impl NewsletterService {
             tokens: OneTimeTokens::new(MODULE),
             public_url: parts.public_url,
             resources: parts.resources,
-            databases: parts.databases,
+            tenants: parts.tenants,
             config,
             links: Default::default(),
             consents: None,

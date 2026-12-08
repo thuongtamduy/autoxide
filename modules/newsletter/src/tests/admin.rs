@@ -263,19 +263,14 @@ async fn don_dang_ky_chua_xac_nhan() {
         let weekly = list(&h, "weekly", true).await;
         subscribe(&h, "ada@example.com", &["weekly"], "203.0.113.9").await.unwrap();
         import(&h, weekly.row.id, &["bob@example.com".to_owned()]).await;
-        let registry =
-            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(h.database.clone());
         let all = || autoxide_testkit::all_tenants(&h.database);
-        assert_eq!(
-            h.service.cleanup(&registry, all(), Timestamp::now()).await.unwrap().subscriptions,
-            0
-        );
+        assert_eq!(h.service.cleanup(all(), Timestamp::now()).await.unwrap().subscriptions, 0);
         let later = Timestamp::now() + Duration::from_hours(24 * 31);
-        let cleaned = h.service.cleanup(&registry, all(), later).await.unwrap();
+        let cleaned = h.service.cleanup(all(), later).await.unwrap();
         assert_eq!((cleaned.subscriptions, cleaned.subscribers), (1, 1));
         assert_eq!(subscribers(&h.database).await, 1);
         assert_eq!(
-            h.service.cleanup(&registry, all(), later).await.unwrap(),
+            h.service.cleanup(all(), later).await.unwrap(),
             crate::retention::Cleaned::default()
         );
     })
@@ -316,13 +311,8 @@ async fn dang_ky_lai_chua_xac_nhan_khong_xoa_dau_huy() {
         let report = h.service.import_subscribers(&h.tenant, &admin(), input).await.unwrap();
         assert_eq!((report.subscribed, report.kept_unsubscribed), (0, 1));
         assert_eq!(subscriptions(&h.database).await[0].status, "unconfirmed");
-        let registry =
-            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(h.database.clone());
         let later = Timestamp::now() + Duration::from_hours(24 * 31);
-        h.service
-            .cleanup(&registry, autoxide_testkit::all_tenants(&h.database), later)
-            .await
-            .unwrap();
+        h.service.cleanup(autoxide_testkit::all_tenants(&h.database), later).await.unwrap();
         let rows = subscriptions(&h.database).await;
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].status, "unsubscribed", "{rows:?}");

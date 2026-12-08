@@ -45,7 +45,7 @@ impl WorkSource for NewSubmissions {
     }
 
     fn permission(&self) -> Permission {
-        FORMS_REVIEW
+        FORMS_REVIEW.permission()
     }
 
     async fn count(
@@ -119,7 +119,7 @@ impl autoxide_kernel::unstable::summary::SummaryMetric for NewSubmissions {
     }
 
     fn permission(&self) -> Permission {
-        FORMS_REVIEW
+        FORMS_REVIEW.permission()
     }
 
     async fn value(
