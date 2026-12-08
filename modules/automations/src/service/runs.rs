@@ -1,7 +1,7 @@
 //! Lần chạy: xem nhật ký, chạy tay, chạy lại lần hỏng, duyệt / từ chối bước rủi ro.
 
 use autoxide_kernel::access::{ActorKind, Principal};
-use autoxide_kernel::db::{Col, InTenant, Queries as _, Update};
+use autoxide_kernel::db::{InTenant, Queries as _, Update};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -9,7 +9,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::rules::{ACTIVE, Rule, target};
+use super::rules::{ACTIVE, target};
 use super::{Automations, human_required, now, run_not_found};
 use crate::definition::Action;
 use crate::entity::run;
@@ -35,7 +35,7 @@ impl Automations {
         filter: &RunFilter,
         page: &PageRequest,
     ) -> Result<Page<Run>, Error> {
-        let scope = principal.scope(&AUTOMATIONS_READ, Run::ORG_ID, None::<Col<Run, Uuid>>)?;
+        let scope = principal.scope(&AUTOMATIONS_READ, Run::ORG_ID, Some(Run::RULE_OWNER))?;
         let read = tenant.db().read();
         let mut select = read.find::<Run>().filter(scope);
         if let Some(rule_id) = filter.rule_id {
@@ -61,7 +61,7 @@ impl Automations {
             .one()
             .await?
             .ok_or_else(|| run_not_found(id))?;
-        let target = run_target(&read, &run).await?;
+        let target = run_target(&run);
         principal.require_at(&read, &AUTOMATIONS_READ, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { run_not_found(id) } else { error }
         })?;
@@ -195,7 +195,7 @@ impl Automations {
     ) -> Result<Run, Error> {
         principal.may_attempt(&AUTOMATIONS_RUN)?;
         let run = self.get_run(tenant, principal, id).await?;
-        let target = run_target(&tenant.db().read(), &run).await?;
+        let target = run_target(&run);
         // Chạy lại / duyệt / từ chối là lệnh ghi; transaction đổi trạng thái (UPDATE có điều kiện) mở sau ở chỗ không
         // có `Principal`, nên kiểm luật ghi trước (nút đang khoá thì từ chối).
         principal.require_write_at_unlocked(&tenant.db().read(), &AUTOMATIONS_RUN, target).await?;
@@ -286,15 +286,11 @@ fn run_state(status: &str, expected: &str) -> Error {
     .with_param("expected", expected.to_owned())
 }
 
-/// Đích kiểm quyền của lần chạy: nút của nó, chủ là người tạo luật (như `rules::target`), để độ sâu `own` chỉ tới
-/// lần chạy của luật mình tạo. Luật đã xoá: không có chủ (độ sâu `own` không tới).
-async fn run_target(
-    read: &autoxide_kernel::db::TenantRead<'_>,
-    run: &Run,
-) -> Result<autoxide_kernel::access::OrgTarget, Error> {
-    let rule = read.find::<Rule>().filter(Rule::ID.eq(run.rule_id)).one().await?;
-    Ok(autoxide_kernel::access::OrgTarget::owned(
+/// Đích kiểm quyền của lần chạy: nút của nó, chủ là người tạo luật (`rule_owner`, như `rules::target`), để độ sâu
+/// `own` chỉ tới lần chạy của luật mình tạo.
+fn run_target(run: &Run) -> autoxide_kernel::access::OrgTarget {
+    autoxide_kernel::access::OrgTarget::owned(
         autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
-        rule.map(|rule| rule.created_by),
-    ))
+        run.rule_owner,
+    )
 }

@@ -20,6 +20,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         autoxide_kernel::event::outbox_access_migration("m0006_event_access", "automations"),
         Box::new(RuleCredential),
+        Box::new(RunOwner),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0001_trace_context",
@@ -61,6 +62,42 @@ impl autoxide_kernel::migration::Migration for RuleCredential {
         for column in ["run_as_limit", "run_as_api_key"] {
             plan.alter_table(Alter::table("automations_rules").drop_column(column));
         }
+    }
+}
+
+/// Chủ của lần chạy (`rule_owner`) là người tạo luật, như chủ của luật: danh sách lần chạy và hộp việc lọc được độ
+/// sâu `own` bằng cột này. Lần chạy cũ lấy từ luật; luật đã xoá thì để trống (độ sâu `own` không tới).
+struct RunOwner;
+
+/// Điền chủ cho lần chạy cũ từ luật cùng khách (câu chung của SQLite và Postgres).
+pub(crate) const RUN_OWNER_BACKFILL: &str = "UPDATE automations_runs SET rule_owner = (SELECT r.created_by \
+     FROM automations_rules r WHERE r.tenant_id = automations_runs.tenant_id AND r.id = automations_runs.rule_id) \
+     WHERE rule_owner IS NULL";
+
+impl autoxide_kernel::migration::Migration for RunOwner {
+    fn name(&self) -> &'static str {
+        "m0008_run_owner"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("automations_runs").add_column(schema::uuid_null("rule_owner")),
+        );
+        // tenant-scope: migration điền chủ cho lần chạy cũ của mọi khách, nối luật cùng khách.
+        plan.sql(RUN_OWNER_BACKFILL);
+        // Danh sách lần chạy với độ sâu `own`: lọc theo chủ, sắp theo `id`.
+        index(
+            plan,
+            "automations_runs",
+            "automations_runs_owner_idx",
+            &["tenant_id", "rule_owner", "id"],
+            false,
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("automations_runs_owner_idx", "automations_runs");
+        plan.alter_table(Alter::table("automations_runs").drop_column("rule_owner"));
     }
 }
 

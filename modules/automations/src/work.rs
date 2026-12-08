@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
-use autoxide_kernel::db::{Col, Queries as _};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use uuid::Uuid;
 
 use crate::entity::{rule, run};
 use crate::permissions::{AUTOMATIONS_MANAGE, AUTOMATIONS_RUN};
@@ -131,17 +130,14 @@ impl WorkSource for Paused {
 /// Lần chạy chờ duyệt trong phạm vi `automations.run` của người gọi.
 fn awaiting(principal: &Principal) -> Result<autoxide_kernel::db::Cond<run::Model>, Error> {
     let scope =
-        principal.scope(&AUTOMATIONS_RUN, run::Model::ORG_ID, None::<Col<run::Model, Uuid>>)?;
+        principal.scope(&AUTOMATIONS_RUN, run::Model::ORG_ID, Some(run::Model::RULE_OWNER))?;
     Ok(scope.with(run::Model::STATUS.eq(AWAITING_APPROVAL.to_owned())))
 }
 
 /// Luật tự tạm dừng trong phạm vi `automations.manage` của người gọi.
 fn paused(principal: &Principal) -> Result<autoxide_kernel::db::Cond<rule::Model>, Error> {
-    let scope = principal.scope(
-        &AUTOMATIONS_MANAGE,
-        rule::Model::ORG_ID,
-        None::<Col<rule::Model, Uuid>>,
-    )?;
+    let scope =
+        principal.scope(&AUTOMATIONS_MANAGE, rule::Model::ORG_ID, Some(rule::Model::CREATED_BY))?;
     Ok(scope.with(rule::Model::STATUS.eq(PAUSED.to_owned())))
 }
 

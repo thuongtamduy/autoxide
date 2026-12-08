@@ -205,6 +205,7 @@ impl Automations {
             approval_step: None,
             decided_by: None,
             triggered_by: start.triggered_by,
+            rule_owner: Some(rule.created_by),
             resume_at: None,
             created_at: now,
             updated_at: now,

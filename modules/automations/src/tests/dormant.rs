@@ -47,6 +47,7 @@ async fn module_tat_van_don_nhat_ky_theo_han() {
             approval_step: None,
             decided_by: None,
             triggered_by: None,
+            rule_owner: None,
             resume_at: None,
             created_at: at,
             updated_at: at,
