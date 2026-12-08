@@ -130,6 +130,22 @@ pub fn control_plane(
     host_bridge::control_plane(database, module)
 }
 
+/// The door to other tenants module `manifest` gets at start (`context.kernel::<TenantDirectory>()`), on a
+/// single-tenant registry over `database` (like `DatabaseRegistry::single`), for a test that builds the module's
+/// service by hand. It accepts only the cross-tenant reasons `manifest` declares (`Manifest::cross_tenant`), so a
+/// reason the module forgot to declare fails the test as it would fail in production. Pass the module's own
+/// manifest: `tenant_directory(&database, &NotesModule.manifest())`. Tests only.
+#[cfg(feature = "unstable")]
+pub fn tenant_directory(
+    database: &autoxide_kernel::database::Database,
+    manifest: &autoxide_kernel::module::Manifest,
+) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+    host_bridge::tenant_directory(
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
+        manifest,
+    )
+}
+
 /// Registers tenant tables without building modules, for a test of the kernel's query layer on tables no module
 /// declares: the tenant guard then checks statements on them. Tests only.
 #[cfg(feature = "unstable")]

@@ -248,3 +248,32 @@ async fn token_cua_khach_khac_nhu_token_la() {
     .await
     .unwrap();
 }
+
+/// Dọn theo lô: hơn một lô token hết hạn vẫn xoá hết, token còn hạn ở lại.
+#[tokio::test]
+async fn don_theo_lo() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let tokens = OneTimeTokens::new("demo");
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        for i in 0..1100 {
+            let subject = format!("old-{i}");
+            tokens
+                .issue(&write, &tenant, "confirm", &subject, None, SignedDuration::from_hours(-2))
+                .await
+                .unwrap();
+        }
+        let kept = tokens
+            .issue(&write, &tenant, "confirm", "new", None, SignedDuration::from_hours(1))
+            .await
+            .unwrap();
+        let before = Timestamp::now() - SignedDuration::from_hours(1);
+        assert_eq!(tokens.purge(&write, before).await.unwrap(), 1100);
+        assert_eq!(tokens.purge(&write, before).await.unwrap(), 0);
+        assert!(tokens.peek(&write, &tenant, "confirm", &kept.token).await.unwrap().is_some());
+        write.commit().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

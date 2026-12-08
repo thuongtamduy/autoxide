@@ -412,6 +412,7 @@ impl<'a> TestAppBuilder<'a> {
         let contract = serde_json::to_value(&api.openapi).map_err(|e| fail("openapi", e))?;
         Ok(TestApp {
             users: fake_users,
+            #[cfg(feature = "unstable")]
             detached: api.detached,
             router: api.router.into_axum(),
             openapi: api.openapi,

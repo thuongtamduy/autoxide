@@ -249,3 +249,46 @@ async fn moi_khach_dem_rieng() {
     .await
     .unwrap();
 }
+
+/// Dọn qua handle của `db` (transaction ghi mọi khách, đường mới của module) theo lô: nhiều hơn một lô vẫn xoá hết dòng
+/// cũ, không đụng dòng còn trong cửa sổ hay đang bị chặn.
+#[tokio::test]
+async fn don_qua_handle_theo_lo() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let throttle = Throttle::new("demo", 2, Duration::from_secs(60))
+            .unwrap()
+            .with_lock(Duration::from_secs(600))
+            .unwrap();
+        throttle.record(&tenant, "seed").await.unwrap();
+        // 2 500 dòng cũ thêm từ dòng mẫu (hơn hai lô 1 000), rồi đẩy cửa sổ của mọi dòng về quá khứ.
+        let backend = database.write().get_database_backend();
+        let many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) \
+                    INSERT INTO demo_throttle (tenant_id, key, count, window_started_at, locked_until) \
+                    SELECT t.tenant_id, 'old-' || CAST(n.i AS TEXT), t.count, t.window_started_at, NULL \
+                    FROM n CROSS JOIN demo_throttle t";
+        database.write().execute_raw(autoxide_kernel::database::statement(backend, many, [])).await.unwrap();
+        let old = "UPDATE demo_throttle SET window_started_at = '2000-01-01 00:00:00+00:00'";
+        database.write().execute_raw(autoxide_kernel::database::statement(backend, old, [])).await.unwrap();
+        // Còn trong cửa sổ, và đang bị chặn dù cửa sổ cũ: giữ lại.
+        throttle.record(&tenant, "fresh").await.unwrap();
+        for _ in 0..3 {
+            let _ = throttle.hit(&tenant, "locked").await.unwrap();
+        }
+        let locked = "UPDATE demo_throttle SET window_started_at = '2000-01-01 00:00:00+00:00' \
+                      WHERE locked_until IS NOT NULL";
+        database.write().execute_raw(autoxide_kernel::database::statement(backend, locked, [])).await.unwrap();
+        assert_eq!(sql(&database, "SELECT COUNT(*) FROM demo_throttle").await, 2503);
+
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let before = Timestamp::now() - SignedDuration::from_hours(24);
+        assert_eq!(throttle.purge(&write, before).await.unwrap(), 2501);
+        assert_eq!(throttle.purge(&write, before).await.unwrap(), 0);
+        write.commit().await.unwrap();
+        assert_eq!(sql(&database, "SELECT COUNT(*) FROM demo_throttle").await, 2);
+        assert!(!throttle.check(&tenant, "locked").await.unwrap().is_allowed());
+    })
+    .await
+    .unwrap();
+}

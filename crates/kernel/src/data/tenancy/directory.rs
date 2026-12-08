@@ -122,14 +122,21 @@ impl DeclaredReasons {
         DeclaredReasons(None)
     }
 
-    // Mọi cửa xuyên khách đi qua đây: lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa), rồi đếm.
-    // `module` là `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
-    pub(crate) fn admit(
-        &self,
-        module: &'static str,
-        reason: &CrossTenant,
-        kind: Kind,
-    ) -> Result<(), Error> {
+    /// The reasons `manifest` declares, as the kernel hands them to module `module`; nothing when the manifest is of
+    /// another module or its reasons are ones the kernel refuses at startup (wrong prefix, twice, no sentence), so a
+    /// test that loads them fails like the app would.
+    pub(crate) fn of_manifest(module: &str, manifest: &crate::module::Manifest) -> Self {
+        let valid = reason_problems(module, &manifest.cross_tenant).is_empty();
+        if manifest.name == module && valid {
+            DeclaredReasons::of(manifest.cross_tenant.iter().copied())
+        } else {
+            DeclaredReasons::of([])
+        }
+    }
+
+    // Lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa). Không đếm: dùng khi chưa chắc có chạm
+    // khách khác (token trong link chỉ chạm khách khác khi nó nêu khách).
+    pub(crate) fn check(&self, module: &'static str, reason: &CrossTenant) -> Result<(), Error> {
         if let Some(declared) = &self.0
             && !declared.contains(&reason.key)
         {
@@ -139,6 +146,18 @@ impl DeclaredReasons {
                 reason.key
             )));
         }
+        Ok(())
+    }
+
+    // Mọi cửa xuyên khách đi qua đây: kiểm lý do đã khai, rồi đếm.
+    // `module` là `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
+    pub(crate) fn admit(
+        &self,
+        module: &'static str,
+        reason: &CrossTenant,
+        kind: Kind,
+    ) -> Result<(), Error> {
+        self.check(module, reason)?;
         metrics::counter!(
             "kernel_cross_tenant_access_total",
             "module" => module,
@@ -175,8 +194,31 @@ impl TenantDirectory {
         TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
     }
 
-    fn admit(&self, reason: &CrossTenant, kind: Kind) -> Result<(), Error> {
+    // Sổ của module `manifest` cho test dựng service bằng tay (`host::testing::tenant_directory`): chỉ nhận lý do
+    // manifest khai, như lúc chạy thật.
+    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
+    pub(crate) fn declared_by(
+        registry: DatabaseRegistry,
+        manifest: &crate::module::Manifest,
+    ) -> Self {
+        let module = manifest.name;
+        TenantDirectory {
+            registry,
+            module,
+            reasons: DeclaredReasons::of_manifest(module, manifest),
+        }
+    }
+
+    pub(crate) fn check(&self, reason: &CrossTenant) -> Result<(), Error> {
+        self.reasons.check(self.module, reason)
+    }
+
+    pub(crate) fn admit(&self, reason: &CrossTenant, kind: Kind) -> Result<(), Error> {
         self.reasons.admit(self.module, reason, kind)
+    }
+
+    pub(crate) fn registry(&self) -> &DatabaseRegistry {
+        &self.registry
     }
 
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several
@@ -355,6 +397,20 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    // Sổ test dựng từ manifest: chỉ nhận lý do manifest khai; manifest khai sai (sẽ làm app không khởi động) thì không
+    // nhận lý do nào.
+    #[test]
+    fn so_dung_tu_manifest_chi_nhan_ly_do_da_khai() {
+        let registry = DatabaseRegistry::single(Database::detached());
+        let manifest = crate::module::Manifest::new("notes", "").cross_tenant([GOOD]);
+        let directory = TenantDirectory::declared_by(registry.clone(), &manifest);
+        assert!(directory.platform_tenant(&GOOD).is_ok());
+        let other = CrossTenant::new("notes.other", "Not declared.");
+        assert!(directory.platform_tenant(&other).is_err());
+        let broken = crate::module::Manifest::new("notes", "").cross_tenant([GOOD, GOOD]);
+        assert!(TenantDirectory::declared_by(registry, &broken).platform_tenant(&GOOD).is_err());
     }
 
     // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database: mọi database là database điều khiển (`main`) khi chưa
