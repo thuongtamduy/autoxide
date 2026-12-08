@@ -76,8 +76,8 @@ impl ContentService {
         }
         // Quyền trước, phiên bản sau: người không có quyền không biết được mục có đổi hay không.
         let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_publish(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
+        permissions::require_publish(principal, &entry)?;
         let own_only = permissions::publish_own_only(principal);
         if own_only {
             if Status::of(&entry) == Status::Archived {
@@ -102,6 +102,15 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Publish,
+        )
+        .await?;
         if own_only
             && let Ok(path) =
                 paths::path_of(&transaction, &current, &self.config.post_path_prefix).await?
@@ -197,6 +206,15 @@ impl ContentService {
         let now = now();
         let transaction = tenant.db().begin_write().await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Publish,
+        )
+        .await?;
         if Status::of(&current) != Status::Archived {
             transaction.rollback().await?;
             return Err(Error::conflict("content.not_archived", "The entry is not archived."));
@@ -237,11 +255,12 @@ impl ContentService {
             principal.require(&CONTENT_PUBLISH)?;
         }
         let entry = self.load_checked(tenant, id, None).await?;
+        // Gỡ hay lưu trữ: quyền đăng phải phủ nút của mục (như bỏ lưu trữ), không chỉ "có ở đâu đó". Thấy được trước,
+        // của mình sau: không lộ mục người gọi không thấy.
+        permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         if to == Status::Draft {
             permissions::require_publish(principal, &entry)?;
         }
-        // Gỡ hay lưu trữ: quyền đăng phải phủ nút của mục (như bỏ lưu trữ), không chỉ "có ở đâu đó".
-        permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         check_version(&entry, expected)?;
         if to == Status::Draft && Status::of(&entry) != Status::Published {
             return Err(Error::conflict("content.not_published", "The entry is not published."));
@@ -251,6 +270,15 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Publish,
+        )
+        .await?;
         let removed = self
             .remove_published(tenant, &transaction, &current, to == Status::Archived, by, now)
             .await?;
@@ -310,13 +338,24 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_DELETE)?;
-        let entry = self.load_checked(tenant, id, expected).await?;
+        // Phạm vi trước phiên bản: người không thấy mục không biết được nó có đổi hay không (404, không phải 412).
+        let entry = self.load_checked(tenant, id, None).await?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Delete).await?;
+        check_version(&entry, expected)?;
         let now = now();
         let by = Some(principal.user_id());
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Delete,
+        )
+        .await?;
         let children = transaction.find::<Entry>().filter(Entry::PARENT_KEY.eq(id)).count().await?;
         if children > 0 {
             transaction.rollback().await?;

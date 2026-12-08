@@ -40,8 +40,11 @@ impl ContentService {
         permissions::require_create(principal)?;
         let secret = self.preview_secret()?;
         let entry = self.load_checked(tenant, id, None).await?;
+        // Xem trước chỉ đọc bản nháp: phạm vi của `content.write` theo luật đọc (mục của mình xem được ở mọi nút).
+        // Thấy được trước, của mình sau: không lộ mục người gọi không thấy.
+        permissions::require_org_reading(principal, tenant, &entry, permissions::Need::Write)
+            .await?;
         permissions::require_write(principal, &entry)?;
-        permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
         let expires = now() + Duration::from_secs(i64::from(self.config.preview_ttl_seconds));
         Ok((sign(secret, tenant.id(), entry.id, expires)?, expires))
     }

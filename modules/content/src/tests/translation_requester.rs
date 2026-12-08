@@ -162,3 +162,67 @@ async fn bi_khoa_trong_luc_dich_thi_khong_ghi() {
     .await
     .unwrap();
 }
+
+/// Bản chụp quyền lúc yêu cầu đi theo job dịch: yêu cầu qua key có rào nút A, bản dịch có sẵn bị dời sang nút B sau
+/// đó → lúc chạy rào nút vẫn áp (không chạy bằng "mọi quyền"), yêu cầu thất bại `content.ai_requester_gone`, mô hình
+/// không được gọi, bản dịch không đổi. Cùng yêu cầu mà bản dịch còn ở A thì chạy được.
+#[tokio::test]
+async fn dich_giu_rao_nut_cua_key_luc_chay() {
+    TestDatabase::run(async |test| {
+        let ai = Arc::new(FakeTextModel::new(|_: &Prompt| {
+            Ok(json!({"segments": [{"id": "f.title", "text": "Xin chào"}]}))
+        }));
+        let (content, _, database) =
+            service_with(test, config(&[]), ai.clone(), Arc::new(FakeEmbedder::disabled())).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let org = || autoxide_kernel::tenancy::OrgId::from_uuid(Uuid::now_v7());
+        let (shop_a, shop_b) = (org(), org());
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let tree = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+        let root = autoxide_kernel::tenancy::OrgTree::insert_root(&write, tree).await.unwrap();
+        autoxide_kernel::tenancy::OrgTree::insert(&write, tree, shop_a, root, 8).await.unwrap();
+        autoxide_kernel::tenancy::OrgTree::insert(&write, tree, shop_b, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+
+        let ada = editor();
+        let by_key = ada.clone().via_api_key(Uuid::now_v7()).with_fence(shop_a);
+        let translated_pair = async |title: &str| {
+            let mut new = post(title);
+            new.org_id = Some(shop_a.as_uuid());
+            let source = content.create(&tenant, &ada, new).await.unwrap();
+            let target = content
+                .create_translation(&tenant, &ada, source.id, "vi", fields(title))
+                .await
+                .unwrap();
+            (source, target)
+        };
+
+        let (source, target) = translated_pair("Moved").await;
+        let queued = content.request_translation(&tenant, &by_key, source.id, "vi").await.unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        write
+            .sql("UPDATE content_entries SET org_id = :org WHERE id = :id")
+            .bind("org", shop_b.as_uuid())
+            .bind("id", target.id)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        content.run_translation(&tenant, queued.id, 1).await.unwrap();
+        assert_eq!(
+            status_of(&database, queued.id).await,
+            ("failed".to_owned(), Some("content.ai_requester_gone".to_owned()), None)
+        );
+        assert_eq!(ai.calls(), 0);
+        let after = content.get(&tenant, &ada, target.id).await.unwrap();
+        assert_eq!(after.updated_at, target.updated_at, "bản dịch không đổi");
+
+        let (source, _) = translated_pair("Stays").await;
+        let queued = content.request_translation(&tenant, &by_key, source.id, "vi").await.unwrap();
+        content.run_translation(&tenant, queued.id, 1).await.unwrap();
+        let (status, code, _) = status_of(&database, queued.id).await;
+        assert_eq!((status.as_str(), code), ("succeeded", None));
+    })
+    .await
+    .unwrap();
+}

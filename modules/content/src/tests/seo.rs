@@ -90,9 +90,10 @@ async fn goi_y_seo_bang_ai() {
 
         let stranger = Principal::new(Uuid::now_v7(), ["content.write_own".to_owned()])
             .via_api_key(Uuid::now_v7());
+        // Chỉ có `content.write_own`, không có `content.read`: mục của người khác như không có (không lộ nó tồn tại).
         assert_eq!(
             content.suggest_seo(&tenant, &stranger, entry.id).await.unwrap_err().code(),
-            "content.not_owner"
+            "content.not_found"
         );
     })
     .await

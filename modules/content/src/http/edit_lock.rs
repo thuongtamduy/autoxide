@@ -53,7 +53,7 @@ pub(crate) async fn get_edit_lock(
     responses(
         (status = 200, description = "You hold the lock until `expires_at`.", body = Data<EditLock>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "Someone else is editing; code `content.edit_locked`, with `user` and `until` in the details.", body = Problem),
     )
@@ -81,7 +81,7 @@ pub(crate) async fn acquire_edit_lock(
     responses(
         (status = 204, description = "You no longer hold a lock on the entry."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own`; code `permission_denied`. Code `org_out_of_scope` when your write permission does not reach the entry; an inactive unit does not stop you releasing your own lock.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "Someone else holds the lock; code `content.edit_locked`.", body = Problem),
     )

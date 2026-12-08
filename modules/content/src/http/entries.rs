@@ -527,7 +527,7 @@ pub(crate) async fn list_entries(
     responses(
         (status = 201, description = "Created.", body = Data<EntryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the parent page is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the parent page is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 409, description = "The slug is taken; code `content.slug_taken`.", body = Problem),
         (status = 422, description = "A value is invalid: see `errors` (code `content.invalid_body` when only the body is, `content.media_not_found` when only media items are missing).", body = Problem),
     )
@@ -591,7 +591,7 @@ pub(crate) async fn get_entry(
     responses(
         (status = 200, description = "The entry after the change.", body = Data<EntryResponse>, headers(("ETag" = String, description = "Version of the entry: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`).", body = Problem),
+        (status = 403, description = "Missing permission `content.write` or `content.write_own` (code `permission_denied`), or the entry is not yours and you only have `content.write_own` (code `content.not_owner`). Codes `org_out_of_scope` (the entry's unit is outside the branch you may write in; with depth `own` you can still read your entries elsewhere but change them only inside the branch of your grant) and `org_frozen` (the unit is not active) too.", body = Problem),
         (status = 404, description = "No entry has this id; code `content.not_found`.", body = Problem),
         (status = 409, description = "The slug is taken; code `content.slug_taken`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the entry changed since you read it; code `precondition_failed`.", body = Problem),

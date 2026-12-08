@@ -28,12 +28,21 @@ impl ContentService {
     ) -> Result<Entry, Error> {
         permissions::require_create(principal)?;
         let entry = self.load_checked(tenant, id, None).await?;
-        permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
+        permissions::require_write(principal, &entry)?;
         crate::publishing::check_version(&entry, expected)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
         let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        permissions::require_write_in(
+            principal,
+            &transaction,
+            tenant,
+            &current,
+            permissions::Need::Write,
+        )
+        .await?;
         let mut after = current.clone();
         if withdraw {
             after.review_requested_at = None;

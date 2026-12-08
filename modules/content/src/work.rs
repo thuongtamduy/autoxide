@@ -3,11 +3,10 @@
 //! Câu đếm dùng index `(tenant_id, review_requested_at, id)` (migration m0015).
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
-use autoxide_kernel::db::{Col, Cond, Queries as _};
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use uuid::Uuid;
 
 use crate::entries::Entry;
 use crate::permissions::CONTENT_PUBLISH;
@@ -17,7 +16,9 @@ pub(crate) struct Review;
 
 /// Mục chờ duyệt trong phạm vi `content.publish` của người gọi.
 fn waiting(principal: &Principal) -> Result<Cond<Entry>, Error> {
-    let scope = principal.scope(&CONTENT_PUBLISH, Entry::ORG_ID, None::<Col<Entry, Uuid>>)?;
+    // Có cột chủ: độ sâu `own` chỉ thấy mục của chính mình (như danh sách mục, lịch đăng), không thấy tiêu đề bản nháp
+    // của người khác ở nút của grant.
+    let scope = principal.scope(&CONTENT_PUBLISH, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
     Ok(scope.with(Entry::REVIEW_REQUESTED_AT.is_not_null()))
 }
 

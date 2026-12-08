@@ -110,6 +110,7 @@ async fn yeu_cau_dich_cua_don_vi_khac_nhu_khong_co() {
                 result_entry_id: None,
                 created_by: Some(ada.user_id()),
                 created_by_api_key_id: None,
+                principal: None,
                 created_at: now,
                 updated_at: now,
             })

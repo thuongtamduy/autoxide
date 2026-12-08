@@ -162,7 +162,7 @@ pub(crate) async fn list_redirects(
     responses(
         (status = 201, description = "Created.", body = Data<RedirectResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.manage`; code `permission_denied`. Code `org_frozen` when the redirect's unit (website) is not active.", body = Problem),
         (status = 409, description = "A loop (code `content.redirect_loop`), a published entry at that address (code `content.path_taken`), or a redirect from that address already (code `content.redirect_exists`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
@@ -217,7 +217,7 @@ pub(crate) async fn get_redirect(
     responses(
         (status = 200, description = "The redirect after the change.", body = Data<RedirectResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.manage`; code `permission_denied`. Code `org_frozen` when the redirect's unit (website) is not active.", body = Problem),
         (status = 404, description = "No redirect has this id; code `content.redirect_not_found`.", body = Problem),
         (status = 409, description = "A loop, a published entry at that address, or another redirect from it; see the code.", body = Problem),
         (status = 412, description = "The redirect changed since you read it; code `precondition_failed`.", body = Problem),
@@ -253,7 +253,7 @@ pub(crate) async fn update_redirect(
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `content.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `content.manage`; code `permission_denied`. Code `org_frozen` when the redirect's unit (website) is not active.", body = Problem),
         (status = 404, description = "No redirect has this id; code `content.redirect_not_found`.", body = Problem),
     )
 )]
