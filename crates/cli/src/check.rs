@@ -40,10 +40,10 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
         license: None,
         dir: format!("modules/{module}"),
         role: Role::Module,
-        deps: found.as_ref().map(|package| package.deps.clone()).unwrap_or_default(),
+        deps: found.as_ref().map(|(package, _)| package.deps.clone()).unwrap_or_default(),
     };
     let mut violations = boundaries::check_external_dependencies(&package);
-    if let Some(found) = &found {
+    if let Some((found, _)) = &found {
         violations.extend(metadata_name(&dir, &found.name, &module)?);
     }
     let workspace = Workspace { root: root.0.clone(), packages: vec![package] };
@@ -112,15 +112,16 @@ fn metadata_module(manifest: &str) -> Option<(String, usize)> {
     None
 }
 
-/// Package của crate ở `dir` trong workspace chứa nó.
-fn this_package(dir: &Path) -> Result<Package, String> {
+/// Package của crate ở `dir` và gốc workspace chứa nó.
+fn this_package(dir: &Path) -> Result<(Package, PathBuf), String> {
     let workspace = crate::workspace::load_at(&dir.join("Cargo.toml"))?;
     let root = workspace.root.clone();
-    workspace
+    let package = workspace
         .packages
         .into_iter()
         .find(|package| root.join(&package.dir).canonicalize().is_ok_and(|found| found == dir))
-        .ok_or_else(|| format!("`cargo metadata` does not list the crate at {}", dir.display()))
+        .ok_or_else(|| format!("`cargo metadata` does not list the crate at {}", dir.display()))?;
+    Ok((package, root))
 }
 
 /// Luật `compile-alone`: module build được MỘT MÌNH (`cargo check --lib -p <crate>`, không kéo
@@ -130,16 +131,16 @@ fn this_package(dir: &Path) -> Result<Package, String> {
 pub fn compile_alone(dir: &Path) -> Result<Vec<Violation>, String> {
     let dir =
         dir.canonicalize().map_err(|error| format!("cannot open {}: {error}", dir.display()))?;
-    let package = this_package(&dir)?;
+    let (package, workspace_root) = this_package(&dir)?;
     let cargo = crate::workspace::cargo();
     let mut command = std::process::Command::new(&cargo);
     command
         .args(["check", "--lib", "--quiet", "--message-format", "short", "-p", &package.name])
         .arg("--manifest-path")
         .arg(dir.join("Cargo.toml"));
-    // Có `Cargo.lock` thì không để lệnh kiểm sửa nó.
-    let lock_found = dir.ancestors().any(|folder| folder.join("Cargo.lock").is_file());
-    if lock_found {
+    // Có `Cargo.lock` thì không để lệnh kiểm sửa nó. Chỉ nhìn gốc workspace của module: `Cargo.lock` của workspace
+    // khác ở thư mục cha (ví dụ gốc repo Autoxide, bên ngoài `examples/external-module`) không phải lock của module.
+    if workspace_root.join("Cargo.lock").is_file() {
         command.arg("--locked");
     }
     let output =

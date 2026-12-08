@@ -89,7 +89,8 @@ pub(crate) enum Kind {
     EveryTenant,
     EveryDatabase,
     FileStore,
-    /// `ControlPlane::sweep_all_tenants`: every tenant of the control database.
+    /// Every tenant of one database: `ControlPlane::sweep_all_tenants` (the control database) and
+    /// `JobContext::sweep_all_tenants` (the database a job of the whole database runs on).
     Sweep,
 }
 
@@ -109,7 +110,7 @@ impl Kind {
 /// The cross-tenant reasons a module declares, checked before each cross-tenant access. `any` (every reason
 /// accepted) is for the kernel's own handles and for handles a test builds by hand; a module's handles always carry
 /// the list from its manifest.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct DeclaredReasons(Option<Arc<[&'static str]>>);
 
 impl DeclaredReasons {

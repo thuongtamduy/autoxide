@@ -202,6 +202,10 @@ async fn hang_cam_khong_mo_ban_duoc() {
             call(&app, "PUT", &format!("/categories/{banned}/restrictions"), "boss", Some(body))
                 .await;
         assert_eq!(status, StatusCode::OK);
+        let (status, got) =
+            call(&app, "GET", &format!("/categories/{banned}/restrictions"), "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{got}");
+        assert_eq!(got["data"]["rule_codes"], json!(["firecrackers"]), "{got}");
         let (status, problem) = call(
             &app,
             "PUT",

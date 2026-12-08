@@ -40,21 +40,10 @@ pub(crate) use observe::StatementObserver;
 pub(crate) use observe::carry_statement_scope;
 pub use observe::{in_statement_scope, statement_scope};
 
-// Kết nối thô của SeaORM: kernel dùng nội bộ; ngoài kernel chỉ thấy khi bật feature `unstable` (binary và testkit
-// cần SQL viết tay cho backup, doctor, test). Bản dựng mặc định (hợp đồng ổn định) không có chúng: module và hàm nhận
-// `Executor` chỉ làm việc với handle của `db`. `macro_rules!`: cùng một hàm, hai mức hiển thị theo feature (Rust không
-// có `pub` theo điều kiện). `@` chỉ tách phần thuộc tính khỏi thân hàm cho macro.
-macro_rules! raw_access {
-    ($(#[$meta:meta])* @ $($item:tt)*) => {
-        #[cfg(feature = "unstable")]
-        $(#[$meta])*
-        pub $($item)*
-        #[cfg(not(feature = "unstable"))]
-        $(#[$meta])*
-        #[allow(dead_code)]
-        pub(crate) $($item)*
-    };
-}
+// Kết nối thô của SeaORM: kernel dùng nội bộ; ngoài kernel chỉ thấy khi bật feature `host` (binary qua `autoxide-host`,
+// testkit qua `testing`) để backup, doctor, test viết SQL tay. Module — kể cả bật `unstable` — không thấy chúng: module
+// làm việc với handle của `db` (G20). `#[unstable_pub(feature = "host")]` sinh hai bản cùng thân: `pub` khi bật feature,
+// `pub(crate)` khi tắt (Rust không có `pub` theo điều kiện).
 
 /// Maximum number of runs of [`Database::write_with_retry`] (the first run plus 4 reruns).
 pub(crate) const RETRY_ATTEMPTS: u32 = 5;
@@ -97,7 +86,9 @@ pub struct Database {
 
 impl Database {
     /// Opens the two pools according to `config`. For SQLite: creates the directory and file if missing,
-    /// enables WAL and foreign keys.
+    /// enables WAL and foreign keys. Only the binary and the test kit open databases (feature `host`); a module
+    /// receives its handles from the kernel.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn connect(config: &DatabaseConfig) -> Result<Self, DatabaseError> {
         let backend = config.url.backend();
 
@@ -209,15 +200,14 @@ impl Database {
             .map_err(|_| DatabaseError("the reads of this database are already frozen".to_owned()))
     }
 
-    raw_access! {
-        /// Connection for READ statements. A write through this connection is rejected by the database.
-        @ fn read(&self) -> &DatabaseConnection {
-            #[cfg(feature = "testing")]
-            if let Some(frozen) = self.frozen.get() {
-                return frozen;
-            }
-            &self.read
+    /// Connection for READ statements. A write through this connection is rejected by the database.
+    #[autoxide_macros::unstable_pub(feature = "host")]
+    pub fn read(&self) -> &DatabaseConnection {
+        #[cfg(feature = "testing")]
+        if let Some(frozen) = self.frozen.get() {
+            return frozen;
         }
+        &self.read
     }
 
     /// The most connections the read pool opens (`AUTOXIDE_DATABASE_READ_CONNECTIONS`, or the smaller pool of a
@@ -240,33 +230,31 @@ impl Database {
         }
     }
 
-    raw_access! {
-        /// Connection for WRITE statements. A single write statement uses this connection directly; several
-        /// statements that must succeed or fail together use [`begin_write`](Self::begin_write).
-        @ fn write(&self) -> &DatabaseConnection {
-            &self.write
-        }
+    /// Connection for WRITE statements. A single write statement uses this connection directly; several
+    /// statements that must succeed or fail together use [`begin_write`](Self::begin_write).
+    #[autoxide_macros::unstable_pub(feature = "host")]
+    pub fn write(&self) -> &DatabaseConnection {
+        &self.write
     }
 
-    raw_access! {
-        /// Opens a write transaction. Call `.commit().await` to record it; a transaction that is
-        /// dropped without a commit rolls back automatically.
-        ///
-        /// Keep the transaction SHORT: no network calls, no password hashing inside it, because on
-        /// SQLite every other write is waiting for it.
-        ///
-        /// On SQLite the transaction opens with `BEGIN IMMEDIATE`: it takes the write permission right
-        /// away. The default mode (`DEFERRED`) asks for write permission only at the first write
-        /// statement, and if another process has just written by then, the transaction fails midway
-        /// instead of waiting.
-        @ async fn begin_write(&self) -> Result<DatabaseTransaction, DbErr> {
-            let options = TransactionOptions {
-                sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
-                // `..Default::default()`: các trường còn lại lấy giá trị mặc định.
-                ..Default::default()
-            };
-            self.write.begin_with_options(options).await
-        }
+    /// Opens a write transaction. Call `.commit().await` to record it; a transaction that is
+    /// dropped without a commit rolls back automatically.
+    ///
+    /// Keep the transaction SHORT: no network calls, no password hashing inside it, because on
+    /// SQLite every other write is waiting for it.
+    ///
+    /// On SQLite the transaction opens with `BEGIN IMMEDIATE`: it takes the write permission right
+    /// away. The default mode (`DEFERRED`) asks for write permission only at the first write
+    /// statement, and if another process has just written by then, the transaction fails midway
+    /// instead of waiting.
+    #[autoxide_macros::unstable_pub(feature = "host")]
+    pub async fn begin_write(&self) -> Result<DatabaseTransaction, DbErr> {
+        let options = TransactionOptions {
+            sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
+            // `..Default::default()`: các trường còn lại lấy giá trị mặc định.
+            ..Default::default()
+        };
+        self.write.begin_with_options(options).await
     }
 
     /// Reruns the write operation `work` on a TRANSIENT conflict, at most [`RETRY_ATTEMPTS`] times.
@@ -319,15 +307,14 @@ impl Database {
         }
     }
 
-    raw_access! {
-        /// Opens a READ-ONLY transaction that sees the database as of one point in time: every read inside
-        /// gives the same snapshot, even while other writes run (consistent reports). It runs on the read pool:
-        /// on PostgreSQL with `DATABASE_READ_URL` that is the replica, which may lag behind the latest commit.
-        /// Postgres: `REPEATABLE READ READ ONLY`; SQLite (WAL): a plain read transaction already fixes the
-        /// snapshot from its first read.
-        @ async fn begin_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
-            begin_read_only(self.read(), Some(IsolationLevel::RepeatableRead)).await
-        }
+    /// Opens a READ-ONLY transaction that sees the database as of one point in time: every read inside
+    /// gives the same snapshot, even while other writes run (consistent reports). It runs on the read pool:
+    /// on PostgreSQL with `DATABASE_READ_URL` that is the replica, which may lag behind the latest commit.
+    /// Postgres: `REPEATABLE READ READ ONLY`; SQLite (WAL): a plain read transaction already fixes the
+    /// snapshot from its first read.
+    #[autoxide_macros::unstable_pub(feature = "host")]
+    pub async fn begin_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
+        begin_read_only(self.read(), Some(IsolationLevel::RepeatableRead)).await
     }
 
     // Kết nối luôn thấy mọi thay đổi đã commit, chỉ đọc (database từ chối câu ghi), không bao giờ lấy từ pool ghi:
@@ -577,46 +564,45 @@ mod tests {
     }
 }
 
-raw_access! {
-    /// A hand-written SQL statement with parameters: use it INSTEAD OF `sea_orm::Statement::from_sql_and_values`
-    /// (`cargo xtask check` rejects the old way, rule `raw-statement`).
-    ///
-    /// Why: the kernel's time values (`Timestamp`, `Date`) reach the driver as a string with a type name
-    /// (`timestamptz`, `date`); SQLite needs exactly the string we wrote. The SeaORM / sea-query builder
-    /// inserts the type name into Postgres statements itself (`$1::"timestamptz"`); for a hand-written
-    /// statement nobody does, and Postgres receives a string and rejects it (error 42804). This function
-    /// inserts it exactly as the builder does: each parameter that carries a type name turns `$n` into
-    /// `$n::"<type>"` (Postgres only; SQLite is left unchanged). Do not write `CAST(? AS timestamptz)`
-    /// yourself: SQLite reads an unknown type as a number.
-    ///
-    /// Write Postgres statements with `$1`, `$2`... as usual; a `$n` string inside a `'…'` literal is rewritten
-    /// too, so do not write `$` in a literal of a statement that has time parameters.
-    @ fn statement<I>(
-        backend: sea_orm::DbBackend,
-        sql: impl Into<String>,
-        values: I,
-    ) -> sea_orm::Statement
-    where
-        I: IntoIterator<Item = sea_orm::Value>,
-    {
-        let values: Vec<sea_orm::Value> = values.into_iter().collect();
-        let mut sql: String = sql.into();
-        if backend == sea_orm::DbBackend::Postgres {
-            for (index, value) in values.iter().enumerate() {
-                let type_name = match value {
-                    sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::Some(inner)) => {
-                        inner.type_name.to_string()
-                    }
-                    sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::None(type_name)) => {
-                        type_name.to_string()
-                    }
-                    _ => continue,
-                };
-                sql = cast_placeholder(&sql, index + 1, &type_name);
-            }
+/// A hand-written SQL statement with parameters: use it INSTEAD OF `sea_orm::Statement::from_sql_and_values`
+/// (`cargo xtask check` rejects the old way, rule `raw-statement`).
+///
+/// Why: the kernel's time values (`Timestamp`, `Date`) reach the driver as a string with a type name
+/// (`timestamptz`, `date`); SQLite needs exactly the string we wrote. The SeaORM / sea-query builder
+/// inserts the type name into Postgres statements itself (`$1::"timestamptz"`); for a hand-written
+/// statement nobody does, and Postgres receives a string and rejects it (error 42804). This function
+/// inserts it exactly as the builder does: each parameter that carries a type name turns `$n` into
+/// `$n::"<type>"` (Postgres only; SQLite is left unchanged). Do not write `CAST(? AS timestamptz)`
+/// yourself: SQLite reads an unknown type as a number.
+///
+/// Write Postgres statements with `$1`, `$2`... as usual; a `$n` string inside a `'…'` literal is rewritten
+/// too, so do not write `$` in a literal of a statement that has time parameters.
+#[autoxide_macros::unstable_pub(feature = "host")]
+pub fn statement<I>(
+    backend: sea_orm::DbBackend,
+    sql: impl Into<String>,
+    values: I,
+) -> sea_orm::Statement
+where
+    I: IntoIterator<Item = sea_orm::Value>,
+{
+    let values: Vec<sea_orm::Value> = values.into_iter().collect();
+    let mut sql: String = sql.into();
+    if backend == sea_orm::DbBackend::Postgres {
+        for (index, value) in values.iter().enumerate() {
+            let type_name = match value {
+                sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::Some(inner)) => {
+                    inner.type_name.to_string()
+                }
+                sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::None(type_name)) => {
+                    type_name.to_string()
+                }
+                _ => continue,
+            };
+            sql = cast_placeholder(&sql, index + 1, &type_name);
         }
-        sea_orm::Statement::from_sql_and_values(backend, sql, values)
     }
+    sea_orm::Statement::from_sql_and_values(backend, sql, values)
 }
 
 /// Appends `::"<type_name>"` after each standalone `$<number>` (not the `$1` in `$10`, with no `::` already

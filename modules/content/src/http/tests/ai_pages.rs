@@ -21,13 +21,24 @@ fn layout_answer(sections: Value) -> Value {
     json!({"layout_json": json!({"type": "layout", "schema": 1, "sections": sections}).to_string()})
 }
 
+const WRITER: [&str; 3] = ["content.read", "content.write", "content.publish"];
+/// API key của `admin` (token `admin-key`).
+const KEY: Uuid = Uuid::from_u128(0xc0de);
+
 async fn ai_app(test: &TestDatabase, model: Arc<FakeTextModel>) -> TestApp {
     let media: Arc<dyn Media> = Arc::new(FakeMedia::default());
     let text: Arc<dyn TextModel> = model;
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::disabled());
     TestApp::builder(test)
-        .user("admin", 1, &["content.read", "content.write", "content.publish"])
+        .user("admin", 1, &WRITER)
         .user("reader", 2, &["content.read"])
+        // `admin` gọi qua API key `KEY` (cùng người).
+        .principal(
+            "admin-key",
+            Principal::new(Uuid::from_u128(1), WRITER.map(str::to_owned)).via_api_key(KEY),
+        )
+        // Job AI tra lại người yêu cầu lúc chạy: module thấy người dùng giả.
+        .publish_users()
         .provide::<dyn Media>(media)
         .provide::<dyn TextModel>(text)
         .provide::<dyn Embedder>(embedder)
@@ -144,6 +155,59 @@ async fn ai_dung_khoi_la_thi_thu_lai_roi_bao_loi_va_khong_ghi_de() {
         let turn = thread(&app, &id).await;
         assert_eq!(turn["status"], "failed", "{turn}");
         assert!(matches!(turn["error_code"].as_str(), Some("content.ai_conflict" | "content.ai_result_invalid")), "{turn}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job AI chạy bằng quyền LÚC CHẠY của người yêu cầu: key đã dùng bị thu hồi, bị hạ quyền, tài khoản bị khoá
+/// hay xoá → lượt thất bại `content.ai_requester_gone`, mô hình không được gọi, trang không đổi. Còn quyền thì
+/// chạy như cũ.
+#[tokio::test]
+async fn ai_khong_chay_thay_nguoi_da_mat_quyen_hay_bi_thu_hoi_key() {
+    TestDatabase::run(async |test| {
+        let hero = json!([{"id": "hero", "block": "content.hero", "props": {"heading": "Sale", "text": "Mới."}}]);
+        let model = Arc::new(scripted(vec![layout_answer(hero)]));
+        let app = ai_app(test, model.clone()).await;
+        let compose = async |who: &str, id: &str| {
+            let queued = send(&app, "POST", &format!("/entries/{id}/ai/compose"), Some(who), &[], Some(json!({"instruction": "Trang sale"}))).await;
+            assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
+        };
+        let refused = async |id: &str| {
+            let turn = thread(&app, id).await;
+            assert_eq!((turn["status"].as_str(), turn["error_code"].as_str()), (Some("failed"), Some("content.ai_requester_gone")), "{turn}");
+            let page = send(&app, "GET", &format!("/entries/{id}"), Some("reader"), &[], None).await.json();
+            assert_eq!(page["data"]["ai_assisted"], false, "nothing written");
+        };
+
+        // Key đã dùng bị thu hồi: không chạy, dù người dùng vẫn còn.
+        let keyed = new_page(&app, "Key").await;
+        compose("admin-key", &keyed).await;
+        app.users().revoke(KEY);
+        run_jobs(&app).await;
+        refused(&keyed).await;
+
+        // Bị hạ quyền (mất `content.write`): không chạy; được trả lại quyền thì lượt mới chạy.
+        let demoted = new_page(&app, "Hạ quyền").await;
+        compose("admin", &demoted).await;
+        app.users().set("admin", Principal::new(Uuid::from_u128(1), ["content.read".to_owned()]));
+        run_jobs(&app).await;
+        refused(&demoted).await;
+        assert_eq!(model.calls(), 0, "the model is never called for someone gone");
+        app.users().set("admin", Principal::new(Uuid::from_u128(1), WRITER.map(str::to_owned)));
+        compose("admin", &demoted).await;
+        run_jobs(&app).await;
+        assert_eq!(thread(&app, &demoted).await["status"], "succeeded");
+        assert_eq!(model.calls(), 1);
+
+        // Tài khoản bị khoá / xoá (mọi token của người đó hết hiệu lực): không chạy.
+        let locked = new_page(&app, "Khoá").await;
+        compose("admin", &locked).await;
+        app.users().remove("admin");
+        app.users().remove("admin-key");
+        run_jobs(&app).await;
+        refused(&locked).await;
+        assert_eq!(model.calls(), 1);
     })
     .await
     .unwrap();

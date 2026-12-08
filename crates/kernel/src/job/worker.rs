@@ -24,6 +24,7 @@ use uuid::Uuid;
 use super::claim::pending;
 use super::execute::{Ending, JobEnv, cleanup_table, run_job};
 use super::queue::{self, now};
+use super::running::Running;
 use super::{
     ClaimRequest, ClaimedJob, EnqueueOptions, JobHandler, JobQueue, JobRecord, JobStatus, Schedule,
     claim_for, module_of, table_name,
@@ -64,6 +65,9 @@ pub struct Worker {
     /// is checked again after [`CLEANUP_EVERY`] (a move can bring the module's tables to a database).
     installed: Mutex<HashMap<(PlacementId, &'static str), Installed>>,
     handlers: Arc<HashMap<&'static str, Arc<dyn JobHandler>>>,
+    /// The cross-tenant reasons each module declares (`Manifest::cross_tenant`), checked by
+    /// `JobContext::sweep_all_tenants`; a module missing here declares none.
+    sweeps: Arc<HashMap<&'static str, super::Sweeps>>,
     /// The job kind's own maximum run time (`JobRegistration::timeout`).
     timeouts: Arc<HashMap<&'static str, Duration>>,
     /// How long a claimed job is held ([`LEASE`]; tests set it shorter).
@@ -128,6 +132,7 @@ impl Worker {
             dormant: Vec::new(),
             installed: Mutex::new(HashMap::new()),
             handlers: Arc::new(handlers),
+            sweeps: Arc::new(HashMap::new()),
             timeouts: Arc::new(HashMap::new()),
             lease: LEASE,
             schedules,
@@ -201,6 +206,12 @@ impl Worker {
         self.dormant.iter().find(|(known, _)| *known == module).map(|(_, kinds)| kinds.as_slice())
     }
 
+    /// The cross-tenant reasons of each module, by module name.
+    pub(crate) fn with_sweeps(mut self, sweeps: HashMap<&'static str, super::Sweeps>) -> Self {
+        self.sweeps = Arc::new(sweeps);
+        self
+    }
+
     pub(crate) fn with_timeouts(mut self, timeouts: HashMap<&'static str, Duration>) -> Self {
         self.timeouts = Arc::new(timeouts);
         self
@@ -263,13 +274,14 @@ impl Worker {
         Ok(ran)
     }
 
-    /// Runs until `shutdown` completes, then waits for running jobs to finish. On a database error it
-    /// logs and retries.
+    /// Runs until `shutdown` completes, then waits for running jobs to finish — until `cut_off` completes: then
+    /// stops them and ends their leases, so another worker runs them again at once instead of after the lease (the
+    /// stopped run counts, like a run of a process that died). On a database error it logs and retries.
     ///
     /// Each module runs at most `concurrency` jobs at once (summed over all databases), independently of each
     /// other: one slow job (an AI call, a webhook to a slow server) holds only its own slot - another
     /// module's job (password reset mail) is still accepted as soon as a slot is free.
-    pub async fn run(self, shutdown: impl Future<Output = ()>) {
+    pub async fn run(self, shutdown: impl Future<Output = ()>, cut_off: impl Future<Output = ()>) {
         tokio::pin!(shutdown);
         let slots: HashMap<&'static str, Arc<Semaphore>> = self
             .modules
@@ -280,7 +292,7 @@ impl Worker {
                 (*module, Arc::new(Semaphore::new(permits)))
             })
             .collect();
-        let mut running = JoinSet::new();
+        let mut running = Running::default();
         loop {
             let claimed = match self.claim_free(&slots, &mut running).await {
                 Ok(claimed) => claimed,
@@ -299,12 +311,23 @@ impl Worker {
             // Không có gì mới: chờ một job xong (có chỗ), hết giờ chờ, hay lệnh dừng.
             tokio::select! {
                 () = &mut shutdown => break,
-                Some(result) = running.join_next() => log_task(result),
+                Some(()) = running.next() => {}
                 () = tokio::time::sleep(IDLE_POLL) => {}
             }
         }
-        while let Some(result) = running.join_next().await {
-            log_task(result);
+        tokio::pin!(cut_off);
+        loop {
+            tokio::select! {
+                next = running.next() => {
+                    if next.is_none() {
+                        break;
+                    }
+                }
+                () = &mut cut_off => {
+                    running.cut_off(&self.id).await;
+                    break;
+                }
+            }
         }
     }
 
@@ -313,11 +336,9 @@ impl Worker {
     async fn claim_free(
         &self,
         slots: &HashMap<&'static str, Arc<Semaphore>>,
-        running: &mut JoinSet<()>,
+        running: &mut Running,
     ) -> Result<usize, Error> {
-        while let Some(result) = running.try_join_next() {
-            log_task(result);
-        }
+        running.reap();
         let databases = self.databases.databases().await?;
         self.enqueue_schedules(&databases).await?;
         self.cleanup(&databases).await?;
@@ -380,7 +401,9 @@ impl Worker {
                     // Còn chỗ (vừa đếm, và chỉ vòng này lấy chỗ): `try_acquire` không hụt.
                     let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
                     claimed += 1;
-                    running.spawn(self.job_task(*placement, database, module, job, Some(permit)));
+                    let (id, kind) = (job.id, job.kind.clone());
+                    let task = self.job_task(*placement, database, module, job, Some(permit));
+                    running.spawn(task, database, table_name(module), id, kind);
                 }
             }
         }
@@ -448,6 +471,7 @@ impl Worker {
         let database = database.clone();
         let registry = self.databases.clone();
         let handlers = Arc::clone(&self.handlers);
+        let sweeps = Arc::clone(&self.sweeps);
         let timeouts = Arc::clone(&self.timeouts);
         let gate = self.gate.clone();
         let lease = self.lease;
@@ -457,6 +481,7 @@ impl Worker {
             let env = JobEnv {
                 registry: &registry,
                 handlers: &handlers,
+                sweeps: &sweeps,
                 timeouts: &timeouts,
                 gate: &gate,
                 lease,
@@ -624,7 +649,8 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
-        let ending = Ending { registry: &self.databases, handlers: &self.handlers };
+        let ending =
+            Ending { registry: &self.databases, handlers: &self.handlers, sweeps: &self.sweeps };
         for (placement, _, database) in databases {
             for module in &self.modules {
                 let long = self.long_schedules(module);

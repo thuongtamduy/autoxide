@@ -7657,7 +7657,8 @@ class Operations:
         """`POST /api/v1/compliance/kyc/callbacks/{provider}`: Receive a result from the identity provider.
 
         No sign-in: the provider signs every callback; the signature is checked on the raw body before
-        anything is stored. The result is processed in the background.
+        anything is stored, and the callback must name an attempt this tenant started with this provider. The
+        result is processed in the background.
         """
         return cast(
             'None',

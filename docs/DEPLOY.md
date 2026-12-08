@@ -1137,7 +1137,7 @@ follows the rules of [Running several servers](#running-several-servers):
   the Job relies on the scheduled backups in S3 (`--backup recent --backup-max-age-hours 30`): it
   refuses to migrate unless each database has a good backup from the last 30 hours.
 - `readinessProbe` on `/health/ready`, `livenessProbe` on `/health/live`, a drain of 15 seconds and
-  `terminationGracePeriodSeconds: 50` give rolling updates without dropped requests (see
+  `terminationGracePeriodSeconds: 60` give rolling updates without dropped requests (see
   [Updating without dropping requests](#updating-without-dropping-requests)).
 - `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` shares the per-key limit between pods, and
   `AUTOXIDE_HTTP_CLIENT_IP_HEADER` with one trusted proxy reads the client's address that the
@@ -1174,7 +1174,9 @@ goes through two phases:
    balancer stops sending it new requests. `/health/live` stays `200`: the process must
    not be restarted.
 2. **Stop**: it stops accepting connections and gives requests in progress up to
-   `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (default `30`) to finish.
+   `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (default `30`) to finish. Background work (jobs) gets the
+   same deadline, at least 5 seconds after the requests; jobs still running then are stopped
+   and, within 5 more seconds, made due again so another server runs them at once.
 
 For a rolling update behind a load balancer:
 
@@ -1185,9 +1187,10 @@ For a rolling update behind a load balancer:
   5 seconds that gives up after 2 failures needs more than 10, so `15`.
 - Give the process time for both phases before it is killed: Docker Compose
   `stop_grace_period`, Kubernetes `terminationGracePeriodSeconds`, systemd
-  `TimeoutStopSec` must be at least drain + shutdown (`45s` for `15` + `30`). Docker waits
-  only 10 seconds by default; the `compose.yml` in this repository sets `40s`, enough for
-  no drain — raise it when you set one.
+  `TimeoutStopSec` must be at least drain + shutdown + 10 seconds for background work
+  (`55s` for `15` + `30`; give a few seconds more). Docker waits only 10 seconds by default;
+  the `compose.yml` in this repository sets `45s`, enough for no drain — raise it when you
+  set one.
 - Start the new servers and wait until their `/health/ready` answers `200` before stopping
   the old ones.
 

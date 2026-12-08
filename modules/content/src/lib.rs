@@ -246,6 +246,14 @@ impl Module for ContentModule {
             ),
         )?;
         let client_section = client_config::section(&config)?;
+        let authenticator =
+            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok();
+        if authenticator.is_none() {
+            // Không im lặng: mọi việc AI sẽ thất bại `content.ai_requester_gone`.
+            tracing::warn!(
+                "module `content` started without an authenticator (register `auth` before it): AI jobs will not run"
+            );
+        }
         let service = Arc::new(
             ContentService::new(
                 context.kernel()?,
@@ -262,6 +270,9 @@ impl Module for ContentModule {
             .with_custom_fields(context.kernel()?)
             .with_blocks(context.kernel()?)
             .with_tools(context.kernel()?)
+            // Job AI chạy theo quyền hiện tại của người yêu cầu (module `auth` đăng ký trước `content`). Không có bộ
+            // xác thực thì job không chạy thay ai.
+            .with_access(authenticator, context.permissions().clone())
             // Mẫu trang bắt buộc: biến từ hồ sơ pháp lý của `compliance` khi app có module đó.
             .with_templates(
                 (*context.require::<autoxide_kernel::unstable::template::TemplateEngine>()?)
@@ -487,13 +498,26 @@ pub(crate) mod testing {
             autoxide_kernel::job::JobQueue::new("content"),
             dependencies,
             config,
-        );
+        )
+        .with_access(Some(directory().authenticator()), Default::default());
         (Arc::new(service), media, database)
     }
 
-    /// Người có các permission `permissions` (`content.` thêm sẵn).
+    /// Danh bạ người dùng giả của test mức service: job chạy thay người yêu cầu tra họ ở đây. Người dựng bằng
+    /// [`user`] / [`editor`] có sẵn (ID ngẫu nhiên nên các test chạy song song không đụng nhau); test xoá, hạ quyền
+    /// hay thu hồi key qua đây (khoá là ID người dùng).
+    pub fn directory() -> &'static autoxide_testkit::FakeUsers {
+        static USERS: std::sync::LazyLock<autoxide_testkit::FakeUsers> =
+            std::sync::LazyLock::new(Default::default);
+        &USERS
+    }
+
+    /// Người có các permission `permissions` (`content.` thêm sẵn), đã có trong [`directory`].
     pub fn user(permissions: &[&str]) -> Principal {
-        Principal::new(Uuid::now_v7(), permissions.iter().map(|p| format!("content.{p}")))
+        let principal =
+            Principal::new(Uuid::now_v7(), permissions.iter().map(|p| format!("content.{p}")));
+        directory().set(&principal.user_id().to_string(), principal.clone());
+        principal
     }
 
     pub fn editor() -> Principal {

@@ -535,7 +535,7 @@ pub(crate) struct SessionQuery {
     responses(
         (status = 200, description = "The session.", body = Data<SessionResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.call` there; code `permission_denied` or `org_out_of_scope`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.call` there; code `permission_denied`, `org_out_of_scope` or `org_frozen` (the unit is not active).", body = Problem),
         (status = 404, description = "The unit takes no calls; code `conversations.voice_unavailable`.", body = Problem),
         (status = 503, description = "The voice provider is not answering; code `voice.provider_unavailable`.", body = Problem),
     )
@@ -629,7 +629,7 @@ pub(crate) async fn delete_recording(
     responses(
         (status = 200, description = "The line.", body = Data<LineResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.voice.manage` there; code `permission_denied` or `org_out_of_scope`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.voice.manage` there; code `permission_denied`, `org_out_of_scope` or `org_frozen` (the unit is not active).", body = Problem),
         (status = 404, description = "The unit has no line; code `conversations.voice_unavailable`.", body = Problem),
     )
 )]
@@ -688,7 +688,7 @@ fn yes() -> bool {
     responses(
         (status = 200, description = "The line.", body = Data<LineResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `conversations.voice.manage` there; code `permission_denied` or `org_out_of_scope`.", body = Problem),
+        (status = 403, description = "Missing permission `conversations.voice.manage` there; code `permission_denied`, `org_out_of_scope` or `org_frozen` (the unit is not active).", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or recording cannot be switched on with this provider (`conversations.recording_unsupported`).", body = Problem),
     )
 )]

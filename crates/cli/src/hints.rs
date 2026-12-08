@@ -229,7 +229,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "tenant-context",
-        "Use the `TenantContext` the kernel hands the module (the request, job or event carries it); build or change one only in tests, through the test kit.",
+        "Use the `TenantContext` / `JobContext` the kernel hands the module (the request, job or event carries it); build or change one only in tests, through the test kit.",
     ),
     (
         "tenant-scope",

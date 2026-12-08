@@ -78,7 +78,8 @@ impl FakeIdentityVerifier {
         }
     }
 
-    /// Signed callback (header, body) reporting the outcome of attempt `reference`.
+    /// Signed callback (header, body) reporting the outcome of attempt `reference`. Like a provider that signs
+    /// only the body, the callback is not tied to a tenant: any tenant's endpoint accepts the signature.
     pub fn callback(reference: &str) -> (Vec<(String, String)>, Vec<u8>) {
         let body = json!({"reference": reference}).to_string().into_bytes();
         let signature = autoxide_kernel::secret::sha256(&format!(
@@ -134,8 +135,11 @@ impl IdentityVerifier for FakeIdentityVerifier {
         Ok(self.outcome(provider_reference))
     }
 
+    // Như nhà cung cấp chỉ ký thân callback, bản giả không gắn callback với khách nào: bỏ qua `tenant`, để test
+    // thấy bên gọi tự đối chiếu `provider_reference` với lượt của chính khách nhận callback.
     async fn verify_signed_callback(
         &self,
+        _tenant: TenantId,
         headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error> {

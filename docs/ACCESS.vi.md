@@ -14,7 +14,8 @@ trên `develop`; cuối tài liệu có danh sách những thứ **chưa làm**.
   permission thêm sau; không sửa, không xoá, chỉ gán được ở nút gốc).
 - **Membership** gán role cho người dùng tại một nút của cây tổ chức. Permission đánh dấu *scoped* cấp được kèm
   **độ sâu**: `own` (bản ghi của mình), `unit` (nút này), `subtree` (nút này và các nút dưới), `tenant` (tất cả).
-  Permission không scoped chỉ cấp ở `tenant`.
+  Permission không scoped chỉ cấp ở `tenant`. Với `own`, bạn đọc bản ghi của mình ở mọi nút, nhưng tạo, dời, sửa,
+  xoá chỉ ở nút này và các nút dưới.
 - Permission **không** nằm trong access token. Token chỉ mang danh tính; role, deny, điều kiện và giới hạn của key
   được nạp mỗi request, nên đổi quyền có hiệu lực ở request kế tiếp.
 - Mỗi endpoint khai ai được gọi trong OpenAPI (`x-permissions` hay `x-public`), và test của gate kiểm khai báo đó

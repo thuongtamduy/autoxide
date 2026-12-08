@@ -8,10 +8,12 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::access::{Principal, PrincipalSnapshot};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings, parsed_setting};
+use autoxide_kernel::unstable::access::{Authenticator, PermissionCatalog};
 use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_media::api::Media;
@@ -62,6 +64,12 @@ pub(crate) struct ContentService {
     /// Sổ tool MCP của mọi module (kernel điền sau khi mọi module khởi động): bộ nháp chiến dịch đọc
     /// chương trình khuyến mại và tạo nháp `newsletter` qua tool, với quyền của người yêu cầu.
     pub(crate) tools: autoxide_kernel::unstable::automation::AutomationDirectory,
+    /// Bộ xác thực (module `auth`): job AI chạy sau (dựng trang, bộ nháp chiến dịch, dịch) tra lại quyền HIỆN TẠI
+    /// của người yêu cầu. `None` (app không có bộ xác thực): không ai đứng sau yêu cầu được xác nhận, job không
+    /// chạy thay ai (`content.ai_requester_gone`).
+    pub(crate) authenticator: Option<Arc<dyn Authenticator>>,
+    /// Danh mục permission của app: giới hạn quyền hiện tại bởi bản chụp lúc yêu cầu.
+    pub(crate) permissions: PermissionCatalog,
 }
 
 /// Tính năng theo gói (bước 35): gợi ý và bản nháp do AI soạn (SEO, dịch).
@@ -113,7 +121,81 @@ impl ContentService {
             site_cache: Default::default(),
             site_extensions: Default::default(),
             tools: Default::default(),
+            authenticator: None,
+            permissions: Default::default(),
         }
+    }
+
+    /// Bộ xác thực và danh mục permission cho job chạy thay người yêu cầu (xem [`acting_principal`](Self::acting_principal)).
+    pub(crate) fn with_access(
+        mut self,
+        authenticator: Option<Arc<dyn Authenticator>>,
+        permissions: PermissionCatalog,
+    ) -> Self {
+        self.authenticator = authenticator;
+        self.permissions = permissions;
+        self
+    }
+
+    /// Quyền để chạy việc người `snapshot` (bản chụp lúc yêu cầu, JSON) đã xin: quyền HIỆN TẠI của họ (lúc chạy,
+    /// `Authenticator::acting_principal_of`), giới hạn bởi bản chụp — bị hạ quyền thì job theo quyền mới, quyền
+    /// được nới sau đó không tới job. Việc vẫn chạy dưới đúng credential đã yêu cầu (API key, grant OAuth) và
+    /// mang dạng "job" như bản chụp khôi phục (không phải phiên đăng nhập: việc cần người duyệt vẫn cần người).
+    /// `Ok(None)`: không còn ai đứng sau yêu cầu — tài khoản đã xoá hay khoá, credential đã thu hồi, người vào
+    /// khách bằng đường khác (lần cấp hỗ trợ, khách cha) không còn là thành viên lúc chạy, hay app không có bộ
+    /// xác thực.
+    pub(crate) async fn acting_principal(
+        &self,
+        tenant: &TenantContext,
+        snapshot: &str,
+    ) -> Result<Option<Principal>, Error> {
+        let limit = serde_json::from_str::<PrincipalSnapshot>(snapshot)
+            .map_err(|error| Error::internal(format!("stored principal: {error}")))?
+            .restore();
+        let Some(current) =
+            self.requester_now(tenant, limit.user_id(), limit.credential_id()).await?
+        else {
+            return Ok(None);
+        };
+        // `bounded_by` giữ cả rào nút và rào bản ghi của bản chụp.
+        let mut bounded = current.bounded_by(tenant, &limit, &self.permissions).await?;
+        if let Some(oauth) = limit.oauth() {
+            bounded = bounded.with_oauth(autoxide_kernel::unstable::access::OAuthAccess::new(
+                oauth.grant_id(),
+                oauth.client_id().to_owned(),
+                String::new(),
+            ));
+        } else if let Some(key) = limit.credential_id() {
+            bounded = bounded.via_api_key(key);
+        }
+        // Việc do một lần chạy luật tự động xin: giữ dấu lần chạy đó (event của job mang nó, `automations` chặn luật tự
+        // kích lại mình và đếm độ sâu chuỗi). Đường vào khác (hỗ trợ, uỷ quyền) không giữ: người lúc chạy là thành viên.
+        if let autoxide_kernel::access::AccessPath::Automation(_) = limit.access() {
+            bounded = bounded.with_access(limit.access());
+        }
+        // Chụp rồi khôi phục: thành người gọi "job" (không phiên, không địa chỉ, không xác nhận lại) như trước.
+        Ok(Some(bounded.with_actor_kind(limit.actor_kind()).snapshot().restore()))
+    }
+
+    /// Quyền HIỆN TẠI của người dùng `user` của khách, khi họ còn đứng sau một yêu cầu gửi qua `credential`
+    /// (API key / grant OAuth; `None`: phiên đăng nhập): credential chưa bị thu hồi và họ còn là người dùng
+    /// hoạt động của khách lúc này. `None` khi không, hay khi app không có bộ xác thực.
+    pub(crate) async fn requester_now(
+        &self,
+        tenant: &TenantContext,
+        user: uuid::Uuid,
+        credential: Option<uuid::Uuid>,
+    ) -> Result<Option<Principal>, Error> {
+        let Some(authenticator) = &self.authenticator else { return Ok(None) };
+        if let Some(credential) = credential
+            && !authenticator.credential_active(tenant, credential).await?
+        {
+            return Ok(None);
+        }
+        let current = authenticator.acting_principal_of(tenant, user).await?;
+        // Bộ xác thực chỉ trả người của đúng khách này; kiểm lại cho chắc (không bao giờ chạy bằng quyền khách khác).
+        Ok(current
+            .filter(|current| current.user_id() == user && current.tenant_id() == tenant.id()))
     }
 
     pub(crate) fn with_tools(

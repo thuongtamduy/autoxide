@@ -111,8 +111,9 @@ spec:
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
-      # Drain (15 s) + requests in progress (30 s), with some margin.
-      terminationGracePeriodSeconds: 50
+      # Drain (15 s) + requests in progress (30 s) + background work (10 s: at least 5 s for jobs to stop, then 5 s
+      # to return the stopped jobs to the queue), with some margin.
+      terminationGracePeriodSeconds: 60
       containers:
         - name: autoxide
           image: ghcr.io/thuongtamduy/autoxide:<version>

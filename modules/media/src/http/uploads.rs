@@ -73,7 +73,7 @@ impl From<StartMediaUploadRequest> for StartMediaUpload {
     responses(
         (status = 201, description = "The upload link. `Location` is the item it will become once completed.", body = Data<UploadLink>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `media.write` (code `permission_denied`), or not in the chosen unit (code `org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `media.write` (code `permission_denied`), not in the chosen unit (code `org_out_of_scope`), or the unit is not active (code `org_frozen`).", body = Problem),
         (status = 409, description = "Files are stored where they cannot be uploaded straight to; code `media.direct_upload_unavailable`. Use `POST /api/v1/media`.", body = Problem),
         (status = 422, description = "The name, type, size, SHA-256, folder, tags or unit is invalid; see `errors` (all problems at once).", body = Problem),
     )

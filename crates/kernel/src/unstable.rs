@@ -86,7 +86,10 @@ pub mod job {
 
 /// The experimental part of configuration: the kernel's own configuration ([`config::Config`]), the source of raw
 /// values, the errors of a whole pass, and the value types of some kernel variables. The stable part (declaring and
-/// reading a module's own variables) stays in [`crate::config`].
+/// reading a module's own variables) stays in [`crate::config`]. Reading the kernel configuration and the database
+/// variables, loading the process environment and looking a variable up by any name (`Config::read`,
+/// `DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::load` / `get`) also need the feature `host`: only the
+/// binary and the test kit do that.
 pub mod config {
     pub use crate::config::database::{DatabaseConfig, DatabaseUrl};
     pub use crate::config::http::ip_range::IpRange;

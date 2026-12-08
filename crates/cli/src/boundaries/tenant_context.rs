@@ -1,11 +1,13 @@
-//! Luật `tenant-context`: code của module (ngoài test) không tự dựng hay sửa ngữ cảnh khách, không mở đường thô vào
-//! dữ liệu khách khác.
+//! Luật `tenant-context`: code của module (ngoài test) không tự dựng hay sửa ngữ cảnh khách (hay ngữ cảnh job, thứ mang
+//! khách và lý do xuyên khách), không mở đường thô vào dữ liệu khách khác.
 //!
 //! `TenantContext` mang những gì kernel đọc từ sổ khách: khách nào, trạng thái, chỉ đọc, sandbox, placement đã migrate
 //! xong chưa, kho file. Module nhận nó từ request / job / event; dựng tay (`TenantContext::new`, `default_on`, sổ riêng
 //! `DatabaseRegistry::single(…)`) hay đổi cờ / kho (`with_read_only(false)`, `with_storage`…) là tự cấp cho mình khách
-//! khác hay gỡ chặn ghi của khách đang chỉ đọc. Kernel đã đóng các hàm đó sau feature `testing` (chỉ testkit bật), nên
-//! module build một mình không gọi được (`cargo autoxide check` thử build như vậy); luật này báo sớm, bằng lời rõ, cả
+//! khác hay gỡ chặn ghi của khách đang chỉ đọc. Ngữ cảnh job dựng tay (`JobContext::for_database`, `for_tenant`)
+//! nạp được lý do xuyên khách từ một manifest bất kỳ (`declared_by`), nên module dựng nó ngoài test là tự cấp quyền
+//! quét mọi khách. Kernel đã đóng các hàm đó sau feature `testing` (chỉ testkit bật), nên module build một mình không
+//! gọi được (`cargo autoxide check` thử build như vậy); luật này báo sớm, bằng lời rõ, cả
 //! khi workspace gộp feature (testkit trong dev-dependency làm chúng biên dịch được).
 //!
 //! Đọc theo token trên mã đã bỏ comment, chuỗi và phần `#[cfg(test)]`, nên bắt cả cú pháp đầy đủ
@@ -26,7 +28,12 @@ const NAMES: [&str; 5] =
     ["default_on", "with_read_only", "with_schema_ready", "with_sandbox_of", "with_storage"];
 
 /// `<kiểu>::<hàm>` bị chặn; `<kiểu>` tính cả tên khác của nó trong file (`use … as`, `type … =`).
-const PATHS: [(&str, &str); 2] = [("TenantContext", "new"), ("DatabaseRegistry", "single")];
+const PATHS: [(&str, &str); 4] = [
+    ("TenantContext", "new"),
+    ("DatabaseRegistry", "single"),
+    ("JobContext", "for_database"),
+    ("JobContext", "for_tenant"),
+];
 
 /// Luật cho một file `src/…` của module.
 pub(super) fn check_source(module: &Package, file: &str, text: &str) -> Vec<Violation> {
@@ -68,8 +75,8 @@ pub(super) fn check_source(module: &Package, file: &str, text: &str) -> Vec<Viol
             rule: "tenant-context",
             location: format!("{}/{}:{}", module.dir, file, line),
             message: format!(
-                "`{call}` builds or changes a tenant context: a module uses the context it receives (request, job, \
-                 event); only the kernel and the test kit build one"
+                "`{call}` builds or changes a tenant or job context: a module uses the context it receives \
+                 (request, job, event); only the kernel and the test kit build one"
             ),
         })
         .collect()
@@ -125,12 +132,14 @@ mod tests {
                     fn c(t: TenantContext) { TenantContext::with_read_only(t, false); }\n\
                     fn d(v: Vec<TenantContext>) { v.into_iter().map(TenantContext::with_storage); }\n\
                     fn e() { <TenantContext>::new(a, b, c, d, e, f); }\n\
-                    fn f() { DatabaseRegistry::single(db); }\n";
+                    fn f() { DatabaseRegistry::single(db); }\n\
+                    fn g() { JobContext::for_database(db, K, v, 1); }\n\
+                    fn h() { autoxide_kernel::job::JobContext::for_tenant(t, K, v, 1); }\n";
         let found: Vec<String> = rules("src/service.rs", text)
             .into_iter()
             .map(|location| location.trim_start_matches("modules/notes/src/service.rs:").to_owned())
             .collect();
-        assert_eq!(found, ["3", "4", "5", "6", "7", "8"]);
+        assert_eq!(found, ["3", "4", "5", "6", "7", "8", "9", "10"]);
     }
 
     #[test]
@@ -141,7 +150,8 @@ mod tests {
 
     #[test]
     fn ten_giong_mot_phan_khong_bi_bao() {
-        let text = "fn a() { service_with_storage(x); Other::new(); my_default_on(); TenantContexts::new(); }\n";
+        let text = "fn a() { service_with_storage(x); Other::new(); my_default_on(); TenantContexts::new(); \
+                    keys.for_tenant(&t); Registry::for_database(d); }\n";
         assert_eq!(rules("src/service.rs", text), Vec::<String>::new());
     }
 

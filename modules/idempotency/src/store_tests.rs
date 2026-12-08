@@ -27,6 +27,8 @@ async fn set_all(database: &Database, column: autoxide_kernel::db::Col<Row, Time
 #[derive(Default)]
 struct Counter {
     runs: AtomicUsize,
+    /// Cổng giữ lần chạy 1 của request "fence" cho tới khi test cho đi (đồng bộ tường minh, không dựa thời gian).
+    release_first: tokio::sync::Notify,
 }
 
 /// What the fake handler is asked to do.
@@ -46,8 +48,13 @@ async fn create(
     // Đủ lâu để các request đồng thời chắc chắn chồng lên nhau.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     if body.contains("fence") && run == 1 {
-        // Lần chạy đầu xong SAU lần gửi lại đã nhận lại key (test rào theo lần chạy).
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        // Lần chạy đầu chỉ xong SAU khi lần gửi lại đã chạy xong hẳn (test cho đi qua `release_first`).
+        // Hạn chờ dài chỉ để test không treo mãi nếu hỏng.
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            counter.release_first.notified(),
+        )
+        .await;
     }
     if body.contains("explode") {
         return Err(Error::internal("boom"));
@@ -674,7 +681,10 @@ async fn lan_dau_het_khoa_giua_chung_khong_de_ket_qua_lan_sau() {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
             set_all(&database, Row::LOCKED_UNTIL).await;
-            post(&app, Some("key-fence"), "fence").await
+            let second = post(&app, Some("key-fence"), "fence").await;
+            // `notify_one` lưu phép cho đi nếu lần 1 chưa kịp chờ.
+            counter.release_first.notify_one();
+            second
         };
         let (first, second) = tokio::join!(post(&app, Some("key-fence"), "fence"), resend);
         assert_eq!(first, (StatusCode::CREATED, None, "run 1: fence".to_owned()));

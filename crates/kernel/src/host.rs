@@ -4,6 +4,11 @@
 //! the kernel only with the cargo feature `host`, which only `autoxide-host` turns on; the binary reaches them through
 //! `autoxide_host::{backup, config, http, module, transfer, migration, tenancy}`.
 //!
+//! Some items of other paths are public only with this feature too (`#[unstable_pub(feature = "host")]`): opening a
+//! database and its raw connections (`database::Database::connect`, `read`, `write`, `begin_write`, `begin_snapshot`,
+//! `database::statement`) and reading the database configuration (`unstable::config::DatabaseConfig::read`,
+//! `DatabaseUrl::expose`, `ConfigSource::load` / `get`, `Config::read`).
+//!
 //! Nothing here is a contract: it may change in any release, and modules must not use it (`cargo xtask check`, rule
 //! `host-tier`). It is not covered by `cargo semver-checks`, which runs with the default features.
 

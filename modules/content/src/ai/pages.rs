@@ -5,7 +5,7 @@
 //! [`MAX_RETRIES`] lần, vẫn sai thì lượt thất bại (`content.ai_result_invalid`). Đạt thì thành BẢN NHÁP
 //! (revision mới, `ai_assisted`) — không bao giờ tự đăng; revision trước đó được giữ để hoàn tác.
 
-use autoxide_kernel::access::{Principal, PrincipalSnapshot};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
@@ -76,6 +76,15 @@ impl JobHandler for AiPages {
             .map_err(|error| Error::internal(format!("content AI page job payload: {error}")))?;
         self.0.run_ai_page(tenant, input.turn_id).await
     }
+}
+
+/// `content.ai_requester_gone` (403): không còn ai đứng sau việc AI đã xin — tài khoản đã xoá hay khoá, credential đã
+/// dùng bị thu hồi, hay người đó không còn quyền làm việc này. Job không chạy thay họ.
+pub(crate) fn requester_gone() -> Error {
+    Error::forbidden(
+        "content.ai_requester_gone",
+        "The person who asked for this is no longer active, lost the permission, or the key they used was revoked; ask again.",
+    )
 }
 
 fn result_invalid(tries: i32) -> Error {
@@ -191,6 +200,40 @@ impl ContentService {
         Ok(turn)
     }
 
+    /// `principal` (người yêu cầu một việc AI, với quyền lúc chạy) còn được sửa `entry` như lúc yêu cầu không: quyền
+    /// tạo bài, quyền viết mục (mọi mục, hay mục của mình) và phạm vi theo nút. Lỗi không do quyền (database…) thì
+    /// trả lỗi.
+    pub(crate) async fn still_may_write(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        entry: &crate::entries::Entry,
+    ) -> Result<bool, Error> {
+        if permissions::require_create(principal).is_err()
+            || permissions::require_write(principal, entry).is_err()
+        {
+            return Ok(false);
+        }
+        match permissions::require_org(principal, tenant, entry, permissions::Need::Write).await {
+            Ok(()) => Ok(true),
+            // Thiếu quyền, chỉ còn đọc, hay ngoài phạm vi theo nút (`require_org` giấu thành `content.not_found`; mục
+            // đã đọc được ở chỗ gọi). Lỗi khác (đơn vị bị khoá…) không do người yêu cầu: trả nguyên.
+            Err(error)
+                if matches!(
+                    error.code(),
+                    "permission_denied"
+                        | "read_only_access"
+                        | "org_out_of_scope"
+                        | "content.not_owner"
+                        | "content.not_found"
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Lịch sử trò chuyện AI của trang `id`, mới trước. Cần đọc được trang.
     pub(crate) async fn ai_thread(
         &self,
@@ -216,32 +259,60 @@ impl ContentService {
         tenant: &TenantContext,
         turn_id: Uuid,
     ) -> Result<(), Error> {
-        let Some(turn) =
-            tenant.db().read().find::<AiTurnRow>().filter(AiTurnRow::ID.eq(turn_id)).one().await?
+        // Đọc bản vừa commit: trạng thái quyết có chạy (một lần ghi) hay không.
+        let Some(turn) = tenant
+            .db()
+            .read_latest()
+            .find::<AiTurnRow>()
+            .filter(AiTurnRow::ID.eq(turn_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
         if turn.status != "queued" {
             return Ok(());
         }
-        let principal: Principal = serde_json::from_str::<PrincipalSnapshot>(&turn.principal)
-            .map_err(|error| Error::internal(format!("AI turn principal: {error}")))?
-            .restore();
+        // Người gọi `finish_turn` khi lượt thất bại: không ghi event, nên không cần quyền gì.
+        let nobody = Principal::new(turn.requested_by, Vec::<String>::new()).in_tenant(tenant.id());
+        // Mọi lỗi kết thúc lượt (job chỉ chạy một lần: để lỗi thoát ra là lượt kẹt `queued`).
+        let principal = match self.turn_requester(tenant, &turn).await {
+            Ok(principal) => principal,
+            Err(error) => return self.finish_turn(tenant, &nobody, &turn, 0, Err(error)).await,
+        };
         match self.ai_page_result(tenant, &principal, &turn).await {
-            Ok((tries, layout)) => match self
-                .write_ai_draft(tenant, &principal, &turn, layout)
-                .await
-            {
-                Ok((previous, revision)) => {
-                    self.finish_turn(tenant, &principal, &turn, tries, Ok((previous, revision)))
-                        .await
-                }
-                Err(error) => self.finish_turn(tenant, &principal, &turn, tries, Err(error)).await,
-            },
+            Ok((tries, layout)) => {
+                // Kiểm lại ngay trước khi ghi: bị khoá, hạ quyền hay thu hồi key trong lúc mô hình làm thì không ghi.
+                let principal = match self.turn_requester(tenant, &turn).await {
+                    Ok(principal) => principal,
+                    Err(error) => {
+                        return self.finish_turn(tenant, &nobody, &turn, tries, Err(error)).await;
+                    }
+                };
+                let written = self.write_ai_draft(tenant, &principal, &turn, layout).await;
+                self.finish_turn(tenant, &principal, &turn, tries, written).await
+            }
             Err((tries, error)) => {
                 self.finish_turn(tenant, &principal, &turn, tries, Err(error)).await
             }
         }
+    }
+
+    /// Người đứng sau lượt `turn` lúc này (quyền hiện tại giới hạn bởi bản chụp), còn được sửa trang như lúc yêu
+    /// cầu; không thì `content.ai_requester_gone`. Trang đã mất hay lỗi tra cứu: lỗi đó.
+    async fn turn_requester(
+        &self,
+        tenant: &TenantContext,
+        turn: &AiTurn,
+    ) -> Result<Principal, Error> {
+        let Some(principal) = self.acting_principal(tenant, &turn.principal).await? else {
+            return Err(requester_gone());
+        };
+        let current = self.load_checked(tenant, turn.entry_id, None).await?;
+        if !self.still_may_write(tenant, &principal, &current).await? {
+            return Err(requester_gone());
+        }
+        Ok(principal)
     }
 
     /// Hỏi mô hình tới khi bố cục qua bộ kiểm hay hết lượt thử. Trả (số lần gọi, bố cục).

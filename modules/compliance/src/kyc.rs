@@ -31,6 +31,7 @@ use crate::events;
 use crate::permissions::{KYC_READ, KYC_REVIEW, KYC_SUBMIT};
 use crate::service::{ComplianceService, now, require_session};
 
+mod callback;
 mod jobs;
 pub(crate) use jobs::{DormantKycCleanup, ExpiryJob, ProcessJob};
 
@@ -368,77 +369,6 @@ impl ComplianceService {
             token,
             expires_at,
         })
-    }
-
-    /// Nhận callback của nhà cung cấp: kiểm chữ ký, lưu nguyên văn, xếp job xử lý.
-    pub(crate) async fn receive_callback(
-        &self,
-        tenant: &TenantContext,
-        provider: &str,
-        headers: &autoxide_kernel::http::Headers,
-        body: &[u8],
-    ) -> Result<(), Error> {
-        let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;
-        if verifier.provider() != provider {
-            return Err(verification_disabled());
-        }
-        let outcome = verifier.verify_signed_callback(headers, body).await?;
-        let transaction = tenant.db().begin_write().await?;
-        let id = Uuid::now_v7();
-        transaction
-            .insert(Callback {
-                id,
-                tenant_id: TenantKey::new(tenant.id()),
-                provider: provider.to_owned(),
-                provider_reference: outcome.provider_reference.clone(),
-                body: String::from_utf8_lossy(body).into_owned(),
-                received_at: now(),
-                processed_at: None,
-            })
-            .exec()
-            .await?;
-        self.jobs
-            .enqueue(
-                &transaction,
-                tenant,
-                &ProcessCallback { callback_id: id },
-                EnqueueOptions::default(),
-            )
-            .await?;
-        transaction.commit().await?;
-        Ok(())
-    }
-
-    /// Xử lý callback đã lưu (job): hỏi lại nhà cung cấp kết quả của lượt rồi áp vào hồ sơ.
-    pub(crate) async fn process_callback(
-        &self,
-        tenant: &TenantContext,
-        callback_id: Uuid,
-    ) -> Result<(), Error> {
-        let db = tenant.db();
-        // Đọc trên kết nối ghi như trước (một transaction ghi ngắn): thấy ngay callback vừa lưu.
-        let transaction = db.begin_write().await?;
-        let found =
-            transaction.find::<Callback>().filter(Callback::ID.eq(callback_id)).one().await?;
-        transaction.commit().await?;
-        let Some(callback) = found else {
-            return Ok(());
-        };
-        if callback.processed_at.is_some() {
-            return Ok(());
-        }
-        let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;
-        let outcome = verifier.fetch(tenant.id(), &callback.provider_reference).await?;
-        self.apply_outcome(tenant, &callback.provider, outcome).await?;
-        let transaction = db.begin_write().await?;
-        transaction
-            .update::<Callback>()
-            .set(Callback::PROCESSED_AT, Some(now()))
-            .filter(Callback::ID.eq(callback_id))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok(())
     }
 
     /// Áp kết quả của nhà cung cấp vào lượt thử và hồ sơ. Gọi lại vô hại.

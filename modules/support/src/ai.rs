@@ -38,7 +38,9 @@ impl SupportService {
         id: Uuid,
     ) -> Result<Draft, Error> {
         let ticket = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(&tenant.db().read(), &TICKETS_REPLY, target(&ticket)).await?;
+        principal
+            .require_write_at_unlocked(&tenant.db().read(), &TICKETS_REPLY, target(&ticket))
+            .await?;
         self.draft_for(tenant, &ticket).await
     }
 

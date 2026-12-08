@@ -35,6 +35,7 @@ pub const BASELINE: &str = "xtask/scoped-baseline.txt";
 const NODE_CHECKS: &[&str] = &[
     "require_at",
     "require_write_at",
+    "require_write_at_unlocked",
     "check",
     "check_on",
     "require_on",

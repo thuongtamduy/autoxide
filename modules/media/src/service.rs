@@ -648,8 +648,12 @@ impl MediaService {
             .await?
             .ok_or_else(|| item_not_found(id))?;
         self.check_item(tenant, principal, &item).await?;
+        // Xoá hẳn là ghi: luật ghi (độ sâu `own` chỉ trong nhánh của nó; nút đang khoá thì `org_frozen`). Kiểm không
+        // khoá vì transaction xoá nằm ở `purge_item`, dùng chung với job dọn thùng rác (không có `Principal`).
         let read = tenant.db().read();
-        principal.require_at(&read, &MEDIA_PURGE, item_target(tenant, &item)).await?;
+        principal
+            .require_write_at_unlocked(&read, &MEDIA_PURGE, item_target(tenant, &item))
+            .await?;
         if item.trashed_at.is_none() {
             return Err(not_in_trash(id));
         }

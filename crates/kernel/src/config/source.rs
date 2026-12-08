@@ -93,7 +93,8 @@ impl ConfigSource {
 
     /// The process environment variables, plus the `.env` file at `dotenv_path` if the file exists. Real
     /// environment variables WIN over the `.env` file, so Docker, systemd or CI can override without
-    /// editing the file.
+    /// editing the file. Only the binary reads the process environment (feature `host`).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn load(dotenv_path: &Path) -> Result<Self, ConfigErrors> {
         let mut values = BTreeMap::new();
 
@@ -155,7 +156,10 @@ impl ConfigSource {
     }
 
     /// The value of `name`, trimmed of surrounding whitespace. An empty string counts as unset: `VAR=` in a
-    /// `.env` file or compose means "use the default".
+    /// `.env` file or compose means "use the default". Only the binary and the test kit look up a variable by any
+    /// name (feature `host`); a module reads its own declared [`Setting`](super::Setting)s through a
+    /// [`ConfigReader`](super::ConfigReader).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn get(&self, name: &str) -> Option<&str> {
         self.values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty())
     }

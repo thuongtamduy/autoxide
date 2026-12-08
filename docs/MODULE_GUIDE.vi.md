@@ -308,9 +308,12 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
   (`OrgTarget::unowned(org)` cho loại không có cột người sở hữu; với `owned`, bản ghi không có người sở
   hữu là của không ai, nên độ sâu `own` không với tới — giống danh sách) và
   trả 404 khi nó báo `org_out_of_scope` — không bao giờ lộ bản ghi tồn tại. Ghi bằng
-  `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **trong** transaction ghi: nó còn
-  từ chối nút đang chờ duyệt, tạm khoá, lưu trữ hay nằm dưới một nút như vậy (`org_frozen`). Job và
-  bộ nhận event, vốn không có `Principal`, gọi `OrgTree::ensure_writable(&transaction, tenant.id(),
+  `principal.require_write_at(&transaction, &NOTES_WRITE, target)` **trong** transaction ghi: độ sâu
+  `own` ở đây chỉ với tới bản ghi của chính người gọi trong nhánh của nút grant (khi đọc thì mọi nơi), và
+  nó còn từ chối nút đang chờ duyệt, tạm khoá, lưu trữ hay nằm dưới một nút như vậy (`org_frozen`). Kiểm
+  sớm trước phần tốn kém (upload), hay lệnh ghi mà transaction nằm ở chỗ không có `Principal`, dùng
+  `require_write_at_unlocked(&tenant.db().read(), …)` — không dùng `require_at`, vốn là luật
+  đọc. Job và bộ nhận event, vốn không có `Principal`, gọi `OrgTree::ensure_writable(&transaction, tenant.id(),
   org)`.
 - **Tạo mới.** Người gọi nêu nút (`org_id`); ngoài phạm vi là `403 org_out_of_scope`. Không nêu thì dùng
   `principal.default_unit(&NOTES_WRITE)?`: nút duy nhất của họ, gốc khi phạm vi là toàn khách (nút rào

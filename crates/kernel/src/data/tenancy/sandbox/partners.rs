@@ -691,10 +691,11 @@ impl IdentityVerifier for GuardedIdentity {
 
     async fn verify_signed_callback(
         &self,
+        tenant: TenantId,
         headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error> {
-        self.inner.verify_signed_callback(headers, body).await
+        self.inner.verify_signed_callback(tenant, headers, body).await
     }
 }
 

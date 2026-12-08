@@ -78,6 +78,10 @@ impl MediaService {
             .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
+        // Kiểm theo item (ngoài phạm vi đọc → 404), rồi luật ghi: gợi ý là để sửa alt của item này.
+        self.check_item(tenant, principal, &item).await?;
+        let target = crate::service::item_target(tenant, &item);
+        principal.require_write_at_unlocked(&tenant.db().read(), &MEDIA_WRITE, target).await?;
         if item.trashed_at.is_some() {
             return Err(in_trash(id));
         }

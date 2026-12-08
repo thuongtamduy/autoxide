@@ -7,7 +7,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::numbering;
 use serde_json::json;
@@ -294,9 +294,7 @@ impl SupportService {
         let org =
             OrgId::from_uuid(opening.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
         let target = autoxide_kernel::access::OrgTarget::new(org, None);
-        let read = tenant.db().read();
-        principal.require_at(&read, &TICKETS_REPLY, target).await?;
-        OrgTree::ensure_writable_unlocked(&read, tenant.id(), org).await?;
+        principal.require_write_at_unlocked(&tenant.db().read(), &TICKETS_REPLY, target).await?;
         self.open_ticket(tenant, Actor::from(principal), None, opening, None).await
     }
 

@@ -61,6 +61,9 @@ use crate::dns::FakeDns;
 
 mod builder;
 mod request;
+mod users;
+
+pub use users::FakeUsers;
 
 pub use request::{TestRequest, TestResponse, TestStream};
 
@@ -88,6 +91,9 @@ fn fail(step: &str, error: impl fmt::Display) -> TestAppError {
 
 /// A prebuilt application for one test. Obtained through [`TestApp::builder`].
 pub struct TestApp {
+    /// The fake users ([`TestApp::users`]).
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+    users: FakeUsers,
     router: Router,
     /// The tasks requests left running (see [`TestApp::detached`]).
     detached: autoxide_kernel::unstable::http::DetachedTasks,
@@ -139,6 +145,8 @@ pub struct TestAppBuilder<'a> {
     empty_database: bool,
     /// Build without the layer enforcing `x-permissions` ([`TestAppBuilder::without_permission_gate`]).
     without_permission_gate: bool,
+    /// Publish the fake users to the modules ([`TestAppBuilder::publish_users`]).
+    publish_users: bool,
 }
 
 // `for<'c>`: hàm nhận `StartContext` với lifetime bất kỳ — lifetime thật chỉ biết lúc
@@ -162,7 +170,15 @@ impl TestApp {
             domains: Vec::new(),
             empty_database: false,
             without_permission_gate: false,
+            publish_users: false,
         }
+    }
+
+    #[cfg(feature = "unstable")]
+    /// The fake users declared on the builder: change them while the test runs (lock or delete one, change their
+    /// permissions, revoke an API key) — see [`FakeUsers`].
+    pub fn users(&self) -> &FakeUsers {
+        &self.users
     }
 
     /// The app's database is copied from the migrated template database instead

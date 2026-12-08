@@ -201,6 +201,9 @@ async fn gia_duoi_san_bi_chan_hoac_canh_bao() {
         let guard = json!({"org_id": tree.chain.as_uuid(), "currency": "VND", "min_price": vnd(10_000), "action": "block"});
         let (status, made) = call(&app, "POST", "/price-guards", "boss", Some(guard)).await;
         assert_eq!(status, StatusCode::CREATED, "{made}");
+        let (status, guards) = call(&app, "GET", "/price-guards", "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{guards}");
+        assert_eq!(guards["data"][0]["id"], made["data"]["id"], "{guards}");
         let (status, problem) = add(&app, &list, "low", json!([{"variant_id": id, "amount": vnd(9_000)}])).await;
         assert_eq!((status, problem["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("catalog.price_below_floor")));
 

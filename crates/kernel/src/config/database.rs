@@ -74,7 +74,9 @@ impl DatabaseUrl {
         self.backend
     }
 
-    /// The full URL, WITH the password. Use only to open connections; never print or log it.
+    /// The full URL, WITH the password. Use only to open connections; never print or log it. Only the binary and
+    /// the test kit open connections (feature `host`).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn expose(&self) -> &str {
         &self.url
     }
@@ -216,6 +218,9 @@ pub struct DatabaseConfig {
 }
 
 impl DatabaseConfig {
+    /// Reads the database variables (`DATABASE_URL`, `DATABASE_READ_URL`, the pool sizes). Only the binary and the
+    /// test kit read them (feature `host`): a module never opens a database itself.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         // Đọc hết trước, dùng `?` sau: một biến sai không chặn việc kiểm biến khác.
         let url = reader.get::<DatabaseUrl>(&DATABASE_URL);

@@ -260,7 +260,7 @@ impl ConversationsService {
         id: Uuid,
     ) -> Result<Thread, Error> {
         let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(&tenant.db().read(), &REPLY, target(&before)).await?;
+        principal.require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&before)).await?;
         let Some(model) = &self.parts.ai else {
             return Err(ai_unavailable());
         };
@@ -335,7 +335,7 @@ impl ConversationsService {
         id: Uuid,
     ) -> Result<(Thread, autoxide_support::api::TicketRef), Error> {
         let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(&tenant.db().read(), &REPLY, target(&before)).await?;
+        principal.require_write_at_unlocked(&tenant.db().read(), &REPLY, target(&before)).await?;
         let Some(intake) = &self.parts.intake else {
             return Err(Error::unavailable(
                 "conversations.support_unavailable",

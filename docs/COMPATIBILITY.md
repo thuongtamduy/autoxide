@@ -361,8 +361,9 @@ has no public fields) and for some operations types; the rest of the stable tier
 A module reaches the data of the tenant it is handed through `tenant.db()`, and the control-plane tables it owns
 through `ControlPlane`. Anything wider goes through a door with its own name:
 
-- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`, with a declared `CrossTenant`
-  reason (see below); of the database a job of the whole database runs on: `JobContext::all_tenants`; each counted in
+- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`; of the database a job of the
+  whole database runs on: `JobContext::sweep_all_tenants` (refused for a job of one tenant). Both take a `CrossTenant`
+  reason the module declares (see below; for a job, the module of the job kind), each counted in
   `kernel_all_tenant_queries{module}`;
 - a data upgrade (`UpgradeContext::all_tenants`) rewrites the rows of every tenant by design, like a migration, and
   takes a reason in a few words without declaring it;
@@ -373,15 +374,20 @@ through `ControlPlane`. Anything wider goes through a door with its own name:
   sentence) that the module declares in `Manifest::cross_tenant`; a reason the module did not declare is refused when
   the call runs, and every use is counted in `kernel_cross_tenant_access_total{module, kind}`.
 
-Building or changing a `TenantContext` is open only to the test kit (feature `testing`). `cargo autoxide check` builds
+Building or changing a `TenantContext`, and building a `JobContext` (`for_tenant`, `for_database`; they accept no
+reason until `declared_by(&manifest)` loads the job's own module manifest), is open only to the test kit (feature
+`testing`). Opening a database (`Database::connect`), its raw
+connections (`read`, `write`, `begin_write`, `begin_snapshot`, `database::statement`) and the database configuration
+(`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::load` / `get`, `unstable::config::Config::read`) are open
+only to the binary and the test kit (feature `host`), even when a module turns `unstable` on. A module that declares a
+`Setting` under a kernel name (`DATABASE_URL`) still reads it: that is deliberate, and outside what this promises. `cargo autoxide check` builds
 each module on its own (`cargo check --lib`), so a module that uses such an item fails even when a workspace turns the
 feature on for its tests.
 
 Still open before 1.0 (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
 and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
-`JobContext::database` still reach a raw database, `Database::connect` is public and its raw connections open with the
-feature `unstable`, and `ControlPlane::all_tenants` and `JobContext::all_tenants` still take a free-form reason rather
-than a declared `CrossTenant` (`ControlPlane::sweep_all_tenants` already does). New code
+`JobContext::database` still reach a raw database, and `ControlPlane::all_tenants` and `JobContext::all_tenants` still
+take a free-form reason rather than a declared `CrossTenant` (the `sweep_all_tenants` of both already do). New code
 uses `TenantDirectory`; the rest leaves the module-facing API before 1.0.
 
 **What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a

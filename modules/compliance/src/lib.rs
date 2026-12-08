@@ -62,6 +62,8 @@ mod dormant_tests;
 #[cfg(test)]
 mod incident_deadline_tests;
 #[cfg(test)]
+mod kyc_callback_tests;
+#[cfg(test)]
 mod kyc_details_tests;
 #[cfg(test)]
 mod marketing_limits_tests;
