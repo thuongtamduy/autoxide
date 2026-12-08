@@ -91,7 +91,9 @@ impl ContentService {
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
+        // Khu mới là của người tạo: luật ghi như sửa / xoá nó (`own` trong nhánh của grant).
+        let mine = OrgTarget::owned(org, Some(principal.user_id()));
+        principal.require_write_at(&transaction, &CONTENT_WRITE, mine).await?;
         let row = SharedSection {
             id: Uuid::now_v7(),
             tenant_id: tenant.id().into(),

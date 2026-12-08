@@ -182,8 +182,14 @@ impl ContentService {
         self.require_manage(tenant, principal, row.org_id).await?;
         row.created_at = before.created_at;
         let transaction = tenant.db().begin_write().await?;
-        // Đổi chuyển hướng là ghi ở cả nút cũ lẫn nút mới của nó.
-        self.require_manage_in(&transaction, tenant, principal, before.org_id).await?;
+        // Đổi chuyển hướng là ghi ở cả nút cũ lẫn nút mới của nó; nút cũ đọc lại trong transaction (bản mới nhất).
+        let current = transaction
+            .find::<Redirect>()
+            .filter(Redirect::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| redirect_not_found(id))?;
+        self.require_manage_in(&transaction, tenant, principal, current.org_id).await?;
         self.require_manage_in(&transaction, tenant, principal, row.org_id).await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.

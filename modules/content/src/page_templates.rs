@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Handle, InTenant, Queries as _};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
@@ -92,8 +92,10 @@ impl ContentService {
         principal.require(&CONTENT_READ)?;
         let scope =
             principal.scope(&CONTENT_READ, PageTemplate::ORG_ID, Some(PageTemplate::CREATED_BY))?;
+        // Mẫu cài sẵn (`preset_key`) dùng chung cho mọi người có `content.read`, ở mọi độ sâu — như kiểm từng mẫu.
+        let visible = Cond::any().with(scope).with(PageTemplate::PRESET_KEY.is_not_null());
         let read = tenant.db().read();
-        let mut select = read.find::<PageTemplate>().filter(scope);
+        let mut select = read.find::<PageTemplate>().filter(visible);
         if let Some(industry) = industry {
             select = select.filter(PageTemplate::INDUSTRY.eq(industry.to_owned()));
         }
@@ -201,7 +203,9 @@ impl ContentService {
         }
         let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
+        // Mẫu mới là của người tạo: luật ghi như sửa / xoá nó (`own` trong nhánh của grant).
+        let mine = OrgTarget::owned(org, Some(principal.user_id()));
+        principal.require_write_at(&transaction, &CONTENT_WRITE, mine).await?;
         let row = PageTemplate {
             id: Uuid::now_v7(),
             tenant_id: tenant.id().into(),
@@ -295,6 +299,11 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| page_template_not_found(id))?;
+        if row.preset_key.is_some() {
+            // Mẫu cài sẵn: dùng chung, như danh sách. Sửa / xoá vẫn kiểm luật ghi ở nút của nó.
+            principal.require(&CONTENT_READ)?;
+            return Ok(row);
+        }
         principal.require_at(connection, &CONTENT_READ, target(&row)).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { page_template_not_found(id) } else { error }
         })?;

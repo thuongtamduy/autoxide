@@ -8,13 +8,13 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
 /// Cây gốc → A, B; A → A1. `own` giữ mọi quyền viết của content ở A với độ sâu `own`.
-struct Tree {
-    a: OrgId,
-    b: OrgId,
-    a1: OrgId,
+pub(super) struct Tree {
+    pub(super) a: OrgId,
+    pub(super) b: OrgId,
+    pub(super) a1: OrgId,
 }
 
-async fn own_app(test: &TestDatabase) -> (TestApp, Tree) {
+pub(super) async fn own_app(test: &TestDatabase) -> (TestApp, Tree) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org(), a1: org() };
     let grants = [
@@ -50,10 +50,19 @@ async fn own_app(test: &TestDatabase) -> (TestApp, Tree) {
         ("content.write", Scope::Subtree),
         ("content.manage", Scope::Subtree),
     ];
+    let boss = [
+        ("content.read", Scope::Subtree),
+        ("content.write", Scope::Subtree),
+        ("content.manage", Scope::Subtree),
+    ];
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_CONTENT_PREVIEW_SECRET", SECRET)
         .member("own", 4, tree.a, &grants)
         .member("manager", 6, tree.a, &manager)
+        // `own2`: cùng quyền `own` với `own`, cùng nút A.
+        .member("own2", 9, tree.a, &grants)
+        // `boss`: đọc, viết, quản lý cả khách (cài mẫu dựng sẵn, chuyển hướng ở mọi nút).
+        .member("boss", 10, root, &boss)
         .principal("mixed", mixed)
         .principal("pubown", pubown)
         // Chỉ `content.write_own` / `content.publish_own` (như AI agent), không có `content.read`.
@@ -85,7 +94,13 @@ async fn create(app: &TestApp, kind: &str, title: &str, org: OrgId) -> String {
     create_as(app, "own", kind, title, org).await
 }
 
-async fn create_as(app: &TestApp, who: &str, kind: &str, title: &str, org: OrgId) -> String {
+pub(super) async fn create_as(
+    app: &TestApp,
+    who: &str,
+    kind: &str,
+    title: &str,
+    org: OrgId,
+) -> String {
     let body = json!({"kind": kind, "title": title, "org_id": org.as_uuid()});
     let created = send(app, "POST", "/entries", Some(who), &[], Some(body)).await;
     assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
@@ -97,7 +112,7 @@ async fn etag(app: &TestApp, id: &str) -> String {
     etag_as(app, "own", id).await
 }
 
-async fn etag_as(app: &TestApp, who: &str, id: &str) -> String {
+pub(super) async fn etag_as(app: &TestApp, who: &str, id: &str) -> String {
     let read = send(app, "GET", &format!("/entries/{id}"), Some(who), &[], None).await;
     assert_eq!(read.status_code(), StatusCode::OK, "{}", read.json());
     read.header("etag").to_owned()
@@ -114,7 +129,7 @@ async fn write_call(
     write_as(app, "own", method, uri, id, body).await
 }
 
-async fn write_as(
+pub(super) async fn write_as(
     app: &TestApp,
     who: &str,
     method: &str,
@@ -134,12 +149,12 @@ async fn write_as(
 }
 
 /// Dời mục `id` sang nút `org` bằng SQL (vd người khác đã dời nó tới đó).
-async fn move_to(app: &TestApp, id: &str, org: OrgId) {
+pub(super) async fn move_to(app: &TestApp, id: &str, org: OrgId) {
     set_column(app, id, "org_id", Some(org.as_uuid())).await;
 }
 
 /// Đặt cột uuid `column` của mục `id` bằng SQL.
-async fn set_column(app: &TestApp, id: &str, column: &str, value: Option<Uuid>) {
+pub(super) async fn set_column(app: &TestApp, id: &str, column: &str, value: Option<Uuid>) {
     let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     write
         .sql(&format!("UPDATE content_entries SET {column} = :value WHERE id = :id"))
@@ -422,6 +437,7 @@ async fn chi_viet_own_khong_biet_muc_cua_nguoi_khac_ton_tai() {
             ("PATCH", path.clone(), Some(json!({"excerpt": "x"}))),
             ("POST", format!("{path}/publish"), None),
             ("POST", format!("{path}/request-review"), None),
+            ("POST", format!("{path}/preview-token"), None),
         ] {
             let answer =
                 send(&app, method, &uri, Some("writer-own"), &[("if-match", "*")], body).await;
