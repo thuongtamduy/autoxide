@@ -373,3 +373,41 @@ async fn job_day_so_lieu_doc_ban_moi_nhat() {
     .await
     .unwrap();
 }
+
+/// Job dọn số liệu cục bộ chạy qua lý do đã khai (`reporting.prune_local`, manifest thật): xoá số liệu đã đẩy quá hạn
+/// giữ, giữ số liệu chưa đẩy.
+#[tokio::test]
+async fn job_don_so_lieu_cuc_bo_qua_ly_do_da_khai() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let sales = Sales::default();
+        let app = tree(TestApp::builder(test), &sales).build().await.unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let reporting = Arc::new(service(&app));
+        for amount in [1, 2] {
+            let fact = Fact::new(SALES_AMOUNT.kind, Timestamp::now()).amount(vnd(amount));
+            reporting.record_local(&parent, uuid::Uuid::now_v7(), vec![fact]).await.unwrap();
+        }
+        let old = Timestamp::parse_rfc3339("2000-01-01T00:00:00Z").unwrap();
+        let tx = parent.db().begin_write().await.unwrap();
+        tx.update::<LocalFactRow>()
+            .set(LocalFactRow::FORWARDED_AT, Some(old))
+            .filter(LocalFactRow::AMOUNT_MINOR.eq(Some(1)))
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let job = JobContext::for_database(
+            app.database().clone(),
+            crate::forward::PRUNE_LOCAL,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&crate::test_support::manifest());
+        crate::forward::PruneLocalJob(reporting.clone()).run(&job).await.unwrap();
+        let left = parent.db().read_latest().find::<LocalFactRow>().all().await.unwrap();
+        assert_eq!(left.iter().map(|row| row.amount_minor).collect::<Vec<_>>(), [Some(2)]);
+    })
+    .await
+    .unwrap();
+}

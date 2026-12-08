@@ -127,3 +127,38 @@ async fn hai_database_khong_xoa_kho_cu_khi_kho_moi_thieu() {
     .await
     .unwrap();
 }
+
+/// Số liệu sẽ dời đọc bản đã commit mới nhất: số liệu đẩy vào kho cũ sau khi bản sao đọc ngừng theo kịp (đóng băng)
+/// vẫn đi theo khách sang kho mới, không ở lại kho cũ.
+#[tokio::test]
+async fn doi_kho_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let sales = Sales::default();
+        let app = TestApp::builder(test)
+            .tenant("a")
+            .tenant("b")
+            .module(sales.clone())
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let reporting = reporting(&app);
+        sales.sell(&a, None, Money::new(1000, Currency::VND)).await;
+        settle(&app, &reporting).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        sales.sell(&a, None, Money::new(2000, Currency::VND)).await;
+        settle(&app, &reporting).await;
+        let latest = |root: &TenantContext| {
+            let root = root.clone();
+            async move { root.db().read_latest().find::<FactRow>().all().await.unwrap() }
+        };
+        assert_eq!(latest(&a).await.len(), 4);
+
+        assert_eq!(reporting.rehome(&b, &merge(&a, &b)).await.unwrap(), 4);
+        assert!(latest(&a).await.is_empty());
+        assert_eq!(latest(&b).await.len(), 4);
+    })
+    .await
+    .unwrap();
+}
