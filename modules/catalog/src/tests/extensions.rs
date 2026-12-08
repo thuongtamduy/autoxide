@@ -71,14 +71,9 @@ async fn dieu_kien_mo_ban_chan_san_pham_cua_nguoi_ban() {
         let (denied, _) = create_product(&app, "boss", tree.a, "L-1", "Hàng người bán").await;
         let (allowed, _) = create_product(&app, "boss", tree.chain, "L-2", "Hàng chuỗi").await;
         let active = json!({"status": "active"});
-        let (status, problem) = call(
-            &app,
-            "POST",
-            &format!("/products/{denied}/status"),
-            "boss",
-            Some(active.clone()),
-        )
-        .await;
+        let (status, problem) =
+            call(&app, "POST", &format!("/products/{denied}/status"), "boss", Some(active.clone()))
+                .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["code"], "catalog.listing_denied");
         assert!(

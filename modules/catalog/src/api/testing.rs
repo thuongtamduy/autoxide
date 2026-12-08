@@ -27,8 +27,8 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::{
-    BundleComponent, Catalog, DisplayPrices, FloorAction, PriceFloor,
-    PriceQuery, PriceSnapshot, ProductKind, ProductStatus, SaleMode, VariantSnapshot,
+    BundleComponent, Catalog, DisplayPrices, FloorAction, PriceFloor, PriceQuery, PriceSnapshot,
+    ProductKind, ProductStatus, SaleMode, VariantSnapshot,
 };
 
 #[derive(Default)]
@@ -294,4 +294,3 @@ impl Catalog for FakeCatalog {
             .collect())
     }
 }
-
