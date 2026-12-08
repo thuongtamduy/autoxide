@@ -353,17 +353,14 @@ impl CustomersService {
         expected: Option<Timestamp>,
     ) -> Result<profile::Model, Error> {
         let current = self.visible(tenant, principal, &MANAGE, id).await?;
-        // Lệnh ghi: luật ghi (nút đang khoá, độ sâu `own`). `save_details` dùng chung với đường không có người gọi nên
-        // kiểm ở đây, trước transaction ghi.
-        let target = OrgTarget::unowned(OrgId::from_uuid(current.org_id));
-        principal.require_write_at_unlocked(&tenant.db().read(), &MANAGE, target).await?;
         let mut problems = Vec::new();
         let details =
             self.check_details(tenant, details, Some(&current), false, &mut problems).await?;
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.save_details(tenant, Actor::user(principal.user_id()), id, details, expected).await
+        let actor = Actor::user(principal.user_id());
+        self.save_details(tenant, Some(principal), actor, id, details, expected).await
     }
 
     /// Kiểm thông tin nhập; gom lỗi vào `problems`.
@@ -435,6 +432,8 @@ impl CustomersService {
     async fn save_details(
         &self,
         tenant: &TenantContext,
+        // Nhân viên sửa hồ sơ (kiểm luật ghi ở nút của hồ sơ, trong transaction); `None`: người mua sửa hồ sơ của mình.
+        staff: Option<&Principal>,
         actor: Actor,
         id: Uuid,
         details: Details,
@@ -448,6 +447,11 @@ impl CustomersService {
             .one()
             .await?
             .ok_or_else(errors::profile_not_found)?;
+        if let Some(principal) = staff {
+            // Lệnh ghi: luật ghi trong transaction (nút đang khoá, độ sâu `own`).
+            let target = OrgTarget::unowned(OrgId::from_uuid(current.org_id));
+            principal.require_write_at(&transaction, &MANAGE, target).await?;
+        }
         if let Some(expected) = expected
             && expected != current.updated_at
         {
@@ -547,7 +551,7 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.save_details(tenant, Actor::user(user_id), current.id, details, None).await
+        self.save_details(tenant, None, Actor::user(user_id), current.id, details, None).await
     }
 
     /// Điều kiện tìm theo `q`: số điện thoại (băm rồi so khoá), email hay tên không dấu.

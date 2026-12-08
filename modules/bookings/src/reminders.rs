@@ -238,6 +238,8 @@ async fn mark_at(
         Some(claimed) => column.eq(Some(claimed)),
         None => column.is_null(),
     };
+    // Chỉ lịch còn xác nhận: lịch huỷ giữa lúc đọc và lúc giành mốc không được nhắc.
+    let current = Cond::all().with(current).with(booking::Model::STATUS.eq(CONFIRMED.to_owned()));
     let written = transaction
         .update::<Booking>()
         .set(column, value)

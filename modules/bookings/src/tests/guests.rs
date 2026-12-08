@@ -147,23 +147,32 @@ async fn nhac_lich_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
     TestDatabase::run(async |test| {
         let setup = setup(test).await;
         let shop = &setup.shop;
-        let book = async |minutes: i64| {
-            let body = json!({"service_id": setup.service, "starts_at": in_minutes(minutes), "customer": {"name": "Ann"}});
+        let book = async |starts_at: Timestamp| {
+            let body = json!({"service_id": setup.service, "starts_at": starts_at, "customer": {"name": "Ann"}});
             let (status, booked) =
                 call(shop, "POST", "/bookings/public/bookings", Some("ann"), Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{booked}");
             booked["data"]["booking"]["id"].as_str().unwrap().to_owned()
         };
-        let moved = book(90).await;
-        let cancelled = book(60).await;
+        let moved = book(in_minutes(90)).await;
+        let cancelled = book(in_minutes(60)).await;
         test.freeze_reads(shop.database()).await.unwrap();
+        // Lịch đặt sau khi bản sao dừng: lượt quét chỉ thấy nó khi đọc bản vừa commit.
+        let soon = in_minutes(30);
+        let fresh = book(soon).await;
         let later = in_minutes(100);
         admin(shop, "POST", &format!("/bookings/bookings/{moved}/reschedule"), Some(json!({"starts_at": later})), StatusCode::OK).await;
         admin(shop, "POST", &format!("/bookings/bookings/{cancelled}/cancel"), Some(json!({})), StatusCode::OK).await;
         remind_now(shop).await;
-        let sent = setup.notifier.calls();
-        assert_eq!(sent.len(), 1, "only the rescheduled booking: {sent:?}");
-        assert_eq!(sent[0].dedupe_key, format!("bookings.reminder:{moved}:2h:{}", later.as_unix_seconds()));
+        let mut keys: Vec<String> =
+            setup.notifier.calls().into_iter().map(|call| call.dedupe_key).collect();
+        keys.sort_unstable();
+        let mut expected = vec![
+            format!("bookings.reminder:{moved}:2h:{}", later.as_unix_seconds()),
+            format!("bookings.reminder:{fresh}:2h:{}", soon.as_unix_seconds()),
+        ];
+        expected.sort_unstable();
+        assert_eq!(keys, expected, "the rescheduled and the fresh booking, not the cancelled one");
     })
     .await
     .unwrap();

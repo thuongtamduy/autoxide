@@ -404,7 +404,11 @@ async fn doctor_va_lenh_kiem_ton_mo_khach_qua_ly_do_da_khai() {
         write.sql("UPDATE inventory_levels SET on_hand = on_hand + 5").execute().await.unwrap();
         write.commit().await.unwrap();
         let finding = doctor().await;
-        assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Failed, "{finding:?}");
+        assert_eq!(
+            finding.status,
+            autoxide_kernel::unstable::doctor::Status::Failed,
+            "{finding:?}"
+        );
         assert!(verify().await.contains("do not match"));
     })
     .await
