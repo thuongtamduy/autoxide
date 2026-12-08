@@ -14,6 +14,7 @@ auth.sandbox
 auth.seal_totp
 auth.support
 compliance.kyc_pending_attempts
+idempotency.cleanup
 invoices.poll_submitting
 invoices.purge_expired
 ledger.check_payouts
