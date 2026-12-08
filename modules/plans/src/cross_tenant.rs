@@ -40,7 +40,8 @@ impl PlansService {
 pub(crate) const PLATFORM: CrossTenant = CrossTenant::new(
     "plans.platform",
     "The platform tenant (the operator): the events of `plans` are recorded under it, it is the seller on \
-     subscription invoices, and the mail of the public sign-up is sent from it.",
+     subscription invoices and collects (or cancels) their payments through the ledger, and the mail of the public \
+     sign-up is sent from it.",
 );
 
 /// Nhân sự nền tảng quản lý gói, thuê bao, ghi đè, kỳ thanh toán và lượng dùng của mọi khách.

@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Ai ghi nhận đã thu một kỳ: quyết lý do xuyên khách của lượt ghi (kỳ có thể của bất kỳ khách nào).
+pub(crate) enum PaidBy {
+    /// Nhân sự nền tảng ghi tay (đối soát chuyển khoản): lý do `plans.operator`.
+    Staff(Actor),
+    /// Khoản thu qua `ledger` báo về: lý do `plans.payments`, người làm là hệ thống.
+    Ledger,
+}
+
 impl PlansService {
     // ---- Thanh toán tay ------------------------------------------------------------------------
 
@@ -9,8 +17,7 @@ impl PlansService {
     /// tạm khoá thì đang dùng lại, kỳ mới bắt đầu từ kỳ đã trả (hay từ bây giờ nếu kỳ đó đã qua).
     pub(crate) async fn mark_paid(
         &self,
-        reason: &autoxide_kernel::tenancy::CrossTenant,
-        actor: Actor,
+        by: PaidBy,
         id: Uuid,
         provider_reference: String,
         paid_at: Option<Timestamp>,
@@ -18,6 +25,10 @@ impl PlansService {
         payment: Option<Uuid>,
     ) -> Result<billing_period::Model, Error> {
         let at = now();
+        let (reason, actor) = match by {
+            PaidBy::Staff(actor) => (&crate::cross_tenant::OPERATOR, actor),
+            PaidBy::Ledger => (&crate::cross_tenant::PAYMENTS, Actor::system()),
+        };
         let transaction = self.every(reason)?.begin_write().await?;
         // Khoá thuê bao trước kỳ (như `change` và job vòng đời): cùng thứ tự khoá, không deadlock trên Postgres.
         let owner = transaction

@@ -33,6 +33,7 @@ mod reminders;
 mod renewals;
 mod self_service;
 
+pub(crate) use payments::PaidBy;
 pub(crate) use self_service::currency_mismatch;
 
 /// Câu `UPDATE` thuê bao đang dựng (`move_to` thêm cột theo từng bước của vòng đời).

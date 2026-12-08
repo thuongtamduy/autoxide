@@ -453,8 +453,7 @@ async fn mark_paid(
     operator(&principal, &SUBSCRIPTIONS_MANAGE)?;
     let row = service
         .mark_paid(
-            &crate::cross_tenant::OPERATOR,
-            Actor::from(&principal),
+            crate::lifecycle::PaidBy::Staff(Actor::from(&principal)),
             id,
             input.provider_reference,
             input.paid_at,

@@ -511,8 +511,7 @@ impl EventHandler for PaymentListener {
         let outcome = match self
             .0
             .mark_paid(
-                &crate::cross_tenant::PAYMENTS,
-                Actor::system(),
+                crate::lifecycle::PaidBy::Ledger,
                 period,
                 reference.clone(),
                 None,

@@ -512,9 +512,10 @@ impl PlansService {
         &self,
         reason: &autoxide_kernel::tenancy::CrossTenant,
     ) -> Result<Vec<TenantId>, Error> {
+        // Quyết khách nào được báo (ngay sau lượt đối soát vừa sửa bộ đếm): đọc bản đã commit mới nhất.
         let rows = self
             .every(reason)?
-            .read()
+            .read_latest()
             .find::<usage::Model>()
             .filter(usage::Model::PERIOD_START.eq(NO_PERIOD.to_owned()))
             .filter(usage::Model::USED.gt(0))

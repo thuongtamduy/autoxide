@@ -96,10 +96,12 @@ impl Reporting {
             return Ok(0);
         };
         let source = rehome.source_tenant_id;
-        // Tách: chỉ các nút của nhánh (nay là cây của khách mới). Gộp: mọi số liệu của khách bị gộp.
+        // Tách: chỉ các nút của nhánh (nay là cây của khách mới). Gộp: mọi số liệu của khách bị gộp. Cây đọc trong
+        // transaction ghi nhật ký (bản mới nhất: lượt tách vừa ghi cây, bản sao đọc có thể chưa thấy).
+        let tx = tenant.db().begin_write().await?;
         let orgs: Option<Vec<Uuid>> = match (rehome.kind.as_str(), rehome.org_id) {
             ("split", Some(org)) => Some(
-                OrgTree::descendants(&tenant.db().read(), tenant.id(), &[OrgId::from_uuid(org)])
+                OrgTree::descendants(&tx, tenant.id(), &[OrgId::from_uuid(org)])
                     .await?
                     .into_iter()
                     .map(|org| org.as_uuid())
@@ -119,7 +121,6 @@ impl Reporting {
             finished_at: None,
         };
         let log_id = log.id;
-        let tx = tenant.db().begin_write().await?;
         tx.insert(log).exec().await?;
         tx.commit().await?;
         let from_store = self
@@ -130,8 +131,9 @@ impl Reporting {
             .tenants
             .open_other_tenant(TenantId::from_uuid(to_root), &cross_tenant::REHOME)
             .await?;
-        // Kho cũ (handle của khách gốc cũ: chỉ số liệu của kho đó).
-        let from_read = from_store.db().read();
+        // Kho cũ (handle của khách gốc cũ: chỉ số liệu của kho đó). Số liệu sẽ dời đọc bản mới nhất: số liệu vừa đẩy
+        // trước lượt tách mà bản sao đọc chưa thấy sẽ ở lại kho cũ.
+        let from_read = from_store.db().read_latest();
         let mut select = from_read.find::<FactRow>().filter(FactRow::SOURCE_TENANT_ID.eq(source));
         if let Some(orgs) = &orgs {
             select = select.filter(FactRow::ORG_ID.is_in(orgs.iter().copied()));
@@ -182,19 +184,8 @@ impl Reporting {
             // Hai kho chung một database, nên chung bảng `reporting_facts` có khoá chính chỉ là `id`: không chèn được
             // bản ở kho mới khi bản ở kho cũ còn đó. Xoá ở kho cũ rồi chèn ở kho mới trong CÙNG một transaction — qua
             // handle mọi khách của database đó (cố ý ghi dòng của hai khách gốc), mỗi câu tự nêu khách gốc của nó.
-            let placement = from_store.placement();
-            let database = self
-                .tenants
-                .every_database(&cross_tenant::REHOME)
-                .await?
-                .into_iter()
-                .find(|sweep| sweep.placement() == placement)
-                .ok_or_else(|| {
-                    Error::internal(format!(
-                        "reporting rehome: the database of placement {placement} is not served here"
-                    ))
-                })?;
-            let write = database.all_tenants().begin_write().await?;
+            let all = self.tenants.sweep_database_of(&from_store, &cross_tenant::REHOME)?;
+            let write = all.begin_write().await?;
             for chunk in ids.chunks(500) {
                 write
                     .delete::<DimensionRow>()
