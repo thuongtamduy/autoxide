@@ -69,3 +69,40 @@ async fn job_han_luu_khong_dat_lai_han_muc_goi() {
     .await
     .unwrap();
 }
+
+/// Cuộc vừa chuyển từ `mine` sang người khác mà bản sao đọc còn ghi `mine`: `mine` không đóng, không trả lời được nữa
+/// — quyền ghi xét trên bản vừa commit, không trên bản sao trễ.
+#[tokio::test]
+async fn ban_sao_tre_khong_giu_quyen_cua_nguoi_duoc_giao_cu() {
+    TestDatabase::run(async |test| {
+        let h = harness_with(test, false, |builder| {
+            builder.publish_users().member(
+                "mine",
+                MINE,
+                root_of(DEFAULT_TENANT),
+                &[("conversations.read", Scope::Own), ("conversations.reply", Scope::Own)],
+            )
+        })
+        .await;
+        let id = start(&h.app, "buyer", "Xin chào").await;
+        let assign = |user: u128| json!({"assignee_user_id": Uuid::from_u128(user)});
+        let uri = format!("/threads/{id}/assign");
+        let (status, body) = call(&h.app, "POST", &uri, "agent", Some(assign(MINE))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        test.freeze_reads(h.app.database()).await.unwrap();
+        let (status, body) = call(&h.app, "POST", &uri, "agent", Some(assign(AGENT2))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let message = json!({"body": "Còn mình đây", "client_id": "r-stale"});
+        let (status, body) =
+            call(&h.app, "POST", &format!("/threads/{id}/messages"), "mine", Some(message)).await;
+        assert!(status.is_client_error(), "{status} {body}");
+        let (status, body) =
+            call(&h.app, "POST", &format!("/threads/{id}/close"), "mine", None).await;
+        assert!(status.is_client_error(), "{status} {body}");
+        // Người đang được giao vẫn làm được.
+        reply(&h.app, "agent2", &id, "Mình nhận nhé").await;
+    })
+    .await
+    .unwrap();
+}

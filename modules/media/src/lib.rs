@@ -367,6 +367,24 @@ pub(crate) mod testing {
             .await
             .unwrap();
         let storage = Arc::new(MemoryStorage::default());
+        let service = on_storage(storage.clone(), limits, ai, send_private, avif);
+        (service, storage, database)
+    }
+
+    /// Service với cấu hình test trên nơi lưu chung `storage` (khách có nơi lưu riêng của placement thì dùng nơi
+    /// đó, như lúc chạy thật), không đụng database: cho test dựng app (`TestApp`) với nhiều khách.
+    pub fn service_on(storage: Arc<MemoryStorage>) -> Arc<MediaService> {
+        let ai = Arc::new(autoxide_testkit::ai::FakeTextModel::disabled());
+        on_storage(storage, limits(), ai, false, false)
+    }
+
+    fn on_storage(
+        storage: Arc<MemoryStorage>,
+        limits: Limits,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
+        send_private: bool,
+        avif: bool,
+    ) -> Arc<MediaService> {
         let config = MediaConfig {
             limits,
             trash_days: 30,
@@ -377,14 +395,13 @@ pub(crate) mod testing {
             direct: crate::config::Direct::default(),
             image_jobs: 2,
         };
-        let service = MediaService::new(
-            storage.clone(),
+        Arc::new(MediaService::new(
+            storage,
             Outbox::standalone("media", crate::events::all()),
             autoxide_kernel::job::JobQueue::new("media"),
             ai,
             config,
-        );
-        (Arc::new(service), storage, database)
+        ))
     }
 
     pub fn body(bytes: &[u8]) -> ByteStream {

@@ -289,7 +289,15 @@ impl ConversationsService {
         call_id: Uuid,
         permission: &autoxide_kernel::access::ScopedPermission,
     ) -> Result<Call, Error> {
-        let row = self.call(tenant, call_id).await?;
+        // Bản vừa commit: quyền xét theo nhân viên của cuộc gọi; xoá bản ghi là ghi.
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<Call>()
+            .filter(call::Model::ID.eq(call_id))
+            .one()
+            .await?
+            .ok_or_else(|| call_not_found(call_id))?;
         let target = call_target(&row);
         principal.require_at(&tenant.db().read(), permission, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { call_not_found(call_id) } else { error }

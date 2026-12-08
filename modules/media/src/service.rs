@@ -639,9 +639,10 @@ impl MediaService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.may_attempt(&MEDIA_PURGE)?;
+        // Bản vừa commit: quyền xét theo người tải lên và nút của item, bản sao trễ có thể còn giá trị cũ.
         let item = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Item>()
             .filter(Item::ID.eq(id))
             .one()

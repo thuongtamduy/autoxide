@@ -28,6 +28,8 @@ use uuid::Uuid;
 use super::{BUYER, Harness, call, harness_with, messages, run_jobs, start};
 use crate::entity::{call as call_entity, callback};
 
+mod own;
+
 const PHONE: &str = "+84901234567";
 
 /// Số đã xác thực: chỉ người mua `BUYER` có.

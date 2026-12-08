@@ -12,6 +12,7 @@ mod alts;
 mod avif;
 #[cfg(feature = "avif")]
 mod avif_http;
+mod cross_tenant;
 mod direct;
 mod dormant;
 mod folders;

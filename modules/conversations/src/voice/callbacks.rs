@@ -315,13 +315,16 @@ impl ConversationsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Callback, Error> {
-        let read = tenant.db().read();
-        let row = read
+        // Bản vừa commit: mọi chỗ gọi đều ghi, quyền xét theo người được giao (bản sao trễ có thể còn người cũ).
+        let row = tenant
+            .db()
+            .read_latest()
             .find::<Callback>()
             .filter(callback::Model::ID.eq(id))
             .one()
             .await?
             .ok_or_else(|| callback_not_found(id))?;
+        let read = tenant.db().read();
         let target = autoxide_kernel::access::OrgTarget::owned(
             autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id),
             row.assigned_user_id,
