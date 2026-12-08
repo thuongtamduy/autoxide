@@ -251,11 +251,23 @@ async fn backfill_doc_ban_moi_nhat_khong_ghi_dong_y_vua_huy() {
     .unwrap();
 }
 
-/// Sổ giả: lần `grant` đầu tiên (khi được bật) chạy đúng lúc người dùng huỷ đăng ký — dòng thành `unsubscribed` trước
-/// khi sổ trả lời, như hai request chạy cùng lúc.
+/// Việc chen vào lần `grant` đầu tiên (khi được bật), như hai request chạy cùng lúc.
+enum Race {
+    /// Người dùng huỷ đăng ký ở newsletter: dòng thành `unsubscribed` trước khi sổ trả lời.
+    Unsubscribe(autoxide_kernel::database::Database),
+    /// Người dùng rút đồng ý ở `compliance` và event rút tới newsletter TRƯỚC khi lần `grant` này tới sổ.
+    Withdraw(
+        std::sync::OnceLock<(
+            Arc<crate::service::NewsletterService>,
+            autoxide_kernel::tenancy::TenantContext,
+        )>,
+    ),
+}
+
+/// Sổ giả bọc `FakeConsentLedger`, chen `race` vào lần `grant` đầu tiên khi được bật.
 struct UnsubscribeDuringGrant {
     inner: Arc<FakeConsentLedger>,
-    database: autoxide_kernel::database::Database,
+    race: Race,
     armed: std::sync::atomic::AtomicBool,
 }
 
@@ -269,9 +281,15 @@ impl autoxide_compliance::api::ConsentLedger for UnsubscribeDuringGrant {
         evidence: autoxide_compliance::api::ConsentEvidence,
         source_ref: &str,
     ) -> Result<autoxide_compliance::api::Consent, autoxide_kernel::error::Error> {
+        let armed = self.armed.swap(false, std::sync::atomic::Ordering::SeqCst);
+        if armed && let Race::Withdraw(service) = &self.race {
+            let (service, context) = service.get().unwrap();
+            let withdrawn = self.inner.deny(subject.clone(), key.clone());
+            service.consent_withdrawn(context, withdrawn.id, &key.scope).await.unwrap();
+        }
         let consent = self.inner.grant(tenant, subject, key, evidence, source_ref).await?;
-        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            let all = autoxide_testkit::all_tenants(&self.database);
+        if armed && let Race::Unsubscribe(database) = &self.race {
+            let all = autoxide_testkit::all_tenants(database);
             let write = all.begin_write().await.unwrap();
             write
                 .update::<crate::entity::SubscriptionRow>()
@@ -337,7 +355,7 @@ async fn huy_giua_luc_ghi_so_thi_luot_sau_rut_dong_y() {
             let database = crate::testing::service(test, config()).await.database;
             let ledger = Arc::new(UnsubscribeDuringGrant {
                 inner: inner.clone(),
-                database,
+                race: Race::Unsubscribe(database),
                 armed: std::sync::atomic::AtomicBool::new(!via_backfill),
             });
             let h = service_with_ledger(test, config(), ledger.clone()).await;
@@ -373,6 +391,38 @@ async fn huy_giua_luc_ghi_so_thi_luot_sau_rut_dong_y() {
                 ("unsubscribed", "withdrawn")
             );
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Người dùng rút đồng ý ở `compliance` đúng lúc job phần còn sót đang ghi đồng ý của họ, và event rút tới newsletter
+/// trước khi lần ghi đó tới sổ (sổ: rút rồi mới "đồng ý", mới nhất thắng): `consent_withdrawn` không đánh dấu
+/// `withdrawn` cho dòng sổ chưa biết, `mark` của job ghi `granted`, lượt sau rút — cuối cùng sổ = rút.
+#[tokio::test]
+async fn rut_o_compliance_giua_luc_ghi_so_thi_luot_sau_rut_lai() {
+    TestDatabase::run(async |test| {
+        let inner = Arc::new(FakeConsentLedger::new());
+        let ledger = Arc::new(UnsubscribeDuringGrant {
+            inner: inner.clone(),
+            race: Race::Withdraw(std::sync::OnceLock::new()),
+            armed: std::sync::atomic::AtomicBool::new(false),
+        });
+        let h = service_with_ledger(test, config(), ledger.clone()).await;
+        let Race::Withdraw(slot) = &ledger.race else { unreachable!() };
+        assert!(slot.set((h.service.clone(), h.tenant.clone())).is_ok());
+        let weekly = list(&h, "weekly", false).await;
+        inner.set_failing(true);
+        import(&h, weekly.row.id, &["an@example.com".to_owned()]).await;
+        inner.set_failing(false);
+        ledger.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..3 {
+            h.service.backfill_consents(autoxide_testkit::all_tenants(&h.database)).await.unwrap();
+        }
+        let key = crate::consents::consent_key(weekly.row.id);
+        assert_eq!(inner.state_of(&email("an@example.com"), &key).as_deref(), Some("withdrawn"));
+        let row = subscriptions(&h.database).await.remove(0);
+        assert_eq!((row.status.as_str(), row.ledger_state.as_str()), ("unsubscribed", "withdrawn"));
     })
     .await
     .unwrap();

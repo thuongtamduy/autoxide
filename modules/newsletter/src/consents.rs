@@ -132,6 +132,9 @@ impl NewsletterService {
             return Ok(0);
         };
         let mut synced = 0;
+        // An toàn khi nhiều lượt chạy chồng nhau (gọi lại, lượt bị chen giữa) dựa vào hợp đồng của `compliance`:
+        // `ConsentLedger::grant` / `withdraw` gọi lại cùng `source_ref` không ghi thêm gì. Đổi hợp đồng đó thì xem lại
+        // `Writer::mark` và `consent_withdrawn`.
         for row in rows {
             let subject = ConsentSubject::Email(email.to_owned());
             let key = consent_key(row.list_id);
@@ -333,11 +336,15 @@ impl NewsletterService {
             {
                 changed += 1;
             }
+            // Chỉ khi sổ đã biết đồng ý (`granted`): dòng còn chờ ghi sổ (`''`) có thể đang có một lượt đồng bộ gọi
+            // `grant` dở — lượt đó tới sổ SAU việc rút này thì sổ thành "đồng ý". Để `mark` của lượt đó ghi `granted`,
+            // lượt sau thấy `unsubscribed` + `granted` và rút lại (event rút quay về đây thì không đổi gì: hết vòng).
             transaction
                 .update::<SubscriptionRow>()
                 .set(SubscriptionRow::LEDGER_STATE, WITHDRAWN.to_owned())
                 .filter(SubscriptionRow::SUBSCRIBER_ID.eq(person.id))
                 .filter(SubscriptionRow::LIST_ID.eq(found.row.id))
+                .filter(SubscriptionRow::LEDGER_STATE.eq(GRANTED.to_owned()))
                 .exec()
                 .await?;
         }
