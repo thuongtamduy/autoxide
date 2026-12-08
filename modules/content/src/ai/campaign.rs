@@ -322,7 +322,8 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| draft_not_found(id))?;
-        if row.requested_by != principal.user_id() {
+        // Người yêu cầu đã xoá tài khoản (UUID rỗng): không ai là chủ, luôn kiểm quyền.
+        if row.requested_by.is_nil() || row.requested_by != principal.user_id() {
             // Người khác cần `content.write` ở nút của bộ nháp (bước 34), không chỉ ở đâu đó.
             let org = row.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
             let at = autoxide_kernel::access::OrgTarget::owned(org, Some(row.requested_by));
@@ -637,6 +638,8 @@ impl ContentService {
             )
             .set(CampaignDraftRow::FINISHED_AT, Some(now()))
             .filter(CampaignDraftRow::ID.eq(row.id))
+            // Chỉ khi còn chờ: tài khoản bị xoá trong lúc chạy đã kết thúc nó (`privacy.rs`), không ghi đè.
+            .filter(CampaignDraftRow::STATUS.eq("queued".to_owned()))
             .exec()
             .await?;
         transaction.commit().await?;

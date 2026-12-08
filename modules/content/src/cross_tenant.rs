@@ -49,26 +49,27 @@ pub(crate) fn all() -> Vec<CrossTenant> {
 }
 
 impl crate::service::ContentService {
-    /// Ngữ cảnh của khách `id` mà một lịch vừa quét được (`reason`: lý do của lượt quét đó). Khách không còn trong sổ
-    /// (đã xoá): `None` kèm một dòng log — dữ liệu còn lại do việc xoá khách lo, lượt quét làm tiếp khách khác.
+    /// Ngữ cảnh của khách `id` mà một lịch vừa quét được (`reason`: lý do của lượt quét đó). Không mở được: `None`
+    /// kèm một dòng log — lượt quét làm tiếp khách khác.
     pub(crate) async fn open_swept(
         &self,
         id: uuid::Uuid,
         reason: &CrossTenant,
     ) -> Result<Option<autoxide_kernel::tenancy::TenantContext>, autoxide_kernel::error::Error>
     {
-        use autoxide_kernel::error::ErrorKind;
         match self
             .tenants
             .open_other_tenant(autoxide_kernel::tenancy::TenantId::from_uuid(id), reason)
             .await
         {
             Ok(tenant) => Ok(Some(tenant)),
-            Err(error) if error.kind() == ErrorKind::NotFound => {
+            // Khách không còn trong sổ (đã xoá), hay không mở được lúc này (database của nó không trả lời): bỏ qua,
+            // không dừng lượt quét của các khách khác; lượt sau thử lại. Lý do chưa khai không tới được đây:
+            // `sweep_all_tenants` đã từ chối cùng lý do trước khi quét.
+            Err(error) => {
                 tracing::warn!(tenant_id = %id, reason = reason.key(), error = %error, "content sweep skipped a tenant");
                 Ok(None)
             }
-            Err(error) => Err(error),
         }
     }
 }

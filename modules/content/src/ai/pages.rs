@@ -526,8 +526,12 @@ impl ContentService {
             }
         }
         let transaction = tenant.db().begin_write().await?;
-        let update = transaction.update::<AiTurnRow>().filter(AiTurnRow::ID.eq(turn.id));
-        set_fields!(update, after, AiTurnRow {
+        // Chỉ khi lượt còn chờ: tài khoản bị xoá trong lúc chạy đã kết thúc nó (`privacy.rs`), không ghi đè.
+        let update = transaction
+            .update::<AiTurnRow>()
+            .filter(AiTurnRow::ID.eq(turn.id))
+            .filter(AiTurnRow::STATUS.eq("queued".to_owned()));
+        let changed = set_fields!(update, after, AiTurnRow {
             tries => TRIES,
             finished_at => FINISHED_AT,
             status => STATUS,
@@ -538,7 +542,7 @@ impl ContentService {
         })
         .exec()
         .await?;
-        if succeeded {
+        if succeeded && changed > 0 {
             let org_id = crate::entries::entry_org(&transaction, after.entry_id).await?;
             let event = events::AiDraftReady(Change::created(events::AiDraft {
                 turn_id: after.id,

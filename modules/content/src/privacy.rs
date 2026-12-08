@@ -34,6 +34,9 @@ use crate::entity::redirect::RedirectRow;
 use crate::entity::revision::RevisionRow;
 use crate::entity::schedule::ScheduleRow;
 use crate::entity::shared_section::SharedSectionRow;
+use crate::entity::site_health::SiteHealthRow;
+use crate::entity::site_region::SiteRegionRow;
+use crate::entity::theme::ThemeRow;
 use crate::entity::theme_variant::ThemeVariantRow;
 use crate::entity::translation_request::TranslationRequestRow;
 use crate::service::ContentService;
@@ -193,7 +196,8 @@ async fn forget(event: &Delivered, outbox: Option<&Outbox>) -> Result<(), Error>
     Ok(())
 }
 
-/// Người tạo của các bảng còn lại (banner, bản giao diện, loại nội dung, khu dùng chung, trang mẫu): bỏ trống.
+/// Người tạo / người sửa gần nhất của các bảng còn lại (banner, giao diện, vùng website, kiểm website, loại nội
+/// dung, khu dùng chung, trang mẫu): bỏ trống.
 async fn forget_creator(
     transaction: &autoxide_kernel::db::TenantTx,
     user_id: Uuid,
@@ -210,6 +214,30 @@ async fn forget_creator(
         .update::<ThemeVariantRow>()
         .set(ThemeVariantRow::CREATED_BY, none)
         .filter(ThemeVariantRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<ThemeVariantRow>()
+        .set(ThemeVariantRow::UPDATED_BY, none)
+        .filter(ThemeVariantRow::UPDATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<ThemeRow>()
+        .set(ThemeRow::UPDATED_BY, none)
+        .filter(ThemeRow::UPDATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<SiteRegionRow>()
+        .set(SiteRegionRow::UPDATED_BY, none)
+        .filter(SiteRegionRow::UPDATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<SiteHealthRow>()
+        .set(SiteHealthRow::CHECKED_BY, none)
+        .filter(SiteHealthRow::CHECKED_BY.eq(who))
         .exec()
         .await?;
     transaction
