@@ -6,7 +6,7 @@ use autoxide_testkit::mcp::CallToolRequestParams;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BUYER, Order, call, drain, shop};
+use super::{BUYER, Order, call, drain, move_rows, shop, shop_with_other_tenant};
 
 fn tool(name: &str, arguments: Value) -> CallToolRequestParams {
     CallToolRequestParams::new(name.to_owned())
@@ -218,6 +218,49 @@ async fn quyen_rong_can_xac_nhan_lai_thi_hoi_khong_roi_xuong_quyen_hep() {
         }
         let (status, _) = call(&shop, "GET", "/groups", "reader", None).await;
         assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch hằng đêm xét lại nhóm quy tắc quét mọi khách rồi xét từng nhóm trong đúng khách của nhóm (không phải khách
+/// nền tảng).
+#[tokio::test]
+async fn lich_dem_xet_nhom_trong_dung_khach_cua_nhom() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+
+    use crate::entity::{group, group_member};
+
+    TestDatabase::run(async |test| {
+        let shop = shop_with_other_tenant(test).await;
+        let body = json!({"name": "VIP", "kind": "rule", "rule": {"total_spent_min": 200000}});
+        let (status, created) = call(&shop, "POST", "/groups", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let order = Order::of(BUYER, shop.tree.a, 300_000);
+        shop.order_event(&order.placed()).await;
+        shop.order_event(&order.status("completed")).await;
+        drain(&shop).await;
+        let other_id = shop.tenant("other").await.unwrap().id();
+        let other = TenantKey::new(other_id);
+        move_rows(&shop, other).await;
+        // Nhóm thuộc gốc của khách `other`; bỏ thành viên đã tính: chỉ lịch đêm thêm lại được.
+        let all = autoxide_testkit::all_tenants(shop.database());
+        let write = all.begin_write().await.unwrap();
+        let root = autoxide_kernel::tenancy::root_of(other_id).as_uuid();
+        write.update::<group::Model>().set(group::Model::ORG_ID, root).exec().await.unwrap();
+        write.sql("DELETE FROM customers_group_members").execute().await.unwrap();
+        write.commit().await.unwrap();
+
+        shop.run_job(crate::membership::EVALUATE_GROUPS).await;
+        let members: Vec<(TenantKey,)> = all
+            .read()
+            .find::<group_member::Model>()
+            .select((group_member::Model::TENANT_ID,))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(members, vec![(other,)]);
     })
     .await
     .unwrap();

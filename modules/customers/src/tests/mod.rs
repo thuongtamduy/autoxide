@@ -373,6 +373,9 @@ impl Shop {
             crate::jobs::SEND_WISHLIST_ALERTS => {
                 queue.enqueue_database(&write, &WishlistAlertsNow {}, options()).await
             }
+            crate::membership::EVALUATE_GROUPS => {
+                queue.enqueue_database(&write, &GroupsNow {}, options()).await
+            }
             other => panic!("no test job for `{other}`"),
         }
         .unwrap();
@@ -646,6 +649,7 @@ now_job!(ReleaseHoldsNow, crate::jobs::RELEASE_EXPIRED_HOLDS);
 now_job!(BirthdayNow, crate::jobs::BIRTHDAY_VOUCHERS);
 now_job!(TiersNow, crate::jobs::EVALUATE_TIERS);
 now_job!(WishlistAlertsNow, crate::jobs::SEND_WISHLIST_ALERTS);
+now_job!(GroupsNow, crate::membership::EVALUATE_GROUPS);
 
 /// Quy tắc `notifications.send_windows` giả: mặc định khung đang ĐÓNG (lịch hằng giờ của job tự chạy
 /// trong `drain` không gửi gì); `open()` đặt một khung quanh giờ hiện tại.
