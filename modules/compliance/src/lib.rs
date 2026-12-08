@@ -66,6 +66,8 @@ mod kyc_callback_tests;
 #[cfg(test)]
 mod kyc_details_tests;
 #[cfg(test)]
+mod kyc_reconcile_tests;
+#[cfg(test)]
 mod marketing_limits_tests;
 #[cfg(test)]
 mod moit_tests;
@@ -157,6 +159,7 @@ impl Module for ComplianceModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules(schedules())
+        .cross_tenant([kyc::PENDING_ATTEMPTS])
         .translation("vi", include_str!("../locales/vi.json"))
         .unstable(|unstable| unstable.blocks(blocks::all()))
     }
@@ -331,6 +334,7 @@ impl ComplianceModule {
             ),
             JobRegistration::new(kyc::KYC_PROCESS, Arc::new(kyc::ProcessJob(service.clone()))),
             JobRegistration::new(kyc::KYC_EXPIRY, Arc::new(kyc::ExpiryJob(service.clone()))),
+            JobRegistration::new(kyc::KYC_RECONCILE, Arc::new(kyc::ReconcileJob(service.clone()))),
             JobRegistration::new(
                 incidents::INCIDENT_DEADLINES,
                 Arc::new(incidents::DeadlinesJob(service.clone())),
@@ -491,6 +495,7 @@ fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
 fn schedules() -> Vec<Schedule> {
     vec![
         Schedule::new(kyc::KYC_EXPIRY, kyc::KYC_EXPIRY, Duration::from_secs(86_400)),
+        Schedule::new(kyc::KYC_RECONCILE, kyc::KYC_RECONCILE, Duration::from_secs(600)),
         Schedule::new(
             incidents::INCIDENT_DEADLINES,
             incidents::INCIDENT_DEADLINES,

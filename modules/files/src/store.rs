@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener, StoredFile,
-    UploadConstraints,
+    ByteStream, KeyPage, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener,
+    StoredFile, UploadConstraints,
 };
 
 use self::local::LocalStore;
@@ -155,6 +155,34 @@ impl Storage for ObjectStorage {
         let mut keys = self.list_under(directory).await?;
         keys.retain(|key| key.starts_with(prefix));
         Ok(keys)
+    }
+
+    async fn list_keys(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, Error> {
+        let limit = limit.max(1);
+        let (keys, more) = match &self.backend {
+            Place::Local(local) => local.list_page(prefix, after, limit).await?,
+            Place::S3(s3) => {
+                // Tên đối tượng trong bucket có thêm tiền tố của nơi lưu; khoá trả về thì bỏ tiền tố đó.
+                let lead = self.prefix.as_ref().map_or_else(String::new, |own| format!("{own}/"));
+                let object_after = after.map(|after| format!("{lead}{after}"));
+                let (objects, more) = s3
+                    .list_page(&format!("{lead}{prefix}"), object_after.as_deref(), limit)
+                    .await?;
+                let keys = objects
+                    .into_iter()
+                    .filter_map(|object| object.strip_prefix(&lead).map(str::to_owned))
+                    .filter(|key| !key.is_empty())
+                    .collect();
+                (keys, more)
+            }
+        };
+        let next = if more { keys.last().cloned() } else { None };
+        Ok(KeyPage::new(keys, next))
     }
 
     async fn delete(&self, key: &str) -> Result<(), Error> {
