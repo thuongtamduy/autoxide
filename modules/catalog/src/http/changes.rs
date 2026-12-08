@@ -80,7 +80,7 @@ async fn list_rounding_rules(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<RoundingRuleResponse>, Error> {
-    principal.require(&PRICES_READ)?;
+    principal.may_attempt(&PRICES_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_rounding_rules(&tenant, &page).await?;
     Ok(rows.map(Into::into))
@@ -124,7 +124,7 @@ async fn create_rounding_rule(
     principal: Principal,
     ValidJson(input): ValidJson<CreateRoundingRuleRequest>,
 ) -> Result<Created<RoundingRuleResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     let input = NewRoundingRule {
         name: input.name,
         step_minor: input.step_minor,
@@ -250,7 +250,7 @@ async fn create_price_change(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CreateChangeRequest>,
 ) -> Result<Created<ChangeResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     let input = NewChange {
         filter: ChangeFilter {
             category_ids: input.filter.category_ids,
@@ -289,7 +289,7 @@ async fn get_price_change(
     principal: Principal,
     Path((id, change_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<ChangeResponse>, Error> {
-    principal.require(&PRICES_READ)?;
+    principal.may_attempt(&PRICES_READ)?;
     Ok(Data { data: service.get_change(&tenant, &principal, id, change_id).await?.into() })
 }
 
@@ -318,7 +318,7 @@ async fn preview_price_change(
     principal: Principal,
     Path((id, change_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<ChangeResponse>, Error> {
-    principal.require(&PRICES_WRITE)?;
+    principal.may_attempt(&PRICES_WRITE)?;
     Ok(Data { data: service.preview_change(&tenant, &principal, id, change_id).await?.into() })
 }
 
@@ -350,6 +350,6 @@ async fn approve_price_change(
     principal: Principal,
     Path((id, change_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<ChangeResponse>, Error> {
-    principal.require(&PRICES_APPROVE)?;
+    principal.may_attempt(&PRICES_APPROVE)?;
     Ok(Data { data: service.approve_change(&tenant, &principal, id, change_id).await?.into() })
 }

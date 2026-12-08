@@ -91,7 +91,7 @@ impl CatalogService {
         status: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<CollectionDetail>, Error> {
-        principal.require(&PRODUCTS_READ)?;
+        principal.may_attempt(&PRODUCTS_READ)?;
         let mut problems = Vec::new();
         if let Some(status) = status {
             check_choice(&mut problems, "status", status, &STATUSES);
@@ -138,7 +138,7 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<CollectionDetail, Error> {
-        principal.require(&PRODUCTS_READ)?;
+        principal.may_attempt(&PRODUCTS_READ)?;
         let db = tenant.db();
         let read = db.read();
         let row = find(&read, id).await?;
@@ -174,7 +174,7 @@ impl CatalogService {
         principal: &Principal,
         input: NewCollection,
     ) -> Result<CollectionDetail, Error> {
-        principal.require(&COLLECTIONS_MANAGE)?;
+        principal.may_attempt(&COLLECTIONS_MANAGE)?;
         let id = Uuid::now_v7();
         let mut problems = Vec::new();
         check_choice(&mut problems, "kind", &input.kind, &["manual", "rule"]);
@@ -222,7 +222,7 @@ impl CatalogService {
         expected: Option<Timestamp>,
     ) -> Result<CollectionDetail, Error> {
         // Kiểm permission trước khi tra bản ghi: người không quyền không biết bộ sưu tập nào tồn tại.
-        principal.require(&COLLECTIONS_MANAGE)?;
+        principal.may_attempt(&COLLECTIONS_MANAGE)?;
         let found = self.get_collection(tenant, principal, id).await?.collection;
         let mut problems = Vec::new();
         let texts = self.check_texts(tenant, &patch.texts, id, false, &mut problems).await?;
@@ -284,7 +284,7 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&COLLECTIONS_MANAGE)?;
+        principal.may_attempt(&COLLECTIONS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let found = find(&transaction, id).await?;
         crate::service::writable(
@@ -322,7 +322,7 @@ impl CatalogService {
         expected: Option<Timestamp>,
     ) -> Result<CollectionDetail, Error> {
         // Kiểm permission trước khi tra bản ghi: người không quyền không biết bộ sưu tập nào tồn tại.
-        principal.require(&COLLECTIONS_MANAGE)?;
+        principal.may_attempt(&COLLECTIONS_MANAGE)?;
         let found = self.get_collection(tenant, principal, id).await?.collection;
         let mut problems = Vec::new();
         if found.kind != "manual" {

@@ -20,7 +20,7 @@ use crate::entity::variant_cost::VariantCostRow;
 use crate::errors;
 use crate::permissions::{PRICES_READ, PRICES_WRITE};
 use crate::pricing::ancestors;
-use crate::service::{CatalogService, default_org, fail_if_any, now, writable};
+use crate::service::{CatalogService, fail_if_any, now, writable};
 
 impl CatalogService {
     /// Sàn giá đang áp cho các biến thể ở nút `org`: quy tắc của nút gần nhất thắng;
@@ -159,7 +159,7 @@ impl CatalogService {
         fail_if_any(problems)?;
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal, &PRICES_WRITE)?,
+            None => principal.default_unit(&PRICES_WRITE)?,
         };
         let transaction = tenant.db().begin_write().await?;
         principal

@@ -34,8 +34,7 @@ use crate::errors;
 use crate::events;
 use crate::permissions::{PRICES_READ, PRICES_WRITE};
 use crate::service::{
-    CatalogService, PRICE_LISTS_FEATURE, check_length, default_org, fail_if_any, micros, now,
-    readable, writable,
+    CatalogService, PRICE_LISTS_FEATURE, check_length, fail_if_any, micros, now, readable, writable,
 };
 use autoxide_kernel::event::Change;
 
@@ -346,7 +345,7 @@ impl CatalogService {
         fail_if_any(problems)?;
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal, &PRICES_WRITE)?,
+            None => principal.default_unit(&PRICES_WRITE)?,
         };
         if input.audience == "consumer" {
             self.check_consumer_rules(tenant, org, input.currency, input.tax_inclusive).await?;

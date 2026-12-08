@@ -13,6 +13,7 @@ mod category_pages;
 mod collections;
 mod config;
 mod copywriting;
+mod cross_tenant;
 mod derived;
 mod digital;
 mod digital_access;
@@ -166,6 +167,7 @@ impl Module for CatalogModule {
         .body_limits([BodyLimit::post("/imports", transfers::MAX_IMPORT_BYTES)])
         // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`.
         .relocation(relocation::relocation())
+        .cross_tenant(cross_tenant::ALL)
         .unstable(|unstable| unstable.blocks(blocks::all()))
     }
 
@@ -187,7 +189,7 @@ impl Module for CatalogModule {
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>().ok(),
             config,
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             control: context.kernel()?,
             jobs: context.kernel()?,
             organizations: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),

@@ -601,8 +601,8 @@ impl JobHandler for ScheduledPrices {
         // Job hệ thống quét cả database (handle mọi khách) tìm dòng giá vừa bắt đầu / hết hạn; `GROUP BY` thay cho
         // `DISTINCT`. Mỗi khách sau đó dựng lại trên handle của chính khách đó.
         let rows: Vec<(TenantKey, Uuid)> = job
-            .all_tenants("prices starting or ending this minute, every tenant")
-            .read()
+            .sweep_all_tenants(&crate::cross_tenant::SCHEDULED_PRICES)?
+            .read_latest()
             .find::<PriceRow>()
             .filter(
                 Cond::any()
@@ -627,7 +627,14 @@ impl JobHandler for ScheduledPrices {
             by_tenant.entry(tenant.as_uuid()).or_default().push(variant);
         }
         for (tenant, variants) in by_tenant {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self
+                .0
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant),
+                    &crate::cross_tenant::SCHEDULED_PRICES,
+                )
+                .await?;
             for chunk in variants.chunks(crate::api::MAX_IDS) {
                 let transaction = tenant.db().begin_write().await?;
                 let event = crate::events::PriceEffective(autoxide_kernel::event::Change::created(
@@ -671,8 +678,15 @@ struct RebuildTask(Arc<CatalogService>);
 impl TaskRun for RebuildTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let tenant = match args.get("tenant") {
-            Some(slug) => self.0.databases.tenant_by_slug(slug).await?,
-            None => self.0.databases.default_tenant(),
+            Some(slug) => {
+                self.0
+                    .tenants
+                    .open_tenant_by_slug(slug, &crate::cross_tenant::REBUILD_STOREFRONT_TASK)
+                    .await?
+            }
+            None => {
+                self.0.tenants.platform_tenant(&crate::cross_tenant::REBUILD_STOREFRONT_TASK)?
+            }
         };
         let done = self.0.rebuild_storefront(&tenant).await?;
         Ok(format!("Rebuilt the storefront of {done} products of tenant `{}`.", tenant.slug()))

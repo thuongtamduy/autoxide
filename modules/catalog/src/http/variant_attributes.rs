@@ -103,7 +103,7 @@ async fn get_variant_attributes(
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<VariantAttributeResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.get_variant_attributes(&tenant, &principal, id, &page).await?;
     Ok(rows.map(Into::into))
@@ -139,7 +139,7 @@ async fn put_variant_attributes(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<VariantAttributesRequest>,
 ) -> Result<Data<Vec<VariantAttributeResponse>>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let values = input
         .attributes
         .into_iter()

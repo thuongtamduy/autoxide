@@ -30,7 +30,7 @@ use crate::permissions::PRODUCTS_WRITE;
 use crate::product_parts::MediaInput;
 use crate::products::{NewProduct, TextInput};
 use crate::restrictions::AttributeValueInput;
-use crate::service::{AI_FEATURE, CatalogService, default_org, fail_if_any, now};
+use crate::service::{AI_FEATURE, CatalogService, fail_if_any, now};
 use crate::variants::NewVariant;
 
 /// Kind của job.
@@ -102,7 +102,7 @@ impl CatalogService {
         principal: &Principal,
         input: NewImageDraft,
     ) -> Result<ImageDraftRow, Error> {
-        principal.require(&PRODUCTS_WRITE)?;
+        principal.may_attempt(&PRODUCTS_WRITE)?;
         self.require_feature(tenant, &AI_FEATURE).await?;
         let model = self.text_model.clone().ok_or_else(images_unavailable)?;
         model.ready()?;
@@ -158,16 +158,17 @@ impl CatalogService {
         let org = match input.org_id {
             Some(org) => {
                 // Nút của nháp phải là nút của khách, trong phạm vi người gọi (PT-8).
+                // Lệnh ghi (tạo nháp của người gọi) kiểm sớm trước phần tốn kém.
                 principal
-                    .require_at(
+                    .require_write_at_unlocked(
                         &tenant.db().read(),
                         &PRODUCTS_WRITE,
-                        OrgTarget::new(OrgId::from_uuid(org), None),
+                        OrgTarget::owned(OrgId::from_uuid(org), Some(principal.user_id())),
                     )
                     .await?;
                 org
             }
-            None => default_org(tenant, principal, &PRODUCTS_WRITE)?.as_uuid(),
+            None => principal.default_unit(&PRODUCTS_WRITE)?.as_uuid(),
         };
         let id = Uuid::now_v7();
         let row = ImageDraftRow {
@@ -203,7 +204,7 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ImageDraftRow, Error> {
-        principal.require(&PRODUCTS_WRITE)?;
+        principal.may_attempt(&PRODUCTS_WRITE)?;
         tenant
             .db()
             .read()

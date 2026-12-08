@@ -187,7 +187,7 @@ async fn list_assets(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<AssetResponse>, Error> {
-    principal.require(&crate::permissions::PRODUCTS_READ)?;
+    principal.may_attempt(&crate::permissions::PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_assets(&tenant, &principal, id, &page).await?;
     Ok(rows.map(AssetResponse::from))

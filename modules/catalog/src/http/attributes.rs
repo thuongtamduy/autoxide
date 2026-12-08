@@ -124,7 +124,7 @@ async fn list_attributes(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<AttributeResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_attributes_page(&tenant, &page).await?;
     Ok(rows.map(AttributeResponse::from))
@@ -353,7 +353,7 @@ async fn get_category_attributes(
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<CategoryAttributeDto>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.category_attributes_page(&tenant, id, &page).await?;
     Ok(rows.map(Into::into))
@@ -432,7 +432,7 @@ async fn get_category_restrictions(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<RestrictionsDto>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     Ok(Data {
         data: RestrictionsDto { rule_codes: service.category_restrictions(&tenant, id).await? },
     })
@@ -531,7 +531,7 @@ async fn list_restriction_rules(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<RestrictionRuleResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.restriction_rules(&page).await?;
     Ok(rows.map(Into::into))
@@ -606,7 +606,7 @@ async fn get_product_attributes(
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<StoredValueResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.get_product_attributes(&tenant, &principal, id, &page).await?;
     Ok(rows.map(Into::into))
@@ -638,7 +638,7 @@ async fn put_product_attributes(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ProductAttributesRequest>,
 ) -> Result<Data<Vec<StoredValueResponse>>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let values = input
         .attributes
         .into_iter()
@@ -705,7 +705,7 @@ async fn list_product_documents(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<DocumentResponse>, Error> {
-    principal.require(&DOCUMENTS_MANAGE)?;
+    principal.may_attempt(&DOCUMENTS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_documents(&tenant, &principal, id, &page).await?;
     Ok(rows.map(Into::into))
@@ -752,7 +752,7 @@ async fn add_product_document(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CreateDocumentRequest>,
 ) -> Result<Created<DocumentResponse>, Error> {
-    principal.require(&DOCUMENTS_MANAGE)?;
+    principal.may_attempt(&DOCUMENTS_MANAGE)?;
     let input = NewDocument {
         document_type: input.document_type,
         number: input.number,
@@ -790,7 +790,7 @@ async fn delete_product_document(
     principal: Principal,
     Path((id, document_id)): Path<(Uuid, Uuid)>,
 ) -> Result<NoContent, Error> {
-    principal.require(&DOCUMENTS_MANAGE)?;
+    principal.may_attempt(&DOCUMENTS_MANAGE)?;
     service.delete_document(&tenant, &principal, id, document_id).await?;
     Ok(NoContent)
 }
@@ -837,7 +837,7 @@ async fn count_products(
     Query(query): Query<CountsQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<CountResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let group_by = query.group_by.unwrap_or_else(|| "status".to_owned());
     let counts = service.count_products(&tenant, &principal, &group_by, &page).await?;

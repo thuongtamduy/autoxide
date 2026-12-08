@@ -610,7 +610,7 @@ impl CatalogService {
         principal: &Principal,
         row: &TransferRow,
     ) -> Result<Outcome, Error> {
-        principal.require(&PRODUCTS_READ)?;
+        principal.may_attempt(&PRODUCTS_READ)?;
         let db = tenant.db();
         let read = db.read();
         let header: Vec<String> = COLUMNS.iter().map(|name| (*name).to_owned()).collect();
@@ -789,8 +789,8 @@ impl JobHandler for Cleanup {
         // Việc nền quét mọi khách của database (handle mọi khách, rà soát bảo mật 2026-11); mỗi file xoá và mỗi dòng
         // ghi lại trên handle của chính khách đó.
         let rows = job
-            .all_tenants("transfer files past retention, every tenant")
-            .read()
+            .sweep_all_tenants(&crate::cross_tenant::TRANSFER_CLEANUP)?
+            .read_latest()
             .find::<TransferRow>()
             .filter(TransferRow::CREATED_AT.lt(before))
             .filter(TransferRow::FILE_KEY.is_not_null())
@@ -798,8 +798,14 @@ impl JobHandler for Cleanup {
             .all()
             .await?;
         for row in rows {
-            let tenant =
-                self.0.databases.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
+            let tenant = self
+                .0
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(row.tenant_id.as_uuid()),
+                    &crate::cross_tenant::TRANSFER_CLEANUP,
+                )
+                .await?;
             if let Some(key) = &row.file_key {
                 TenantStorage::new(storage.clone(), &tenant).delete(key).await?;
             }

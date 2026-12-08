@@ -16,9 +16,6 @@ scoped-legacy 1 crates/kernel/src/ops/work.rs
 scoped-legacy 1 modules/bookings/src/listing.rs
 scoped-legacy 4 modules/bookings/src/permissions.rs
 scoped-legacy 2 modules/bookings/src/service.rs
-scoped-legacy 1 modules/catalog/src/from_images.rs
-scoped-legacy 9 modules/catalog/src/permissions.rs
-scoped-legacy 2 modules/catalog/src/service.rs
 scoped-legacy 1 modules/compliance/src/cases/respond.rs
 scoped-legacy 2 modules/compliance/src/kyc.rs
 scoped-legacy 2 modules/compliance/src/legal.rs

@@ -97,7 +97,7 @@ async fn create_suggestion(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SuggestionRequest>,
 ) -> Result<Created<SuggestionResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let row = service.suggest_copy(&tenant, &principal, id, &input.locale).await?;
     let response = SuggestionResponse::from(row);
     Ok(Created::new(format!("/catalog/suggestions/{}", response.id), response))
@@ -129,7 +129,7 @@ async fn apply_suggestion(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SuggestionResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let row = service.apply_suggestion(&tenant, &principal, id).await?;
     Ok(Data { data: SuggestionResponse::from(row) })
 }
@@ -157,7 +157,7 @@ async fn discard_suggestion(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SuggestionResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let row = service.discard_suggestion(&tenant, &principal, id).await?;
     Ok(Data { data: SuggestionResponse::from(row) })
 }

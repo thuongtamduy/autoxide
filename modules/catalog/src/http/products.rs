@@ -126,7 +126,7 @@ async fn list_products(
     Query(query): Query<ProductsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ProductListItem>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service.list_products(&tenant, &principal, &query.filter()?, &page).await?;
     Ok(found.map(ProductListItem::from))
@@ -149,7 +149,7 @@ async fn list_products(
         (status = 403, description = "Missing `catalog.products.write` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or not active (`org_frozen`), or the plan limit is reached (`limit_exceeded`).", body = Problem),
         (status = 404, description = "A category does not exist; code `catalog.category_not_found`.", body = Problem),
         (status = 409, description = "The SKU (`catalog.sku_taken`), barcode (`catalog.barcode_taken`) or slug (`catalog.slug_taken`) is used already.", body = Problem),
-        (status = 422, description = "A value is invalid (see `errors`), the language is not configured (`catalog.unsupported_locale`), or you work in several units and gave no `org_id` (`catalog.org_required`).", body = Problem),
+        (status = 422, description = "A value is invalid (see `errors`), the language is not configured (`catalog.unsupported_locale`), or you work in several units and gave no `org_id` (`org_required`).", body = Problem),
     )
 )]
 async fn create_product(
@@ -158,7 +158,7 @@ async fn create_product(
     principal: Principal,
     ValidJson(input): ValidJson<CreateProductRequest>,
 ) -> Result<Created<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let input = NewProduct {
         org_id: input.org_id,
         kind: input.kind.into(),
@@ -199,7 +199,7 @@ async fn get_product(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     Ok(tagged(service.get_product(&tenant, &principal, id).await?.into()))
 }
 
@@ -230,7 +230,7 @@ async fn update_product(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateProductRequest>,
 ) -> Result<Tagged<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let changes = ProductChanges {
         tax_category: input.tax_category,
         warranty_months: input.warranty_months,
@@ -269,7 +269,7 @@ async fn delete_product(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     service.delete_product(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -313,7 +313,7 @@ async fn set_product_status(
     if_match: IfMatch,
     ValidJson(input): ValidJson<StatusRequest>,
 ) -> Result<Tagged<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_PUBLISH)?;
+    principal.may_attempt(&PRODUCTS_PUBLISH)?;
     let expected = if_match.expected()?;
     let product =
         service.set_status(&tenant, &principal, id, input.status.into(), expected).await?;
@@ -347,7 +347,7 @@ async fn put_product_translation(
     Path((id, locale)): Path<(Uuid, String)>,
     ValidJson(input): ValidJson<TextRequest>,
 ) -> Result<Data<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let product = service.put_translation(&tenant, &principal, id, &locale, input.into()).await?;
     Ok(Data { data: product.into() })
 }
@@ -379,7 +379,7 @@ async fn delete_product_translation(
     principal: Principal,
     Path((id, locale)): Path<(Uuid, String)>,
 ) -> Result<Data<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     Ok(Data { data: service.delete_translation(&tenant, &principal, id, &locale).await?.into() })
 }
 
@@ -419,7 +419,7 @@ async fn put_product_options(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<OptionsRequest>,
 ) -> Result<Data<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let options = input
         .options
         .into_iter()
@@ -470,7 +470,7 @@ async fn put_product_categories(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CategoriesRequest>,
 ) -> Result<Data<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let product = service.put_categories(&tenant, &principal, id, input.category_ids).await?;
     Ok(Data { data: product.into() })
 }
@@ -510,7 +510,7 @@ async fn put_product_media(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<MediaRequest>,
 ) -> Result<Data<ProductResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let items = input
         .media
         .into_iter()
@@ -550,7 +550,7 @@ async fn create_variant(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<VariantRequest>,
 ) -> Result<Created<VariantResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let row = service.create_variant(&tenant, &principal, id, input.into()).await?;
     Ok(Created::new(format!("/catalog/variants/{}", row.id), VariantResponse::from(&row)))
 }
@@ -584,7 +584,7 @@ async fn find_variants(
     principal: Principal,
     Query(query): Query<VariantsQuery>,
 ) -> Result<Data<Vec<VariantResponse>>, Error> {
-    principal.require(&PRODUCTS_READ)?;
+    principal.may_attempt(&PRODUCTS_READ)?;
     let rows = service.find_variants_by_code(&tenant, &principal, &query.code).await?;
     Ok(Data { data: rows.iter().map(VariantResponse::from).collect() })
 }
@@ -709,7 +709,7 @@ async fn update_variant(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateVariantRequest>,
 ) -> Result<Tagged<VariantResponse>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let expected = if_match.expected()?;
     let row = service.update_variant(&tenant, &principal, id, input.into(), expected).await?;
     Ok(Tagged { version: row.updated_at, data: VariantResponse::from(&row) })
@@ -743,7 +743,7 @@ async fn delete_variant(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     service.delete_variant(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -783,7 +783,7 @@ async fn put_variant_components(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ComponentsRequest>,
 ) -> Result<Data<Vec<ComponentDto>>, Error> {
-    principal.require(&PRODUCTS_WRITE)?;
+    principal.may_attempt(&PRODUCTS_WRITE)?;
     let components = input.components.into_iter().map(Into::into).collect();
     let saved = service.put_components(&tenant, &principal, id, components).await?;
     Ok(Data { data: saved.into_iter().map(ComponentDto::from).collect() })

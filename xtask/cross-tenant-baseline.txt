@@ -17,6 +17,14 @@ auth.seal_totp
 auth.support
 automations.prune
 automations.tick
+catalog.load_rules_task
+catalog.rebuild_storefront_task
+catalog.refresh_readiness
+catalog.refresh_sales
+catalog.rules_pack_refresh
+catalog.scheduled_prices
+catalog.seller_kyc_sweep
+catalog.transfer_cleanup
 compliance.kyc_pending_attempts
 idempotency.cleanup
 invoices.poll_submitting
