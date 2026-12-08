@@ -67,6 +67,7 @@ pub(crate) async fn events(database: &Database) -> Vec<String> {
 }
 
 mod agent;
+mod ai_requester;
 mod banners;
 mod bao_mat;
 mod dormant;
