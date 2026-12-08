@@ -58,6 +58,8 @@ pub(crate) struct Opening {
     pub reference: Option<String>,
     pub follow_up_of: Option<Uuid>,
     pub locale: Option<String>,
+    /// Người được giao ngay lúc tạo (nhân viên chỉ có độ sâu `own` mở phiếu thay người mua); `None`: theo quy tắc.
+    pub assignee: Option<Uuid>,
 }
 
 /// Phiếu vừa tạo, kèm token xem phiếu (chỉ khách vãng lai, chỉ lần tạo đầu).
@@ -175,7 +177,7 @@ impl SupportService {
             resolution: None,
             subject: subject.clone(),
             channel: opening.channel.as_str().to_owned(),
-            assignee_user_id: None,
+            assignee_user_id: opening.assignee,
             team_id: None,
             first_response_due_at: first_due,
             resolve_due_at: resolve_due,
@@ -291,10 +293,26 @@ impl SupportService {
         principal: &autoxide_kernel::access::Principal,
         opening: Opening,
     ) -> Result<Opened, Error> {
+        use autoxide_kernel::access::OrgTarget;
         let org =
             OrgId::from_uuid(opening.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
-        let target = autoxide_kernel::access::OrgTarget::unowned(org);
-        principal.require_write_at_unlocked(&tenant.db().read(), &TICKETS_REPLY, target).await?;
+        let read = tenant.db().read();
+        let mut opening = opening;
+        // Phiếu thuộc người được giao: phiếu chưa giao cần độ sâu `unit` trở lên. Người chỉ có độ sâu `own` vẫn mở
+        // được, nhưng phiếu giao cho chính họ — không thì họ không đọc / trả lời lại được phiếu mình vừa mở.
+        match principal
+            .require_write_at_unlocked(&read, &TICKETS_REPLY, OrgTarget::owned(org, None))
+            .await
+        {
+            Ok(()) => {}
+            Err(error) if error.code() == "org_out_of_scope" => {
+                let me = principal.user_id();
+                let mine = OrgTarget::owned(org, Some(me));
+                principal.require_write_at_unlocked(&read, &TICKETS_REPLY, mine).await?;
+                opening.assignee = Some(me);
+            }
+            Err(error) => return Err(error),
+        }
         self.open_ticket(tenant, Actor::from(principal), None, opening, None).await
     }
 

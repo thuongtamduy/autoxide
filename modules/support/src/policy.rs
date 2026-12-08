@@ -200,6 +200,22 @@ pub(crate) struct Effective {
 
 impl SupportService {
     /// Chính sách đang hiệu lực ở nút `org` (của nút, của tổ tiên gần nhất, hay mặc định), kèm múi giờ của nút.
+    /// Chính sách của nút `org` cho nhân viên: cần `support.settings.manage` hay `support.tickets.reply` phủ nút đó
+    /// (ngoài phạm vi: `org_out_of_scope`).
+    pub(crate) async fn policy_for(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        org: Uuid,
+    ) -> Result<Effective, Error> {
+        let read = tenant.db().read();
+        let target = OrgTarget::unowned(OrgId::from_uuid(org));
+        if principal.require_at(&read, &SETTINGS_MANAGE, target).await.is_err() {
+            principal.require_at(&read, &crate::permissions::TICKETS_REPLY, target).await?;
+        }
+        self.policy(tenant, org).await
+    }
+
     pub(crate) async fn policy(
         &self,
         tenant: &TenantContext,

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
-use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
@@ -112,16 +112,7 @@ impl SupportService {
         let mut marked = 0;
         for before in rows {
             let transaction = tenant.db().begin_write().await?;
-            let updated = transaction
-                .update::<Ticket>()
-                .set(Ticket::BREACHED, true)
-                .filter(Ticket::ID.eq(before.id))
-                .filter(Ticket::BREACHED.eq(false))
-                // Phiếu vừa được giải quyết / đóng giữa lúc đọc và lúc ghi thì không còn "quá hạn".
-                .filter(Ticket::STATUS.eq(before.status.clone()))
-                .exec()
-                .await?;
-            if updated == 0 {
+            if !claim_breach(&transaction, &before).await? {
                 transaction.rollback().await?;
                 continue;
             }
@@ -214,6 +205,20 @@ impl SupportService {
         transaction.commit().await?;
         Ok(true)
     }
+}
+
+/// Đánh dấu quá hạn phiếu `before` (ảnh đọc trước đó) nếu nó vẫn chưa bị đánh dấu VÀ vẫn ở trạng thái đã đọc: phiếu
+/// vừa được giải quyết / đóng giữa lúc đọc và lúc ghi thì không còn "quá hạn". `true` khi đã đánh dấu.
+pub(crate) async fn claim_breach(transaction: &TenantTx, before: &Ticket) -> Result<bool, Error> {
+    let updated = transaction
+        .update::<Ticket>()
+        .set(Ticket::BREACHED, true)
+        .filter(Ticket::ID.eq(before.id))
+        .filter(Ticket::BREACHED.eq(false))
+        .filter(Ticket::STATUS.eq(before.status.clone()))
+        .exec()
+        .await?;
+    Ok(updated == 1)
 }
 
 /// Phiếu `solved` đã quá `auto_close_days` ngày của chính sách lúc `at`.

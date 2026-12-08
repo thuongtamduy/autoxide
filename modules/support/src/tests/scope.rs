@@ -66,6 +66,8 @@ async fn tree_app(test: &TestDatabase) -> (Harness, Tree) {
         ("ben", staff(0x52, tree.a, Scope::Subtree, &[READ, REPLY])),
         // Ở nhóm nhưng chỉ đọc: không bao giờ được giao.
         ("cat", staff(0x53, tree.a, Scope::Subtree, &[READ])),
+        // Độ sâu `own`: chỉ phiếu giao cho mình.
+        ("own", staff(0x60, tree.a, Scope::Own, &[READ, REPLY])),
     ];
     let directory: HashMap<Uuid, Principal> =
         people.iter().map(|(_, principal)| (principal.user_id(), principal.clone())).collect();
@@ -392,6 +394,79 @@ async fn quy_tac_phan_luong_phan_trang_theo_thu_tu_thu() {
             call(app, "GET", &format!("/routing-rules?org_id={org}&limit=201"), "boss", None).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["errors"][0]["field"], "limit");
+    })
+    .await
+    .unwrap();
+}
+
+/// Phiếu thuộc người được giao: độ sâu `own` không mở được phiếu chưa giao (như danh sách), giao cho mình thì được.
+#[tokio::test]
+async fn do_sau_own_khong_mo_phieu_chua_giao() {
+    TestDatabase::run(async |test| {
+        let (harness, tree) = tree_app(test).await;
+        let app = &harness.app;
+        let id = open_at(app, tree.a, "shop-a").await;
+        let (status, _) = call(app, "GET", &format!("/tickets/{id}"), "own", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, body) = call(
+            app,
+            "PATCH",
+            &format!("/tickets/{id}"),
+            "boss",
+            Some(json!({"assignee_user_id": Uuid::from_u128(0x60)})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(app, "GET", &format!("/tickets/{id}"), "own", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân viên chỉ có độ sâu `own` mở phiếu thay người mua: phiếu giao cho chính họ, nên họ đọc lại được.
+#[tokio::test]
+async fn do_sau_own_mo_phieu_ho_thi_phieu_giao_cho_minh() {
+    TestDatabase::run(async |test| {
+        let (harness, tree) = tree_app(test).await;
+        let app = &harness.app;
+        let body = json!({"org_id": tree.a.as_uuid(), "requester": {"email": "k@example.com"},
+                          "category": "order", "subject": "Gọi điện", "body": "Khách hỏi."});
+        let (status, opened) = call(app, "POST", "/tickets", "own", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        assert_eq!(opened["data"]["assignee_user_id"], json!(Uuid::from_u128(0x60)));
+        let id = opened["data"]["id"].as_str().unwrap();
+        let (status, _) = call(app, "GET", &format!("/tickets/{id}"), "own", None).await;
+        assert_eq!(status, StatusCode::OK);
+        // Người có độ sâu nhánh mở hộ: phiếu chưa giao, theo quy tắc.
+        let body = json!({"org_id": tree.a.as_uuid(), "requester": {"email": "k@example.com"},
+                          "category": "order", "subject": "Gọi lại", "body": "Khách hỏi."});
+        let (status, opened) = call(app, "POST", "/tickets", "north", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        assert_eq!(opened["data"]["assignee_user_id"], json!(null));
+    })
+    .await
+    .unwrap();
+}
+
+/// Chính sách của một nút chỉ đọc được khi quyền phủ nút đó.
+#[tokio::test]
+async fn chinh_sach_doc_theo_nut() {
+    TestDatabase::run(async |test| {
+        let (harness, tree) = tree_app(test).await;
+        let app = &harness.app;
+        let get = |org: OrgId| format!("/policies/{}", org.as_uuid());
+        let (status, body) = call(app, "GET", &get(tree.a), "north", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        for org in [tree.b, root_of(DEFAULT_TENANT)] {
+            let (status, problem) = call(app, "GET", &get(org), "north", None).await;
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_out_of_scope"))
+            );
+        }
+        let (status, _) = call(app, "GET", &get(tree.b), "boss", None).await;
+        assert_eq!(status, StatusCode::OK);
     })
     .await
     .unwrap();

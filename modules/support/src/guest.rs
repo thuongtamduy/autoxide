@@ -83,6 +83,7 @@ impl SupportService {
                 reference: None,
                 follow_up_of: input.follow_up_of,
                 locale: input.locale,
+                assignee: None,
             };
             let actor = Actor::from(principal);
             return self.open_ticket(tenant, actor, Some(principal.user_id()), opening, None).await;
@@ -136,6 +137,7 @@ impl SupportService {
             reference: None,
             follow_up_of: input.follow_up_of,
             locale: input.locale,
+            assignee: None,
         };
         if let Verdict::Discard { reason } = &checked.verdict {
             // Bỏ đi, không lưu gì; người gửi vẫn được trả lời như thường (không dạy bot cách né).
