@@ -1867,3 +1867,25 @@
     UNIQUE index content_redirects_path_unique (tenant_id, org_id, locale, from_path)
     index content_redirects_target_idx (tenant_id, to_entry_id)
     index content_redirects_tenant_list_idx (tenant_id, id)
+
+## m0039_translation_principal
+~ table content_translation_requests
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column source_entry_id uuid_text NOT NULL
+    column source_revision_id uuid_text NOT NULL
+    column target_locale varchar(35) NOT NULL
+    column target_entry_id uuid_text NULL
+    column target_updated_at timestamp_with_timezone_text NULL
+    column status varchar(16) NOT NULL
+    column active_key varchar(80) NULL
+    column error_code varchar(80) NULL
+    column result_entry_id uuid_text NULL
+    column created_by uuid_text NULL
+    column created_by_api_key_id uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column principal text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index content_translation_requests_active_unique (tenant_id, active_key)
+    index content_translation_requests_source_idx (tenant_id, source_entry_id, id)

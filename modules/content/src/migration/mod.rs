@@ -31,6 +31,7 @@ mod m0035_list_indexes;
 pub(crate) mod m0036_word_index;
 mod m0037_drop_old_menus;
 mod m0038_redirect_org;
+mod m0039_translation_principal;
 #[cfg(test)]
 mod tests;
 
@@ -223,5 +224,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         // Chuyển hướng riêng theo website: `org_id` vào khoá unique của đường dẫn cũ.
         Box::new(m0038_redirect_org::Migration),
+        // Bản chụp quyền của người yêu cầu dịch: job dịch chạy bằng quyền đó.
+        Box::new(m0039_translation_principal::Migration),
     ]
 }

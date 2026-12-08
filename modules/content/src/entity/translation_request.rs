@@ -30,6 +30,9 @@ pub(crate) struct TranslationRequestRow {
     pub result_entry_id: Option<Uuid>,
     pub created_by: Option<Uuid>,
     pub created_by_api_key_id: Option<Uuid>,
+    /// Bản chụp quyền của người yêu cầu (JSON của `PrincipalSnapshot`): job chạy bằng quyền hiện tại của họ giới hạn
+    /// bởi nó. `NULL` (dòng có trước cột này): không chạy thay ai.
+    pub principal: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
