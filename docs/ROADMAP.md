@@ -345,7 +345,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
-- [ ] **(Sau 1.0, 03/12)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
+- [ ] **(Chuyển lên trước 1.0 — G22 mục 3)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
       mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
       `SalePriceSource` khi có module cài nó
 - [x] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
@@ -462,9 +462,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         Luật Dược
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
-- [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
+- [ ] LG-5 code (**chuyển lên trước 1.0 — G22 mục 4**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
       người đồng ý thay (vai, quan hệ) — cần người có chuyên môn xác nhận điều luật và độ tuổi
-- [ ] LG-6 code (**sau 1.0**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
+- [ ] LG-6 code (**chuyển lên trước 1.0 — G22 mục 5**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
       đang chạy (ai, mail, SMS, lưu trữ); sổ xử lý gộp tự động; `doctor` cảnh báo bên nhận ngoài Việt Nam
 - [ ] LG-8 code (**sau 1.0**, cùng module sàn): phát `TaxWithheld` khi chi trả cho hộ kinh doanh, lập
       `withholding_certificate`, dữ liệu tờ khai khấu trừ thay
@@ -580,7 +580,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         nhánh do nhân sự nền tảng / người được uỷ quyền tạo tự dừng ngay; sửa mô tả endpoint nhánh đòi đủ `stream_permission`;
         production sau proxy không đặt `AUTOXIDE_HTTP_PUBLIC_URL` vẫn chạy không cần `AUTOXIDE_SECRET_KEY`
   - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
-        không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
+        không checkpoint (chuyển lên trước 1.0 — G22 mục 1); neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
         (sau 1.0), máy chủ không mã hoá bản sao lưu
   - [x] Rủi ro thấp (0489bd34e, 05/12): KYC và dọn client OAuth đã đúng (thêm test); `Sealer::open` và URL nơi đặt từ chối
         chữ trơn; bản xuất bỏ mọi giá trị `sealed:` dù cột tên gì; `return_url` bị từ chối đã sửa ở 4fb9b3cb;
@@ -970,6 +970,26 @@ Kernel và vận hành:
 - [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
       ghim 0.23.46), ghi `docs/DECISIONS.md`
 
+### G22 — Mang lên trước 1.0 (chủ dự án 08/12/2026)
+
+Các mục từng ghi "sau 1.0". Lý do mang lên: sau 1.0 thì thành thay đổi phá vỡ (định dạng dữ liệu, hợp đồng Rust),
+hoặc là yêu cầu của luật dữ liệu cá nhân mà lý do hoãn cũ ("chờ người có chuyên môn pháp lý") không còn đúng luật
+CLAUDE.md. Chặn 1.0.
+
+- [ ] 1. Chuỗi băm sổ cái có khoá: `modules/ledger/src/chain.rs` đổi SHA-256 trơn sang băm có khoá (khoá dẫn từ khoá gốc
+      theo khách) kèm số phiên bản thuật toán trong từng dòng, checkpoint định kỳ; migration chuyển chuỗi cũ (niêm lại
+      hay giữ phiên bản cũ đọc được); `doctor` kiểm cả hai phiên bản (tiền, bảo mật — kiểm độc lập)
+- [ ] 2. Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
+      động); đổi hợp đồng `PhoneCodes` của `auth` theo thiết kế đã chọn (bảo mật — kiểm độc lập)
+- [ ] 3. `catalog`: `CatalogExtensions::set_listing_gate` thôi giữ `Arc` trong `OnceLock` của service; chuyển sang
+      `provide` + `later` như `SalePriceSource`, có test module giả cắm cổng mà `e2e::runtime_close` vẫn xanh
+- [ ] 4. LG-5 dữ liệu trẻ em: tra văn bản gốc (Luật Bảo vệ dữ liệu cá nhân, nghị định hướng dẫn, NĐ 147/2024 sửa đổi)
+      → ghi căn cứ và độ tuổi vào `docs/DECISIONS.md` ("do AI rà <ngày>"); rồi code: cấu hình theo khách "dịch vụ hướng
+      tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi người đồng ý thay (vai, quan hệ) (pháp lý — kiểm độc lập)
+- [ ] 5. LG-6 chuyển dữ liệu ra nước ngoài: tra văn bản gốc → căn cứ ở `docs/DECISIONS.md`; rồi code:
+      `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình đang chạy (ai, mail, SMS, lưu
+      trữ), sổ xử lý gộp tự động, `doctor` cảnh báo bên nhận ngoài Việt Nam (pháp lý — kiểm độc lập)
+
 ## Giai đoạn A — Hợp đồng và nền lõi
 
 Xong cả giai đoạn (33–37, 40): xem [`roadmap/done.md`](roadmap/done.md).
@@ -1184,7 +1204,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         trần chung là setting riêng thay cho 5×; số mã mỗi giờ theo cặp (số, client); client đã đăng nhập bằng số không
         bị trần "mọi client" khoá
 
-  - [ ] **(Sau 1.0, 03/12)** Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
+  - [ ] **(Chuyển lên trước 1.0 — G22 mục 2)** Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
         động đổi địa chỉ) — cần đổi hợp đồng `PhoneCodes` của `auth` (rủi ro còn lại).
         Đã chọn thiết kế, chưa làm.
   - [x] PT-13, PT-14: lớp kiểm permission chung của kernel đọc `x-permissions` (403 trước validation / ETag / tra bản
