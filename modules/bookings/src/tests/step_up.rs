@@ -13,7 +13,7 @@ use super::{app_with, call};
 async fn quyen_rong_can_xac_nhan_lai_thi_hoi_khong_roi_xuong_quyen_hep() {
     TestDatabase::run(async |test| {
         let permissions = ["bookings.manage".to_owned(), "bookings.staff".to_owned()];
-        let step_up = StepUp::new(None, std::time::Duration::from_secs(900))
+        let step_up = StepUp::new(None, autoxide_kernel::time::Duration::from_mins(15))
             .with_marked(["bookings.manage".to_owned()]);
         let stale = Principal::new(Uuid::from_u128(0x57a1e), permissions).with_step_up(step_up);
         let shop = app_with(test, |builder| builder.principal("stale", stale)).await;

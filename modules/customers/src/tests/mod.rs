@@ -599,7 +599,7 @@ fn stale_segments() -> Principal {
     use autoxide_kernel::unstable::access::StepUp;
 
     let permissions = ["customers.segments.manage".to_owned(), "customers.read".to_owned()];
-    let step_up = StepUp::new(None, std::time::Duration::from_secs(900))
+    let step_up = StepUp::new(None, autoxide_kernel::time::Duration::from_mins(15))
         .with_marked(["customers.segments.manage".to_owned()]);
     Principal::new(Uuid::from_u128(4), permissions).with_step_up(step_up)
 }
