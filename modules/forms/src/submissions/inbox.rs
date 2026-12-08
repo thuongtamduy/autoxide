@@ -101,6 +101,11 @@ pub(crate) fn export_file_name(form: &Form) -> String {
     format!("{}-submissions.csv", form.row.key)
 }
 
+/// Nút của bài gửi `found` cho luật ghi: nút của form, form của cả khách thì gốc của khách.
+fn write_target(tenant: &TenantContext, found: &Submission) -> OrgTarget {
+    OrgTarget::unowned(found.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid))
+}
+
 pub(crate) fn summary(
     row: &submission::Model,
     form_key: &str,
@@ -319,6 +324,10 @@ impl FormsService {
         }
         row.updated_at = now;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: luật ghi ở nút của form, trong transaction (nút đang khoá → `org_frozen`).
+        principal
+            .require_write_at(&transaction, &FORMS_REVIEW, write_target(tenant, &before))
+            .await?;
         let after = transaction
             .update::<submission::Model>()
             .set(submission::Model::STATUS, row.status.clone())
@@ -371,6 +380,10 @@ impl FormsService {
         let before = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_REVIEW, &before).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: luật ghi ở nút của form, trong transaction (nút đang khoá → `org_frozen`).
+        principal
+            .require_write_at(&transaction, &FORMS_REVIEW, write_target(tenant, &before))
+            .await?;
         let deleted = transaction
             .delete::<submission::Model>()
             .filter(submission::Model::ID.eq(id))

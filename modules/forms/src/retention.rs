@@ -3,17 +3,16 @@
 //! `forms.retention_days` của khách, thiếu thì `AUTOXIDE_FORMS_RETENTION_DAYS`; 0 là giữ mãi), xoá dấu vết IP quá
 //! `AUTOXIDE_FORMS_IP_RETENTION_DAYS`, xoá bài "mồ côi" (form của nó không còn — lưới an toàn,
 //! vì không có foreign key), xoá bản xuất CSV quá `AUTOXIDE_FORMS_EXPORT_KEEP_HOURS` (file
-//! trước, dòng sau), và dọn nonce, bộ đếm đã hết hạn. Chạy lại bao nhiêu lần cũng ra
-//! cùng kết quả.
+//! trước, dòng sau), và dọn nonce đã hết hạn (bộ đếm `forms_throttle` do kernel dọn mỗi giờ). Chạy lại bao
+//! nhiêu lần cũng ra cùng kết quả.
 //!
 //! Job theo lịch chạy một lần cho mỗi database (bước 33): việc gắn với form (thời hạn giữ, bản
 //! xuất, event) chạy theo từng khách có dữ liệu trên database đó; xoá dấu vết IP, bài mồ côi,
-//! nonce và bộ đếm quét cả database.
+//! nonce quét cả database.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
@@ -23,7 +22,6 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::throttle::Throttle;
 use uuid::Uuid;
 
 use crate::config::FormsConfig;
@@ -202,12 +200,7 @@ impl Sweep<'_> {
             guard.purge_nonces(&write, "forms").await?;
         }
         write.commit().await?;
-        // Bộ đếm quá một ngày (kernel tự dọn sau 25 giờ; ở đây sớm hơn một giờ), transaction riêng của lượt quét.
-        let write = all.begin_write().await?;
-        Throttle::new("forms", 1, Duration::from_secs(3600))?
-            .purge(&write, now - autoxide_kernel::time::Duration::from_hours(24))
-            .await?;
-        write.commit().await?;
+        // Bảng `forms_throttle` do kernel dọn (lượt dọn hằng giờ của job worker, quá 25 giờ, mỗi lô tự commit).
         if cleaned != Cleaned::default() {
             tracing::info!(
                 spam = cleaned.spam,

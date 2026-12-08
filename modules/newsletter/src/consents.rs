@@ -65,14 +65,17 @@ enum Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// Ghi `state` cho đăng ký `row`, chỉ khi trạng thái chưa đổi từ lúc đọc. Trả số dòng đổi.
+    /// Ghi `state` — đúng việc vừa báo sổ — cho đăng ký `row`, chỉ khi `ledger_state` chưa đổi từ lúc đọc (lượt đồng
+    /// bộ khác chưa ghi đè). Không lọc theo `status`: người dùng đổi trạng thái giữa lúc đọc và lúc báo sổ thì
+    /// `ledger_state` vẫn nói đúng sổ đang giữ gì, nên `needs_sync` của lượt sau thấy lệch và đẩy trạng thái mới (vd
+    /// `unsubscribed` + `granted` → rút). Trả số dòng đổi.
     async fn mark(
         &self,
         tenant: TenantId,
         row: &SubscriptionRow,
         state: &str,
     ) -> Result<u64, Error> {
-        // Cả hai nhánh có cùng bộ lọc: khách + người đăng ký + danh sách + trạng thái đã đọc.
+        // Cả hai nhánh có cùng bộ lọc: khách + người đăng ký + danh sách + `ledger_state` đã đọc.
         macro_rules! run {
             ($transaction:expr) => {{
                 let transaction = $transaction;
@@ -82,7 +85,7 @@ impl Writer<'_> {
                     .filter(SubscriptionRow::TENANT_ID.eq(TenantKey::new(tenant)))
                     .filter(SubscriptionRow::SUBSCRIBER_ID.eq(row.subscriber_id))
                     .filter(SubscriptionRow::LIST_ID.eq(row.list_id))
-                    .filter(SubscriptionRow::STATUS.eq(row.status.clone()))
+                    .filter(SubscriptionRow::LEDGER_STATE.eq(row.ledger_state.clone()))
                     .exec()
                     .await?;
                 transaction.commit().await?;
@@ -117,7 +120,7 @@ fn evidence_of(stored: Option<&str>) -> ConsentEvidence {
 
 impl NewsletterService {
     /// Đồng bộ các đăng ký `rows` (của người có `email`) lên sổ; mỗi dòng xong thì ghi
-    /// `ledger_state` (chỉ khi trạng thái chưa đổi từ lúc đọc).
+    /// `ledger_state` theo đúng việc đã báo sổ (chỉ khi `ledger_state` chưa đổi từ lúc đọc, xem `Writer::mark`).
     async fn push_to_ledger(
         &self,
         writer: Writer<'_>,
@@ -189,8 +192,8 @@ impl NewsletterService {
         if self.consents.is_none() {
             return Ok(0);
         }
-        // Bản vừa commit: trạng thái đọc ở đây được ghi lên sổ đồng ý (bản sao trễ có thể ghi lại một đồng ý vừa bị
-        // huỷ, và `ledger_state` không còn đánh dấu được để sửa).
+        // Bản vừa commit: trạng thái đọc ở đây được báo lên sổ đồng ý (bản sao trễ có thể báo lại một đồng ý vừa bị
+        // huỷ; `mark` ghi nhận việc đó để lượt sau rút, nhưng không báo sai thì hơn).
         let read = all.read_latest();
         let rows = read
             .find::<SubscriptionRow>()

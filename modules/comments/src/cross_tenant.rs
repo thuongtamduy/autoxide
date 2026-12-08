@@ -10,7 +10,7 @@ pub(crate) const CLEANUP: CrossTenant = CrossTenant::new(
     "comments.cleanup",
     "The retention schedule (one job per database, also while the module is turned off) sweeps the comment tables \
      of every tenant: it finds the tenants that have comments, deletes each tenant's expired unpublished comments in \
-     that tenant, and clears old network-address hashes, guest reporter keys, nonces, tokens and counters.",
+     that tenant, and clears old network-address hashes, guest reporter keys, nonces and tokens.",
 );
 
 /// Token trong link của thư (xác minh email, huỷ nhận mail báo trả lời) mang khách của nó: người nhận bấm từ hộp

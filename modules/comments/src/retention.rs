@@ -7,17 +7,16 @@
 //!   cáo vô danh không được thành cách xoá bình luận của người khác; người kiểm duyệt quyết;
 //! - dấu vết IP quá `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS` bị xoá, cả trong khoá người báo của
 //!   khách (`ip:…` thành `expired:<id báo cáo>`);
-//! - nonce, bộ đếm, token đã hết hạn bị dọn.
+//! - nonce, token đã hết hạn bị dọn (bộ đếm `comments_throttle` do kernel dọn mỗi giờ).
 //!
 //! Chạy lại bao nhiêu lần cũng ra cùng kết quả.
 //!
 //! Job theo lịch chạy một lần cho mỗi database (bước 33): bình luận hết hạn (kèm event) dọn theo
-//! từng khách có bình luận trên database đó; xoá dấu vết IP, khoá người báo, nonce, bộ đếm, token
+//! từng khách có bình luận trên database đó; xoá dấu vết IP, khoá người báo, nonce, token
 //! quét cả database.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
-use std::time::Duration;
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
@@ -26,7 +25,6 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
@@ -226,12 +224,7 @@ impl Sweep<'_> {
         }
         self.tokens.purge(&write, now).await?;
         write.commit().await?;
-        // Bộ đếm quá một ngày (kernel tự dọn sau 25 giờ; ở đây sớm hơn một giờ), transaction riêng của lượt quét.
-        let write = all.begin_write().await?;
-        Throttle::new(MODULE, 1, Duration::from_secs(3600))?
-            .purge(&write, now - autoxide_kernel::time::Duration::from_hours(24))
-            .await?;
-        write.commit().await?;
+        // Bảng `comments_throttle` do kernel dọn (lượt dọn hằng giờ của job worker, quá 25 giờ, mỗi lô tự commit).
         if cleaned != Cleaned::default() {
             tracing::info!(
                 deleted = cleaned.deleted,

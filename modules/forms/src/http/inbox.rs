@@ -270,7 +270,7 @@ pub(crate) struct UpdateSubmissionRequest {
     responses(
         (status = 200, description = "The submission after the change.", body = Data<SubmissionResponse>, headers(("ETag" = String, description = "New version of the submission."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.review`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.review` (code `permission_denied`), or the form's unit is not active (code `org_frozen`).", body = Problem),
         (status = 404, description = "No submission has this id; code `forms.submission_not_found`.", body = Problem),
         (status = 412, description = "The submission changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "The status is invalid; see `errors`.", body = Problem),
@@ -304,7 +304,7 @@ pub(crate) async fn update_submission(
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.review`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.review` (code `permission_denied`), or the form's unit is not active (code `org_frozen`).", body = Problem),
         (status = 404, description = "No submission has this id; code `forms.submission_not_found`.", body = Problem),
     )
 )]

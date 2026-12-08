@@ -305,3 +305,49 @@ async fn form_theo_nut_va_nhanh() {
     .await
     .unwrap();
 }
+
+/// Duyệt / xoá bài gửi là lệnh ghi: kiểm luật ghi ở nút của form trong transaction — nút đang khoá thì `org_frozen`,
+/// đọc vẫn được.
+#[tokio::test]
+async fn duyet_xoa_bai_o_nut_dang_khoa_bi_tu_choi() {
+    use autoxide_kernel::access::{Grant, Principal, Scope};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+
+    TestDatabase::run(async |test| {
+        let (service, _, database) = service(test, FormsConfig::default()).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let a = OrgId::from_uuid(Uuid::now_v7());
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let shop_a = Principal::with_grants(
+            Uuid::now_v7(),
+            ["forms.read", "forms.review"]
+                .map(|name| (name.to_owned(), Grant::new(a, Scope::Subtree))),
+        );
+        let mut in_a = contact("shop-a");
+        in_a.org_id = Some(a.as_uuid());
+        service.create_form(&tenant, &admin(), in_a).await.unwrap();
+        let client = visitor("203.0.113.9");
+        let sent = send(&tenant, &service, "shop-a", &client, answers("A", "a@example.com"))
+            .await
+            .unwrap();
+
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, a, false).await.unwrap();
+        write.commit().await.unwrap();
+        let error = service
+            .set_submission_status(&tenant, &shop_a, sent.id, SubmissionStatus::Archived, None)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "org_frozen");
+        let error = service.delete_submission(&tenant, &shop_a, sent.id).await.unwrap_err();
+        assert_eq!(error.code(), "org_frozen");
+        service.get_submission(&tenant, &shop_a, sent.id).await.unwrap();
+        assert_eq!(count(&database).await, 1);
+    })
+    .await
+    .unwrap();
+}

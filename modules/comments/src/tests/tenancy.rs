@@ -116,9 +116,10 @@ async fn hai_khach_cung_dich_cung_ten_khong_dung_nhau_token_mang_khach() {
         assert_eq!(invalid(h.service.verify(None, &forged).await), "comments.link_invalid");
         let unknown = format!("t{}.{}", uuid::Uuid::now_v7().simple(), raw(&their_token));
         assert_eq!(invalid(h.service.verify(None, &unknown).await), "comments.link_invalid");
-        // Tên miền chính (không biết khách của request): mỗi token xác minh đúng khách của nó.
+        // Tên miền chính (không biết khách của request): mỗi token xác minh đúng khách của nó. Request mang khách mặc
+        // định (không từ trang của khách nào) với token của khách kia: vẫn xác minh ở khách kia.
         h.service.verify(None, &my_token).await.unwrap();
-        h.service.verify(None, &their_token).await.unwrap();
+        h.service.verify(Some(&h.tenant), &their_token).await.unwrap();
         for (harness, question) in [(&h, &my_question), (&o, &their_question)] {
             let found = harness.service.find(&harness.tenant, question.comment.row.id).await;
             assert!(found.unwrap().email_verified);

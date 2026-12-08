@@ -250,3 +250,130 @@ async fn backfill_doc_ban_moi_nhat_khong_ghi_dong_y_vua_huy() {
     .await
     .unwrap();
 }
+
+/// Sổ giả: lần `grant` đầu tiên (khi được bật) chạy đúng lúc người dùng huỷ đăng ký — dòng thành `unsubscribed` trước
+/// khi sổ trả lời, như hai request chạy cùng lúc.
+struct UnsubscribeDuringGrant {
+    inner: Arc<FakeConsentLedger>,
+    database: autoxide_kernel::database::Database,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_compliance::api::ConsentLedger for UnsubscribeDuringGrant {
+    async fn grant(
+        &self,
+        tenant: autoxide_kernel::tenancy::TenantId,
+        subject: ConsentSubject,
+        key: ConsentKey,
+        evidence: autoxide_compliance::api::ConsentEvidence,
+        source_ref: &str,
+    ) -> Result<autoxide_compliance::api::Consent, autoxide_kernel::error::Error> {
+        let consent = self.inner.grant(tenant, subject, key, evidence, source_ref).await?;
+        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            let all = autoxide_testkit::all_tenants(&self.database);
+            let write = all.begin_write().await.unwrap();
+            write
+                .update::<crate::entity::SubscriptionRow>()
+                .set(crate::entity::SubscriptionRow::STATUS, "unsubscribed".to_owned())
+                .set(
+                    crate::entity::SubscriptionRow::UNSUBSCRIBED_AT,
+                    Some(autoxide_kernel::time::Timestamp::now()),
+                )
+                .exec()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+        }
+        Ok(consent)
+    }
+
+    async fn withdraw(
+        &self,
+        tenant: autoxide_kernel::tenancy::TenantId,
+        subject: ConsentSubject,
+        key: ConsentKey,
+        source: &str,
+        source_ref: &str,
+    ) -> Result<autoxide_compliance::api::Consent, autoxide_kernel::error::Error> {
+        self.inner.withdraw(tenant, subject, key, source, source_ref).await
+    }
+
+    async fn is_granted(
+        &self,
+        tenant: autoxide_kernel::tenancy::TenantId,
+        subject: &ConsentSubject,
+        key: &ConsentKey,
+    ) -> Result<bool, autoxide_kernel::error::Error> {
+        self.inner.is_granted(tenant, subject, key).await
+    }
+
+    async fn granted_many(
+        &self,
+        tenant: autoxide_kernel::tenancy::TenantId,
+        subjects: &[ConsentSubject],
+        key: &ConsentKey,
+    ) -> Result<Vec<bool>, autoxide_kernel::error::Error> {
+        self.inner.granted_many(tenant, subjects, key).await
+    }
+
+    async fn get(
+        &self,
+        tenant: autoxide_kernel::tenancy::TenantId,
+        consent_id: uuid::Uuid,
+    ) -> Result<Option<autoxide_compliance::api::Consent>, autoxide_kernel::error::Error> {
+        self.inner.get(tenant, consent_id).await
+    }
+}
+
+/// Người dùng huỷ giữa lúc đọc đăng ký `confirmed` và lúc sổ ghi đồng ý (cả đường đồng bộ ngay sau thay đổi lẫn job
+/// phần còn sót): `ledger_state` ghi đúng việc đã báo sổ (`granted`), nên lượt đồng bộ sau thấy `unsubscribed` +
+/// `granted` và rút — sổ không giữ mãi một đồng ý của người đã huỷ.
+#[tokio::test]
+async fn huy_giua_luc_ghi_so_thi_luot_sau_rut_dong_y() {
+    TestDatabase::run(async |test| {
+        for via_backfill in [false, true] {
+            let inner = Arc::new(FakeConsentLedger::new());
+            let database = crate::testing::service(test, config()).await.database;
+            let ledger = Arc::new(UnsubscribeDuringGrant {
+                inner: inner.clone(),
+                database,
+                armed: std::sync::atomic::AtomicBool::new(!via_backfill),
+            });
+            let h = service_with_ledger(test, config(), ledger.clone()).await;
+            let weekly = list(&h, &format!("weekly{via_backfill}"), false).await;
+            let address = format!("an{via_backfill}@example.com");
+            if via_backfill {
+                // Sổ lỗi lúc nhập: còn đợi job phần còn sót; bật "huỷ giữa chừng" cho lần ghi của job.
+                inner.set_failing(true);
+                import(&h, weekly.row.id, std::slice::from_ref(&address)).await;
+                inner.set_failing(false);
+                ledger.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                subscribe(&h, &address, &[&format!("weekly{via_backfill}")], "203.0.113.1")
+                    .await
+                    .unwrap();
+            }
+            for _ in 0..3 {
+                h.service
+                    .backfill_consents(autoxide_testkit::all_tenants(&h.database))
+                    .await
+                    .unwrap();
+            }
+            let key = crate::consents::consent_key(weekly.row.id);
+            assert_eq!(
+                inner.state_of(&email(&address), &key).as_deref(),
+                Some("withdrawn"),
+                "via backfill: {via_backfill}"
+            );
+            let rows = subscriptions(&h.database).await;
+            let row = rows.iter().find(|row| row.list_id == weekly.row.id).unwrap();
+            assert_eq!(
+                (row.status.as_str(), row.ledger_state.as_str()),
+                ("unsubscribed", "withdrawn")
+            );
+        }
+    })
+    .await
+    .unwrap();
+}

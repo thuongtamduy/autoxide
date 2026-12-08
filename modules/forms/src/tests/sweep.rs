@@ -110,3 +110,82 @@ async fn job_don_quet_moi_khach_bang_ly_do_da_khai() {
     .await
     .unwrap();
 }
+
+/// Phần nghỉ (module tắt) xoá file CSV hết hạn qua kho file chung, đúng tiền tố của khách (`tenants/<id>/…`): bản xuất
+/// hết hạn của khách b mất cả file lẫn dòng; file cùng khoá của khách a (bản xuất chưa hết hạn) còn nguyên.
+#[tokio::test]
+async fn phan_nghi_xoa_file_xuat_het_han_dung_tien_to_khach() {
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::job::{JobContext, JobHandler};
+    use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
+    TestDatabase::run(async |test| {
+        let mailer: Arc<dyn Mailer> = Arc::new(FakeMailer::default());
+        let storage = Arc::new(MemoryStorage::new());
+        let shared: Arc<dyn Storage> = storage.clone();
+        let app = TestApp::builder(test)
+            .tenant("a")
+            .tenant("b")
+            .provide::<dyn Mailer>(mailer)
+            .provide::<dyn Storage>(shared.clone())
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let now = Timestamp::now();
+        let mut keys = Vec::new();
+        for (slug, expires) in
+            [("a", now + Duration::from_hours(1)), ("b", now - Duration::from_hours(1))]
+        {
+            let tenant = app.tenant(slug).await.unwrap();
+            let id = uuid::Uuid::now_v7();
+            let key = crate::submissions::exports::storage_key(id);
+            let content: autoxide_kernel::unstable::storage::ByteStream =
+                Box::pin(futures_util::stream::once(async {
+                    Ok(bytes::Bytes::from_static(b"a,b\n"))
+                }));
+            TenantStorage::new(shared.clone(), &tenant).put(&key, content).await.unwrap();
+            let row = crate::entity::export::Model {
+                id,
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                form_id: uuid::Uuid::now_v7(),
+                requested_by: None,
+                status_filter: None,
+                state: "ready".to_owned(),
+                row_count: Some(1),
+                size: Some(4),
+                storage_key: Some(key.clone()),
+                created_at: now - Duration::from_hours(2),
+                finished_at: Some(now - Duration::from_hours(2)),
+                expires_at: Some(expires),
+            };
+            let write = tenant.db().begin_write().await.unwrap();
+            write.insert(row).exec().await.unwrap();
+            write.commit().await.unwrap();
+            keys.push(format!("tenants/{}/{key}", tenant.id().as_uuid()));
+        }
+        assert!(keys.iter().all(|key| storage.bytes(key).is_some()), "{keys:?}");
+
+        let dormant = crate::retention::DormantCleanup {
+            config: crate::config::FormsConfig::default(),
+            tenants: app.tenant_directory(&crate::testing::manifest()),
+            guard: None,
+            settings: None,
+        };
+        let job = JobContext::for_database(
+            app.database().clone(),
+            crate::retention::CLEANUP,
+            Value::Null,
+            1,
+        )
+        .declared_by(&crate::testing::manifest());
+        dormant.run(&job).await.unwrap();
+
+        assert!(storage.bytes(&keys[0]).is_some(), "file of tenant a kept");
+        assert!(storage.bytes(&keys[1]).is_none(), "expired file of tenant b deleted");
+        let all = autoxide_testkit::all_tenants(app.database());
+        let left = all.read_latest().find::<crate::entity::export::Model>().count().await.unwrap();
+        assert_eq!(left, 1);
+    })
+    .await
+    .unwrap();
+}
