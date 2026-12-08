@@ -207,6 +207,15 @@ async fn quyen_rong_can_xac_nhan_lai_thi_hoi_khong_roi_xuong_quyen_hep() {
                 "{uri}: {problem}"
             );
         }
+        // Tool MCP gọi thẳng service: service cũng hỏi xác nhận lại.
+        let client = shop.mcp("stale_segments").await.unwrap();
+        for (name, arguments) in [
+            ("customers.list_groups", json!({})),
+            ("customers.preview_group", json!({"id": group})),
+        ] {
+            let answer = client.call_tool(tool(name, arguments)).await.unwrap();
+            assert_eq!(answer.structured_content.unwrap()["code"], "step_up_required", "{name}");
+        }
         let (status, _) = call(&shop, "GET", "/groups", "reader", None).await;
         assert_eq!(status, StatusCode::OK);
     })
