@@ -318,3 +318,107 @@ async fn luot_trang_ai_kiem_lai_nguoi_yeu_cau_truoc_khi_ghi() {
     .await
     .unwrap();
 }
+
+/// Bộ xác thực mà lần tra thứ `at` xoá tài khoản (event `privacy::USER_DELETED` qua `forget`), rồi vẫn trả người đó:
+/// như tài khoản bị xoá ngay SAU lần kiểm lại trước khi ghi của job.
+struct DeletesAt {
+    inner: Arc<dyn Authenticator>,
+    forget: Arc<ContentService>,
+    calls: std::sync::atomic::AtomicUsize,
+    at: usize,
+}
+
+#[autoxide_kernel::async_trait]
+impl Authenticator for DeletesAt {
+    async fn authenticate(
+        &self,
+        token: Option<&str>,
+        hint: &TenantHint,
+    ) -> Result<Principal, Error> {
+        self.inner.authenticate(token, hint).await
+    }
+
+    async fn principal_of(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.inner.principal_of(tenant, user).await
+    }
+
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        use autoxide_kernel::event::EventHandler as _;
+        let found = self.inner.acting_principal_of(tenant, user).await?;
+        if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == self.at {
+            let deleted = autoxide_kernel::event::Delivered::new(
+                tenant.clone(),
+                "auth",
+                autoxide_kernel::privacy::USER_DELETED.to_owned(),
+                json!({"before": {"id": user}}),
+            );
+            self.forget.handle(&deleted).await?;
+        }
+        Ok(found)
+    }
+
+    async fn credential_active(&self, tenant: &TenantContext, key: Uuid) -> Result<bool, Error> {
+        self.inner.credential_active(tenant, key).await
+    }
+}
+
+/// Tài khoản bị xoá trong lúc job AI đang ghi (sau lần kiểm lại cuối): kết quả của việc xoá (`failed`,
+/// `content.ai_requester_gone`, không còn người yêu cầu) đứng nguyên — job không ghi đè thành `succeeded`, không phát
+/// event "bản nháp AI đã sẵn" mang ID người đã xoá.
+#[tokio::test]
+async fn xoa_tai_khoan_giua_luc_job_ai_ghi_khong_bi_ghi_de() {
+    TestDatabase::run(async |test| {
+        let ai = Arc::new(FakeTextModel::new(|_: &Prompt| Ok(layout())));
+        let embedder = || Arc::new(FakeEmbedder::disabled());
+        let (content, _, database) = service_with(test, config(&[]), ai.clone(), embedder()).await;
+        let (forget, _, _) = service_with(test, config(&[]), ai.clone(), embedder()).await;
+        let (other, _, _) = service_with(test, config(&[]), ai.clone(), embedder()).await;
+        // Lần tra thứ hai: lần kiểm lại ngay trước khi ghi (lần đầu là lúc bắt đầu chạy).
+        let deletes = DeletesAt {
+            inner: crate::testing::directory().authenticator(),
+            forget,
+            calls: Default::default(),
+            at: 2,
+        };
+        let racing = Arc::into_inner(other)
+            .unwrap()
+            .with_access(Some(Arc::new(deletes)), Default::default());
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = editor();
+        let made = content.create(&tenant, &ada, page("Sale", None)).await.unwrap();
+        let turn = content
+            .request_ai_page(&tenant, &ada, made.id, TurnKind::Compose, "Trang sale", None)
+            .await
+            .unwrap();
+        racing.run_ai_page(&tenant, turn.id).await.unwrap();
+
+        let rows = autoxide_testkit::all_tenants(&database);
+        let read = rows.read();
+        let after = read
+            .find::<AiTurnRow>()
+            .filter(AiTurnRow::ID.eq(turn.id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (after.status.as_str(), after.error_code.as_deref(), after.requested_by),
+            ("failed", Some("content.ai_requester_gone"), Uuid::nil())
+        );
+        assert!(after.principal.is_empty());
+        assert!(
+            !events(&database).await.contains(&"content.ai_draft_ready".to_owned()),
+            "no event carries the deleted person"
+        );
+    })
+    .await
+    .unwrap();
+}
