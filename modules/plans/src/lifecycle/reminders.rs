@@ -27,8 +27,9 @@ impl PlansService {
         let Some(mailer) = self.mailer.clone() else {
             return Ok(0);
         };
-        let every = self.every("send payment reminders of every tenant");
-        let read = every.read();
+        let every = self.every(&crate::cross_tenant::REMINDERS)?;
+        // Danh sách quyết việc còn phải làm: đọc bản đã commit mới nhất, không bản sao đọc có thể trễ.
+        let read = every.read_latest();
         let horizon = at
             + Duration::from_hours(
                 24 * (i64::from(self.reminder_days.iter().copied().max().unwrap_or(0))),
@@ -119,7 +120,9 @@ impl PlansService {
             ("plan", plan_name.as_str()),
         ];
         let template = if key.starts_with("before:") { REMINDER } else { OVERDUE };
-        let tenant = self.databases.tenant(TenantId::from_uuid(period.tenant_id.as_uuid())).await?;
+        let tenant = self
+            .open(TenantId::from_uuid(period.tenant_id.as_uuid()), &crate::cross_tenant::REMINDERS)
+            .await?;
         let mail =
             template.mail(&email, &self.translations, autoxide_kernel::i18n::Language::Vi, &params);
         mailer.send(&tenant, mail).await?;

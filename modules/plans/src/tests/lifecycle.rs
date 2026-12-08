@@ -453,3 +453,32 @@ async fn chuyen_trang_thai_va_nhan_tien_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Job vòng đời chạy qua lý do đã khai (`plans.lifecycle`) và tìm thuê bao tới hạn trên bản đã commit mới nhất: bản sao
+/// đọc trễ (đóng băng trước khi thuê bao tới hạn) không làm thuê bao tới hạn bị bỏ qua.
+#[tokio::test]
+async fn vong_doi_doc_ban_moi_nhat_khi_ban_sao_tre() {
+    use crate::entity::subscription;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let free = priced(&app, "free", 0, 14).await;
+        assign(&app, &free, true).await;
+        assert_eq!(status(&app).await, "trialing");
+        test.freeze_reads(app.database()).await.unwrap();
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = {PAST}")).await;
+        tick(&app).await;
+        let row = autoxide_testkit::all_tenants(app.registry().control())
+            .read_latest()
+            .find::<subscription::Model>()
+            .filter(subscription::Model::TENANT_ID.eq(crate::service::key(acme(&app).await)))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.status, "active");
+    })
+    .await
+    .unwrap();
+}

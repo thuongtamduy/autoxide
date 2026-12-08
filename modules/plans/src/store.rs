@@ -319,7 +319,7 @@ impl PlansService {
     ) -> Result<(), Error> {
         let at = now();
         // Chuỗi thuê bao của cửa hàng có thể đã gắn với khách khác: tìm trên mọi khách.
-        let transaction = self.every("apply a store purchase").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::STORE_PURCHASES)?.begin_write().await?;
         if let Some((store, id)) = marker {
             let fresh = transaction
                 .insert(notification::Model {

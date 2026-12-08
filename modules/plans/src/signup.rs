@@ -539,7 +539,7 @@ impl PlansService {
                 ],
             ),
         };
-        mailer.send(&self.databases.default_tenant(), mail).await?;
+        mailer.send(&self.platform()?, mail).await?;
         tracing::info!(signup_id = %row.id, "tenant sign-up link sent");
         Ok(())
     }

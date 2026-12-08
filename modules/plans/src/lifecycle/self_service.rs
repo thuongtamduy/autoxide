@@ -16,7 +16,8 @@ impl PlansService {
         input: ChangeInput,
     ) -> Result<(), Error> {
         let at = now();
-        let transaction = self.every("change the plan of a tenant").begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
         let chosen = plan_of(&transaction, input.plan_id).await?;
         if chosen.kind != "base" || chosen.status != "active" {
             return Err(plan_not_active(&chosen.code));
@@ -149,7 +150,8 @@ impl PlansService {
         at_period_end: bool,
     ) -> Result<(), Error> {
         let at = now();
-        let transaction = self.every("cancel the subscription of a tenant").begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
         if ["canceled", "deleted"].contains(&sub.status.as_str()) {
@@ -199,7 +201,8 @@ impl PlansService {
     /// đầu từ bây giờ.
     pub(crate) async fn resume(&self, tenant: TenantId) -> Result<(), Error> {
         let at = now();
-        let transaction = self.every("resume the subscription of a tenant").begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::SUBSCRIPTION_CHANGE)?.begin_write().await?;
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
         match sub.status.as_str() {

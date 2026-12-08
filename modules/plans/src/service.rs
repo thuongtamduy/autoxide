@@ -1,7 +1,7 @@
 //! Service của module `plans`: gói, giá, thuê bao, gói thêm, ghi đè, và quyền dùng gộp lại của mỗi
 //! khách. Handler REST, tool MCP và bên cung cấp `dyn Entitlements` chỉ gọi vào đây.
 //!
-//! Mọi bảng ở database điều khiển (`databases.control()`); event ghi dưới khách nền tảng.
+//! Mọi bảng ở database điều khiển (handle `ControlPlane`); event ghi dưới khách nền tảng.
 
 use autoxide_kernel::time;
 use autoxide_kernel::time::Timestamp;
@@ -11,8 +11,7 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{
-    Access, AllTenants, ControlPlane, Executor, Handle, Queries as _, TenantKey, Tx, count,
-    is_unique_violation,
+    Access, ControlPlane, Executor, Handle, Queries as _, TenantKey, Tx, count, is_unique_violation,
 };
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
@@ -22,7 +21,7 @@ use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::entitlement::{
     EntitlementsHandle, TenantAccess, TenantEntitlements,
 };
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantDirectory};
 use uuid::Uuid;
 
 use crate::entity::{
@@ -142,7 +141,8 @@ pub(crate) struct SubscriptionFilter {
 }
 
 pub(crate) struct PlansService {
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác, chỉ với lý do khai trong `cross_tenant.rs`.
+    pub directory: TenantDirectory,
     /// Handle của mặt điều khiển (bảng `plans_*`).
     pub control: ControlPlane,
     pub outbox: Outbox,
@@ -235,15 +235,6 @@ impl Cache {
 }
 
 impl PlansService {
-    /// Handle đọc / ghi bảng `plans_*` có `tenant_id` (và bảng global cùng transaction) trên database điều khiển, mọi
-    /// khách — không tự lọc khách: câu nào chỉ về một khách tự lọc `tenant_id = key(tenant)`. Dùng cho quét nhiều khách
-    /// và cho transaction ghi event (outbox dưới khách nền tảng — chốt lúc chạy chặn trên `ControlPlane::tenant`); việc
-    /// khác của một khách đi qua `self.control.tenant(..)`. `reason`: vì sao (số đo
-    /// `kernel_all_tenant_queries{module="plans"}`).
-    pub(crate) fn every(&self, reason: &'static str) -> AllTenants<'_> {
-        self.control.all_tenants(reason)
-    }
-
     /// Ghi `event` dưới khách nền tảng, trong `connection` (transaction của thay đổi).
     pub(crate) async fn record<C: Executor, E: Event>(
         &self,
@@ -252,7 +243,7 @@ impl PlansService {
         subject: String,
         event: &E,
     ) -> Result<(), Error> {
-        let platform = self.databases.default_tenant();
+        let platform = self.platform()?;
         self.outbox.record(connection, &platform, actor, Some(subject), event).await
     }
 
@@ -329,7 +320,7 @@ impl PlansService {
             return Ok(counts);
         }
         // Đếm trên mọi khách (số khách dùng mỗi gói).
-        let read = self.every("count the subscribers of plans").read();
+        let read = self.every(&crate::cross_tenant::OPERATOR)?.read();
         let live = ["trialing", "active", "past_due", "suspended"].map(str::to_owned);
         let base: Vec<(Uuid, i64)> = read
             .find::<subscription::Model>()
@@ -368,7 +359,7 @@ impl PlansService {
             return Ok(found);
         }
         let read = self.control.read();
-        let grants = self.grants(ids).await?;
+        let grants = self.plan_grants(ids).await?;
         for (id, grants) in grants {
             found.entry(id).or_default().0 = grants;
         }
@@ -384,7 +375,7 @@ impl PlansService {
     }
 
     /// Phần quyền dùng của các gói `ids`.
-    async fn grants(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Grants>, Error> {
+    async fn plan_grants(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Grants>, Error> {
         let read = self.control.read();
         let mut found: HashMap<Uuid, Grants> =
             ids.iter().map(|id| (*id, Grants::default())).collect();
@@ -446,7 +437,7 @@ impl PlansService {
     ) -> Result<PlanRow, Error> {
         let input = self.check_plan(input)?;
         // Đọc thuê bao của mọi khách (`in_use`) trong cùng transaction.
-        let transaction = self.every("check whether a plan is in use").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
         let current = lock_plan(&transaction, id).await?;
         if expected.is_some_and(|expected| expected != current.updated_at) {
             return Err(autoxide_kernel::version::changed());

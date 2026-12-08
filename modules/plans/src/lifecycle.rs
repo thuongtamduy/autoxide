@@ -157,7 +157,8 @@ impl PlansService {
     /// thì đuôi danh sách không bao giờ tới lượt): dòng không tiến được không chiếm chỗ của dòng sau. Lỗi của một khách
     /// chỉ ghi log rồi sang khách kế; cả lượt chỉ lỗi khi mọi khách đều lỗi.
     pub(crate) async fn run_lifecycle(&self, at: Timestamp) -> Result<usize, Error> {
-        let read = self.every("step the subscriptions of every tenant").read();
+        // Danh sách quyết việc còn phải làm: đọc bản đã commit mới nhất, không bản sao đọc có thể trễ.
+        let read = self.every(&crate::cross_tenant::LIFECYCLE)?.read_latest();
         let text = |value: &str| value.to_owned();
         let days = |value: i32| Duration::from_hours(24 * (i64::from(value)));
         // Thời hạn tạm khoá khác nhau theo gói: một nhánh cho mỗi giá trị `suspend_days` (ít giá trị khác nhau).
@@ -276,7 +277,7 @@ impl PlansService {
 
     /// Một bước của thuê bao của khách `tenant` tại `at`, nếu tới hạn.
     async fn step(&self, tenant: TenantId, at: Timestamp) -> Result<bool, Error> {
-        let every = self.every("step the subscription of a tenant");
+        let every = self.every(&crate::cross_tenant::LIFECYCLE)?;
         let transaction = every.begin_write().await?;
         let Some(sub) = lock_subscription(&transaction, tenant).await? else {
             return Ok(false);
@@ -631,7 +632,7 @@ impl PlansService {
         tenant: Uuid,
         event: &E,
     ) -> Result<(), Error> {
-        let platform = self.databases.default_tenant();
+        let platform = self.platform()?;
         let subject = Some(format!("plans.subscription:{tenant}"));
         self.outbox.record(connection, &platform, actor, subject, event).await
     }
@@ -671,7 +672,7 @@ impl PlansService {
             }
             // Nhà vận hành: kỳ của bất kỳ khách nào.
             None => {
-                self.every("read a billing period")
+                self.every(&crate::cross_tenant::OPERATOR)?
                     .read()
                     .find::<billing_period::Model>()
                     .filter(billing_period::Model::ID.eq(id))

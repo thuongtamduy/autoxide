@@ -9,6 +9,7 @@ impl PlansService {
     /// tạm khoá thì đang dùng lại, kỳ mới bắt đầu từ kỳ đã trả (hay từ bây giờ nếu kỳ đó đã qua).
     pub(crate) async fn mark_paid(
         &self,
+        reason: &autoxide_kernel::tenancy::CrossTenant,
         actor: Actor,
         id: Uuid,
         provider_reference: String,
@@ -17,7 +18,7 @@ impl PlansService {
         payment: Option<Uuid>,
     ) -> Result<billing_period::Model, Error> {
         let at = now();
-        let transaction = self.every("mark a billing period paid").begin_write().await?;
+        let transaction = self.every(reason)?.begin_write().await?;
         // Khoá thuê bao trước kỳ (như `change` và job vòng đời): cùng thứ tự khoá, không deadlock trên Postgres.
         let owner = transaction
             .find::<billing_period::Model>()
@@ -166,7 +167,7 @@ impl PlansService {
         received: Option<Money>,
     ) -> Result<PeriodClaim, Error> {
         let period = self
-            .every("read a billing period")
+            .every(&crate::cross_tenant::PAYMENTS)?
             .read_latest()
             .find::<billing_period::Model>()
             .filter(billing_period::Model::ID.eq(id))
@@ -207,7 +208,7 @@ impl PlansService {
         id: Uuid,
     ) -> Result<billing_period::Model, Error> {
         let at = now();
-        let transaction = self.every("void a billing period").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
         // Khoá thuê bao trước kỳ (như `mark_paid`, `change`, job vòng đời): một thứ tự khoá, không deadlock trên Postgres.
         let owner = transaction
             .find::<billing_period::Model>()

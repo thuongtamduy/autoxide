@@ -85,8 +85,8 @@ pub(crate) fn invoicing_unavailable() -> Error {
 
 impl PlansService {
     /// Khách vận hành (bên bán thuê bao).
-    pub(crate) fn operator(&self) -> TenantContext {
-        self.databases.default_tenant()
+    pub(crate) fn operator(&self) -> Result<TenantContext, Error> {
+        self.platform()
     }
 
     /// Xếp job xử lý hoá đơn của kỳ vừa huỷ (trong transaction huỷ kỳ): job `plans.invoice_period` thấy kỳ
@@ -133,7 +133,7 @@ impl PlansService {
     /// Lập và phát hành hoá đơn cho kỳ `period_id` (job). Chạy lại vô hại: `reference` của chứng từ
     /// là `plans:{period_id}`, phát hành lại trả cùng số.
     pub(crate) async fn invoice_period(&self, period_id: Uuid) -> Result<(), Error> {
-        let every = self.every("invoice a billing period");
+        let every = self.every(&crate::cross_tenant::INVOICING)?;
         // Bản commit mới nhất (`read_latest()`): kỳ vừa mở hay vừa huỷ.
         let period = every
             .read_latest()
@@ -190,8 +190,11 @@ impl PlansService {
                 buyer
             }
             None => {
-                let name =
-                    self.databases.tenant(tenant).await.map(|found| found.name().to_owned()).ok();
+                let name = self
+                    .open(tenant, &crate::cross_tenant::INVOICING)
+                    .await
+                    .map(|found| found.name().to_owned())
+                    .ok();
                 Buyer::consumer(name)
             }
         };
@@ -205,7 +208,7 @@ impl PlansService {
             .service()
             .unit("period")
             .tax_category(self.tax_category.clone());
-        let operator = self.operator();
+        let operator = self.operator()?;
         let draft = NewDocument::new(
             root_of(operator.id()),
             "vat_invoice",
@@ -303,7 +306,7 @@ impl PlansService {
                 "must be 1 to 32 characters",
             )]));
         }
-        let operator = self.operator();
+        let operator = self.operator()?;
         // Lượt thu đã hết hạn / thất bại thì lập lượt mới (hậu tố tăng dần); lượt còn chờ thì trả lại.
         for attempt in 1..=20 {
             let reference = format!("plans:{id}:{attempt}");
@@ -350,7 +353,7 @@ impl PlansService {
         let Some(document) = period.invoice_id else { return Ok(()) };
         // Kỳ có hoá đơn mà `invoices` tắt: lỗi (job thử lại), không bỏ hoá đơn còn hiệu lực.
         let Some(invoices) = &self.invoices else { return Err(invoicing_unavailable()) };
-        let operator = self.operator();
+        let operator = self.operator()?;
         match invoices
             .cancel(&operator, Actor::system(), document, "Billing period voided".to_owned())
             .await
@@ -482,7 +485,7 @@ impl EventHandler for PaymentListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         // Kỳ thuê bao chỉ được thu ở khách vận hành (`operator`): event của khách khác — kể cả sandbox,
         // nơi `ledger` giả lập được thông báo của đối tác (UT-4) — không bao giờ đánh dấu kỳ đã trả.
-        if event.payload["source_module"] != "plans" || event.tenant.id() != self.0.operator().id()
+        if event.payload["source_module"] != "plans" || event.tenant.id() != self.0.operator()?.id()
         {
             return Ok(());
         }
@@ -507,7 +510,15 @@ impl EventHandler for PaymentListener {
         let payment = event.payload["payment_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
         let outcome = match self
             .0
-            .mark_paid(Actor::system(), period, reference.clone(), None, received, payment)
+            .mark_paid(
+                &crate::cross_tenant::PAYMENTS,
+                Actor::system(),
+                period,
+                reference.clone(),
+                None,
+                received,
+                payment,
+            )
             .await
         {
             Ok(_) => PeriodClaim::Counted,

@@ -197,11 +197,14 @@ impl PlansService {
     /// Huỷ lượt thu còn chờ của kỳ `id` vừa huỷ (sau commit, không trong transaction): tiền vẫn về sau đó là tiền
     /// về muộn — `ledger` mở mục `late_payment` và `plans` hoàn khoản không được tính. Lỗi chỉ ghi log.
     pub(crate) async fn cancel_period_payments(&self, id: Uuid) {
-        if let Some(ledger) = &self.ledger
-            && let Err(error) = ledger
-                .cancel_payments(&self.operator(), "plans", &id.to_string(), "period_voided")
-                .await
-        {
+        let Some(ledger) = &self.ledger else { return };
+        let cancelled = match self.operator() {
+            Ok(operator) => {
+                ledger.cancel_payments(&operator, "plans", &id.to_string(), "period_voided").await
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = cancelled {
             tracing::warn!(billing_period_id = %id, code = error.code(), "pending payments of a voided period not cancelled");
         }
     }
@@ -212,8 +215,9 @@ impl PlansService {
     /// Chỉ đọc thuê bao hết kỳ trong `renewal_lead_days` lớn nhất, duyệt hết theo keyset trên `id` (thuê bao đã có kỳ
     /// không chiếm chỗ thuê bao sau); `renewal_lead_days` của mọi gói đọc một lần. Lỗi của một khách chỉ ghi log.
     pub(crate) async fn run_renewals(&self, at: Timestamp) -> Result<usize, Error> {
-        let every = self.every("open renewal periods of every tenant");
-        let read = every.read();
+        let every = self.every(&crate::cross_tenant::RENEWALS)?;
+        // Danh sách quyết việc còn phải làm: đọc bản đã commit mới nhất, không bản sao đọc có thể trễ.
+        let read = every.read_latest();
         let lead: std::collections::HashMap<Uuid, i32> = read
             .find::<plan::Model>()
             .select((plan::Model::ID, plan::Model::RENEWAL_LEAD_DAYS))

@@ -1,7 +1,7 @@
 //! Bản ghi (lớp `db` của kernel) của các bảng `plans_*` — mọi bảng ở mặt điều khiển (`control_plane_tables`). Bảng
 //! không có `tenant_id` là record `scope = global` (handle `ControlPlane`); bảng có `tenant_id` là record
 //! `scope = tenant`: việc của một khách qua `ControlPlane::tenant` (tự lọc khách); transaction có ghi event hay quét
-//! nhiều khách qua `all_tenants` (không tự lọc khách — câu của một khách lọc `tenant_id = service::key(..)`). Câu trên
+//! nhiều khách qua `ControlPlane::sweep_all_tenants` với lý do khai trong `cross_tenant.rs` (không tự lọc khách — câu của một khách lọc `tenant_id = service::key(..)`). Câu trên
 //! handle của một khách vẫn có thể lọc thêm `tenant_id` bằng `key`: thừa nhưng cố ý, để hàm dùng chung chạy đúng trên
 //! cả hai loại handle.
 

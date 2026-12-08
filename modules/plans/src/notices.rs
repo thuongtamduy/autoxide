@@ -104,7 +104,7 @@ impl PlansService {
         };
         let month = at.format("%Y-%m").to_string();
         let mut sent = 0;
-        for tenant in self.tenants_near_limit().await? {
+        for tenant in self.tenants_near_limit(&crate::cross_tenant::RECONCILE_USAGE).await? {
             let notification = Notification::new(
                 NEAR_LIMIT.key(),
                 Recipient::TenantAdmins,

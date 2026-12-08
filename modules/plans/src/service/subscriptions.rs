@@ -40,7 +40,7 @@ impl PlansService {
         page: &PageRequest,
     ) -> Result<Page<SubscriptionRow>, Error> {
         // Nhà vận hành: thuê bao của mọi khách.
-        let read = self.every("list subscriptions of every tenant").read();
+        let read = self.every(&crate::cross_tenant::OPERATOR)?.read();
         let mut select = read.find::<subscription::Model>();
         if let Some(status) = &filter.status {
             select = select.filter(subscription::Model::STATUS.eq(status.clone()));
@@ -69,7 +69,7 @@ impl PlansService {
             return Ok(Vec::new());
         }
         let rows = self
-            .every("read the subscriptions of several tenants")
+            .every(&crate::cross_tenant::OPERATOR)?
             .read()
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.is_in(tenants.iter().map(|id| key(*id))))
@@ -118,9 +118,9 @@ impl PlansService {
             return Err(platform_exempt());
         }
         // Khách phải tồn tại (lỗi 404 của kernel khi không có).
-        self.databases.tenant(tenant).await?;
+        self.open(tenant, &crate::cross_tenant::OPERATOR).await?;
         let at = now();
-        let transaction = self.every("assign a plan to a tenant").begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
         let chosen = transaction
             .find::<plan::Model>()
             .filter(plan::Model::ID.eq(input.plan_id))
