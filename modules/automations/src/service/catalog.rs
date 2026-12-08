@@ -131,7 +131,7 @@ impl Automations {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<Catalog, Error> {
-        principal.require(&AUTOMATIONS_READ)?;
+        principal.may_attempt(&AUTOMATIONS_READ)?;
         let mut events = Vec::new();
         for info in self.events.iter() {
             let module = info.name().split('.').next().unwrap_or_default();
@@ -180,7 +180,7 @@ impl Automations {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<TemplateInfo>, Error> {
-        principal.require(&AUTOMATIONS_READ)?;
+        principal.may_attempt(&AUTOMATIONS_READ)?;
         let mut usable = Vec::new();
         for template in self.directory.templates().iter() {
             let raw = RawBody {

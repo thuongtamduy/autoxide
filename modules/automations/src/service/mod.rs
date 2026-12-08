@@ -4,7 +4,7 @@
 //! - `rules`: tạo / sửa / xoá / bật / tắt luật; `validate`: kiểm luật một lần lúc lưu.
 //!
 //! Service không giữ database: database là của khách, đi theo `TenantContext` của từng lời gọi;
-//! việc không có request (event, job, lịch) mở ngữ cảnh khách qua `DatabaseRegistry`.
+//! việc không có request (job theo lịch) mở ngữ cảnh khách qua `TenantDirectory`, với lý do khai ở `cross_tenant`.
 
 pub(crate) mod catalog;
 pub(crate) mod rules;
@@ -21,14 +21,15 @@ use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
 use autoxide_kernel::unstable::event::EventCatalog;
 use autoxide_kernel::unstable::template::TemplateEngine;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use crate::config::AutomationsConfig;
 
 /// Thứ service cần, lấy lúc `Module::start`.
 pub(crate) struct Automations {
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác (chỉ với lý do khai trong manifest): job kiểm lịch mở khách của luật tới hạn.
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     pub jobs: JobQueue,
     /// Tool và mẫu luật của mọi module (điền sau khi mọi module khởi động).

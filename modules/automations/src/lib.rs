@@ -9,6 +9,7 @@
 //! - Đăng ký CUỐI CÙNG trong `crates/app/src/modules.rs`: nghe event và gọi tool của mọi module.
 
 mod config;
+mod cross_tenant;
 mod definition;
 mod entity;
 mod events;
@@ -75,7 +76,10 @@ impl Module for AutomationsModule {
         .navigation(
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
                 NavItem::new(work::SCREEN, "settings", "Automations", 60)
-                    .permissions(&[permissions::AUTOMATIONS_READ, permissions::AUTOMATIONS_MANAGE])
+                    .permissions(&[
+                        permissions::AUTOMATIONS_READ.permission(),
+                        permissions::AUTOMATIONS_MANAGE.permission(),
+                    ])
                     .counter("automations.approvals"),
             ),
         )
@@ -96,6 +100,7 @@ impl Module for AutomationsModule {
                 Duration::from_secs(86_400),
             ),
         ])
+        .cross_tenant(cross_tenant::ALL)
         .relocation(relocation::relocation())
         .translation("vi", include_str!("../locales/vi.json"))
     }
@@ -112,7 +117,7 @@ impl Module for AutomationsModule {
             context.fact_sources().into_iter().map(|(_, source)| source).collect();
         let summary: SummaryMetrics = context.kernel()?;
         let service = Automations {
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             directory: context.kernel()?,

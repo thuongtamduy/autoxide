@@ -15,6 +15,8 @@ auth.role_activations
 auth.sandbox
 auth.seal_totp
 auth.support
+automations.prune
+automations.tick
 compliance.kyc_pending_attempts
 idempotency.cleanup
 invoices.poll_submitting

@@ -128,7 +128,7 @@ pub(crate) async fn list_runs(
     Query(page): Query<PageQuery>,
     Query(query): Query<RunListQuery>,
 ) -> Result<Page<RunResponse>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     let filter = RunFilter { rule_id: query.rule_id, status: query.status };
     let page =
         service.list_runs(&tenant, &principal, &filter, &PageRequest::try_from(page)?).await?;
@@ -158,7 +158,7 @@ pub(crate) async fn get_run(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<RunResponse>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     let run = service.get_run(&tenant, &principal, id).await?;
     Ok(Data { data: run.into() })
 }
@@ -191,7 +191,7 @@ pub(crate) async fn run_rule(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<RunRuleRequest>,
 ) -> Result<Accepted<RunResponse>, Error> {
-    principal.require(&AUTOMATIONS_RUN)?;
+    principal.may_attempt(&AUTOMATIONS_RUN)?;
     let run = service.run_rule(&tenant, &principal, id, input.input).await?;
     Ok(Accepted(run.into()))
 }
@@ -221,7 +221,7 @@ pub(crate) async fn retry_run(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Accepted<RunResponse>, Error> {
-    principal.require(&AUTOMATIONS_RUN)?;
+    principal.may_attempt(&AUTOMATIONS_RUN)?;
     let run = service.retry_run(&tenant, &principal, id).await?;
     Ok(Accepted(run.into()))
 }
@@ -251,7 +251,7 @@ pub(crate) async fn approve_run(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Accepted<RunResponse>, Error> {
-    principal.require(&AUTOMATIONS_RUN)?;
+    principal.may_attempt(&AUTOMATIONS_RUN)?;
     let run = service.approve_run(&tenant, &principal, id).await?;
     Ok(Accepted(run.into()))
 }
@@ -281,7 +281,7 @@ pub(crate) async fn reject_run(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<RunResponse>, Error> {
-    principal.require(&AUTOMATIONS_RUN)?;
+    principal.may_attempt(&AUTOMATIONS_RUN)?;
     let run = service.reject_run(&tenant, &principal, id).await?;
     Ok(Data { data: run.into() })
 }

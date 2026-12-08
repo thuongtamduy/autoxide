@@ -106,7 +106,7 @@ pub(crate) struct CreateRuleRequest {
     description: Option<String>,
     /// The organization unit of the rule; you need `automations.manage` there. Omit when you
     /// manage rules in one unit only (or for the whole tenant); otherwise
-    /// `automations.org_required`.
+    /// `org_required`.
     org_id: Option<Uuid>,
     /// See `trigger` of the rule.
     #[schema(value_type = Object)]
@@ -199,7 +199,7 @@ pub(crate) async fn list_rules(
     Query(page): Query<PageQuery>,
     Query(query): Query<RuleListQuery>,
 ) -> Result<Page<RuleResponse>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     let filter = RuleFilter { status: query.status, trigger_type: query.trigger_type };
     let page =
         service.list_rules(&tenant, &principal, &filter, &PageRequest::try_from(page)?).await?;
@@ -232,7 +232,7 @@ pub(crate) async fn create_rule(
     principal: Principal,
     ValidJson(input): ValidJson<CreateRuleRequest>,
 ) -> Result<Created<RuleResponse>, Error> {
-    principal.require(&AUTOMATIONS_MANAGE)?;
+    principal.may_attempt(&AUTOMATIONS_MANAGE)?;
     let rule = service.create_rule(&tenant, &principal, input.into()).await?;
     let mut created =
         Created::new(format!("/automations/rules/{}", rule.id), RuleResponse::from(rule.clone()));
@@ -263,7 +263,7 @@ pub(crate) async fn get_rule(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<RuleResponse>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     let rule = service.get_rule(&tenant, &principal, id).await?;
     Ok(Tagged { version: rule.updated_at, data: rule.into() })
 }
@@ -299,7 +299,7 @@ pub(crate) async fn update_rule(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateRuleRequest>,
 ) -> Result<Tagged<RuleResponse>, Error> {
-    principal.require(&AUTOMATIONS_MANAGE)?;
+    principal.may_attempt(&AUTOMATIONS_MANAGE)?;
     let expected = if_match.required()?;
     let changes = RuleChanges {
         name: input.name,
@@ -340,7 +340,7 @@ pub(crate) async fn delete_rule(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    principal.require(&AUTOMATIONS_MANAGE)?;
+    principal.may_attempt(&AUTOMATIONS_MANAGE)?;
     service.delete_rule(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(NoContent)
 }
@@ -373,7 +373,7 @@ pub(crate) async fn enable_rule(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
 ) -> Result<Tagged<RuleResponse>, Error> {
-    principal.require(&AUTOMATIONS_MANAGE)?;
+    principal.may_attempt(&AUTOMATIONS_MANAGE)?;
     let rule = service.enable_rule(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(Tagged { version: rule.updated_at, data: rule.into() })
 }
@@ -403,7 +403,7 @@ pub(crate) async fn disable_rule(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
 ) -> Result<Tagged<RuleResponse>, Error> {
-    principal.require(&AUTOMATIONS_MANAGE)?;
+    principal.may_attempt(&AUTOMATIONS_MANAGE)?;
     let rule = service.disable_rule(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(Tagged { version: rule.updated_at, data: rule.into() })
 }

@@ -34,7 +34,7 @@ pub(crate) struct TickJob(pub Arc<Automations>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for TickJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.tick(&job.all_tenants("automation rules due on a schedule")).await
+        self.0.tick(&job.sweep_all_tenants(&crate::cross_tenant::TICK)?).await
     }
 }
 
@@ -43,7 +43,7 @@ pub(crate) struct PruneJob(pub Arc<Automations>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PruneJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.prune(&job.all_tenants("old automation runs and figures")).await
+        self.0.prune(&job.sweep_all_tenants(&crate::cross_tenant::PRUNE)?).await
     }
 }
 
@@ -52,9 +52,10 @@ impl Automations {
     pub(crate) async fn tick(&self, database: &AllTenants<'_>) -> Result<(), Error> {
         let now = now();
         // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách; mỗi luật sau đó chạy qua
-        // `TenantContext` của đúng khách.
+        // `TenantContext` của đúng khách. Đọc bản vừa commit (`read_latest`): danh sách này dẫn tới lần ghi (dời mốc,
+        // chạy luật), bản sao trễ có thể đưa lại luật vừa được sửa hay vừa tắt.
         let due = database
-            .read()
+            .read_latest()
             .find::<Rule>()
             .filter(Rule::STATUS.eq(ACTIVE.to_owned()))
             .filter(Rule::NEXT_RUN_AT.lte(Some(now)))
@@ -64,7 +65,11 @@ impl Automations {
             .await?;
         for rule in due {
             let tenant_id = TenantId::from_uuid(rule.tenant_id.as_uuid());
-            let tenant = match self.databases.tenant(tenant_id).await {
+            let tenant = match self
+                .tenants
+                .open_other_tenant(tenant_id, &crate::cross_tenant::TICK)
+                .await
+            {
                 Ok(tenant) => tenant,
                 Err(error) => {
                     tracing::info!(rule_id = %rule.id, %error, "tenant not available; the rule waits");
@@ -160,11 +165,7 @@ pub(crate) struct DormantPrune {
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantPrune {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        prune(
-            self.run_retention_days,
-            &job.all_tenants("old automation runs and figures (module turned off)"),
-        )
-        .await
+        prune(self.run_retention_days, &job.sweep_all_tenants(&crate::cross_tenant::PRUNE)?).await
     }
 }
 

@@ -479,3 +479,65 @@ async fn mau_luat_phan_trang_theo_id() {
     .await
     .unwrap();
 }
+
+/// Luật thuộc người tạo: độ sâu `own` chỉ thấy / sửa luật mình tạo (G20 B5b, `OrgTarget::owned`).
+#[tokio::test]
+async fn do_sau_own_chi_toi_luat_minh_tao() {
+    TestDatabase::run(async |test| {
+        let harness = Harness::new(test).await;
+        let root = root_of(DEFAULT_TENANT);
+        let write =
+            autoxide_testkit::all_tenants(harness.app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        write.commit().await.unwrap();
+        let input = |name: &str| NewRule {
+            name: name.to_owned(),
+            description: None,
+            org_id: Some(root.as_uuid()),
+            body: RawBody {
+                trigger: json!({"type": "manual"}),
+                conditions: json!(null),
+                actions: json!([{"wait": {"minutes": 1}}]),
+            },
+            enabled: true,
+        };
+        // Luật của người 1 (đủ quyền cho cả khách).
+        let theirs = harness
+            .service
+            .create_rule(&harness.tenant, &harness.owner, input("Theirs"))
+            .await
+            .unwrap();
+        // Người 9 có quyền ở độ sâu `own` tại gốc.
+        let own = |id: u128| {
+            autoxide_kernel::access::Principal::with_grants(
+                Uuid::from_u128(id),
+                ["automations.read", "automations.manage"].map(|permission| {
+                    (permission.to_owned(), autoxide_kernel::access::Grant::new(root, Scope::Own))
+                }),
+            )
+        };
+        let nine = own(9);
+        let page = PageRequest::first(50, Order::Desc);
+        let filter = RuleFilter::default();
+        let listed =
+            harness.service.list_rules(&harness.tenant, &nine, &filter, &page).await.unwrap();
+        assert!(listed.data.is_empty(), "a rule of someone else is not listed");
+        let error = harness.service.get_rule(&harness.tenant, &nine, theirs.id).await.unwrap_err();
+        assert_eq!(error.code(), "automations.rule_not_found");
+        let error = harness
+            .service
+            .disable_rule(&harness.tenant, &nine, theirs.id, None)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "automations.rule_not_found");
+        // Luật người 9 tự tạo: thấy, đọc được.
+        let mine =
+            harness.service.create_rule(&harness.tenant, &nine, input("Mine")).await.unwrap();
+        let listed =
+            harness.service.list_rules(&harness.tenant, &nine, &filter, &page).await.unwrap();
+        assert_eq!(listed.data.iter().map(|rule| rule.id).collect::<Vec<_>>(), [mine.id]);
+        harness.service.get_rule(&harness.tenant, &nine, mine.id).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

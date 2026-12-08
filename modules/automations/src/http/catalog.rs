@@ -47,7 +47,7 @@ pub(crate) async fn get_catalog(
     tenant: TenantContext,
     principal: Principal,
 ) -> Result<Data<Catalog>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     Ok(Data { data: service.catalog(&tenant, &principal).await? })
 }
 
@@ -76,7 +76,7 @@ pub(crate) async fn list_templates(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<TemplateInfo>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     let page = PageRequest::try_from(page)?;
     service.templates(&tenant, &principal, &page).await
 }
@@ -108,6 +108,6 @@ pub(crate) async fn test_rule(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<TestRuleRequest>,
 ) -> Result<Data<DryRun>, Error> {
-    principal.require(&AUTOMATIONS_READ)?;
+    principal.may_attempt(&AUTOMATIONS_READ)?;
     Ok(Data { data: service.test_rule(&tenant, &principal, id, input.event_sample).await? })
 }

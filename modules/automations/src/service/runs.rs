@@ -61,9 +61,9 @@ impl Automations {
             .one()
             .await?
             .ok_or_else(|| run_not_found(id))?;
-        let target = autoxide_kernel::access::OrgTarget::new(
+        // Lần chạy không có chủ (người kích hoạt không phải chủ): xét theo nút của nó.
+        let target = autoxide_kernel::access::OrgTarget::unowned(
             autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
-            None,
         );
         principal.require_at(&read, &AUTOMATIONS_READ, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { run_not_found(id) } else { error }
@@ -79,9 +79,13 @@ impl Automations {
         rule_id: Uuid,
         input: Value,
     ) -> Result<Run, Error> {
-        principal.require(&AUTOMATIONS_RUN)?;
+        principal.may_attempt(&AUTOMATIONS_RUN)?;
         let rule = self.get_rule(tenant, principal, rule_id).await?;
-        principal.require_at(&tenant.db().read(), &AUTOMATIONS_RUN, target(&rule)).await?;
+        // Lệnh ghi (tạo lần chạy) mà transaction nằm ở `start_run`, dùng chung với job: kiểm luật ghi trước (nút
+        // đang khoá thì từ chối).
+        principal
+            .require_write_at_unlocked(&tenant.db().read(), &AUTOMATIONS_RUN, target(&rule))
+            .await?;
         if rule.status != ACTIVE {
             return Err(rule_paused(&rule.status));
         }
@@ -192,13 +196,14 @@ impl Automations {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Run, Error> {
-        principal.require(&AUTOMATIONS_RUN)?;
+        principal.may_attempt(&AUTOMATIONS_RUN)?;
         let run = self.get_run(tenant, principal, id).await?;
-        let target = autoxide_kernel::access::OrgTarget::new(
+        let target = autoxide_kernel::access::OrgTarget::unowned(
             autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
-            None,
         );
-        principal.require_at(&tenant.db().read(), &AUTOMATIONS_RUN, target).await?;
+        // Chạy lại / duyệt / từ chối là lệnh ghi; transaction đổi trạng thái (UPDATE có điều kiện) mở sau ở chỗ không
+        // có `Principal`, nên kiểm luật ghi trước (nút đang khoá thì từ chối).
+        principal.require_write_at_unlocked(&tenant.db().read(), &AUTOMATIONS_RUN, target).await?;
         Ok(run)
     }
 
