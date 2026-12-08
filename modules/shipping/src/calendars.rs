@@ -19,7 +19,7 @@ use crate::errors;
 use crate::eta::{Calendar, DEFAULT_TIME_ZONE, DayRule, WEEKDAYS};
 use crate::permissions::SETTINGS_MANAGE;
 use crate::service::{ShippingService, check_length, now};
-use crate::settings::{default_org, fail_if_any, readable, writable};
+use crate::settings::{fail_if_any, readable, writable};
 
 /// Lịch kèm các ngày riêng.
 #[derive(Debug, Clone)]
@@ -122,7 +122,7 @@ impl ShippingService {
         fail_if_any(problems)?;
         let org = match fields.org_id {
             Some(org) => org,
-            None => default_org(tenant, principal, &SETTINGS_MANAGE)?.as_uuid(),
+            None => principal.default_unit(&SETTINGS_MANAGE)?.as_uuid(),
         };
         let at = now();
         let transaction = tenant.db().begin_write().await?;
@@ -130,7 +130,7 @@ impl ShippingService {
             .require_write_at(
                 &transaction,
                 &SETTINGS_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(org), None),
+                OrgTarget::unowned(OrgId::from_uuid(org)),
             )
             .await?;
         let row = CalendarRow {

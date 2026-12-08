@@ -462,7 +462,7 @@ pub(crate) async fn staff_reviews(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ReviewResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (như `x-permissions`).
-    principal.require(&crate::permissions::REVIEWS_MODERATE)?;
+    principal.may_attempt(&crate::permissions::REVIEWS_MODERATE)?;
     let page = PageRequest::try_from(page)?;
     let found = service.staff_reviews(&tenant, &principal, &query.filter(), &page).await?;
     let data = found.data.into_iter().map(|row| ReviewResponse::new(row, None)).collect();
@@ -545,7 +545,7 @@ pub(crate) async fn moderate(
     ValidJson(input): ValidJson<ModerationRequest>,
 ) -> Result<Data<ReviewResponse>, Error> {
     // Không có quyền thì 403 trước khi xét `action`.
-    principal.require(&crate::permissions::REVIEWS_MODERATE)?;
+    principal.may_attempt(&crate::permissions::REVIEWS_MODERATE)?;
     let hide = match input.action.as_str() {
         "hide" => true,
         "reopen" => false,

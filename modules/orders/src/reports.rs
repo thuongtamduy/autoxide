@@ -93,7 +93,7 @@ impl OrdersService {
         currency: Currency,
         page: &PageRequest,
     ) -> Result<Page<SalesRow>, Error> {
-        principal.require(&REPORTS_READ)?;
+        principal.may_attempt(&REPORTS_READ)?;
         if to <= from || to > from + Duration::from_hours(24 * 366) {
             return Err(Error::validation(vec![FieldError::new(
                 "to",
@@ -295,7 +295,7 @@ impl ExportSource for OrderExport {
     }
 
     fn permission(&self) -> Permission {
-        READ
+        READ.permission()
     }
 
     async fn page(

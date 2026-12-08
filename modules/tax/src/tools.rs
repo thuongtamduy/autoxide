@@ -146,7 +146,7 @@ pub(crate) fn all(service: &Arc<TaxService>) -> Vec<Tool> {
             move |_: TenantContext, principal: Principal, input: RatesInput| {
                 let service = rates.clone();
                 async move {
-                    principal.require(&READ)?;
+                    principal.may_attempt(&READ)?;
                     // Cùng kiểu tham số trang và cùng khoá với REST, nên cùng trang và cursor.
                     let page = PageRequest::try_from(
                         NaturalOrderPageQuery::new(

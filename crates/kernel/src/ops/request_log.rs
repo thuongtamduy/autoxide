@@ -17,13 +17,14 @@
 //!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors and
 //!   MCP tool calls are always logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
-//!   writer task deletes expired rows of each database at most once an hour.
+//!   writer task deletes the expired rows of every database at startup and then every hour, whether or not the
+//!   database receives new rows. With `0` nothing is logged, and the rows logged before are deleted once at startup.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration as StdDuration, Instant};
+use std::time::Duration as StdDuration;
 
 use crate::http::Validate;
 use axum::extract::{Query, State};
@@ -43,7 +44,7 @@ use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::Problem;
-use crate::tenancy::{DatabaseRegistry, PlacementId, TenantContext, TenantId};
+use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 
 /// Reading the technical desk: the request log, events by record.
 pub const DEVTOOLS_READ: Permission = Permission::new(
@@ -61,7 +62,7 @@ pub const DEVTOOLS_MANAGE: Permission = Permission::new(
 const QUEUE: usize = 10_000;
 /// Maximum rows per write.
 const BATCH: usize = 200;
-/// Each database cleans up expired rows at most once in this interval.
+/// Expired rows of every database are deleted at startup and then this often.
 const PRUNE_EVERY: StdDuration = StdDuration::from_secs(3600);
 /// Method of the row that records an MCP command.
 pub(crate) const MCP_METHOD: &str = "MCP";
@@ -173,10 +174,13 @@ pub struct RequestLog {
 }
 
 impl RequestLog {
-    /// Turns the log on: `None` when `days == 0`. The writer task runs until every clone is dropped. `reads`:
-    /// which successful reads are kept (`AUTOXIDE_REQUEST_LOG_READS`).
+    /// Turns the log on: `None` when `days == 0`, after starting a task that deletes the rows logged before (the
+    /// log is off: nothing is kept). The writer task runs until every clone is dropped; it also deletes expired rows
+    /// of every database at startup and then every hour. `reads`: which successful reads are kept
+    /// (`AUTOXIDE_REQUEST_LOG_READS`).
     pub fn start(registry: DatabaseRegistry, days: u16, reads: RequestLogReads) -> Option<Self> {
         if days == 0 {
+            tokio::spawn(async move { prune_all(&registry, None).await });
             return None;
         }
         let main_backend = registry.default_tenant().database().backend();
@@ -285,36 +289,72 @@ async fn write_loop(
     mut receiver: mpsc::Receiver<Entry>,
     keep: SignedDuration,
 ) {
-    // Lần dọn gần nhất của từng database (theo placement, không theo khách — một câu xoá đã dọn mọi khách trên
-    // database đó; dọn theo khách thì số câu quét mọi khách tăng theo số khách). Chỉ database vừa được ghi.
-    let mut pruned: HashMap<PlacementId, Instant> = HashMap::new();
+    // Dọn theo nhịp riêng, không theo lần ghi: database không còn dòng mới (khách ngừng dùng) vẫn được dọn. Lần đầu
+    // `tick` trả ngay: dọn lúc khởi động. Một câu xoá mỗi database dọn mọi khách trên đó (dọn theo khách thì số câu
+    // tăng theo số khách).
+    let mut prune_tick = tokio::time::interval(PRUNE_EVERY);
+    prune_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut batch = Vec::with_capacity(BATCH);
-    while receiver.recv_many(&mut batch, BATCH).await > 0 {
-        // Gom theo khách: mỗi khách một câu `INSERT` nhiều dòng trên database của nó.
-        let mut by_tenant: HashMap<TenantId, Vec<Entry>> = HashMap::new();
-        for entry in batch.drain(..) {
-            by_tenant.entry(entry.tenant_id).or_default().push(entry);
-        }
-        for (tenant_id, entries) in by_tenant {
-            let tenant = match entries.iter().find_map(|entry| entry.tenant.clone()) {
-                Some(tenant) => tenant,
-                None => match registry.tenant(tenant_id).await {
-                    Ok(tenant) => tenant,
-                    Err(error) => {
-                        tracing::warn!(tenant_id = %tenant_id, error = %error, "request log: tenant not found");
-                        continue;
-                    }
-                },
-            };
-            if let Err(error) = write(&tenant, entries, keep).await {
-                tracing::warn!(tenant_id = %tenant_id, error = %error, "request log not written");
-            }
-            let placement = tenant.placement();
-            if pruned.get(&placement).is_none_or(|last| last.elapsed() >= PRUNE_EVERY) {
-                pruned.insert(placement, Instant::now());
-                if let Err(error) = prune(tenant.database(), Timestamp::now()).await {
-                    tracing::warn!(placement = %placement, error = %error, "request log not pruned");
+    loop {
+        // `biased`: tới giờ dọn thì dọn trước khi ghi lô kế (thứ tự cố định, test đếm được câu xoá).
+        tokio::select! {
+            biased;
+            _ = prune_tick.tick() => prune_all(&registry, Some(Timestamp::now())).await,
+            received = receiver.recv_many(&mut batch, BATCH) => {
+                if received == 0 {
+                    break;
                 }
+                write_batch(&registry, batch.drain(..), keep).await;
+            }
+        }
+    }
+}
+
+/// Writes a batch of rows: one multi-row `INSERT` per tenant, on its database.
+async fn write_batch(
+    registry: &DatabaseRegistry,
+    batch: impl Iterator<Item = Entry>,
+    keep: SignedDuration,
+) {
+    let mut by_tenant: HashMap<TenantId, Vec<Entry>> = HashMap::new();
+    for entry in batch {
+        by_tenant.entry(entry.tenant_id).or_default().push(entry);
+    }
+    for (tenant_id, entries) in by_tenant {
+        let tenant = match entries.iter().find_map(|entry| entry.tenant.clone()) {
+            Some(tenant) => tenant,
+            None => match registry.tenant(tenant_id).await {
+                Ok(tenant) => tenant,
+                Err(error) => {
+                    tracing::warn!(tenant_id = %tenant_id, error = %error, "request log: tenant not found");
+                    continue;
+                }
+            },
+        };
+        if let Err(error) = write(&tenant, entries, keep).await {
+            tracing::warn!(tenant_id = %tenant_id, error = %error, "request log not written");
+        }
+    }
+}
+
+/// Deletes the rows expired before `before` (`None`: every row) of every database. Errors are logged: the next pass
+/// tries again.
+async fn prune_all(registry: &DatabaseRegistry, before: Option<Timestamp>) {
+    let databases = match registry.databases().await {
+        Ok(databases) => databases,
+        Err(error) => {
+            tracing::warn!(error = %error, "request log not pruned: databases unknown");
+            return;
+        }
+    };
+    for (placement, _, database) in databases {
+        match prune(&database, before).await {
+            Ok(deleted) if deleted > 0 => {
+                tracing::info!(placement = %placement, deleted, "request log rows deleted");
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(placement = %placement, error = %error, "request log not pruned");
             }
         }
     }
@@ -349,10 +389,11 @@ async fn write(
     write.commit().await
 }
 
-/// Deletes expired rows of `database` (every tenant on that database).
+/// Deletes the rows of `database` (every tenant on that database) that expired before `before`; `None`: every row (the
+/// log is turned off).
 pub(crate) async fn prune(
     database: &crate::database::Database,
-    now: Timestamp,
+    before: Option<Timestamp>,
 ) -> Result<u64, Error> {
     // tenant-scope: hạn lưu như nhau cho mọi khách; một câu xoá dọn mọi khách trên database này.
     let every = crate::db::AllTenants::counted(
@@ -361,7 +402,12 @@ pub(crate) async fn prune(
         "request log retention: expired rows of every tenant on this database",
     );
     let write = every.begin_write().await?;
-    let deleted = write.delete::<LogRow>().filter(LogRow::EXPIRES_AT.lt(now)).exec().await?;
+    let delete = write.delete::<LogRow>();
+    let delete = match before {
+        Some(before) => delete.filter(LogRow::EXPIRES_AT.lt(before)),
+        None => delete,
+    };
+    let deleted = delete.exec().await?;
     write.commit().await?;
     Ok(deleted)
 }
@@ -653,6 +699,7 @@ mod tests {
     use crate::database::Database;
     use crate::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
+    use std::time::Instant;
 
     fn entry(tenant: &TenantContext) -> Entry {
         Entry {
@@ -698,9 +745,86 @@ mod tests {
             write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(24 * 14))
                 .await
                 .unwrap();
-            assert_eq!(prune(tenant.database(), Timestamp::now()).await.unwrap(), 1);
+            assert_eq!(prune(tenant.database(), Some(Timestamp::now())).await.unwrap(), 1);
             let left = tenant.db().read().find::<LogRow>().count().await.unwrap();
             assert_eq!(left, 1);
+        })
+        .await
+        .unwrap();
+    }
+
+    // Database có bảng nhật ký request.
+    async fn log_database(test: &TestDatabase) -> Database {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        let migrations = vec![
+            Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn crate::migration::Migration>,
+            Box::new(CreateRequestLog),
+        ];
+        Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
+            .unwrap()
+            .up(&database)
+            .await
+            .unwrap();
+        database
+    }
+
+    async fn rows(tenant: &TenantContext) -> i64 {
+        tenant.db().read_latest().find::<LogRow>().count().await.unwrap()
+    }
+
+    // Database không nhận dòng mới vẫn được dọn: lượt dọn chạy lúc khởi động (rồi mỗi giờ), không chờ lần ghi kế.
+    #[tokio::test]
+    async fn don_luc_khoi_dong_ca_database_khong_ghi_them() {
+        TestDatabase::run(async |test| {
+            let database = log_database(test).await;
+            let tenant = TenantContext::default_on(database.clone());
+            write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(-24)).await.unwrap();
+            write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(24)).await.unwrap();
+            let (sender, receiver) = mpsc::channel(10);
+            let writer = tokio::spawn(write_loop(
+                DatabaseRegistry::single(database),
+                receiver,
+                SignedDuration::from_hours(24),
+            ));
+            let deadline = Instant::now() + StdDuration::from_secs(10);
+            while rows(&tenant).await != 1 {
+                assert!(Instant::now() < deadline, "the expired row was not deleted");
+                tokio::time::sleep(StdDuration::from_millis(20)).await;
+            }
+            drop(sender);
+            writer.await.unwrap();
+            assert_eq!(rows(&tenant).await, 1, "the row still in its retention is kept");
+        })
+        .await
+        .unwrap();
+    }
+
+    // `AUTOXIDE_REQUEST_LOG_DAYS=0` (tài liệu: tắt nhật ký): không ghi gì, và dòng đã ghi trước đó — kể cả còn hạn —
+    // bị xoá một lần lúc khởi động.
+    #[tokio::test]
+    async fn tat_nhat_ky_thi_xoa_het_luc_khoi_dong() {
+        TestDatabase::run(async |test| {
+            let database = log_database(test).await;
+            let tenant = TenantContext::default_on(database.clone());
+            write(
+                &tenant,
+                vec![entry(&tenant), entry(&tenant)],
+                SignedDuration::from_hours(24 * 14),
+            )
+            .await
+            .unwrap();
+            let log =
+                RequestLog::start(DatabaseRegistry::single(database), 0, RequestLogReads::All);
+            assert!(log.is_none(), "nothing is logged");
+            let deadline = Instant::now() + StdDuration::from_secs(10);
+            while rows(&tenant).await != 0 {
+                assert!(Instant::now() < deadline, "the rows logged before were not deleted");
+                tokio::time::sleep(StdDuration::from_millis(20)).await;
+            }
         })
         .await
         .unwrap();

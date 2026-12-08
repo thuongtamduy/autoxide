@@ -148,9 +148,9 @@ impl OrdersService {
         register_code: &str,
         opening_cash: Money,
     ) -> Result<PosShift, Error> {
-        principal.require(&POS_SHIFT)?;
+        principal.may_attempt(&POS_SHIFT)?;
         let db = tenant.db();
-        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
+        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::unowned(org)).await?;
         let register = register_code.trim();
         let mut problems = Vec::new();
         if !(1..=40).contains(&register.chars().count()) {
@@ -250,11 +250,11 @@ impl OrdersService {
         reason: Option<String>,
         note: Option<String>,
     ) -> Result<PosShift, Error> {
-        principal.require(&POS_SHIFT)?;
+        principal.may_attempt(&POS_SHIFT)?;
         let shift = self.shift(tenant, id).await?;
         let org = OrgId::from_uuid(shift.org_id);
         let db = tenant.db();
-        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
+        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::unowned(org)).await?;
         if shift.status != OPEN {
             return Err(errors::shift_not_open());
         }
@@ -378,11 +378,11 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<PosShift, Error> {
-        principal.require(&POS_APPROVE)?;
+        principal.may_attempt(&POS_APPROVE)?;
         let shift = self.shift(tenant, id).await?;
         let org = OrgId::from_uuid(shift.org_id);
         let db = tenant.db();
-        principal.require_at(&db.read(), &POS_APPROVE, OrgTarget::new(org, None)).await?;
+        principal.require_at(&db.read(), &POS_APPROVE, OrgTarget::unowned(org)).await?;
         if shift.status != PENDING_APPROVAL {
             return Err(errors::shift_not_pending());
         }
@@ -537,9 +537,9 @@ impl OrdersService {
         principal: &Principal,
         shift_id: Uuid,
     ) -> Result<PosShift, Error> {
-        principal.require(&POS_SELL)?;
+        principal.may_attempt(&POS_SELL)?;
         let shift = self.shift(tenant, shift_id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(shift.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(shift.org_id));
         principal.require_at(&tenant.db().read(), &POS_SELL, target).await?;
         if shift.status != OPEN {
             return Err(errors::shift_not_open());

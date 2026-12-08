@@ -135,7 +135,7 @@ pub(crate) async fn list_rules(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<RuleResponse>, Error> {
-    principal.require(&crate::permissions::RISK_MANAGE)?;
+    principal.may_attempt(&crate::permissions::RISK_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.cod_rules(&tenant, &principal, &page).await?;
     let pagination = rows.pagination;
@@ -278,7 +278,7 @@ pub(crate) async fn list_blocks(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<BlockResponse>, Error> {
-    principal.require(&crate::permissions::RISK_MANAGE)?;
+    principal.may_attempt(&crate::permissions::RISK_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.cod_blocks(&tenant, &principal, &page).await?;
     Ok(rows.map(BlockResponse::from))
@@ -427,7 +427,7 @@ pub(crate) async fn sales_report(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<SalesRowResponse>, Error> {
     // Không có quyền thì 403 trước khi xét tham số.
-    principal.require(&crate::permissions::REPORTS_READ)?;
+    principal.may_attempt(&crate::permissions::REPORTS_READ)?;
     let mut problems = Vec::new();
     // Lỗi tham số trang gom chung với lỗi bộ lọc: một lần 422.
     let page = match PageRequest::try_from(page) {

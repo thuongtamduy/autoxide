@@ -59,7 +59,7 @@ async fn participate(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<ParticipationRequest>,
 ) -> Result<Saved<ParticipationView>, Error> {
-    principal.require(&PARTICIPATE)?;
+    principal.may_attempt(&PARTICIPATE)?;
     let location = format!("/api/v1/promotions/promotions/{id}/participations");
     Ok(match service.participate(&tenant, &principal, id, &body).await? {
         Submitted::Created(view) => Saved::Created(Created::new(location, view)),
@@ -93,8 +93,8 @@ async fn list_participations(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ParticipationView>, Error> {
-    if principal.require(&READ).is_err() {
-        principal.require(&PARTICIPATE)?;
+    if principal.may_attempt(&READ).is_err() {
+        principal.may_attempt(&PARTICIPATE)?;
     }
     let page = PageRequest::try_from(page)?;
     service.participations(&tenant, &principal, id, &page).await
@@ -127,7 +127,7 @@ async fn approve_participation(
     principal: Principal,
     Path((id, participation_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<ParticipationView>, Error> {
-    principal.require(&PUBLISH)?;
+    principal.may_attempt(&PUBLISH)?;
     let view =
         service.review_participation(&tenant, &principal, id, participation_id, true).await?;
     Ok(Data { data: view })
@@ -157,7 +157,7 @@ async fn reject_participation(
     principal: Principal,
     Path((id, participation_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Data<ParticipationView>, Error> {
-    principal.require(&PUBLISH)?;
+    principal.may_attempt(&PUBLISH)?;
     let view =
         service.review_participation(&tenant, &principal, id, participation_id, false).await?;
     Ok(Data { data: view })

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{
-    Col, Cond, ControlPlane, Handle, InTenant, Queries as _, TenantDb, TenantKey, TenantTx,
+    Col, Cond, Handle, InTenant, Queries as _, TenantDb, TenantKey, TenantTx,
 };
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
@@ -16,7 +16,7 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::reference::Submitted;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_organizations::api::OrgDirectory;
 use uuid::Uuid;
 
@@ -29,10 +29,9 @@ pub(crate) fn now() -> Timestamp {
 }
 
 pub(crate) struct LedgerService {
-    pub databases: DatabaseRegistry,
-    /// Handle control-plane của `ledger`: chỉ để mở handle quét mọi khách ở các việc nền cố ý quét cả database
-    /// (job niêm phong, job hết hạn…, bước kiểm của `autoxide doctor`) — `ControlPlane::all_tenants_in`.
-    pub control: ControlPlane,
+    /// Cửa sang khách khác của `ledger` (chỉ với lý do khai trong manifest): lịch quét mọi khách mở khách của từng
+    /// dòng tìm được, bước kiểm của `autoxide doctor` quét mọi database.
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     /// Múi giờ và tiền tệ mặc định của nút (module `organizations`); không có thì UTC và VND.
     pub directory: Option<Arc<dyn OrgDirectory>>,
@@ -446,7 +445,7 @@ impl LedgerService {
         let transaction = tenant.db().begin_write().await?;
         if let Some(principal) = guard {
             principal
-                .require_write_at(&transaction, &ACCOUNTS_MANAGE, OrgTarget::new(org, None))
+                .require_write_at(&transaction, &ACCOUNTS_MANAGE, OrgTarget::unowned(org))
                 .await?;
         }
         // `ON CONFLICT DO NOTHING`: hai bên cùng mở sổ cho một nút thì một bên thắng, không lỗi
@@ -472,7 +471,7 @@ impl LedgerService {
         base_currency: Option<String>,
         fiscal_year_start_month: Option<i32>,
     ) -> Result<Book, Error> {
-        principal.require(&ACCOUNTS_MANAGE)?;
+        principal.may_attempt(&ACCOUNTS_MANAGE)?;
         let mut problems = Vec::new();
         let currency = match base_currency {
             Some(code) => match Currency::parse(&code) {
@@ -496,7 +495,7 @@ impl LedgerService {
             return Err(Error::validation(problems));
         }
         principal
-            .require_at(&tenant.db().read(), &ACCOUNTS_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &ACCOUNTS_MANAGE, OrgTarget::unowned(org))
             .await?;
         self.require_unit(tenant, org).await?;
         let currency = match currency {
@@ -529,15 +528,15 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<Book, Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         let read = tenant.db().read();
         let found =
             read.find::<Book>().filter(Book::ID.eq(id)).one().await?.ok_or_else(book_not_found)?;
         principal
-            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, permission, OrgTarget::unowned(OrgId::from_uuid(found.org_id)))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { book_not_found() } else { error },
@@ -550,12 +549,12 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         org: OrgId,
     ) -> Result<Book, Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         let read = tenant.db().read();
-        principal.require_at(&read, permission, OrgTarget::new(org, None)).await.map_err(
+        principal.require_at(&read, permission, OrgTarget::unowned(org)).await.map_err(
             |error| if error.code() == "org_out_of_scope" { book_not_found() } else { error },
         )?;
         Self::find_book(&read, org).await?.ok_or_else(book_not_found)
@@ -687,7 +686,7 @@ impl LedgerService {
             async move {
                 let transaction = db.begin_write().await?;
                 if let Some(principal) = guard {
-                    let target = OrgTarget::new(key.book, None);
+                    let target = OrgTarget::unowned(key.book);
                     principal.require_write_at(&transaction, &ACCOUNTS_MANAGE, target).await?;
                 }
                 let (found, created) =
@@ -715,7 +714,7 @@ impl LedgerService {
         floor: Option<Money>,
         name: Option<String>,
     ) -> Result<(AccountView, bool), Error> {
-        principal.require(&ACCOUNTS_MANAGE)?;
+        principal.may_attempt(&ACCOUNTS_MANAGE)?;
         if floor.is_some_and(|floor| floor.currency() != key.currency) {
             return Err(Error::validation(vec![FieldError::new(
                 "floor",
@@ -725,7 +724,7 @@ impl LedgerService {
         }
         let floor_minor = floor.map(Money::minor);
         principal
-            .require_at(&tenant.db().read(), &ACCOUNTS_MANAGE, OrgTarget::new(key.book, None))
+            .require_at(&tenant.db().read(), &ACCOUNTS_MANAGE, OrgTarget::unowned(key.book))
             .await?;
         self.require_unit(tenant, key.book).await?;
         let (row, created, balance) = self
@@ -766,10 +765,10 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<Account, Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         let read = tenant.db().read();
         let found = read
             .find::<Account>()
@@ -778,7 +777,7 @@ impl LedgerService {
             .await?
             .ok_or_else(account_not_found)?;
         principal
-            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, permission, OrgTarget::unowned(OrgId::from_uuid(found.org_id)))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { account_not_found() } else { error }
@@ -876,7 +875,7 @@ impl LedgerService {
             .require_write_at(
                 &transaction,
                 &ACCOUNTS_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(found.org_id), None),
+                OrgTarget::unowned(OrgId::from_uuid(found.org_id)),
             )
             .await?;
         // Khoá dòng tài khoản trước (cùng thứ tự với bút toán: tài khoản rồi số dư): bút toán đang
@@ -951,7 +950,7 @@ impl LedgerService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Entry, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let read = tenant.db().read();
         let found = read
             .find::<EntryRow>()
@@ -960,7 +959,7 @@ impl LedgerService {
             .await?
             .ok_or_else(entry_not_found)?;
         principal
-            .require_at(&read, &READ, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, &READ, OrgTarget::unowned(OrgId::from_uuid(found.org_id)))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { entry_not_found() } else { error },

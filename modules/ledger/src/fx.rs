@@ -143,7 +143,7 @@ impl LedgerService {
         quote: &str,
         on: Date,
     ) -> Result<ExchangeRate, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let mut problems = Vec::new();
         let parsed_base = Currency::parse(base);
         let parsed_quote = Currency::parse(quote);
@@ -173,7 +173,7 @@ impl LedgerService {
         quote: Option<String>,
         page: &PageRequest,
     ) -> Result<Page<ExchangeRate>, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let read = tenant.db().read();
         let mut select = read.find::<FxRate>();
         if let Some(base) = base {
@@ -192,12 +192,12 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<(), Error> {
-        principal.require(&SETTINGS_MANAGE)?;
+        principal.may_attempt(&SETTINGS_MANAGE)?;
         principal
             .require_at(
                 &tenant.db().read(),
                 &SETTINGS_MANAGE,
-                OrgTarget::new(root_of(tenant.id()), None),
+                OrgTarget::unowned(root_of(tenant.id())),
             )
             .await
     }

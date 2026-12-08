@@ -28,7 +28,7 @@ use crate::entity::{
 use crate::events;
 use crate::model::{Role, Status, TargetType};
 use crate::permissions::{READ, WRITE};
-use crate::service::{PromotionsService, bump_revision, default_org, readable, writable};
+use crate::service::{PromotionsService, bump_revision, readable, writable};
 use autoxide_kernel::event::Change;
 
 pub(crate) use input::PromotionInput;
@@ -199,7 +199,7 @@ impl PromotionsService {
         let currency = input::check(&input)?;
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal, &WRITE)?,
+            None => principal.default_unit(&WRITE)?,
         };
         let id = Uuid::now_v7();
         let actor = Actor::from(principal);

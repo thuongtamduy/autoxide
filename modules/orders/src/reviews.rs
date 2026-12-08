@@ -444,7 +444,7 @@ impl OrdersService {
                 return Err(errors::review_vote_own());
             }
             // Người kiểm duyệt đánh giá ở nút bán sản phẩm: không tự đẩy đánh giá tốt lên.
-            let target = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
+            let target = OrgTarget::unowned(OrgId::from_uuid(found.org_id));
             if matches!(
                 principal.check(&tenant.db().read(), &REVIEWS_MODERATE, target).await?,
                 Decision::Allow
@@ -524,9 +524,9 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Review, Error> {
-        principal.require(&REVIEWS_MODERATE)?;
+        principal.may_attempt(&REVIEWS_MODERATE)?;
         let found = self.review(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(found.org_id));
         principal
             .require_at(&tenant.db().read(), &REVIEWS_MODERATE, target)
             .await
@@ -692,7 +692,7 @@ impl OrdersService {
         principal: &Principal,
         filter: &StaffFilter,
     ) -> Result<Vec<Cond<Review>>, Error> {
-        principal.require(&REVIEWS_MODERATE)?;
+        principal.may_attempt(&REVIEWS_MODERATE)?;
         let scope =
             principal.scope(&REVIEWS_MODERATE, Review::ORG_ID, None::<Col<Review, Uuid>>)?;
         let mut conditions = vec![scope];
@@ -749,7 +749,7 @@ impl OrdersService {
         product_id: Uuid,
         locale: &str,
     ) -> Result<Summary, Error> {
-        principal.require(&REVIEWS_MODERATE)?;
+        principal.may_attempt(&REVIEWS_MODERATE)?;
         let model = self.text_model.clone().ok_or_else(errors::ai_unavailable)?;
         model.ready()?;
         if !matches!(locale, "vi" | "en") {
@@ -889,7 +889,7 @@ impl OrdersService {
         id: Uuid,
         approve: bool,
     ) -> Result<Summary, Error> {
-        principal.require(&REVIEWS_MODERATE)?;
+        principal.may_attempt(&REVIEWS_MODERATE)?;
         let reviewer = principal.user_id();
         let db = tenant.db();
         db.write_with_retry(move || async move {

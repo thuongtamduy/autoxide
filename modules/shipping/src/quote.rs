@@ -256,7 +256,7 @@ impl ShippingService {
         principal: &autoxide_kernel::access::Principal,
         request: &QuoteRequest,
     ) -> Result<Quote, Error> {
-        let target = autoxide_kernel::access::OrgTarget::new(request.org_id, None);
+        let target = autoxide_kernel::access::OrgTarget::unowned(request.org_id);
         principal.require_at(&tenant.db().read(), &crate::permissions::READ, target).await?;
         self.quote_options(tenant, request).await
     }

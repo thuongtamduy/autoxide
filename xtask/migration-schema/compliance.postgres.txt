@@ -852,6 +852,24 @@
     index compliance_cases_sweep_idx (status, decide_by)
     index compliance_cases_target_idx (tenant_id, target)
 
+## m0028_kyc_pending_index
+~ table compliance_kyc_attempts
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column profile_id uuid NOT NULL
+    column method character varying(32) NOT NULL
+    column provider character varying(32) NOT NULL
+    column provider_reference character varying(100) NOT NULL
+    column status character varying(16) NOT NULL
+    column result_code character varying(64) NULL
+    column created_at timestamp with time zone NOT NULL
+    column completed_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index compliance_kyc_attempts_reference_idx (tenant_id, provider, provider_reference)
+    index compliance_kyc_attempts_pending_sweep_idx (status, created_at, id)
+    index compliance_kyc_attempts_profile_idx (tenant_id, profile_id, id)
+    FOREIGN KEY (profile_id) REFERENCES compliance_kyc_profiles(id)
+
 ## k0002_trace_context
 ~ table compliance_events
     column tenant_id uuid NOT NULL

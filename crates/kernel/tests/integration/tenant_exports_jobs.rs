@@ -95,12 +95,13 @@ async fn worker_chet_o_luot_thu_cuoi_thi_luot_xuat_that_bai() {
         assert_eq!(status, StatusCode::CREATED, "{export}");
         let id = export["data"]["id"].as_str().unwrap().to_owned();
 
-        // Như worker đã lấy lượt thử cuối, đặt lượt `running`, rồi chết: hết hạn giữ, không có kết quả.
+        // Như worker đã lấy lượt thử cuối, đặt lượt `running`, rồi chết: hết hạn giữ từ lâu (quá ân hạn của lượt
+        // dead-letter), không có kết quả.
         let crashed = Query::update()
             .table(Alias::new("kernel_jobs"))
             .value(Alias::new("attempts"), Expr::col(Alias::new("max_attempts")))
             .value(Alias::new("claimed_by"), "dead-worker")
-            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_secs(1))
+            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_mins(10))
             .and_where(Expr::col(Alias::new("kind")).eq("kernel.export_tenant"))
             .to_owned();
         app.database().write().execute(&crashed).await.unwrap();

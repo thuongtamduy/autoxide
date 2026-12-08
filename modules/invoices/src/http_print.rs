@@ -129,7 +129,7 @@ async fn list_templates(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<TemplateResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = service.list_templates(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(TemplateResponse::from))
 }
@@ -365,7 +365,7 @@ pub(crate) struct DefaultsResponse {
     )
 )]
 async fn template_defaults(principal: Principal) -> Result<Data<DefaultsResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let variables = print::schema()
         .variables
         .into_iter()
@@ -437,7 +437,7 @@ async fn render_document(
     Path(id): Path<Uuid>,
     Query(query): Query<RenderQuery>,
 ) -> Result<NoStore<Download>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let mut problems = Vec::new();
     let format = match query.format.as_deref().unwrap_or("html") {
         "html" => Some(RenderFormat::Html),

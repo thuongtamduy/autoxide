@@ -33,7 +33,9 @@ use crate::service::{ComplianceService, now, require_session};
 
 mod callback;
 mod jobs;
+mod reconcile;
 pub(crate) use jobs::{DormantKycCleanup, ExpiryJob, ProcessJob};
+pub(crate) use reconcile::{KYC_RECONCILE, PENDING_ATTEMPTS, ReconcileJob};
 
 type Profile = kyc_profile::Model;
 type Attempt = kyc_attempt::Model;

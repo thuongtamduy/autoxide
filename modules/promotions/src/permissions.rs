@@ -2,37 +2,32 @@
 //! `principal.require(&…)` rồi kiểm phạm vi theo nút của chương trình (`require_at` /
 //! `require_write_at`, bước 34); tool MCP khai `.requires(…)`.
 
-use autoxide_kernel::access::{Permission, Risk};
+use autoxide_kernel::access::{Permission, Risk, ScopedPermission};
 
-pub(crate) const READ: Permission = Permission::new(
+pub(crate) const READ: ScopedPermission = ScopedPermission::new(
     "promotions.read",
     "See the promotions, codes, redemptions and statistics in your scope; try carts against them.",
-)
-.scoped();
+);
 
-pub(crate) const WRITE: Permission = Permission::new(
+pub(crate) const WRITE: ScopedPermission = ScopedPermission::new(
     "promotions.write",
     "Create and change draft promotions in your scope (texts, targets, flash-sale items, tiers).",
-)
-.scoped();
+);
 
-pub(crate) const PUBLISH: Permission = Permission::new(
+pub(crate) const PUBLISH: ScopedPermission = ScopedPermission::new(
     "promotions.publish",
     "Turn the promotions in your scope on, pause, resume, end or cancel them; release stuck holds.",
-)
-.scoped();
+);
 
-pub(crate) const CODES_MANAGE: Permission = Permission::new(
+pub(crate) const CODES_MANAGE: ScopedPermission = ScopedPermission::new(
     "promotions.codes.manage",
     "Generate, list and export the coupon and claim codes of the promotions in your scope.",
-)
-.scoped();
+);
 
-pub(crate) const COMPLIANCE: Permission = Permission::new(
+pub(crate) const COMPLIANCE: ScopedPermission = ScopedPermission::new(
     "promotions.compliance",
     "Export promotion notices for the authorities and record that they were submitted.",
-)
-.scoped();
+);
 
 pub(crate) const USE: Permission = Permission::new(
     "promotions.use",
@@ -40,35 +35,32 @@ pub(crate) const USE: Permission = Permission::new(
      reminders.",
 );
 
-pub(crate) const VOUCHERS_GRANT: Permission = Permission::new(
+pub(crate) const VOUCHERS_GRANT: ScopedPermission = ScopedPermission::new(
     "promotions.vouchers.grant",
     "Put a voucher of a promotion in your scope into a user's wallet (with a reason).",
 )
-.scoped()
 .with_risk(Risk::Money);
 
-pub(crate) const FUNDING_MANAGE: Permission = Permission::new(
+pub(crate) const FUNDING_MANAGE: ScopedPermission = ScopedPermission::new(
     "promotions.funding.manage",
     "Set who pays for the discount of a promotion (platform, brand, payment partner shares).",
-)
-.scoped();
+);
 
-pub(crate) const PARTICIPATE: Permission = Permission::new(
+pub(crate) const PARTICIPATE: ScopedPermission = ScopedPermission::new(
     "promotions.participate",
     "As a seller: apply to join a platform promotion with your own items.",
-)
-.scoped();
+);
 
 pub(crate) fn all() -> Vec<Permission> {
     vec![
-        READ,
-        WRITE,
-        PUBLISH,
-        CODES_MANAGE,
-        COMPLIANCE,
+        READ.permission(),
+        WRITE.permission(),
+        PUBLISH.permission(),
+        CODES_MANAGE.permission(),
+        COMPLIANCE.permission(),
         USE,
-        VOUCHERS_GRANT,
-        FUNDING_MANAGE,
-        PARTICIPATE,
+        VOUCHERS_GRANT.permission(),
+        FUNDING_MANAGE.permission(),
+        PARTICIPATE.permission(),
     ]
 }

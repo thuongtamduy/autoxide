@@ -143,7 +143,7 @@ pub(crate) async fn list_zones(
     Query(filter): Query<OrgFilter>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ZoneResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     Ok(service.list_zones(&tenant, &principal, filter.org_id, &page).await?.map(ZoneResponse::from))
 }
@@ -163,7 +163,7 @@ pub(crate) async fn list_zones(
         (status = 201, description = "Created.", body = Data<ZoneResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `shipping.settings.manage` at the unit (`permission_denied`, `org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
-        (status = 422, description = "A value is invalid; see `errors`. Several units and no `org_id`: `shipping.org_required`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`. Several units and no `org_id`: `org_required`.", body = Problem),
     )
 )]
 pub(crate) async fn create_zone(
@@ -172,7 +172,7 @@ pub(crate) async fn create_zone(
     principal: Principal,
     ValidJson(input): ValidJson<NewZoneRequest>,
 ) -> Result<Created<ZoneResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let regions = input.regions.into_iter().map(Region::from).collect();
     let zone = service.create_zone(&tenant, &principal, input.org_id, input.name, regions).await?;
     Ok(Created::new(format!("/shipping/zones/{}", zone.zone.id), zone.into()))
@@ -199,7 +199,7 @@ pub(crate) async fn get_zone(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ZoneResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.get_zone(&tenant, &principal, id).await?.into() })
 }
 
@@ -227,7 +227,7 @@ pub(crate) async fn update_zone(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ZoneChangesRequest>,
 ) -> Result<Data<ZoneResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let zone = service.update_zone(&tenant, &principal, id, input.name, None).await?;
     Ok(Data { data: zone.into() })
 }
@@ -258,7 +258,7 @@ pub(crate) async fn delete_zone(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     service.delete_zone(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -287,7 +287,7 @@ pub(crate) async fn set_zone_regions(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<RegionsRequest>,
 ) -> Result<Data<ZoneResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let regions = input.regions.into_iter().map(Region::from).collect();
     let zone = service.update_zone(&tenant, &principal, id, None, Some(regions)).await?;
     Ok(Data { data: zone.into() })
@@ -579,7 +579,7 @@ pub(crate) async fn list_methods(
     Query(filter): Query<OrgFilter>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<MethodResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let page = service.list_methods(&tenant, &principal, filter.org_id, &page).await?;
     Ok(page.map(|row| method_response(row, Vec::new(), Vec::new())))
@@ -610,7 +610,7 @@ pub(crate) async fn create_method(
     principal: Principal,
     ValidJson(input): ValidJson<MethodRequest>,
 ) -> Result<Created<MethodResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let view = service.create_method(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/shipping/methods/{}", view.method.id), view.into()))
 }
@@ -636,7 +636,7 @@ pub(crate) async fn get_method(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<MethodResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.get_method(&tenant, &principal, id).await?.into() })
 }
 
@@ -664,7 +664,7 @@ pub(crate) async fn update_method(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<MethodRequest>,
 ) -> Result<Data<MethodResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     Ok(Data { data: service.update_method(&tenant, &principal, id, input.into()).await?.into() })
 }
 
@@ -694,7 +694,7 @@ pub(crate) async fn delete_method(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     service.delete_method(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -725,7 +725,7 @@ pub(crate) async fn set_method_rates(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<RatesRequest>,
 ) -> Result<Data<MethodResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let rates = input
         .rates
         .into_iter()
@@ -767,7 +767,7 @@ pub(crate) async fn set_method_pickup_points(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PickupPointsRequest>,
 ) -> Result<Data<MethodResponse>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
+    principal.may_attempt(&SETTINGS_MANAGE)?;
     let points = input
         .pickup_points
         .into_iter()

@@ -21,6 +21,7 @@
 // (`claim`): hạng nội bộ (`crate::host::job`).
 pub(crate) mod backlog;
 pub(crate) mod backlog_api;
+pub(crate) mod backoff;
 pub(crate) mod claim;
 mod execute;
 mod migration;
@@ -256,7 +257,7 @@ pub trait JobHandler: Send + Sync {
     async fn run(&self, job: &JobContext) -> Result<(), Error>;
 
     /// Called when a job of this kind fails for good and goes to the dead-letter queue: its last attempt
-    /// returned an error, timed out or panicked, or the worker stopped during it (found by the hourly cleanup).
+    /// returned an error, timed out or panicked, or the worker stopped during it (found by the worker's frequent pass, after the hold ended).
     /// The place to mark the work the job stands for as failed, so nobody waits for it forever. `error` is what
     /// the queue recorded. It runs at most once, and not at all if the process stops right before it: keep a
     /// slower way to end work left behind (e.g. a cleanup schedule). The job has already failed, so this cannot

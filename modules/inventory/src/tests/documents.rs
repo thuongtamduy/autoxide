@@ -121,6 +121,9 @@ async fn kiem_ke_lech_thanh_dieu_chinh_co_ly_do_va_khi_dang_ban() {
         .await;
         assert_eq!(status, StatusCode::CREATED, "{opened}");
         let id = opened["data"]["id"].as_str().unwrap().to_owned();
+        let (status, listed) = call(&shop, "GET", "/counts", "keeper_a", None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["data"][0]["id"], json!(id), "{listed}");
         // Đếm áo: 8 (thiếu 2, mất); mũ: 5 (khớp).
         let lines = json!({"lines": [
             {"variant_id": shirt, "counted": 8, "reason_code": "lost"},

@@ -4,7 +4,7 @@
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{
     AcceptedBy, Col, Cond, Handle, InTenant, Queries as _, Record, TenantDb, TenantKey,
 };
@@ -15,7 +15,7 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_ledger::api::Ledger;
 use autoxide_tax::api::TaxEngine;
 
@@ -38,7 +38,9 @@ pub(crate) fn next_version(previous: Timestamp) -> Timestamp {
 }
 
 pub(crate) struct InvoicesService {
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác (chỉ với lý do khai trong manifest): job hỏi trạng thái hoá đơn điện tử và job dọn chứng từ
+    /// hết hạn lưu mở khách của từng dòng tìm được.
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     pub jobs: JobQueue,
     pub tax: Arc<dyn TaxEngine>,
@@ -298,17 +300,13 @@ impl InvoicesService {
     pub(crate) async fn require_at(
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &Permission,
+        permission: &ScopedPermission,
         org: uuid::Uuid,
         missing: fn() -> Error,
     ) -> Result<(), Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         principal
-            .require_at(
-                &tenant.db().read(),
-                permission,
-                OrgTarget::new(OrgId::from_uuid(org), None),
-            )
+            .require_at(&tenant.db().read(), permission, OrgTarget::unowned(OrgId::from_uuid(org)))
             .await
             .map_err(|error| hide(error, missing))
     }
@@ -321,7 +319,7 @@ impl InvoicesService {
         principal: &Principal,
         input: SeriesInput,
     ) -> Result<series::Model, Error> {
-        principal.require(&SERIES_MANAGE)?;
+        principal.may_attempt(&SERIES_MANAGE)?;
         let mut problems = Vec::new();
         if !KINDS.contains(&input.kind.as_str()) {
             problems.push(
@@ -354,7 +352,7 @@ impl InvoicesService {
         }
         let transaction = tenant.db().begin_write().await?;
         principal
-            .require_write_at(&transaction, &SERIES_MANAGE, OrgTarget::new(input.org, None))
+            .require_write_at(&transaction, &SERIES_MANAGE, OrgTarget::unowned(input.org))
             .await?;
         let at = now();
         let inserted = transaction
@@ -427,7 +425,7 @@ impl InvoicesService {
         id: uuid::Uuid,
         status: String,
     ) -> Result<series::Model, Error> {
-        principal.require(&SERIES_MANAGE)?;
+        principal.may_attempt(&SERIES_MANAGE)?;
         if !["active", "inactive"].contains(&status.as_str()) {
             return Err(Error::validation(vec![FieldError::new(
                 "status",
@@ -449,7 +447,7 @@ impl InvoicesService {
             .require_write_at(
                 &transaction,
                 &SERIES_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(found.org_id), None),
+                OrgTarget::unowned(OrgId::from_uuid(found.org_id)),
             )
             .await?;
         // Chỉ ghi hai cột đổi (như `ActiveModel` cũ chỉ `Set` hai cột này).
@@ -475,7 +473,7 @@ impl InvoicesService {
         principal: &Principal,
         input: MandateInput,
     ) -> Result<mandate::Model, Error> {
-        principal.require(&MANDATES_MANAGE)?;
+        principal.may_attempt(&MANDATES_MANAGE)?;
         let mut problems = Vec::new();
         if input.kinds.is_empty() {
             problems.push(FieldError::new("kinds", "count", "must name at least one kind"));
@@ -505,7 +503,7 @@ impl InvoicesService {
         let transaction = tenant.db().begin_write().await?;
         // Ghi uỷ nhiệm là việc của bên uỷ nhiệm (người bán).
         principal
-            .require_write_at(&transaction, &MANDATES_MANAGE, OrgTarget::new(input.principal, None))
+            .require_write_at(&transaction, &MANDATES_MANAGE, OrgTarget::unowned(input.principal))
             .await?;
         let saved = mandate::Model {
             id: uuid::Uuid::now_v7(),
@@ -552,7 +550,7 @@ impl InvoicesService {
         principal: &Principal,
         id: uuid::Uuid,
     ) -> Result<mandate::Model, Error> {
-        principal.require(&MANDATES_MANAGE)?;
+        principal.may_attempt(&MANDATES_MANAGE)?;
         let found = tenant
             .db()
             .read()

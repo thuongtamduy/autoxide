@@ -205,6 +205,14 @@ pub(crate) struct PaymentFilter {
     pub org_id: Option<Uuid>,
 }
 
+/// Lý do xuyên khách của lịch `ledger.expire_payments`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_EXPIRE: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.expire_payments",
+        "Expire the pending payments of every tenant past their deadline.",
+    );
+
 impl LedgerService {
     // ---- Cổng ----------------------------------------------------------------------------------
 
@@ -447,9 +455,9 @@ impl LedgerService {
         principal: &Principal,
         input: NewPayment,
     ) -> Result<Submitted<Payment>, Error> {
-        principal.require(&PAYMENTS_CREATE)?;
+        principal.may_attempt(&PAYMENTS_CREATE)?;
         principal
-            .require_at(&tenant.db().read(), &PAYMENTS_CREATE, OrgTarget::new(input.org, None))
+            .require_at(&tenant.db().read(), &PAYMENTS_CREATE, OrgTarget::unowned(input.org))
             .await?;
         self.create_payment(tenant, Actor::from(principal), input).await
     }
@@ -477,14 +485,14 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<PaymentRow, Error> {
-        principal.require(permission)?;
+        principal.may_attempt(permission)?;
         let read = tenant.db().read();
         let found = Self::find_payment(&read, id).await?.ok_or_else(payment_not_found)?;
         principal
-            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, permission, OrgTarget::unowned(OrgId::from_uuid(found.org_id)))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { payment_not_found() } else { error }
@@ -1034,14 +1042,13 @@ impl LedgerService {
         }
     }
 
-    /// Thanh toán `pending` quá hạn trên `database` → `expired` (job mỗi phút). Trả số đã đổi.
+    /// Thanh toán `pending` quá hạn trên database của `all` → `expired` (job mỗi phút). Trả số đã đổi.
     pub(crate) async fn expire_payments(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         // Job chạy theo database, không theo khách: tìm lượt thu quá hạn của MỌI khách trên database (handle quét mọi
         // khách, có lý do), rồi đổi từng lượt trong ngữ cảnh của đúng khách đó.
-        let all = self.control.all_tenants_in(database, "expire overdue payments of every tenant");
         let due: Vec<(TenantKey, Uuid)> = all
             .read()
             .find::<PaymentRow>()
@@ -1053,7 +1060,10 @@ impl LedgerService {
             .await?;
         let mut expired = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_EXPIRE)
+                .await?;
             self.fail_payment(&tenant, id, "expired").await?;
             expired += 1;
         }
@@ -1083,7 +1093,7 @@ pub(crate) struct ExpirePaymentsJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpirePaymentsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_payments(&job.database).await.map(|_| ())
+        self.0.expire_payments(job.sweep_all_tenants(&SWEEP_EXPIRE)?).await.map(|_| ())
     }
 }
 

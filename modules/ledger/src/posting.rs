@@ -15,7 +15,7 @@
 use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::access::{OrgTarget, Principal, ScopedPermission};
 use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
@@ -178,7 +178,7 @@ pub(crate) fn draft_for(
     book: Book,
     effective_date: Date,
     reverses: Option<Uuid>,
-    guard: Option<(Principal, Permission)>,
+    guard: Option<(Principal, ScopedPermission)>,
     rate: Option<Decimal>,
 ) -> Result<Draft, Error> {
     let Checked { description, reference, fingerprint, currency } = checked(&entry, reverses)?;
@@ -237,7 +237,7 @@ pub(crate) struct Draft {
     reverses: Option<Uuid>,
     /// REST / MCP: người gọi phải có permission này ở nút của sổ, nút không bị đóng băng — kiểm
     /// TRONG transaction ghi (`require_write_at` khoá dòng của cây tổ chức).
-    guard: Option<(Principal, Permission)>,
+    guard: Option<(Principal, ScopedPermission)>,
     /// Bút toán ngoại tệ: 1 tiền của bút toán = `rate` tiền của sổ (ảnh chụp lưu trên từng dòng).
     rate: Option<Decimal>,
 }
@@ -338,8 +338,8 @@ impl LedgerService {
         principal: &Principal,
         entry: NewEntry,
     ) -> Result<Submitted<Entry>, Error> {
-        principal.require(&POST)?;
-        principal.require_at(&tenant.db().read(), &POST, OrgTarget::new(entry.book, None)).await?;
+        principal.may_attempt(&POST)?;
+        principal.require_at(&tenant.db().read(), &POST, OrgTarget::unowned(entry.book)).await?;
         let guard = Some((principal.clone(), POST));
         let mut entry = entry;
         entry.source_module = MANUAL_SOURCE.to_owned();
@@ -352,7 +352,7 @@ impl LedgerService {
         actor: Actor,
         entry: NewEntry,
         reverses: Option<Uuid>,
-        guard: Option<(Principal, Permission)>,
+        guard: Option<(Principal, ScopedPermission)>,
     ) -> Result<Submitted<Entry>, Error> {
         // Kiểm trước khi mở sổ: đầu vào sai không để lại sổ rỗng.
         checked(&entry, reverses)?;
@@ -403,7 +403,7 @@ impl LedgerService {
         actor: Actor,
         id: Uuid,
         reversal: NewReversal,
-        guard: Option<(Principal, Permission)>,
+        guard: Option<(Principal, ScopedPermission)>,
     ) -> Result<Submitted<Entry>, Error> {
         let read = tenant.db().read();
         let original = read
@@ -451,7 +451,7 @@ impl LedgerService {
         id: Uuid,
         reversal: NewReversal,
     ) -> Result<Submitted<Entry>, Error> {
-        principal.require(&REVERSE)?;
+        principal.may_attempt(&REVERSE)?;
         let read = tenant.db().read();
         let original = read
             .find::<EntryRow>()
@@ -460,7 +460,7 @@ impl LedgerService {
             .await?
             .ok_or_else(entry_not_found)?;
         principal
-            .require_at(&read, &REVERSE, OrgTarget::new(OrgId::from_uuid(original.org_id), None))
+            .require_at(&read, &REVERSE, OrgTarget::unowned(OrgId::from_uuid(original.org_id)))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { entry_not_found() } else { error },
@@ -549,7 +549,7 @@ async fn write(
         }
     }
     if let Some((principal, permission)) = &draft.guard {
-        let target = OrgTarget::new(OrgId::from_uuid(draft.book.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(draft.book.org_id));
         principal.require_write_at(transaction, permission, target).await?;
     }
     // 2. Khoá chia sẻ dòng sổ, đọc lại `closed_through`.

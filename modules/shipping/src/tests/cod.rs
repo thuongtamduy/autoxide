@@ -332,7 +332,6 @@ pub(super) fn service_with_ledger(app: &TestApp) -> Arc<crate::service::Shipping
         outbox: base.outbox.clone(),
         jobs: base.jobs.clone(),
         entitlements: base.entitlements.clone(),
-        databases: base.databases.clone(),
         secret: base.secret.clone(),
         providers: base.providers.clone(),
         carriers: base.carriers.clone(),

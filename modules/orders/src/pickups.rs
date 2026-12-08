@@ -8,7 +8,7 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -69,9 +69,9 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Order, Error> {
-        principal.require(&MANAGE)?;
+        principal.may_attempt(&MANAGE)?;
         let row = self.order(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         if row.pickup_org_id.is_none() {
             let status = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
@@ -245,7 +245,7 @@ impl OrdersService {
             .await?;
         let mut handled = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+            let tenant = self.open_swept(tenant_id, &crate::jobs::SWEEP_PICKUPS).await?;
             match self.expire_pickup(&tenant, id).await {
                 Ok(true) => handled += 1,
                 Ok(false) => {}

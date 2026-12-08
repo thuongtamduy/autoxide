@@ -84,7 +84,7 @@ impl InvoicesService {
         to: Date,
         org: Option<Uuid>,
     ) -> Result<Vec<VatRow>, Error> {
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         if to < from {
             return Err(Error::validation(vec![FieldError::new(
                 "to",

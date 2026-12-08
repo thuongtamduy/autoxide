@@ -2810,7 +2810,7 @@
     },
     {
       "default": "14",
-      "description": "Days the per-tenant log of signed-in API and MCP calls is kept (0 to 365); `0` turns the log off. No bodies, tokens or query strings are logged.",
+      "description": "Days the per-tenant log of signed-in API and MCP calls is kept (0 to 365); expired rows are deleted at startup and every hour. `0` turns the log off and deletes the rows logged before at startup. No bodies, tokens or query strings are logged.",
       "name": "AUTOXIDE_REQUEST_LOG_DAYS",
       "old_names": [],
       "required": false,

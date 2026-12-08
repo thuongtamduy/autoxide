@@ -81,7 +81,7 @@ async fn kich_hoat_role_du_dieu_kien_roi_ket_thuc() {
     TestDatabase::run(async |test| {
         let (app, services) = app(test).await;
         let tenant = services.tenant.clone();
-        let (_admin, ada, role_id) = eligible_ada(&app, &services, false).await;
+        let (admin, ada, role_id) = eligible_ada(&app, &services, false).await;
         // Đủ điều kiện nhưng chưa kích hoạt: không có quyền.
         let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -152,6 +152,15 @@ async fn kich_hoat_role_du_dieu_kien_roi_ket_thuc() {
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (_, _, mine) = call(&app, "GET", "/me/role-activations", Some(&ada), None).await;
         assert_eq!(mine["data"].as_array().unwrap().len(), 2, "{mine}");
+        // Quản trị xem danh sách của cả tenant: hai lần kích hoạt của Ada, và ai làm việc ở đâu với role gì.
+        let (status, _, all) = call(&app, "GET", "/role-activations", Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{all}");
+        assert_eq!(all["data"].as_array().unwrap().len(), 2, "{all}");
+        let (status, _, members) = call(&app, "GET", "/memberships", Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{members}");
+        assert!(!members["data"].as_array().unwrap().is_empty(), "{members}");
+        let (status, _, counts) = call(&app, "GET", "/memberships/counts", Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{counts}");
     })
     .await
     .unwrap();
