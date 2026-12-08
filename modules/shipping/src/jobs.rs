@@ -7,8 +7,9 @@ use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler, JobRegistration, Schedule};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext, TenantId};
 use autoxide_kernel::time::Duration as Span;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -31,6 +32,29 @@ pub(crate) const CLEANUP_INBOX: &str = "shipping.cleanup_webhook_inbox";
 pub(crate) const KEEP_INBOX_DAYS: i64 = 30;
 /// Số dòng xoá mỗi transaction của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
+
+// Lý do xuyên khách của các lịch: lịch chạy một lần cho cả database (không có khách), việc tới hạn nằm rải ở mọi khách
+// trên database đó — tìm bằng một lượt quét mọi khách, rồi xử lý từng dòng trong ngữ cảnh của đúng khách đó.
+const SWEEP_BOOKINGS: CrossTenant = CrossTenant::new(
+    "shipping.reconcile_bookings",
+    "Ask the carrier again about the shipments of every tenant whose booking got stuck.",
+);
+const SWEEP_TRACKING: CrossTenant = CrossTenant::new(
+    "shipping.poll_tracking",
+    "Ask carriers without webhooks for the tracking of the moving shipments of every tenant.",
+);
+const SWEEP_COD: CrossTenant = CrossTenant::new(
+    "shipping.cod_aging",
+    "Find the tenants with cash on delivery collected but not settled in time, daily.",
+);
+const SWEEP_INBOX: CrossTenant = CrossTenant::new(
+    "shipping.cleanup_webhook_inbox",
+    "Delete the processed carrier webhooks of every tenant past their retention period (they may hold personal data).",
+);
+
+/// Lý do xuyên khách của các lịch (khai trong `Manifest::cross_tenant`).
+pub(crate) const CROSS_TENANT: [CrossTenant; 4] =
+    [SWEEP_BOOKINGS, SWEEP_TRACKING, SWEEP_COD, SWEEP_INBOX];
 
 /// Ghi sổ cái khi giao xong có COD.
 #[derive(Debug, Serialize, Deserialize)]
@@ -92,17 +116,22 @@ impl Job for ProcessWebhook {
     const KIND: &'static str = PROCESS_WEBHOOK;
 }
 
-pub(crate) fn registrations(service: &Arc<ShippingService>) -> Vec<JobRegistration> {
+/// Job của module; `tenants` (cửa sang khách khác của `shipping`) cho các lịch quét mọi khách.
+pub(crate) fn registrations(
+    service: &Arc<ShippingService>,
+    tenants: &TenantDirectory,
+) -> Vec<JobRegistration> {
+    let sweep = |reason| Sweep { service: service.clone(), tenants: tenants.clone(), reason };
     vec![
         JobRegistration::new(BOOK, Arc::new(Book(service.clone()))),
         JobRegistration::new(CANCEL, Arc::new(Cancel(service.clone()))),
         JobRegistration::new(PROCESS_WEBHOOK, Arc::new(Webhook(service.clone()))),
-        JobRegistration::new(RECONCILE_BOOKINGS, Arc::new(Reconcile(service.clone()))),
-        JobRegistration::new(POLL_TRACKING, Arc::new(Poll(service.clone()))),
+        JobRegistration::new(RECONCILE_BOOKINGS, Arc::new(Reconcile(sweep(SWEEP_BOOKINGS)))),
+        JobRegistration::new(POLL_TRACKING, Arc::new(Poll(sweep(SWEEP_TRACKING)))),
         JobRegistration::new(POST_COD, Arc::new(Cod(service.clone()))),
         JobRegistration::new(SETTLE_COD, Arc::new(Settle(service.clone()))),
         JobRegistration::new(WRITE_OFF_COD, Arc::new(WriteOff(service.clone()))),
-        JobRegistration::new(COD_AGING, Arc::new(Aging(service.clone()))),
+        JobRegistration::new(COD_AGING, Arc::new(Aging(sweep(SWEEP_COD)))),
         JobRegistration::new(CLEANUP_INBOX, Arc::new(InboxCleanup)),
     ]
 }
@@ -114,6 +143,21 @@ pub(crate) fn schedules() -> Vec<Schedule> {
         Schedule::new(COD_AGING, COD_AGING, Duration::from_secs(24 * 60 * 60)),
         Schedule::new(CLEANUP_INBOX, CLEANUP_INBOX, Duration::from_secs(24 * 60 * 60)),
     ]
+}
+
+/// Phần chung của các lịch quét mọi khách: service, cửa sang khách khác và lý do của lịch (cùng một lý do cho lượt
+/// quét và cho việc mở khách của từng dòng tìm được).
+struct Sweep {
+    service: Arc<ShippingService>,
+    tenants: TenantDirectory,
+    reason: CrossTenant,
+}
+
+impl Sweep {
+    /// Ngữ cảnh của khách sở hữu dòng `tenant` vừa quét được.
+    async fn open(&self, tenant: TenantKey) -> Result<TenantContext, Error> {
+        self.tenants.open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &self.reason).await
+    }
 }
 
 fn tenant_of(job: &JobContext) -> Result<&TenantContext, Error> {
@@ -166,13 +210,14 @@ impl JobHandler for Webhook {
 /// hãng này), lâu nhất trước, tối đa 200.
 async fn due(
     job: &JobContext,
+    reason: &CrossTenant,
     statuses: &[ShipmentStatus],
     older_than: Span,
     carriers: Option<Vec<String>>,
 ) -> Result<Vec<(TenantKey, Uuid)>, Error> {
-    // tenant-scope: lịch chạy một lần cho cả database, tìm vận đơn cần hỏi lại của mọi khách; mỗi vận đơn sau đó
-    // xử lý qua `TenantContext` của đúng khách.
-    let sweep = job.all_tenants("shipments due for a carrier check, every tenant");
+    // Lịch chạy một lần cho cả database, tìm vận đơn cần hỏi lại của mọi khách; mỗi vận đơn sau đó xử lý qua
+    // `TenantContext` của đúng khách.
+    let sweep = job.sweep_all_tenants(reason)?;
     let read = sweep.read();
     let mut select = read
         .find::<ShipmentRow>()
@@ -190,14 +235,17 @@ async fn due(
         .await
 }
 
-struct Reconcile(Arc<ShippingService>);
+struct Reconcile(Sweep);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Reconcile {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        for (tenant, id) in due(job, &[ShipmentStatus::Booking], Span::from_mins(10), None).await? {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
-            if let Err(error) = self.0.reconcile_booking(&tenant, id).await {
+        let Sweep { service, reason, .. } = &self.0;
+        for (tenant, id) in
+            due(job, reason, &[ShipmentStatus::Booking], Span::from_mins(10), None).await?
+        {
+            let tenant = self.0.open(tenant).await?;
+            if let Err(error) = service.reconcile_booking(&tenant, id).await {
                 tracing::warn!(shipment_id = %id, error = %error, "cannot reconcile a stuck booking");
             }
         }
@@ -205,7 +253,7 @@ impl JobHandler for Reconcile {
     }
 }
 
-pub(crate) struct Poll(pub(crate) Arc<ShippingService>);
+struct Poll(Sweep);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Poll {
@@ -221,22 +269,22 @@ impl JobHandler for Poll {
         // Chỉ hãng không gửi webhook mới cần hỏi: lọc ngay trong câu truy vấn — lọc sau khi lấy thì hơn 200 vận đơn
         // của hãng có webhook chiếm hết lượt, vận đơn của hãng chỉ hỏi định kỳ không bao giờ được hỏi.
         use crate::api::CarrierRegistry as _;
-        let polled: Vec<String> = self
-            .0
+        let Sweep { service, reason, .. } = &self.0;
+        let polled: Vec<String> = service
             .carriers
             .codes()
             .into_iter()
             .filter(|code| {
-                self.0.carriers.get(code).is_some_and(|carrier| !carrier.capabilities().webhooks)
+                service.carriers.get(code).is_some_and(|carrier| !carrier.capabilities().webhooks)
             })
             .map(str::to_owned)
             .collect();
         if polled.is_empty() {
             return Ok(());
         }
-        for (tenant, id) in due(job, &moving, Span::from_mins(30), Some(polled)).await? {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
-            if let Err(error) = self.0.refresh_tracking(&tenant, id).await {
+        for (tenant, id) in due(job, reason, &moving, Span::from_mins(30), Some(polled)).await? {
+            let tenant = self.0.open(tenant).await?;
+            if let Err(error) = service.refresh_tracking(&tenant, id).await {
                 tracing::warn!(shipment_id = %id, error = %error, "cannot poll the carrier for tracking");
             }
         }
@@ -275,14 +323,14 @@ impl JobHandler for WriteOff {
 }
 
 /// Lịch hằng ngày: khoản COD đã thu mà quá hạn chưa vào bảng kê → chênh lệch `overdue`.
-struct Aging(Arc<ShippingService>);
+struct Aging(Sweep);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Aging {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        // tenant-scope: lịch hằng ngày cho cả database: khách nào còn COD đã thu; mỗi khách sau đó xử lý qua
-        // `TenantContext` của đúng khách.
-        let sweep = job.all_tenants("tenants with collected cash on delivery");
+        // Lịch hằng ngày cho cả database: khách nào còn COD đã thu; mỗi khách sau đó xử lý qua `TenantContext` của
+        // đúng khách.
+        let sweep = job.sweep_all_tenants(&self.0.reason)?;
         let tenants: Vec<(TenantKey,)> = sweep
             .read()
             .find::<ShipmentRow>()
@@ -292,8 +340,8 @@ impl JobHandler for Aging {
             .all()
             .await?;
         for (tenant,) in tenants {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
-            if let Err(error) = self.0.cod_aging(&tenant).await {
+            let tenant = self.0.open(tenant).await?;
+            if let Err(error) = self.0.service.cod_aging(&tenant).await {
                 tracing::warn!(error = %error, "cannot check overdue cash on delivery");
             }
         }
@@ -310,7 +358,7 @@ pub(crate) struct InboxCleanup;
 impl JobHandler for InboxCleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let before = now() - Span::from_hours(24 * KEEP_INBOX_DAYS);
-        let all = job.all_tenants("carrier webhooks past retention, every tenant");
+        let all = job.sweep_all_tenants(&SWEEP_INBOX)?;
         let mut deleted = 0;
         loop {
             // `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá, vòng lặp không dừng.

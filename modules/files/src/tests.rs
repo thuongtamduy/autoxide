@@ -157,3 +157,54 @@ async fn ghi_bi_huy_giua_chung_khong_de_lai_gi() {
         assert!(storage.get("cut.bin").await.unwrap().is_none(), "{name}");
     }
 }
+
+/// Liệt kê theo trang — trên ổ đĩa và S3: từng trang đúng thứ tự, con trỏ nối trang sau, trang cuối không có
+/// `next`, tiền tố lọc đúng (`media/` không lẫn `mediax`), và `after` bỏ qua khoá đã đi qua.
+#[tokio::test]
+async fn liet_ke_theo_trang() {
+    for (name, storage) in backends() {
+        let all = ["a/1", "a/2", "a-b", "a/3/x", "media/a/1", "media/a/2", "media/b/1", "mediax"];
+        for key in all {
+            storage.put(key, stream(vec![Ok(Bytes::from_static(b"."))])).await.unwrap();
+        }
+
+        // Mọi khoá, trang 3 khoá: ghép các trang lại đúng bằng `keys()`.
+        let mut seen = Vec::new();
+        let mut after: Option<String> = None;
+        let mut pages = 0;
+        loop {
+            let page = storage.list_keys("", after.as_deref(), 3).await.unwrap();
+            assert!(page.keys.len() <= 3, "{name}");
+            seen.extend(page.keys);
+            pages += 1;
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(seen, storage.keys().await.unwrap(), "{name}");
+        assert_eq!(pages, 3, "{name}: 8 khoá / 3 mỗi trang");
+
+        // Có tiền tố: chỉ khoá của tiền tố, đúng thứ tự; vừa đủ một trang thì không có `next`.
+        let page = storage.list_keys("media/", None, 10).await.unwrap();
+        assert_eq!(page.keys, ["media/a/1", "media/a/2", "media/b/1"], "{name}");
+        assert_eq!(page.next, None, "{name}");
+        let page = storage.list_keys("media/", None, 3).await.unwrap();
+        assert_eq!(page.next, None, "{name}: đúng 3 khoá, hết");
+        let page = storage.list_keys("media/", None, 2).await.unwrap();
+        assert_eq!(page.keys, ["media/a/1", "media/a/2"], "{name}");
+        assert_eq!(page.next.as_deref(), Some("media/a/2"), "{name}");
+        let page = storage.list_keys("media/", page.next.as_deref(), 2).await.unwrap();
+        assert_eq!(page.keys, ["media/b/1"], "{name}");
+        assert_eq!(page.next, None, "{name}");
+
+        // Tiền tố không phải thư mục (`media/a`) và tiền tố không có khoá nào.
+        let page = storage.list_keys("media/a", None, 10).await.unwrap();
+        assert_eq!(page.keys, ["media/a/1", "media/a/2"], "{name}");
+        assert!(storage.list_keys("none/", None, 10).await.unwrap().keys.is_empty(), "{name}");
+
+        for key in all {
+            storage.delete(key).await.unwrap();
+        }
+    }
+}

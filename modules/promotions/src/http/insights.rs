@@ -70,7 +70,7 @@ async fn simulate(
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<SimulateRequest>,
 ) -> Result<Data<Vec<Simulation>>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     Ok(Data { data: service.simulate(&tenant, &principal, id, &body.carts).await? })
 }
 
@@ -101,7 +101,7 @@ async fn conflicts(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<Conflict>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     service.conflicts(&tenant, &principal, id, &page).await
 }
@@ -151,7 +151,7 @@ async fn calendar(
     Query(query): Query<CalendarQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PromotionListItem>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = range_and_page(query.from, query.to, page)?;
     let filter = PromotionFilter {
         org_id: query.org_id,
@@ -201,7 +201,7 @@ async fn stats(
     Query(range): Query<RangeQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<DailyStats>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = range_and_page(range.from, range.to, page)?;
     service.stats(&tenant, &principal, id, range.from, range.to, &page).await
 }

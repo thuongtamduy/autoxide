@@ -258,9 +258,7 @@ pub(super) fn migrators(
     dormant
         .iter()
         .map(|module| {
-            let migrations =
-                crate::migration::ModuleMigrations::new(module.name(), module.migrations())
-                    .with_upgrades(module.upgrades());
+            let migrations = crate::migration::ModuleMigrations::of_manifest(module.manifest());
             let migrator = crate::migration::Migrator::new(vec![migrations])
                 .map_err(|error| ModuleError::new(error.to_string()))?
                 .with_keys(keys.clone())

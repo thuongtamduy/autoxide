@@ -342,7 +342,7 @@ pub(crate) async fn list_orders(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<OrderResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let filter = OrderFilter {
         status: query.status,
         payment_status: query.payment_status,

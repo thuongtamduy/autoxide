@@ -8,7 +8,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_ledger::api::{FlowMode, NewPayment, NewRefund, NewTransferPayment};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -576,7 +576,7 @@ impl OrdersService {
             .await?;
         let mut cancelled = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
+            let tenant = self.open_swept(tenant_id, &crate::jobs::SWEEP_UNPAID).await?;
             let transition =
                 Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
                     .reason("payment_expired");

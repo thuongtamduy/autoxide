@@ -514,7 +514,7 @@ pub(crate) async fn list_carts(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CartSummaryResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let status = query.status.as_deref().unwrap_or(crate::carts::ABANDONED);
     if ![
         crate::carts::ABANDONED,

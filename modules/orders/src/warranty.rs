@@ -153,9 +153,9 @@ impl OrdersService {
         line_id: Uuid,
         serials: Vec<String>,
     ) -> Result<Vec<String>, Error> {
-        principal.require(&MANAGE)?;
+        principal.may_attempt(&MANAGE)?;
         let row = self.order(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         let db = tenant.db();
         principal.require_at(&db.read(), &MANAGE, target).await?;
         let item = db
@@ -279,7 +279,7 @@ impl OrdersService {
         phone: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<Warranty>, Error> {
-        principal.require(&WARRANTY_MANAGE)?;
+        principal.may_attempt(&WARRANTY_MANAGE)?;
         // Serial HOẶC số điện thoại; nhóm này rồi VÀ với phạm vi quyền (hai `filter`).
         let mut condition = Cond::any();
         let mut given = false;
@@ -346,9 +346,9 @@ impl OrdersService {
         org: OrgId,
         issue: &str,
     ) -> Result<Claim, Error> {
-        principal.require(&WARRANTY_MANAGE)?;
+        principal.may_attempt(&WARRANTY_MANAGE)?;
         let db = tenant.db();
-        principal.require_at(&db.read(), &WARRANTY_MANAGE, OrgTarget::new(org, None)).await?;
+        principal.require_at(&db.read(), &WARRANTY_MANAGE, OrgTarget::unowned(org)).await?;
         let issue = issue.trim();
         if !(1..=5000).contains(&issue.chars().count()) {
             return Err(Error::validation(vec![FieldError::new(
@@ -422,7 +422,7 @@ impl OrdersService {
         to: &str,
         resolution: Option<String>,
     ) -> Result<Claim, Error> {
-        principal.require(&WARRANTY_MANAGE)?;
+        principal.may_attempt(&WARRANTY_MANAGE)?;
         let db = tenant.db();
         let found = db
             .read()
@@ -431,7 +431,7 @@ impl OrdersService {
             .one()
             .await?
             .ok_or_else(errors::warranty_claim_not_found)?;
-        let target = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(found.org_id));
         principal.require_at(&db.read(), &WARRANTY_MANAGE, target).await?;
         if found.status == to {
             return Ok(found);

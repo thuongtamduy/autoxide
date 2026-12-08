@@ -438,6 +438,11 @@ mod tests {
             let disposition = headers.header("content-disposition");
             assert!(disposition.ends_with("filename*=UTF-8''b%C3%A1o.txt"), "{disposition}");
 
+            // Danh sách file của chính mình có file vừa tải lên.
+            let (status, _, body) = send(app.get("/api/v1/files").token("ada")).await;
+            assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+            assert_eq!(json(&body)["data"][0]["id"].as_str(), Some(id));
+
             // Tải lại với `If-None-Match` đúng bản đang có: 304, không gửi lại nội dung.
             assert_eq!(headers.header("cache-control"), "private, no-cache");
             let etag = headers.header("etag").to_owned();

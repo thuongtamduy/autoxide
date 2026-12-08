@@ -8,7 +8,7 @@ use autoxide_kernel::db::{AllTenants, Col, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use uuid::Uuid;
 
@@ -39,8 +39,7 @@ impl OrdersService {
             .await?;
         let mut marked = 0;
         for row in due {
-            let tenant =
-                self.databases.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
+            let tenant = self.open_swept(row.tenant_id, &crate::jobs::SWEEP_ABANDONED).await?;
             if self.mark_one_abandoned(&tenant, &row).await? {
                 marked += 1;
             }

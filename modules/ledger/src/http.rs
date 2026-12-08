@@ -137,7 +137,7 @@ async fn list_books(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<BookResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let page = service.list_books(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(BookResponse::from))
 }
@@ -337,7 +337,7 @@ async fn list_accounts(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<AccountResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let found = AccountFilter {
         purpose: filter.purpose,
         counterparty_kind: filter.counterparty_kind,
@@ -523,7 +523,7 @@ async fn account_lines(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<LineResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let page =
         service.account_lines(&tenant, &principal, id, &PageRequest::try_from(page)?).await?;
     let Page { data, pagination } = page;
@@ -667,7 +667,7 @@ async fn list_entries(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<Entry>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let filter = EntryFilter {
         book_org: query.org_id.map(OrgId::from_uuid),
         source_module: query.source_module,
@@ -865,7 +865,7 @@ async fn list_periods(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PeriodResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::READ)?;
+    principal.may_attempt(&crate::permissions::READ)?;
     let page = service
         .list_periods(&tenant, &principal, query.book_id, &PageRequest::try_from(page)?)
         .await?;

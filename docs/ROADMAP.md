@@ -345,7 +345,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
-- [ ] **(Sau 1.0, 03/12)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
+- [ ] **(Chuyển lên trước 1.0 — G22 mục 3)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
       mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
       `SalePriceSource` khi có module cài nó
 - [x] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
@@ -462,9 +462,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         Luật Dược
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
-- [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
+- [ ] LG-5 code (**chuyển lên trước 1.0 — G22 mục 4**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
       người đồng ý thay (vai, quan hệ) — cần người có chuyên môn xác nhận điều luật và độ tuổi
-- [ ] LG-6 code (**sau 1.0**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
+- [ ] LG-6 code (**chuyển lên trước 1.0 — G22 mục 5**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
       đang chạy (ai, mail, SMS, lưu trữ); sổ xử lý gộp tự động; `doctor` cảnh báo bên nhận ngoài Việt Nam
 - [ ] LG-8 code (**sau 1.0**, cùng module sàn): phát `TaxWithheld` khi chi trả cho hộ kinh doanh, lập
       `withholding_certificate`, dữ liệu tờ khai khấu trừ thay
@@ -580,7 +580,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         nhánh do nhân sự nền tảng / người được uỷ quyền tạo tự dừng ngay; sửa mô tả endpoint nhánh đòi đủ `stream_permission`;
         production sau proxy không đặt `AUTOXIDE_HTTP_PUBLIC_URL` vẫn chạy không cần `AUTOXIDE_SECRET_KEY`
   - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
-        không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
+        không checkpoint (chuyển lên trước 1.0 — G22 mục 1); neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
         (sau 1.0), máy chủ không mã hoá bản sao lưu
   - [x] Rủi ro thấp (0489bd34e, 05/12): KYC và dọn client OAuth đã đúng (thêm test); `Sealer::open` và URL nơi đặt từ chối
         chữ trơn; bản xuất bỏ mọi giá trị `sealed:` dù cột tên gì; `return_url` bị từ chối đã sửa ở 4fb9b3cb;
@@ -877,13 +877,21 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
 - [x] A. Biên kernel — xong 07/12: `JobContext::sweep_all_tenants` + sổ lý do theo module (worker), job có khách bị từ
       chối, `for_tenant` / `for_database` chỉ với `testing` (`declared_by(&Manifest)`), `Database::connect/read/write` và
       `statement` chỉ với `host`, đọc cấu hình database chỉ với `host`; luật `tenant-context` bắt `for_*` ngoài test
+- [x] Kernel cho cụm B — xong 08/12: testkit `tenant_directory(&Database, &Manifest)` / `TestApp::tenant_directory`,
+      `TenantDirectory::resolve_link_token(&CrossTenant, …)`, `Throttle::purge(&impl PurgeTarget)`,
+      `UpgradeContext::sweep_all_tenants` (lý do theo manifest, kể cả module nghỉ), `AllTenants::write_with_retry`, purge
+      theo lô (kiểm độc lập 2 vòng đạt)
 - [ ] B1–B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
       `ControlPlane::all_tenants` / `all_tenants_in`, trường công khai `JobContext::{tenant, database}` → riêng tư + getter,
       `DatabaseRegistry` khỏi `unstable`, câu "Still open / Còn mở" trong COMPATIBILITY; test đường `gave_up` và module nghỉ
-      với `sweep_all_tenants`
+      với `sweep_all_tenants`. Cầu tạm của đợt kernel cụm B: hàm tự do `unstable::tenancy::resolve_link_token(&DatabaseRegistry)`,
+      `impl PurgeTarget for Database` + `Connection::legacy` (bound của `Throttle::purge` về `Executor`),
+      `UpgradeContext::all_tenants(&str)`; `UpgradeContext::new` chỉ với `testing`; cân nhắc `ModuleMigrations::declared_by`
+- [ ] Test số đo `kernel_cross_tenant_access_total` của `resolve_link_token`; `AllTenants::write_with_retry` chỉ có test
+      đường không xung đột (thấp)
 
 Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ liệu khách khác ngoài API đã lọc khách. Chặn 1.0.
 
@@ -929,15 +937,15 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
 
 Kernel và vận hành:
 
-- [ ] K2 (a): `ConnectionStatus::record` không ghi khi trạng thái không đổi trong 60 giây
-- [ ] K2 (b): backoff của `job/execute.rs` và `event/dispatcher.rs` có jitter (hệ số ngẫu nhiên 0,5–1,0)
-- [ ] K2 (d): `keep_claim` dừng job khi lần gia hạn thành công gần nhất đã cũ hơn lease
-- [ ] K2 (e): `Throttle::purge`, `OneTimeTokens::purge` xoá theo lô như `job/runs.rs::purge`
-- [ ] K4: request_log với `DAYS=0` dọn theo nhịp và dọn hết một lần lúc khởi động
-- [ ] K4: job dọn file export không dừng vì một dòng lỗi; `runs::expired_files` có `ORDER BY` cùng `LIMIT`
+- [x] K2 (a): `ConnectionStatus::record` không ghi khi trạng thái không đổi trong 60 giây — xong 08/12
+- [x] K2 (b): backoff của `job/execute.rs` và `event/dispatcher.rs` có jitter (hệ số ngẫu nhiên 0,5–1,0) — xong 08/12
+- [x] K2 (d): `keep_claim` dừng job khi lần gia hạn thành công gần nhất đã cũ hơn lease — xong 08/12
+- [x] K2 (e): `Throttle::purge`, `OneTimeTokens::purge` xoá theo lô (không trần số vòng) — xong 08/12
+- [x] K4: request_log với `DAYS=0` dọn theo nhịp và dọn hết một lần lúc khởi động — xong 08/12
+- [x] K4: job dọn file export không dừng vì một dòng lỗi; `runs::expired_files` có `ORDER BY` cùng `LIMIT` — xong 08/12
 - [ ] K4: getter `Tool::not_for_api_keys`; phần automation chỉ cho phiên đăng nhập chỉ còn một chỗ kiểm
 - [ ] K4: restore không treo khi file bị tráo thành FIFO
-- [ ] K4: `testkit/template.rs key()` tính `migrator.where_installed_modules()`
+- [x] K4: `testkit/template.rs key()` tính `migrator.where_installed_modules()` — xong 08/12
 - [ ] K4: soak RSS bản release
 - [ ] Phòng lỗ hổng mới công bố: `audit.yml` quét image Docker (Trivy hay Grype, đỏ khi HIGH / CRITICAL đã có bản sửa) và
       `npm audit` cho `sdk/typescript`, `scripts/mcp-oauth`; Node của CI lên 22.23.5 (`ci.yml`, `release.yml`), ghi `STACK.md`
@@ -948,15 +956,47 @@ Kernel và vận hành:
       `e2e::startup::migrate_luc_khoi_dong_nang_ca_placement` đỏ trên Postgres): worker hết giữ job bị cắt ngay, lần chạy
       vẫn tính, hết lượt vào dead-letter qua lượt dọn; hạn tắt máy của k8s 60 s, compose 45 s — xong 07/12 (kiểm độc lập
       2 vòng đạt)
-- [ ] Job bị cắt đúng lần thử cuối nằm tới ~1 giờ mới vào dead-letter (lượt dọn chạy mỗi giờ; như đường máy chết cũ) (thấp)
+- [x] Job bị cắt đúng lần thử cuối nằm tới ~1 giờ mới vào dead-letter — xong 08/12: lượt riêng mỗi lease/5 (1 phút);
+      job bị cắt vào ngay lượt kế, tiến trình chết thì sau hạn giữ + ân hạn lease/5 (kiểm độc lập 2 vòng đạt)
+- [ ] Lượt tìm job kẹt mỗi phút không có index trên `claimed_until` (quét job chưa xong qua `_pending_sweep_idx`; cần
+      migration); `gave_up` vẫn tuần tự trên vòng nhận job; tắt máy đúng lúc lệnh ghi kết quả lần cuối đang bay thì job đã
+      xong vẫn vào dead-letter (thấp)
 - [ ] Job bị cắt khi tắt máy: phần việc ngoài future (`spawn_blocking`, câu SQL còn chạy phía server) có thể chạy chồng
       ngắn với lần chạy lại ở worker khác (thấp)
 - [x] Test `idempotency` khoá hết hạn giữa chừng dựa cửa sổ thời gian → đồng bộ tường minh bằng `Notify` — xong 07/12
-- [ ] `cargo clippy -p autoxide-idempotency -D warnings` (một mình) đỏ vì field `detached` của testkit `app.rs` không đọc
-      khi build riêng; clippy toàn workspace xanh (thấp)
+- [x] `cargo clippy -p autoxide-idempotency -D warnings` (một mình) đỏ vì field `detached` của testkit `app.rs` — xong
+      08/12 (field chỉ có khi testkit bật `unstable`)
 - [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
 - [ ] TLS: quyết chuyển `rustls` sang provider `aws-lc-rs` hay không (`ring::default_provider` deprecated từ 0.23.48; đang
       ghim 0.23.46), ghi `docs/DECISIONS.md`
+
+### G22 — Mang lên trước 1.0 (chủ dự án 08/12/2026)
+
+Các mục từng ghi "sau 1.0". Lý do mang lên: sau 1.0 thì thành thay đổi phá vỡ (định dạng dữ liệu, hợp đồng Rust),
+hoặc là yêu cầu của luật dữ liệu cá nhân mà lý do hoãn cũ ("chờ người có chuyên môn pháp lý") không còn đúng luật
+CLAUDE.md. Chặn 1.0.
+
+- [ ] 1. Chuỗi băm sổ cái có khoá: `modules/ledger/src/chain.rs` đổi SHA-256 trơn sang băm có khoá (khoá dẫn từ khoá gốc
+      theo khách) kèm số phiên bản thuật toán trong từng dòng, checkpoint định kỳ; migration chuyển chuỗi cũ (niêm lại
+      hay giữ phiên bản cũ đọc được); `doctor` kiểm cả hai phiên bản (tiền, bảo mật — kiểm độc lập)
+- [ ] 2. Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
+      động); đổi hợp đồng `PhoneCodes` của `auth` theo thiết kế đã chọn (bảo mật — kiểm độc lập)
+- [ ] 3. `catalog`: `CatalogExtensions::set_listing_gate` thôi giữ `Arc` trong `OnceLock` của service; chuyển sang
+      `provide` + `later` như `SalePriceSource`, có test module giả cắm cổng mà `e2e::runtime_close` vẫn xanh
+- [ ] 4. LG-5 dữ liệu trẻ em — tra luật xong 08/12 (`docs/legal/g22-children-and-transfer.md`, căn cứ ở
+      `docs/DECISIONS.md` "Dữ liệu trẻ em"). Còn code: `birth_date` tự khai khi đăng ký ở `auth`, quy tắc
+      `privacy.minors` theo khách (`not_directed` mặc định / `age_gate` / …), luồng người đại diện xác minh qua email /
+      số điện thoại, sổ đồng ý ghi người đồng ý thay (định danh băm, vai, quan hệ, cách xác minh) và nhóm tuổi; mục đích
+      `discloses_private_life` với trẻ 7–15 cần cả hai bên. Làm sau mục 5 và sau khi G20 B1 gộp (chạm `auth`)
+      (pháp lý, bảo mật — kiểm độc lập)
+- [ ] 5. LG-6 chuyển dữ liệu ra nước ngoài — tra luật xong 08/12 (cùng báo cáo, căn cứ ở `docs/DECISIONS.md`
+      "Chuyển dữ liệu ra nước ngoài", "Sổ bên xử lý"). Còn code: trait kernel `privacy::DataProcessors` nộp qua
+      `context.contribute` theo từng khách (không dùng `Module::processors()` tĩnh); `compliance` chụp sổ hằng ngày
+      (`first_seen_at` làm mốc 60 ngày), gộp sổ xử lý, xuất nháp phần Mẫu 09 core biết, khách ghi đã nộp hồ sơ; doctor
+      `compliance.cross_border` cảnh báo bên nhận ở nước ngoài chưa có hồ sơ hay cần cập nhật (pháp lý — kiểm độc lập)
+- [ ] 6. Nhật ký hệ thống ≥ 12 tháng (Luật An ninh mạng 116/2025 Điều 25 khoản 2 điểm b, NĐ 333/2026 Điều 20 khoản 3 —
+      do AI rà 08/12): xét lại mặc định giữ log đăng nhập / phiên / request của core, hay ít nhất `doctor` cảnh báo khách
+      vùng `vn` đặt hạn giữ dưới 12 tháng; `COMPLIANCE.md` đã nhắc người vận hành
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
@@ -1172,7 +1212,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         trần chung là setting riêng thay cho 5×; số mã mỗi giờ theo cặp (số, client); client đã đăng nhập bằng số không
         bị trần "mọi client" khoá
 
-  - [ ] **(Sau 1.0, 03/12)** Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
+  - [ ] **(Chuyển lên trước 1.0 — G22 mục 2)** Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
         động đổi địa chỉ) — cần đổi hợp đồng `PhoneCodes` của `auth` (rủi ro còn lại).
         Đã chọn thiết kế, chưa làm.
   - [x] PT-13, PT-14: lớp kiểm permission chung của kernel đọc `x-permissions` (403 trước validation / ETag / tra bản

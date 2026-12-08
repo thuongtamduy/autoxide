@@ -35,17 +35,24 @@ pub(crate) const STALE_AFTER: Duration = Duration::from_mins(5);
 /// Lượt hoàn tạo quá ngần này mà đối tác vẫn chưa nhận: gửi lần cuối, vẫn lỗi tạm thì `unknown`.
 const GIVE_UP_AFTER: Duration = Duration::from_hours(6);
 
+/// Lý do xuyên khách của lịch `ledger.retry_refunds`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_REFUNDS: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.retry_refunds",
+        "Send again the refunds of every tenant that the payment partner has not taken yet.",
+    );
+
 impl LedgerService {
-    /// Lượt hoàn `pending` chưa có mã của đối tác, đứng yên quá [`STALE_AFTER`], trên `database`: gửi lại. Trả số lượt
+    /// Lượt hoàn `pending` chưa có mã của đối tác, đứng yên quá [`STALE_AFTER`], trên database của `all`: gửi lại. Trả số lượt
     /// đã nhận việc.
     pub(crate) async fn retry_refunds(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         let stale = Timestamp::now() - STALE_AFTER;
         // Lịch quét lượt hoàn treo của MỌI khách trên database này (handle quét mọi khách, có lý do), rồi xử lý từng
         // lượt trong ngữ cảnh của đúng khách đó.
-        let all = self.control.all_tenants_in(database, "resend stalled refunds of every tenant");
         let due: Vec<(TenantKey, Uuid)> = all
             .read()
             .find::<RefundRow>()
@@ -58,7 +65,10 @@ impl LedgerService {
             .await?;
         let mut done = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_REFUNDS)
+                .await?;
             let Some(row) = Self::claim_refund(&tenant, id, stale).await? else {
                 continue;
             };
@@ -235,7 +245,7 @@ impl LedgerService {
         note: Option<String>,
     ) -> Result<Exception, Error> {
         // Quyền trước mọi kiểm đầu vào: người không có quyền nhận 403, không biết giá trị nào hợp lệ.
-        principal.require(&crate::permissions::REFUNDS_CREATE)?;
+        principal.may_attempt(&crate::permissions::REFUNDS_CREATE)?;
         let outcome = PartnerOutcome::parse(outcome)?;
         if note.as_ref().is_some_and(|note| note.chars().count() > 500) {
             return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
@@ -288,6 +298,6 @@ pub(crate) struct RetryRefundsJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for RetryRefundsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.retry_refunds(&job.database).await.map(|_| ())
+        self.0.retry_refunds(job.sweep_all_tenants(&SWEEP_REFUNDS)?).await.map(|_| ())
     }
 }

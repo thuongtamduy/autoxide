@@ -304,22 +304,45 @@ impl Throttle {
         Ok(())
     }
 
-    /// Deletes the rows (all tenants) of `database` whose window started before `before` and that are no longer
-    /// blocked. The kernel already does this every hour for rows older than 25 hours; a module calls it in its own
-    /// clean-up only to keep rows for a shorter time. Returns the number of rows deleted.
-    pub async fn purge(&self, database: &Database, before: Timestamp) -> Result<u64, Error> {
+    /// Deletes, through `target`, the rows (all tenants) whose window started before `before` and that are no longer
+    /// blocked, in batches of a thousand rows until none is left (no single statement over the whole table). The
+    /// kernel already does this every hour for rows older than 25 hours; a module calls it in its own clean-up only
+    /// to keep rows for a shorter time. `target` is a write handle of `db` across every tenant: the write
+    /// transaction of `job.sweep_all_tenants(&REASON)?.begin_write()`, committed afterwards. Returns the number of
+    /// rows deleted.
+    pub async fn purge<T: PurgeTarget + ?Sized>(
+        &self,
+        target: &T,
+        before: Timestamp,
+    ) -> Result<u64, Error> {
+        let connection = &crate::db::Via::from_connection(target.purge_connection());
         let now = now();
-        let delete = Query::delete()
-            .from_table(Alias::new(&self.table))
-            .cond_where(
-                Condition::all().add(Expr::col(Alias::new("window_started_at")).lt(before)).add(
-                    Condition::any()
-                        .add(Expr::col(Alias::new("locked_until")).is_null())
-                        .add(Expr::col(Alias::new("locked_until")).lt(now)),
-                ),
-            )
-            .to_owned();
-        Ok(database.write().execute(&delete).await?.rows_affected())
+        let table = Alias::new(&self.table);
+        let mut deleted = 0;
+        loop {
+            // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra.
+            // Khoá chính là (tenant_id, key): xoá theo lô bằng cặp cột (`(a, b) IN (SELECT a, b … LIMIT n)`), cú pháp
+            // chung của Postgres và SQLite (≥ 3.15).
+            let batch = Query::select()
+                .columns([Alias::new("tenant_id"), Alias::new("key")])
+                .from(table.clone())
+                .cond_where(expired(before, now))
+                .limit(PURGE_BATCH)
+                .to_owned();
+            let delete = Query::delete()
+                .from_table(table.clone())
+                .and_where(
+                    Expr::tuple([Expr::col(Alias::new("tenant_id")), Expr::col(Alias::new("key"))])
+                        .in_subquery(batch),
+                )
+                .to_owned();
+            let count = connection.execute(&delete).await?.rows_affected();
+            deleted += count;
+            if count < PURGE_BATCH {
+                break;
+            }
+        }
+        Ok(deleted)
     }
 
     /// When the threshold is exceeded, blocks until `now + lock` and restarts counting from zero, so once
@@ -346,6 +369,48 @@ impl Throttle {
                 .increment(1);
         }
         Ok(())
+    }
+}
+
+/// Rows a window older than `before` and no longer blocked at `now`.
+fn expired(before: Timestamp, now: Timestamp) -> Condition {
+    Condition::all().add(Expr::col(Alias::new("window_started_at")).lt(before)).add(
+        Condition::any()
+            .add(Expr::col(Alias::new("locked_until")).is_null())
+            .add(Expr::col(Alias::new("locked_until")).lt(now)),
+    )
+}
+
+/// Rows deleted per statement of [`Throttle::purge`].
+const PURGE_BATCH: u64 = 1000;
+
+/// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction
+/// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that goes before 1.0.
+/// Sealed: only these.
+pub trait PurgeTarget: purge_target::Sealed + Sync {
+    #[doc(hidden)]
+    fn purge_connection(&self) -> crate::db::Connection<'_>;
+}
+
+mod purge_target {
+    pub trait Sealed {}
+}
+
+impl<C: crate::db::Executor + ?Sized> purge_target::Sealed for C {}
+
+impl<C: crate::db::Executor + ?Sized> PurgeTarget for C {
+    fn purge_connection(&self) -> crate::db::Connection<'_> {
+        self.executor()
+    }
+}
+
+// Đường cũ (module chưa chuyển sang `sweep_all_tenants`, vd `auth`): xoá thẳng trên kết nối ghi, mỗi lô tự commit. Gỡ
+// ở G20 C cùng `JobContext.database` công khai.
+impl purge_target::Sealed for Database {}
+
+impl PurgeTarget for Database {
+    fn purge_connection(&self) -> crate::db::Connection<'_> {
+        crate::db::Connection::legacy(self.write())
     }
 }
 
@@ -401,8 +466,10 @@ pub(crate) async fn purge_all(database: &Database) -> Result<u64, Error> {
     for table in throttle_tables(database).await? {
         let throttle =
             Throttle { table, limit: 1, window: SignedDuration::ZERO, lock: SignedDuration::ZERO };
-        // Một bảng lạ (module ngoài repo, khác cột) không chặn việc dọn các bảng khác.
-        match throttle.purge(database, before).await {
+        // Một bảng lạ (module ngoài repo, khác cột) không chặn việc dọn các bảng khác. Kết nối ghi thô của kernel
+        // (không transaction): mỗi lô tự commit, không giữ khoá ghi suốt cả lượt dọn.
+        // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
+        match throttle.purge(&crate::db::Raw::of(database.write()), before).await {
             Ok(count) => deleted += count,
             Err(error) => {
                 tracing::warn!(table = %throttle.table, error = %error, "purging a limiter table failed")

@@ -734,9 +734,9 @@ impl OrdersService {
         principal: &autoxide_kernel::access::Principal,
         id: Uuid,
     ) -> Result<Order, Error> {
-        principal.require(&crate::permissions::MANAGE)?;
+        principal.may_attempt(&crate::permissions::MANAGE)?;
         let row = self.order(tenant, id).await?;
-        let target = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = autoxide_kernel::access::OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal.require_at(&tenant.db().read(), &crate::permissions::MANAGE, target).await?;
         Ok(row)
     }

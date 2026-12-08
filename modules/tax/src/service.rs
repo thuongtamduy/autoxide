@@ -11,9 +11,10 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::CrossTenant;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::decimal::{Decimal, from_column, to_column};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -78,11 +79,18 @@ impl TablesCache {
     }
 }
 
+/// Gói dữ liệu thuế là dữ liệu chung của cả nền tảng (bảng mặt điều khiển), nhập bởi nhà vận hành hay lúc khởi động
+/// — không thuộc khách nào: event `tax.pack_imported` ghi dưới khách nền tảng.
+pub(crate) const PLATFORM_PACK_EVENT: CrossTenant = CrossTenant::new(
+    "tax.platform_pack_event",
+    "Record the import of a tax data pack, which is platform-wide data, as an event of the platform tenant.",
+);
+
 pub(crate) struct TaxService {
     /// Handle của database điều khiển: bảng luật thuế là bảng mặt điều khiển.
     pub control: ControlPlane,
-    /// Chỉ để lấy khách nền tảng cho event nhập gói.
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của `tax`: chỉ để lấy khách nền tảng cho event nhập gói ([`PLATFORM_PACK_EVENT`]).
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     pub tables: TablesCache,
     /// Kiểm địa chỉ của hồ sơ thuế (module `address`).
@@ -300,7 +308,7 @@ impl TaxService {
         principal: &Principal,
         seller: OrgId,
     ) -> Result<(), Error> {
-        principal.require_at(&tenant.db().read(), &READ, OrgTarget::new(seller, None)).await
+        principal.require_at(&tenant.db().read(), &READ, OrgTarget::unowned(seller)).await
     }
 
     pub(crate) async fn quote(
@@ -615,7 +623,7 @@ impl TaxService {
         org: OrgId,
     ) -> Result<Profile, Error> {
         let read = tenant.db().read();
-        principal.require_at(&read, &READ, OrgTarget::new(org, None)).await.map_err(|error| {
+        principal.require_at(&read, &READ, OrgTarget::unowned(org)).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { profile_not_found() } else { error }
         })?;
         self.nearest_profile(tenant, org).await?.ok_or_else(profile_not_found)
@@ -646,7 +654,7 @@ impl TaxService {
     ) -> Result<Profile, Error> {
         // Không có permission ở đâu cả: từ chối trước khi kiểm dữ liệu (phạm vi nút kiểm trong
         // transaction bên dưới).
-        principal.require(&PROFILES_MANAGE)?;
+        principal.may_attempt(&PROFILES_MANAGE)?;
         let tables = self.tables().await?;
         let mut problems = Vec::new();
         if !tables.jurisdictions.iter().any(|found| found.code == input.jurisdiction) {
@@ -726,9 +734,7 @@ impl TaxService {
         lines.sort();
         lines.dedup();
         let transaction = tenant.db().begin_write().await?;
-        principal
-            .require_write_at(&transaction, &PROFILES_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_write_at(&transaction, &PROFILES_MANAGE, OrgTarget::unowned(org)).await?;
         // Khoá hồ sơ trước khi so `If-Match`: hai lần sửa cùng phiên bản từng cùng qua
         // trên Postgres, bản sau đè mất bản trước.
         let current = transaction

@@ -43,6 +43,14 @@ use crate::service::{
 pub(crate) const SUBMIT_EINVOICE: &str = "invoices.submit_einvoice";
 pub(crate) const POLL_EINVOICES: &str = "invoices.poll_einvoice_status";
 
+/// Lịch hỏi trạng thái chạy theo database: hoá đơn đang gửi cơ quan thuế nằm rải ở mọi khách trên database đó, nên job
+/// quét mọi khách tìm chứng từ `submitting` rồi hỏi từng cái trong ngữ cảnh của đúng khách đó.
+pub(crate) const SWEEP_SUBMITTING: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "invoices.poll_submitting",
+        "Ask the e-invoice provider about the documents of every tenant still being submitted.",
+    );
+
 /// Job gửi một hoá đơn điện tử.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct SubmitEInvoice {
@@ -261,7 +269,7 @@ impl InvoicesService {
                     return Err(draft_changed());
                 }
                 if let Some(principal) = guard {
-                    let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+                    let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
                     principal.require_write_at(&transaction, &ISSUE, target).await?;
                 }
                 match row.status.as_str() {
@@ -833,7 +841,7 @@ impl InvoicesService {
     /// Lịch: hỏi trạng thái mọi chứng từ `submitting` trên database của `job`.
     pub(crate) async fn poll_einvoices(&self, job: &JobContext) -> Result<u64, Error> {
         let pending = job
-            .all_tenants("poll e-invoices being submitted")
+            .sweep_all_tenants(&SWEEP_SUBMITTING)?
             .read()
             .find::<document::Model>()
             .filter(document::Model::STATUS.eq("submitting".to_owned()))
@@ -843,7 +851,10 @@ impl InvoicesService {
             .await?;
         let mut checked = 0;
         for (tenant, id) in pending {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_SUBMITTING)
+                .await?;
             if let Err(error) = self.check_status(&tenant, id).await {
                 tracing::warn!(document_id = %id, error = %error, "e-invoice status check failed");
             }

@@ -16,11 +16,11 @@
 //!    kernel cấp (`SANDBOX-…`) — một mã giả không lọt qua chỉ nhờ tiền tố.
 //! 4. Lượt thu còn `pending` — trừ khi gửi lại đúng kết quả đã nhận (gọi lại): trả lượt thu như hiện có.
 
-use autoxide_kernel::access::Principal;
+use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::payment::{GatewayNotification, NotificationKind};
 use autoxide_kernel::unstable::tenancy::sandbox::{SANDBOX_PREFIX, sandbox_only};
@@ -113,7 +113,21 @@ impl LedgerService {
         if !tenant.is_sandbox() {
             return Err(sandbox_only());
         }
-        let row = self.payment_for(tenant, principal, &RECONCILE, id).await?;
+        let read = tenant.db().read();
+        let row =
+            Self::find_payment(&read, id).await?.ok_or_else(crate::payments::payment_not_found)?;
+        // `RECONCILE` là quyền cả khách, nhưng API key rào ở một nút chỉ chạm thanh toán của nút đó: kiểm theo nút
+        // của lượt thu (ngoài phạm vi thì báo như không có).
+        principal
+            .require_at(&read, &RECONCILE, OrgTarget::unowned(OrgId::from_uuid(row.org_id)))
+            .await
+            .map_err(|error| {
+                if error.code() == "org_out_of_scope" {
+                    crate::payments::payment_not_found()
+                } else {
+                    error
+                }
+            })?;
         let simulated = row
             .provider_ref
             .as_deref()

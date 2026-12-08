@@ -75,6 +75,38 @@ impl ComplianceService {
         Ok(())
     }
 
+    /// Hỏi nhà cung cấp kết quả của lượt `reference` rồi áp vào hồ sơ — đường duy nhất để một kết quả vào hồ sơ, dùng
+    /// cho cả job xử lý callback và job hỏi lại lượt `pending` (`kyc/reconcile.rs`). Gọi lại vô hại.
+    ///
+    /// Kiểm lại trước khi hỏi nhà cung cấp (phòng thủ thêm, ngoài bước kiểm lúc nhận): chỉ hỏi kết quả của lượt khách
+    /// này đã mở, và chỉ áp kết quả nhà cung cấp trả về cho đúng mã đã hỏi. Lượt không còn (hay chưa lưu) thì thôi.
+    pub(crate) async fn refresh_attempt(
+        &self,
+        tenant: &TenantContext,
+        provider: &str,
+        reference: &str,
+    ) -> Result<(), Error> {
+        let known = tenant
+            .db()
+            .read_latest()
+            .find::<Attempt>()
+            .filter(Attempt::PROVIDER.eq(provider.to_owned()))
+            .filter(Attempt::PROVIDER_REFERENCE.eq(reference.to_owned()))
+            .exists()
+            .await?;
+        if !known {
+            return Ok(());
+        }
+        let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;
+        let outcome = verifier.fetch(tenant.id(), reference).await?;
+        if outcome.provider_reference != reference {
+            return Err(Error::internal(
+                "the identity provider answered with the outcome of another attempt",
+            ));
+        }
+        self.apply_outcome(tenant, provider, outcome).await
+    }
+
     /// Xử lý callback đã lưu (job): hỏi lại nhà cung cấp kết quả của lượt rồi áp vào hồ sơ.
     pub(crate) async fn process_callback(
         &self,
@@ -93,26 +125,7 @@ impl ComplianceService {
         if callback.processed_at.is_some() {
             return Ok(());
         }
-        // Kiểm lại trước khi hỏi nhà cung cấp (phòng thủ thêm, ngoài bước kiểm lúc nhận): chỉ hỏi kết quả của lượt
-        // khách này đã mở, và chỉ áp kết quả nhà cung cấp trả về cho đúng mã đã hỏi.
-        let reference = callback.provider_reference.clone();
-        let known = db
-            .read_latest()
-            .find::<Attempt>()
-            .filter(Attempt::PROVIDER.eq(callback.provider.clone()))
-            .filter(Attempt::PROVIDER_REFERENCE.eq(reference.clone()))
-            .exists()
-            .await?;
-        if known {
-            let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;
-            let outcome = verifier.fetch(tenant.id(), &reference).await?;
-            if outcome.provider_reference != reference {
-                return Err(Error::internal(
-                    "the identity provider answered with the outcome of another attempt",
-                ));
-            }
-            self.apply_outcome(tenant, &callback.provider, outcome).await?;
-        }
+        self.refresh_attempt(tenant, &callback.provider, &callback.provider_reference).await?;
         let transaction = db.begin_write().await?;
         transaction
             .update::<Callback>()

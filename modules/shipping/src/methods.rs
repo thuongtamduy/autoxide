@@ -19,8 +19,8 @@ use crate::errors;
 use crate::permissions::SETTINGS_MANAGE;
 use crate::service::{ShippingService, check_length, now};
 use crate::settings::{
-    MethodFields, MethodView, PickupInput, RateInput, check_overlaps, default_org, fail_if_any,
-    find_method, find_zone, readable, writable,
+    MethodFields, MethodView, PickupInput, RateInput, check_overlaps, fail_if_any, find_method,
+    find_zone, readable, writable,
 };
 
 impl ShippingService {
@@ -68,7 +68,7 @@ impl ShippingService {
     ) -> Result<MethodView, Error> {
         let org = match fields.org_id {
             Some(org) => org,
-            None => default_org(tenant, principal, &SETTINGS_MANAGE)?.as_uuid(),
+            None => principal.default_unit(&SETTINGS_MANAGE)?.as_uuid(),
         };
         let at = now();
         let blank = MethodRow {
@@ -105,7 +105,7 @@ impl ShippingService {
             .require_write_at(
                 &transaction,
                 &SETTINGS_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(org), None),
+                OrgTarget::unowned(OrgId::from_uuid(org)),
             )
             .await?;
         match transaction.insert(row.clone()).exec().await {

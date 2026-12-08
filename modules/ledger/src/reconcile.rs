@@ -223,6 +223,14 @@ pub(crate) fn refund_failed_key(payment: Uuid, reference: &str) -> String {
     format!("refund_failed:{payment}:{reference}")
 }
 
+/// Lý do xuyên khách của lịch `ledger.reconcile`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_RECONCILE: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.reconcile",
+        "Reconcile the payments of every tenant for the previous day with the statements of their payment partners.",
+    );
+
 impl LedgerService {
     /// `dyn Ledger::keep_late_payment`: module nguồn đã tính khoản `payment` (vd đơn đi tiếp) — đóng mục
     /// `late_payment` của nó (`kept`) để không ai hoàn tay tiền đơn đang dùng. Gọi lại vô hại.
@@ -507,11 +515,11 @@ impl LedgerService {
         page: &PageRequest,
     ) -> Result<Page<Exception>, Error> {
         // Mục chờ thuộc cả khách: cần `ledger.read` phủ nút gốc (phạm vi cả khách).
-        principal.require(&READ)?;
+        principal.may_attempt(&READ)?;
         let root = autoxide_kernel::tenancy::root_of(tenant.id());
         let read = tenant.db().read();
         principal
-            .require_at(&read, &READ, autoxide_kernel::access::OrgTarget::new(root, None))
+            .require_at(&read, &READ, autoxide_kernel::access::OrgTarget::unowned(root))
             .await?;
         let mut select = read.find::<Exception>();
         if let Some(status) = status {
@@ -922,18 +930,17 @@ impl LedgerService {
         self.post(tenant, Actor::system(), entry).await.map(|_| ())
     }
 
-    /// Lịch `ledger.reconcile`: đối soát hôm qua cho mọi khách có thanh toán trên `database`, với
+    /// Lịch `ledger.reconcile`: đối soát hôm qua cho mọi khách có thanh toán trên database của `all`, với
     /// mọi cổng có sao kê. Lỗi của một khách không chặn khách khác.
     pub(crate) async fn reconcile_database(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         let Some(yesterday) = Timestamp::now().date_utc().pred() else {
             return Ok(0);
         };
         // Lịch chạy theo database, không theo khách: các cặp (khách, đối tác) có thanh toán của MỌI khách trên database
         // (handle quét mọi khách, có lý do); mỗi khách đối soát trong ngữ cảnh của chính nó. `GROUP BY` thay `DISTINCT`.
-        let all = self.control.all_tenants_in(database, "reconcile yesterday for every tenant");
         let pairs: Vec<(TenantKey, String)> = all
             .read()
             .find::<PaymentRow>()
@@ -948,7 +955,10 @@ impl LedgerService {
             if !gateway.capabilities().statements {
                 continue;
             }
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_RECONCILE)
+                .await?;
             let already = tenant
                 .db()
                 .read()
@@ -978,6 +988,6 @@ pub(crate) struct ReconcileJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ReconcileJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.reconcile_database(&job.database).await.map(|_| ())
+        self.0.reconcile_database(job.sweep_all_tenants(&SWEEP_RECONCILE)?).await.map(|_| ())
     }
 }

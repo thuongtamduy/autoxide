@@ -1,0 +1,1 @@
+- Identity verification attempts that stay `pending` (for example because the provider's callback arrived before the attempt was saved and was refused with 404) are asked about again every 10 minutes through the same path as a callback.

@@ -266496,7 +266496,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`; shares not adding up to 100% are `promotions.invalid_funding`), or you work in several units and gave no `org_id` (`promotions.org_required`)."
+            "description": "A value is invalid (see `errors`; shares not adding up to 100% are `promotions.invalid_funding`), or you work in several units and gave no `org_id` (`org_required`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -277991,7 +277991,7 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`. Several units and no `org_id`: `shipping.org_required`."
+            "description": "A value is invalid; see `errors`. Several units and no `org_id`: `org_required`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

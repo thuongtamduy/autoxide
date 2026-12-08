@@ -80,6 +80,53 @@ async fn khoa_file_co_tien_to_khach() {
     .unwrap();
 }
 
+/// Liệt kê theo trang qua `TenantStorage`: chỉ khoá của khách, đã bỏ tiền tố; khách mặc định không thấy
+/// `tenants/…`, và trang bị bỏ bớt khoá vẫn có `next` để đi tiếp (không dừng sớm).
+#[tokio::test]
+async fn liet_ke_theo_trang_chi_thay_khoa_cua_khach() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let shared = Arc::new(MemoryStorage::new());
+        let ours = TenantStorage::new(shared.clone(), &TenantContext::default_on(database.clone()));
+        let theirs_context = other(&database);
+        let theirs = TenantStorage::new(shared.clone(), &theirs_context);
+        for key in ["n/1", "n/2", "n/3"] {
+            ours.put(key, body("o")).await.unwrap();
+        }
+        for key in ["n/1", "n/2", "n/3"] {
+            theirs.put(key, body("t")).await.unwrap();
+        }
+
+        for (store, label) in [(&ours, "ours"), (&theirs, "theirs")] {
+            let mut seen = Vec::new();
+            let mut after: Option<String> = None;
+            loop {
+                let page = store.list_keys("n/", after.as_deref(), 2).await.unwrap();
+                seen.extend(page.keys);
+                match page.next {
+                    Some(next) => after = Some(next),
+                    None => break,
+                }
+            }
+            assert_eq!(seen, ["n/1", "n/2", "n/3"], "{label}");
+        }
+        // Khách mặc định liệt kê không tiền tố: khoá `tenants/…` của khách khác bị bỏ khỏi trang.
+        let mut seen = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = ours.list_keys("", after.as_deref(), 2).await.unwrap();
+            seen.extend(page.keys);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(seen, ["n/1", "n/2", "n/3"]);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn token_ky_cua_khach_a_bi_tu_choi_o_khach_b() {
     TestDatabase::run(async |test| {

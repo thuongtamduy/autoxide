@@ -410,7 +410,7 @@ impl PromotionsService {
         user_id: Uuid,
         status: Option<VoucherStatus>,
     ) -> Result<Vec<Voucher>, Error> {
-        principal.require(&crate::permissions::READ)?;
+        principal.may_attempt(&crate::permissions::READ)?;
         let vouchers = self.vouchers_of(tenant, user_id, status).await?;
         let mut ids: Vec<Uuid> = vouchers.iter().map(|voucher| voucher.promotion_id).collect();
         ids.sort();

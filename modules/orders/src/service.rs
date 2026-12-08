@@ -9,7 +9,7 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::Translations;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::unstable::reasons::ReasonCodes;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_ledger::api::Ledger;
 use autoxide_media::api::Media;
 use autoxide_organizations::api::OrgDirectory;
@@ -27,7 +27,7 @@ pub(crate) struct Parts {
     pub address_book: Option<Arc<dyn AddressBook>>,
     pub units: Option<Arc<dyn AdministrativeUnits>>,
     pub extensions: Arc<Extensions>,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub ledger: Option<Arc<dyn Ledger>>,
     pub secret: SecretKey,
     pub orgs: Option<Arc<dyn OrgDirectory>>,
@@ -52,7 +52,9 @@ pub(crate) struct OrdersService {
     pub address_book: Option<Arc<dyn AddressBook>>,
     pub units: Option<Arc<dyn AdministrativeUnits>>,
     pub extensions: Arc<Extensions>,
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác (chỉ với lý do khai trong manifest): job định kỳ mở khách của từng dòng quét được
+    /// (`jobs::CROSS_TENANT`).
+    pub tenants: TenantDirectory,
     pub ledger: Option<Arc<dyn Ledger>>,
     pub secret: SecretKey,
     pub orgs: Option<Arc<dyn OrgDirectory>>,
@@ -91,7 +93,7 @@ impl OrdersService {
             address_book: parts.address_book,
             units: parts.units,
             extensions: parts.extensions,
-            databases: parts.databases,
+            tenants: parts.tenants,
             ledger: parts.ledger,
             secret: parts.secret,
             orgs: parts.orgs,

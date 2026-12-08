@@ -73,6 +73,7 @@ impl Module for MailModule {
             bounces::CLEANUP,
             std::time::Duration::from_secs(24 * 3600),
         )])
+        .cross_tenant([bounces::SWEEP_RETENTION])
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,

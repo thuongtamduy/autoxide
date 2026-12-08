@@ -178,7 +178,6 @@ async fn cap_nhat_cu_khong_keo_lui_giao_that_bai() {
 #[tokio::test]
 async fn lich_hoi_hanh_trinh_khong_bi_hang_co_webhook_chiem_cho() {
     use crate::entity::ShipmentRow;
-    use autoxide_kernel::job::{JobContext, JobHandler as _};
     TestDatabase::run(async |test| {
         let (app, tree, _fake, method, _) = carrier_shop(test, false).await;
         let poll = Arc::new(super::CountingCarrier::new("poll", false));
@@ -236,14 +235,22 @@ async fn lich_hoi_hanh_trinh_khong_bi_hang_co_webhook_chiem_cho() {
             .unwrap();
         transaction.commit().await.unwrap();
 
-        let job = JobContext::for_database(
-            app.database().clone(),
-            crate::jobs::POLL_TRACKING,
-            json!({}),
-            1,
-        );
-        crate::jobs::Poll(service_of(&app)).run(&job).await.unwrap();
-        assert_eq!(poll.tracked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Chạy lịch hỏi định kỳ qua worker thật (job của cả database, lý do xuyên khách của manifest).
+        #[derive(serde::Serialize)]
+        struct PollNow {}
+        impl autoxide_kernel::job::Job for PollNow {
+            const KIND: &'static str = crate::jobs::POLL_TRACKING;
+        }
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        autoxide_kernel::job::JobQueue::new("shipping")
+            .enqueue_database(&write, &PollNow {}, Default::default())
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        drain(&app).await;
+        // Worker cũng có thể chạy lịch cùng loại trong lượt này: vận đơn của hãng hỏi định kỳ được hỏi ít nhất một lần,
+        // dù 200 vận đơn của hãng có webhook quá hạn lâu hơn.
+        assert!(poll.tracked.load(std::sync::atomic::Ordering::SeqCst) >= 1);
     })
     .await
     .unwrap();
@@ -256,6 +263,7 @@ async fn webhook_cua_hang_qua_han_giu_bi_xoa() {
     use crate::entity::WebhookInboxRow;
     use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::job::{JobContext, JobHandler as _};
+    use autoxide_kernel::module::Module as _;
     TestDatabase::run(async |test| {
         let (app, tree, _fake, method, token) = carrier_shop(test, false).await;
         let id = create(&app, request(&tree, &method, Uuid::now_v7(), "k")).await["id"]
@@ -285,7 +293,8 @@ async fn webhook_cua_hang_qua_han_giu_bi_xoa() {
             crate::jobs::CLEANUP_INBOX,
             json!({}),
             1,
-        );
+        )
+        .declared_by(&crate::module().manifest());
         crate::jobs::InboxCleanup.run(&job).await.unwrap();
         let left: Vec<String> = all
             .read()

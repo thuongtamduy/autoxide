@@ -64,7 +64,7 @@ async fn evaluate(
     principal: Principal,
     ValidJson(cart): ValidJson<CartBody>,
 ) -> Result<Data<Evaluation>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let outcome = service.evaluate_for(&tenant, &principal, &cart.0).await?;
     Ok(Data { data: outcome.evaluation })
 }
@@ -101,7 +101,7 @@ async fn legal_limits(
     Query(query): Query<AtQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<LegalLimitDto>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.legal_limits_at(query.at, &page).await?;
     Ok(rows.map(|row| LegalLimitDto::from(&row)))
@@ -131,7 +131,7 @@ async fn notice_rules(
     Query(query): Query<AtQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<NoticeRuleDto>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.notice_rules_at(query.at, &page).await?;
     Ok(rows.map(|row| NoticeRuleDto::from(&row)))
@@ -183,7 +183,7 @@ async fn list_redemptions(
     Query(query): Query<RedemptionsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<RedemptionItem>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = PageRequest::try_from(page)?;
     let found =
         service.redemptions(&tenant, &principal, query.order_id, query.status, &page).await?;
@@ -223,7 +223,7 @@ async fn release_redemption(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<Redemption>, Error> {
-    principal.require(&PUBLISH)?;
+    principal.may_attempt(&PUBLISH)?;
     let released = service.release_by_id(&tenant, &principal, id).await?;
     Ok(Data { data: released })
 }

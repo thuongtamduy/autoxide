@@ -225,6 +225,14 @@ enum Debtor {
     Split,
 }
 
+/// Lý do xuyên khách của lịch `ledger.release_holds`: lịch chạy theo database (không có khách), việc tới hạn nằm rải ở mọi khách trên
+/// database đó — quét mọi khách để tìm, rồi làm từng việc trong ngữ cảnh của đúng khách (`open_other_tenant`, cùng lý do).
+pub(crate) const SWEEP_HOLDS: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "ledger.release_holds",
+        "Release the holds of every tenant whose release time has come.",
+    );
+
 impl LedgerService {
     // ---- Cài đặt dòng tiền ------------------------------------------------------------------
 
@@ -256,8 +264,8 @@ impl LedgerService {
         principal: &Principal,
         org: OrgId,
     ) -> Result<FlowSettings, Error> {
-        principal.require(&READ)?;
-        principal.require_at(&tenant.db().read(), &READ, OrgTarget::new(org, None)).await?;
+        principal.may_attempt(&READ)?;
+        principal.require_at(&tenant.db().read(), &READ, OrgTarget::unowned(org)).await?;
         self.flow_settings(tenant, org).await
     }
 
@@ -269,9 +277,9 @@ impl LedgerService {
         org: OrgId,
         input: FlowSettingsInput,
     ) -> Result<FlowSettings, Error> {
-        principal.require(&SETTINGS_MANAGE)?;
+        principal.may_attempt(&SETTINGS_MANAGE)?;
         principal
-            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::unowned(org))
             .await?;
         let mut problems = Vec::new();
         let mode = FlowMode::parse(&input.mode);
@@ -366,7 +374,7 @@ impl LedgerService {
         db.write_with_retry(move || async move {
             let transaction = db.begin_write().await?;
             principal
-                .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
+                .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::unowned(org))
                 .await?;
             let at = now();
             // Upsert theo (khách, nút): handle của khách thêm điều kiện "dòng cũ thuộc khách này" vào `DO UPDATE`.
@@ -640,7 +648,7 @@ impl LedgerService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Hold, Error> {
-        principal.require(&HOLDS_RELEASE)?;
+        principal.may_attempt(&HOLDS_RELEASE)?;
         let read = tenant.db().read();
         let found = read
             .find::<HoldRow>()
@@ -649,7 +657,7 @@ impl LedgerService {
             .await?
             .ok_or_else(hold_not_found)?;
         principal
-            .require_at(&read, &HOLDS_RELEASE, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, &HOLDS_RELEASE, OrgTarget::unowned(OrgId::from_uuid(found.org_id)))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { hold_not_found() } else { error },
@@ -744,15 +752,14 @@ impl LedgerService {
         .await
     }
 
-    /// Khoản tạm giữ hết hạn trên `database` → nhả (lịch 5 phút). Trả số đã nhả. Lỗi của một khoản
+    /// Khoản tạm giữ hết hạn trên database của `all` → nhả (lịch 5 phút). Trả số đã nhả. Lỗi của một khoản
     /// không chặn khoản khác.
     pub(crate) async fn release_due_holds(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         // Job chạy theo database, không theo khách: tìm khoản tới hạn của MỌI khách trên database (handle quét mọi
         // khách, có lý do), rồi nhả từng khoản trong ngữ cảnh của đúng khách đó.
-        let all = self.control.all_tenants_in(database, "release due holds of every tenant");
         let due: Vec<(TenantKey, Uuid)> = all
             .read()
             .find::<HoldRow>()
@@ -764,7 +771,10 @@ impl LedgerService {
             .await?;
         let mut released = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &SWEEP_HOLDS)
+                .await?;
             match self.release_hold(&tenant, Actor::system(), id).await {
                 Ok(_) => released += 1,
                 Err(error) => {
@@ -1086,6 +1096,6 @@ pub(crate) struct ReleaseHoldsJob(pub Arc<LedgerService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ReleaseHoldsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.release_due_holds(&job.database).await.map(|_| ())
+        self.0.release_due_holds(job.sweep_all_tenants(&SWEEP_HOLDS)?).await.map(|_| ())
     }
 }

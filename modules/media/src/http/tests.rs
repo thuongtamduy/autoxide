@@ -665,6 +665,11 @@ async fn nhan_qua_rest() {
             headers
         };
         let path = format!("/tags/{summer}");
+        let one = send(&app, "GET", &path, &[("authorization", auth.as_str())], Vec::new()).await;
+        assert_eq!(
+            (one.status_code(), one.json()["data"]["name"].clone()),
+            (StatusCode::OK, json!("Summer"))
+        );
         let missing =
             send(&app, "PATCH", &path, &rename(None), r#"{"name":"Hè"}"#.as_bytes().to_vec()).await;
         assert_eq!(missing.status_code(), StatusCode::PRECONDITION_REQUIRED);
