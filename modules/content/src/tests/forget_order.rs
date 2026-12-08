@@ -63,11 +63,13 @@ async fn queued_draft(
     row
 }
 
-/// Việc xoá tài khoản (`forget`) và nhánh "đã kết thúc" của bộ nháp chiến dịch (`still_queued`) cùng chạm bộ nháp và
-/// lượt AI của nó: cùng thứ tự khoá (bộ nháp → lượt) thì không vòng chờ. Một transaction "chặn" giữ khoá dòng lượt để
-/// hai bên xếp hàng đúng lúc: việc xoá vào trước, `still_queued` vào sau, rồi thả chặn. Thứ tự ngược (lượt trước bộ
-/// nháp ở một bên) thì Postgres phát hiện deadlock và huỷ một bên (lỗi). SQLite chỉ có một người ghi: hai bên chạy lần
-/// lượt.
+/// Việc xoá tài khoản (`forget`) chạy song song với bước kết thúc bộ nháp chiến dịch (`still_queued`) trên cùng bộ nháp
+/// và lượt AI của nó: một transaction "chặn" giữ khoá dòng lượt để việc xoá vào trước, `still_queued` vào sau, rồi thả
+/// chặn; cả hai phải xong (không bị huỷ vì deadlock) và trạng thái cuối đúng. Hai bên khoá theo cùng thứ tự (bộ nháp →
+/// lượt → mục). Đây là test chạy thử, KHÔNG phân biệt được thứ tự cũ: `still_queued` chỉ chạm lượt khi bộ nháp đã hết
+/// chờ, tức sau khi việc xoá đã commit (nó đổi bộ nháp trong cùng transaction); lúc đó các dòng đã mang UUID rỗng, nên
+/// một lần xoá khác (event giao lại) không khớp dòng nào và không giữ khoá nào — không có vòng chờ để bắt, với cả thứ
+/// tự cũ (đã thử trên Postgres). SQLite chỉ có một người ghi: hai bên chạy lần lượt.
 #[tokio::test]
 async fn xoa_tai_khoan_va_ket_thuc_bo_nhap_cung_thu_tu_khoa() {
     TestDatabase::run(async |test| {
