@@ -663,32 +663,49 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
-        for (placement, _, database) in databases {
+        // Mỗi bước, mỗi database độc lập: một bước lỗi chỉ ghi log, không bỏ các bước sau (dọn bộ đếm hạn mức) hay các
+        // database sau tới lượt dọn giờ sau.
+        for (placement, name, database) in databases {
             for module in &self.modules {
                 let long = self.long_schedules(module);
-                cleanup_table(database, module, &long).await?;
-            }
-            for module in self.dormant_on(*placement, database).await? {
-                let long = self.long_schedules(module);
                 if let Err(error) = cleanup_table(database, module, &long).await {
-                    self.forget(*placement, module, &error);
+                    tracing::warn!(placement = %name, module, error = %error, "purging finished jobs failed");
+                }
+            }
+            match self.dormant_on(*placement, database).await {
+                Ok(dormant) => {
+                    for module in dormant {
+                        let long = self.long_schedules(module);
+                        if let Err(error) = cleanup_table(database, module, &long).await {
+                            self.forget(*placement, module, &error);
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(placement = %name, error = %error, "listing turned-off modules failed");
                 }
             }
             for log in &self.sync {
-                log.purge(database).await?;
+                if let Err(error) = log.purge(database).await {
+                    tracing::warn!(placement = %name, error = %error, "purging a sync log failed");
+                }
             }
             // Lịch sử job người dùng theo dõi (`kernel_job_runs`): dọn theo hạn. Lỗi chỉ ghi log như bộ đếm bên dưới.
             match super::runs::purge(database).await {
                 Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old tracked jobs purged"),
                 Ok(_) => {}
-                Err(error) => tracing::warn!(error = %error, "purging old tracked jobs failed"),
+                Err(error) => {
+                    tracing::warn!(placement = %name, error = %error, "purging old tracked jobs failed")
+                }
             }
             // Mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ dọn. Lỗi chỉ ghi
             // log: bộ đếm cũ còn lại không chặn việc dọn job.
             match crate::throttle::purge_all(database).await {
                 Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old limiter rows purged"),
                 Ok(_) => {}
-                Err(error) => tracing::warn!(error = %error, "purging limiter tables failed"),
+                Err(error) => {
+                    tracing::warn!(placement = %name, error = %error, "purging limiter tables failed")
+                }
             }
         }
         Ok(())
