@@ -418,6 +418,14 @@ async fn xoa_tai_khoan_giua_luc_job_ai_ghi_khong_bi_ghi_de() {
             !events(&database).await.contains(&"content.ai_draft_ready".to_owned()),
             "no event carries the deleted person"
         );
+        // Không ghi bản nháp sau khi lượt đã kết thúc: không revision nào mang ID người đã xoá, trang không đổi.
+        let revisions = read
+            .find::<crate::entity::revision::RevisionRow>()
+            .filter(crate::entity::revision::RevisionRow::CREATED_BY.eq(Some(ada.user_id())));
+        assert_eq!(revisions.count().await.unwrap(), 0);
+        let page =
+            read.find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(made.id));
+        assert!(!page.one().await.unwrap().unwrap().ai_assisted, "the draft was not written");
     })
     .await
     .unwrap();
