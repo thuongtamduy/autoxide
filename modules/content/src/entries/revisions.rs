@@ -109,7 +109,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AllTenants, Handle, InTenant, Queries as _, TenantKey, TenantTx, count};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 
 use crate::entries::{Entry, EntryFields};
 use crate::permissions::{self, CONTENT_READ};
@@ -147,7 +147,7 @@ impl ContentService {
         entry_id: Uuid,
         id: Uuid,
     ) -> Result<Revision, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         // Mục ngoài phạm vi theo nút: như không có (bước 34).
         self.get(tenant, principal, entry_id).await.map_err(|error| {
             if error.code() == "content.not_found" { revision_not_found(id) } else { error }
@@ -197,8 +197,9 @@ impl ContentService {
         let keep = u64::from(self.config.max_revisions);
         // Handle mọi khách: quét cả database qua index `(tenant_id, entry_id, …)` để biết (khách, mục) nào quá
         // nhiều revision; xoá sau đó trên handle của chính khách đó.
+        // Bản vừa commit: kết quả quyết việc xoá (bản sao đọc trễ thì sót mục vừa quá hạn mức).
         let crowded: Vec<(TenantKey, Uuid)> = sweep
-            .read()
+            .read_latest()
             .find::<Revision>()
             .select((Revision::TENANT_ID, Revision::ENTRY_ID))
             .group_by(Revision::TENANT_ID)
@@ -212,12 +213,9 @@ impl ContentService {
         }
         let mut removed = 0;
         for (id, entries) in by_tenant {
-            match self.databases.tenant(TenantId::from_uuid(id)).await {
-                Ok(tenant) => removed += self.prune_tenant(&tenant, keep, entries).await?,
-                // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
-                Err(error) => {
-                    tracing::warn!(tenant_id = %id, error = %error, "content revision pruning skipped a tenant");
-                }
+            if let Some(tenant) = self.open_swept(id, &crate::cross_tenant::PRUNE_REVISIONS).await?
+            {
+                removed += self.prune_tenant(&tenant, keep, entries).await?;
             }
         }
         if removed > 0 {
@@ -236,7 +234,8 @@ impl ContentService {
         let mut removed = 0;
         let db = tenant.db();
         for entry_id in crowded {
-            let read = db.read();
+            // Bản vừa commit: danh sách revision quyết việc xoá.
+            let read = db.read_latest();
             let ids: Vec<Uuid> = read
                 .find::<Revision>()
                 .filter(Revision::ENTRY_ID.eq(entry_id))
@@ -362,9 +361,7 @@ pub(crate) struct Prune(pub std::sync::Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Prune {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants(
-            "content: entries with too many revisions, across every tenant on this database",
-        );
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::PRUNE_REVISIONS)?;
         self.0.prune_revisions(&sweep).await.map(|_| ())
     }
 }

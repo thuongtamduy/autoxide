@@ -124,9 +124,12 @@ impl ContentService {
         filter: BannerFilter,
         page: &PageRequest,
     ) -> Result<Page<Banner>, Error> {
-        let permission =
-            if principal.has(&CONTENT_BANNERS) { &CONTENT_BANNERS } else { &CONTENT_READ };
-        principal.require(permission)?;
+        let permission = if crate::permissions::holds(principal, &CONTENT_BANNERS) {
+            &CONTENT_BANNERS
+        } else {
+            &CONTENT_READ
+        };
+        principal.may_attempt(permission)?;
         let mut problems = Vec::new();
         if let Some(status) = &filter.status {
             check_choice("status", status, &STATUSES, &mut problems);
@@ -164,7 +167,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(Banner, Placement), Error> {
-        principal.require(&CONTENT_BANNERS)?;
+        principal.may_attempt(&CONTENT_BANNERS)?;
         let read = tenant.db().read();
         let found = self.find_banner(&read, id).await?;
         hidden(principal.require_at(&read, &CONTENT_BANNERS, target(&found)).await, id)?;
@@ -179,7 +182,7 @@ impl ContentService {
         input: NewBanner,
         via: Via,
     ) -> Result<(Banner, Placement), Error> {
-        principal.require(&CONTENT_BANNERS)?;
+        principal.may_attempt(&CONTENT_BANNERS)?;
         let placement = self.placement_by_key(tenant, input.placement.trim()).await?;
         let org = input.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let mut fields = input.fields;
@@ -293,7 +296,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&CONTENT_BANNERS)?;
+        principal.may_attempt(&CONTENT_BANNERS)?;
         let transaction = tenant.db().begin_write().await?;
         let found = self.find_banner(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_BANNERS, target(&found)).await, id)?;
@@ -316,7 +319,7 @@ impl ContentService {
         ids: Vec<Uuid>,
         expected: Option<Timestamp>,
     ) -> Result<Placement, Error> {
-        principal.require(&CONTENT_BANNERS)?;
+        principal.may_attempt(&CONTENT_BANNERS)?;
         let found = self.placement_by_key(tenant, key).await?;
         let mut seen = HashSet::new();
         let mut problems = Vec::new();
@@ -367,7 +370,7 @@ impl ContentService {
         for org in
             ids.iter().filter_map(|id| by_id.get(id)).map(|row| row.org_id).collect::<HashSet<_>>()
         {
-            let at_org = OrgTarget::new(OrgId::from_uuid(org), None);
+            let at_org = OrgTarget::unowned(OrgId::from_uuid(org));
             principal.require_write_at(&transaction, &CONTENT_BANNERS, at_org).await?;
         }
         self.touch_placement(&transaction, &found, expected, at).await?;
@@ -561,8 +564,10 @@ fn snapshot(row: &Banner) -> BannerSnapshot {
 }
 
 /// Đích kiểm quyền của banner: nút của nó.
+// Loại không có khái niệm chủ (banner của vị trí hiển thị, cả nút cùng quản; `created_by` chỉ ghi ai
+// tạo): độ sâu `own` như `unit`.
 fn target(row: &Banner) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(row.org_id), None)
+    OrgTarget::unowned(OrgId::from_uuid(row.org_id))
 }
 
 /// Banner ngoài phạm vi đọc báo như không có.

@@ -56,7 +56,7 @@ impl ContentService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<SharedSection>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let scope = principal.scope(
             &CONTENT_READ,
             SharedSection::ORG_ID,
@@ -72,7 +72,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<SharedSection, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let read = tenant.db().read();
         let row = find(&read, id).await?;
         hidden(principal.require_at(&read, &CONTENT_READ, target(&row)).await, id)?;
@@ -86,7 +86,7 @@ impl ContentService {
         principal: &Principal,
         input: SectionInput,
     ) -> Result<SharedSection, Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let org = input.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
@@ -119,7 +119,7 @@ impl ContentService {
         input: SectionInput,
         expected: Option<Timestamp>,
     ) -> Result<SharedSection, Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
         let transaction = tenant.db().begin_write().await?;
@@ -157,7 +157,7 @@ impl ContentService {
         id: Uuid,
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let transaction = tenant.db().begin_write().await?;
         let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_READ, target(&before)).await, id)?;

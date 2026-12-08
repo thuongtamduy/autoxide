@@ -19,6 +19,7 @@ mod blocks;
 mod builder_tools;
 mod client_config;
 mod config;
+mod cross_tenant;
 mod entity;
 mod entries;
 mod events;
@@ -95,13 +96,13 @@ impl Module for ContentModule {
             .group(NavGroup::new("content", "Content", "file", 50))
             .item(
                 NavItem::new("content.entries", "content", "Posts and pages", 10)
-                    .permissions(&[crate::permissions::CONTENT_READ])
+                    .permissions(&[crate::permissions::CONTENT_READ.permission()])
                     .counter("content.review")
                     .mobile(MobilePlacement::Primary, 30),
             )
             .item(
                 NavItem::new("content.structure", "content", "Categories and redirects", 20)
-                    .permissions(&[crate::permissions::CONTENT_READ]),
+                    .permissions(&[crate::permissions::CONTENT_READ.permission()]),
             );
         let day = std::time::Duration::from_secs(24 * 3600);
         // Trang trong sandbox (bước 38): bản sao cần service, nên chỉ khai sau `start`. Dựa vào việc kernel gọi
@@ -163,6 +164,8 @@ impl Module for ContentModule {
         .features([service::AI_SUGGESTIONS, types::CUSTOM_TYPES])
         .limits([types::CUSTOM_TYPES_LIMIT, crate::ai::campaign::AI_PAGE_GENERATIONS])
         .permissions(permissions::all())
+        // Mọi lần chạm khách khác (lịch quét mọi khách, link xem trước, lệnh sinh dữ liệu đo): `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
         .events(events::with_activity())
         // Bài lưu trữ: thôi nhận bình luận mới, bình luận cũ vẫn hiện. Bài xoá: ẩn luôn.
         .resource_events([
@@ -193,15 +196,15 @@ impl Module for ContentModule {
                 .custom_field_targets([
                     CustomFieldTarget::new(
                         resource::ENTRY,
-                        permissions::CONTENT_READ,
-                        permissions::CONTENT_WRITE,
+                        permissions::CONTENT_READ.permission(),
+                        permissions::CONTENT_WRITE.permission(),
                     )
                     .visibilities(&["internal", "public"]),
                     // Loại nội dung tự định nghĩa (bước 67): mỗi loại một bộ trường `content.type.<key>`.
                     CustomFieldTarget::new(
                         types::TARGET,
-                        permissions::CONTENT_READ,
-                        permissions::CONTENT_WRITE,
+                        permissions::CONTENT_READ.permission(),
+                        permissions::CONTENT_WRITE.permission(),
                     )
                     .visibilities(&["internal", "public"])
                     .with_subtypes(),
@@ -297,7 +300,7 @@ impl Module for ContentModule {
         context.contribute::<dyn CodeResolver>(Arc::new(find::BySlug))?;
         context.contribute::<dyn SetupStep>(Arc::new(setup::FirstPage))?;
         // Nhãn nội bộ (bước 51 P20): gắn / gỡ cần quyền sửa bài.
-        context.taggable(resource::ENTRY, permissions::CONTENT_WRITE)?;
+        context.taggable(resource::ENTRY, permissions::CONTENT_WRITE.permission())?;
         context.contribute::<dyn ExportSource>(Arc::new(export::Entries(service.clone())))?;
         context.contribute::<dyn BulkAction>(Arc::new(export::Archive(service.clone())))?;
         context.resource_type(resource::ENTRY, Arc::new(resource::EntryResolver))?;
@@ -398,7 +401,7 @@ impl Module for ContentModule {
 pub(crate) mod testing {
     //! Đồ dùng chung cho test trong crate này.
 
-    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+    use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
     use std::sync::Arc;
 
@@ -420,6 +423,12 @@ pub(crate) mod testing {
     /// Thư viện media giả dùng chung; dựng bằng `FakeMedia::new().tagging_locale()` (`alt` theo
     /// ngôn ngữ là `[<ngôn ngữ>]`).
     pub use autoxide_media::api::testing::FakeMedia;
+
+    /// Manifest thật của module: sổ khách và ngữ cảnh job của test chỉ nhận lý do xuyên khách nó khai.
+    pub fn manifest() -> autoxide_kernel::module::Manifest {
+        use autoxide_kernel::module::Module as _;
+        super::ContentModule::default().manifest()
+    }
 
     pub fn config(pairs: &[(&str, &str)]) -> ContentConfig {
         let source = ConfigSource::from_pairs(pairs.iter().copied());
@@ -458,7 +467,7 @@ pub(crate) mod testing {
         app: &autoxide_testkit::TestApp,
     ) -> (Arc<ContentService>, Arc<FakeMedia>, Database) {
         let settings = app.api::<dyn autoxide_kernel::tenancy::TenantSettings>().unwrap();
-        build(test, config, ai, embedder, Some((app.registry().clone(), settings))).await
+        build(test, config, ai, embedder, Some((app.tenant_directory(&manifest()), settings))).await
     }
 
     async fn build(
@@ -466,9 +475,9 @@ pub(crate) mod testing {
         config: ContentConfig,
         ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
         embedder: Arc<dyn autoxide_kernel::unstable::ai::Embedder>,
-        tenancy: Option<(DatabaseRegistry, Arc<dyn autoxide_kernel::tenancy::TenantSettings>)>,
+        tenancy: Option<(TenantDirectory, Arc<dyn autoxide_kernel::tenancy::TenantSettings>)>,
     ) -> (Arc<ContentService>, Arc<FakeMedia>, Database) {
-        let (registry, settings) = tenancy.unzip();
+        let (tenants, settings) = tenancy.unzip();
         let settings =
             settings.unwrap_or_else(|| Arc::new(autoxide_testkit::FakeTenantSettings::default()));
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
@@ -493,7 +502,7 @@ pub(crate) mod testing {
         let dependencies =
             crate::service::Dependencies { media: media.clone(), ai, embedder, settings };
         let service = ContentService::new(
-            registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
+            tenants.unwrap_or_else(|| autoxide_testkit::tenant_directory(&database, &manifest())),
             Outbox::standalone("content", crate::events::all()),
             autoxide_kernel::job::JobQueue::new("content"),
             dependencies,

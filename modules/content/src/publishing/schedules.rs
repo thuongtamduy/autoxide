@@ -131,7 +131,7 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<Schedule, Error> {
         let SchedulePlan { action, run_at, ai_reviewed } = plan;
-        principal.require(&CONTENT_PUBLISH)?;
+        principal.may_attempt(&CONTENT_PUBLISH)?;
         if ai_reviewed && !principal.is_session() {
             return Err(Error::forbidden(
                 "content.ai_review_requires_human",
@@ -244,7 +244,7 @@ impl ContentService {
         status: Option<&str>,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<Schedule>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         // Chỉ lịch của mục trong phạm vi `content.read` (bước 34).
         let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
         let read = tenant.db().read();
@@ -265,7 +265,7 @@ impl ContentService {
         entry_id: Uuid,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<Schedule>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         self.get(tenant, principal, entry_id).await?;
         tenant
             .db()
@@ -283,7 +283,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Schedule, Error> {
-        principal.require(&CONTENT_PUBLISH)?;
+        principal.may_attempt(&CONTENT_PUBLISH)?;
         let read = tenant.db().read();
         let before = read
             .find::<Schedule>()
@@ -425,7 +425,7 @@ impl ContentService {
         let Some(principal) = self.acting_principal(tenant, snapshot).await? else {
             return Err(schedule_blocked());
         };
-        principal.require(&CONTENT_PUBLISH).map_err(blocked_or)?;
+        principal.may_attempt(&CONTENT_PUBLISH).map_err(blocked_or)?;
         crate::permissions::require_org(
             &principal,
             tenant,

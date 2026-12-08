@@ -70,6 +70,7 @@ mod agent;
 mod ai_requester;
 mod banners;
 mod bao_mat;
+mod cross_tenant;
 mod dormant;
 mod entries;
 mod history;

@@ -30,7 +30,7 @@ impl ContentService {
         }
         if Status::of(&entry) == Status::Published {
             // Đổi đường dẫn công khai: quyền đăng ở nút của trang.
-            principal.require(&CONTENT_PUBLISH)?;
+            principal.may_attempt(&CONTENT_PUBLISH)?;
             permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         }
         let now = now();

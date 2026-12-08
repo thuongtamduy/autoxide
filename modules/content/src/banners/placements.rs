@@ -259,7 +259,7 @@ impl ContentService {
 
 /// Đọc vị trí: `content.manage` hay `content.banners`.
 pub(crate) fn require_read(principal: &Principal) -> Result<(), Error> {
-    if principal.has(&CONTENT_BANNERS) {
+    if crate::permissions::holds(principal, &CONTENT_BANNERS) {
         return Ok(());
     }
     principal.require(&CONTENT_MANAGE)

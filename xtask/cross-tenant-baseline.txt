@@ -14,6 +14,11 @@ auth.sandbox
 auth.seal_totp
 auth.support
 compliance.kyc_pending_attempts
+content.bench_seed
+content.preview_link
+content.prune_revisions
+content.search_catch_up
+content.site_health
 invoices.poll_submitting
 invoices.purge_expired
 ledger.check_payouts

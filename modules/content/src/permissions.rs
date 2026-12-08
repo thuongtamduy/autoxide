@@ -4,79 +4,72 @@
 //! tạo — cùng người dùng **và** cùng API key (hai agent dùng hai key của một người không đụng
 //! bài của nhau).
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal, Risk};
+use autoxide_kernel::access::{OrgTarget, Permission, Principal, Risk, ScopedPermission};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 
 use crate::entries::Entry;
 
-pub(crate) const CONTENT_READ: Permission =
-    Permission::new("content.read", "Read drafts, revisions and schedules of posts and pages.")
-        .scoped();
-pub(crate) const CONTENT_WRITE: Permission = Permission::new(
+pub(crate) const CONTENT_READ: ScopedPermission = ScopedPermission::new(
+    "content.read",
+    "Read drafts, revisions and schedules of posts and pages.",
+);
+pub(crate) const CONTENT_WRITE: ScopedPermission = ScopedPermission::new(
     "content.write",
     "Create posts and pages, edit drafts, add translations, restore revisions, make preview links.",
-)
-.scoped();
-pub(crate) const CONTENT_WRITE_OWN: Permission = Permission::new(
+);
+pub(crate) const CONTENT_WRITE_OWN: ScopedPermission = ScopedPermission::new(
     "content.write_own",
     "Like content.write, but only on entries the caller created (same user and same API key). \
      Meant for AI agents.",
-)
-.scoped();
-pub(crate) const CONTENT_PUBLISH: Permission = Permission::new(
+);
+pub(crate) const CONTENT_PUBLISH: ScopedPermission = ScopedPermission::new(
     "content.publish",
     "Publish, unpublish, archive and schedule posts and pages; move published pages; change the \
      terms and authors of published entries.",
-)
-.scoped();
-pub(crate) const CONTENT_PUBLISH_OWN: Permission = Permission::new(
+);
+pub(crate) const CONTENT_PUBLISH_OWN: ScopedPermission = ScopedPermission::new(
     "content.publish_own",
     "Publish and unpublish only entries the caller created (same user and same API key); no \
      archive, delete, move or schedule. Meant for AI agents.",
-)
-.scoped();
-pub(crate) const CONTENT_DELETE: Permission =
-    Permission::new("content.delete", "Delete posts and pages for good.")
-        .with_risk(Risk::Destructive)
-        .scoped();
+);
+pub(crate) const CONTENT_DELETE: ScopedPermission =
+    ScopedPermission::new("content.delete", "Delete posts and pages for good.")
+        .with_risk(Risk::Destructive);
 pub(crate) const CONTENT_MANAGE: Permission =
     Permission::new("content.manage", "Manage categories, tags, authors and redirects.");
 
-pub(crate) const CONTENT_BANNERS: Permission = Permission::new(
+pub(crate) const CONTENT_BANNERS: ScopedPermission = ScopedPermission::new(
     "content.banners",
     "Create, edit, schedule, order and archive banners of display placements, for the \
      organization units in reach.",
-)
-.scoped();
+);
 
-pub(crate) const CONTENT_THEMES: Permission = Permission::new(
+pub(crate) const CONTENT_THEMES: ScopedPermission = ScopedPermission::new(
     "content.themes.manage",
     "Change the look of websites (colors, fonts, spacing, logo) for the organization units in reach.",
-)
-.scoped();
+);
 
-pub(crate) const CONTENT_TYPES: Permission = Permission::new(
+pub(crate) const CONTENT_TYPES: ScopedPermission = ScopedPermission::new(
     "content.types.manage",
     "Create, change and delete the tenant's own content types (team, projects, branches…).",
-)
-.scoped();
+);
 
 // Theo nút (bước 34): đọc, viết, đăng, xoá áp theo độ sâu — người của một cửa hàng chỉ làm
 // trên bài của cửa hàng mình. `content.manage` (danh mục, thẻ, tác giả, chuyển hướng) giữ cấp khách.
 
 pub(crate) fn all() -> Vec<Permission> {
     vec![
-        CONTENT_READ,
-        CONTENT_WRITE,
-        CONTENT_WRITE_OWN,
-        CONTENT_PUBLISH,
-        CONTENT_PUBLISH_OWN,
-        CONTENT_DELETE,
+        CONTENT_READ.permission(),
+        CONTENT_WRITE.permission(),
+        CONTENT_WRITE_OWN.permission(),
+        CONTENT_PUBLISH.permission(),
+        CONTENT_PUBLISH_OWN.permission(),
+        CONTENT_DELETE.permission(),
         CONTENT_MANAGE,
-        CONTENT_BANNERS,
-        CONTENT_THEMES,
-        CONTENT_TYPES,
+        CONTENT_BANNERS.permission(),
+        CONTENT_THEMES.permission(),
+        CONTENT_TYPES.permission(),
     ]
 }
 
@@ -90,12 +83,26 @@ pub(crate) fn owns(principal: &Principal, entry: &Entry) -> bool {
 /// Có `content.write` hoặc `content.write_own` không (được tạo mục mới; kiểm trước khi đọc mục
 /// để người không có quyền nhận 403 chứ không phải 404). Thiếu cả hai: lỗi nêu `content.write`.
 pub(crate) fn require_create(principal: &Principal) -> Result<(), Error> {
-    if principal.has(&CONTENT_WRITE_OWN) { Ok(()) } else { principal.require(&CONTENT_WRITE) }
+    if holds(principal, &CONTENT_WRITE_OWN) {
+        Ok(())
+    } else {
+        principal.may_attempt(&CONTENT_WRITE)
+    }
 }
 
 /// Có `content.publish` hoặc `content.publish_own` không (kiểm trước khi đọc mục).
 pub(crate) fn require_some_publish(principal: &Principal) -> Result<(), Error> {
-    if principal.has(&CONTENT_PUBLISH_OWN) { Ok(()) } else { principal.require(&CONTENT_PUBLISH) }
+    if holds(principal, &CONTENT_PUBLISH_OWN) {
+        Ok(())
+    } else {
+        principal.may_attempt(&CONTENT_PUBLISH)
+    }
+}
+
+/// `principal` giữ `permission` ở một nút nào đó (lời hỏi sớm, chưa xét nút của mục): chọn giữa bản thường và bản
+/// `_own`. Không đủ để chạm một mục — nút của mục kiểm sau bằng [`require_org`] / [`require_write_in`].
+pub(crate) fn holds(principal: &Principal, permission: &ScopedPermission) -> bool {
+    principal.may_attempt(permission).is_ok()
 }
 
 /// Được sửa `entry` không: `content.write`, hoặc `content.write_own` trên mục của mình.
@@ -112,30 +119,30 @@ pub(crate) fn require_publish(principal: &Principal, entry: &Entry) -> Result<()
 fn scoped(
     principal: &Principal,
     entry: &Entry,
-    any: &Permission,
-    own: &Permission,
+    any: &ScopedPermission,
+    own: &ScopedPermission,
 ) -> Result<(), Error> {
-    if principal.has(any) {
+    if holds(principal, any) {
         return Ok(());
     }
-    if principal.has(own) {
+    if holds(principal, own) {
         return if owns(principal, entry) { Ok(()) } else { Err(not_owner()) };
     }
-    principal.require(any)
+    principal.may_attempt(any)
 }
 
 /// Quyền viết của `principal` chỉ là `content.write_own` (không có `content.write`). Gọi sau
 /// `require_create`/`require_write`. Người như vậy (thường là AI agent) bị giới hạn thêm: mục
 /// luôn mang `ai_generated`, trang cha phải là của mình, chỉ gắn hồ sơ tác giả của chính mình.
 pub(crate) fn write_own_only(principal: &Principal) -> bool {
-    !principal.has(&CONTENT_WRITE)
+    !holds(principal, &CONTENT_WRITE)
 }
 
 /// Quyền đăng của `principal` chỉ là `content.publish_own` (không có `content.publish`). Người
 /// như vậy không đăng lại mục đã lưu trữ, không tự đặt `published_at`, không đăng đè lên chuyển
 /// hướng làm tay.
 pub(crate) fn publish_own_only(principal: &Principal) -> bool {
-    !principal.has(&CONTENT_PUBLISH)
+    !holds(principal, &CONTENT_PUBLISH)
 }
 
 /// Được đặt mục dưới trang cha `parent` không: có `content.write`, hoặc trang cha là của mình.
@@ -165,7 +172,7 @@ pub(crate) async fn parent_visible(
     }
     // Không có `content.read`: thấy được thứ mình viết được (phạm vi của chính việc viết quyết, theo luật ĐỌC —
     // thấy không phải ghi). Nút đang khoá không đổi việc thấy: việc viết báo lỗi riêng.
-    let need = if principal.has(&CONTENT_READ) { Need::Read } else { Need::Write };
+    let need = if holds(principal, &CONTENT_READ) { Need::Read } else { Need::Write };
     match require_visible(principal, tenant, parent, need).await {
         Ok(()) => Ok(true),
         Err(error)
@@ -193,7 +200,7 @@ pub(crate) async fn check_parent_access(
         Ok(()) => Ok(true),
         // Người không có `content.read` chỉ thấy bài của mình và bài đang công khai: bản nháp của
         // người khác như không có.
-        Err(_) if !principal.has(&CONTENT_READ) && parent.status != "published" => Ok(false),
+        Err(_) if !holds(principal, &CONTENT_READ) && parent.status != "published" => Ok(false),
         Err(error) => Err(error),
     }
 }
@@ -229,12 +236,12 @@ pub(crate) async fn website_lineage(
 }
 
 /// Permission dùng cho việc `need` của `principal` (bản `_own` khi chỉ có bản đó).
-fn permission_for(principal: &Principal, need: Need) -> &'static Permission {
+fn permission_for(principal: &Principal, need: Need) -> &'static ScopedPermission {
     match need {
         Need::Read => &CONTENT_READ,
-        Need::Write if principal.has(&CONTENT_WRITE) => &CONTENT_WRITE,
+        Need::Write if holds(principal, &CONTENT_WRITE) => &CONTENT_WRITE,
         Need::Write => &CONTENT_WRITE_OWN,
-        Need::Publish if principal.has(&CONTENT_PUBLISH) => &CONTENT_PUBLISH,
+        Need::Publish if holds(principal, &CONTENT_PUBLISH) => &CONTENT_PUBLISH,
         Need::Publish => &CONTENT_PUBLISH_OWN,
         Need::Delete => &CONTENT_DELETE,
     }
@@ -289,7 +296,7 @@ async fn require_visible(
     entry: &Entry,
     need: Need,
 ) -> Result<(), Error> {
-    let reads = principal.has(&CONTENT_READ);
+    let reads = holds(principal, &CONTENT_READ);
     let permission =
         if need == Need::Read || !reads { permission_for(principal, need) } else { &CONTENT_READ };
     principal.require_at(&tenant.db().read(), permission, target(tenant, entry)).await.map_err(

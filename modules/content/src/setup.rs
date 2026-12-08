@@ -24,7 +24,7 @@ impl SetupStep for FirstPage {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_PUBLISH
+        CONTENT_PUBLISH.permission()
     }
 
     async fn done(&self, tenant: &TenantContext) -> Result<bool, Error> {

@@ -50,7 +50,7 @@ impl ContentService {
         let slug_changed = fields.slug.as_ref().is_some_and(|slug| slug.trim() != before.slug);
         // Bỏ nhãn "viết từ gợi ý của AI" là quyết định biên tập: chỉ người được đăng.
         if before.ai_assisted && fields.ai_assisted == Some(false) {
-            principal.require(&permissions::CONTENT_PUBLISH).map_err(|_| ai_label_locked())?;
+            principal.may_attempt(&permissions::CONTENT_PUBLISH).map_err(|_| ai_label_locked())?;
         }
         let mut fields = fields;
         let field_target = self.entry_field_target(tenant, &before).await?;

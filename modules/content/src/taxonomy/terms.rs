@@ -177,7 +177,7 @@ impl ContentService {
         search: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<TermWithTexts>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let read = tenant.db().read();
         let mut select = read.find::<Term>();
         if let Some(taxonomy) = taxonomy {
@@ -232,7 +232,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<TermWithTexts, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         self.term_with_texts(tenant, id).await
     }
 

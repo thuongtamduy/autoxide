@@ -4,15 +4,12 @@ use autoxide_kernel::tenancy::TenantContext;
 
 async fn resolve(
     content: &crate::service::ContentService,
+    database: &autoxide_kernel::database::Database,
     path: &str,
 ) -> Result<Resolved, autoxide_kernel::error::Error> {
+    let tenant = TenantContext::default_on(database.clone());
     content
-        .resolve(
-            &content.databases.default_tenant(),
-            &autoxide_kernel::unstable::tenancy::Site::whole(&content.databases.default_tenant()),
-            "en",
-            path,
-        )
+        .resolve(&tenant, &autoxide_kernel::unstable::tenancy::Site::whole(&tenant), "en", path)
         .await
 }
 
@@ -33,7 +30,7 @@ async fn dang_sua_go_luu_tru() {
         let ada = editor();
         let entry = content.create(&tenant, &ada, post("Hello world")).await.unwrap();
         assert_eq!(
-            resolve(&content, "/blog/hello-world").await.unwrap_err().code(),
+            resolve(&content, &database, "/blog/hello-world").await.unwrap_err().code(),
             "content.not_found"
         );
         let published = content
@@ -45,14 +42,14 @@ async fn dang_sua_go_luu_tru() {
             ("published", false)
         );
         assert_eq!(
-            entry_path(resolve(&content, "/blog/hello-world/").await.unwrap()),
+            entry_path(resolve(&content, &database, "/blog/hello-world/").await.unwrap()),
             "/blog/hello-world"
         );
 
         let changes = EntryFields { title: Some("Draft title".into()), ..Default::default() };
         let edited = content.update(&tenant, &ada, entry.id, changes, false, None).await.unwrap();
         assert!(edited.has_unpublished_changes);
-        match resolve(&content, "/blog/hello-world").await.unwrap() {
+        match resolve(&content, &database, "/blog/hello-world").await.unwrap() {
             Resolved::Entry(row) => {
                 assert_eq!(row.title, "Hello world", "readers never see the draft")
             }
@@ -68,7 +65,7 @@ async fn dang_sua_go_luu_tru() {
         let down = content.unpublish(&tenant, &ada, entry.id, None).await.unwrap();
         assert_eq!(down.status, "draft");
         assert_eq!(
-            resolve(&content, "/blog/hello-world").await.unwrap_err().code(),
+            resolve(&content, &database, "/blog/hello-world").await.unwrap_err().code(),
             "content.not_found"
         );
         assert_eq!(
@@ -77,11 +74,14 @@ async fn dang_sua_go_luu_tru() {
         );
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
         content.archive(&tenant, &ada, entry.id, None).await.unwrap();
-        assert!(matches!(resolve(&content, "/blog/hello-world").await.unwrap(), Resolved::Gone));
+        assert!(matches!(
+            resolve(&content, &database, "/blog/hello-world").await.unwrap(),
+            Resolved::Gone
+        ));
         // Đăng lại sau khi lưu trữ: đường dẫn sống lại.
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
         assert_eq!(
-            entry_path(resolve(&content, "/blog/hello-world").await.unwrap()),
+            entry_path(resolve(&content, &database, "/blog/hello-world").await.unwrap()),
             "/blog/hello-world"
         );
         let names = events(&database).await;
@@ -124,7 +124,7 @@ async fn cay_trang_doi_slug_cha_va_chuyen_huong() {
             content.publish(&tenant, &ada, id, None, None, false).await.unwrap();
         }
         assert_eq!(
-            entry_path(resolve(&content, "/about/team/lead").await.unwrap()),
+            entry_path(resolve(&content, &database, "/about/team/lead").await.unwrap()),
             "/about/team/lead"
         );
         // Gỡ cha khi con còn công khai: không được.
@@ -135,7 +135,7 @@ async fn cay_trang_doi_slug_cha_va_chuyen_huong() {
         content.update(&tenant, &ada, about.id, rename, false, None).await.unwrap();
         content.publish(&tenant, &ada, about.id, None, None, false).await.unwrap();
         assert_eq!(
-            entry_path(resolve(&content, "/company/team/lead").await.unwrap()),
+            entry_path(resolve(&content, &database, "/company/team/lead").await.unwrap()),
             "/company/team/lead"
         );
         for (old, new) in [
@@ -143,7 +143,7 @@ async fn cay_trang_doi_slug_cha_va_chuyen_huong() {
             ("/about/team", "/company/team"),
             ("/about/team/lead", "/company/team/lead"),
         ] {
-            match resolve(&content, old).await.unwrap() {
+            match resolve(&content, &database, old).await.unwrap() {
                 Resolved::Redirect { status, location } => {
                     assert_eq!((status, location.as_str()), (301, new), "{old}")
                 }
@@ -154,9 +154,12 @@ async fn cay_trang_doi_slug_cha_va_chuyen_huong() {
         let back = EntryFields { slug: Some("about".into()), ..Default::default() };
         content.update(&tenant, &ada, about.id, back, false, None).await.unwrap();
         content.publish(&tenant, &ada, about.id, None, None, false).await.unwrap();
-        assert_eq!(entry_path(resolve(&content, "/about/team").await.unwrap()), "/about/team");
+        assert_eq!(
+            entry_path(resolve(&content, &database, "/about/team").await.unwrap()),
+            "/about/team"
+        );
         assert!(matches!(
-            resolve(&content, "/company/team").await.unwrap(),
+            resolve(&content, &database, "/company/team").await.unwrap(),
             Resolved::Redirect { .. }
         ));
 
@@ -166,9 +169,15 @@ async fn cay_trang_doi_slug_cha_va_chuyen_huong() {
             "content.page_has_children"
         );
         content.delete(&tenant, &ada, lead.id, None).await.unwrap();
-        assert!(matches!(resolve(&content, "/about/team/lead").await.unwrap(), Resolved::Gone));
+        assert!(matches!(
+            resolve(&content, &database, "/about/team/lead").await.unwrap(),
+            Resolved::Gone
+        ));
         // Chuyển hướng cũ trỏ tới trang đã xoá thành "đã gỡ".
-        assert!(matches!(resolve(&content, "/company/team/lead").await.unwrap(), Resolved::Gone));
+        assert!(matches!(
+            resolve(&content, &database, "/company/team/lead").await.unwrap(),
+            Resolved::Gone
+        ));
     })
     .await
     .unwrap();
@@ -190,9 +199,12 @@ async fn chuyen_trang_va_chuyen_cheo_dong_thoi() {
         }
         let moved = content.move_page(&tenant, &ada, a.id, Some(b.id), None).await.unwrap();
         assert_eq!(moved.parent_id, Some(b.id));
-        assert_eq!(entry_path(resolve(&content, "/b/a/child").await.unwrap()), "/b/a/child");
+        assert_eq!(
+            entry_path(resolve(&content, &database, "/b/a/child").await.unwrap()),
+            "/b/a/child"
+        );
         assert!(matches!(
-            resolve(&content, "/a/child").await.unwrap(),
+            resolve(&content, &database, "/a/child").await.unwrap(),
             Resolved::Redirect { status: 301, .. }
         ));
         let cycle = content.move_page(&tenant, &ada, b.id, Some(child.id), None).await.unwrap_err();
@@ -314,7 +326,9 @@ async fn anh_trong_than_bai_cua_ban_cong_khai() {
         content.publish(&tenant, &ada, plain.id, None, None, false).await.unwrap();
 
         let body_media = async |path: &str| {
-            let Resolved::Entry(row) = resolve(&content, path).await.unwrap() else { panic!() };
+            let Resolved::Entry(row) = resolve(&content, &database, path).await.unwrap() else {
+                panic!()
+            };
             let view = content.public_views(&tenant, vec![*row]).await.unwrap().remove(0);
             view.body_media.into_iter().map(|item| item.id).collect::<Vec<_>>()
         };
@@ -350,7 +364,7 @@ async fn chuyen_huong_lam_tay() {
             .create_redirect(&tenant, &ada, input("/lien-he", Some(target.id), None, 301))
             .await
             .unwrap();
-        match resolve(&content, "/lien-he").await.unwrap() {
+        match resolve(&content, &database, "/lien-he").await.unwrap() {
             Resolved::Redirect { status, location } => {
                 assert_eq!((status, location.as_str()), (301, "/contact"))
             }
@@ -381,7 +395,7 @@ async fn chuyen_huong_lam_tay() {
         assert_eq!(duplicate.code(), "content.redirect_exists");
         let gone =
             content.create_redirect(&tenant, &ada, input("/old", None, None, 410)).await.unwrap();
-        assert!(matches!(resolve(&content, "/old").await.unwrap(), Resolved::Gone));
+        assert!(matches!(resolve(&content, &database, "/old").await.unwrap(), Resolved::Gone));
         let bad = content
             .create_redirect(&tenant, &ada, input("old", None, Some("javascript:x"), 418))
             .await
@@ -389,7 +403,10 @@ async fn chuyen_huong_lam_tay() {
         let fields: Vec<&str> = bad.fields().iter().map(|f| f.field.as_str()).collect();
         assert_eq!(fields, ["from_path", "status_code", "to_url"]);
         content.delete_redirect(&tenant, &ada, gone.id).await.unwrap();
-        assert_eq!(resolve(&content, "/old").await.unwrap_err().code(), "content.not_found");
+        assert_eq!(
+            resolve(&content, &database, "/old").await.unwrap_err().code(),
+            "content.not_found"
+        );
         assert_eq!(
             content
                 .create_redirect(&tenant, &user(&["write"]), input("/z", None, None, 410))

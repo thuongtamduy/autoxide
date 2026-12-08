@@ -93,7 +93,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Vec<Finding>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let entry = tenant
             .db()
             .read()

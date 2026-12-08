@@ -141,7 +141,7 @@ impl ContentService {
         let at = now();
         let transaction = tenant.db().begin_write().await?;
         principal
-            .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::new(site.org(), None))
+            .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::unowned(site.org()))
             .await?;
         let before = find_key(&transaction, key).await?;
         let version = before.as_ref().map_or(Timestamp::UNIX_EPOCH, |row| row.updated_at);
@@ -207,7 +207,7 @@ impl ContentService {
         id: Uuid,
         expected: Option<Timestamp>,
     ) -> Result<SiteRegion, Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let transaction = tenant.db().begin_write().await?;
         let before = transaction
             .find::<SiteRegion>()
@@ -215,7 +215,7 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| region_not_found(id))?;
-        let target = OrgTarget::new(OrgId::from_uuid(before.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(before.org_id));
         principal.require_at(&transaction, &CONTENT_THEMES, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { region_not_found(id) } else { error }
         })?;

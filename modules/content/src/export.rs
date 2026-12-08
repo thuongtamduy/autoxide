@@ -39,7 +39,7 @@ impl ExportSource for Entries {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_READ
+        CONTENT_READ.permission()
     }
 
     async fn page(
@@ -80,7 +80,7 @@ impl autoxide_kernel::unstable::bulk::BulkAction for Archive {
     }
 
     fn permission(&self) -> Permission {
-        crate::permissions::CONTENT_PUBLISH
+        crate::permissions::CONTENT_PUBLISH.permission()
     }
 
     async fn apply(

@@ -196,7 +196,7 @@ impl ContentService {
         id: Uuid,
         expected: Option<Timestamp>,
     ) -> Result<Entry, Error> {
-        principal.require(&CONTENT_PUBLISH)?;
+        principal.may_attempt(&CONTENT_PUBLISH)?;
         let entry = self.load_checked(tenant, id, None).await?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Publish).await?;
         check_version(&entry, expected)?;
@@ -252,7 +252,7 @@ impl ContentService {
         if to == Status::Draft {
             permissions::require_some_publish(principal)?;
         } else {
-            principal.require(&CONTENT_PUBLISH)?;
+            principal.may_attempt(&CONTENT_PUBLISH)?;
         }
         let entry = self.load_checked(tenant, id, None).await?;
         // Gỡ hay lưu trữ: quyền đăng phải phủ nút của mục (như bỏ lưu trữ), không chỉ "có ở đâu đó". Thấy được trước,
@@ -337,7 +337,7 @@ impl ContentService {
         id: Uuid,
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        principal.require(&CONTENT_DELETE)?;
+        principal.may_attempt(&CONTENT_DELETE)?;
         // Phạm vi trước phiên bản: người không thấy mục không biết được nó có đổi hay không (404, không phải 412).
         let entry = self.load_checked(tenant, id, None).await?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Delete).await?;

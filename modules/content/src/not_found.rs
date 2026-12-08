@@ -266,12 +266,8 @@ impl ContentService {
         }
         let mut checked = 0;
         for (id, orgs) in by_tenant {
-            let tenant = match self.databases.tenant(TenantId::from_uuid(id)).await {
-                Ok(tenant) => tenant,
-                Err(error) => {
-                    tracing::warn!(tenant_id = %id, error = %error, "daily website check skipped a tenant");
-                    continue;
-                }
+            let Some(tenant) = self.open_swept(id, &crate::cross_tenant::SITE_HEALTH).await? else {
+                continue;
             };
             for org in orgs {
                 match self.daily_site(&tenant, org, at).await {
@@ -349,7 +345,7 @@ pub(crate) struct DailyHealth(pub std::sync::Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DailyHealth {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("content: websites to check every day, across every tenant");
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::SITE_HEALTH)?;
         self.0.daily_site_health(&sweep).await.map(|_| ())
     }
 }

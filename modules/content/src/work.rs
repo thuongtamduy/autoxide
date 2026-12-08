@@ -29,7 +29,7 @@ impl WorkSource for Review {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_PUBLISH
+        CONTENT_PUBLISH.permission()
     }
 
     async fn count(
@@ -87,7 +87,7 @@ impl autoxide_kernel::unstable::summary::SummaryMetric for Review {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_PUBLISH
+        CONTENT_PUBLISH.permission()
     }
 
     async fn value(

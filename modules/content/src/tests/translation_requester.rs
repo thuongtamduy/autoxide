@@ -113,8 +113,8 @@ async fn quyen_chay_thay_giao_ban_chup_va_giu_dau_luat_tu_dong() {
             user_with(writer.user_id(), &["read", "write", "publish"]),
         );
         let acting = content.acting_principal(&tenant, &snapshot).await.unwrap().unwrap();
-        assert!(acting.has(&crate::permissions::CONTENT_WRITE));
-        assert!(!acting.has(&crate::permissions::CONTENT_PUBLISH));
+        assert!(crate::permissions::holds(&acting, &crate::permissions::CONTENT_WRITE));
+        assert!(!crate::permissions::holds(&acting, &crate::permissions::CONTENT_PUBLISH));
         assert!(!acting.is_session(), "a job is never a sign-in session");
 
         let run = Uuid::now_v7();

@@ -586,18 +586,24 @@ pub(crate) fn with_activity() -> Vec<EventInfo> {
     all()
         .into_iter()
         .map(|event| match event.name() {
-            "content.entry_created" => event
-                .activity("{actor} created the draft “{title}”", crate::permissions::CONTENT_READ),
+            "content.entry_created" => event.activity(
+                "{actor} created the draft “{title}”",
+                crate::permissions::CONTENT_READ.permission(),
+            ),
             // Stream SSE (bước 40 P5): website / giao diện làm mới khi bài lên.
             "content.entry_published" => event
-                .activity("{actor} published “{title}”", crate::permissions::CONTENT_READ)
-                .streamable(crate::permissions::CONTENT_READ),
-            "content.entry_unpublished" => {
-                event.activity("{actor} took down “{title}”", crate::permissions::CONTENT_READ)
-            }
+                .activity(
+                    "{actor} published “{title}”",
+                    crate::permissions::CONTENT_READ.permission(),
+                )
+                .streamable(crate::permissions::CONTENT_READ.permission()),
+            "content.entry_unpublished" => event.activity(
+                "{actor} took down “{title}”",
+                crate::permissions::CONTENT_READ.permission(),
+            ),
             "content.review_requested" => event.activity(
                 "{actor} asked for a review of “{title}”",
-                crate::permissions::CONTENT_READ,
+                crate::permissions::CONTENT_READ.permission(),
             ),
             _ => event,
         })

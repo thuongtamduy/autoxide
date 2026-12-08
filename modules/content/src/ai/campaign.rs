@@ -235,7 +235,7 @@ impl ContentService {
         let placement =
             input.banner_placement.as_deref().map(str::trim).filter(|key| !key.is_empty());
         if wants("banner") {
-            principal.require(&CONTENT_BANNERS)?;
+            principal.may_attempt(&CONTENT_BANNERS)?;
             if placement.is_none() {
                 problems.push(FieldError::new(
                     "banner_placement",
@@ -313,7 +313,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<CampaignDraft, Error> {
-        principal.require(&permissions::CONTENT_READ)?;
+        principal.may_attempt(&permissions::CONTENT_READ)?;
         let row = tenant
             .db()
             .read()
@@ -386,7 +386,7 @@ impl ContentService {
         }
         // Quyền của từng kênh như lúc yêu cầu, xét bằng quyền lúc chạy — trước khi gọi mô hình thay họ.
         let mut wants_banner = channels.iter().any(|channel| channel == "banner");
-        if wants_banner && !principal.has(&CONTENT_BANNERS) {
+        if wants_banner && !crate::permissions::holds(&principal, &CONTENT_BANNERS) {
             wants_banner = false;
             results.push(ChannelResult::failed("banner", &super::pages::requester_gone()));
         }

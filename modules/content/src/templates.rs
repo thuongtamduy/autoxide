@@ -114,7 +114,7 @@ pub(crate) fn summary_page(
     principal: &autoxide_kernel::access::Principal,
     page: &autoxide_kernel::pagination::PageRequest,
 ) -> Result<autoxide_kernel::pagination::Page<TemplateSummary>, autoxide_kernel::error::Error> {
-    principal.require(&crate::permissions::CONTENT_READ)?;
+    principal.may_attempt(&crate::permissions::CONTENT_READ)?;
     autoxide_kernel::pagination::page_of(summaries(), |item| item.key.clone(), page)
 }
 

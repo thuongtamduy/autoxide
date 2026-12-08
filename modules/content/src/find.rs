@@ -24,7 +24,7 @@ impl FinderSource for Entries {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_READ
+        CONTENT_READ.permission()
     }
 
     async fn find(
@@ -153,7 +153,7 @@ impl autoxide_kernel::unstable::resolve::CodeResolver for BySlug {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_READ
+        CONTENT_READ.permission()
     }
 
     async fn resolve(

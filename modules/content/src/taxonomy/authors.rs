@@ -128,7 +128,7 @@ impl ContentService {
         search: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<Author>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let read = tenant.db().read();
         let mut select = read.find::<Author>();
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
@@ -173,7 +173,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Author, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         find_author(&tenant.db().read(), id).await?.ok_or_else(|| author_not_found(id))
     }
 

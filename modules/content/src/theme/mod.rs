@@ -116,9 +116,9 @@ impl ContentService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<ThemeView, Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
-        let target = OrgTarget::new(site.org(), None);
+        let target = OrgTarget::unowned(site.org());
         principal.require_at(&tenant.db().read(), &CONTENT_THEMES, target).await?;
         self.theme_view(tenant, &site).await
     }
@@ -182,9 +182,9 @@ impl ContentService {
         input: &Map<String, Value>,
         expected: Option<Timestamp>,
     ) -> Result<ThemeView, Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
-        let target = OrgTarget::new(site.org(), None);
+        let target = OrgTarget::unowned(site.org());
         principal.require_at(&tenant.db().read(), &CONTENT_THEMES, target).await?;
         let checked = tokens::check(input).map_err(Error::validation)?;
         self.check_theme_media(tenant, &checked).await?;

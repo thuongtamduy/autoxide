@@ -99,22 +99,24 @@ impl ContentService {
             |row| crate::types::field_target(&row.key),
         );
         // Nút: người tạo nêu, hay nút duy nhất họ viết được (bước 34). Kiểm phạm vi trong `insert`.
-        let writer = if principal.has(&permissions::CONTENT_WRITE) {
+        let writer = if permissions::holds(principal, &permissions::CONTENT_WRITE) {
             &permissions::CONTENT_WRITE
         } else {
             &permissions::CONTENT_WRITE_OWN
         };
-        match input
-            .org_id
-            .map(autoxide_kernel::tenancy::OrgId::from_uuid)
-            .or_else(|| principal.home_org(tenant.id(), writer))
-        {
-            Some(org) => candidate.org_id = Some(org.as_uuid()),
-            None => problems.push(FieldError::new(
+        let org = match input.org_id {
+            Some(org) => Ok(autoxide_kernel::tenancy::OrgId::from_uuid(org)),
+            None => principal.default_unit(writer),
+        };
+        match org {
+            Ok(org) => candidate.org_id = Some(org.as_uuid()),
+            // Làm ở nhiều nút: báo cùng các lỗi dữ liệu khác (một lần), không dừng ở đây.
+            Err(error) if error.code() == "org_required" => problems.push(FieldError::new(
                 "org_id",
                 "required",
                 "you work in several organization units: choose the unit of the entry",
             )),
+            Err(error) => return Err(error),
         }
         let auto_slug = input.fields.slug.is_none();
         let mut fields = input.fields;
@@ -242,7 +244,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Entry, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let entry = tenant
             .db()
             .read()
@@ -263,7 +265,7 @@ impl ContentService {
         filter: &EntryFilter,
         page: &PageRequest,
     ) -> Result<Page<Entry>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         // Theo nút (bước 34): chỉ mục trong phạm vi `content.read`; `own` = mục mình tạo.
         let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
         let db = tenant.db();

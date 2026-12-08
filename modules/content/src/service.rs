@@ -15,7 +15,7 @@ use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings, parsed_setting};
 use autoxide_kernel::unstable::access::{Authenticator, PermissionCatalog};
 use autoxide_kernel::unstable::ai::{Embedder, TextModel};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_media::api::Media;
 use autoxide_organizations::api::OrgDirectory;
 
@@ -24,8 +24,9 @@ use crate::config::{self, ContentConfig, Languages};
 // Không giữ `Database`: mọi hàm chạm dữ liệu nhận `&TenantContext` và dùng database của khách
 // (bước 33).
 pub(crate) struct ContentService {
-    /// Sổ database: job định kỳ tra ngữ cảnh từng khách; link xem trước tìm khách ghi trong token.
-    pub(crate) databases: DatabaseRegistry,
+    /// Cửa sang khách khác (G20), mỗi lần nêu một lý do của `cross_tenant.rs`: job định kỳ mở khách của dòng vừa
+    /// quét; link xem trước mở khách ghi trong token.
+    pub(crate) tenants: TenantDirectory,
     pub(crate) outbox: Outbox,
     pub(crate) jobs: JobQueue,
     pub(crate) media: Arc<dyn Media>,
@@ -92,7 +93,7 @@ const SITE_LANGUAGES: &str = "organizations.languages";
 
 impl ContentService {
     pub(crate) fn new(
-        databases: DatabaseRegistry,
+        tenants: TenantDirectory,
         outbox: Outbox,
         jobs: JobQueue,
         dependencies: Dependencies,
@@ -101,7 +102,7 @@ impl ContentService {
         let Dependencies { media, ai, embedder, settings } = dependencies;
         let search_cache = crate::ai::semantic::SearchCache::default();
         ContentService {
-            databases,
+            tenants,
             outbox,
             jobs,
             media,
