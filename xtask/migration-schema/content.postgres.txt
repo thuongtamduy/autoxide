@@ -1889,3 +1889,23 @@
     UNIQUE index (auto) (id)
     UNIQUE index content_translation_requests_active_unique (tenant_id, active_key)
     index content_translation_requests_source_idx (tenant_id, source_entry_id, id)
+
+## m0040_schedule_principal
+~ table content_schedules
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column entry_id uuid NOT NULL
+    column action character varying(16) NOT NULL
+    column revision_id uuid NULL
+    column run_at timestamp with time zone NOT NULL
+    column status character varying(16) NOT NULL
+    column error_code character varying(64) NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column ai_reviewed_by uuid NULL
+    column principal text NULL
+    UNIQUE index (auto) (id)
+    index content_schedules_due_idx (tenant_id, status, run_at)
+    index content_schedules_entry_idx (tenant_id, entry_id, status)
+    index content_schedules_entry_page_idx (tenant_id, entry_id, id)

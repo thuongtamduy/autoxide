@@ -316,3 +316,32 @@ async fn doc_rong_viet_own_thi_403_ngoai_nhanh() {
     .await
     .unwrap();
 }
+
+/// Sửa bố cục bằng JSON Patch trên mục người gọi không thấy: 404 ngay, op `test` không dò được nội dung (sai hay đúng
+/// giá trị đều cùng một câu trả lời).
+#[tokio::test]
+async fn patch_bo_cuc_muc_khong_thay_khong_do_duoc_noi_dung() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let id = create_as(&app, "mixed", "page", "Của người khác", tree.a).await;
+        for value in ["page", "doc", "layout"] {
+            let operations = json!([{"op": "test", "path": "/type", "value": value}]);
+            let answer = send(
+                &app,
+                "PATCH",
+                &format!("/entries/{id}/layout"),
+                Some("own"),
+                &[("if-match", "*")],
+                Some(operations),
+            )
+            .await;
+            assert_eq!(
+                (answer.status_code(), answer.json()["code"].as_str()),
+                (StatusCode::NOT_FOUND, Some("content.not_found")),
+                "{value}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}

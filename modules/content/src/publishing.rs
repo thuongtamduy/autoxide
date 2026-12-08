@@ -337,8 +337,10 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_DELETE)?;
-        let entry = self.load_checked(tenant, id, expected).await?;
+        // Phạm vi trước phiên bản: người không thấy mục không biết được nó có đổi hay không (404, không phải 412).
+        let entry = self.load_checked(tenant, id, None).await?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Delete).await?;
+        check_version(&entry, expected)?;
         let now = now();
         let by = Some(principal.user_id());
         let transaction = tenant.db().begin_write().await?;

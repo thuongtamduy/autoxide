@@ -149,11 +149,32 @@ impl ContentService {
         tenant: &TenantContext,
         snapshot: &str,
     ) -> Result<Option<Principal>, Error> {
+        self.bounded_principal(tenant, snapshot, false).await
+    }
+
+    /// Như [`acting_principal`](Self::acting_principal) cho việc người dùng đã HẸN GIỜ (lịch đăng): quyền thường trực
+    /// của họ (`Authenticator::principal_of`), không xét khung giờ của membership lúc chạy — giờ chạy do chính họ chọn,
+    /// khung giờ đã xét lúc đặt lịch. Vẫn giới hạn bởi bản chụp, vẫn đòi credential chưa thu hồi.
+    pub(crate) async fn scheduled_principal(
+        &self,
+        tenant: &TenantContext,
+        snapshot: &str,
+    ) -> Result<Option<Principal>, Error> {
+        self.bounded_principal(tenant, snapshot, true).await
+    }
+
+    // Phần chung của hai hàm trên; `standing`: quyền thường trực thay vì quyền lúc chạy.
+    async fn bounded_principal(
+        &self,
+        tenant: &TenantContext,
+        snapshot: &str,
+        standing: bool,
+    ) -> Result<Option<Principal>, Error> {
         let limit = serde_json::from_str::<PrincipalSnapshot>(snapshot)
             .map_err(|error| Error::internal(format!("stored principal: {error}")))?
             .restore();
         let Some(current) =
-            self.requester_now(tenant, limit.user_id(), limit.credential_id()).await?
+            self.requester(tenant, limit.user_id(), limit.credential_id(), standing).await?
         else {
             return Ok(None);
         };
@@ -179,12 +200,14 @@ impl ContentService {
 
     /// Quyền HIỆN TẠI của người dùng `user` của khách, khi họ còn đứng sau một yêu cầu gửi qua `credential`
     /// (API key / grant OAuth; `None`: phiên đăng nhập): credential chưa bị thu hồi và họ còn là người dùng
-    /// hoạt động của khách lúc này. `None` khi không, hay khi app không có bộ xác thực.
-    pub(crate) async fn requester_now(
+    /// hoạt động của khách lúc này. `None` khi không, hay khi app không có bộ xác thực. `standing`: quyền thường trực
+    /// (`principal_of`, không xét khung giờ lúc chạy) thay vì quyền lúc chạy (`acting_principal_of`).
+    pub(crate) async fn requester(
         &self,
         tenant: &TenantContext,
         user: uuid::Uuid,
         credential: Option<uuid::Uuid>,
+        standing: bool,
     ) -> Result<Option<Principal>, Error> {
         let Some(authenticator) = &self.authenticator else { return Ok(None) };
         if let Some(credential) = credential
@@ -192,7 +215,11 @@ impl ContentService {
         {
             return Ok(None);
         }
-        let current = authenticator.acting_principal_of(tenant, user).await?;
+        let current = if standing {
+            authenticator.principal_of(tenant, user).await?
+        } else {
+            authenticator.acting_principal_of(tenant, user).await?
+        };
         // Bộ xác thực chỉ trả người của đúng khách này; kiểm lại cho chắc (không bao giờ chạy bằng quyền khách khác).
         Ok(current
             .filter(|current| current.user_id() == user && current.tenant_id() == tenant.id()))

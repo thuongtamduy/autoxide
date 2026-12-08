@@ -72,3 +72,78 @@ async fn lich_khong_chay_thay_nguoi_da_mat_quyen() {
     .await
     .unwrap();
 }
+
+/// Lịch giữ giới hạn của API key đã dùng khi đặt (bản chụp quyền): key có rào nút A, mục bị dời sang B trước giờ chạy
+/// → lịch `content.schedule_blocked`; key bị thu hồi → cũng vậy. Nút của mục đang khoá lúc chạy → cũng vậy.
+#[tokio::test]
+async fn lich_giu_rao_cua_key_va_khong_ghi_vao_nut_khoa() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::tenancy::{OrgId, OrgTree};
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let (content, _, database) = service(test, config(&[])).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let org = || OrgId::from_uuid(Uuid::now_v7());
+        let (shop_a, shop_b) = (org(), org());
+        let tree = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tree).await.unwrap();
+        OrgTree::insert(&write, tree, shop_a, root, 8).await.unwrap();
+        OrgTree::insert(&write, tree, shop_b, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let watcher = editor();
+        let at = Timestamp::now() + Duration::from_hours(1);
+        let ada = editor();
+        let key = Uuid::now_v7();
+        let by_key = ada.clone().via_api_key(key).with_fence(shop_a);
+        let planned = async |title: &str, who: &Principal| {
+            let mut new = post(title);
+            new.org_id = Some(shop_a.as_uuid());
+            let entry = content.create(&tenant, &ada, new).await.unwrap();
+            let schedule = content
+                .create_schedule(&tenant, who, entry.id, Action::Publish, at, None)
+                .await
+                .unwrap();
+            (entry.id, schedule.id)
+        };
+        let outcome = async |id: Uuid, entry: Uuid| {
+            content.run_schedule(&tenant, id, Timestamp::now()).await.unwrap();
+            let rows = content
+                .list_schedules(&tenant, &watcher, entry, &Default::default())
+                .await
+                .unwrap()
+                .data;
+            let row = rows.into_iter().find(|row| row.id == id).unwrap();
+            let status = content.get(&tenant, &watcher, entry).await.unwrap().status;
+            (row.status, row.error_code, status)
+        };
+        let blocked =
+            ("failed".to_owned(), Some("content.schedule_blocked".to_owned()), "draft".to_owned());
+
+        // Rào nút của key: mục bị dời ra ngoài A.
+        let (entry, id) = planned("Moved", &by_key).await;
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        write
+            .sql("UPDATE content_entries SET org_id = :org WHERE id = :id")
+            .bind("org", shop_b.as_uuid())
+            .bind("id", entry)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(outcome(id, entry).await, blocked);
+
+        // Key bị thu hồi.
+        let (entry, id) = planned("Revoked", &by_key).await;
+        directory().revoke(key);
+        assert_eq!(outcome(id, entry).await, blocked);
+
+        // Nút đang khoá (người đặt vẫn đủ quyền).
+        let (entry, id) = planned("Frozen", &ada).await;
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, tree, shop_a, false).await.unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(outcome(id, entry).await, blocked);
+    })
+    .await
+    .unwrap();
+}

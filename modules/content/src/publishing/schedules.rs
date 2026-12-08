@@ -74,6 +74,10 @@ impl Job for RunSchedule {
     const KIND: &'static str = RUN;
 }
 
+/// Số lần chạy tối đa của job lịch: lỗi tạm thời (database, bộ xác thực bận) được thử lại; lần cuối vẫn lỗi thì lịch
+/// `failed` mang mã lỗi đó, không kẹt `scheduled` (lịch kẹt chặn mọi lịch mới cùng loại của mục).
+pub(crate) const RUN_ATTEMPTS: i32 = 8;
+
 pub(crate) struct Runner(pub Arc<ContentService>);
 
 #[autoxide_kernel::async_trait]
@@ -86,7 +90,13 @@ impl JobHandler for Runner {
             .ok_or_else(|| Error::internal("a content schedule job must belong to a tenant"))?;
         let input: RunSchedule = serde_json::from_value(job.payload.clone())
             .map_err(|error| Error::internal(format!("content schedule job payload: {error}")))?;
-        self.0.run_schedule(tenant, input.schedule_id, now()).await
+        match self.0.run_schedule(tenant, input.schedule_id, now()).await {
+            Err(error) if job.attempt >= RUN_ATTEMPTS => {
+                tracing::warn!(schedule_id = %input.schedule_id, code = error.code(), "content schedule gave up");
+                self.0.fail_schedule(tenant, input.schedule_id, error.code()).await
+            }
+            other => other,
+        }
     }
 }
 
@@ -126,7 +136,8 @@ impl ContentService {
                 "Only a person signed in (not an API key) can confirm that AI-generated content was reviewed.",
             ));
         }
-        let entry = self.load_checked(tenant, entry_id, expected).await?;
+        // Phạm vi trước phiên bản: người không thấy mục không biết được nó có đổi hay không (404, không phải 412).
+        let entry = self.load_checked(tenant, entry_id, None).await?;
         crate::permissions::require_org(
             principal,
             tenant,
@@ -134,6 +145,7 @@ impl ContentService {
             crate::permissions::Need::Publish,
         )
         .await?;
+        crate::publishing::check_version(&entry, expected)?;
         let now = now();
         if run_at <= now {
             return Err(invalid(vec![FieldError::new(
@@ -147,6 +159,8 @@ impl ContentService {
             self.check_publishable(tenant, &entry).await?;
         }
         let by = Some(principal.user_id());
+        // Lịch chạy thay người đặt, bằng quyền của họ giới hạn bởi bản chụp này (gồm rào của API key đã dùng).
+        let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục: hai request đặt lịch cùng lúc chạy lần lượt.
         if !lock(&transaction, entry_id).await? {
@@ -197,12 +211,13 @@ impl ContentService {
             created_by: by,
             ai_reviewed_by: (ai_reviewed && action == Action::Publish && current.ai_generated)
                 .then_some(principal.user_id()),
+            principal: Some(snapshot),
             created_at: now,
             updated_at: now,
         };
         transaction.insert(row.clone()).exec().await?;
         let job = RunSchedule { schedule_id: row.id };
-        let options = EnqueueOptions::default().run_at(run_at);
+        let options = EnqueueOptions::default().run_at(run_at).max_attempts(RUN_ATTEMPTS);
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
         let change = Change::created(schedule_summary(&row, current.org_id));
         self.outbox
@@ -354,36 +369,48 @@ impl ContentService {
                     error.code()
                 };
                 tracing::warn!(schedule_id = %id, code, "content schedule failed");
-                let transaction = tenant.db().begin_write().await?;
-                if let Some(after) =
-                    set_schedule_status(&transaction, id, "failed", Some(code)).await?
-                {
-                    let org_id = entry_org(&transaction, row.entry_id).await?;
-                    let change = Change::updated(
-                        schedule_summary(&row, org_id),
-                        schedule_summary(&after, org_id),
-                    );
-                    self.outbox
-                        .record(
-                            &transaction,
-                            tenant,
-                            row.created_by.map_or_else(Actor::system, Actor::user),
-                            events::entry_subject(row.entry_id),
-                            &events::ScheduleFailed(change),
-                        )
-                        .await?;
-                }
-                transaction.commit().await?;
-                Ok(())
+                self.fail_schedule(tenant, id, code).await
             }
             Err(error) => Err(error),
         }
     }
 
-    /// Người đặt lịch `row`, với quyền HIỆN TẠI, nếu họ còn được đăng `entry` (quyền đăng và phạm vi theo nút, luật
-    /// ghi; kiểm lại trong transaction). Không còn ai (tài khoản bị xoá, khoá) hay mất quyền:
-    /// `content.schedule_blocked`. App không có bộ xác thực (không có module `auth`): `None` — không có ai để tra,
-    /// chỉ còn kiểm nút đang hoạt động.
+    /// Đánh dấu lịch `id` (còn chờ) `failed` với mã `code` và ghi event. Lịch không còn chờ: không làm gì.
+    pub(crate) async fn fail_schedule(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        code: &str,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let Some(row) = transaction.find::<Schedule>().filter(Schedule::ID.eq(id)).one().await?
+        else {
+            return Ok(());
+        };
+        if let Some(after) = set_schedule_status(&transaction, id, "failed", Some(code)).await? {
+            let org_id = entry_org(&transaction, row.entry_id).await?;
+            let change =
+                Change::updated(schedule_summary(&row, org_id), schedule_summary(&after, org_id));
+            self.outbox
+                .record(
+                    &transaction,
+                    tenant,
+                    row.created_by.map_or_else(Actor::system, Actor::user),
+                    events::entry_subject(row.entry_id),
+                    &events::ScheduleFailed(change),
+                )
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    /// Người đặt lịch `row`, với quyền thường trực HIỆN TẠI giới hạn bởi bản chụp lúc đặt (rào nút, rào bản ghi của
+    /// API key đã dùng; key bị thu hồi thì không còn ai), nếu họ còn được đăng `entry` (quyền đăng và phạm vi theo nút,
+    /// luật ghi; kiểm lại trong transaction). Khung giờ của membership không xét lúc chạy: giờ chạy do chính họ chọn,
+    /// lúc đặt đã xét. Không còn ai (tài khoản bị xoá, khoá; người vào khách bằng đường khác như hỗ trợ, khách cha)
+    /// hay mất quyền: `content.schedule_blocked`. App không có bộ xác thực (không có module `auth`): `None` — không có
+    /// ai để tra, chỉ còn kiểm nút đang hoạt động.
     async fn schedule_requester(
         &self,
         tenant: &TenantContext,
@@ -393,10 +420,13 @@ impl ContentService {
         if self.authenticator.is_none() {
             return Ok(None);
         }
-        let Some(user) = row.created_by else { return Err(schedule_blocked()) };
-        let Some(principal) = self.requester_now(tenant, user, None).await? else {
-            return Err(schedule_blocked());
+        let principal = match (&row.principal, row.created_by) {
+            (Some(snapshot), Some(_)) => self.scheduled_principal(tenant, snapshot).await?,
+            // Lịch đặt trước khi lưu bản chụp: quyền thường trực của người đặt (không biết credential đã dùng).
+            (None, Some(user)) => self.requester(tenant, user, None, true).await?,
+            (_, None) => None,
         };
+        let Some(principal) = principal else { return Err(schedule_blocked()) };
         principal.require(&CONTENT_PUBLISH).map_err(blocked_or)?;
         crate::permissions::require_org(
             &principal,

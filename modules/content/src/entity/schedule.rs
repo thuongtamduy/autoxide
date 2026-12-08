@@ -23,6 +23,9 @@ pub(crate) struct ScheduleRow {
     pub created_by: Option<Uuid>,
     /// Người xác nhận đã duyệt nội dung do AI tạo lúc đặt lịch; dùng khi lịch chạy.
     pub ai_reviewed_by: Option<Uuid>,
+    /// Bản chụp quyền của người đặt (JSON của `PrincipalSnapshot`): lịch chạy bằng quyền thường trực của họ giới hạn
+    /// bởi nó. `NULL` (dòng có trước cột này): quyền thường trực của `created_by`.
+    pub principal: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
