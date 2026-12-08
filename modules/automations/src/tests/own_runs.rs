@@ -114,21 +114,35 @@ async fn migration_dien_chu_lan_chay_tu_luat() {
         let (tenant, service) = (&harness.tenant, &harness.service);
         let rule = service.create_rule(tenant, &harness.owner, manual("Old")).await.unwrap();
         let run = service.run_rule(tenant, &harness.owner, rule.id, json!({})).await.unwrap();
+        // Lần chạy của khách `other` trỏ ID luật của khách nền tảng; lần chạy trỏ luật không có: cả hai không lấy
+        // chủ (backfill chỉ nối luật CÙNG khách).
+        let other = harness.app.tenant("other").await.unwrap();
+        let mut foreign = run.clone();
+        foreign.id = Uuid::now_v7();
+        foreign.tenant_id = autoxide_kernel::db::TenantKey::new(other.id());
+        let mut orphan = run.clone();
+        orphan.id = Uuid::now_v7();
+        orphan.rule_id = Uuid::now_v7();
         let write =
             autoxide_testkit::all_tenants(harness.app.database()).begin_write().await.unwrap();
+        write.insert(foreign.clone()).exec().await.unwrap();
+        write.insert(orphan.clone()).exec().await.unwrap();
         write.update::<run::Model>().set(run::Model::RULE_OWNER, None).exec().await.unwrap();
         write.sql(crate::migration::RUN_OWNER_BACKFILL).execute().await.unwrap();
         write.commit().await.unwrap();
-        let stored = tenant
-            .db()
-            .read_latest()
-            .find::<run::Model>()
-            .filter(run::Model::ID.eq(run.id))
-            .one()
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(stored.rule_owner, Some(Uuid::from_u128(1)));
+        let owners: std::collections::HashMap<Uuid, Option<Uuid>> =
+            autoxide_testkit::all_tenants(harness.app.database())
+                .read_latest()
+                .find::<run::Model>()
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|row| (row.id, row.rule_owner))
+                .collect();
+        assert_eq!(owners[&run.id], Some(Uuid::from_u128(1)));
+        assert_eq!(owners[&foreign.id], None, "a rule of another tenant is not the owner");
+        assert_eq!(owners[&orphan.id], None, "no rule, no owner");
     })
     .await
     .unwrap();

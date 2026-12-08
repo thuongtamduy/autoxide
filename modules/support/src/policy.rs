@@ -199,9 +199,8 @@ pub(crate) struct Effective {
 }
 
 impl SupportService {
-    /// Chính sách đang hiệu lực ở nút `org` (của nút, của tổ tiên gần nhất, hay mặc định), kèm múi giờ của nút.
-    /// Chính sách của nút `org` cho nhân viên: cần `support.settings.manage` hay `support.tickets.reply` phủ nút đó
-    /// (ngoài phạm vi: `org_out_of_scope`).
+    /// Chính sách của nút `org` cho nhân viên: cần `support.settings.manage` hay `support.tickets.reply` phủ nút đó.
+    /// Giữ một trong hai mà nút ngoài phạm vi: `org_out_of_scope`; không giữ cái nào: `permission_denied`.
     pub(crate) async fn policy_for(
         &self,
         tenant: &TenantContext,
@@ -210,12 +209,21 @@ impl SupportService {
     ) -> Result<Effective, Error> {
         let read = tenant.db().read();
         let target = OrgTarget::unowned(OrgId::from_uuid(org));
-        if principal.require_at(&read, &SETTINGS_MANAGE, target).await.is_err() {
-            principal.require_at(&read, &crate::permissions::TICKETS_REPLY, target).await?;
+        let settings = principal.require_at(&read, &SETTINGS_MANAGE, target).await;
+        if settings.is_err()
+            && let Err(reply) =
+                principal.require_at(&read, &crate::permissions::TICKETS_REPLY, target).await
+        {
+            // Lỗi "ngoài phạm vi" thắng "thiếu permission": người có quyền ở nút khác biết vì sao bị từ chối.
+            return Err(match settings {
+                Err(error) if error.code() == "org_out_of_scope" => error,
+                _ => reply,
+            });
         }
         self.policy(tenant, org).await
     }
 
+    /// Chính sách đang hiệu lực ở nút `org` (của nút, của tổ tiên gần nhất, hay mặc định), kèm múi giờ của nút.
     pub(crate) async fn policy(
         &self,
         tenant: &TenantContext,

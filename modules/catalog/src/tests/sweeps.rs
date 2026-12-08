@@ -163,3 +163,26 @@ async fn nhap_tu_anh_kiem_lai_trong_transaction() {
     .await
     .unwrap();
 }
+
+/// Lần kiểm sớm của nháp từ ảnh chạy trước khi tra ảnh / danh mục: ở nút đang khoá, ảnh không có trong thư viện vẫn
+/// nhận `org_frozen` (không phải 422 liệt kê ảnh nào thiếu).
+#[tokio::test]
+async fn nhap_tu_anh_kiem_som_truoc_khi_tra_anh() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = super::from_images::shop_for_test(test).await;
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        write.commit().await.unwrap();
+        let body = json!({"media_ids": [Uuid::now_v7()], "locale": "vi",
+                          "tax_category": "vat.standard", "org_id": tree.a.as_uuid()});
+        let (status, problem) =
+            call(&app, "POST", "/products/from-images", "store_a", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("org_frozen")),
+            "{problem}"
+        );
+    })
+    .await
+    .unwrap();
+}

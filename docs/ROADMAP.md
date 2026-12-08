@@ -893,10 +893,10 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       độc lập đạt)
 - [x] Sau B5b (automations lần chạy có cột chủ; test hai khách và `freeze_reads` cho mọi lượt quét / job; nháp từ ảnh kiểm
       lại trong transaction; cổng mở bán đọc bản vừa commit) — xong 08/12 (kiểm độc lập đạt)
-- [ ] Còn sau B5b (thấp): test backfill `automations_runs.rule_owner` cho lần chạy trỏ luật khách khác / luật đã xoá; test
-      riêng lần kiểm sớm của nháp từ ảnh; migration `RunOwner` nằm trước `k0001_trace_context` (đưa về cuối trước khi phát
-      hành); doc của `support::policy` dính sang `policy_for`; `policy_for` trả `permission_denied` thay `org_out_of_scope`
-      cho người chỉ có `support.settings.manage`; backfill khoá bảng run suốt migration (từ 1.0 chia lô)
+- [x] Còn sau B5b (thấp): test backfill chủ lần chạy, thứ tự migration `RunOwner`, kiểm sớm của nháp từ ảnh trước khi tra
+      ảnh, doc `support::policy`, mã lỗi `policy_for`, cổng mở bán kiểm quyền trước khi nạp chi tiết — xong 08/12
+- [ ] Backfill `automations_runs.rule_owner` khoá bảng run suốt migration (≈14 giây / 1 triệu dòng trên Postgres): từ 1.0
+      chia lô (thấp)
 - [x] B5a (customers, inventory, bookings, address; 16 lý do xuyên khách) — xong 08/12 (kiểm độc lập 2 vòng đạt; test hai
       khách cho mọi lượt quét, quyền rộng cần xác nhận lại không rơi xuống quyền hẹp)
 - [ ] G20 C phải thống nhất: lượt quét gặp lỗi `open_other_tenant` ở một khách thì B2 / B5a dừng cả lượt, B4a / B4b / B5c

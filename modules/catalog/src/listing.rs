@@ -1,10 +1,12 @@
 //! Cổng mở bán của sản phẩm (tách từ `products.rs`): điều kiện mở bán của module khác, định danh người bán trên sàn.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
+use crate::entity::product::ProductRow;
 use crate::errors;
 use crate::permissions::PRODUCTS_READ;
 use crate::products::parse_kind;
@@ -27,13 +29,19 @@ impl CatalogService {
             return Ok(());
         }
         // Quyết định mở bán (dẫn tới lần ghi) đọc bản vừa commit: sản phẩm vừa tạo / sửa có thể chưa tới bản sao đọc.
-        // Kiểm quyền đọc ở nút của sản phẩm như `get_product` (ngoài phạm vi: như không có).
-        let detail = self.get_row(tenant, id).await?;
+        // Kiểm quyền đọc ở nút của sản phẩm như `get_product` (ngoài phạm vi: như không có) trước khi nạp chi tiết.
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| errors::product_not_found(id))?;
         let read = tenant.db().read();
-        readable(principal, &read, &PRODUCTS_READ, detail.product.org_id, || {
-            errors::product_not_found(id)
-        })
-        .await?;
+        readable(principal, &read, &PRODUCTS_READ, row.org_id, || errors::product_not_found(id))
+            .await?;
+        let detail = self.detail_latest(tenant, row).await?;
         let owner = OrgId::from_uuid(detail.product.org_id);
         if marketplace {
             self.check_seller_identity(tenant, owner).await?;

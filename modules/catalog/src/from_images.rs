@@ -110,6 +110,16 @@ impl CatalogService {
             return Err(images_unavailable());
         }
         let media = self.media.clone().ok_or_else(images_unavailable)?;
+        // Nút của nháp phải là nút của khách, trong phạm vi người gọi (PT-8); không nêu thì nút mặc định của họ. Lệnh
+        // ghi (tạo nháp của người gọi): kiểm luật ghi sớm, trước khi tra ảnh / danh mục (người ngoài phạm vi hay ở nút
+        // đang khoá không dò được thư viện ảnh), rồi kiểm lại trong transaction ghi.
+        let org = match input.org_id {
+            Some(org) => OrgId::from_uuid(org),
+            None => principal.default_unit(&PRODUCTS_WRITE)?,
+        };
+        let target = OrgTarget::owned(org, Some(principal.user_id()));
+        principal.require_write_at_unlocked(&tenant.db().read(), &PRODUCTS_WRITE, target).await?;
+        let org = org.as_uuid();
         let mut problems = Vec::new();
         let tenant_locales = self.locales(tenant).await?;
         let locale = match crate::config::canonical_locale(&input.locale)
@@ -155,15 +165,6 @@ impl CatalogService {
             ));
         }
         fail_if_any(problems)?;
-        // Nút của nháp phải là nút của khách, trong phạm vi người gọi (PT-8); không nêu thì nút mặc định của họ. Lệnh
-        // ghi (tạo nháp của người gọi): kiểm luật ghi sớm trước phần tốn kém, rồi kiểm lại trong transaction ghi.
-        let org = match input.org_id {
-            Some(org) => OrgId::from_uuid(org),
-            None => principal.default_unit(&PRODUCTS_WRITE)?,
-        };
-        let target = OrgTarget::owned(org, Some(principal.user_id()));
-        principal.require_write_at_unlocked(&tenant.db().read(), &PRODUCTS_WRITE, target).await?;
-        let org = org.as_uuid();
         let id = Uuid::now_v7();
         let row = ImageDraftRow {
             id,
