@@ -104,7 +104,7 @@ impl JobHandler for ActivationSweep {
                 .set(ActivationRow::STATUS, EXPIRED.to_owned())
                 .set(ActivationRow::ENDED_AT, Some(now))
                 .filter(ActivationRow::ID.is_in(orphans))
-                .filter(ActivationRow::STATUS.is_in([ACTIVE.to_owned(), PENDING.to_owned()]))
+                .filter(super::due(now))
                 .exec()
                 .await?;
             write.commit().await?;

@@ -16,7 +16,8 @@ pub(crate) const CLEANUP: CrossTenant = CrossTenant::new(
 pub(crate) const ROLE_ACTIVATIONS: CrossTenant = CrossTenant::new(
     "auth.role_activations",
     "The role activation schedule (one job per database) finds the activations of every tenant that ended or \
-     waited too long for approval, then expires each one in the tenant it belongs to.",
+     waited too long for approval, then expires each one in the tenant it belongs to; rows of a tenant missing from \
+     the registry are marked expired through the sweep.",
 );
 
 /// Rào quyền nằm ở database điều khiển, mỗi dòng mang khách BỊ rào (không phải khách đọc).

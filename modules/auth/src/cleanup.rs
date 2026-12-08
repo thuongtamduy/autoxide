@@ -1,6 +1,6 @@
-//! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: số đếm đăng nhập sai cũ,
-//! refresh token hết hạn hay đã thu hồi, lượt MFA hết hạn. Không có job này các bảng
-//! đó lớn mãi.
+//! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: refresh token hết hạn hay đã thu hồi, lượt MFA, token một
+//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như". Không có job này các bảng đó lớn mãi. Số
+//! đếm đăng nhập sai (`auth_throttle`) do kernel dọn mỗi giờ.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 

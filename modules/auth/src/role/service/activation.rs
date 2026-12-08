@@ -80,6 +80,22 @@ pub(crate) struct ActivationInput {
     pub minutes: i32,
 }
 
+/// Lần kích hoạt tới hạn ghi `expired` lúc `now`: đang chạy mà đã hết giờ, hay chờ duyệt quá [`PENDING_HOURS`]. Lệnh
+/// ghi kiểm lại điều kiện này trong chính transaction (dòng có thể đã đổi từ lúc đọc).
+pub(super) fn due(now: Timestamp) -> Cond<ActivationRow> {
+    Cond::any()
+        .with(
+            Cond::all()
+                .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
+                .with(ActivationRow::EXPIRES_AT.lte(Some(now))),
+        )
+        .with(
+            Cond::all()
+                .with(ActivationRow::STATUS.eq(PENDING.to_owned()))
+                .with(ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS))),
+        )
+}
+
 /// (role, nút) đang có hiệu lực nhờ kích hoạt của người `user_id` lúc này — câu nạp quyền chỉ gọi khi người đó có
 /// membership đủ điều kiện. Index `auth_role_activations_user_idx`.
 pub(super) async fn active_pairs(
@@ -631,19 +647,10 @@ impl RoleService {
         let now = now();
         for id in ids {
             let transaction = tenant.db().begin_write().await?;
-            let expired = Cond::any()
-                .with(
-                    Cond::all()
-                        .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
-                        .with(ActivationRow::EXPIRES_AT.lte(Some(now))),
-                )
-                .with(Cond::all().with(ActivationRow::STATUS.eq(PENDING.to_owned())).with(
-                    ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS)),
-                ));
             let row = transaction
                 .find::<ActivationRow>()
                 .filter(ActivationRow::ID.eq(*id))
-                .filter(expired)
+                .filter(due(now))
                 .for_update()
                 .one()
                 .await?;
