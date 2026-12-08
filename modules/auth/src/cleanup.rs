@@ -35,13 +35,15 @@ impl JobHandler for Cleanup {
         let day_ago = now - Duration::from_hours(24);
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
         let mut removed = 0;
-        // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel).
+        // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel), qua chính handle quét.
         let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
             "auth",
             1,
             std::time::Duration::from_secs(60),
         )?;
-        removed += throttle.purge(&job.database, day_ago).await?;
+        let transaction = sweep.begin_write().await?;
+        removed += throttle.purge(&transaction, day_ago).await?;
+        transaction.commit().await?;
         // Refresh token đã hết hạn, hay đã thu hồi hơn một ngày (gửi lại token đã xoá
         // vẫn bị từ chối như token lạ).
         // Hai lệnh, mỗi lệnh dùng một index (`OR` của hai cột không dùng được index nào).

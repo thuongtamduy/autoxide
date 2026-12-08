@@ -127,7 +127,7 @@ async fn kich_hoat_role_du_dieu_kien_roi_ket_thuc() {
         assert_eq!(status, StatusCode::FORBIDDEN);
         let sweep = crate::role::activation::ActivationSweep {
             roles: services.roles.clone(),
-            databases: app.registry().clone(),
+            tenants: app.tenant_directory(&crate::testing::manifest()),
         };
         let job = autoxide_kernel::job::JobContext::for_database(
             app.database().clone(),

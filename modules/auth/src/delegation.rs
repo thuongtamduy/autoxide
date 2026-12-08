@@ -13,7 +13,7 @@ use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use crate::events;
@@ -52,7 +52,7 @@ pub(crate) struct NewDelegation {
 const REASON_MAX: usize = 500;
 
 pub(crate) struct DelegationService {
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
     pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
@@ -92,7 +92,7 @@ impl DelegationService {
             problems.push(FieldError::new("expires_at", "past", "must be in the future"));
         }
         let child_id = TenantId::from_uuid(input.child_tenant_id);
-        let ancestors = self.databases.tenant_ancestors(child_id).await?;
+        let ancestors = self.tenants.tenant_ancestors(child_id).await?;
         if !ancestors.contains(&parent.id()) {
             problems.push(
                 FieldError::new(
@@ -119,7 +119,8 @@ impl DelegationService {
             Some(_) => {}
         }
         if problems.is_empty() {
-            let child = self.databases.tenant(child_id).await?;
+            let child =
+                self.tenants.open_other_tenant(child_id, &crate::cross_tenant::DELEGATION).await?;
             let lineage = OrgTree::ancestors(&child.db().read(), child_id, org).await?;
             if lineage.is_empty() && org != root_of(child_id) {
                 problems.push(FieldError::new(
@@ -256,8 +257,9 @@ impl DelegationService {
         let mut found = Vec::new();
         let mut more = false;
         let mut total: Option<u64> = page.wants_total().then_some(0);
-        for parent in self.databases.tenant_ancestors(tenant.id()).await? {
-            let parent = self.databases.tenant(parent).await?;
+        for parent in self.tenants.tenant_ancestors(tenant.id()).await? {
+            let parent =
+                self.tenants.open_other_tenant(parent, &crate::cross_tenant::DELEGATION).await?;
             let part = parent
                 .db()
                 .read()
@@ -323,7 +325,10 @@ impl DelegationService {
         {
             return Ok(None);
         }
-        let home = self.databases.tenant(principal.tenant_id()).await?;
+        let home = self
+            .tenants
+            .open_other_tenant(principal.tenant_id(), &crate::cross_tenant::HOME_TENANT)
+            .await?;
         let delegations =
             self.usable(&home, principal.user_id(), Some(target.id()), Some(facts)).await?;
         let Some(first) = delegations.first() else { return Ok(None) };

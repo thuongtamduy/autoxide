@@ -42,7 +42,7 @@ pub(crate) fn sweep_schedule() -> Schedule {
 /// Quét mọi khách trên một database (index `auth_role_activations_sweep_idx`), rồi ghi từng lần ở khách của nó.
 pub(crate) struct ActivationSweep {
     pub roles: Arc<RoleService>,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 /// Số lần kích hoạt tối đa mỗi lượt quét; còn thì lượt sau.
@@ -79,10 +79,21 @@ impl JobHandler for ActivationSweep {
             by_tenant.entry(row.tenant_id.as_uuid()).or_default().push(row.id);
         }
         for (tenant, ids) in by_tenant {
-            let tenant = self
-                .databases
-                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant))
-                .await?;
+            let id = autoxide_kernel::tenancy::TenantId::from_uuid(tenant);
+            // Khách đã xoá mà còn dòng sót: bỏ qua, không dừng lượt quét của các khách khác (lần kích hoạt của nó
+            // không còn ai dùng; dọn dữ liệu khách đã xoá là việc của kernel).
+            let tenant = match self
+                .tenants
+                .open_other_tenant(id, &crate::cross_tenant::ROLE_ACTIVATIONS)
+                .await
+            {
+                Ok(tenant) => tenant,
+                Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => {
+                    tracing::warn!(tenant = %id, "role activations of a tenant that no longer exists skipped");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             self.roles.expire(&tenant, &ids).await?;
         }
         Ok(())

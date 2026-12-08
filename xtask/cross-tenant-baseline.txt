@@ -5,3 +5,11 @@
 auth.cleanup
 auth.role_activations
 auth.guardrails
+auth.credential_tenant
+auth.platform
+auth.home_tenant
+auth.delegation
+auth.support
+auth.sandbox
+auth.bench_seed
+auth.seal_totp

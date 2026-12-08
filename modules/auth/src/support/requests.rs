@@ -103,7 +103,7 @@ impl SupportService {
         principal: &Principal,
         input: NewSupportRequest,
     ) -> Result<SupportRequestRow, Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         self.require_platform(principal)?;
         let reason = input.reason.trim().to_owned();
         let ticket = input
@@ -142,7 +142,8 @@ impl SupportService {
             )
             .with_param("max", MAX_REQUEST_HOURS));
         }
-        let target = self.databases.tenant(target_id).await?;
+        let target =
+            self.tenants.open_other_tenant(target_id, &crate::cross_tenant::SUPPORT).await?;
         if self.mode(&target).await? == Mode::Disabled {
             return Err(disabled());
         }
@@ -178,12 +179,18 @@ impl SupportService {
 
     /// Job: mở yêu cầu duyệt ở khách (id = id yêu cầu vào) cùng event, rồi ghi `approval_id`. Chạy lại an toàn.
     pub(crate) async fn open_approval(&self, request_id: Uuid) -> Result<(), Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         let Some(row) = self.request_row(&platform, request_id).await? else { return Ok(()) };
         if row.status != PENDING || row.approval_id.is_some() {
             return Ok(());
         }
-        let target = self.databases.tenant(TenantId::from_uuid(row.target_tenant_id)).await?;
+        let target = self
+            .tenants
+            .open_other_tenant(
+                TenantId::from_uuid(row.target_tenant_id),
+                &crate::cross_tenant::SUPPORT,
+            )
+            .await?;
         let names = self.staff_names([row.staff_user_id]).await?;
         let staff = names.get(&row.staff_user_id).cloned().unwrap_or_default();
         let role = self.role_name(&platform, row.role_id).await?;
@@ -279,7 +286,7 @@ impl SupportService {
         id: Uuid,
     ) -> Result<SupportRequestRow, Error> {
         self.require_platform(principal)?;
-        let platform = self.platform();
+        let platform = self.platform()?;
         self.request_row(&platform, id).await?.ok_or_else(|| request_not_found(id))
     }
 
@@ -292,7 +299,7 @@ impl SupportService {
         page: &PageRequest,
     ) -> Result<Page<SupportRequestRow>, Error> {
         self.require_platform(principal)?;
-        let platform = self.platform();
+        let platform = self.platform()?;
         let read = platform.db().read();
         let mut select = read.find::<SupportRequestRow>();
         if let Some(target) = target {
@@ -311,7 +318,7 @@ impl SupportService {
         id: Uuid,
     ) -> Result<SupportRequestRow, Error> {
         self.require_platform(principal)?;
-        let platform = self.platform();
+        let platform = self.platform()?;
         let transaction = platform.db().begin_write().await?;
         let row = transaction
             .find::<SupportRequestRow>()
@@ -335,7 +342,13 @@ impl SupportService {
             .exec()
             .await?;
         transaction.commit().await?;
-        let target = self.databases.tenant(TenantId::from_uuid(row.target_tenant_id)).await?;
+        let target = self
+            .tenants
+            .open_other_tenant(
+                TenantId::from_uuid(row.target_tenant_id),
+                &crate::cross_tenant::SUPPORT,
+            )
+            .await?;
         let write = target.db().begin_write().await?;
         autoxide_kernel::unstable::approvals::withdraw(&write, &target, id).await?;
         write.commit().await?;
@@ -359,7 +372,7 @@ impl SupportService {
         if decision.approval_id != id {
             return Ok(());
         }
-        let platform = self.platform();
+        let platform = self.platform()?;
         let mut approved = decision.status == APPROVED;
         let mut refusal = decision.reason.clone();
         if approved {
@@ -466,7 +479,7 @@ impl SupportService {
         target: &TenantContext,
         principal: &Principal,
     ) -> Result<(), Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         let now = now();
         let transaction = platform.db().begin_write().await?;
         let live = transaction
@@ -526,7 +539,7 @@ impl SupportService {
     /// Lượt quét: yêu cầu chờ quá hạn → `expired`; lần cấp vừa hết hạn → event `auth.support_access_expired` ở khách
     /// (mốc kết thúc trong nhật ký của khách), một lần mỗi lần cấp.
     pub(crate) async fn sweep(&self) -> Result<(), Error> {
-        let platform = self.platform();
+        let platform = self.platform()?;
         let now = now();
         let transaction = platform.db().begin_write().await?;
         transaction
@@ -560,7 +573,13 @@ impl SupportService {
             if claimed != 1 || grant.withhold_notice {
                 continue;
             }
-            let target = self.databases.tenant(TenantId::from_uuid(grant.target_tenant_id)).await?;
+            let target = self
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(grant.target_tenant_id),
+                    &crate::cross_tenant::SUPPORT,
+                )
+                .await?;
             let event = events::SupportAccessExpired(Change::created(describe(&grant)));
             self.record_at_target(&target, Actor::system(), grant.id, &event).await?;
         }

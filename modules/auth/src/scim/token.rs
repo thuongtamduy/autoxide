@@ -204,7 +204,11 @@ impl ScimService {
         let secret =
             crate::session::bearer_token(authorization).map_err(|_| ScimError::unauthorized())?;
         let tenant_id = tenant_of(secret).ok_or_else(ScimError::unauthorized)?;
-        let tenant = match self.databases.tenant(tenant_id).await {
+        let tenant = match self
+            .tenants
+            .open_other_tenant(tenant_id, &crate::cross_tenant::CREDENTIAL_TENANT)
+            .await
+        {
             Ok(tenant) => tenant,
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 return Err(ScimError::unauthorized());

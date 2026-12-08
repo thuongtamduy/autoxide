@@ -375,7 +375,7 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
         let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
         let owner = me["data"]["id"].as_str().unwrap().to_owned();
         let support = crate::support::SupportService {
-            databases: setup.app.modules().tenancy().unwrap(),
+            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
@@ -447,7 +447,7 @@ async fn luot_quet_ghi_het_han() {
             .unwrap();
         write.commit().await.unwrap();
         let support = crate::support::SupportService {
-            databases: setup.app.modules().tenancy().unwrap(),
+            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
@@ -477,7 +477,7 @@ async fn me_id(setup: &Setup) -> String {
 
 fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support::SupportService {
     crate::support::SupportService {
-        databases: setup.app.modules().tenancy().unwrap(),
+        tenants: setup.app.tenant_directory(&crate::testing::manifest()),
         outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         max_hours: 8,
         catalog: services.roles.catalog().clone(),

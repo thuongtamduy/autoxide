@@ -21,7 +21,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
@@ -143,7 +143,7 @@ pub(crate) struct Invitations {
     pub mailer: Arc<dyn Mailer>,
     pub translations: Translations,
     pub outbox: Outbox,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     /// Link theo tên miền của khách (`kernel.public_url`).
     pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
@@ -424,7 +424,7 @@ impl Invitations {
         if let Some(problem) = FieldError::blank("token", token) {
             return Err(Error::validation(vec![problem]));
         }
-        let Some((tenant, raw)) = crate::token::resolve(&self.databases, request, token).await?
+        let Some((tenant, raw)) = crate::token::resolve(&self.tenants, request, token).await?
         else {
             return Err(invalid().with_reason(TokenRejection::Unknown.as_str()));
         };

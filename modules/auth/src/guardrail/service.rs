@@ -12,7 +12,7 @@ use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscriptio
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::PermissionCatalog;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, TenancyMode};
+use autoxide_kernel::unstable::tenancy::{TenancyMode, TenantDirectory};
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;
@@ -51,7 +51,7 @@ fn names(stored: &str) -> Vec<String> {
 type Allowed = Option<Arc<BTreeSet<String>>>;
 
 pub(crate) struct GuardrailService {
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
     // Rào nằm ở database nền tảng, mỗi dòng mang khách BỊ rào (`tenant_id`), không phải khách đọc: đọc chuỗi tổ
     // tiên, rào bên gọi đã đặt cho khách con, xoá rào của khách đã xoá đều quét nhiều khách — handle "mọi khách".
     control: ControlPlane,
@@ -63,12 +63,12 @@ pub(crate) struct GuardrailService {
 
 impl GuardrailService {
     pub(crate) fn new(
-        databases: DatabaseRegistry,
+        tenants: TenantDirectory,
         control: ControlPlane,
         catalog: PermissionCatalog,
         outbox: Outbox,
     ) -> Self {
-        GuardrailService { databases, control, catalog, outbox, cache: Mutex::default() }
+        GuardrailService { tenants, control, catalog, outbox, cache: Mutex::default() }
     }
 
     /// Handle quét rào của mọi khách (database nền tảng, nơi lưu rào).
@@ -85,7 +85,7 @@ impl GuardrailService {
     /// Permission tối đa của khách `tenant` (giao mọi rào trên đường từ gốc); `None`: không rào.
     pub(crate) async fn allowed(&self, tenant: TenantId) -> Result<Allowed, Error> {
         // Một khách thì không có khách con: không truy vấn gì.
-        if self.databases.mode() == TenancyMode::Single {
+        if self.tenants.tenancy_mode() == TenancyMode::Single {
             return Ok(None);
         }
         let ttl = Duration::from_secs(CACHE_SECONDS);
@@ -122,7 +122,7 @@ impl GuardrailService {
     {
         let mut chain = vec![TenantKey::new(tenant)];
         chain.extend(
-            self.databases.tenant_ancestors(tenant).await?.iter().map(|t| TenantKey::new(*t)),
+            self.tenants.tenant_ancestors(tenant).await?.iter().map(|t| TenantKey::new(*t)),
         );
         handle
             .find::<GuardrailRow>()
@@ -178,7 +178,7 @@ impl GuardrailService {
         {
             return Err(not_a_child(child));
         }
-        let ancestors = self.databases.tenant_ancestors(TenantId::from_uuid(child)).await?;
+        let ancestors = self.tenants.tenant_ancestors(TenantId::from_uuid(child)).await?;
         if ancestors.contains(&caller.tenant_id()) {
             return Ok(());
         }

@@ -38,7 +38,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::{SecretKey, random_token};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use base64::Engine as _;
@@ -110,7 +110,7 @@ pub(crate) struct OidcService {
     pub sessions: Arc<SessionService>,
     pub outbox: Outbox,
     pub secrets: SecretKey,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `AUTOXIDE_AUTH_SELF_REGISTRATION`.
@@ -357,7 +357,7 @@ impl OidcService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let Some((tenant, raw)) = crate::token::resolve(&self.databases, request, state).await?
+        let Some((tenant, raw)) = crate::token::resolve(&self.tenants, request, state).await?
         else {
             return Err(state_invalid());
         };

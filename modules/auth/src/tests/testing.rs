@@ -74,7 +74,7 @@ pub struct Services {
 pub async fn services(test: &TestDatabase) -> Services {
     let database = database(test).await;
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
-    let registry = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
+    let tenants = autoxide_testkit::tenant_directory(&database, &manifest());
     let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
     let users =
         Arc::new(crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone()));
@@ -96,7 +96,7 @@ pub async fn services(test: &TestDatabase) -> Services {
             crate::session::LoginThrottle::new(5, std::time::Duration::from_secs(15 * 60)).unwrap(),
             mfa.clone(),
             outbox.clone(),
-            registry.clone(),
+            tenants.clone(),
         )
         .unwrap(),
     );
@@ -130,7 +130,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         links: Default::default(),
         url: None,
         report_url: None,
-        databases: registry.clone(),
+        tenants: tenants.clone(),
     });
     let passkey_config = crate::config::PasskeyConfig {
         rp_id: PASSKEY_RP_ID.to_owned(),
@@ -160,7 +160,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         links: Default::default(),
         url: None,
-        databases: registry.clone(),
+        tenants: tenants.clone(),
     });
     let personal_data = autoxide_kernel::privacy::PersonalDataExport::default();
     personal_data

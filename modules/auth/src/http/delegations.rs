@@ -174,7 +174,7 @@ async fn list_child_tenants(
     // sau khi đi hết các tầng trên, nên phân trang trong bộ nhớ (như tổ tiên của
     // nút `organizations`). Khoá ổn định giữa hai request (cây đổi giữa chừng không làm trùng / sót các khách còn
     // lại): tầng (2 chữ số) rồi slug — slug là duy nhất trên sổ khách.
-    let children = state.delegations.databases.tenant_descendants(tenant.id()).await?;
+    let children = state.delegations.tenants.tenant_descendants(tenant.id()).await?;
     let mut depths: std::collections::HashMap<Uuid, u32> =
         std::collections::HashMap::from([(tenant.id().as_uuid(), 0)]);
     let mut keyed: Vec<(String, ChildTenantResponse)> = Vec::with_capacity(children.len());
@@ -306,7 +306,11 @@ async fn my_tenants(
     let page = PageRequest::try_from(page)?;
     // Khách nhà: khách của credential, kể cả khi request đang vào khách khác.
     let home_id = principal.operator_from().unwrap_or(principal.tenant_id());
-    let home = state.delegations.databases.tenant(home_id).await?;
+    let home = state
+        .delegations
+        .tenants
+        .open_other_tenant(home_id, &crate::cross_tenant::HOME_TENANT)
+        .await?;
     let mut data = vec![MyTenantResponse {
         id: home.id().as_uuid(),
         slug: home.slug().to_owned(),
@@ -321,8 +325,11 @@ async fn my_tenants(
             }
             let Ok(child) = state
                 .delegations
-                .databases
-                .tenant(TenantId::from_uuid(delegation.child_tenant_id))
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(delegation.child_tenant_id),
+                    &crate::cross_tenant::DELEGATION,
+                )
                 .await
             else {
                 continue;
@@ -342,7 +349,14 @@ async fn my_tenants(
                 if data.iter().any(|known| known.id == grant.target_tenant_id) {
                     continue;
                 }
-                let Ok(found) = state.delegations.databases.tenant(target).await else { continue };
+                let Ok(found) = state
+                    .delegations
+                    .tenants
+                    .open_other_tenant(target, &crate::cross_tenant::SUPPORT)
+                    .await
+                else {
+                    continue;
+                };
                 data.push(MyTenantResponse {
                     id: found.id().as_uuid(),
                     slug: found.slug().to_owned(),
