@@ -120,7 +120,7 @@ impl ContentService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<ContentType>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         tenant.db().read().find::<ContentType>().page(ContentType::ID, page).await
     }
 
@@ -131,7 +131,7 @@ impl ContentService {
         principal: &Principal,
         key: &str,
     ) -> Result<ContentType, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         self.find_type(tenant, key).await
     }
 
@@ -182,7 +182,7 @@ impl ContentService {
         principal: &Principal,
         input: TypeInput,
     ) -> Result<ContentType, Error> {
-        principal.require(&CONTENT_TYPES)?;
+        principal.may_attempt(&CONTENT_TYPES)?;
         self.entitlements.require_feature(tenant.id(), &CUSTOM_TYPES).await?;
         let org = input.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let at = now();
@@ -227,7 +227,8 @@ impl ContentService {
         row: ContentType,
     ) -> Result<ContentType, Error> {
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &CONTENT_TYPES, OrgTarget::new(org, None)).await?;
+        // Loại không có khái niệm chủ (dùng chung của khách; `created_by` chỉ ghi ai tạo): `own` như `unit`.
+        principal.require_write_at(&transaction, &CONTENT_TYPES, OrgTarget::unowned(org)).await?;
         let count = transaction.find::<ContentType>().count().await?;
         if u64::try_from(count).unwrap_or(u64::MAX) >= TYPES_MAX {
             return Err(Error::conflict(
@@ -253,7 +254,7 @@ impl ContentService {
         input: TypeInput,
         expected: Option<Timestamp>,
     ) -> Result<ContentType, Error> {
-        principal.require(&CONTENT_TYPES)?;
+        principal.may_attempt(&CONTENT_TYPES)?;
         let transaction = tenant.db().begin_write().await?;
         let before = transaction
             .find::<ContentType>()
@@ -265,7 +266,7 @@ impl ContentService {
             .require_write_at(
                 &transaction,
                 &CONTENT_TYPES,
-                OrgTarget::new(OrgId::from_uuid(before.org_id), None),
+                OrgTarget::unowned(OrgId::from_uuid(before.org_id)),
             )
             .await?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
@@ -311,7 +312,7 @@ impl ContentService {
         principal: &Principal,
         key: &str,
     ) -> Result<(), Error> {
-        principal.require(&CONTENT_TYPES)?;
+        principal.may_attempt(&CONTENT_TYPES)?;
         let transaction = tenant.db().begin_write().await?;
         let before = transaction
             .find::<ContentType>()
@@ -323,7 +324,7 @@ impl ContentService {
             .require_write_at(
                 &transaction,
                 &CONTENT_TYPES,
-                OrgTarget::new(OrgId::from_uuid(before.org_id), None),
+                OrgTarget::unowned(OrgId::from_uuid(before.org_id)),
             )
             .await?;
         let count = entries_of(&transaction, before.id).await?;

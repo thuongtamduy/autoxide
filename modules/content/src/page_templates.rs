@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::entity::page_template::PageTemplateRow;
 use crate::entries::{Entry, EntryFields, Kind, NewEntry, layout};
-use crate::permissions::{CONTENT_READ, CONTENT_WRITE, CONTENT_WRITE_OWN};
+use crate::permissions::{CONTENT_READ, CONTENT_WRITE};
 use crate::service::{ContentService, now};
 
 /// Ngành của mẫu.
@@ -89,7 +89,7 @@ impl ContentService {
         locale: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<PageTemplate>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let scope =
             principal.scope(&CONTENT_READ, PageTemplate::ORG_ID, Some(PageTemplate::CREATED_BY))?;
         // Mẫu cài sẵn (`preset_key`) dùng chung: không xét người tạo (độ sâu `own` như `unit`), vẫn xét nút — như kiểm
@@ -119,12 +119,13 @@ impl ContentService {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<Vec<PageTemplate>, Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let languages = self.languages(tenant).await?;
         let root = root_of(tenant.id());
         let transaction = tenant.db().begin_write().await?;
+        // Mẫu cài sẵn ở gốc là của không ai (`created_by` rỗng, loại có chủ): độ sâu `own` không với tới.
         principal
-            .require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(root, None))
+            .require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::owned(root, None))
             .await?;
         let have: Vec<(String, String)> = transaction
             .find::<PageTemplate>()
@@ -174,7 +175,7 @@ impl ContentService {
         principal: &Principal,
         input: SaveTemplate,
     ) -> Result<PageTemplate, Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let entry = self.get(tenant, principal, input.entry_id).await?;
         let mut problems = Vec::new();
         let name = input.name.trim().to_owned();
@@ -238,7 +239,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let transaction = tenant.db().begin_write().await?;
         let row = self.find_page_template(&transaction, principal, id).await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&row)).await?;
@@ -255,10 +256,10 @@ impl ContentService {
         principal: &Principal,
         input: FromTemplate,
     ) -> Result<(Entry, Vec<String>), Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         // Tạo trang cần quyền viết (`content.write` hay `content.write_own`, `create` kiểm theo nút): kiểm trước khi
         // tra mẫu để người chỉ đọc không biết mẫu nào tồn tại.
-        principal.require_any(&[&CONTENT_WRITE, &CONTENT_WRITE_OWN])?;
+        crate::permissions::require_create(principal)?;
         let template =
             self.find_page_template(&tenant.db().read(), principal, input.template_id).await?;
         let stored: Value =

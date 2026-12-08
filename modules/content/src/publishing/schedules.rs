@@ -131,7 +131,7 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<Schedule, Error> {
         let SchedulePlan { action, run_at, ai_reviewed } = plan;
-        principal.require(&CONTENT_PUBLISH)?;
+        principal.may_attempt(&CONTENT_PUBLISH)?;
         if ai_reviewed && !principal.is_session() {
             return Err(Error::forbidden(
                 "content.ai_review_requires_human",
@@ -164,21 +164,28 @@ impl ContentService {
         // Lịch chạy thay người đặt, bằng quyền của họ giới hạn bởi bản chụp này (gồm rào của API key đã dùng).
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let transaction = tenant.db().begin_write().await?;
+        // Kiểm lại luật ghi trong transaction (khoá nút; kiểm trên kết nối đọc có thể trễ) TRƯỚC khi khoá dòng mục —
+        // thứ tự khoá chung của module (`paths`): nút rồi dòng.
+        let publish = crate::permissions::Need::Publish;
+        crate::permissions::require_write_in(principal, &transaction, tenant, &entry, publish)
+            .await?;
         // Khoá dòng mục: hai request đặt lịch cùng lúc chạy lần lượt.
         if !lock(&transaction, entry_id).await? {
             return Err(entry_not_found(entry_id));
         }
         let current =
             self.reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at)).await?;
-        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
-        crate::permissions::require_write_in(
-            principal,
-            &transaction,
-            tenant,
-            &current,
-            crate::permissions::Need::Publish,
-        )
-        .await?;
+        // Bản đã khoá khác bản đã kiểm ở chỗ quyết định quyền (vừa dời nút…): kiểm lại trên bản mới nhất.
+        if crate::permissions::decides(&current) != crate::permissions::decides(&entry) {
+            crate::permissions::require_write_in(
+                principal,
+                &transaction,
+                tenant,
+                &current,
+                publish,
+            )
+            .await?;
+        }
         let pending = transaction
             .find::<Schedule>()
             .filter(Schedule::ENTRY_ID.eq(entry_id))
@@ -244,7 +251,7 @@ impl ContentService {
         status: Option<&str>,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<Schedule>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         // Chỉ lịch của mục trong phạm vi `content.read` (bước 34).
         let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
         let read = tenant.db().read();
@@ -265,7 +272,7 @@ impl ContentService {
         entry_id: Uuid,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<Schedule>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         self.get(tenant, principal, entry_id).await?;
         tenant
             .db()
@@ -283,7 +290,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Schedule, Error> {
-        principal.require(&CONTENT_PUBLISH)?;
+        principal.may_attempt(&CONTENT_PUBLISH)?;
         let read = tenant.db().read();
         let before = read
             .find::<Schedule>()
@@ -425,7 +432,7 @@ impl ContentService {
         let Some(principal) = self.acting_principal(tenant, snapshot).await? else {
             return Err(schedule_blocked());
         };
-        principal.require(&CONTENT_PUBLISH).map_err(blocked_or)?;
+        principal.may_attempt(&CONTENT_PUBLISH).map_err(blocked_or)?;
         crate::permissions::require_org(
             &principal,
             tenant,
@@ -472,6 +479,8 @@ impl ContentService {
         };
         let acting = self.schedule_requester(tenant, row, &entry).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá cây trước khoá nút, như mọi lệnh đổi đường dẫn (`paths::lock_tree`): cùng thứ tự thì không deadlock.
+        paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Trong transaction (khoá nút, thấy cây mới nhất): người đặt vẫn được đăng ở nút của mục (luật ghi), và nút
         // đang hoạt động. Không qua: lịch `failed`, không ghi gì.
         crate::permissions::require_write_in(
@@ -483,7 +492,6 @@ impl ContentService {
         )
         .await
         .map_err(blocked_or)?;
-        paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Nhận lịch: chỉ một lần chạy qua được câu này.
         if set_schedule_status(&transaction, row.id, "succeeded", None).await?.is_none() {
             return Ok(());

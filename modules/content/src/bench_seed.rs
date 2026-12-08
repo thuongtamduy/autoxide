@@ -84,7 +84,11 @@ struct Batch {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 100_000)?;
-        let tenant = args.tenant(&self.service.databases).await?;
+        let tenant = self
+            .service
+            .tenants
+            .open_tenant_by_slug(&args.tenant, &crate::cross_tenant::BENCH_SEED)
+            .await?;
         let existing = tenant.db().read().find::<Entry>().count().await?;
         if existing > 0 {
             return Err(bench_seed::refused(&format!(

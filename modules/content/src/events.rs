@@ -583,22 +583,20 @@ pub(crate) fn subject(kind: &str, id: uuid::Uuid) -> Option<String> {
 
 /// Event của module, kèm câu "hoạt động gần đây" (bước 51 P5) cho những event người dùng cần thấy.
 pub(crate) fn with_activity() -> Vec<EventInfo> {
+    // Người xem hoạt động / stream: ai đọc được bài (permission theo nút, dạng khai báo).
+    let read = crate::permissions::CONTENT_READ.permission();
     all()
         .into_iter()
         .map(|event| match event.name() {
-            "content.entry_created" => event
-                .activity("{actor} created the draft “{title}”", crate::permissions::CONTENT_READ),
+            "content.entry_created" => event.activity("{actor} created the draft “{title}”", read),
             // Stream SSE (bước 40 P5): website / giao diện làm mới khi bài lên.
-            "content.entry_published" => event
-                .activity("{actor} published “{title}”", crate::permissions::CONTENT_READ)
-                .streamable(crate::permissions::CONTENT_READ),
-            "content.entry_unpublished" => {
-                event.activity("{actor} took down “{title}”", crate::permissions::CONTENT_READ)
+            "content.entry_published" => {
+                event.activity("{actor} published “{title}”", read).streamable(read)
             }
-            "content.review_requested" => event.activity(
-                "{actor} asked for a review of “{title}”",
-                crate::permissions::CONTENT_READ,
-            ),
+            "content.entry_unpublished" => event.activity("{actor} took down “{title}”", read),
+            "content.review_requested" => {
+                event.activity("{actor} asked for a review of “{title}”", read)
+            }
             _ => event,
         })
         .collect()

@@ -62,8 +62,10 @@ pub(crate) fn variant_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
+// Loại không có khái niệm chủ (bản giao diện của website; `created_by` chỉ ghi ai tạo): độ sâu `own`
+// như `unit`.
 fn target(row: &Variant) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(row.org_id), None)
+    OrgTarget::unowned(OrgId::from_uuid(row.org_id))
 }
 
 pub(crate) fn overrides_of(row: &Variant) -> BTreeMap<String, Value> {
@@ -157,7 +159,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Variant, Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let read = tenant.db().read();
         let row = find(&read, id).await?;
         hidden(principal.require_at(&read, &CONTENT_THEMES, target(&row)).await, id)?;
@@ -181,7 +183,7 @@ impl ContentService {
         let at = now();
         let transaction = tenant.db().begin_write().await?;
         principal
-            .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::new(site.org(), None))
+            .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::unowned(site.org()))
             .await?;
         let count = transaction
             .find::<Variant>()
@@ -303,7 +305,7 @@ impl ContentService {
         id: Uuid,
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let transaction = tenant.db().begin_write().await?;
         let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_THEMES, target(&before)).await, id)?;
@@ -331,7 +333,7 @@ impl ContentService {
         expected: Option<Timestamp>,
         change: impl FnOnce(&mut Variant),
     ) -> Result<Variant, Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let transaction = tenant.db().begin_write().await?;
         let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_THEMES, target(&before)).await, id)?;
@@ -379,9 +381,9 @@ impl ContentService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<Site, Error> {
-        principal.require(&CONTENT_THEMES)?;
+        principal.may_attempt(&CONTENT_THEMES)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
-        let target = OrgTarget::new(site.org(), None);
+        let target = OrgTarget::unowned(site.org());
         principal.require_at(&tenant.db().read(), &CONTENT_THEMES, target).await?;
         Ok(site)
     }

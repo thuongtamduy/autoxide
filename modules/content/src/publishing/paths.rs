@@ -7,6 +7,9 @@
 //!   (`rows::lock_one`; cột `version` không còn dùng): các thay đổi chạy lần lượt —
 //!   hai lệnh chuyển chéo nhau không cùng qua được bước kiểm vòng lặp; SQLite vốn chỉ có một
 //!   người ghi. Mỗi khách một bộ dòng khoá (bước 33): khách này không chờ khách kia.
+//! - Thứ tự khoá trong một transaction ghi của module (Postgres; tránh deadlock): khoá cây (`lock_tree`, mỗi
+//!   transaction một ngôn ngữ) → khoá nút của luật ghi (`require_write_in`: gốc rồi nút, khoá chia sẻ) → dòng mục.
+//!   Lệnh khoá dòng mục mà không khoá cây (gắn term / tác giả) kiểm nút trước khi khoá dòng.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;

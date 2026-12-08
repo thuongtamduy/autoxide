@@ -7,12 +7,11 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, count};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::Site;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -20,18 +19,21 @@ use crate::entity::entry_term::EntryTermRow;
 use crate::entity::term::TermRow;
 use crate::entity::term_translation::TermTranslationRow;
 
-use crate::events::{self, AuthorLinks, EntryLinksChange, TermLinks, TermName, TermSnapshot};
+use crate::events::{self, TermName, TermSnapshot};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
-use crate::publishing::Published;
 use crate::service::{ContentService, check_length, invalid, now};
 
 pub(crate) type Term = TermRow;
 pub(crate) type TermText = TermTranslationRow;
 
+mod links;
+mod public;
+
+pub(crate) use links::{LinkChange, LinkField, term_ids_of};
+pub(crate) use public::{published_has_term, terms_of};
+
 const NAME_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 5000;
-/// Số term tối đa của một mục.
-const MAX_PER_ENTRY: usize = 50;
 
 /// What a term groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
@@ -83,91 +85,6 @@ pub(crate) struct TermInput {
     pub parent_id: Option<Option<Uuid>>,
 }
 
-/// Điều kiện "bản công khai mang term `term_id`" (lớp `db`; subquery từ cùng handle với câu đọc).
-pub(crate) fn published_has_term(
-    read: &impl Handle<Access = InTenant>,
-    term_id: Uuid,
-) -> Cond<Published> {
-    Published::ENTRY_ID
-        .in_sub(read.sub(EntryTermRow::ENTRY_ID).filter(EntryTermRow::TERM_ID.eq(term_id)))
-}
-
-/// ID term của từng mục trong `ids`, theo thứ tự gắn.
-pub(crate) async fn term_ids_of(
-    connection: &impl Handle<Access = InTenant>,
-    ids: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<Uuid>>, Error> {
-    let mut found: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    if ids.is_empty() {
-        return Ok(found);
-    }
-    let links = connection
-        .find::<EntryTermRow>()
-        .filter(EntryTermRow::ENTRY_ID.is_in(ids.iter().copied()))
-        .order_asc(EntryTermRow::SORT_ORDER)
-        .all()
-        .await?;
-    for link in links {
-        found.entry(link.entry_id).or_default().push(link.term_id);
-    }
-    Ok(found)
-}
-
-impl ContentService {
-    /// ID term của từng mục trong `ids`, theo thứ tự gắn (để API trả mục kèm term).
-    pub(crate) async fn term_ids(
-        &self,
-        tenant: &TenantContext,
-        ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Vec<Uuid>>, Error> {
-        term_ids_of(&tenant.db().read(), ids).await
-    }
-}
-
-/// Term của từng bản công khai trong `rows` (theo thứ tự gắn), tên theo ngôn ngữ của mục.
-pub(crate) async fn terms_of(
-    connection: &impl Handle<Access = InTenant>,
-    ids: &[Uuid],
-    default_locale: &str,
-    rows: &[Published],
-) -> Result<HashMap<Uuid, Vec<TermRef>>, Error> {
-    let links = term_ids_of(connection, ids).await?;
-    let term_ids: Vec<Uuid> = links.values().flatten().copied().collect();
-    if term_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let texts =
-        connection.find::<TermText>().filter(TermText::TERM_ID.is_in(term_ids)).all().await?;
-    let mut found = HashMap::new();
-    for row in rows {
-        let refs = links
-            .get(&row.entry_id)
-            .into_iter()
-            .flatten()
-            .filter_map(|id| pick(&texts, *id, &row.locale, default_locale))
-            .collect();
-        found.insert(row.entry_id, refs);
-    }
-    Ok(found)
-}
-
-/// Bản dịch tên của term `id` trong `locale`, hay ngôn ngữ mặc định, hay bất kỳ.
-fn pick(texts: &[TermText], id: Uuid, locale: &str, default_locale: &str) -> Option<TermRef> {
-    let mine: Vec<&TermText> = texts.iter().filter(|text| text.term_id == id).collect();
-    let chosen = mine
-        .iter()
-        .find(|text| text.locale == locale)
-        .or_else(|| mine.iter().find(|text| text.locale == default_locale))
-        .or_else(|| mine.first())?;
-    Some(TermRef {
-        id,
-        taxonomy: chosen.taxonomy.clone(),
-        name: chosen.name.clone(),
-        slug: chosen.slug.clone(),
-        locale: chosen.locale.clone(),
-    })
-}
-
 impl ContentService {
     pub(crate) async fn list_terms(
         &self,
@@ -177,7 +94,7 @@ impl ContentService {
         search: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<TermWithTexts>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let read = tenant.db().read();
         let mut select = read.find::<Term>();
         if let Some(taxonomy) = taxonomy {
@@ -232,7 +149,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<TermWithTexts, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         self.term_with_texts(tenant, id).await
     }
 
@@ -443,251 +360,6 @@ impl ContentService {
         Ok(())
     }
 
-    /// Thay bộ term của mục `entry_id` (theo thứ tự; term đầu là chính). Có hiệu lực ngay, cả
-    /// với bản công khai. Cần `content.write` (hay `content.write_own` trên mục của mình; không
-    /// cần `content.read`, như mọi thao tác sửa mục), và quyền đăng khi mục đang công
-    /// khai.
-    pub(crate) async fn set_entry_terms(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        entry_id: Uuid,
-        term_ids: Vec<Uuid>,
-    ) -> Result<Vec<Uuid>, Error> {
-        crate::permissions::require_create(principal)?;
-        let entry = self.load_checked(tenant, entry_id, None).await?;
-        crate::permissions::require_org(principal, tenant, &entry, crate::permissions::Need::Write)
-            .await?;
-        crate::permissions::require_write(principal, &entry)?;
-        let mut ids: Vec<Uuid> = Vec::new();
-        for id in term_ids {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        if ids.len() > MAX_PER_ENTRY {
-            return Err(invalid(vec![
-                FieldError::new("term_ids", "length", "at most {max_per_entry} terms")
-                    .with_param("max_per_entry", MAX_PER_ENTRY),
-            ]));
-        }
-        let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng mục trước khi xoá rồi chèn lại liên kết: hai lệnh gắn cùng lúc chạy lần lượt
-        // (không vấp unique thành lỗi 500 trên Postgres), và lệnh xoá mục chạy cùng lúc không để
-        // lại liên kết mồ côi. Trạng thái (cần quyền đăng không) đọc lại sau khi khoá.
-        let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
-        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
-        crate::permissions::require_write_in(
-            principal,
-            &transaction,
-            tenant,
-            &entry,
-            crate::permissions::Need::Write,
-        )
-        .await?;
-        if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
-            // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
-            // đang công khai thì cần quyền đăng.
-            crate::permissions::require_publish(principal, &entry)?;
-            crate::permissions::require_write_in(
-                principal,
-                &transaction,
-                tenant,
-                &entry,
-                crate::permissions::Need::Publish,
-            )
-            .await?;
-        }
-        let known = transaction.find::<Term>().filter(Term::ID.is_in(ids.clone())).count().await?;
-        if usize::try_from(known).ok() != Some(ids.len()) {
-            return Err(invalid(vec![FieldError::new(
-                "term_ids",
-                "not_found",
-                "every id must be an existing category or tag",
-            )]));
-        }
-        let before =
-            term_ids_of(&transaction, &[entry_id]).await?.remove(&entry_id).unwrap_or_default();
-        transaction
-            .delete::<EntryTermRow>()
-            .filter(EntryTermRow::ENTRY_ID.eq(entry_id))
-            .exec()
-            .await?;
-        let links = ids.iter().enumerate().map(|(order, term_id)| EntryTermRow {
-            tenant_id: tenant.id().into(),
-            entry_id,
-            term_id: *term_id,
-            sort_order: i32::try_from(order).unwrap_or(i32::MAX),
-        });
-        transaction.insert_many(links).exec().await?;
-        self.record_link_change(
-            tenant,
-            &transaction,
-            principal,
-            &entry,
-            LinkChange { field: LinkField::Terms, before, after: ids.clone() },
-        )
-        .await?;
-        transaction.commit().await?;
-        Ok(ids)
-    }
-
-    /// Event "mục đổi" khi term / tác giả đổi; mục đang công khai thì kèm dữ liệu làm mới cache.
-    pub(crate) async fn record_link_change(
-        &self,
-        tenant: &TenantContext,
-        transaction: &TenantTx,
-        principal: &Principal,
-        entry: &crate::entries::Entry,
-        link: LinkChange,
-    ) -> Result<(), Error> {
-        let LinkChange { field, before, after } = link;
-        let path =
-            crate::publishing::paths::paths(transaction, &[entry.id]).await?.remove(&entry.id);
-        let published = path
-            .as_deref()
-            .map(|path| crate::publishing::published_payload(entry, Some(path), &[]));
-        let org_id = entry.org_id;
-        let event = match field {
-            LinkField::Terms => events::EntryUpdated::Terms(Box::new(EntryLinksChange {
-                before: TermLinks { org_id, term_ids: before },
-                after: TermLinks { org_id, term_ids: after },
-                published,
-            })),
-            LinkField::Authors => events::EntryUpdated::Authors(Box::new(EntryLinksChange {
-                before: AuthorLinks { org_id, author_ids: before },
-                after: AuthorLinks { org_id, author_ids: after },
-                published,
-            })),
-        };
-        self.outbox
-            .record(
-                transaction,
-                tenant,
-                Actor::from(principal),
-                events::entry_subject(entry.id),
-                &event,
-            )
-            .await?;
-        Ok(())
-    }
-
-    /// Danh mục / thẻ đang có ít nhất một bài đã đăng ở `locale`, mỗi cái kèm số bài đó (cho
-    /// trang blog công khai). Một trang theo ID; số bài đếm bằng một câu `GROUP BY` cho cả trang.
-    pub(crate) async fn public_terms(
-        &self,
-        tenant: &TenantContext,
-        site: &Site,
-        locale: &str,
-        taxonomy: Option<Taxonomy>,
-        page: &PageRequest,
-    ) -> Result<Page<(TermRef, u64)>, Error> {
-        let mut problems = Vec::new();
-        let languages = self.languages(tenant).await?;
-        let locale = self.check_locale(&languages, Some(locale), "locale", &mut problems);
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-        // Chỉ bài người đọc thấy được (PT-11): không bị ẩn, hiện trên website này — thuật ngữ chỉ gắn
-        // với bài bị ẩn hay bài của website khác không lộ ra.
-        let db = tenant.db();
-        let read = db.read();
-        let lineage = site.lineage_ids();
-        let on_site = crate::publishing::reading::on_site(&read, &lineage, Some(&locale)).await?;
-        let posts = || {
-            read.sub(Published::ENTRY_ID)
-                .filter(Published::KIND.eq("post".to_owned()))
-                .filter(Published::LOCALE.eq(locale.clone()))
-                .filter(Published::RESTRICTED_AT.is_null())
-                .filter(on_site.clone())
-        };
-        let used = read.sub(EntryTermRow::TERM_ID).filter(EntryTermRow::ENTRY_ID.in_sub(posts()));
-        let mut select = read.find::<Term>().filter(Term::ID.in_sub(used));
-        if let Some(taxonomy) = taxonomy {
-            select = select.filter(Term::TAXONOMY.eq(taxonomy.as_str().to_owned()));
-        }
-        let found = select.page(Term::ID, page).await?;
-        let ids: Vec<Uuid> = found.data.iter().map(|term| term.id).collect();
-        let counts: HashMap<Uuid, i64> = if ids.is_empty() {
-            HashMap::new()
-        } else {
-            read.find::<EntryTermRow>()
-                .filter(EntryTermRow::TERM_ID.is_in(ids.iter().copied()))
-                .filter(EntryTermRow::ENTRY_ID.in_sub(posts()))
-                .select((EntryTermRow::TERM_ID, count::<EntryTermRow>()))
-                .group_by(EntryTermRow::TERM_ID)
-                .all()
-                .await?
-                .into_iter()
-                .collect()
-        };
-        let texts: Vec<TermText> =
-            self.texts_of(tenant, &ids).await?.into_values().flatten().collect();
-        let Page { data, pagination } = found;
-        let mut shown = Vec::with_capacity(data.len());
-        for term in data {
-            let named = pick(&texts, term.id, &locale, &languages.default)
-                .ok_or_else(|| Error::internal("a term without names"))?;
-            let count = counts.get(&term.id).copied().unwrap_or(0);
-            shown.push((named, u64::try_from(count).unwrap_or(0)));
-        }
-        Ok(Page { data: shown, pagination })
-    }
-
-    /// Term công khai theo slug trong `locale` (thiếu bản dịch thì tìm ở ngôn ngữ mặc định).
-    pub(crate) async fn term_by_slug(
-        &self,
-        tenant: &TenantContext,
-        site: &Site,
-        taxonomy: Taxonomy,
-        locale: &str,
-        slug: &str,
-    ) -> Result<(TermWithTexts, TermRef), Error> {
-        let mut problems = Vec::new();
-        let languages = self.languages(tenant).await?;
-        let locale = self.check_locale(&languages, Some(locale), "locale", &mut problems);
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-        let db = tenant.db();
-        let read = db.read();
-        let mut found = None;
-        for language in [locale.as_str(), languages.default.as_str()] {
-            found = read
-                .find::<TermText>()
-                .filter(TermText::TAXONOMY.eq(taxonomy.as_str().to_owned()))
-                .filter(TermText::LOCALE.eq(language.to_owned()))
-                .filter(TermText::SLUG.eq(slug.to_owned()))
-                .one()
-                .await?;
-            if found.is_some() {
-                break;
-            }
-        }
-        let not_found = || {
-            Error::not_found("content.term_not_found", "No category or tag has the slug `{slug}`.")
-                .with_param("slug", slug)
-        };
-        let text = found.ok_or_else(not_found)?;
-        // Như danh sách (PT-11): thuật ngữ chưa gắn với bài nào người đọc thấy được trên website này thì như không có —
-        // không lộ tên, mô tả của thuật ngữ đang soạn.
-        let on_site = crate::publishing::reading::on_site(&read, &site.lineage_ids(), None).await?;
-        let shown_post = read
-            .find::<Published>()
-            .filter(Published::RESTRICTED_AT.is_null())
-            .filter(on_site)
-            .filter(published_has_term(&read, text.term_id))
-            .exists()
-            .await?;
-        if !shown_post {
-            return Err(not_found());
-        }
-        let full = self.term_with_texts(tenant, text.term_id).await?;
-        let shown = pick(&full.texts, text.term_id, &locale, &languages.default)
-            .ok_or_else(|| Error::internal("a term without names"))?;
-        Ok((full, shown))
-    }
-
     async fn term_with_texts(
         &self,
         tenant: &TenantContext,
@@ -879,20 +551,6 @@ fn slug_conflict(error: Error, input: &TermInput) -> Error {
 pub(crate) fn term_not_found(id: Uuid) -> Error {
     Error::not_found("content.term_not_found", "No category or tag has the id `{id}`.")
         .with_param("id", id)
-}
-
-/// Danh sách liên kết của một mục đổi (term hay tác giả): loại liên kết, trước, sau.
-pub(crate) struct LinkChange {
-    pub field: LinkField,
-    pub before: Vec<Uuid>,
-    pub after: Vec<Uuid>,
-}
-
-/// Loại liên kết của mục: quyết định khoá trong payload (`term_ids` hay `author_ids`).
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum LinkField {
-    Terms,
-    Authors,
 }
 
 /// Khoá chung cho cây danh mục (mọi ngôn ngữ dùng một cây): dùng lại bảng khoá cây trang với

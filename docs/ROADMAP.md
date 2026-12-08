@@ -900,7 +900,12 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       khách cho mọi lượt quét, quyền rộng cần xác nhận lại không rơi xuống quyền hẹp)
 - [ ] G20 C phải thống nhất: lượt quét gặp lỗi `open_other_tenant` ở một khách thì B2 / B5a dừng cả lượt, B4a / B4b / B5c
       bỏ qua kèm cảnh báo — chọn một cách (log rồi đi tiếp như `every_tenant`) cho mọi module
-- [ ] B3, B5c. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+- [x] B5c (content; 5 lý do xuyên khách) — xong 08/12 (kiểm độc lập đạt)
+- [ ] Sau B5c: thiếu test `finish_turn` bỏ qua lượt đã kết thúc vì xoá tài khoản; đột biến thứ tự khoá cũ của `still_queued`
+      vẫn xanh (test chỉ chạy khô); job hỏng giữ `created_by`; thư nháp tạo qua tool `newsletter.create_campaign` — xoá tài
+      khoản có bỏ ID người dùng khỏi nháp do AI tạo không; nits: thông báo `step_up` của `holds()`, `lock_for_links` kiểm lại
+      trả 403 thay 404 (thấp) — đang làm ở `claude/g21-content-ai-followups`
+- [ ] B3. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),

@@ -32,6 +32,11 @@ comments.bench_seed
 comments.cleanup
 comments.link_token
 compliance.kyc_pending_attempts
+content.bench_seed
+content.preview_link
+content.prune_revisions
+content.search_catch_up
+content.site_health
 conversations.deleted_account_recordings
 conversations.expire_callbacks
 conversations.purge_expired

@@ -292,7 +292,7 @@ pub(crate) async fn list_schedules(
     Query(paging): Query<PageQuery>,
 ) -> Result<Page<ScheduleResponse>, Error> {
     // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422.
-    principal.require(&crate::permissions::CONTENT_READ)?;
+    principal.may_attempt(&crate::permissions::CONTENT_READ)?;
     let page = PageRequest::try_from(paging)?;
     let rows = service.list_schedules(&tenant, &principal, id, &page).await?;
     Ok(rows.map(ScheduleResponse::from))

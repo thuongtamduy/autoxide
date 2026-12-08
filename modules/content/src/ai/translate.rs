@@ -246,7 +246,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<TranslationRequest, Error> {
-        permissions::require_create(principal).or_else(|_| principal.require(&CONTENT_READ))?;
+        permissions::require_create(principal).or_else(|_| principal.may_attempt(&CONTENT_READ))?;
         let request = tenant
             .db()
             .read()
@@ -281,7 +281,7 @@ impl ContentService {
         entry_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<TranslationRequest>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         self.get(tenant, principal, entry_id).await?;
         tenant
             .db()
@@ -549,6 +549,7 @@ impl ContentService {
                     crate::entries::Revise {
                         forced: Some(Reason::ExplicitSave),
                         restored_from: None,
+                        turn: None,
                     },
                     request.target_updated_at,
                 )

@@ -162,6 +162,9 @@ pub(crate) struct Revise {
     /// Sửa này là khôi phục revision đó (event `content.entry_restored` thay cho
     /// `content.entry_updated`).
     pub restored_from: Option<Uuid>,
+    /// Lượt trang AI đứng sau lần sửa này: chỉ ghi khi lượt còn chờ, kiểm (và khoá dòng lượt) trong chính transaction
+    /// ghi — tài khoản người yêu cầu bị xoá giữa chừng thì không ghi gì.
+    pub turn: Option<Uuid>,
 }
 
 /// Trang cha khi lọc danh sách.

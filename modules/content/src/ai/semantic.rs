@@ -342,13 +342,9 @@ impl ContentService {
             .await?;
         let mut queued = 0;
         for (key,) in tenants {
-            let id = key.as_uuid();
-            match self.databases.tenant(TenantId::from_uuid(id)).await {
-                Ok(tenant) => queued += self.catch_up_tenant(&tenant).await?,
-                // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
-                Err(error) => {
-                    tracing::warn!(tenant_id = %id, error = %error, "content search catch-up skipped a tenant");
-                }
+            let reason = &crate::cross_tenant::SEARCH_CATCH_UP;
+            if let Some(tenant) = self.open_swept(key.as_uuid(), reason).await? {
+                queued += self.catch_up_tenant(&tenant).await?;
             }
         }
         Ok(queued)
@@ -487,7 +483,7 @@ impl ContentService {
             let principal = principal.ok_or_else(|| {
                 Error::unauthenticated("content.sign_in_required", "Sign in to search drafts.")
             })?;
-            principal.require(&CONTENT_READ)?;
+            principal.may_attempt(&CONTENT_READ)?;
         }
         let q = query.q.trim();
         let mut problems = Vec::new();
@@ -1101,9 +1097,7 @@ pub(crate) struct CatchUp(pub Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for CatchUp {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants(
-            "content: entries to index for search, across every tenant on this database",
-        );
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::SEARCH_CATCH_UP)?;
         self.0.catch_up_embeddings(&sweep).await.map(|_| ())
     }
 }

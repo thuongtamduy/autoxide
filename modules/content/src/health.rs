@@ -84,7 +84,7 @@ impl ContentService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<Option<HealthReport>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let read = tenant.db().read();
         principal.require_at(&read, &CONTENT_READ, OrgTarget::unowned(site.org())).await?;
@@ -100,7 +100,7 @@ impl ContentService {
         org: Uuid,
         now: Timestamp,
     ) -> Result<HealthReport, Error> {
-        principal.require(&CONTENT_WRITE)?;
+        principal.may_attempt(&CONTENT_WRITE)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let read = tenant.db().read();
         // Kiểm việc ghi trước bước kiểm website (tốn thời gian): nút đang khoá → `org_frozen`. Kiểm lại khi ghi.
@@ -388,7 +388,7 @@ impl WorkSource for Health {
     }
 
     fn permission(&self) -> Permission {
-        CONTENT_WRITE
+        CONTENT_WRITE.permission()
     }
 
     async fn count(

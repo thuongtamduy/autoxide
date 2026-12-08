@@ -415,7 +415,7 @@ pub(crate) async fn list_theme_presets(
     principal: Principal,
     Query(paging): Query<PageQuery>,
 ) -> Result<Page<ThemePresetResponse>, Error> {
-    principal.require(&crate::permissions::CONTENT_THEMES)?;
+    principal.may_attempt(&crate::permissions::CONTENT_THEMES)?;
     let page = page_request(paging, Vec::new())?;
     let year = now().date_utc().year();
     let all: Vec<ThemePresetResponse> = presets::all()

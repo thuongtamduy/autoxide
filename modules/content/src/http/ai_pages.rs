@@ -38,7 +38,8 @@ pub(crate) struct AiTurnResponse {
     /// The revision before the change: restore it (`POST /entries/{id}/revisions/{revision_id}/restore`)
     /// to undo.
     previous_revision_id: Option<Uuid>,
-    requested_by: Uuid,
+    /// Who asked; `null` once their account was deleted.
+    requested_by: Option<Uuid>,
     #[schema(value_type = String, format = DateTime)]
     created_at: Timestamp,
     #[schema(value_type = Option<String>, format = DateTime)]
@@ -57,7 +58,7 @@ pub(crate) fn response(turn: AiTurn) -> AiTurnResponse {
         error_code: turn.error_code,
         revision_id: turn.revision_id,
         previous_revision_id: turn.previous_revision_id,
-        requested_by: turn.requested_by,
+        requested_by: Some(turn.requested_by).filter(|id| !id.is_nil()),
         created_at: turn.created_at,
         finished_at: turn.finished_at,
     }

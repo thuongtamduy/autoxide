@@ -40,7 +40,7 @@ impl ContentService {
         description: &str,
         locale: &str,
     ) -> Result<TypeSuggestion, Error> {
-        principal.require(&CONTENT_TYPES)?;
+        principal.may_attempt(&CONTENT_TYPES)?;
         // Kiểm sau quyền (người không có quyền nhận 403, không 422); mọi lỗi một lần.
         let description = description.trim();
         let mut problems = Vec::new();

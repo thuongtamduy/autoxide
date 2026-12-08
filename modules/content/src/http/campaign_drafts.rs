@@ -38,7 +38,8 @@ pub(crate) struct CampaignDraftsResponse {
     error_code: Option<String>,
     /// One result per channel once finished.
     results: Vec<ChannelResultResponse>,
-    requested_by: Uuid,
+    /// Who asked; `null` once their account was deleted.
+    requested_by: Option<Uuid>,
     #[schema(value_type = String, format = DateTime)]
     created_at: Timestamp,
     #[schema(value_type = Option<String>, format = DateTime)]
@@ -89,7 +90,7 @@ pub(crate) fn response(row: CampaignDraft) -> CampaignDraftsResponse {
                 error_code: result.error_code,
             })
             .collect(),
-        requested_by: row.requested_by,
+        requested_by: Some(row.requested_by).filter(|id| !id.is_nil()),
         created_at: row.created_at,
         finished_at: row.finished_at,
     }

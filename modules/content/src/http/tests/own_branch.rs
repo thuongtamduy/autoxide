@@ -63,6 +63,8 @@ pub(super) async fn own_app(test: &TestDatabase) -> (TestApp, Tree) {
         .member("own2", 9, tree.a, &grants)
         // `boss`: đọc, viết, quản lý cả khách (cài mẫu dựng sẵn, chuyển hướng ở mọi nút).
         .member("boss", 10, root, &boss)
+        // `rootown`: quyền `own` như `own`, nhưng grant ở nút gốc.
+        .member("rootown", 11, root, &grants)
         .principal("mixed", mixed)
         .principal("pubown", pubown)
         // Chỉ `content.write_own` / `content.publish_own` (như AI agent), không có `content.read`.
@@ -521,6 +523,52 @@ async fn patch_bo_cuc_muc_khong_thay_khong_do_duoc_noi_dung() {
                 "{value}"
             );
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhả khoá sửa của chính mình không bị chặn ở nút đang khoá: không đổi mục, chỉ xoá khoá của người gọi (luật đọc).
+#[tokio::test]
+async fn nha_khoa_sua_cua_minh_o_nut_dang_khoa() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = own_app(test).await;
+        let id = create(&app, "post", "Đang sửa", tree.a1).await;
+        let lock = format!("/entries/{id}/edit-lock");
+        let taken = send(&app, "POST", &lock, Some("own"), &[], None).await;
+        assert_eq!(taken.status_code(), StatusCode::OK, "{}", taken.json());
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        write.commit().await.unwrap();
+        // Lấy lại khoá là ghi: bị chặn; nhả khoá: được.
+        let again = send(&app, "POST", &lock, Some("own"), &[], None).await;
+        assert_eq!(again.json()["code"], "org_frozen", "{}", again.json());
+        let released = send(&app, "DELETE", &lock, Some("own"), &[], None).await;
+        assert_eq!(released.status_code(), StatusCode::NO_CONTENT);
+        let now = send(&app, "GET", &lock, Some("own"), &[], None).await;
+        assert_eq!(now.json()["data"], Value::Null, "{}", now.json());
+    })
+    .await
+    .unwrap();
+}
+
+/// Mẫu dựng sẵn cài ở nút gốc là của không ai: độ sâu `own` — kể cả grant ở chính nút gốc — không cài được (403
+/// `org_out_of_scope`); người có `content.write` cả khách cài được.
+#[tokio::test]
+async fn own_o_goc_khong_cai_duoc_mau_dung_san() {
+    TestDatabase::run(async |test| {
+        let (app, _) = own_app(test).await;
+        let refused =
+            send(&app, "POST", "/page-templates/presets", Some("rootown"), &[], None).await;
+        assert_eq!(
+            (refused.status_code(), refused.json()["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
+            "{}",
+            refused.json()
+        );
+        let installed =
+            send(&app, "POST", "/page-templates/presets", Some("boss"), &[], None).await;
+        assert!(installed.status_code().is_success(), "{}", installed.json());
     })
     .await
     .unwrap();

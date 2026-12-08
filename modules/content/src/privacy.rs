@@ -3,7 +3,9 @@
 //! Tài khoản bị xoá (`privacy::USER_DELETED`): xoá hồ sơ tác giả gắn với người đó (cùng liên
 //! kết của hồ sơ với các mục), bỏ trống `created_by` ở mọi bảng, cùng `review_requested_by` (ai
 //! xin duyệt) và `ai_reviewed_by` (ai xác nhận đã duyệt nội dung AI — thời điểm
-//! `ai_reviewed_at` vẫn giữ, nên người đọc vẫn thấy `ai_reviewed`), huỷ lịch người đó đặt. Bài và
+//! `ai_reviewed_at` vẫn giữ, nên người đọc vẫn thấy `ai_reviewed`), huỷ lịch người đó đặt, nhả khoá sửa họ giữ.
+//! Việc AI họ xin (lượt trang AI, bộ nháp chiến dịch): xoá bản chụp quyền, người yêu cầu thành "không ai" (UUID
+//! rỗng, cột bắt buộc; API trả `requested_by: null`), việc còn chờ kết thúc `content.ai_requester_gone`. Bài và
 //! trang vẫn giữ: nội dung là của site, không của người viết. Nhận lại cùng event thì kết quả
 //! không đổi.
 //!
@@ -19,12 +21,23 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::entity::ai_turn::AiTurnRow;
 use crate::entity::author::AuthorRow;
+use crate::entity::banner::BannerRow;
+use crate::entity::campaign_draft::CampaignDraftRow;
+use crate::entity::content_type::ContentTypeRow;
+use crate::entity::edit_lock::EditLockRow;
 use crate::entity::entry::EntryRow;
+use crate::entity::page_template::PageTemplateRow;
 use crate::entity::published::PublishedRow;
 use crate::entity::redirect::RedirectRow;
 use crate::entity::revision::RevisionRow;
 use crate::entity::schedule::ScheduleRow;
+use crate::entity::shared_section::SharedSectionRow;
+use crate::entity::site_health::SiteHealthRow;
+use crate::entity::site_region::SiteRegionRow;
+use crate::entity::theme::ThemeRow;
+use crate::entity::theme_variant::ThemeVariantRow;
 use crate::entity::translation_request::TranslationRequestRow;
 use crate::service::ContentService;
 
@@ -121,6 +134,9 @@ async fn forget(event: &Delivered, outbox: Option<&Outbox>) -> Result<(), Error>
     }
     // Một transaction ngắn, chỉ các lệnh bỏ trống: chạy lại vẫn ra cùng kết quả.
     let transaction = tenant.db().begin_write().await?;
+    // Việc AI trước: câu này chờ job đang ghi bản nháp cho người này (job khoá dòng lượt / bộ nháp), nên các câu bỏ
+    // trống bên dưới thấy cả dòng job vừa ghi (Postgres đọc bản đã commit mới nhất ở mỗi câu).
+    forget_ai_requests(&transaction, user_id).await?;
     let none = Option::<Uuid>::None;
     let who = Some(user_id);
     transaction
@@ -168,7 +184,192 @@ async fn forget(event: &Delivered, outbox: Option<&Outbox>) -> Result<(), Error>
         .filter(TranslationRequestRow::CREATED_BY.eq(who))
         .exec()
         .await?;
+    // Ai xác nhận đã duyệt nội dung AI, ghi sẵn trên lịch đăng (lịch đã huỷ ở trên vẫn giữ dòng).
+    transaction
+        .update::<ScheduleRow>()
+        .set(ScheduleRow::AI_REVIEWED_BY, none)
+        .filter(ScheduleRow::AI_REVIEWED_BY.eq(who))
+        .exec()
+        .await?;
+    forget_creator(&transaction, user_id).await?;
+    transaction.delete::<EditLockRow>().filter(EditLockRow::USER_ID.eq(user_id)).exec().await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, authors = profiles.len(), schedules = canceled, translations, "content of a deleted user unlinked");
     Ok(())
+}
+
+/// Người tạo / người sửa gần nhất của các bảng còn lại (banner, giao diện, vùng website, kiểm website, loại nội
+/// dung, khu dùng chung, trang mẫu): bỏ trống.
+async fn forget_creator(
+    transaction: &autoxide_kernel::db::TenantTx,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    let none = Option::<Uuid>::None;
+    let who = Some(user_id);
+    transaction
+        .update::<BannerRow>()
+        .set(BannerRow::CREATED_BY, none)
+        .filter(BannerRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<ThemeVariantRow>()
+        .set(ThemeVariantRow::CREATED_BY, none)
+        .filter(ThemeVariantRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<ThemeVariantRow>()
+        .set(ThemeVariantRow::UPDATED_BY, none)
+        .filter(ThemeVariantRow::UPDATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<ThemeRow>()
+        .set(ThemeRow::UPDATED_BY, none)
+        .filter(ThemeRow::UPDATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<SiteRegionRow>()
+        .set(SiteRegionRow::UPDATED_BY, none)
+        .filter(SiteRegionRow::UPDATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<SiteHealthRow>()
+        .set(SiteHealthRow::CHECKED_BY, none)
+        .filter(SiteHealthRow::CHECKED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<ContentTypeRow>()
+        .set(ContentTypeRow::CREATED_BY, none)
+        .filter(ContentTypeRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<SharedSectionRow>()
+        .set(SharedSectionRow::CREATED_BY, none)
+        .filter(SharedSectionRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<PageTemplateRow>()
+        .set(PageTemplateRow::CREATED_BY, none)
+        .filter(PageTemplateRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    Ok(())
+}
+
+/// Việc AI người `user_id` xin (xem đầu file). Việc còn chờ kết thúc trước (job chạy tới thấy không còn `queued` thì
+/// thôi), rồi bản chụp quyền và người yêu cầu được xoá ở mọi dòng của họ.
+async fn forget_ai_requests(
+    transaction: &autoxide_kernel::db::TenantTx,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    let gone = Some("content.ai_requester_gone".to_owned());
+    let at = Some(crate::service::now());
+    transaction
+        .update::<AiTurnRow>()
+        .set(AiTurnRow::STATUS, "failed".to_owned())
+        .set(AiTurnRow::ERROR_CODE, gone.clone())
+        .set(AiTurnRow::FINISHED_AT, at)
+        .filter(AiTurnRow::REQUESTED_BY.eq(user_id))
+        .filter(AiTurnRow::STATUS.eq("queued".to_owned()))
+        .exec()
+        .await?;
+    transaction
+        .update::<AiTurnRow>()
+        .set(AiTurnRow::PRINCIPAL, String::new())
+        .set(AiTurnRow::REQUESTED_BY, Uuid::nil())
+        .filter(AiTurnRow::REQUESTED_BY.eq(user_id))
+        .exec()
+        .await?;
+    transaction
+        .update::<CampaignDraftRow>()
+        .set(CampaignDraftRow::STATUS, "failed".to_owned())
+        .set(CampaignDraftRow::ERROR_CODE, gone)
+        .set(CampaignDraftRow::FINISHED_AT, at)
+        .filter(CampaignDraftRow::REQUESTED_BY.eq(user_id))
+        .filter(CampaignDraftRow::STATUS.eq("queued".to_owned()))
+        .exec()
+        .await?;
+    transaction
+        .update::<CampaignDraftRow>()
+        .set(CampaignDraftRow::PRINCIPAL, String::new())
+        .set(CampaignDraftRow::REQUESTED_BY, Uuid::nil())
+        .filter(CampaignDraftRow::REQUESTED_BY.eq(user_id))
+        .exec()
+        .await?;
+    Ok(())
+}
+
+/// Bộ nháp chiến dịch `row` còn chờ (khoá dòng trong `transaction`). Không còn — việc xoá tài khoản người yêu cầu đã
+/// kết thúc nó: bỏ ID người đó khỏi các nháp lượt này vừa tạo trong module (trang và revision của nó, lượt AI dựng
+/// trang, banner) rồi trả `false`. Thư nháp nằm ở module `newsletter`, do việc xoá tài khoản của module đó lo.
+pub(crate) async fn still_queued(
+    transaction: &autoxide_kernel::db::TenantTx,
+    row: &CampaignDraftRow,
+    results: &[crate::ai::campaign::ChannelResult],
+) -> Result<bool, Error> {
+    let queued = transaction
+        .find::<CampaignDraftRow>()
+        .for_update()
+        .filter(CampaignDraftRow::ID.eq(row.id))
+        .filter(CampaignDraftRow::STATUS.eq("queued".to_owned()))
+        .one()
+        .await?;
+    if queued.is_some() {
+        return Ok(true);
+    }
+    let (none, who) = (Option::<Uuid>::None, Some(row.requested_by));
+    let made = |kind: &str| -> Vec<Uuid> {
+        results
+            .iter()
+            .filter(|result| result.kind.as_deref() == Some(kind))
+            .filter_map(|result| result.id)
+            .collect()
+    };
+    let entries = made(crate::resource::ENTRY);
+    transaction
+        .update::<EntryRow>()
+        .set(EntryRow::CREATED_BY, none)
+        .filter(EntryRow::ID.is_in(entries.clone()))
+        .filter(EntryRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<RevisionRow>()
+        .set(RevisionRow::CREATED_BY, none)
+        .filter(RevisionRow::ENTRY_ID.is_in(entries))
+        .filter(RevisionRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    transaction
+        .update::<BannerRow>()
+        .set(BannerRow::CREATED_BY, none)
+        .filter(BannerRow::ID.is_in(made("content.banner")))
+        .filter(BannerRow::CREATED_BY.eq(who))
+        .exec()
+        .await?;
+    let turns: Vec<Uuid> = results.iter().filter_map(|result| result.turn_id).collect();
+    transaction
+        .update::<AiTurnRow>()
+        .set(AiTurnRow::STATUS, "failed".to_owned())
+        .set(AiTurnRow::ERROR_CODE, Some("content.ai_requester_gone".to_owned()))
+        .set(AiTurnRow::FINISHED_AT, Some(crate::service::now()))
+        .filter(AiTurnRow::ID.is_in(turns.clone()))
+        .filter(AiTurnRow::STATUS.eq("queued".to_owned()))
+        .exec()
+        .await?;
+    transaction
+        .update::<AiTurnRow>()
+        .set(AiTurnRow::PRINCIPAL, String::new())
+        .set(AiTurnRow::REQUESTED_BY, Uuid::nil())
+        .filter(AiTurnRow::ID.is_in(turns))
+        .exec()
+        .await?;
+    Ok(false)
 }

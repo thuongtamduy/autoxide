@@ -75,11 +75,16 @@ impl ContentService {
         {
             return Err(invalid());
         }
-        let tenant = match owner {
-            None => request.cloned().unwrap_or_else(|| self.databases.default_tenant()),
+        let reason = &crate::cross_tenant::PREVIEW_LINK;
+        let tenant = match (owner, request) {
+            (None, Some(request)) => request.clone(),
+            // Token không ghi khách, request không nêu khách: token của khách mặc định (khách nền tảng).
+            (None, None) => self.tenants.platform_tenant(reason)?,
+            // Cùng khách với request (đã so ở trên): không mở khách khác.
+            (Some(_), Some(request)) => request.clone(),
             // Khách ghi trong token: tra qua sổ. Không có hay không phục vụ được: như token sai —
             // không lộ khách nào tồn tại.
-            Some(owner) => match self.databases.tenant(owner).await {
+            (Some(owner), None) => match self.tenants.open_other_tenant(owner, reason).await {
                 Ok(tenant) if ensure_serving(&tenant).is_ok() => tenant,
                 Ok(_) => return Err(invalid()),
                 Err(error) if error.kind() == ErrorKind::NotFound => return Err(invalid()),

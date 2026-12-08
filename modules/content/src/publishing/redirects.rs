@@ -136,10 +136,10 @@ impl ContentService {
             self.check_redirect(tenant, Uuid::now_v7(), input, principal.user_id(), now).await?;
         self.require_manage(tenant, principal, row.org_id).await?;
         let transaction = tenant.db().begin_write().await?;
-        self.require_manage_in(&transaction, tenant, principal, row.org_id).await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
-        // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
+        // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn, trước khoá nút.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
+        self.require_manage_in(&transaction, tenant, principal, row.org_id).await?;
         self.check_loop(&transaction, &row).await?;
         transaction.insert(row.clone()).exec().await.map_err(|error| {
             if autoxide_kernel::db::is_unique_violation(&error) {
@@ -182,6 +182,9 @@ impl ContentService {
         self.require_manage(tenant, principal, row.org_id).await?;
         row.created_at = before.created_at;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
+        // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn, trước khoá nút.
+        paths::lock_tree(&transaction, tenant, &row.locale).await?;
         // Đổi chuyển hướng là ghi ở cả nút cũ lẫn nút mới của nó; nút cũ đọc lại trong transaction (bản mới nhất).
         let current = transaction
             .find::<Redirect>()
@@ -191,9 +194,6 @@ impl ContentService {
             .ok_or_else(|| redirect_not_found(id))?;
         self.require_manage_in(&transaction, tenant, principal, current.org_id).await?;
         self.require_manage_in(&transaction, tenant, principal, row.org_id).await?;
-        // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
-        // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
-        paths::lock_tree(&transaction, tenant, &row.locale).await?;
         self.check_loop(&transaction, &row).await?;
         // Mọi cột theo dòng mới (khoá chính giữ nguyên), chỉ khi chưa ai sửa từ lúc đọc.
         let update = transaction

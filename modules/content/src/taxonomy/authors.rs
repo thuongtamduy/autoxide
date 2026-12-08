@@ -128,7 +128,7 @@ impl ContentService {
         search: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<Author>, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         let read = tenant.db().read();
         let mut select = read.find::<Author>();
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
@@ -173,7 +173,7 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Author, Error> {
-        principal.require(&CONTENT_READ)?;
+        principal.may_attempt(&CONTENT_READ)?;
         find_author(&tenant.db().read(), id).await?.ok_or_else(|| author_not_found(id))
     }
 
@@ -318,30 +318,10 @@ impl ContentService {
             ]));
         }
         let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng mục trước khi xoá rồi chèn lại liên kết (xem `set_entry_terms`).
-        let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
-        // Kiểm lại luật ghi trong transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
-        crate::permissions::require_write_in(
-            principal,
-            &transaction,
-            tenant,
-            &entry,
-            crate::permissions::Need::Write,
-        )
-        .await?;
-        if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
-            // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
-            // đang công khai thì cần quyền đăng.
-            crate::permissions::require_publish(principal, &entry)?;
-            crate::permissions::require_write_in(
-                principal,
-                &transaction,
-                tenant,
-                &entry,
-                crate::permissions::Need::Publish,
-            )
-            .await?;
-        }
+        // Khoá dòng mục trước khi xoá rồi chèn lại liên kết (xem `set_entry_terms`); luật ghi kiểm lại trong
+        // transaction (khoá nút, bản mới nhất; kiểm trên kết nối đọc có thể trễ).
+        let entry =
+            crate::permissions::lock_for_links(principal, &transaction, tenant, &entry).await?;
         let profiles =
             transaction.find::<Author>().filter(Author::ID.is_in(ids.clone())).all().await?;
         if profiles.len() != ids.len() {

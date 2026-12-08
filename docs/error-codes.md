@@ -728,7 +728,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="content.template_not_found"></a>`content.template_not_found` | [404](#status-404) | There is no page template `{key}`. | Không có mẫu trang `{key}`. |
 | <a id="content.template_variables_missing"></a>`content.template_variables_missing` | [422](#status-422) | The template needs values the legal profile does not give; send them in `variables` (see `errors`). | Mẫu cần giá trị mà hồ sơ pháp lý chưa có; hãy gửi trong `variables` (xem `errors`). |
 | <a id="content.term_has_children"></a>`content.term_has_children` | [409](#status-409) | The category still has {count} subcategories. | Danh mục còn {count} danh mục con. |
-| <a id="content.term_not_found"></a>`content.term_not_found` | [404](#status-404) | No category or tag has the slug `{slug}`.<br>No category or tag has the id `{id}`. | Không tìm thấy danh mục hay thẻ này. |
+| <a id="content.term_not_found"></a>`content.term_not_found` | [404](#status-404) | No category or tag has the id `{id}`.<br>No category or tag has the slug `{slug}`. | Không tìm thấy danh mục hay thẻ này. |
 | <a id="content.theme_variant_active"></a>`content.theme_variant_active` | [409](#status-409) | The theme variant is on; pause it before deleting it. | Bản chủ đề đang bật; tạm dừng trước khi xoá. |
 | <a id="content.theme_variant_not_found"></a>`content.theme_variant_not_found` | [404](#status-404) | There is no theme variant {id}. | Không có bản chủ đề {id}. |
 | <a id="content.theme_variants_limit"></a>`content.theme_variants_limit` | [409](#status-409) | This website already has {max} theme variants; delete one first. | Website đã có {max} bản chủ đề; hãy xoá bớt một bản trước. |
