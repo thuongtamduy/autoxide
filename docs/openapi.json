@@ -151444,7 +151444,7 @@
         "x-stability": "experimental"
       },
       "post": {
-        "description": "Requires `catalog.prices.write`. Rounding is done on whole minor units, never with floating\npoint.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `catalog.prices.write` for the whole tenant (a rule is shared by every unit). Rounding\nis done on whole minor units, never with floating point.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "catalog_create_catalog_rounding_rule",
         "parameters": [
           {
@@ -151520,7 +151520,7 @@
                 }
               }
             },
-            "description": "Missing `catalog.prices.write`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `catalog.prices.write` (`permission_denied`), or held only below the tenant's root (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "422": {
             "content": {
@@ -280375,7 +280375,7 @@
                 }
               }
             },
-            "description": "Missing permission `support.tickets.reply`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `support.tickets.reply`; code `permission_denied`. The unit is outside your scope; code `org_out_of_scope`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

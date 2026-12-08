@@ -4403,8 +4403,8 @@ class Operations:
     ) -> CatalogRoundingRule:
         """`POST /api/v1/catalog/rounding-rules`: Create a rounding rule.
 
-        Requires `catalog.prices.write`. Rounding is done on whole minor units, never with floating
-        point.
+        Requires `catalog.prices.write` for the whole tenant (a rule is shared by every unit). Rounding
+        is done on whole minor units, never with floating point.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
