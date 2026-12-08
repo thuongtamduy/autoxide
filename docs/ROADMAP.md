@@ -345,7 +345,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
-- [ ] **(Chuyển lên trước 1.0 — G22 mục 3)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
+- [x] **(Xong 08/12 — G22 mục 3)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
       mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
       `SalePriceSource` khi có module cài nó
 - [x] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
@@ -881,7 +881,9 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       `TenantDirectory::resolve_link_token(&CrossTenant, …)`, `Throttle::purge(&impl PurgeTarget)`,
       `UpgradeContext::sweep_all_tenants` (lý do theo manifest, kể cả module nghỉ), `AllTenants::write_with_retry`, purge
       theo lô (kiểm độc lập 2 vòng đạt)
-- [ ] B1–B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
+- [x] B1 (auth, 11 lý do xuyên khách) — xong 08/12; B2 (ledger, orders, promotions, shipping, invoices, tax, mail, bộ
+      nối) — xong 08/12 (cả hai kiểm độc lập đạt)
+- [ ] B3–B5. Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`
 - [ ] C. Gỡ đường cũ: `JobContext::all_tenants(&str)` (giờ chỉ `debug_assert` + warn khi job có khách),
@@ -892,6 +894,10 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       `UpgradeContext::all_tenants(&str)`; `UpgradeContext::new` chỉ với `testing`; cân nhắc `ModuleMigrations::declared_by`
 - [ ] Test số đo `kernel_cross_tenant_access_total` của `resolve_link_token`; `AllTenants::write_with_retry` chỉ có test
       đường không xung đột (thấp)
+- [ ] Số đo `kernel_cross_tenant_access_total{auth}` bị đăng nhập thường lấn át — cân nhắc nhãn `reason` (tập nhỏ cố
+      định); doc `Throttle::purge` khuyên dùng transaction của lượt quét (giữ khoá ghi dài trên SQLite) — sửa doc ở C (thấp)
+- [ ] Test B2 còn thiếu: `org_required` ở promotions / shipping; test shipping nới `== 1` → `>= 1`; test `seal_entries`
+      không đi qua `sweep_all_tenants` (thấp)
 
 Module (kể cả ở repo khác) không có đường nào đọc / ghi dữ liệu khách khác ngoài API đã lọc khách. Chặn 1.0.
 
@@ -927,8 +933,14 @@ Bảo mật, cách ly khách (kiểm độc lập, chặn 1.0):
       trễ; kernel không cho đọc bản mới nhất trong hàm kiểm quyền (thấp, có từ trước)
 - [x] content: job AI (trang, bộ nháp chiến dịch, dịch) chạy bằng quyền hiện tại của người yêu cầu, giới hạn bởi bản chụp;
       testkit `FakeUsers` — xong 07/12 (kiểm độc lập đạt)
-- [ ] auth: `background_principal` đọc `read()` (bản sao trễ) — khoá / hạ quyền ngay trước khi job chạy có thể chưa thấy;
-      đọc `read_latest()` (thấp, có từ trước)
+- [x] auth: `background_principal` đọc `read_latest()` — xong 08/12 cùng G20 B1 (kiểm độc lập đạt)
+- [ ] auth: rào quyền trên đường chạy nền (`background_principal`, `access.rs` → `guardrails.apply`) đọc bản sao +
+      cache 30 giây — khách cha vừa siết rào thì job / luật tự động của khách con chạy theo rào cũ ≤ 30 giây; đọc
+      `read_latest()` và bỏ cache ở đường nền, hay ghi rõ ngoại lệ (thấp, có từ trước)
+- [ ] auth: `invitation.rs` `inviter_still_covers` đọc quyền người mời bằng `read()` và không áp rào quyền;
+      `role/service/activation.rs` (~574) nhánh dự phòng `user_principal_at` đọc `read()`, không kiểm `is_active()` (thấp)
+- [ ] auth: `support/requests.rs` (~576) lượt quét lần cấp hỗ trợ commit "hết hạn" rồi mới mở khách đích bằng `?` —
+      mở lỗi thì event mất, lượt dừng (thấp, có từ trước)
 - [ ] content: yêu cầu dịch không lưu bản chụp quyền — rào nút / rào bản ghi của key không áp lại lúc chạy, bước ghi vẫn
       `with_all_permissions`; đóng hẳn cần cột bản chụp (migration)
 - [ ] content: test bộ xác thực lỗi (lượt kết thúc, không kẹt `queued`) và kiểm lại trước khi ghi của trang / chiến dịch
@@ -981,8 +993,8 @@ CLAUDE.md. Chặn 1.0.
       hay giữ phiên bản cũ đọc được); `doctor` kiểm cả hai phiên bản (tiền, bảo mật — kiểm độc lập)
 - [ ] 2. Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
       động); đổi hợp đồng `PhoneCodes` của `auth` theo thiết kế đã chọn (bảo mật — kiểm độc lập)
-- [ ] 3. `catalog`: `CatalogExtensions::set_listing_gate` thôi giữ `Arc` trong `OnceLock` của service; chuyển sang
-      `provide` + `later` như `SalePriceSource`, có test module giả cắm cổng mà `e2e::runtime_close` vẫn xanh
+- [x] 3. `catalog`: cổng niêm yết qua `provide` + `later` như `SalePriceSource`, gỡ `CatalogExtensions` — xong 08/12
+      (test module giả cắm cổng; đỏ trên code cũ; `e2e::runtime_close` xanh)
 - [ ] 4. LG-5 dữ liệu trẻ em — tra luật xong 08/12 (`docs/legal/g22-children-and-transfer.md`, căn cứ ở
       `docs/DECISIONS.md` "Dữ liệu trẻ em"). Còn code: `birth_date` tự khai khi đăng ký ở `auth`, quy tắc
       `privacy.minors` theo khách (`not_directed` mặc định / `age_gate` / …), luồng người đại diện xác minh qua email /
