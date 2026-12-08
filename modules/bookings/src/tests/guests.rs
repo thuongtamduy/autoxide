@@ -140,6 +140,44 @@ async fn nhac_lich_khong_gui_hai_lan() {
     .unwrap();
 }
 
+/// Lượt nhắc đọc bản vừa commit (`read_latest`), không đọc bản sao đọc trễ: lịch vừa đổi giờ được nhắc theo giờ
+/// mới, lịch vừa huỷ không được nhắc, dù bản sao còn giữ bản cũ.
+#[tokio::test]
+async fn nhac_lich_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let shop = &setup.shop;
+        let book = async |starts_at: Timestamp| {
+            let body = json!({"service_id": setup.service, "starts_at": starts_at, "customer": {"name": "Ann"}});
+            let (status, booked) =
+                call(shop, "POST", "/bookings/public/bookings", Some("ann"), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{booked}");
+            booked["data"]["booking"]["id"].as_str().unwrap().to_owned()
+        };
+        let moved = book(in_minutes(90)).await;
+        let cancelled = book(in_minutes(60)).await;
+        test.freeze_reads(shop.database()).await.unwrap();
+        // Lịch đặt sau khi bản sao dừng: lượt quét chỉ thấy nó khi đọc bản vừa commit.
+        let soon = in_minutes(30);
+        let fresh = book(soon).await;
+        let later = in_minutes(100);
+        admin(shop, "POST", &format!("/bookings/bookings/{moved}/reschedule"), Some(json!({"starts_at": later})), StatusCode::OK).await;
+        admin(shop, "POST", &format!("/bookings/bookings/{cancelled}/cancel"), Some(json!({})), StatusCode::OK).await;
+        remind_now(shop).await;
+        let mut keys: Vec<String> =
+            setup.notifier.calls().into_iter().map(|call| call.dedupe_key).collect();
+        keys.sort_unstable();
+        let mut expected = vec![
+            format!("bookings.reminder:{moved}:2h:{}", later.as_unix_seconds()),
+            format!("bookings.reminder:{fresh}:2h:{}", soon.as_unix_seconds()),
+        ];
+        expected.sort_unstable();
+        assert_eq!(keys, expected, "the rescheduled and the fresh booking, not the cancelled one");
+    })
+    .await
+    .unwrap();
+}
+
 /// Nhiều lịch tới hạn hơn một lượt đọc (test: 2 lịch mỗi lượt): job đi hết mọi lượt, lịch đã nhắc không chiếm
 /// chỗ — mọi lịch đều được nhắc, mỗi lịch một lần (trước đây lượt đọc 500 dòng không sắp, không bỏ lịch đã nhắc nên
 /// phần sau không bao giờ tới lượt).

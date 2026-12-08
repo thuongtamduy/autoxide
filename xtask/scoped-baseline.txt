@@ -13,9 +13,6 @@ scoped-legacy 1 crates/kernel/src/ops/navigation.rs
 scoped-legacy 1 crates/kernel/src/ops/summary.rs
 scoped-legacy 1 crates/kernel/src/ops/views.rs
 scoped-legacy 1 crates/kernel/src/ops/work.rs
-scoped-legacy 1 modules/bookings/src/listing.rs
-scoped-legacy 4 modules/bookings/src/permissions.rs
-scoped-legacy 2 modules/bookings/src/service.rs
 scoped-legacy 1 modules/compliance/src/cases/respond.rs
 scoped-legacy 2 modules/compliance/src/kyc.rs
 scoped-legacy 2 modules/compliance/src/legal.rs
@@ -30,13 +27,6 @@ scoped-legacy 2 modules/content/src/site/mod.rs
 scoped-legacy 2 modules/content/src/theme/mod.rs
 scoped-legacy 3 modules/content/src/theme/variants.rs
 scoped-legacy 3 modules/content/src/types/mod.rs
-scoped-legacy 2 modules/customers/src/loyalty/admin.rs
-scoped-legacy 1 modules/customers/src/membership.rs
-scoped-legacy 5 modules/customers/src/permissions.rs
-scoped-legacy 3 modules/customers/src/profiles.rs
-scoped-legacy 2 modules/customers/src/segments.rs
-scoped-legacy 9 modules/inventory/src/permissions.rs
-scoped-legacy 1 modules/inventory/src/service.rs
 scoped-legacy 2 modules/menus/src/permissions.rs
 scoped-legacy 2 modules/menus/src/service.rs
 scoped-legacy 2 modules/notes/src/permissions.rs

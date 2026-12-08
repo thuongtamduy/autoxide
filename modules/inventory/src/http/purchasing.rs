@@ -190,7 +190,7 @@ async fn list_suppliers(
     Query(query): Query<SuppliersQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<SupplierResponse>, Error> {
-    principal.require(&PURCHASING_READ)?;
+    principal.may_attempt(&PURCHASING_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service
         .list_suppliers(&tenant, &principal, query.q.as_deref(), query.active, &page)
@@ -221,7 +221,7 @@ async fn create_supplier(
     principal: Principal,
     ValidJson(input): ValidJson<SupplierRequest>,
 ) -> Result<Created<SupplierResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let input = SupplierInput {
         org_id: input.org_id,
         code: Some(input.code),
@@ -262,7 +262,7 @@ async fn get_supplier(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SupplierResponse>, Error> {
-    principal.require(&PURCHASING_READ)?;
+    principal.may_attempt(&PURCHASING_READ)?;
     Ok(Data { data: service.get_supplier(&tenant, &principal, id).await?.into() })
 }
 
@@ -292,7 +292,7 @@ async fn update_supplier(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SupplierUpdate>,
 ) -> Result<Data<SupplierResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let input = SupplierInput {
         org_id: None,
         code: input.code,
@@ -448,7 +448,7 @@ async fn list_purchase_orders(
     Query(query): Query<PurchaseOrdersQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<PurchaseOrderResponse>, Error> {
-    principal.require(&PURCHASING_READ)?;
+    principal.may_attempt(&PURCHASING_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service
         .list_purchase_orders(
@@ -490,7 +490,7 @@ async fn create_purchase_order(
     principal: Principal,
     ValidJson(input): ValidJson<PurchaseOrderRequest>,
 ) -> Result<Created<PurchaseOrderResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let order = service.create_purchase_order(&tenant, &principal, input.into()).await?;
     let order = PurchaseOrderResponse::try_from(order)?;
     Ok(Created::new(format!("/inventory/purchase-orders/{}", order.id), order))
@@ -518,7 +518,7 @@ async fn get_purchase_order(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<PurchaseOrderResponse>, Error> {
-    principal.require(&PURCHASING_READ)?;
+    principal.may_attempt(&PURCHASING_READ)?;
     let order = service.get_purchase_order(&tenant, &principal, id).await?;
     Ok(Data { data: order.try_into()? })
 }
@@ -550,7 +550,7 @@ async fn update_purchase_order(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PurchaseOrderRequest>,
 ) -> Result<Data<PurchaseOrderResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let order = service.update_purchase_order(&tenant, &principal, id, input.into()).await?;
     Ok(Data { data: order.try_into()? })
 }
@@ -562,7 +562,7 @@ async fn move_order(
     id: Uuid,
     to: &'static str,
 ) -> Result<Data<PurchaseOrderResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let order = service.move_purchase_order(tenant, principal, id, to).await?;
     Ok(Data { data: order.try_into()? })
 }
@@ -781,7 +781,7 @@ async fn list_receipts(
     Query(query): Query<ReceiptsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ReceiptResponse>, Error> {
-    principal.require(&RECEIVE)?;
+    principal.may_attempt(&RECEIVE)?;
     let page = PageRequest::try_from(page)?;
     let found = service.list_receipts(&tenant, &principal, query.supplier_id, &page).await?;
     let mut data = Vec::with_capacity(found.data.len());
@@ -842,7 +842,7 @@ async fn create_receipt(
     principal: Principal,
     ValidJson(input): ValidJson<ReceiptRequest>,
 ) -> Result<Saved<ReceiptResponse>, Error> {
-    principal.require(&RECEIVE)?;
+    principal.may_attempt(&RECEIVE)?;
     Ok(match service.create_receipt(&tenant, &principal, receipt_input(input)).await? {
         Submitted::Created(receipt) => {
             let receipt = ReceiptResponse::try_from(receipt)?;
@@ -874,9 +874,8 @@ async fn get_receipt(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ReceiptResponse>, Error> {
-    if !principal.has(&READ) {
-        principal.require(&RECEIVE)?;
-    }
+    let wide = crate::permissions::holds(&principal, &READ);
+    principal.may_attempt(if wide { &READ } else { &RECEIVE })?;
     let receipt = service.get_receipt(&tenant, &principal, id).await?;
     Ok(Data { data: receipt.try_into()? })
 }
@@ -905,7 +904,7 @@ async fn retry_receipt_ledger(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ReceiptResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let receipt = service.retry_receipt_ledger(&tenant, &principal, id).await?;
     Ok(Data { data: receipt.try_into()? })
 }
@@ -1027,7 +1026,7 @@ async fn list_supplier_returns(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ReturnResponse>, Error> {
-    principal.require(&PURCHASING_READ)?;
+    principal.may_attempt(&PURCHASING_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service.list_supplier_returns(&tenant, &principal, &page).await?;
     let mut data = Vec::with_capacity(found.data.len());
@@ -1066,7 +1065,7 @@ async fn create_supplier_return(
     principal: Principal,
     ValidJson(input): ValidJson<ReturnRequest>,
 ) -> Result<Saved<ReturnResponse>, Error> {
-    principal.require(&PURCHASING_MANAGE)?;
+    principal.may_attempt(&PURCHASING_MANAGE)?;
     let input = ReturnInput {
         org_id: input.org_id,
         supplier_id: input.supplier_id,
@@ -1115,7 +1114,7 @@ async fn get_supplier_return(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ReturnResponse>, Error> {
-    principal.require(&PURCHASING_READ)?;
+    principal.may_attempt(&PURCHASING_READ)?;
     let found = service.get_supplier_return(&tenant, &principal, id).await?;
     Ok(Data { data: found.try_into()? })
 }

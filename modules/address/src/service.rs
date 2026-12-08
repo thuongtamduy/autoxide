@@ -7,7 +7,7 @@ use autoxide_kernel::db::{Cond, ControlPlane, Find, GlobalRead, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::api::{Address, AddressInput, AdministrativeUnit};
 use crate::entity::{Dataset, Unit};
@@ -19,8 +19,9 @@ const LINE_MAX: usize = 300;
 pub(crate) struct AddressService {
     /// Handle của database điều khiển: bảng của module là bảng mặt điều khiển.
     pub control: ControlPlane,
-    /// Chỉ để lấy khách mặc định (nền tảng) cho event nhập dữ liệu.
-    pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác của `address`: chỉ để lấy khách nền tảng cho event nhập dữ liệu
+    /// ([`crate::cross_tenant::PLATFORM_IMPORT_EVENT`]).
+    pub tenants: TenantDirectory,
     pub outbox: Outbox,
 }
 

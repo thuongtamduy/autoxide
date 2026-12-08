@@ -25,7 +25,7 @@ use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::unstable::phone::PhoneNumber;
-use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
+use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use autoxide_notifications::api::{Notification, Recipient};
 use serde_json::json;
@@ -370,7 +370,10 @@ impl InventoryService {
         token: &str,
         confirm: bool,
     ) -> Result<(), Error> {
-        let Some((resolved, raw)) = resolve_link_token(&self.databases, request, token).await?
+        let Some((resolved, raw)) = self
+            .tenants
+            .resolve_link_token(&crate::cross_tenant::RESTOCK_LINK, request, token)
+            .await?
         else {
             return Err(token_invalid());
         };

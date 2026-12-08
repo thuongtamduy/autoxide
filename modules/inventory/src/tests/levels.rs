@@ -371,3 +371,46 @@ async fn gia_tri_ton_phan_trang_theo_kho() {
     .await
     .unwrap();
 }
+
+/// Bước `doctor` (mọi khách, lý do `inventory.doctor_levels`) và lệnh `inventory.verify_levels` nêu khách theo tên
+/// ngắn (lý do `inventory.verify_task`) mở khách qua cửa đã khai trong manifest, và báo dòng tồn lệch sổ.
+#[tokio::test]
+async fn doctor_va_lenh_kiem_ton_mo_khach_qua_ly_do_da_khai() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let item = shop.catalog.item();
+        stock_in(&shop, shop.tree.a, item, 10, None).await;
+        let doctor = async || {
+            let (_, check) = shop
+                .modules()
+                .checks()
+                .into_iter()
+                .find(|(module, check)| *module == "inventory" && check.name == "inventory.levels")
+                .unwrap();
+            check.run().await
+        };
+        let slug = format!("tenant={}", shop.default_tenant().slug());
+        let verify = async || {
+            let tasks = shop.modules().tasks().unwrap();
+            let (_, task) =
+                tasks.iter().find(|(name, _)| name == "inventory.verify_levels").unwrap();
+            task.run(&task.parse(std::slice::from_ref(&slug)).unwrap()).await.unwrap()
+        };
+        let finding = doctor().await;
+        assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Ok, "{finding:?}");
+        assert!(verify().await.contains("every stock level matches"));
+
+        let write = autoxide_testkit::all_tenants(shop.database()).begin_write().await.unwrap();
+        write.sql("UPDATE inventory_levels SET on_hand = on_hand + 5").execute().await.unwrap();
+        write.commit().await.unwrap();
+        let finding = doctor().await;
+        assert_eq!(
+            finding.status,
+            autoxide_kernel::unstable::doctor::Status::Failed,
+            "{finding:?}"
+        );
+        assert!(verify().await.contains("do not match"));
+    })
+    .await
+    .unwrap();
+}

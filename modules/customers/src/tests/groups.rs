@@ -6,7 +6,7 @@ use autoxide_testkit::mcp::CallToolRequestParams;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BUYER, Order, call, drain, shop};
+use super::{BUYER, Order, call, drain, move_rows, shop, shop_with_other_tenant};
 
 fn tool(name: &str, arguments: Value) -> CallToolRequestParams {
     CallToolRequestParams::new(name.to_owned())
@@ -186,6 +186,81 @@ async fn mcp_tools_mask_contact_and_share_services() {
             .structured_content
             .unwrap();
         assert_eq!(preview["data"]["matching"], 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Có quyền rộng (`customers.segments.manage`) mà phiên cần xác nhận lại: được hỏi xác nhận lại, không lặng lẽ rơi
+/// xuống quyền hẹp hơn (`customers.read`).
+#[tokio::test]
+async fn quyen_rong_can_xac_nhan_lai_thi_hoi_khong_roi_xuong_quyen_hep() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (_, group) = call(&shop, "POST", "/groups", "boss", Some(json!({"name": "Sỉ"}))).await;
+        let group = group["data"]["id"].as_str().unwrap().to_owned();
+        for uri in ["/groups".to_owned(), format!("/groups/{group}/preview")] {
+            let (status, problem) = call(&shop, "GET", &uri, "stale_segments", None).await;
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+                "{uri}: {problem}"
+            );
+        }
+        // Tool MCP gọi thẳng service: service cũng hỏi xác nhận lại.
+        let client = shop.mcp("stale_segments").await.unwrap();
+        for (name, arguments) in [
+            ("customers.list_groups", json!({})),
+            ("customers.preview_group", json!({"id": group})),
+        ] {
+            let answer = client.call_tool(tool(name, arguments)).await.unwrap();
+            assert_eq!(answer.structured_content.unwrap()["code"], "step_up_required", "{name}");
+        }
+        let (status, _) = call(&shop, "GET", "/groups", "reader", None).await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch hằng đêm xét lại nhóm quy tắc quét mọi khách rồi xét từng nhóm trong đúng khách của nhóm (không phải khách
+/// nền tảng).
+#[tokio::test]
+async fn lich_dem_xet_nhom_trong_dung_khach_cua_nhom() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+
+    use crate::entity::{group, group_member};
+
+    TestDatabase::run(async |test| {
+        let shop = shop_with_other_tenant(test).await;
+        let body = json!({"name": "VIP", "kind": "rule", "rule": {"total_spent_min": 200000}});
+        let (status, created) = call(&shop, "POST", "/groups", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let order = Order::of(BUYER, shop.tree.a, 300_000);
+        shop.order_event(&order.placed()).await;
+        shop.order_event(&order.status("completed")).await;
+        drain(&shop).await;
+        let other_id = shop.tenant("other").await.unwrap().id();
+        let other = TenantKey::new(other_id);
+        move_rows(&shop, other).await;
+        // Nhóm thuộc gốc của khách `other`; bỏ thành viên đã tính: chỉ lịch đêm thêm lại được.
+        let all = autoxide_testkit::all_tenants(shop.database());
+        let write = all.begin_write().await.unwrap();
+        let root = autoxide_kernel::tenancy::root_of(other_id).as_uuid();
+        write.update::<group::Model>().set(group::Model::ORG_ID, root).exec().await.unwrap();
+        write.sql("DELETE FROM customers_group_members").execute().await.unwrap();
+        write.commit().await.unwrap();
+
+        shop.run_job(crate::membership::EVALUATE_GROUPS).await;
+        let members: Vec<(TenantKey,)> = all
+            .read()
+            .find::<group_member::Model>()
+            .select((group_member::Model::TENANT_ID,))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(members, vec![(other,)]);
     })
     .await
     .unwrap();

@@ -499,3 +499,39 @@ async fn go_cho_giu_bang_tay_va_ro_ri_giua_cua_hang() {
     .await
     .unwrap();
 }
+
+/// Lịch hết hạn giữ hàng quét mọi khách rồi trả chỗ giữ trong đúng khách của nó (không phải khách nền tảng).
+#[tokio::test]
+async fn het_han_giu_hang_xu_ly_trong_dung_khach_cua_cho_giu() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+
+    use crate::entity::reservation;
+
+    TestDatabase::run(async |test| {
+        let shop = shop_with(test, |builder, _| builder.tenant("other")).await;
+        let item = shop.catalog.item();
+        stock_in(&shop, shop.tree.a, item, 10, None).await;
+        let tenant = shop.default_tenant();
+        inventory(&shop).reserve(&tenant, &request(shop.tree.a, &[("1", item, 2)])).await.unwrap();
+        age_holds(&shop).await;
+        let other = TenantKey::new(shop.tenant("other").await.unwrap().id());
+        let all = autoxide_testkit::all_tenants(shop.database());
+        let write = all.begin_write().await.unwrap();
+        for record in crate::entity::records().into_iter().filter(|record| record.tenant) {
+            let statement = format!("UPDATE {} SET tenant_id = :moved_to", record.table);
+            write.sql(&statement).bind("moved_to", other).execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        expire_now(&shop).await;
+        let found: Vec<(TenantKey, String)> = all
+            .read()
+            .find::<reservation::Model>()
+            .select((reservation::Model::TENANT_ID, reservation::Model::STATUS))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(found, vec![(other, ReservationStatus::Expired.as_str().to_owned())]);
+    })
+    .await
+    .unwrap();
+}

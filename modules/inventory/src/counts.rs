@@ -153,7 +153,7 @@ impl InventoryService {
         transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
     ) -> Result<count::Model, Error> {
         let row = transaction
             .find::<count::Model>()

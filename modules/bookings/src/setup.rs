@@ -18,9 +18,7 @@ use uuid::Uuid;
 use crate::entity::{exception, resource, schedule, service, service_resource};
 use crate::events;
 use crate::permissions::SERVICES_MANAGE;
-use crate::service::{
-    BookingsService, at, check_minutes, check_text, default_org, finish, hidden, now,
-};
+use crate::service::{BookingsService, at, check_minutes, check_text, finish, hidden, now};
 use autoxide_kernel::event::Change;
 
 pub(crate) const PERFORMER: &str = "performer";
@@ -426,7 +424,7 @@ impl BookingsService {
         principal: &Principal,
         input: NewService,
     ) -> Result<ServiceView, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let mut problems = Vec::new();
         check_text(&mut problems, "name", &input.name, 1, 200);
         check_names(&mut problems, &input.names);
@@ -442,7 +440,7 @@ impl BookingsService {
         );
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal, &SERVICES_MANAGE)?,
+            None => principal.default_unit(&SERVICES_MANAGE)?,
         };
         let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(org.as_uuid())).await?;
@@ -500,7 +498,7 @@ impl BookingsService {
         id: Uuid,
         changes: ServiceChanges,
     ) -> Result<ServiceView, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let before = Self::service_view(&transaction, id).await?;
         hidden(
@@ -619,7 +617,7 @@ impl BookingsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ServiceView, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let read = tenant.db().read();
         let view = Self::service_view(&read, id).await?;
         hidden(principal.require_at(&read, &SERVICES_MANAGE, at(view.row.org_id)).await, || {
@@ -687,7 +685,7 @@ impl BookingsService {
         principal: &Principal,
         input: NewResource,
     ) -> Result<resource::Model, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let mut problems = Vec::new();
         check_text(&mut problems, "name", &input.name, 1, 200);
         if !RESOURCE_KINDS.contains(&input.kind.as_str()) {
@@ -707,7 +705,7 @@ impl BookingsService {
         finish(problems)?;
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal, &SERVICES_MANAGE)?,
+            None => principal.default_unit(&SERVICES_MANAGE)?,
         };
         let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(org.as_uuid())).await?;
@@ -745,7 +743,7 @@ impl BookingsService {
         id: Uuid,
         changes: ResourceChanges,
     ) -> Result<resource::Model, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let mut problems = Vec::new();
         if let Some(name) = &changes.name {
             check_text(&mut problems, "name", name, 1, 200);
@@ -806,7 +804,7 @@ impl BookingsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<resource::Model, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let read = tenant.db().read();
         let row = Self::resource_row(&read, id).await?;
         hidden(principal.require_at(&read, &SERVICES_MANAGE, at(row.org_id)).await, || {
@@ -868,7 +866,7 @@ impl BookingsService {
         resource_id: Uuid,
         ranges: Vec<WeeklyInput>,
     ) -> Result<Vec<schedule::Model>, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let mut problems = Vec::new();
         if ranges.len() > 70 {
             problems.push(FieldError::new("ranges", "length", "must list at most 70 ranges"));
@@ -968,7 +966,7 @@ impl BookingsService {
         principal: &Principal,
         input: NewException,
     ) -> Result<exception::Model, Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let mut problems = Vec::new();
         if !["closed", "open"].contains(&input.kind.as_str()) {
             problems.push(FieldError::new(
@@ -1027,7 +1025,7 @@ impl BookingsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&SERVICES_MANAGE)?;
+        principal.may_attempt(&SERVICES_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<exception::Model>()

@@ -99,8 +99,9 @@ impl BookingsService {
         let at = now();
         let mut sent = 0;
         let mut after: Option<(Timestamp, Uuid)> = None;
-        // tenant-scope: việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách.
-        let read = database.read();
+        // Việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách. Đọc bản vừa
+        // commit (`read_latest`): danh sách này dẫn tới lệnh ghi.
+        let read = database.read_latest();
         loop {
             // Chỉ lịch còn mốc chưa nhắc: chưa nhắc 2 giờ, và (đã vào 2 giờ cuối hay chưa nhắc 24 giờ). Lịch đã nhắc
             // không chiếm chỗ của lượt đọc. Sắp theo (giờ bắt đầu, id) và đọc tiếp sau dòng cuối (keyset, index
@@ -135,7 +136,13 @@ impl BookingsService {
             let full = u64::try_from(page.len()).is_ok_and(|read| read == PAGE);
             after = page.last().map(|(_, id, start)| (*start, *id));
             for (tenant, id, _) in page {
-                let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+                let tenant = self
+                    .tenants
+                    .open_other_tenant(
+                        TenantId::from_uuid(tenant.as_uuid()),
+                        &crate::cross_tenant::SEND_REMINDERS,
+                    )
+                    .await?;
                 match self.remind(&tenant, id).await {
                     Ok(true) => sent += 1,
                     Ok(false) => {}
@@ -155,11 +162,17 @@ impl BookingsService {
         let Some(notifier) = &self.notifier else {
             return Ok(false);
         };
-        let read = tenant.db().read();
+        // `read_latest`: mốc nhắc, giờ bắt đầu và trạng thái quyết định có gửi không — bản sao trễ có thể còn giờ cũ
+        // hay lịch đã huỷ.
+        let read = tenant.db().read_latest();
         let Some(row) = read.find::<Booking>().filter(booking::Model::ID.eq(id)).one().await?
         else {
             return Ok(false);
         };
+        // Lịch huỷ / đổi trạng thái sau lượt quét thì thôi: chỉ lịch đã xác nhận mới được nhắc.
+        if row.status != CONFIRMED {
+            return Ok(false);
+        }
         let at = now();
         let (Some(mark), Some(recipient)) = (due(&row, at), recipient(&row)) else {
             return Ok(false);
@@ -225,6 +238,8 @@ async fn mark_at(
         Some(claimed) => column.eq(Some(claimed)),
         None => column.is_null(),
     };
+    // Chỉ lịch còn xác nhận: lịch huỷ giữa lúc đọc và lúc giành mốc không được nhắc.
+    let current = Cond::all().with(current).with(booking::Model::STATUS.eq(CONFIRMED.to_owned()));
     let written = transaction
         .update::<Booking>()
         .set(column, value)
@@ -241,10 +256,8 @@ struct SendReminders(Arc<BookingsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for SendReminders {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0
-            .send_due_reminders(&job.all_tenants("confirmed bookings due for a reminder"))
-            .await
-            .map(|_| ())
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::SEND_REMINDERS)?;
+        self.0.send_due_reminders(&sweep).await.map(|_| ())
     }
 }
 

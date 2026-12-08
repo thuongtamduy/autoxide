@@ -273,7 +273,7 @@ impl CustomersService {
         let org = OrgId::from_uuid(input.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
         let key = self.phone_key(tenant.id(), &phone).await?;
         let transaction = tenant.db().begin_write().await?;
-        principal.require_write_at(&transaction, &MANAGE, OrgTarget::new(org, None)).await?;
+        principal.require_write_at(&transaction, &MANAGE, OrgTarget::unowned(org)).await?;
         if let Some(existing) = Self::by_phone_key(&transaction, &key).await? {
             return Err(Self::taken(&transaction, principal, &existing).await);
         }
@@ -306,7 +306,7 @@ impl CustomersService {
         principal: &Principal,
         existing: &profile::Model,
     ) -> Error {
-        let target = OrgTarget::new(OrgId::from_uuid(existing.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(existing.org_id));
         match principal.check(db, &READ, target).await {
             Ok(autoxide_kernel::access::Decision::Allow) => errors::phone_taken(existing.id),
             Ok(_) => errors::phone_taken_elsewhere(),
@@ -328,14 +328,14 @@ impl CustomersService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        permission: &autoxide_kernel::access::Permission,
+        permission: &autoxide_kernel::access::ScopedPermission,
         id: Uuid,
     ) -> Result<profile::Model, Error> {
         let db = tenant.db();
         let read = db.read();
         let row = self.find_profile(&read, id).await?.ok_or_else(errors::profile_not_found)?;
         principal
-            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, permission, OrgTarget::unowned(OrgId::from_uuid(row.org_id)))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::profile_not_found() } else { error }
@@ -359,7 +359,8 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.save_details(tenant, Actor::user(principal.user_id()), id, details, expected).await
+        let actor = Actor::user(principal.user_id());
+        self.save_details(tenant, Some(principal), actor, id, details, expected).await
     }
 
     /// Kiểm thông tin nhập; gom lỗi vào `problems`.
@@ -431,6 +432,8 @@ impl CustomersService {
     async fn save_details(
         &self,
         tenant: &TenantContext,
+        // Nhân viên sửa hồ sơ (kiểm luật ghi ở nút của hồ sơ, trong transaction); `None`: người mua sửa hồ sơ của mình.
+        staff: Option<&Principal>,
         actor: Actor,
         id: Uuid,
         details: Details,
@@ -444,6 +447,11 @@ impl CustomersService {
             .one()
             .await?
             .ok_or_else(errors::profile_not_found)?;
+        if let Some(principal) = staff {
+            // Lệnh ghi: luật ghi trong transaction (nút đang khoá, độ sâu `own`).
+            let target = OrgTarget::unowned(OrgId::from_uuid(current.org_id));
+            principal.require_write_at(&transaction, &MANAGE, target).await?;
+        }
         if let Some(expected) = expected
             && expected != current.updated_at
         {
@@ -543,7 +551,7 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.save_details(tenant, Actor::user(user_id), current.id, details, None).await
+        self.save_details(tenant, None, Actor::user(user_id), current.id, details, None).await
     }
 
     /// Điều kiện tìm theo `q`: số điện thoại (băm rồi so khoá), email hay tên không dấu.

@@ -140016,7 +140016,7 @@
                 }
               }
             },
-            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `bookings.org_required` when you work in several units and gave no `org_id`."
+            "description": "Invalid values; see `errors` (a resource that does not exist or is outside your units is `not_found` on its `performers[i]` / `required[i]` field). Code `org_required` when you work in several units and gave no `org_id`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

@@ -585,7 +585,7 @@ impl JobHandler for SendCartReminderJob {
 /// tắt ([`DormantPurgeRecentViewsJob`]).
 async fn purge_recent_views(recent_views_days: i64, all: AllTenants<'_>) -> Result<u64, Error> {
     let cutoff = now() - Duration::from_hours(24 * recent_views_days);
-    // Job hằng ngày, xoá lượt xem cũ của mọi khách trên database (handle `all_tenants`).
+    // Job hằng ngày, xoá lượt xem cũ của mọi khách trên database (handle quét mọi khách, lý do `customers.purge_recent_views`).
     let transaction = all.begin_write().await?;
     let removed = transaction
         .delete::<recent_view::Model>()
@@ -603,7 +603,7 @@ pub(crate) struct DormantPurgeRecentViewsJob(pub i64);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantPurgeRecentViewsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("recently viewed products past retention (module turned off)");
+        let all = job.sweep_all_tenants(&crate::cross_tenant::PURGE_RECENT_VIEWS)?;
         let removed = purge_recent_views(self.0, all).await?;
         if removed > 0 {
             tracing::info!(removed, "old recently viewed products removed (module turned off)");
@@ -617,7 +617,7 @@ pub(crate) struct PurgeRecentViewsJob(pub Arc<CustomersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeRecentViewsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("recently viewed products past retention, every tenant");
+        let all = job.sweep_all_tenants(&crate::cross_tenant::PURGE_RECENT_VIEWS)?;
         let removed = self.0.purge_recent_views(all).await?;
         if removed > 0 {
             tracing::info!(removed, "old recently viewed products removed");

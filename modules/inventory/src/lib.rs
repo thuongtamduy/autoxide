@@ -8,6 +8,7 @@ pub mod api;
 mod config;
 mod contract;
 mod counts;
+mod cross_tenant;
 mod delivery;
 mod entity;
 mod errors;
@@ -39,7 +40,6 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
-use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
@@ -73,39 +73,14 @@ impl Module for InventoryModule {
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["catalog"])
         .migrations(migration::all)
-        .records([
-            RecordInfo::of::<entity::level::Model>(),
-            RecordInfo::of::<entity::movement::Model>(),
-            RecordInfo::of::<entity::adjustment::Model>(),
-            RecordInfo::of::<entity::settings::Model>(),
-            RecordInfo::of::<entity::source::Model>(),
-            RecordInfo::of::<entity::reservation::Model>(),
-            RecordInfo::of::<entity::reservation_line::Model>(),
-            RecordInfo::of::<entity::fulfilment::Model>(),
-            RecordInfo::of::<entity::restock::Model>(),
-            RecordInfo::of::<entity::transfer::Model>(),
-            RecordInfo::of::<entity::transfer_line::Model>(),
-            RecordInfo::of::<entity::count::Model>(),
-            RecordInfo::of::<entity::count_line::Model>(),
-            RecordInfo::of::<entity::lot::Model>(),
-            RecordInfo::of::<entity::serial::Model>(),
-            RecordInfo::of::<entity::supplier::Model>(),
-            RecordInfo::of::<entity::purchase_order::Model>(),
-            RecordInfo::of::<entity::purchase_order_line::Model>(),
-            RecordInfo::of::<entity::receipt::Model>(),
-            RecordInfo::of::<entity::receipt_line::Model>(),
-            RecordInfo::of::<entity::supplier_return::Model>(),
-            RecordInfo::of::<entity::supplier_return_line::Model>(),
-            RecordInfo::of::<entity::preorder_counter::Model>(),
-            RecordInfo::of::<entity::restock_alert::Model>(),
-            RecordInfo::of::<entity::line_release::Model>(),
-        ])
+        .records(entity::records())
         .permissions(permissions::all())
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .features(service::features())
         .limits([service::WAREHOUSES_LIMIT])
         .relocation(relocation::relocation())
+        .cross_tenant(cross_tenant::ALL)
         .org_settings([lots::EXPIRING_DAYS])
         .reason_lists(levels::reason_lists())
         .tenant_settings([config::RESTOCK_CONFIRM_LINK])
@@ -119,12 +94,10 @@ impl Module for InventoryModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self.config.clone().unwrap_or_default();
-        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
             outbox: context.kernel()?,
             entitlements: context.kernel()?,
-            databases: databases.clone(),
+            tenants: context.kernel()?,
             // `catalog` đăng ký trước `inventory` và là bắt buộc: tồn là của biến thể.
             catalog: context.require::<dyn autoxide_catalog::api::Catalog>()?,
             // `organizations` không bắt buộc: thiếu thì không kiểm loại nút kho.
@@ -162,8 +135,8 @@ impl Module for InventoryModule {
         for job in contract::registrations(&service) {
             context.job(job)?;
         }
-        context.task(verify::task(service.clone(), databases.clone()))?;
-        context.check(verify::check(service.clone(), databases))?;
+        context.task(verify::task(service.clone()))?;
+        context.check(verify::check(service.clone()))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         // `Arc<InventoryService>` tự đổi thành `Arc<dyn Inventory>`: module khác chỉ thấy trait.

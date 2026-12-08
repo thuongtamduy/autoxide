@@ -83,6 +83,14 @@ impl CustomersService {
     ) -> Result<(), Error> {
         let (row, found) = self.manual_target(tenant, principal, group_id, profile_id).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: kiểm lại theo luật ghi trong transaction (nút đang khoá, độ sâu `own`).
+        principal
+            .require_write_at(
+                &transaction,
+                &SEGMENTS_MANAGE,
+                OrgTarget::unowned(OrgId::from_uuid(row.org_id)),
+            )
+            .await?;
         let inserted = insert_member(&transaction, tenant, row.id, profile_id, MANUAL).await?;
         if inserted {
             self.membership_event(
@@ -109,6 +117,14 @@ impl CustomersService {
     ) -> Result<(), Error> {
         let (row, found) = self.manual_target(tenant, principal, group_id, profile_id).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh ghi: kiểm lại theo luật ghi trong transaction (nút đang khoá, độ sâu `own`).
+        principal
+            .require_write_at(
+                &transaction,
+                &SEGMENTS_MANAGE,
+                OrgTarget::unowned(OrgId::from_uuid(row.org_id)),
+            )
+            .await?;
         let removed = transaction
             .delete::<group_member::Model>()
             .filter(group_member::Model::GROUP_ID.eq(row.id))
@@ -146,7 +162,7 @@ impl CustomersService {
             .await?
             .ok_or_else(errors::group_not_found)?;
         principal
-            .require_at(&read, &SEGMENTS_MANAGE, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, &SEGMENTS_MANAGE, OrgTarget::unowned(OrgId::from_uuid(row.org_id)))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::group_not_found() } else { error }
@@ -534,10 +550,10 @@ struct NightlyJob(Arc<CustomersService>);
 impl JobHandler for NightlyJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         // Lịch chạy theo database (không có khách): quét nhóm quy tắc của mọi khách trong database.
-        let sweep =
-            job.all_tenants("customer rule groups to re-evaluate, every tenant of the database");
+        // Đọc bản vừa commit (`read_latest`): danh sách nhóm này dẫn tới lệnh ghi (thành viên của nhóm).
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::EVALUATE_GROUPS)?;
         let rows: Vec<(TenantKey, Uuid)> = sweep
-            .read()
+            .read_latest()
             .find::<group::Model>()
             .filter(group::Model::KIND.eq(RULE.to_owned()))
             .select((group::Model::TENANT_ID, group::Model::ID))
@@ -546,7 +562,14 @@ impl JobHandler for NightlyJob {
             .await?;
         for (tenant_id, group_id) in rows {
             let tenant_id = tenant_id.as_uuid();
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self
+                .0
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant_id),
+                    &crate::cross_tenant::EVALUATE_GROUPS,
+                )
+                .await?;
             if let Err(error) = self.0.evaluate_group(&tenant, group_id).await {
                 tracing::warn!(tenant_id = %tenant_id, group_id = %group_id, error = %error, "customer group evaluation failed");
             }

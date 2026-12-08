@@ -141,9 +141,10 @@ impl InventoryService {
     /// Trả chỗ giữ `held` quá hạn trên database của `all` (mọi khách), tối đa `EXPIRE_BATCH` một lượt;
     /// mỗi chỗ một transaction (của đúng khách, qua `tenant.db()`).
     pub(crate) async fn expire_due(&self, all: AllTenants<'_>) -> Result<u64, Error> {
-        // Quét mọi khách của database: job lịch chạy một lần cho cả database.
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database. Đọc bản vừa commit (`read_latest`):
+        // danh sách này dẫn tới lệnh ghi.
         let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = all
-            .read()
+            .read_latest()
             .find::<reservation::Model>()
             .filter(reservation::Model::STATUS.eq(ReservationStatus::Held.as_str().to_owned()))
             .filter(reservation::Model::EXPIRES_AT.lte(Some(now())))
@@ -154,7 +155,13 @@ impl InventoryService {
             .await?;
         let mut expired = 0;
         for (tenant, order) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let tenant = self
+                .tenants
+                .open_other_tenant(
+                    TenantId::from_uuid(tenant.as_uuid()),
+                    &crate::cross_tenant::EXPIRE_RESERVATIONS,
+                )
+                .await?;
             match self.release(&tenant, order, ReleaseReason::Expired, &Actor::system()).await {
                 Ok(Some(found)) if found.status == ReservationStatus::Expired => expired += 1,
                 Ok(_) => {}
@@ -253,7 +260,8 @@ struct ExpireLots(Arc<InventoryService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireLots {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_lots(job.all_tenants("inventory lot expiry")).await.map(|_| ())
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::EXPIRE_LOTS)?;
+        self.0.expire_lots(sweep).await.map(|_| ())
     }
 }
 
@@ -262,7 +270,8 @@ struct ExpireReservations(Arc<InventoryService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireReservations {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_due(job.all_tenants("inventory reservation expiry")).await.map(|_| ())
+        let sweep = job.sweep_all_tenants(&crate::cross_tenant::EXPIRE_RESERVATIONS)?;
+        self.0.expire_due(sweep).await.map(|_| ())
     }
 }
 

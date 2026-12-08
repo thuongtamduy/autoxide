@@ -87,7 +87,7 @@ pub(crate) async fn list_customers(
     Query(query): Query<CustomerQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CustomerResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let filter = query.filter()?;
     let page = service.list(&tenant, &principal, &filter, &PageRequest::try_from(page)?).await?;
     try_page(page, CustomerResponse::new)
@@ -138,7 +138,7 @@ pub(crate) async fn register_customer(
     principal: Principal,
     ValidJson(input): ValidJson<RegisterRequest>,
 ) -> Result<Created<CustomerResponse>, Error> {
-    principal.require(&MANAGE)?;
+    principal.may_attempt(&MANAGE)?;
     let registration = Registration {
         phone: input.phone,
         org_id: input.org_id,
@@ -179,7 +179,7 @@ pub(crate) async fn get_customer(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<CustomerResponse>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let row = service.get(&tenant, &principal, id).await?;
     Ok(Tagged { version: row.updated_at, data: CustomerResponse::new(row)? })
 }
@@ -227,7 +227,7 @@ pub(crate) async fn update_customer(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateRequest>,
 ) -> Result<Tagged<CustomerResponse>, Error> {
-    principal.require(&MANAGE)?;
+    principal.may_attempt(&MANAGE)?;
     let details = Details {
         full_name: input.full_name,
         email: input.email,
@@ -271,7 +271,7 @@ pub(crate) async fn reveal_contact(
     Path(id): Path<Uuid>,
     Query(query): Query<RevealQuery>,
 ) -> Result<Data<CustomerContact>, Error> {
-    principal.require(&CONTACT_REVEAL)?;
+    principal.may_attempt(&CONTACT_REVEAL)?;
     let contact = service.reveal_contact(&tenant, &principal, id, query.reason).await?;
     Ok(Data { data: CustomerContact { phone: contact.phone, email: contact.email } })
 }
@@ -301,7 +301,7 @@ pub(crate) async fn list_customer_orders(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<CustomerOrder>, Error> {
-    principal.require(&READ)?;
+    principal.may_attempt(&READ)?;
     let page = service.orders_of(&tenant, &principal, id, &PageRequest::try_from(page)?).await?;
     try_page(page, CustomerOrder::new)
 }

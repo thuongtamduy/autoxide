@@ -1,6 +1,6 @@
 //! Job theo lịch của điểm thưởng (bước 47 mục 3, 6). Lịch chạy theo database (không có khách): mỗi
-//! job tìm khách có việc trong database đó rồi mở ngữ cảnh khách (`DatabaseRegistry::tenant`) trước
-//! khi gọi service. Mọi việc đổi có điều kiện: hai worker cùng chạy không làm hai lần.
+//! job tìm khách có việc trong database đó rồi mở ngữ cảnh khách (`TenantDirectory::open_other_tenant`, với lý do
+//! của lịch khai ở `cross_tenant`) trước khi gọi service. Mọi việc đổi có điều kiện: hai worker cùng chạy không làm hai lần.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -9,8 +9,9 @@ use std::time::Duration;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext, TenantId};
 
+use crate::cross_tenant;
 use crate::entity::{
     gift_card, loyalty_rule, point_hold, voucher_program, wishlist_alert_batch,
     wishlist_alert_queue,
@@ -40,27 +41,51 @@ pub(crate) fn registrations(service: &Arc<CustomersService>) -> Vec<JobRegistrat
         ),
         JobRegistration::new(
             EXPIRE_POINTS,
-            Arc::new(Sweep { service: service.clone(), kind: EXPIRE_POINTS }),
+            Arc::new(Sweep {
+                service: service.clone(),
+                kind: EXPIRE_POINTS,
+                reason: cross_tenant::EXPIRE_POINTS,
+            }),
         ),
         JobRegistration::new(
             RELEASE_EXPIRED_HOLDS,
-            Arc::new(Sweep { service: service.clone(), kind: RELEASE_EXPIRED_HOLDS }),
+            Arc::new(Sweep {
+                service: service.clone(),
+                kind: RELEASE_EXPIRED_HOLDS,
+                reason: cross_tenant::RELEASE_EXPIRED_HOLDS,
+            }),
         ),
         JobRegistration::new(
             EVALUATE_TIERS,
-            Arc::new(Sweep { service: service.clone(), kind: EVALUATE_TIERS }),
+            Arc::new(Sweep {
+                service: service.clone(),
+                kind: EVALUATE_TIERS,
+                reason: cross_tenant::EVALUATE_TIERS,
+            }),
         ),
         JobRegistration::new(
             STORED_VALUE_SWEEP,
-            Arc::new(Sweep { service: service.clone(), kind: STORED_VALUE_SWEEP }),
+            Arc::new(Sweep {
+                service: service.clone(),
+                kind: STORED_VALUE_SWEEP,
+                reason: cross_tenant::STORED_VALUE_SWEEP,
+            }),
         ),
         JobRegistration::new(
             SEND_WISHLIST_ALERTS,
-            Arc::new(Sweep { service: service.clone(), kind: SEND_WISHLIST_ALERTS }),
+            Arc::new(Sweep {
+                service: service.clone(),
+                kind: SEND_WISHLIST_ALERTS,
+                reason: cross_tenant::SEND_WISHLIST_ALERTS,
+            }),
         ),
         JobRegistration::new(
             BIRTHDAY_VOUCHERS,
-            Arc::new(Sweep { service: service.clone(), kind: BIRTHDAY_VOUCHERS }),
+            Arc::new(Sweep {
+                service: service.clone(),
+                kind: BIRTHDAY_VOUCHERS,
+                reason: cross_tenant::BIRTHDAY_VOUCHERS,
+            }),
         ),
     ]
 }
@@ -88,6 +113,8 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 struct Sweep {
     service: Arc<CustomersService>,
     kind: &'static str,
+    /// Lý do xuyên khách của lịch: cùng một lý do cho lượt quét và cho việc mở khách tìm được.
+    reason: CrossTenant,
 }
 
 impl Sweep {
@@ -95,8 +122,9 @@ impl Sweep {
     async fn tenants(&self, job: &JobContext) -> Result<Vec<TenantId>, Error> {
         // Lịch chạy theo database (không có khách): đọc `tenant_id` trên mọi khách của database để
         // tìm khách có việc, rồi mỗi khách chạy qua ngữ cảnh khách của nó.
-        let sweep = job.all_tenants("customers sweep: find the tenants with scheduled work");
-        let read = sweep.read();
+        // Đọc bản vừa commit (`read_latest`): danh sách khách này quyết định khách nào được làm việc ghi.
+        let sweep = job.sweep_all_tenants(&self.reason)?;
+        let read = sweep.read_latest();
         let rows: Vec<TenantKey> = match self.kind {
             RELEASE_EXPIRED_HOLDS => read
                 .find::<point_hold::Model>()
@@ -194,7 +222,7 @@ impl JobHandler for Sweep {
             return Ok(());
         }
         for id in self.tenants(job).await? {
-            let tenant = self.service.databases.tenant(id).await?;
+            let tenant = self.service.tenants.open_other_tenant(id, &self.reason).await?;
             match self.run_for(&tenant).await {
                 Ok(done) if done > 0 => {
                     tracing::info!(tenant_id = %id.as_uuid(), job = self.kind, done, "customers sweep");

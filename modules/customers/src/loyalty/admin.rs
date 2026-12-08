@@ -114,7 +114,7 @@ impl CustomersService {
             .require_at(
                 &tenant.db().read(),
                 permission,
-                OrgTarget::new(autoxide_kernel::tenancy::root_of(tenant.id()), None),
+                OrgTarget::unowned(autoxide_kernel::tenancy::root_of(tenant.id())),
             )
             .await
     }
@@ -397,7 +397,7 @@ impl CustomersService {
         let db = tenant.db();
         let read = db.read();
         principal
-            .require_at(&read, &LOYALTY_ADJUST, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, &LOYALTY_ADJUST, OrgTarget::unowned(OrgId::from_uuid(row.org_id)))
             .await?;
         let mut problems = Vec::new();
         // Có trần: `-points` và điểm × giá trị điểm không được tràn `i64` (PT-5).
@@ -431,6 +431,14 @@ impl CustomersService {
             )
         })?;
         let transaction = db.begin_write().await?;
+        // Lệnh ghi: kiểm lại theo luật ghi trong transaction (nút của hồ sơ đang khoá, độ sâu `own`).
+        principal
+            .require_write_at(
+                &transaction,
+                &LOYALTY_ADJUST,
+                OrgTarget::unowned(OrgId::from_uuid(row.org_id)),
+            )
+            .await?;
         // Khoá dòng số dư của hồ sơ rồi mới xét "đã làm" trên chính transaction ghi: hai lần gửi cùng lúc một lệnh
         // (bấm hai lần, client gửi lại) nối đuôi nhau, lần sau thấy dòng sổ lần trước vừa ghi. Xét ngoài transaction
         // thì cả hai cùng "chưa làm" và trừ hai lần (mỗi lần tiêu một lô khác nên khoá duy nhất của sổ không chặn).
