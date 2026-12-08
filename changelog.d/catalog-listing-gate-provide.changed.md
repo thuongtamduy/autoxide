@@ -1,0 +1,1 @@
+- Module `catalog`: `CatalogExtensions` and `set_listing_gate` are removed. A module that gates listing now publishes `dyn ListingGate` with `context.provide`, and `catalog` reads it late (`context.later`), so a marketplace module that holds `catalog` no longer makes a reference cycle that keeps the runtime alive after close.

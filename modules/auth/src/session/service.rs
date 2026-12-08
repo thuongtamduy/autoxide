@@ -40,7 +40,7 @@ use crate::events;
 use crate::mfa::MfaService;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 
 mod devices;
@@ -106,7 +106,7 @@ pub(crate) struct SessionService {
     mfa: Arc<MfaService>,
     outbox: Outbox,
     /// Sổ database: tìm khách ghi trong refresh token / `mfa_token`.
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
     /// Thời hạn phiên theo khách (`auth.session_days`, chỉ ngắn hơn `refresh_token_ttl`).
     policy: crate::policy::TenantPolicy,
 }
@@ -139,7 +139,7 @@ impl SessionService {
         throttle: LoginThrottle,
         mfa: Arc<MfaService>,
         outbox: Outbox,
-        databases: DatabaseRegistry,
+        tenants: TenantDirectory,
     ) -> Result<Self, Error> {
         let refresh_token_ttl = Duration::from_std(refresh_token_ttl);
         Ok(SessionService {
@@ -149,7 +149,7 @@ impl SessionService {
             throttle,
             mfa,
             outbox,
-            databases,
+            tenants,
             policy: crate::policy::TenantPolicy::default(),
         })
     }
@@ -413,7 +413,7 @@ impl SessionService {
         code: &str,
         user_agent: Option<&str>,
     ) -> Result<(TenantContext, Tokens), Error> {
-        let Some((tenant, raw)) = token::resolve(&self.databases, request, mfa_token).await? else {
+        let Some((tenant, raw)) = token::resolve(&self.tenants, request, mfa_token).await? else {
             return Err(challenge::invalid_mfa_token());
         };
         let tokens = self.complete_mfa_in(&tenant, raw, code, user_agent).await?;

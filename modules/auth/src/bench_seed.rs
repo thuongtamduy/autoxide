@@ -13,7 +13,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -26,28 +26,31 @@ pub(crate) const BENCH_PASSWORD: &str = "correct horse battery staple";
 /// Khoá trong file ID.
 pub(crate) const IDS_KEY: &str = bench_seed::USERS_KEY;
 
-pub(crate) fn task(databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(tenants: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
             "Make `count` made-up users (default 5000) for load tests, all with the password \
              `correct horse battery staple`, and write their ids to the `ids` file. Refuses to run \
              unless the customer has at most one user.",
-            Arc::new(Seed { databases }),
+            Arc::new(Seed { tenants }),
         ),
         Task::argument,
     )
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 5_000)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = self
+            .tenants
+            .open_tenant_by_slug(&args.tenant, &crate::cross_tenant::BENCH_SEED)
+            .await?;
         let existing = tenant.db().read().find::<UserRow>().count().await?;
         if existing > 1 {
             return Err(bench_seed::refused(&format!(
@@ -99,7 +102,6 @@ fn now() -> Timestamp {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
     use autoxide_testkit::TestDatabase;
     use autoxide_testkit::bench_seed::CONFIRM;
 
@@ -110,7 +112,8 @@ mod tests {
         TestDatabase::run(async |test| {
             let database = crate::testing::database(test).await;
             let ids = std::env::temp_dir().join(format!("autoxide-bench-{}.json", Uuid::now_v7()));
-            let task = task(DatabaseRegistry::single(database.clone()));
+            let task =
+                task(autoxide_testkit::tenant_directory(&database, &crate::testing::manifest()));
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=1500".to_owned(),

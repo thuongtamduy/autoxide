@@ -27,8 +27,8 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::{
-    BundleComponent, Catalog, CatalogExtensions, DisplayPrices, FloorAction, PriceFloor,
-    PriceQuery, PriceSnapshot, ProductKind, ProductStatus, SaleMode, VariantSnapshot,
+    BundleComponent, Catalog, DisplayPrices, FloorAction, PriceFloor, PriceQuery, PriceSnapshot,
+    ProductKind, ProductStatus, SaleMode, VariantSnapshot,
 };
 
 #[derive(Default)]
@@ -41,8 +41,7 @@ struct State {
     bundles: HashMap<Uuid, Vec<BundleComponent>>,
 }
 
-/// Fake catalog. Publish it with `TestApp::builder(…).provide::<dyn Catalog>(catalog.clone())` (and
-/// `provide::<dyn CatalogExtensions>` when the module under test plugs in a listing gate).
+/// Fake catalog. Publish it with `TestApp::builder(…).provide::<dyn Catalog>(catalog.clone())`.
 #[derive(Default)]
 pub struct FakeCatalog {
     state: Mutex<State>,
@@ -295,5 +294,3 @@ impl Catalog for FakeCatalog {
             .collect())
     }
 }
-
-impl CatalogExtensions for FakeCatalog {}

@@ -204,11 +204,11 @@ effect just before a time — for "price before the discount"), `price_floors` a
 Every call takes at most 500 ids and runs a fixed number of queries. Events are listed in
 `autoxide_catalog::api::events`.
 
-A module registered after `catalog` plugs in through `dyn CatalogExtensions`: a promotions module gives
-the public lists their automatic sale prices with `set_sale_price_source` (a `SalePriceSource`), and
-emits `promotions.automatic_prices_changed` (`after.variant_ids`) when they change. A marketplace
-module can refuse to put a product on sale with `set_listing_gate` (a `ListingGate`); the status
-change then answers 422 `catalog.listing_denied`.
+A module registered after `catalog` plugs in by publishing a trait with `context.provide`; `catalog`
+reads it late. A promotions module publishes `dyn SalePriceSource` to give the public lists their
+automatic sale prices, and emits `promotions.automatic_prices_changed` (`after.variant_ids`) when they
+change. A marketplace module can refuse to put a product on sale by publishing `dyn ListingGate`
+(only one); the status change then answers 422 `catalog.listing_denied`.
 
 `catalog.display_price_changed` tells when the public price of a product on a website changes (the
 automatic sale price when there is one, otherwise the lowest variant price; `null` when it is not on

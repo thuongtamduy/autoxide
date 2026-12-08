@@ -51,7 +51,9 @@ impl RoleService {
                 }
             })
             .collect();
-        principal_from_rows(tenant, user_id, &rows, &self.catalog, None, Potential::Yes).await
+        let read = tenant.db().read();
+        principal_from_rows(&read, tenant, user_id, &rows, &self.catalog, None, Potential::Yes)
+            .await
     }
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
@@ -104,6 +106,21 @@ impl RoleService {
         Ok(found.map(|(_, principal, _)| principal))
     }
 
+    /// Như [`Self::user_principal`] (`facts` `None`) / [`Self::user_principal_at`], đọc bản vừa commit
+    /// (`read_latest`) thay vì bản sao có thể trễ: cho quyền của việc chạy thay người dùng ngoài request (job nền,
+    /// luật tự động) — khoá tài khoản, gỡ role, gỡ MFA ngay trước khi job chạy phải có hiệu lực ở chính lần chạy đó.
+    /// Đường nóng của request giữ `read()`.
+    pub(crate) async fn latest_user_principal(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        facts: Option<&RequestFacts>,
+    ) -> Result<Option<(User, Principal)>, Error> {
+        let latest = tenant.db().read_latest();
+        let found = self.user_principal_on(&latest, tenant, user_id, None, facts, false).await?;
+        Ok(found.map(|(user, principal, _)| (user, principal)))
+    }
+
     async fn user_principal_in(
         &self,
         tenant: &TenantContext,
@@ -122,9 +139,23 @@ impl RoleService {
         facts: Option<&RequestFacts>,
         lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
+        let read = tenant.db().read();
+        self.user_principal_on(&read, tenant, user_id, session, facts, lasting).await
+    }
+
+    // Câu chung của mọi biến thể, trên `read`: bản sao (`read()`, đường nóng) hay bản vừa commit (`read_latest()`).
+    // Generic theo handle: hai kiểu handle khác nhau (`Read` / `Latest`), cùng trait `Handle`, nên viết một lần.
+    async fn user_principal_on<H: Handle<Access = InTenant>>(
+        &self,
+        read: &H,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        session: Option<Uuid>,
+        facts: Option<&RequestFacts>,
+        lasting: bool,
+    ) -> Result<Option<(User, Principal, bool)>, Error> {
         use crate::session::entity::RefreshTokenRow;
         use autoxide_kernel::db::Expr;
-        let read = tenant.db().read();
         // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi. Đăng xuất thu hồi cả họ; đổi mật khẩu, khoá
         // tài khoản thu hồi token chưa dùng của mọi họ. Index một phần `auth_refresh_token_live_idx` (tenant_id, family_id).
         // Viết thành "khách của dòng nằm trong khách của các token còn sống của họ" (cùng nghĩa với `EXISTS`): cờ
@@ -194,7 +225,7 @@ impl RoleService {
             rows.retain(|row| row.effect.as_deref() == Some(DENY) || row.eligible != Some(true));
         }
         let principal =
-            principal_from_rows(tenant, user_id, &rows, &self.catalog, facts, Potential::No)
+            principal_from_rows(read, tenant, user_id, &rows, &self.catalog, facts, Potential::No)
                 .await?;
         Ok(Some((user, principal, live)))
     }
@@ -326,7 +357,10 @@ pub(super) struct GrantRow {
 ///
 /// `facts`: địa chỉ và thời điểm của request đang xác thực — membership có điều kiện không thoả thì permission
 /// CẤP của nó bị bỏ (permission cấm vẫn áp). `None` (ngoài request): điều kiện coi như thoả.
-pub(super) async fn principal_from_rows(
+///
+/// `read`: handle đọc của khách (bản sao hay bản vừa commit), cho câu đọc MFA khi có role bắt buộc MFA.
+pub(super) async fn principal_from_rows<H: Handle<Access = InTenant>>(
+    read: &H,
     tenant: &TenantContext,
     user_id: Uuid,
     rows: &[GrantRow],
@@ -338,7 +372,7 @@ pub(super) async fn principal_from_rows(
     // nóng của mọi người khác giữ một câu.
     let mut has_mfa = None;
     if potential == Potential::No && rows.iter().any(|row| row.requires_mfa == Some(true)) {
-        has_mfa = Some(has_second_factor(tenant, user_id).await?);
+        has_mfa = Some(has_second_factor(read, user_id).await?);
     }
     // Membership đủ điều kiện (bước 54 P6): chỉ khi có mới đọc lần kích hoạt đang có hiệu lực — đường nóng của
     // người khác giữ một câu.
@@ -488,7 +522,7 @@ pub(crate) async fn roles_blocked_by_mfa(
         .into_iter()
         .map(|row| row.id)
         .collect();
-    if strict.is_empty() || has_second_factor(tenant, user_id).await? {
+    if strict.is_empty() || has_second_factor(&tenant.db().read(), user_id).await? {
         return Ok(std::collections::HashSet::new());
     }
     Ok(strict)
@@ -541,13 +575,12 @@ pub(crate) fn passkey_required_error() -> Error {
 }
 
 /// Tài khoản `user_id` đã bật MFA: TOTP đã xác nhận, hay có ít nhất một passkey.
-pub(crate) async fn has_second_factor(
-    tenant: &TenantContext,
+pub(crate) async fn has_second_factor<H: Handle<Access = InTenant>>(
+    read: &H,
     user_id: Uuid,
 ) -> Result<bool, Error> {
     use crate::mfa::entity::TotpRow;
     use crate::passkey::entity::PasskeyRow;
-    let read = tenant.db().read();
     let totp = read
         .find::<TotpRow>()
         .filter(TotpRow::USER_ID.eq(user_id))

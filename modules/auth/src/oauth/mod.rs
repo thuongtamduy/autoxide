@@ -31,7 +31,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::http::Reply;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde_json::{Map, Value, json};
 
 pub(crate) use self::clients::{
@@ -69,7 +69,7 @@ pub(crate) struct OAuthService {
     pub config: OAuthConfig,
     /// Issuer: public URL dạng chuẩn, không path (giống hệt ở metadata, PRM và `iss`).
     pub issuer: String,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     pub roles: Arc<RoleService>,
     pub guardrails: Arc<GuardrailService>,
     pub catalog: PermissionCatalog,
@@ -82,7 +82,7 @@ impl OAuthService {
     pub(crate) fn enabled(
         config: Option<OAuthConfig>,
         public_url: Option<&str>,
-        databases: DatabaseRegistry,
+        tenants: TenantDirectory,
         roles: Arc<RoleService>,
         guardrails: Arc<GuardrailService>,
         catalog: PermissionCatalog,
@@ -100,7 +100,7 @@ impl OAuthService {
         Ok(Some(OAuthService {
             config,
             issuer,
-            databases,
+            tenants,
             roles,
             guardrails,
             catalog,
@@ -111,7 +111,7 @@ impl OAuthService {
 
     /// Khách của issuer (nền tảng): nơi lưu client đăng ký động và yêu cầu uỷ quyền đang chờ.
     pub(crate) async fn platform(&self) -> Result<TenantContext, Error> {
-        self.databases.tenant(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT).await
+        self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)
     }
 
     /// `POST /oauth/register` (RFC 7591): hạn mức theo địa chỉ, rồi lưu client.

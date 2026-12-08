@@ -795,7 +795,7 @@ impl CatalogService {
         // Mô hình kinh doanh đọc trước (cài đặt có bộ nhớ đệm): khách không phải sàn và không có điều kiện
         // mở bán cắm vào thì không đọc sản phẩm.
         let marketplace = self.is_marketplace(tenant).await?;
-        let gate = self.listing_gate.get();
+        let gate = self.listing_gate.get()?;
         if !marketplace && gate.is_none() {
             return Ok(());
         }

@@ -17,7 +17,7 @@ use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
@@ -99,7 +99,7 @@ pub(crate) struct PasswordResets {
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// Sổ database: tìm khách ghi trong token của link.
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 impl PasswordResets {
@@ -181,7 +181,7 @@ impl PasswordResets {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let Some((tenant, token)) = crate::token::resolve(&self.databases, request, token).await?
+        let Some((tenant, token)) = crate::token::resolve(&self.tenants, request, token).await?
         else {
             return Err(invalid_token().with_reason(TokenRejection::Unknown.as_str()));
         };
@@ -452,7 +452,7 @@ mod tests {
                 outbox: services.resets.outbox.clone(),
                 links: autoxide_kernel::unstable::tenancy::SiteLinks::new(settings.clone()),
                 url: Some("https://www.example.com/reset?token={token}".to_owned()),
-                databases: services.resets.databases.clone(),
+                tenants: services.resets.tenants.clone(),
             };
             let job = |email: &str| ResetJob {
                 email: email.to_owned(),

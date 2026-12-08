@@ -26,8 +26,9 @@ fn links(services: &Services, enabled: bool) -> LoginLinks {
         links: Default::default(),
         url: None,
         minutes: 15,
-        databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
-            services.database.clone(),
+        tenants: autoxide_testkit::tenant_directory(
+            &services.database,
+            &crate::testing::manifest(),
         ),
     }
 }

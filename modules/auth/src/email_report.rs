@@ -172,7 +172,7 @@ impl EmailVerifications {
         token: &str,
         language: Language,
     ) -> Result<(), Error> {
-        let Some((tenant, token)) = crate::token::resolve(&self.databases, request, token).await?
+        let Some((tenant, token)) = crate::token::resolve(&self.tenants, request, token).await?
         else {
             return Err(invalid_report_token().with_reason(TokenRejection::Unknown.as_str()));
         };

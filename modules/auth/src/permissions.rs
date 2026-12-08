@@ -1,6 +1,6 @@
 //! Permission của module `auth`.
 
-use autoxide_kernel::access::{Permission, Risk};
+use autoxide_kernel::access::{Permission, Risk, ScopedPermission};
 
 pub(crate) const ROLES_READ: Permission = Permission::new(
     "auth.roles.read",
@@ -63,12 +63,11 @@ pub(crate) const CUSTOMERS_MANAGE: Permission = Permission::new(
     "Rename, disable and enable customer accounts of the tenant's shop.",
 );
 
-pub(crate) const INVITATIONS_MANAGE: Permission = Permission::new(
+pub(crate) const INVITATIONS_MANAGE: ScopedPermission = ScopedPermission::new(
     "auth.invitations.manage",
     "Invite people by email to work at the organization units in your scope, with roles whose \
      permissions you have; see, resend and revoke those invitations.",
-)
-.scoped();
+);
 
 pub(crate) const SUPPORT_ACCESS_READ: Permission = Permission::new(
     "auth.support_access.read",
@@ -178,7 +177,7 @@ pub(crate) fn all() -> Vec<Permission> {
         CUSTOMERS_MANAGE,
         DELEGATIONS_READ,
         DELEGATIONS_MANAGE,
-        INVITATIONS_MANAGE,
+        INVITATIONS_MANAGE.permission(),
         SUPPORT_ACCESS_READ,
         SUPPORT_ACCESS_REVOKE,
         SUPPORT_GRANT,

@@ -2,6 +2,17 @@
 # `cross-tenant` của `cargo xtask check` (xtask/src/cross_tenant.rs). Mỗi lý do cho module mở khách khác, quét mọi khách
 # hay mọi database: thêm một dòng ở đây là thay đổi chạm cách ly khách, phải qua kiểm độc lập (CLAUDE.md). Một khoá mỗi
 # dòng; khoá không còn module nào khai thì xoá dòng.
+auth.bench_seed
+auth.cleanup
+auth.credential_tenant
+auth.delegation
+auth.guardrails
+auth.home_tenant
+auth.platform
+auth.role_activations
+auth.sandbox
+auth.seal_totp
+auth.support
 compliance.kyc_pending_attempts
 invoices.poll_submitting
 invoices.purge_expired

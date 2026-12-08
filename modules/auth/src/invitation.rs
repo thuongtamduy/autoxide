@@ -21,7 +21,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
@@ -143,7 +143,7 @@ pub(crate) struct Invitations {
     pub mailer: Arc<dyn Mailer>,
     pub translations: Translations,
     pub outbox: Outbox,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     /// Link theo tên miền của khách (`kernel.public_url`).
     pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
@@ -189,11 +189,7 @@ impl Invitations {
         let read = &tenant.db().read();
         if let Some(actor) = principal {
             actor
-                .require_at(
-                    read,
-                    &INVITATIONS_MANAGE,
-                    OrgTarget::new(OrgId::from_uuid(org_id), None),
-                )
+                .require_at(read, &INVITATIONS_MANAGE, OrgTarget::unowned(OrgId::from_uuid(org_id)))
                 .await?;
             problems.extend(
                 crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
@@ -253,7 +249,7 @@ impl Invitations {
         id: Uuid,
     ) -> Result<Invitation, Error> {
         let row = self.find(tenant, id).await?;
-        let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
         principal
             .require_at(&tenant.db().read(), &INVITATIONS_MANAGE, target)
             .await
@@ -428,7 +424,7 @@ impl Invitations {
         if let Some(problem) = FieldError::blank("token", token) {
             return Err(Error::validation(vec![problem]));
         }
-        let Some((tenant, raw)) = crate::token::resolve(&self.databases, request, token).await?
+        let Some((tenant, raw)) = crate::token::resolve(&self.tenants, request, token).await?
         else {
             return Err(invalid().with_reason(TokenRejection::Unknown.as_str()));
         };
@@ -542,7 +538,7 @@ impl Invitations {
             return Err(refused());
         }
         let read = &tenant.db().read();
-        let target = OrgTarget::new(OrgId::from_uuid(invitation.org_id), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
         }

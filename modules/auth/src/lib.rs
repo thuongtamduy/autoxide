@@ -10,11 +10,15 @@
 
 mod access;
 #[cfg(test)]
+mod activation_sweep_tests;
+#[cfg(test)]
 mod activation_tests;
 pub mod api;
 mod api_key;
 #[cfg(test)]
 mod api_key_scope_tests;
+#[cfg(test)]
+mod background_principal_tests;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
 mod breached;
@@ -25,6 +29,7 @@ mod client_config;
 mod config;
 #[cfg(test)]
 mod credential_key_tests;
+mod cross_tenant;
 mod delegation;
 #[cfg(test)]
 mod delegation_tests;
@@ -156,6 +161,8 @@ impl Module for AuthModule {
         .tenant_settings(tenant_settings())
         .retention(self.retention())
         .permissions(permissions::all())
+        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
         .events(events::all())
         .schedules([
             cleanup::schedule(),
@@ -188,12 +195,12 @@ impl Module for AuthModule {
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
         // Service không giữ database: mỗi hàm nhận khách của request (bước 33).
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
+        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
         let entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle =
             context.kernel()?;
-        let administrator = Arc::new(doctor::Administrator { databases: databases.clone() });
+        let administrator = Arc::new(doctor::Administrator { tenants: tenants.clone() });
         // Chính sách đăng nhập theo khách: đọc cài đặt ở nút gốc qua `organizations`.
         let policy = policy::TenantPolicy::new(
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
@@ -238,7 +245,7 @@ impl Module for AuthModule {
                 throttle,
                 mfa.clone(),
                 outbox.clone(),
-                databases.clone(),
+                tenants.clone(),
             )?
             .with_policy(policy),
         );
@@ -267,7 +274,7 @@ impl Module for AuthModule {
             links: links.clone(),
             url: config.email_verification_url.clone(),
             report_url: config.email_change_report_url.clone(),
-            databases: databases.clone(),
+            tenants: tenants.clone(),
         });
         let roles = Arc::new(
             RoleService::new(context.permissions().clone(), outbox.clone())
@@ -300,22 +307,22 @@ impl Module for AuthModule {
             outbox: outbox.clone(),
             links: links.clone(),
             url: config.password_reset_url.clone(),
-            databases: databases.clone(),
+            tenants: tenants.clone(),
         });
         let delegations = Arc::new(delegation::DelegationService {
-            databases: databases.clone(),
+            tenants: tenants.clone(),
             outbox: outbox.clone(),
             catalog: context.permissions().clone(),
         });
         let support = Arc::new(support::SupportService {
-            databases: databases.clone(),
+            tenants: tenants.clone(),
             outbox: outbox.clone(),
             max_hours: config.support_max_hours,
             catalog: context.permissions().clone(),
             jobs: jobs.clone(),
         });
         let guardrails = Arc::new(guardrail::GuardrailService::new(
-            databases.clone(),
+            tenants.clone(),
             context.kernel::<autoxide_kernel::db::ControlPlane>()?,
             context.permissions().clone(),
             outbox.clone(),
@@ -336,7 +343,7 @@ impl Module for AuthModule {
         let oauth = oauth::OAuthService::enabled(
             oauth_config,
             public_url.as_deref(),
-            databases.clone(),
+            tenants.clone(),
             roles.clone(),
             guardrails.clone(),
             context.permissions().clone(),
@@ -365,7 +372,7 @@ impl Module for AuthModule {
             sessions: sessions.clone(),
             roles: roles.clone(),
             api_keys: api_keys.clone(),
-            databases: databases.clone(),
+            tenants: tenants.clone(),
             delegations: delegations.clone(),
             step_up: step_up::StepUpPolicy {
                 window: autoxide_kernel::time::Duration::from_mins(config.step_up_minutes),
@@ -377,7 +384,7 @@ impl Module for AuthModule {
         context.provide::<dyn api::Users>(users.clone())?;
         // Mail của sandbox chỉ tới nhân viên khách gốc vào được sandbox.
         context.provide::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients>(
-            Arc::new(sandbox::StaffRecipients { databases: databases.clone() }),
+            Arc::new(sandbox::StaffRecipients { tenants: tenants.clone() }),
         )?;
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
         // Tên hiển thị của người dùng cho module khác (vd tên người làm trong audit log).
@@ -428,7 +435,7 @@ impl Module for AuthModule {
             links: links.clone(),
             url: config.login_link_url.clone(),
             minutes: config.login_link_minutes,
-            databases: databases.clone(),
+            tenants: tenants.clone(),
         });
         let oidc = Arc::new(oidc::OidcService {
             enabled: config.oidc,
@@ -442,7 +449,7 @@ impl Module for AuthModule {
             sessions: sessions.clone(),
             outbox: outbox.clone(),
             secrets: secrets.as_ref().clone(),
-            databases: databases.clone(),
+            tenants: tenants.clone(),
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             entitlements: entitlements.clone(),
             self_registration: config.self_registration,
@@ -455,7 +462,7 @@ impl Module for AuthModule {
             mailer: mailer.clone(),
             translations: context.translations().clone(),
             outbox: outbox.clone(),
-            databases: databases.clone(),
+            tenants: tenants.clone(),
             links: links.clone(),
             url: config.invitation_url.clone(),
             days: config.invitation_days,
@@ -464,7 +471,7 @@ impl Module for AuthModule {
         context.provide::<dyn api::Invitations>(invitations.clone())?;
         // Đồng bộ nhân viên qua SCIM (bước 66): khách lấy từ token SCIM qua sổ database.
         let scim = Arc::new(scim::ScimService {
-            databases: databases.clone(),
+            tenants: tenants.clone(),
             outbox: outbox.clone(),
             entitlements: entitlements.clone(),
             users: users.clone(),
@@ -539,7 +546,7 @@ impl AuthModule {
             role::activation::SWEEP,
             Arc::new(role::activation::ActivationSweep {
                 roles: state.roles.clone(),
-                databases: administrator.databases.clone(),
+                tenants: administrator.tenants.clone(),
             }),
         ))?;
         for subscription in
@@ -591,7 +598,7 @@ impl AuthModule {
         ))?;
         // Lệnh sinh dữ liệu đo (bước 39 B1): chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
-        context.task(bench_seed::task(administrator.databases.clone()))?;
+        context.task(bench_seed::task(administrator.tenants.clone()))?;
         // Uỷ quyền vào sandbox (bước 38): nghe event sandbox của kernel; rào quyền theo khách bị xoá.
         for subscription in sandbox::subscriptions() {
             context.subscribe(subscription)?;
