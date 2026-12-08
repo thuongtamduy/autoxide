@@ -154,11 +154,7 @@ impl AutomationDirectory {
         // Tool chỉ cho phiên đăng nhập (vd tạo API key) hay trả secret một lần: quy tắc tự động chạy ngầm, không bao giờ
         // là phiên đăng nhập của người đang ngồi đó (kể cả quy tắc lưu trong một phiên như vậy) — không chạy, nếu không
         // secret sinh ra nằm lại trong nhật ký lần chạy. Nhánh kiểm permission dưới đây bỏ qua tool không đòi permission.
-        // `session_only_for` với một người gọi không phải phiên đăng nhập trả đúng cờ `not_for_api_keys` của tool (Tool
-        // chưa có hàm đọc cờ này; nó nằm ở `mcp.rs`, ngoài phần ops).
-        let not_a_session =
-            Principal::new(uuid::Uuid::nil(), Vec::<String>::new()).via_api_key(uuid::Uuid::nil());
-        if tool.session_only_for(&not_a_session) || tool.is_secret() {
+        if tool.is_not_for_api_keys() || tool.is_secret() {
             return Err(Error::forbidden(
                 "kernel.tool_session_only",
                 "Tool `{tool}` works only for a person signed in with a password, not in an automation rule.",

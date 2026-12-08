@@ -408,6 +408,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "hmac 0.13.0",
+ "libc",
  "reqwest",
  "rust_decimal",
  "sea-orm",

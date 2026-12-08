@@ -498,6 +498,26 @@ async fn backup_tu_sqlite_restore_vao_database_cua_gate() {
             let error = refused.unwrap_err();
             assert!(error.contains("is a symbolic link"), "{linked}: {error}");
         }
+        // `database.sqlite` là FIFO (không ai ghi vào): từ chối ngay, không treo chờ bên ghi.
+        let tampered = scratch.0.join("tampered-fifo");
+        std::fs::create_dir_all(&tampered).unwrap();
+        std::fs::copy(backup.join("backup.json"), tampered.join("backup.json")).unwrap();
+        // Cây `files/` đủ để qua bước đếm file; chỉ `database.sqlite` bị tráo.
+        copy_tree(&backup.join("files"), &tampered.join("files"));
+        let made = std::process::Command::new("mkfifo")
+            .arg(tampered.join("database.sqlite"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let target = format!("sqlite://{}?mode=rwc", scratch.0.join("t-fifo.sqlite").display());
+        let refused = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_restore(settings(&target, &scratch.0.join("files-e")), tampered),
+        )
+        .await
+        .expect("restore must not hang on a FIFO");
+        let error = refused.unwrap_err();
+        assert!(error.contains("not a regular file"), "{error}");
         // Thư mục không phải bản backup: báo rõ.
         let wrong = run_restore(settings(test.url(), &files), scratch.0.clone()).await;
         assert!(wrong.unwrap_err().contains("is not a backup made by `autoxide backup`"));
@@ -781,4 +801,25 @@ async fn file_bi_trao_sau_luc_kiem_khong_vao_kho() {
     let refused = load_all_or_none(storage.clone(), &directory, &inventory).await.unwrap_err();
     assert!(refused.contains("changed while the restore was running"), "{refused}");
     assert!(storage.keys().await.unwrap().is_empty());
+}
+
+/// File bị tráo thành FIFO sau lúc kiểm: mở file của bản backup trả lỗi ngay thay vì chặn chờ bên ghi.
+#[cfg(unix)]
+#[test]
+fn open_regular_tu_choi_fifo_khong_treo() {
+    let scratch = Scratch::new();
+    let fifo = scratch.0.join("fifo");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let path = fifo.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(super::super::backup_checks::open_regular(&path).map(|_| ()));
+    });
+    let result = receiver
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("open_regular must not block on a FIFO");
+    assert!(result.unwrap_err().contains("not a regular file"));
+    let regular = scratch.0.join("regular");
+    std::fs::write(&regular, "x").unwrap();
+    assert!(super::super::backup_checks::open_regular(&regular).is_ok());
 }
