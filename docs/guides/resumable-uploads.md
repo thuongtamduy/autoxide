@@ -15,7 +15,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 ## 1. Start a session
 
-Give the file's name, media type and exact size in bytes. Optionally choose `part_size` (the server picks 8 MiB otherwise, more for a file that would need over 10 000 parts; at most `AUTOXIDE_FILES_SESSION_PART_MAX_BYTES`, 64 MiB by default) and give the SHA-256 of the whole file (64 hex digits, e.g. `sha256sum file`), which is checked when you complete. Every problem is reported at once (`422`). The tenant's storage quota is checked now (`403 limit_exceeded` if the file cannot fit) and again on completion.
+Give the file's name, media type and exact size in bytes. Optionally choose `part_size` (the server picks 8 MiB otherwise, more for a file that would need over 10 000 parts; at most `AUTOXIDE_FILES_SESSION_PART_MAX_BYTES`, 64 MiB by default) and give the SHA-256 of the whole file (64 hex digits, e.g. `sha256sum file`), which is checked when you complete. Every problem is reported at once (`422`). The session holds the whole size in the tenant's storage quota from now on (`403 limit_exceeded` if it cannot fit), until the file is created or the session is cancelled, expires or fails.
 
 This example sends `hello world` (11 bytes) in parts of 6 bytes: part 1 is `hello `, part 2 is `world`.
 
@@ -27,7 +27,7 @@ curl -sS "$API/api/v1/files/upload-sessions" -H "Authorization: Bearer $TOKEN" -
 # save: SESSION=.data.id
 ```
 
-The answer has `part_count` (here 2), `part_size` and `expires_at`. A session that receives no part before `expires_at` is removed with its parts; every part received pushes `expires_at` later (24 hours by default, `AUTOXIDE_FILES_SESSION_HOURS`). Keep the session `id` somewhere that survives a restart of your app.
+The answer has `part_count` (here 2), `part_size` and `expires_at`. A session that receives no part before `expires_at` is removed with its parts; every part received pushes `expires_at` later (24 hours by default, `AUTOXIDE_FILES_SESSION_HOURS`), but never past 7 times that after the session started. Keep the session `id` somewhere that survives a restart of your app.
 
 ## 2. Send the parts
 
@@ -73,30 +73,31 @@ curl -sS -X PUT "$API/api/v1/files/upload-sessions/$SESSION/parts/1?sha256=5e323
 
 ## 4. Complete
 
+Putting a large file together takes a while, so the server does it in the background: completing answers `202` with the session in `status` `completing` (`Location` is the session). The session then takes no more parts and cannot be cancelled.
+
 <!-- example: complete-session -->
 ```bash
 curl -sS -X POST "$API/api/v1/files/upload-sessions/$SESSION/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
-# expect: 201
-# save: FILE=.data.id
+# expect: 202
 ```
 
-- `201` with the new file (the same shape as `POST /api/v1/files`; `Location` is the file). Calling it again answers `200` with the same file, so retrying is safe, also when two calls race: only one file is created.
-- `409 files.upload_session_incomplete`: send the missing parts, then complete again.
-- `422 files.upload_session_mismatch`: the parts put together do not have the SHA-256 you declared. Send the right parts again, or cancel.
-- `403 limit_exceeded`: the tenant's storage quota has no room left; free some up and complete again (the parts are kept until the session expires).
-- `409 files.upload_session_expired`: start a new session.
+Follow the session until it ends (every few seconds; a few GiB take minutes):
 
-The file is now like any other:
-
-<!-- example: download-file -->
+<!-- example: follow-session -->
 ```bash
-curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/files/upload-sessions/$SESSION" -H "Authorization: Bearer $TOKEN"
 # expect: 200
 ```
 
+- `status` `completed`: the file exists; its id is `file_id` (the same as the session's). It is like a file sent with `POST /api/v1/files` (same checks, `files.file_uploaded` event); download it with `GET /api/v1/files/{file_id}/content`.
+- `status` `pending` with `error` `files.upload_session_mismatch`: the parts put together do not have the SHA-256 you declared. Send the right parts again (each replaces the one with its number), then complete again.
+- `status` `failed` (`error` `files.upload_session_failed`): the storage kept failing; the parts were removed. Start a new session.
+
+Calling complete again answers `202` with the session as it stands, without starting the work twice, so retrying is safe. Completing too early answers `409 files.upload_session_incomplete`; an expired session answers `409 files.upload_session_expired`.
+
 ## Cancelling
 
-`DELETE /api/v1/files/upload-sessions/{id}` removes a session that is not completed, and its parts (`204`). A completed session cannot be cancelled (`409 files.upload_session_completed`): delete its file instead.
+`DELETE /api/v1/files/upload-sessions/{id}` removes a session and its parts (`204`) and gives its room in the quota back. A session being completed or completed cannot be cancelled (`409 files.upload_session_completing` / `files.upload_session_completed`): delete the file instead.
 
 ## Who can do what
 
@@ -104,7 +105,7 @@ Starting a session needs `files.upload`. Sending parts, reading, completing and 
 
 ## For AI agents (MCP)
 
-The tools `files.start_upload_session`, `files.upload_part` (the part base64-encoded: choose a small `part_size`), `files.get_upload_session`, `files.list_upload_parts`, `files.complete_upload_session` and `files.cancel_upload_session` do the same, with the same permissions.
+The tools `files.start_upload_session`, `files.upload_part` (the part base64-encoded: choose a small `part_size`), `files.get_upload_session`, `files.list_upload_parts`, `files.complete_upload_session` and `files.cancel_upload_session` do the same, with the same permissions. `files.complete_upload_session` answers with the session in `completing`: call `files.get_upload_session` until it is `completed`.
 
 ## Settings
 
@@ -112,6 +113,6 @@ The tools `files.start_upload_session`, `files.upload_part` (the part base64-enc
 | --- | --- | --- |
 | `AUTOXIDE_FILES_SESSION_MAX_BYTES` | `5368709120` (5 GiB) | Largest file, up to 64 GiB. |
 | `AUTOXIDE_FILES_SESSION_PART_MAX_BYTES` | `67108864` (64 MiB) | Largest part (one request); also mind `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. |
-| `AUTOXIDE_FILES_SESSION_HOURS` | `24` | How long a session waits for its next part (1 to 168). |
+| `AUTOXIDE_FILES_SESSION_HOURS` | `24` | How long a session waits for its next part (1 to 168); a session lives at most 7 times that. |
 
-Parts are kept in the same storage as files, under `files-parts/`, until the session is completed, cancelled or removed. Completing reads the parts back once and writes the file, so plan for about twice the file's size in storage while a session completes.
+Parts are kept in the same storage as files, under `files-parts/`, until the session is completed, cancelled or removed; then a background job deletes them. Completing reads the parts back once and writes the file, so plan for about twice the file's size in storage while a session completes.

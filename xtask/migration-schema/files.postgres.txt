@@ -229,8 +229,10 @@
     column sha256 character varying(64) NULL
     column status character varying(16) NOT NULL
     column file_id uuid NULL
+    column error character varying(64) NULL
     column created_at timestamp with time zone NOT NULL
     column expires_at timestamp with time zone NOT NULL
     column completed_at timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, id)
-    index files_upload_sessions_sweep_idx (status, expires_at)
+    index files_upload_sessions_owner_idx (tenant_id, owner_id, id)
+    index files_upload_sessions_sweep_idx (status, expires_at, id)

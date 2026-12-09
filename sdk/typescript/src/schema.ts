@@ -3410,6 +3410,11 @@ export type Data_UploadSessionResponse = {
     /** Media type of the file it becomes. */
     content_type: string;
     created_at: string;
+    /**
+     * `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
+     * parts and complete again) or `files.upload_session_failed`.
+     */
+    error?: string | null;
     /** The session and its parts are removed if no part arrives before this time (every part moves it later). */
     expires_at: string;
     /** The file the session became once completed. */
@@ -3430,7 +3435,10 @@ export type Data_UploadSessionResponse = {
     sha256?: string | null;
     /** Size of the whole file in bytes. */
     size: number;
-    /** `pending` (takes parts) or `completed` (the file exists: `file_id`). */
+    /**
+     * `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
+     * `file_id`) or `failed` (completing failed for good; start a new session).
+     */
     status: string;
   };
 };
@@ -9719,6 +9727,11 @@ export type UploadSessionResponse = {
   /** Media type of the file it becomes. */
   content_type: string;
   created_at: string;
+  /**
+   * `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
+   * parts and complete again) or `files.upload_session_failed`.
+   */
+  error?: string | null;
   /** The session and its parts are removed if no part arrives before this time (every part moves it later). */
   expires_at: string;
   /** The file the session became once completed. */
@@ -9739,7 +9752,10 @@ export type UploadSessionResponse = {
   sha256?: string | null;
   /** Size of the whole file in bytes. */
   size: number;
-  /** `pending` (takes parts) or `completed` (the file exists: `file_id`). */
+  /**
+   * `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
+   * `file_id`) or `failed` (completing failed for good; start a new session).
+   */
   status: string;
 };
 
@@ -12546,13 +12562,11 @@ export interface paths {
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       responses: {
-        200: Data_FileResponse;
-        201: Data_FileResponse;
+        202: Data_UploadSessionResponse;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
-        422: Problem;
         429: Problem;
         default: Problem;
       };

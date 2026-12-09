@@ -3050,15 +3050,19 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> FileResponse:
+    ) -> UploadSessionResponse:
         """`POST /api/v1/files/upload-sessions/{id}/complete`: Complete an upload session: put the parts together into the file.
 
         Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
-        file is created like `POST /api/v1/files` (same checks, storage quota, event). Calling it again after it
-        succeeded returns the same file with `200`.
+        server puts the parts together in the background (a large file takes a while): the answer is `202` with the
+        session in `status` `completing`, and `Location` points to it. Follow it with
+        `GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
+        `POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
+        `files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
+        complete again) or `failed`. Calling it again answers the same way, without starting it twice.
         """
         return cast(
-            'FileResponse',
+            'UploadSessionResponse',
             self._call('post', '/api/v1/files/upload-sessions/{id}/complete', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -3206,8 +3210,9 @@ class Operations:
         Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
         send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
         you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
-        `POST /api/v1/files/upload-sessions/{id}/complete`. The tenant's storage quota is checked now and again on
-        completion. Retry safely with an `Idempotency-Key` header.
+        `POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
+        storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
+        `Idempotency-Key` header.
         """
         return cast(
             'UploadSessionResponse',

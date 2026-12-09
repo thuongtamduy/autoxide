@@ -15,7 +15,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 ## 1. Bắt đầu phiên
 
-Cho biết tên file, loại nội dung và cỡ chính xác theo byte. Có thể chọn `part_size` (không chọn thì máy chủ lấy 8 MiB, lớn hơn với file cần quá 10 000 phần; tối đa `AUTOXIDE_FILES_SESSION_PART_MAX_BYTES`, mặc định 64 MiB) và cho SHA-256 của cả file (64 chữ số hex, vd `sha256sum file`), được kiểm khi hoàn tất. Mọi lỗi báo một lần (`422`). Hạn mức dung lượng của khách được kiểm ngay lúc này (`403 limit_exceeded` nếu file không vừa) và kiểm lại khi hoàn tất.
+Cho biết tên file, loại nội dung và cỡ chính xác theo byte. Có thể chọn `part_size` (không chọn thì máy chủ lấy 8 MiB, lớn hơn với file cần quá 10 000 phần; tối đa `AUTOXIDE_FILES_SESSION_PART_MAX_BYTES`, mặc định 64 MiB) và cho SHA-256 của cả file (64 chữ số hex, vd `sha256sum file`), được kiểm khi hoàn tất. Mọi lỗi báo một lần (`422`). Từ lúc này phiên giữ trọn cỡ file trong hạn mức dung lượng của khách (`403 limit_exceeded` nếu không vừa), tới khi file được tạo hay phiên bị huỷ, hết hạn hoặc hỏng.
 
 Ví dụ gửi `hello world` (11 byte) thành các phần 6 byte: phần 1 là `hello `, phần 2 là `world`.
 
@@ -27,7 +27,7 @@ curl -sS "$API/api/v1/files/upload-sessions" -H "Authorization: Bearer $TOKEN" -
 # save: SESSION=.data.id
 ```
 
-Câu trả lời có `part_count` (ở đây là 2), `part_size` và `expires_at`. Phiên không nhận được phần nào trước `expires_at` bị xoá cùng các phần của nó; mỗi phần nhận được đẩy `expires_at` lùi lại (mặc định 24 giờ, `AUTOXIDE_FILES_SESSION_HOURS`). Hãy giữ `id` của phiên ở chỗ còn lại sau khi ứng dụng khởi động lại.
+Câu trả lời có `part_count` (ở đây là 2), `part_size` và `expires_at`. Phiên không nhận được phần nào trước `expires_at` bị xoá cùng các phần của nó; mỗi phần nhận được đẩy `expires_at` lùi lại (mặc định 24 giờ, `AUTOXIDE_FILES_SESSION_HOURS`), nhưng không bao giờ quá 7 lần chừng đó kể từ lúc bắt đầu phiên. Hãy giữ `id` của phiên ở chỗ còn lại sau khi ứng dụng khởi động lại.
 
 ## 2. Gửi các phần
 
@@ -73,30 +73,31 @@ curl -sS -X PUT "$API/api/v1/files/upload-sessions/$SESSION/parts/1?sha256=5e323
 
 ## 4. Hoàn tất
 
+Ghép một file lớn mất một lúc, nên máy chủ làm việc đó ở nền: hoàn tất trả `202` kèm phiên ở `status` `completing` (`Location` là phiên). Từ lúc đó phiên không nhận phần và không huỷ được.
+
 <!-- example: complete-session -->
 ```bash
 curl -sS -X POST "$API/api/v1/files/upload-sessions/$SESSION/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
-# expect: 201
-# save: FILE=.data.id
+# expect: 202
 ```
 
-- `201` kèm file mới (cùng dạng với `POST /api/v1/files`; `Location` là file). Gọi lại trả `200` với cùng file, nên thử lại an toàn, kể cả khi hai lệnh chạy đua nhau: chỉ một file được tạo.
-- `409 files.upload_session_incomplete`: gửi các phần còn thiếu rồi hoàn tất lại.
-- `422 files.upload_session_mismatch`: các phần ghép lại không có SHA-256 bạn đã khai. Gửi lại đúng các phần, hoặc huỷ.
-- `403 limit_exceeded`: hạn mức dung lượng của khách đã hết chỗ; giải phóng bớt rồi hoàn tất lại (các phần được giữ tới khi phiên hết hạn).
-- `409 files.upload_session_expired`: bắt đầu phiên mới.
+Theo dõi phiên tới khi nó kết thúc (vài giây một lần; vài GiB mất vài phút):
 
-Giờ file giống mọi file khác:
-
-<!-- example: download-file -->
+<!-- example: follow-session -->
 ```bash
-curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/files/upload-sessions/$SESSION" -H "Authorization: Bearer $TOKEN"
 # expect: 200
 ```
 
+- `status` `completed`: file đã có; ID của nó là `file_id` (trùng ID phiên). Nó giống file gửi bằng `POST /api/v1/files` (cùng các bước kiểm, event `files.file_uploaded`); tải về bằng `GET /api/v1/files/{file_id}/content`.
+- `status` `pending` kèm `error` `files.upload_session_mismatch`: các phần ghép lại không có SHA-256 bạn đã khai. Gửi lại đúng các phần (mỗi phần thay phần cùng số), rồi hoàn tất lại.
+- `status` `failed` (`error` `files.upload_session_failed`): nơi lưu lỗi liên tục; các phần đã bị xoá. Bắt đầu phiên mới.
+
+Gọi hoàn tất lần nữa trả `202` với phiên như đang có, không làm việc hai lần, nên thử lại an toàn. Hoàn tất khi còn thiếu phần trả `409 files.upload_session_incomplete`; phiên đã hết hạn trả `409 files.upload_session_expired`.
+
 ## Huỷ
 
-`DELETE /api/v1/files/upload-sessions/{id}` xoá một phiên chưa hoàn tất cùng các phần của nó (`204`). Phiên đã hoàn tất không huỷ được (`409 files.upload_session_completed`): hãy xoá file của nó.
+`DELETE /api/v1/files/upload-sessions/{id}` xoá một phiên cùng các phần của nó (`204`) và trả lại chỗ trong hạn mức. Phiên đang hoàn tất hay đã hoàn tất không huỷ được (`409 files.upload_session_completing` / `files.upload_session_completed`): hãy xoá file.
 
 ## Ai được làm gì
 
@@ -104,7 +105,7 @@ Bắt đầu phiên cần `files.upload`. Gửi phần, xem, hoàn tất và hu�
 
 ## Cho AI agent (MCP)
 
-Các tool `files.start_upload_session`, `files.upload_part` (phần mã hoá base64: chọn `part_size` nhỏ), `files.get_upload_session`, `files.list_upload_parts`, `files.complete_upload_session` và `files.cancel_upload_session` làm đúng việc trên, cùng permission.
+Các tool `files.start_upload_session`, `files.upload_part` (phần mã hoá base64: chọn `part_size` nhỏ), `files.get_upload_session`, `files.list_upload_parts`, `files.complete_upload_session` và `files.cancel_upload_session` làm đúng việc trên, cùng permission. `files.complete_upload_session` trả phiên ở `completing`: gọi `files.get_upload_session` tới khi nó `completed`.
 
 ## Cấu hình
 
@@ -112,6 +113,6 @@ Các tool `files.start_upload_session`, `files.upload_part` (phần mã hoá bas
 | --- | --- | --- |
 | `AUTOXIDE_FILES_SESSION_MAX_BYTES` | `5368709120` (5 GiB) | File lớn nhất, tối đa 64 GiB. |
 | `AUTOXIDE_FILES_SESSION_PART_MAX_BYTES` | `67108864` (64 MiB) | Phần lớn nhất (một request); để ý cả `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. |
-| `AUTOXIDE_FILES_SESSION_HOURS` | `24` | Phiên chờ phần kế tiếp bao lâu (1 đến 168). |
+| `AUTOXIDE_FILES_SESSION_HOURS` | `24` | Phiên chờ phần kế tiếp bao lâu (1 đến 168); một phiên sống tối đa 7 lần chừng đó. |
 
-Các phần nằm cùng nơi lưu với file, dưới `files-parts/`, tới khi phiên hoàn tất, bị huỷ hay bị dọn. Hoàn tất đọc lại các phần một lần rồi ghi file, nên trong lúc hoàn tất cần chừng gấp đôi cỡ file trên nơi lưu.
+Các phần nằm cùng nơi lưu với file, dưới `files-parts/`, tới khi phiên hoàn tất, bị huỷ hay bị dọn; sau đó một job nền xoá chúng. Hoàn tất đọc lại các phần một lần rồi ghi file, nên trong lúc hoàn tất cần chừng gấp đôi cỡ file trên nơi lưu.

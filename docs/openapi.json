@@ -9721,6 +9721,14 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "expires_at": {
                 "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
                 "format": "date-time",
@@ -9789,7 +9797,7 @@
                 "type": "integer"
               },
               "status": {
-                "description": "`pending` (takes parts) or `completed` (the file exists: `file_id`).",
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
                 "example": "pending",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -28315,6 +28323,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "error": {
+            "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "expires_at": {
             "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
             "format": "date-time",
@@ -28383,7 +28399,7 @@
             "type": "integer"
           },
           "status": {
-            "description": "`pending` (takes parts) or `completed` (the file exists: `file_id`).",
+            "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
             "example": "pending",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -49431,7 +49447,7 @@
     },
     "/api/v1/files/upload-sessions": {
       "post": {
-        "description": "Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:\nsend the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if\nyou like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then\n`POST /api/v1/files/upload-sessions/{id}/complete`. The tenant's storage quota is checked now and again on\ncompletion. Retry safely with an `Idempotency-Key` header.",
+        "description": "Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:\nsend the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if\nyou like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then\n`POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's\nstorage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an\n`Idempotency-Key` header.",
         "operationId": "files_start_upload_session",
         "parameters": [
           {
@@ -49626,7 +49642,7 @@
                 }
               }
             },
-            "description": "The session is completed: delete its file instead; code `files.upload_session_completed`."
+            "description": "The session is being completed (code `files.upload_session_completing`) or completed (code `files.upload_session_completed`; delete its file instead)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49747,7 +49763,7 @@
     },
     "/api/v1/files/upload-sessions/{id}/complete": {
       "post": {
-        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The\nfile is created like `POST /api/v1/files` (same checks, storage quota, event). Calling it again after it\nsucceeded returns the same file with `200`.",
+        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The\nserver puts the parts together in the background (a large file takes a while): the answer is `202` with the\nsession in `status` `completing`, and `Location` points to it. Follow it with\n`GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like\n`POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`\n`files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and\ncomplete again) or `failed`. Calling it again answers the same way, without starting it twice.",
         "operationId": "files_complete_upload_session",
         "parameters": [
           {
@@ -49787,28 +49803,18 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_FileResponse"
+                  "$ref": "#/components/schemas/Data_UploadSessionResponse"
                 }
               }
             },
-            "description": "Already completed: the same file."
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_FileResponse"
-                }
-              }
-            },
-            "description": "The file was created.",
+            "description": "Accepted: the session as it stands (`completing`, or `completed` with `file_id` when called again). `Location` is the session.",
             "headers": {
               "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "description": "The upload session to follow.",
                 "schema": {
                   "type": "string"
                 }
@@ -49833,7 +49839,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload` (code `permission_denied`), or the tenant's storage quota has no room for the file (code `limit_exceeded`)."
+            "description": "Missing permission `files.upload`; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -49843,7 +49849,7 @@
                 }
               }
             },
-            "description": "No upload session of yours has this id (code `files.upload_session_not_found`), or its file was deleted since (code `files.file_not_found`)."
+            "description": "No upload session of yours has this id; code `files.upload_session_not_found`."
           },
           "409": {
             "content": {
@@ -49853,17 +49859,7 @@
                 }
               }
             },
-            "description": "Parts are missing (code `files.upload_session_incomplete`, the message names the first), a part was sent again meanwhile (code `files.upload_session_changed`), or the session expired (code `files.upload_session_expired`)."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The parts put together do not have the SHA-256 declared at the start; code `files.upload_session_mismatch`."
+            "description": "Parts are missing (code `files.upload_session_incomplete`, the message names the first), the session expired (code `files.upload_session_expired`), or completing it failed for good (code `files.upload_session_failed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50186,7 +50182,7 @@
                 }
               }
             },
-            "description": "The session is completed (code `files.upload_session_completed`) or expired (code `files.upload_session_expired`)."
+            "description": "The session takes no more parts: it is being completed (code `files.upload_session_completing`), completed (code `files.upload_session_completed`), failed (code `files.upload_session_failed`) or expired (code `files.upload_session_expired`)."
           },
           "413": {
             "content": {

@@ -6121,7 +6121,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Complete an upload session once every part arrived: the parts become one file (the size and type limits and the storage quota apply). Calling it again returns the same file. Same access as `files.get_upload_session`.",
+      "description": "Complete an upload session once every part arrived: the server puts the parts together into one file in the background and answers with the session (`status` `completing`). Call `files.get_upload_session` until `status` is `completed` (the file is `file_id`), `pending` with `error` (fix the parts, complete again) or `failed`. Calling it again does not start it twice. Same access as `files.get_upload_session`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "An upload session to act on.",
@@ -6141,41 +6141,93 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An upload session: where an upload in parts stands.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
-                "example": "application/pdf",
+                "description": "Media type of the file it becomes.",
+                "example": "video/mp4",
                 "type": "string"
               },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
               },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The file the session became once completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
+                "description": "Id of the session.",
                 "format": "uuid",
                 "type": "string"
               },
               "name": {
-                "description": "File name given at upload.",
-                "example": "report.pdf",
+                "description": "Name of the file it becomes.",
+                "example": "video.mp4",
                 "type": "string"
               },
-              "owner_id": {
-                "description": "The user who uploaded the file.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
-                "type": "string"
-              },
-              "size": {
-                "description": "Size in bytes.",
-                "example": 48213,
+              "part_count": {
+                "description": "Number of parts, numbered from 1.",
+                "example": 88,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes; the last part holds the rest.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_bytes": {
+                "description": "Bytes received so far.",
+                "example": 335544320,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_parts": {
+                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
+                "example": 40,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the whole file in bytes.",
+                "example": 734003200,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "example": "pending",
+                "type": "string"
               }
             },
             "required": [
@@ -6183,9 +6235,13 @@
               "name",
               "content_type",
               "size",
-              "sha256",
-              "owner_id",
-              "created_at"
+              "part_size",
+              "part_count",
+              "status",
+              "received_parts",
+              "received_bytes",
+              "created_at",
+              "expires_at"
             ],
             "type": "object"
           }
@@ -6592,6 +6648,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "expires_at": {
                 "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
                 "format": "date-time",
@@ -6658,7 +6721,7 @@
                 "type": "integer"
               },
               "status": {
-                "description": "`pending` (takes parts) or `completed` (the file exists: `file_id`).",
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
                 "example": "pending",
                 "type": "string"
               }
@@ -7132,7 +7195,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Start uploading a file in parts (works whether files are stored on disk or on S3): give its name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts travel as base64) and the SHA-256 of the whole file. Then send every part with `files.upload_part` and finish with `files.complete_upload_session`.",
+      "description": "Start uploading a file in parts (works whether files are stored on disk or on S3): give its name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts travel as base64) and the SHA-256 of the whole file. Then send every part with `files.upload_part` and finish with `files.complete_upload_session`. The tenant's storage quota holds the whole size from now on.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to upload in parts.",
@@ -7193,6 +7256,13 @@
               "created_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "expires_at": {
                 "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
@@ -7260,7 +7330,7 @@
                 "type": "integer"
               },
               "status": {
-                "description": "`pending` (takes parts) or `completed` (the file exists: `file_id`).",
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
                 "example": "pending",
                 "type": "string"
               }

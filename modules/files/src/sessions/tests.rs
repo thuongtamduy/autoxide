@@ -810,3 +810,28 @@ async fn hai_lenh_chong_nhau_den_tan_commit() {
     .await
     .unwrap();
 }
+
+/// Bộ đếm đối soát hạn mức (`StorageCounter`) cộng cỡ của phiên chưa xong với file đã có: chỗ giữ sót được sửa lại
+/// đúng; phiên đã xong chỉ còn tính qua file của nó, phiên huỷ không tính.
+#[tokio::test]
+async fn bo_dem_han_muc_cong_phien_chua_xong() {
+    use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+    TestDatabase::run(async |test| {
+        let (files, _storage, database) = memory(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let counter = crate::service::StorageCounter;
+        let waiting = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
+        let done = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
+        let dropped = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
+        assert_eq!(counter.count(&tenant).await.unwrap(), 33);
+        put_all(&files, &tenant, &ada, done).await;
+        complete(&files, &tenant, &ada, done).await;
+        files.cancel_session(&tenant, &ada, dropped).await.unwrap();
+        assert_eq!(counter.count(&tenant).await.unwrap(), 22);
+        files.cancel_session(&tenant, &ada, waiting).await.unwrap();
+        assert_eq!(counter.count(&tenant).await.unwrap(), 11);
+    })
+    .await
+    .unwrap();
+}

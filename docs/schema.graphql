@@ -5531,8 +5531,12 @@ type Mutation {
 	Complete an upload session: put the parts together into the file.
 	
 	Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
-	file is created like `POST /api/v1/files` (same checks, storage quota, event). Calling it again after it
-	succeeded returns the same file with `200`.
+	server puts the parts together in the background (a large file takes a while): the answer is `202` with the
+	session in `status` `completing`, and `Location` points to it. Follow it with
+	`GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
+	`POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
+	`files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
+	complete again) or `failed`. Calling it again answers the same way, without starting it twice.
 	
 	REST: `POST /api/v1/files/upload-sessions/{id}/complete`. Permission: `files.upload` or `files.manage`.
 	"""
@@ -5545,7 +5549,7 @@ type Mutation {
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!
-	): FileResponse
+	): UploadSessionResponse
 	"""
 	Delete a file.
 	
@@ -5587,8 +5591,9 @@ type Mutation {
 	Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
 	send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
 	you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
-	`POST /api/v1/files/upload-sessions/{id}/complete`. The tenant's storage quota is checked now and again on
-	completion. Retry safely with an `Idempotency-Key` header.
+	`POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
+	storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
+	`Idempotency-Key` header.
 	
 	REST: `POST /api/v1/files/upload-sessions`. Permission: `files.upload`.
 	"""
@@ -16501,6 +16506,11 @@ type UploadSessionResponse {
 	content_type: String
 	created_at: String
 	"""
+	`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
+	parts and complete again) or `files.upload_session_failed`.
+	"""
+	error: String
+	"""
 	The session and its parts are removed if no part arrives before this time (every part moves it later).
 	"""
 	expires_at: String
@@ -16541,7 +16551,8 @@ type UploadSessionResponse {
 	"""
 	size: Int64
 	"""
-	`pending` (takes parts) or `completed` (the file exists: `file_id`).
+	`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
+	`file_id`) or `failed` (completing failed for good; start a new session).
 	"""
 	status: String
 }

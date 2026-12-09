@@ -162,8 +162,9 @@ pub(crate) struct UploadPartQuery {
 /// Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
 /// send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
 /// you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
-/// `POST /api/v1/files/upload-sessions/{id}/complete`. The tenant's storage quota is checked now and again on
-/// completion. Retry safely with an `Idempotency-Key` header.
+/// `POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
+/// storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
+/// `Idempotency-Key` header.
 #[endpoint(
     post,
     path = "/upload-sessions",

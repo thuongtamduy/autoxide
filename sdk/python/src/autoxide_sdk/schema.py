@@ -7645,6 +7645,10 @@ class UploadSessionResponse(TypedDict):
 
     created_at: str
 
+    #: `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
+    #: parts and complete again) or `files.upload_session_failed`.
+    error: NotRequired[str | None]
+
     #: The session and its parts are removed if no part arrives before this time (every part moves it later).
     expires_at: str
 
@@ -7675,7 +7679,8 @@ class UploadSessionResponse(TypedDict):
     #: Size of the whole file in bytes.
     size: int
 
-    #: `pending` (takes parts) or `completed` (the file exists: `file_id`).
+    #: `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
+    #: `file_id`) or `failed` (completing failed for good; start a new session).
     status: str
 
 
