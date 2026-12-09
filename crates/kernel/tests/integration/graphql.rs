@@ -399,8 +399,8 @@ async fn moi_field_goc_dem_nhu_mot_request_rest() {
         let answer = graphql(
             &app,
             "robot",
-            "{ a: kernel_list_record_types { nodes { id } } b: kernel_list_record_types { nodes { id } } \
-             c: kernel_list_record_types { nodes { id } } }",
+            "{ a: kernel_list_record_types { nodes { kind } } b: kernel_list_record_types { nodes { kind } } \
+             c: kernel_list_record_types { nodes { kind } } }",
             json!({}),
         )
         .await;
@@ -426,7 +426,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
 
         let many: String = (0..21)
-            .map(|index| format!("f{index}: kernel_list_record_types {{ nodes {{ id }} }} "))
+            .map(|index| format!("f{index}: kernel_list_record_types {{ nodes {{ kind }} }} "))
             .collect();
         let answer = graphql(&app, "ann", &format!("{{ {many} }}"), json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
@@ -459,7 +459,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         assert_eq!(batch.json()["code"], "graphql_batch_unsupported");
 
         let huge = format!(
-            "{{\"query\": \"{{ kernel_list_record_types {{ nodes {{ id }} }} }}\", \"x\": \"{}\"}}",
+            "{{\"query\": \"{{ kernel_list_record_types {{ nodes {{ kind }} }} }}\", \"x\": \"{}\"}}",
             "a".repeat(70_000)
         );
         let too_large = app
@@ -475,7 +475,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         let text = app
             .post("/api/v1/graphql")
             .header("content-type", "text/plain")
-            .bytes("{ kernel_list_record_types { nodes { id } } }")
+            .bytes("{ kernel_list_record_types { nodes { kind } } }")
             .send()
             .await
             .unwrap();
@@ -497,7 +497,8 @@ async fn tat_graphql_hay_tat_introspection_theo_cau_hinh() {
         let answer = graphql(&app, "ann", "{ __schema { queryType { name } } }", json!({})).await;
         assert!(answer["errors"].is_array(), "{answer}");
         let fine =
-            graphql(&app, "ann", "{ kernel_list_record_types { nodes { id } } }", json!({})).await;
+            graphql(&app, "ann", "{ kernel_list_record_types { nodes { kind } } }", json!({}))
+                .await;
         assert!(fine.get("errors").is_none(), "{fine}");
 
         let off =
@@ -653,7 +654,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
             .unwrap();
 
         // Giá trị lồng vài nghìn tầng: từ chối trước khi parse (parser đệ quy, tràn stack thì cả tiến trình chết).
-        let deep = format!("{{ kernel_list_record_types(order: {}1{}) {{ nodes {{ id }} }} }}", "[".repeat(5000), "]".repeat(5000));
+        let deep = format!("{{ kernel_list_record_types(order: {}1{}) {{ nodes {{ kind }} }} }}", "[".repeat(5000), "]".repeat(5000));
         let answer = graphql(&app, "ann", &deep, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
 
@@ -662,7 +663,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
         for index in 0..30 {
             bomb.push_str(&format!(" fragment F{index} on Query {{ ...F{} ...F{} }}", index + 1, index + 1));
         }
-        bomb.push_str(" fragment F30 on Query { kernel_list_record_types { nodes { id } } }");
+        bomb.push_str(" fragment F30 on Query { kernel_list_record_types { nodes { kind } } }");
         let started = std::time::Instant::now();
         let answer = graphql(&app, "ann", &bomb, json!({})).await;
         // Đếm field gốc theo mỗi lần xuất hiện chặn nó trước cả bước đếm kích thước.
@@ -687,7 +688,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
             .post("/api/v1/graphql")
             .without_idempotency_key()
             .token("no-such-token")
-            .json(json!({"query": "{ kernel_list_record_types { nodes { id } } }"}))
+            .json(json!({"query": "{ kernel_list_record_types { nodes { kind } } }"}))
             .send()
             .await
             .unwrap();
@@ -699,7 +700,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
                 .post("/api/v1/graphql")
                 .token("ann")
                 .header("idempotency-key", "same-key")
-                .json(json!({"query": "{ kernel_list_record_types { nodes { id } } }"}))
+                .json(json!({"query": "{ kernel_list_record_types { nodes { kind } } }"}))
                 .send()
                 .await
                 .unwrap();
@@ -784,7 +785,7 @@ async fn loi_rieng_cua_graphql_dich_theo_code() {
         let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
         // Từ chối trước khi chạy, có tham số.
         let many: String = (0..21)
-            .map(|index| format!("f{index}: kernel_list_record_types {{ nodes {{ id }} }} "))
+            .map(|index| format!("f{index}: kernel_list_record_types {{ nodes {{ kind }} }} "))
             .collect();
         let answer = graphql_vi(&app, &format!("{{ {many} }}")).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
@@ -815,7 +816,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let app = TestApp::builder(test).build().await.unwrap();
 
         let flood = format!(
-            "{{ kernel_list_record_types {} {{ nodes {{ id }} }} }}",
+            "{{ kernel_list_record_types {} {{ nodes {{ kind }} }} }}",
             "@skip(if: true) ".repeat(4000)
         );
         assert!(flood.len() < 64 * 1024);
@@ -835,13 +836,13 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         // tên ngắn mà nhiều biến thì biến được đếm như đối số.
         let variables: String = (0..3000).map(|index| format!("$v{index}: Int ")).collect();
         let long = format!(
-            "query {}({variables}) {{ kernel_list_record_types {{ nodes {{ id }} }} }}",
+            "query {}({variables}) {{ kernel_list_record_types {{ nodes {{ kind }} }} }}",
             "N".repeat(20_000)
         );
         let answer = graphql(&app, "", &long, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_name_too_long", "{answer}");
         assert_eq!(answer["errors"].as_array().unwrap().len(), 1);
-        let many = format!("query Q({variables}) {{ kernel_list_record_types {{ nodes {{ id }} }} }}");
+        let many = format!("query Q({variables}) {{ kernel_list_record_types {{ nodes {{ kind }} }} }}");
         let answer = graphql(&app, "", &many, json!({})).await;
         assert_refused_early(&answer);
 
@@ -956,7 +957,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
 
         // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
         let unknown =
-            format!("{{ kernel_list_record_types {} {{ nodes {{ id }} }} }}", "@nope ".repeat(300));
+            format!("{{ kernel_list_record_types {} {{ nodes {{ kind }} }} }}", "@nope ".repeat(300));
         let answer = graphql(&app, "", &unknown, json!({})).await;
         let errors = answer["errors"].as_array().unwrap();
         assert_eq!(errors.len(), 51, "{answer}");
