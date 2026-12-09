@@ -29,6 +29,8 @@ pub(crate) const REMOVE_PARTS: &str = "files.remove_upload_parts";
 const KEEP_ENDED: Duration = Duration::from_hours(24 * 7);
 /// Số phiên đọc mỗi lượt khi dọn; job đi tiếp tới hết.
 const PURGE_BATCH: u64 = 100;
+/// Số phiên xoá mỗi transaction khi xoá tài khoản.
+const ERASE_BATCH: usize = 200;
 /// Số khoá liệt kê mỗi lượt khi xoá nội dung phần.
 const REMOVE_BATCH: usize = 500;
 
@@ -320,17 +322,19 @@ pub(crate) async fn erase_user_sessions(
             remove_parts(store, session.id).await?;
         }
     }
-    let transaction = tenant.db().begin_write().await?;
-    let ids: Vec<Uuid> = sessions.iter().map(|session| session.id).collect();
-    if !ids.is_empty() {
+    // Từng lô, mỗi lô một transaction ngắn: một người có thể có rất nhiều phiên; danh sách `IN` dài vượt giới hạn
+    // tham số của một câu.
+    for batch in sessions.chunks(ERASE_BATCH) {
+        let ids: Vec<Uuid> = batch.iter().map(|session| session.id).collect();
+        let transaction = tenant.db().begin_write().await?;
         transaction
             .delete::<PartRow>()
             .filter(PartRow::SESSION_ID.is_in(ids.clone()))
             .exec()
             .await?;
         transaction.delete::<SessionRow>().filter(SessionRow::ID.is_in(ids)).exec().await?;
+        transaction.commit().await?;
     }
-    transaction.commit().await?;
     for session in &sessions {
         if matches!(session.status.as_str(), SESSION_PENDING | SESSION_COMPLETING) {
             release_hold(entitlements, tenant, session.id).await;
@@ -338,3 +342,7 @@ pub(crate) async fn erase_user_sessions(
     }
     Ok(sessions.len() as u64)
 }
+
+#[cfg(test)]
+#[path = "cleanup_tests.rs"]
+mod tests;

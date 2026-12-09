@@ -157,7 +157,9 @@ impl FileService {
         let id = Uuid::now_v7();
         // Hạn mức dung lượng: giữ chỗ theo cỡ khai suốt phiên (phần tải dở cũng chiếm nơi lưu), dưới mã của file sẽ
         // thành — xác nhận khi hoàn tất, trả khi huỷ, dọn hay hỏng. Bộ đếm đối soát (`StorageCounter`) cũng cộng phiên
-        // chưa xong, nên chỗ giữ sót (máy chủ chết giữa chừng) được sửa lại.
+        // chưa xong, nên chỗ giữ sót (máy chủ chết giữa chừng) được sửa lại. Chỗ giữ có thể hết hạn theo luật riêng
+        // của bên cung cấp gói trước khi một phiên dài xong: khi đó `confirm` lúc hoàn tất chỉ ghi log (file vẫn được
+        // tạo), và con số dùng thật vẫn đúng nhờ đối soát — không dựa vào chỗ giữ còn sống.
         let reference = storage_reference(id);
         let amount = as_i64(input.size)?;
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, amount, &reference).await?;
@@ -176,6 +178,7 @@ impl FileService {
             status: SESSION_PENDING.to_owned(),
             file_id: None,
             error: None,
+            mismatches: 0,
             created_at,
             expires_at: deadline(created_at, created_at, self.sessions.ttl),
             completed_at: None,

@@ -27,12 +27,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    SessionState, as_i64, as_u64, session_expired, session_failed, session_incomplete,
+    SessionState, as_i64, as_u64, deadline, session_expired, session_failed, session_incomplete,
     session_mismatch, write_measured,
 };
 use crate::entity::{
-    FileRow, PartRow, SESSION_COMPLETED, SESSION_COMPLETING, SESSION_FAILED, SESSION_PENDING,
-    SessionRow, part_key,
+    FileRow, MAX_MISMATCHES, PartRow, SESSION_COMPLETED, SESSION_COMPLETING, SESSION_FAILED,
+    SESSION_PENDING, SessionRow, part_key,
 };
 use crate::events;
 use crate::service::{FileService, STORAGE_LIMIT, details, now, storage_reference};
@@ -253,14 +253,35 @@ impl FileService {
     }
 
     /// Đưa phiên `id` đang `completing` về `pending` với lỗi `code` (client sửa được: gửi lại phần, hoàn tất lại).
+    /// Hạn chờ phần tính lại như khi nhận một phần (không quá trần sống của phiên), không giữ hạn hoàn tất 48 giờ.
+    /// Lần sai thứ [`MAX_MISMATCHES`] thì phiên thành `failed` (mỗi lần sai server nối lại cả file).
     async fn reopen(&self, tenant: &TenantContext, id: Uuid, code: &str) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
+        let locked = transaction
+            .find::<SessionRow>()
+            .for_update()
+            .filter(SessionRow::ID.eq(id))
+            .one()
+            .await?;
+        let Some(session) = locked.filter(|session| session.status == SESSION_COMPLETING) else {
+            transaction.rollback().await?;
+            return Ok(());
+        };
+        let mismatches = session.mismatches + 1;
+        if mismatches >= MAX_MISMATCHES {
+            self.mark_failed(&transaction, tenant, id, code).await?;
+            transaction.commit().await?;
+            self.release_hold(tenant, id).await;
+            tracing::info!(session_id = %id, mismatches, "upload session failed: completed wrong too often");
+            return Ok(());
+        }
         transaction
             .update::<SessionRow>()
             .set(SessionRow::STATUS, SESSION_PENDING.to_owned())
             .set(SessionRow::ERROR, Some(code.to_owned()))
+            .set(SessionRow::MISMATCHES, mismatches)
+            .set(SessionRow::EXPIRES_AT, deadline(session.created_at, now(), self.sessions.ttl))
             .filter(SessionRow::ID.eq(id))
-            .filter(SessionRow::STATUS.eq(SESSION_COMPLETING.to_owned()))
             .exec()
             .await?;
         transaction.commit().await
@@ -280,21 +301,33 @@ impl FileService {
             transaction.rollback().await?;
             return Ok(());
         }
-        transaction
-            .update::<SessionRow>()
-            .set(SessionRow::STATUS, SESSION_FAILED.to_owned())
-            .set(SessionRow::ERROR, Some(FAILED_CODE.to_owned()))
-            .filter(SessionRow::ID.eq(id))
-            .exec()
-            .await?;
-        transaction.delete::<PartRow>().filter(PartRow::SESSION_ID.eq(id)).exec().await?;
-        self.remove_parts_later(&transaction, tenant, id).await?;
+        self.mark_failed(&transaction, tenant, id, FAILED_CODE).await?;
         transaction.commit().await?;
         self.release_hold(tenant, id).await;
         let store = self.store(tenant);
         self.forget_unsaved(tenant, &store, id).await;
         tracing::warn!(session_id = %id, "upload session failed: the storage kept failing");
         Ok(())
+    }
+
+    /// Trong `transaction` (đã khoá dòng phiên): phiên `id` thành `failed` với lỗi `code`, xoá dòng phần, đẩy job xoá
+    /// nội dung phần. Người gọi trả chỗ giữ sau khi commit.
+    async fn mark_failed(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        id: Uuid,
+        code: &str,
+    ) -> Result<(), Error> {
+        transaction
+            .update::<SessionRow>()
+            .set(SessionRow::STATUS, SESSION_FAILED.to_owned())
+            .set(SessionRow::ERROR, Some(code.to_owned()))
+            .filter(SessionRow::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.delete::<PartRow>().filter(PartRow::SESSION_ID.eq(id)).exec().await?;
+        self.remove_parts_later(transaction, tenant, id).await
     }
 
     /// Xoá nội dung `files/<id>` nối dở — chỉ khi chưa có bản ghi file nào trỏ tới nó.

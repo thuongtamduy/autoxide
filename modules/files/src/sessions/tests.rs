@@ -7,10 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::ErrorKind;
-use autoxide_kernel::event::{Delivered, EventHandler as _};
 use autoxide_kernel::job::{JobContext, JobHandler as _};
 use autoxide_kernel::pagination::PageRequest;
-use autoxide_kernel::privacy::PersonalData as _;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -27,28 +25,28 @@ use super::*;
 use crate::service::FileRecord;
 use crate::testing::{no_limits, service, service_on};
 
-const CONTENT: &[u8] = b"hello world";
+pub(super) const CONTENT: &[u8] = b"hello world";
 
 /// Trang mặc định của danh sách phần (theo số thứ tự tăng dần), như REST.
-fn ascending() -> PageRequest {
+pub(super) fn ascending() -> PageRequest {
     PageRequest::try_from(autoxide_kernel::pagination::NaturalOrderPageQuery::new(None, None, None))
         .unwrap()
 }
 
-fn uploader() -> Principal {
+pub(super) fn uploader() -> Principal {
     Principal::new(Uuid::now_v7(), ["files.upload".to_owned()])
 }
 
-fn sha(content: &[u8]) -> String {
+pub(super) fn sha(content: &[u8]) -> String {
     hex(&Sha256::digest(content))
 }
 
-fn body(content: &[u8]) -> ByteStream {
+pub(super) fn body(content: &[u8]) -> ByteStream {
     futures_util::stream::iter([Ok(Bytes::copy_from_slice(content))]).boxed()
 }
 
 /// `hello world` thành ba phần 4 + 4 + 3 byte.
-fn request(sha256: Option<String>) -> NewSession {
+pub(super) fn request(sha256: Option<String>) -> NewSession {
     NewSession {
         name: "hello.txt".to_owned(),
         content_type: "text/plain".to_owned(),
@@ -58,12 +56,12 @@ fn request(sha256: Option<String>) -> NewSession {
     }
 }
 
-fn part(number: u64) -> &'static [u8] {
+pub(super) fn part(number: u64) -> &'static [u8] {
     let start = (number as usize - 1) * 4;
     &CONTENT[start..(start + 4).min(CONTENT.len())]
 }
 
-async fn put(
+pub(super) async fn put(
     files: &FileService,
     tenant: &TenantContext,
     who: &Principal,
@@ -74,41 +72,53 @@ async fn put(
     files.put_part(tenant, who, id, number, &sha(content), body(content)).await
 }
 
-async fn put_all(files: &FileService, tenant: &TenantContext, who: &Principal, id: Uuid) {
+pub(super) async fn put_all(
+    files: &FileService,
+    tenant: &TenantContext,
+    who: &Principal,
+    id: Uuid,
+) {
     for number in 1..=3 {
         put(files, tenant, who, id, number).await.unwrap();
     }
 }
 
-async fn count(database: &Database, sql: &str) -> i64 {
+pub(super) async fn count(database: &Database, sql: &str) -> i64 {
     let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(i64,)>().await;
     rows.unwrap()[0].0
 }
 
-async fn jobs(database: &Database, kind: &str) -> i64 {
+pub(super) async fn jobs(database: &Database, kind: &str) -> i64 {
     count(database, &format!("SELECT COUNT(*) FROM files_jobs WHERE kind = '{kind}'")).await
 }
 
-async fn memory(test: &TestDatabase) -> (Arc<FileService>, Arc<MemoryStorage>, Database) {
+pub(super) async fn memory(
+    test: &TestDatabase,
+) -> (Arc<FileService>, Arc<MemoryStorage>, Database) {
     let storage = Arc::new(MemoryStorage::new());
     let (files, database) = service_on(test, no_limits(), storage.clone()).await;
     (files, storage, database)
 }
 
-async fn read(files: &FileService, tenant: &TenantContext, who: &Principal, id: Uuid) -> Vec<u8> {
+pub(super) async fn read(
+    files: &FileService,
+    tenant: &TenantContext,
+    who: &Principal,
+    id: Uuid,
+) -> Vec<u8> {
     let download = files.download(tenant, who, id, |_| false).await.unwrap().unwrap();
     let chunks: Vec<Bytes> = download.content.try_collect().await.unwrap();
     chunks.concat()
 }
 
 /// Job xoá nội dung phần của phiên `id`, chạy bằng handler thật.
-async fn run_remove_parts(files: &Arc<FileService>, tenant: &TenantContext, id: Uuid) {
+pub(super) async fn run_remove_parts(files: &Arc<FileService>, tenant: &TenantContext, id: Uuid) {
     let job = JobContext::for_tenant(tenant.clone(), REMOVE_PARTS, json!({"session_id": id}), 1);
     RemoveParts { service: files.clone() }.run(&job).await.unwrap();
 }
 
 /// Job hoàn tất phiên `id`, chạy bằng handler thật.
-async fn run_completion(
+pub(super) async fn run_completion(
     files: &Arc<FileService>,
     tenant: &TenantContext,
     id: Uuid,
@@ -119,7 +129,7 @@ async fn run_completion(
 }
 
 /// Xin hoàn tất, chạy job, trả file.
-async fn complete(
+pub(super) async fn complete(
     files: &Arc<FileService>,
     tenant: &TenantContext,
     who: &Principal,
@@ -133,7 +143,7 @@ async fn complete(
     files.get(tenant, who, state.session.file_id.unwrap()).await.unwrap()
 }
 
-async fn set_expiry(tenant: &TenantContext, id: Uuid, at: Timestamp) {
+pub(super) async fn set_expiry(tenant: &TenantContext, id: Uuid, at: Timestamp) {
     let transaction = tenant.db().begin_write().await.unwrap();
     transaction
         .update::<SessionRow>()
@@ -370,7 +380,7 @@ async fn cach_ly_nguoi_dung_va_khach() {
     .unwrap();
 }
 
-fn other_tenant(database: &Database) -> TenantContext {
+pub(super) fn other_tenant(database: &Database) -> TenantContext {
     TenantContext::new(
         autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
         "other",
@@ -433,109 +443,6 @@ async fn ghi_dong_thoi() {
     .unwrap();
 }
 
-/// Phiên quá hạn: không nhận phần, không hoàn tất; job dọn xoá phiên, đẩy job xoá nội dung, chạy lại không sao;
-/// phiên đã xong giữ file, dòng của nó bị xoá sau một tuần. Mỗi phần gia hạn phiên, nhưng không quá
-/// `LIFETIME_FACTOR` lần hạn kể từ lúc tạo.
-#[tokio::test]
-async fn phien_het_han_duoc_don() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = memory(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
-        let ada = uploader();
-        let abandoned = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        put(&files, &tenant, &ada, abandoned, 1).await.unwrap();
-        let done = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        put_all(&files, &tenant, &ada, done).await;
-        let file = complete(&files, &tenant, &ada, done).await;
-        let purge = async |at: Timestamp| {
-            files
-                .purge_sessions(&registry, autoxide_testkit::all_tenants(&database), at)
-                .await
-                .unwrap()
-        };
-        assert_eq!(purge(Timestamp::now()).await, 0);
-
-        set_expiry(&tenant, abandoned, Timestamp::now() - Duration::from_hours(1)).await;
-        let late = put(&files, &tenant, &ada, abandoned, 2).await.unwrap_err();
-        assert_eq!(late.code(), "files.upload_session_expired");
-        let late = files.request_completion(&tenant, &ada, abandoned).await.unwrap_err();
-        assert_eq!(late.code(), "files.upload_session_expired");
-
-        assert_eq!(purge(Timestamp::now()).await, 1);
-        assert_eq!(purge(Timestamp::now()).await, 0);
-        let gone = files.session(&tenant, &ada, abandoned).await.unwrap_err();
-        assert_eq!(gone.code(), "files.upload_session_not_found");
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_upload_parts").await, 0);
-        run_remove_parts(&files, &tenant, abandoned).await;
-        assert!(
-            storage
-                .keys_with_prefix(&format!("files-parts/{abandoned}/"))
-                .await
-                .unwrap()
-                .is_empty()
-        );
-
-        let week = Timestamp::now() + Duration::from_hours(24 * 9);
-        purge(week).await;
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_upload_sessions").await, 0);
-        assert!(files.get(&tenant, &ada, file.id).await.is_ok());
-
-        // Trần sống: phiên tạo từ 6,5 lần hạn trước chỉ được gia hạn tới 7 lần hạn kể từ lúc tạo.
-        let ttl = files.sessions.ttl;
-        let old = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        let created_at = Timestamp::now() - Duration::from_micros(ttl.as_micros() * 13 / 2);
-        let transaction = tenant.db().begin_write().await.unwrap();
-        transaction
-            .update::<SessionRow>()
-            .set(SessionRow::CREATED_AT, created_at)
-            .filter(SessionRow::ID.eq(old))
-            .exec()
-            .await
-            .unwrap();
-        transaction.commit().await.unwrap();
-        put(&files, &tenant, &ada, old, 1).await.unwrap();
-        let state = files.session(&tenant, &ada, old).await.unwrap();
-        assert_eq!(
-            state.session.expires_at,
-            created_at + ttl.checked_mul(LIFETIME_FACTOR).unwrap()
-        );
-        assert!(state.session.expires_at < Timestamp::now() + ttl);
-    })
-    .await
-    .unwrap();
-}
-
-/// Job dọn không kẹt: hơn một lô phiên quá hạn của một khách không mở được đứng đầu hàng vẫn để job đi tới phiên
-/// của khách khác phía sau.
-#[tokio::test]
-async fn don_khong_ket_sau_khach_loi() {
-    TestDatabase::run(async |test| {
-        let (files, _storage, database) = memory(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        // Sổ chỉ biết khách mặc định: khách `other` không mở được.
-        let registry = DatabaseRegistry::single(database.clone());
-        let other = other_tenant(&database);
-        let ada = uploader();
-        let early = Timestamp::now() - Duration::from_hours(2);
-        for _ in 0..101 {
-            let id = files.start_session(&other, &ada, request(None)).await.unwrap().session.id;
-            set_expiry(&other, id, early).await;
-        }
-        let ours = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        set_expiry(&tenant, ours, Timestamp::now() - Duration::from_hours(1)).await;
-        let removed = files
-            .purge_sessions(&registry, autoxide_testkit::all_tenants(&database), Timestamp::now())
-            .await
-            .unwrap();
-        assert_eq!(removed, 1);
-        assert!(files.session(&tenant, &ada, ours).await.is_err());
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_upload_sessions").await, 101);
-    })
-    .await
-    .unwrap();
-}
-
 /// Lỗi nơi lưu khi nối: job trả lỗi (hàng đợi thử lại), phiên vẫn `completing`; hết lượt (`gave_up`) thì `failed`:
 /// dòng phần xoá, job xoá nội dung đẩy đi, không nhận phần, không hoàn tất lại. Phiên `completing` quá hạn hoàn tất
 /// (máy chủ chết đúng lúc bỏ cuộc) thì job dọn đánh dấu `failed`.
@@ -580,82 +487,6 @@ async fn hoan_tat_hong_han_thanh_failed() {
             .await
             .unwrap();
         assert_eq!(files.session(&tenant, &ada, stuck).await.unwrap().session.status, "failed");
-    })
-    .await
-    .unwrap();
-}
-
-/// Dữ liệu cá nhân: bản xuất có phiên tải lên; tài khoản bị xoá thì phiên (đang chờ, đang nối) của người đó bị xoá
-/// cùng nội dung phần; job hoàn tất chạy sau đó không tạo file nào.
-#[tokio::test]
-async fn xoa_tai_khoan_xoa_phien() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = memory(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let (ada, bob) = (uploader(), uploader());
-        let waiting = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        put(&files, &tenant, &ada, waiting, 1).await.unwrap();
-        let joining = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        put_all(&files, &tenant, &ada, joining).await;
-        files.request_completion(&tenant, &ada, joining).await.unwrap();
-        let kept = files.start_session(&tenant, &bob, request(None)).await.unwrap().session.id;
-        put(&files, &tenant, &bob, kept, 1).await.unwrap();
-
-        let exported = files.export(&tenant, ada.user_id()).await.unwrap();
-        assert_eq!(exported["upload_sessions"].as_array().unwrap().len(), 2);
-        assert_eq!(exported["upload_sessions"][0]["name"], "hello.txt");
-
-        let deleted = Delivered::new(
-            tenant.clone(),
-            "auth",
-            autoxide_kernel::privacy::USER_DELETED.to_owned(),
-            json!({"before": {"id": ada.user_id()}}),
-        );
-        files.handle(&deleted).await.unwrap();
-        files.handle(&deleted).await.unwrap();
-        run_completion(&files, &tenant, joining).await.unwrap();
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_file").await, 0);
-        assert!(storage.keys_with_prefix("files/").await.unwrap().is_empty());
-        assert_eq!(storage.keys_with_prefix("files-parts/").await.unwrap().len(), 1);
-        let exported = files.export(&tenant, ada.user_id()).await.unwrap();
-        assert_eq!(exported, json!({"files": [], "upload_sessions": []}));
-        assert_eq!(files.session(&tenant, &bob, kept).await.unwrap().received_parts, 1);
-    })
-    .await
-    .unwrap();
-}
-
-/// Job dọn mồ côi hằng ngày: nội dung phần không còn phiên sống bị xoá (sau 24 giờ); phần của phiên đang chờ và
-/// file đang nối của phiên `completing` (chưa có dòng file) thì giữ.
-#[tokio::test]
-async fn don_noi_dung_phan_mo_coi() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = memory(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
-        let ada = uploader();
-        let waiting = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        put(&files, &tenant, &ada, waiting, 1).await.unwrap();
-        let joining = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        put_all(&files, &tenant, &ada, joining).await;
-        files.request_completion(&tenant, &ada, joining).await.unwrap();
-        storage.put(&format!("files/{joining}"), body(b"half")).await.unwrap();
-        let dead = Uuid::now_v7();
-        let orphan = crate::entity::part_key(dead, Uuid::now_v7());
-        storage.put(&orphan, body(b"left over")).await.unwrap();
-
-        let later = Timestamp::now() + Duration::from_hours(25);
-        files.clean_orphans(&registry, later).await.unwrap();
-        assert!(storage.get(&orphan).await.unwrap().is_none());
-        assert_eq!(
-            storage.keys_with_prefix(&format!("files-parts/{waiting}/")).await.unwrap().len(),
-            1
-        );
-        assert_eq!(
-            storage.keys_with_prefix(&format!("files-parts/{joining}/")).await.unwrap().len(),
-            3
-        );
-        assert!(storage.get(&format!("files/{joining}")).await.unwrap().is_some());
     })
     .await
     .unwrap();
@@ -811,26 +642,44 @@ async fn hai_lenh_chong_nhau_den_tan_commit() {
     .unwrap();
 }
 
-/// Bộ đếm đối soát hạn mức (`StorageCounter`) cộng cỡ của phiên chưa xong với file đã có: chỗ giữ sót được sửa lại
-/// đúng; phiên đã xong chỉ còn tính qua file của nó, phiên huỷ không tính.
+/// Hoàn tất ra file sai SHA-256 đã khai: phiên quay lại `pending` với hạn chờ phần bình thường (không quá `ttl`, không
+/// quá trần sống — không giữ hạn hoàn tất 48 giờ); lần sai thứ `MAX_MISMATCHES` thì `failed`, dòng phần xoá, job xoá
+/// nội dung đẩy đi.
 #[tokio::test]
-async fn bo_dem_han_muc_cong_phien_chua_xong() {
-    use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+async fn hoan_tat_sai_lap_lai_thanh_failed() {
     TestDatabase::run(async |test| {
         let (files, _storage, database) = memory(test).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-        let counter = crate::service::StorageCounter;
-        let waiting = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        let done = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        let dropped = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
-        assert_eq!(counter.count(&tenant).await.unwrap(), 33);
-        put_all(&files, &tenant, &ada, done).await;
-        complete(&files, &tenant, &ada, done).await;
-        files.cancel_session(&tenant, &ada, dropped).await.unwrap();
-        assert_eq!(counter.count(&tenant).await.unwrap(), 22);
-        files.cancel_session(&tenant, &ada, waiting).await.unwrap();
-        assert_eq!(counter.count(&tenant).await.unwrap(), 11);
+        let id = files
+            .start_session(&tenant, &ada, request(Some(sha(b"not this"))))
+            .await
+            .unwrap()
+            .session
+            .id;
+        put_all(&files, &tenant, &ada, id).await;
+        let ttl = files.sessions.ttl;
+        for round in 1..crate::entity::MAX_MISMATCHES {
+            files.request_completion(&tenant, &ada, id).await.unwrap();
+            run_completion(&files, &tenant, id).await.unwrap();
+            let state = files.session(&tenant, &ada, id).await.unwrap();
+            assert_eq!(state.session.status, "pending");
+            assert_eq!(state.session.mismatches, round);
+            assert!(state.session.expires_at <= Timestamp::now() + ttl);
+            let cap = state.session.created_at + ttl.checked_mul(LIFETIME_FACTOR).unwrap();
+            assert!(state.session.expires_at <= cap);
+        }
+        files.request_completion(&tenant, &ada, id).await.unwrap();
+        run_completion(&files, &tenant, id).await.unwrap();
+        let state = files.session(&tenant, &ada, id).await.unwrap();
+        assert_eq!(
+            (state.session.status.as_str(), state.session.error.as_deref(), state.received_parts),
+            ("failed", Some("files.upload_session_mismatch"), 0)
+        );
+        assert_eq!(jobs(&database, REMOVE_PARTS).await, 1);
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_file").await, 0);
+        let refused = files.request_completion(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(refused.code(), "files.upload_session_failed");
     })
     .await
     .unwrap();

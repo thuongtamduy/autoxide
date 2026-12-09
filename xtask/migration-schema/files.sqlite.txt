@@ -230,6 +230,7 @@
     column status varchar(16) NOT NULL
     column file_id uuid_text NULL
     column error varchar(64) NULL
+    column mismatches integer NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     column expires_at timestamp_with_timezone_text NOT NULL
     column completed_at timestamp_with_timezone_text NULL

@@ -230,6 +230,7 @@
     column status character varying(16) NOT NULL
     column file_id uuid NULL
     column error character varying(64) NULL
+    column mismatches bigint NOT NULL
     column created_at timestamp with time zone NOT NULL
     column expires_at timestamp with time zone NOT NULL
     column completed_at timestamp with time zone NULL

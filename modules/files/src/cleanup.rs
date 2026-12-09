@@ -148,22 +148,17 @@ impl FileService {
                         Candidate::File(id) | Candidate::Part { session: id, .. } => *id,
                     })
                     .collect();
-                // `read_latest()`: dòng vừa lưu chưa tới read replica thì vẫn thấy, không chiếm khoá ghi.
-                let rows: Vec<(Uuid,)> = tenant
-                    .db()
-                    .read_latest()
-                    .find::<FileRow>()
-                    .filter(FileRow::ID.is_in(ids.clone()))
-                    .select((FileRow::ID,))
-                    .all()
-                    .await?;
-                let files: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
-                // Phiên còn sống: phần của nó, và file nó đang nối (cùng ID), chưa phải mồ côi.
+                // Thứ tự đọc là bắt buộc: phiên còn sống TRƯỚC, dòng file SAU. Một phiên chỉ đi một chiều, từ sống
+                // (`pending` / `completing`) sang có file (`completed`, cùng transaction tạo dòng file cùng ID) hay sang
+                // chết; nên nếu lúc đọc phiên nó đã không còn sống mà vẫn sẽ có file, thì dòng file đã commit trước lúc
+                // đó và lần đọc file sau thấy nó. Đọc ngược lại thì lệnh hoàn tất commit xen giữa hai lần đọc làm ta xoá
+                // nội dung của một file vừa có. `read_latest()`: dòng vừa lưu chưa tới read replica thì vẫn thấy, không
+                // chiếm khoá ghi.
                 let rows: Vec<(Uuid,)> = tenant
                     .db()
                     .read_latest()
                     .find::<SessionRow>()
-                    .filter(SessionRow::ID.is_in(ids))
+                    .filter(SessionRow::ID.is_in(ids.clone()))
                     .filter(
                         SessionRow::STATUS
                             .is_in([SESSION_PENDING.to_owned(), SESSION_COMPLETING.to_owned()]),
@@ -171,7 +166,17 @@ impl FileService {
                     .select((SessionRow::ID,))
                     .all()
                     .await?;
+                // Phiên còn sống: phần của nó, và file nó đang nối (cùng ID), chưa phải mồ côi.
                 let live: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<FileRow>()
+                    .filter(FileRow::ID.is_in(ids))
+                    .select((FileRow::ID,))
+                    .all()
+                    .await?;
+                let files: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 for (key, candidate) in chunk {
                     let kept = match candidate {
                         Candidate::File(id) => files.contains(id) || live.contains(id),

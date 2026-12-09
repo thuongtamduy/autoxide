@@ -33,6 +33,8 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::uuid_null("file_id"))
                 // `code` của lỗi lần hoàn tất gần nhất.
                 .column(schema::string_len_null("error", 64))
+                // Số lần hoàn tất ra file sai SHA-256 đã khai (tối đa 3, rồi `failed`).
+                .column(schema::big_integer("mismatches"))
                 .column(schema::timestamp_with_time_zone("created_at"))
                 .column(schema::timestamp_with_time_zone("expires_at"))
                 .column(schema::timestamp_with_time_zone_null("completed_at"))

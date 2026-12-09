@@ -56,10 +56,15 @@ pub(crate) struct SessionRow {
     pub file_id: Option<Uuid>,
     /// `code` của lỗi lần hoàn tất gần nhất (phiên quay lại `pending` hay thành `failed`).
     pub error: Option<String>,
+    /// Số lần hoàn tất ra file sai SHA-256 đã khai; tới [`MAX_MISMATCHES`] thì phiên thành `failed`.
+    pub mismatches: i64,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     pub completed_at: Option<Timestamp>,
 }
+
+/// Số lần hoàn tất sai SHA-256 tối đa: mỗi lần server nối lại cả file, nên không cho lặp mãi.
+pub(crate) const MAX_MISMATCHES: i64 = 3;
 
 /// Đang nhận phần.
 pub(crate) const SESSION_PENDING: &str = "pending";
