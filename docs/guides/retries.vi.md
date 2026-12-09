@@ -16,18 +16,18 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: first-try -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"kind":"post","title":"Written once"}'
+  --json '{"name":"Written once"}'
 # expect: 201
 # save: ID=.data.id
 ```
 
 <!-- example: retry-gets-the-first-result -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"kind":"post","title":"Written once"}'
+  --json '{"name":"Written once"}'
 # expect: 201
 # expect-header: idempotent-replayed: true
 ```
@@ -36,9 +36,9 @@ Dùng cùng key cho một request **khác** là lỗi, máy chủ từ chối (`
 
 <!-- example: same-key-other-request -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"kind":"post","title":"Something else"}'
+  --json '{"name":"Something else"}'
 # expect: 422
 ```
 
@@ -46,11 +46,10 @@ Lưu ý:
 
 - Request còn đang chạy trả `409 idempotency_key_in_progress` kèm `Retry-After`; gọi lại sau chừng ấy giây.
 - Kết quả chứa secret chỉ hiện một lần (API key mới) không được giữ: gửi lại trả `409 idempotency_result_not_kept`. Xem danh sách key để biết nó đã được tạo chưa.
-- Lệnh nghiệp vụ chuyển hàng hay tiền còn nhận mã tham chiếu của riêng bạn (`reference`), duy nhất cho mỗi thao tác, để cả lần gọi lại sau 24 giờ cũng không chạy hai lần.
 
 ## Giới hạn request (rate limit)
 
-Request bị giới hạn theo địa chỉ client, theo API key và theo khách (theo gói). Khi giới hạn đang bật, response mang hai header theo bản nháp IETF `draft-ietf-httpapi-ratelimit-headers-12`:
+Request bị giới hạn theo địa chỉ client, theo API key và theo khách (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE`). Khi giới hạn đang bật, response mang hai header theo bản nháp IETF `draft-ietf-httpapi-ratelimit-headers-12`:
 
 - `RateLimit-Policy: "address";q=60;w=6` — chính sách: `q` request trong mỗi cửa sổ `w` giây.
 - `RateLimit: "address";a=59;w=1` — còn lại bao nhiêu: `a` request dùng được ngay, đầy lại hạn mức sau `w` giây.
@@ -68,11 +67,11 @@ const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…"
 const key = crypto.randomUUID();
 for (let attempt = 1; ; attempt++) {
   try {
-    const entry = await api.post("/api/v1/content/entries", {
-      body: { kind: "post", title: "Written once" },
+    const tag = await api.post("/api/v1/kernel/tags", {
+      body: { name: "Written once" },
       idempotencyKey: key,
     });
-    console.log(entry.id);
+    console.log(tag.id);
     break;
   } catch (error) {
     const retryable = error instanceof TypeError || (error instanceof AutoxideError && error.status >= 500);

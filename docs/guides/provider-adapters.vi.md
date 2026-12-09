@@ -2,16 +2,17 @@
 
 Bộ nối (adapter) nối Autoxide với một dịch vụ bên ngoài: cổng thanh toán, nguồn biến động số dư ngân
 hàng, hãng vận chuyển, nhà cung cấp SMS, nhà cung cấp hoá đơn điện tử. Hướng dẫn này dành cho người phát
-triển thêm một bộ nối. Mọi bộ nối dựng cùng một cách, để khách cài bộ nối nào cũng bằng cùng một API.
+triển thêm một bộ nối. Kernel công bố các hợp đồng; core không kèm bộ nối nào cho thanh toán, biến động số
+dư, SMS hay hoá đơn điện tử, nên bạn tự viết bộ nối sản phẩm của bạn cần, ở repo riêng ([viết module](writing-a-module.vi.md)).
+Mọi bộ nối dựng cùng một cách, để khách cài bộ nối nào cũng bằng cùng một API.
 
 Tiếng Anh: [`provider-adapters.md`](provider-adapters.md).
 
 ## Luật
 
-1. **Mỗi bộ nối một crate module nhỏ**, `modules/<tên>`, chỉ phụ thuộc kernel (và module công bố hợp
-   đồng, khi hợp đồng không nằm ở kernel, vd `autoxide_shipping::api`). Nó cài một hợp đồng
-   (`PaymentGateway`, `BankFeed`, `SmsSender`, `EInvoiceProvider`, `ShippingCarrier`…) và được đăng ký
-   trước module dùng nó.
+1. **Mỗi bộ nối một crate module nhỏ**, chỉ phụ thuộc kernel (và module công bố hợp đồng, khi hợp đồng
+   không nằm ở kernel). Nó cài một hợp đồng của `autoxide_kernel` (`PaymentGateway`, `BankFeed`,
+   `SmsSender`, `EInvoiceProvider`…) và được đăng ký trước module của bạn dùng nó.
 2. **Tài khoản ở nhà cung cấp là của khách (tenant).** API key, mã cửa hàng, secret webhook là cấu hình
    theo khách thuộc nhóm `connection`, không bao giờ là biến môi trường. Hai khách trên một máy chủ
    dùng hai tài khoản khác nhau. Khách chưa đặt tài khoản thì nhận lỗi `provider.not_configured`; bộ
@@ -121,7 +122,7 @@ use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, h
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
 accounts.register_webhook(WebhookEndpoint::new(
     "acme.connection.api",
-    "/api/v1/ledger/webhooks/acme",
+    "/api/v1/payments/webhooks/acme",
     "Paste into Acme dashboard > Webhooks > Endpoint URL.",
 ));
 
@@ -149,9 +150,8 @@ fn webhook_ack(&self) -> Option<WebhookAck> {
 - Riêng địa chỉ không chứng minh được gì. Nhà cung cấp không có chữ ký lẫn key thì không nối an toàn
   được; không nhận thông báo không xác thực.
 
-Route nhận là `POST /api/v1/ledger/webhooks/{provider}/{hook}` (cổng thanh toán) và
-`POST /api/v1/ledger/bank-feeds/{provider}/{hook}` (nguồn biến động số dư). Module nhận loại webhook
-khác thêm một route cùng dạng và tìm khách bằng `ProviderAccounts::resolve_webhook`.
+Module dùng hợp đồng giữ route nhận, dạng `POST /api/v1/<module>/webhooks/{provider}/{hook}` (ở ví dụ
+trên là một module `payments` của bạn), và tìm khách bằng `ProviderAccounts::resolve_webhook`.
 
 ### Địa chỉ webhook trong request
 
@@ -168,13 +168,6 @@ khai một cấu hình theo khách `<module>.connection.<loại>.environment` ki
 `AUTOXIDE_<TÊN>_SANDBOX_API_URL`. Khách chọn giữa hai địa chỉ cố định bằng `Environment::pick`; khách
 không bao giờ tự nhập địa chỉ. Khách sandbox của kernel thì không tới được bộ nối thật: kernel đưa cho
 nó các đối tác giả lập.
-
-## Bộ nối vận chuyển dùng tài khoản hãng của `shipping`
-
-Bộ nối vận chuyển thì khác: module `shipping` đã giữ tài khoản hãng theo khách (nhiều tài khoản mỗi
-khách, credential mã hoá), và `ShippingCarrier` nhận tài khoản trong từng lời gọi. Bộ nối loại này không
-khai cấu hình `connection`, không khai `ConnectionProbe` — tài khoản được thử bằng
-`ShippingCarrier::check` — và chỉ dùng `http_client`, `send`, các hàm chữ ký và các hàm webhook ở trên.
 
 ## 5. Test không ra mạng
 
@@ -203,15 +196,12 @@ hai khách hai tài khoản không bao giờ lẫn nhau.
 
 ## 6. Đăng ký và viết tài liệu
 
-- Thêm module vào `crates/app/src/modules.rs`, trước module dùng hợp đồng, và crate của nó vào
-  `Cargo.toml` và `crates/app/Cargo.toml`.
+- Đăng ký module trong máy chủ của bạn bằng `.module(…)`, trước module dùng hợp đồng
+  ([viết module](writing-a-module.vi.md)).
 - Cài `Manifest::new`, `Manifest::stability` (`Stability::Experimental` cho tới khi bộ nối chạy với
   dịch vụ thật) và `Manifest::depends_on` (những gì `start` đòi).
-- Thêm tên module vào danh sách thử nghiệm ở `crates/app/src/e2e/module_selection.rs`, một dòng vào bảng
-  ở `docs/MODULES.md` và `docs/MODULES.vi.md`, và tên nó vào danh sách module kỳ vọng ở
-  `crates/app/tests/integration/cli.rs`.
-- Test cần module khác (`ledger`, `invoices`, `shipping`…) đặt ở `crates/app/src/e2e/`; test của chính
-  module không được gọi `module()` của module khác.
+- Test cần module dùng bộ nối đặt ở test của máy chủ của bạn; test của chính module không được gọi
+  `module()` của module khác.
 - Ghi trong hướng dẫn của bộ nối cách bật: `AUTOXIDE_MODULES=official,<tên>`.
 - Thêm `locales/vi.json` cho mọi mã lỗi của bộ nối.
-- Thêm một mảnh changelog và, với tính năng tuân thủ, căn cứ pháp lý trong một quyết định.
+- Với tính năng tuân thủ, ghi căn cứ pháp lý (văn bản, điều, ngày hiệu lực).

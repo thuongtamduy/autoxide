@@ -14,7 +14,8 @@ agent follows. The rules below are the same, only shorter. Everyone taking part 
 - **Security problems**: do not open an issue; follow [`SECURITY.md`](SECURITY.md).
 - **New features**: open an issue first and describe the problem you want to solve. The
   core stays neutral about business domains (no orders, stock or patients in the core —
-  those belong in modules), and the order of work follows
+  those belong in modules, and this repository takes no business module: write yours in your own
+  repository, see [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md)), and the order of work follows
   [`docs/ROADMAP.md`](docs/ROADMAP.md), so a short discussion saves you from writing code
   that cannot be merged.
 
@@ -157,7 +158,7 @@ Signed-off-by: Your Name <you@example.com>
 ```
 
 - `type` is one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
-  `scope` is optional: a module or crate name (`orders`, `kernel`).
+  `scope` is optional: a module or crate name (`auth`, `kernel`).
 - Mark a breaking change with `!` after the scope (`feat(kernel)!: …`) and explain it in the body. Breaking
   changes of the stable contract tier follow [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 - Write in English or Vietnamese. Explain *why* in the body when it is not obvious.

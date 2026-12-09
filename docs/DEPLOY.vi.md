@@ -214,16 +214,9 @@ image mới hơn dùng nó lần đầu, nên chỉ gặp khi chính image 0.21.
 hoặc giao volume cho user máy chủ:
 `docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
-**Cập nhật từ 0.17 trở về trước:** module thử nghiệm (bookings, newsletter, comments, support,
-conversations, analytics, reporting, automations) không còn chạy nếu `AUTOXIDE_MODULES` không nêu
-tên. Không gì bị xoá, và log khởi động lẫn `autoxide doctor` báo khi database còn dữ liệu của một
-module đang tắt, kèm dòng cần thêm — xem
-[MODULES.vi.md](MODULES.vi.md#nâng-cấp-từ-017-trở-về-trước). Điều này áp dụng cả cho cách B và C.
-
-**Cập nhật lên bản có chỉ mục từ của content** (migration `content.m0036_word_index`): migration điền từ
-của mọi bài đã đăng vào bảng mới `content_published_words` theo từng lô, rồi dựng index của bảng và thêm một index trên `content_published`. Website lớn
-thì lâu hơn và giữ lock của migration trong lúc đó: hãy cập nhật vào giờ vắng. Điều này áp dụng cả cho cách B
-và C.
+**Cập nhật từ bản còn module nghiệp vụ** (catalog, orders, content, media, plans, compliance…): binary
+mới không còn chứa chúng; backup trước — xem
+[MODULES.vi.md](MODULES.vi.md#nâng-cấp-từ-bản-còn-module-nghiệp-vụ). Điều này áp dụng cả cho cách B và C.
 
 ### 6. Backup và khôi phục
 
@@ -557,7 +550,7 @@ database mới.
 | `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` | Các giá trị cũ của `AUTOXIDE_AUTH_TOKEN_SECRET`, cách nhau dấu phẩy, trong lúc xoay khoá; chỉ dùng để kiểm token, bỏ đi sau thời gian sống của access token |
 | `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` | Số proxy của bạn mà một request đi qua (mặc định `1`) |
 | `AUTOXIDE_HTTP_TRUSTED_PROXIES` | Thay cho số proxy: địa chỉ và dải địa chỉ của proxy, vd `10.0.0.0/8, 192.0.2.7` |
-| `AUTOXIDE_HTTP_PUBLIC_URL` | Địa chỉ internet dùng để gọi API, vd `https://api.example.com`; cần cho link trỏ về API trong mail (huỷ đăng ký bản tin) |
+| `AUTOXIDE_HTTP_PUBLIC_URL` | Địa chỉ internet dùng để gọi API, vd `https://api.example.com`; cần cho link trỏ về API trong mail |
 | `AUTOXIDE_HTTP_CORS_ORIGINS` | Trang web ở origin khác được gọi API; tên miền đã xác minh của khách được gọi cho chính khách đó mà không cần liệt kê, xem [Tên miền riêng của khách hàng](#tên-miền-riêng-của-khách-hàng) |
 | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` | Gửi mail (đặt lại mật khẩu, xác minh email) |
 | `AUTOXIDE_FILES_S3_BUCKET` và `AWS_…` | Lưu file trên S3 hay dịch vụ tương thích S3; nên đặt thêm lifecycle rule cho bucket để huỷ multipart upload dở sau một ngày |
@@ -599,20 +592,19 @@ Quản trị của khách (hay nhân sự nền tảng vào khách):
 
 Bản ghi bị xoá sau `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (mặc định 365) ngày kể từ lần dội hay lần bỏ thư
 cuối. Số đo: `mail_bounces_total{kind}`, `mail_suppressed_total`, `mail_skipped_suppressed_total`. Thư dội
-báo về sau dạng báo cáo giao thư (DSN) và webhook báo dội của nhà cung cấp mail chưa được đọc; newsletter
-giữ danh sách chặn riêng của nó (`POST /api/v1/newsletter/bounces`).
+báo về sau dạng báo cáo giao thư (DSN) và webhook báo dội của nhà cung cấp mail chưa được đọc.
 
 ## CDN phía trước Autoxide
 
-Đọc công khai của website (`/api/v1/content/public/…`, `/api/v1/catalog/public/…`) trả
+Đọc công khai (`/api/v1/address/…`, `/api/v1/organizations/public/…`, và của module bạn dùng cache công khai
+của kernel) trả
 `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`, một `ETag` và
 `Vary: Accept-Language, Accept-Encoding, Origin, autoxide-tenant`. CDN (Cloudflare, CloudFront, Fastly…) giữ
 response đó `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` giây (mặc định `60`; `0` thì lần nào cũng hỏi lại); trình duyệt
-luôn hỏi lại và nhận `304 Not Modified` khi không có gì đổi. Bài vừa sửa tới người đọc trong chừng đó giây. File
-media có `?v=` trong địa chỉ không bao giờ đổi nên được giữ một năm (`immutable`).
+luôn hỏi lại và nhận `304 Not Modified` khi không có gì đổi. Thay đổi tới người đọc trong chừng đó giây.
 
 Autoxide không bao giờ để cache dùng chung giữ thứ gì riêng tư: request có `Authorization` hay cookie nhận
-`private` (hay `no-store`), bản xem trước nhận `no-store`; lệnh ghi không bao giờ được cache. Cấu hình CDN để:
+`private` (hay `no-store`); lệnh ghi không bao giờ được cache. Cấu hình CDN để:
 
 - **tôn trọng header cache của máy chủ gốc** (Cloudflare: Cache Rules → "Use cache-control header if present";
   CloudFront: cache policy có minimum TTL `0`, theo `Cache-Control`);
@@ -631,18 +623,8 @@ hành vi của module còn đặt được theo từng khách, thay giá trị c
 | --- | --- |
 | `kernel.public_url` | `AUTOXIDE_HTTP_PUBLIC_URL` trong link gửi qua mail |
 | `mail.connection.smtp.url`, `mail.connection.smtp.from` | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
-| `ai.connection.text.api_key`, `ai.connection.text.model` | khoá và mô hình của nhà cung cấp AI của máy chủ (`AUTOXIDE_AI_API_KEY`, `AUTOXIDE_AI_MODEL`) |
-| `comments.banned_words`, `comments.suspect_words`, `comments.max_links`, `comments.guest_moderation`, `comments.user_moderation` | các biến `AUTOXIDE_COMMENTS_…` tương ứng ([bình luận](COMMENTS.vi.md#theo-từng-khách)) |
-| `forms.retention_days` | `AUTOXIDE_FORMS_RETENTION_DAYS` ([form](FORMS.vi.md)) |
-| `content.locales`, `content.default_locale` | `AUTOXIDE_CONTENT_LOCALES`, `AUTOXIDE_CONTENT_DEFAULT_LOCALE` ([nội dung](CONTENT.vi.md#ngôn-ngữ)) |
-| `media.alt_locales` | `AUTOXIDE_MEDIA_ALT_LOCALES` ([media](MEDIA.vi.md)) |
-| `content.embed_hosts` | `AUTOXIDE_CONTENT_EMBED_HOSTS` |
-| `analytics.allowed_hosts` | `AUTOXIDE_ANALYTICS_ALLOWED_HOSTS` (tên miền đã xác minh của khách luôn được nhận) |
-| `catalog.locales` | `AUTOXIDE_CATALOG_LOCALES` |
-| `menus.locales`, `menus.default_locale` | `AUTOXIDE_MENUS_LOCALES`, `AUTOXIDE_MENUS_DEFAULT_LOCALE` |
 | `auth.passkey_rp_id` | `AUTOXIDE_AUTH_PASSKEY_RP_ID` (chỉ là một tên miền khách này đã xác minh; kiểm lúc đặt và mỗi lần dùng — tên miền mất xác minh hay chuyển sang khách khác thì cấu hình của máy chủ áp lại và passkey đăng ký trên tên miền đó hết dùng được) |
-| `newsletter.postal_address` | `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`; chưa đặt thì tên và địa chỉ chủ sở hữu trong hồ sơ pháp lý của khách (module `compliance`) được dùng trước |
-| `<module>.link.<trang>` (nhóm `link`, xem dưới) | địa chỉ trang `AUTOXIDE_…_URL` trong mail: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report`, `support.link.guest_ticket`, `compliance.link.case_tracking`, `inventory.link.restock_confirm`, `notifications.link.unsubscribe`, `comments.link.verify`, `comments.link.unsubscribe`, `newsletter.link.confirm`, `newsletter.link.preferences` |
+| `<module>.link.<trang>` (nhóm `link`, xem dưới) | địa chỉ trang `AUTOXIDE_…_URL` trong mail: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report` |
 
 `GET /api/v1/kernel/settings` liệt kê chúng kèm giá trị khách hiện tại đã đặt. Quản trị của khách
 (permission `kernel.settings.manage`) đặt một cấu hình bằng `PUT /api/v1/kernel/settings/{name}` với
@@ -651,8 +633,8 @@ bất kỳ dưới `/api/v1/kernel/tenants/{id}/settings` (`kernel.tenants.read`
 `kernel.tenants.manage` để đổi). Giá trị được kiểm ngay lúc đặt; giá trị secret lưu mã hoá và không
 bao giờ hiện lại. Máy chủ khác dùng giá trị mới trong vòng `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 
-Cấu hình nối khách với một dịch vụ của đối tác (máy chủ mail của khách, tài khoản nhà cung cấp AI
-của khách…) thuộc nhóm `connection` và mang tên dạng `<module>.connection.<loại>.<trường>`:
+Cấu hình nối khách với một dịch vụ của đối tác (máy chủ mail của khách, tài khoản của khách ở một nhà
+cung cấp…) thuộc nhóm `connection` và mang tên dạng `<module>.connection.<loại>.<trường>`:
 `GET /api/v1/kernel/settings?group=connection` chỉ liệt kê các cấu hình đó — đúng thứ màn "Kết nối
 đối tác" cần. Mỗi cấu hình trong danh sách mang `group` của nó (`null` khi không thuộc nhóm nào).
 
@@ -695,7 +677,7 @@ Có hai cách dừng một khách, độc lập với nhau:
   `403 tenant_suspended`, và tên miền của khách không được cấp chứng chỉ mới.
 - **Chỉ đọc** — `autoxide tenant read-only <khách>` (gỡ bằng `writable`), hoặc `{"read_only":
   true}`: đọc được, người dùng của khách vẫn đăng nhập, đặt lại mật khẩu, xuất dữ liệu và dùng link
-  trong mail (xác nhận địa chỉ, huỷ đăng ký); mọi thay đổi khác nhận `403 tenant_read_only`, tool MCP
+  trong mail (xác nhận địa chỉ); mọi thay đổi khác nhận `403 tenant_read_only`, tool MCP
   không chỉ đọc cũng vậy. Dùng khi, ví dụ, khách chưa thanh toán.
 
 Job nền và event của khách ở cả hai trạng thái vẫn chạy: chúng làm nốt việc đã nhận trước đó, và
@@ -704,7 +686,7 @@ việc xoá theo thời hạn giữ vẫn diễn ra. Khách nền tảng không 
 
 `GET /api/v1/kernel/tenants` (nhân sự nền tảng) có bộ lọc cho mặt điều khiển — `status`,
 `read_only`, `placement_kind`, `schema_state`, và `subscription_status` / `near_limit` (chưa khớp
-khách nào tới khi cài module gói dịch vụ: thuê bao và hạn mức) — và `expand=placement` để lấy luôn
+khách nào tới khi module của bạn cung cấp gói dịch vụ: thuê bao và hạn mức) — và `expand=placement` để lấy luôn
 placement của từng khách trong cùng câu trả lời.
 
 ## Tên miền riêng của khách hàng
@@ -956,9 +938,9 @@ chạy từ placement mới và chỉ còn bản cũ chờ xoá.
   đang chạy thì nhận `tenant_move_running`.
 
 **Nơi lưu dữ liệu.** Ghi nước đặt máy chủ của từng placement bằng `autoxide placement country <tên> VN`
-(`-` khi chưa rõ; `autoxide placement list` cho xem). Khách buộc lưu dữ liệu ở một nước (nhân sự nền tảng đặt
-bằng `PUT /api/v1/compliance/residency`) không dời được sang placement ở nước khác hay chưa rõ nước: lượt dời
-trả `tenant_residency_violation`. Xem [COMPLIANCE.vi.md](COMPLIANCE.vi.md#nơi-lưu-dữ-liệu).
+(`-` khi chưa rõ; `autoxide placement list` cho xem). Kernel giữ, theo từng khách, nước mà dữ liệu của khách
+phải ở; khách có yêu cầu đó không dời được sang placement ở nước khác hay chưa rõ nước: lượt dời trả
+`tenant_residency_violation`. Core không còn endpoint để đặt yêu cầu này (nó thuộc module `compliance` đã gỡ).
 
 ## Tách một nhánh thành khách riêng, và gộp khách
 
@@ -990,10 +972,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   nhánh, nút đó thành gốc của nó. Các dòng được kiểm, hai khách chuyển trong một transaction (tên
   miền gắn nút trong nhánh đi theo; khách bị gộp thành `merged`), rồi dòng đã đi bị xoá ở nguồn. File
   của thứ đi theo được chép sang tiền tố của khách mới. Audit log về thứ đi theo được ghi lại vào
-  chuỗi băm của đích; nguồn giữ nguyên chuỗi của mình. Sổ cái đi theo nút của sổ và chuỗi niêm phong
-  vẫn kiểm được. Kho báo cáo của cây đi theo (`reporting.rehome`).
+  chuỗi băm của đích; nguồn giữ nguyên chuỗi của mình.
 - **Thứ ở lại.** Mỗi module khai bảng của mình đi thế nào (`Manifest::relocation`): dữ liệu cá nhân
-  của khách (người đăng ký, đồng ý, định danh, bình luận) ở lại khách nguồn khi tách và đi theo khi
+  của khách không gắn với đơn vị ở lại khách nguồn khi tách và đi theo khi
   gộp; tài khoản nhân viên có role ở nút trong nhánh được chép (đăng nhập lại); role và cấu hình
   tương tự được chép; thuê bao, phiên đăng nhập, bộ đếm ở lại.
 - **Căn cứ pháp lý.** Chuyển dữ liệu giữa hai khách có thể là chuyển dữ liệu cá nhân giữa hai bên
@@ -1020,9 +1001,9 @@ autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note --tabl
 ```
 
 Danh sách xét mọi bảng có dòng mang đơn vị (cùng các bảng mà lệnh tách khách dời theo đơn vị), trừ bảng mà
-đơn vị quyết định ai được làm gì (membership, rào của API key, lời mời, uỷ quyền, luật tự động hoá): gắn lại
+đơn vị quyết định ai được làm gì (membership, rào của API key, lời mời, uỷ quyền): gắn lại
 chúng là cấp quyền, nên sửa chúng bằng API của module. Nêu từng bảng cần sửa bằng `--table`: đơn vị có thể mang
-nghĩa hơn một nhãn (khuyến mại, tài khoản ngân hàng, hồ sơ thuế, sổ cái) — những bảng đó sửa qua API của module,
+nghĩa hơn một nhãn (bảng giá, tài khoản ngân hàng, hồ sơ thuế trong module của bạn) — những bảng đó sửa qua API của module,
 nơi thay đổi được kiểm và ghi lại. Đơn vị đích phải đang cho ghi, khách đang hoạt động hay
 tạm khoá. Gắn lại chạy
 một transaction cho mỗi bảng; bảng nào từ chối (đơn vị nằm trong khoá unique và đơn vị đích đã có dòng của nó)
@@ -1031,10 +1012,9 @@ thì lệnh nêu tên bảng: sửa tay các dòng đó rồi chạy lại.
 ## Sự cố dữ liệu cá nhân
 
 Khi dữ liệu cá nhân có thể đã lộ (mất bản backup, database bị mở ra ngoài, gửi nhầm mail), ở Việt Nam báo cáo
-gửi cơ quan có hạn **72 giờ kể từ khi phát hiện**. Ghi sự cố vào API ngay (`POST /api/v1/compliance/incidents`),
-đặt chính sách `incident.alert_emails` của khách để lời nhắc tới đúng người, và làm theo sổ tay ở
-[COMPLIANCE.vi.md](COMPLIANCE.vi.md#sự-cố-dữ-liệu-cá-nhân-sổ-tay-72-giờ). `autoxide doctor` cảnh báo khi sự cố
-đã quá hạn.
+gửi cơ quan có hạn **72 giờ kể từ khi phát hiện**. Core không giữ sổ sự cố: ghi ngay vào quy trình của bạn, và
+dùng audit log (`GET /api/v1/audit`), nhật ký request (`GET /api/v1/kernel/devtools/requests`) và log máy chủ để
+tìm xem thứ gì đã bị chạm tới.
 
 ## Chạy nhiều máy chủ
 
@@ -1217,8 +1197,8 @@ database chỉ giữ `AUTOXIDE_BACKUP_KEEP` bản tốt mới nhất (mặc đ�
 - Bản backup chứa dữ liệu cá nhân. Dữ liệu đã xoá theo yêu cầu của một người vẫn còn trong các bản
   backup làm trước đó, tới khi chúng bị xoay vòng (`AUTOXIDE_BACKUP_KEEP` × chu kỳ): ghi điều này vào
   thông báo xử lý dữ liệu. Giữ nơi lưu ở chế độ riêng tư, ở nước mà dữ liệu của khách phải ở, và giữ
-  `AUTOXIDE_SECRET_KEY` tách khỏi nó. Chứng từ kế toán phải giữ 10 năm nằm ở module `invoices` và
-  `ledger`, không nằm trong bản backup xoay vòng. (Chi tiết pháp lý: cần đối chiếu văn bản gốc / người
+  `AUTOXIDE_SECRET_KEY` tách khỏi nó. Chứng từ kế toán phải giữ 10 năm nằm ở bảng của module giữ
+  chúng, không nằm trong bản backup xoay vòng. (Chi tiết pháp lý: cần đối chiếu văn bản gốc / người
   có chuyên môn pháp lý.)
 - Trong lúc backup một database SQLite, file `-wal` của nó lớn dần tới khi backup xong: chừa chỗ trống
   trên đĩa cho nó.
@@ -1400,15 +1380,13 @@ không giới hạn). Để xem một khách:
 - **Tên và liên kết trace.** Span theo semantic conventions của OpenTelemetry: request là
   `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` khi 5xx),
   job và lượt giao event là `process <loại hay tên event>` (`messaging.*`), lời gọi nhà cung cấp là span client
-  (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, AI, object storage, nhà cung
+  (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, object storage, nhà cung
   cấp danh tính, webhook) mang `traceparent`, nên dịch vụ có ghi trace nối vào cùng trace. Job xếp hay event
   ghi trong một request giữ `traceparent` của request đó trong dòng của nó: lần chạy job và lượt giao event là span
   con của request, cùng trace, kể cả khi chạy sau đó hay ở tiến trình worker. Resource mang `service.name` và
   `service.version`.
   `traceparent` chỉ chứa id ngẫu nhiên của trace và span, không chứa dữ liệu; nó cũng tới địa chỉ do khách chọn
   (đích webhook, metadata của client OAuth), đúng như W3C Trace Context định.
-- **Lượng dùng.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) cho biết khách dùng
-  mỗi hạn mức tới đâu.
 - **Tồn đọng.** `GET /api/v1/kernel/ops/backlog` (nhân sự nền tảng, `kernel.ops.read`) đếm job và event
   đang chờ của từng database và module; khách có database riêng là một dòng riêng.
 
@@ -1488,11 +1466,7 @@ Mỗi tình huống: dấu hiệu, cách kiểm, cách sửa.
 - **Sửa:** dừng thứ đang giữ kết nối (truy vấn chậm, job kẹt), rồi tăng
   `AUTOXIDE_DATABASE_READ_CONNECTIONS` / `AUTOXIDE_DATABASE_WRITE_CONNECTIONS` — mỗi tiến trình mở chừng
   ấy kết nối, nên giữ tổng dưới `max_connections` của máy chủ database. SQLite theo thiết kế chỉ có một
-  kết nối ghi. Tìm chữ công khai (bài có `q`, `/public/search`, gợi ý) không bao giờ dùng quá pool đọc trừ 2
-  trên mỗi database (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY`, tự hạ và ghi log một lần; pool đọc 2 hay 3 kết
-  nối chỉ cho một lượt tìm, pool 1 kết nối không để dành được gì, nên cho pool đọc ít nhất 4 kết nối khi cần tìm kiếm
-  công khai), và bỏ sau 2 giây, kể cả thời gian
-  chờ kết nối.
+  kết nối ghi.
 
 ### Database đầy
 
@@ -1563,10 +1537,6 @@ database theo hai bước ("mở rộng trước, thu hẹp sau"):
 bật máy chủ mới, rồi thay máy chủ cũ như mục "Cập nhật không làm rơi
 request".
 
-Ngoại lệ: bản phát hành thêm tổng khấu trừ thay theo năm của `ledger` (giảm 30% TNCN, xem
-[`TAX.vi.md`](TAX.vi.md)). Máy chủ bản cũ ghi bút toán `TaxWithheld` mà không cộng vào doanh thu năm của người bán,
-nên cập nhật cuốn chiếu có thể đếm thiếu và giảm cho một lần trả lẽ ra phải khấu trừ đủ. Với bản này, dừng hẳn mọi
-máy chủ bản cũ rồi mới bật bản mới.
 
 ### Nâng cấp bằng một lệnh
 

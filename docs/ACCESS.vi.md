@@ -8,7 +8,7 @@ trên `develop`; cuối tài liệu có danh sách những thứ **chưa làm**.
 
 ## 1. Mô hình trong một trang
 
-- **Permission** là một cái tên `<module>.<việc>` (`notes.read`, `orders.refund`). Module khai; kernel kiểm tên lúc
+- **Permission** là một cái tên `<module>.<việc>` (`notes.read`, `auth.users.manage`). Module khai; kernel kiểm tên lúc
   khởi động.
 - **Role** là tập permission có tên, khách tự tạo qua API. Role dựng sẵn duy nhất là `admin` (mọi permission, kể cả
   permission thêm sau; không sửa, không xoá, chỉ gán được ở nút gốc).
@@ -141,9 +141,8 @@ thể trỏ tới nó), bỏ `requires_mfa` của role đó, xoá hay gỡ role 
 Ánh xạ nhóm và token SCIM, nhà cung cấp OIDC, uỷ quyền, cấp quyền hỗ trợ của nền tảng, guardrail cần permission
 `destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Luật nhóm SCIM cấp role mãi, nên người đặt luật phải cấp được role bằng quyền lâu dài của mình, không bằng role đủ điều kiện đang kích hoạt (403 `auth.role_beyond_you`). Chia
 sẻ bản ghi với quan hệ mang permission như vậy cũng hỏi. Cài đặt theo nút nới kiểm soát hai người
-(`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) đòi step-up khi đổi, dời nút khi
-có cài đặt như vậy cũng hỏi (dời đổi giá trị kế thừa). Bước của
-luật tự động gọi tool có permission `destructive`, `money` hay khách đánh dấu chờ người duyệt ở mỗi lần chạy.
+(cài đặt module khai là như vậy) đòi step-up khi đổi, dời nút khi có cài đặt như vậy cũng hỏi (dời đổi giá trị kế
+thừa).
 
 Cài đặt theo khách (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` ở nút gốc): `auth.step_up` =
 `true` (mặc định) / `multi_factor` (đòi `acr = mfa`, TOTP hay passkey) / `false`; `auth.step_up_permissions` = thêm
@@ -158,10 +157,10 @@ step-up (như khi duyệt); không thì chờ duyệt.
 Trường của response được phân loại trong OpenAPI bằng `x-data-class` (`personal`, `sensitive`, `financial`). Thiếu
 `<module>.read_personal` thì **service** trả trường đã che (`a•••@example.com`, `090•••567`, `•••`), nên REST, MCP và
 GraphQL như nhau; người dùng luôn thấy dữ liệu của chính mình không che. Lọc hay sắp theo trường đã phân loại cũng đòi
-cùng permission. Hiện `read_personal` có ở `auth`, `comments`, `forms`, `newsletter`; ở `forms` nó được trao theo nút và
-chỉ bỏ che bài gửi của form ở các nút nó phủ. Có quyền mà khách đòi đăng nhập gần đây để dùng nó và phiên đã cũ thì nhận
+cùng permission. Trong các module nền, `read_personal` có ở `auth`; module của bạn có thể khai một permission như vậy, cả theo
+nút (khi đó chỉ bỏ che bản ghi ở các nút nó phủ). Có quyền mà khách đòi đăng nhập gần đây để dùng nó và phiên đã cũ thì nhận
 `401 step_up_required`, không bao giờ là câu trả lời bị che lặng lẽ. Bản đã che có `ETag` riêng (`"…-masked"`); `If-Match`
-nhận nó. Đọc trường `sensitive` của bài gửi biểu mẫu ghi event `kernel.sensitive_data_read` (module, kind, id, trường).
+nhận nó. Đọc trường `sensitive` ghi event `kernel.sensitive_data_read` (module, kind, id, trường).
 Event có payload mang dữ liệu cá nhân nêu `personal_permission` trong `GET /api/v1/kernel/modules`: endpoint webhook chỉ
 đăng ký được khi người tạo có quyền đó, và event không bao giờ đi qua luồng thời gian thực.
 

@@ -6,8 +6,8 @@
 //! other), `data/` (database), `security/`, `ops/` (operations), `values/` (value types). On top are the
 //! parts every module touches: `error`, `response`, `i18n`, `module`, `config`, `http`, `event`, `job`,
 //! `mcp`. Public paths do NOT carry the group name: the `pub use` below keeps
-//! `autoxide_kernel::unstable::ai::TextModel` for modules in separate repos, and `crate::ai::…` inside the
-//! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::ai`). A new
+//! `autoxide_kernel::unstable::mail::Mailer` for modules in separate repos, and `crate::mail::…` inside the
+//! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::mail`). A new
 //! module goes into the group that fits it (each group file records which step 33+ modules belong there)
 //! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
 
@@ -24,7 +24,7 @@ mod values;
 pub use contracts::privacy;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use contracts::{
-    accounts, ai, analytics, blocks, einvoice, identity, mail, moderation, payment, provider, push,
+    accounts, analytics, blocks, einvoice, identity, mail, moderation, payment, provider, push,
     report, resource, sms, storage, voice, zns,
 };
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]

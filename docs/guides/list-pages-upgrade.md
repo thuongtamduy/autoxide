@@ -46,11 +46,11 @@ filters, `order` and `sort`**. A cursor from another list, or from the same list
 with the problem on `cursor`. The cursor stays valid while you read, even when items are added.
 
 ```bash
-curl -sS "$API/api/v1/content/entries?limit=100&count=true" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/users?limit=100&count=true" -H "Authorization: Bearer $TOKEN"
 ```
 
 ```bash
-curl -sS "$API/api/v1/content/entries?limit=100&cursor=$CURSOR" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/users?limit=100&cursor=$CURSOR" -H "Authorization: Bearer $TOKEN"
 ```
 
 Stop when `next_cursor` is `null`, **not** when a page is shorter than `limit`. Lists that check your permission on
@@ -62,7 +62,7 @@ Their description in the API reference says so.
 
 Each list says in its description what it is ordered by. There are three kinds:
 
-- **Newest first** — lists with no order other than when items were created (orders, refunds, events, notes…):
+- **Newest first** — lists with no order other than when items were created (audit entries, jobs, events, notes…):
   `order` defaults to `desc`; `order=asc` gives the oldest first.
 - **Natural order** — lists with a meaningful order of their own (position, name, code, depth in a tree…): `order`
   defaults to `asc` (first position, A to Z); `order=desc` reverses it.
@@ -97,11 +97,11 @@ import { createClient } from "@autoxide/sdk";
 
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */ });
 
-const first = await api.get("/api/v1/content/entries", { query: { limit: 20, count: true } });
+const first = await api.get("/api/v1/auth/users", { query: { limit: 20, count: true } });
 console.log(`${first.pagination.total ?? "?"} entries`);
 let cursor = first.pagination.next_cursor;
 while (cursor) {
-  const page = await api.get("/api/v1/content/entries", { query: { limit: 20, cursor } });
+  const page = await api.get("/api/v1/auth/users", { query: { limit: 20, cursor } });
   for (const entry of page.data) console.log(entry.id, entry.title);
   cursor = page.pagination.next_cursor;
 }
@@ -116,9 +116,9 @@ MCP](mcp.md).
 
 ## Exceptions
 
-Three lookups answer a list in `data` without `pagination`, because they return at most one item per key you send
-(at most 100 keys), in the order you sent them: `GET /api/v1/catalog/variants?code=…`,
-`GET /api/v1/comments/public/counts` and `GET /api/v1/inventory/public/availability`.
+The core and its foundation modules have none: every list they answer is a page. A module may answer a list in `data`
+without `pagination` only for a lookup that returns at most one item per key you send (at most 100 keys), in the order
+you sent them; its description says so.
 
 ## What changed, endpoint by endpoint
 

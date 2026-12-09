@@ -128,8 +128,8 @@ file). Kết quả qua được gate ngay; sau đó viết lại bảng, service
 **Bố cục file.** Bắt đầu với mỗi vai một file, như `notes`: `lib.rs` (cài đặt `Module`),
 `api.rs` (hợp đồng cho module khác), `config.rs`, `permissions.rs`, `events.rs`, `entity.rs`,
 `migration/`, `service.rs`, `http.rs`, `tools.rs` và `tests.rs`. Khi module vượt khoảng 5.000
-dòng, chia phần service theo tính năng, mỗi tính năng một thư mục (`session/`, `user/` của
-`auth`; `entries/`, `publishing/` của `content`), còn `lib.rs`, `api.rs`, `config.rs`,
+dòng, chia phần service theo tính năng, mỗi tính năng một thư mục (`session/`, `user/`, `oauth/`,
+`scim/` của `auth`), còn `lib.rs`, `api.rs`, `config.rs`,
 `permissions.rs`, `events.rs`, `entity/`, `migration/`, `http/` và `tools.rs` giữ ở trên cùng,
 để module nào cũng đọc theo một cách. Test dài quá khoảng 1.000 dòng thì vào thư mục `tests/`,
 mỗi tính năng một file.
@@ -277,7 +277,7 @@ let leaks = autoxide_testkit::leak_check(&app, "admin-b", marker, &[("id", id)])
 assert_eq!(leaks, Vec::<String>::new());
 ```
 
-`cursor_leak_check` làm như vậy với con trỏ pagination. Xem `modules/comments/src/http/tests.rs`.
+`cursor_leak_check` làm như vậy với con trỏ pagination. Xem `modules/notes/src/tenancy_tests.rs`.
 
 ### Dữ liệu theo nút
 
@@ -376,7 +376,7 @@ cá nhân, tự xoá sau `AUTOXIDE_TENANCY_SANDBOX_DAYS` ngày. Nhân viên vào
 `MobilePushSender`, `EInvoiceProvider`, `IdentityVerifier`, `Mailer`). Lời gọi cho sandbox không bao giờ
 tới đối tác: nó nhận kết quả giả cố định (mã bắt đầu bằng `SANDBOX-`, phiên eKYC bằng `sandbox:`; lớp bọc quyết theo khách, không theo mã) và được ghi vào hộp thư giả của
 sandbox. Đừng rẽ nhánh theo `TenantContext::is_sandbox()` trong code nghiệp vụ; hợp đồng đối tác do
-chính module định nghĩa (như hãng vận chuyển của `shipping`) thì đổi sang bản giả cho sandbox ở đúng một
+chính module định nghĩa (ví dụ hợp đồng hãng vận chuyển) thì đổi sang bản giả cho sandbox ở đúng một
 chỗ.
 
 **Sao cấu hình** bằng một `SandboxCopy` đóng góp trong `start`. Kernel gọi một lần, theo thứ tự đăng ký, khi
@@ -468,8 +468,8 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   cột viết thường. `GET` trả `ETag` thì tự trả `304` khi `If-None-Match` khớp, không phải
   viết thêm gì.
 - Nội dung đã lưu đọc theo khoảng byte bằng `Storage::get_range`, và module chỉ liệt kê
-  khoá của mình bằng `Storage::keys_with_prefix("<tên>/")`. Module `media` là ví dụ đầy
-  đủ cho các phần này (`modules/media`).
+  khoá của mình bằng `Storage::keys_with_prefix("<tên>/")`. Module `files` là ví dụ
+  cho các phần này (`modules/files`).
 - Viết tài liệu cho mọi handler: một dòng `///` (thành summary), permission cần có, và
   `description` cho mọi response kèm `code` lỗi. Doc comment trên handler và kiểu schema
   viết tiếng Anh, cho người gọi API.
@@ -552,7 +552,7 @@ nêu permission đọc bản ghi qua REST — payload tới mọi người có p
 Event không khai thì không được stream.
 
 **Số liệu báo cáo.** Event mang một số liệu nghiệp vụ (số tiền bán, số chứng từ) có thể đổ vào báo cáo của cả cây khách
-hàng (`/api/v1/reporting`, kể cả từ khách ở database khác): trả một `FactSource` từ `UnstableManifest::facts` — event (của chính
+hàng (do module báo cáo của bạn dựng, kể cả từ khách ở database khác): trả một `FactSource` từ `UnstableManifest::facts` — event (của chính
 module), các loại số liệu nó sinh (`FactKind::new("notes.created_count", "…", Measure::Quantity, &[])`) và một hàm thuần
 đổi event thành `Fact` (hàm phụ `org_field`, `money_field`). Số liệu không bao giờ chứa dữ liệu cá nhân: không tên, email
 hay ID người dùng.
@@ -582,7 +582,7 @@ Tool::new("create_note", "Create a note.", move |principal: Principal, input: Cr
 
 Tool chỉ đọc thì đánh dấu `.read_only()`, tool xoá dữ liệu thì `.destructive()`. Lệnh ghi mà gọi lại
 cùng đối số không đổi gì thêm (đặt một giá trị, xoá một bản ghi) thì `.idempotent()`; tool chạm người hay hệ thống
-ngoài máy chủ (gửi mail hay tin nhắn, gọi nhà cung cấp thanh toán, vận chuyển, AI) thì `.open_world()`. Tiêu đề client
+ngoài máy chủ (gửi mail hay tin nhắn, gọi nhà cung cấp thanh toán, vận chuyển hay nhà cung cấp khác) thì `.open_world()`. Tiêu đề client
 hiện sinh từ tên (`create_note` → `Create note`); muốn khác thì `.titled("…")`. Tool liệt kê dùng `PageInput`.
 
 Trả một giá trị có kiểu (struct derive `Schema`, `Page<T>`, hay `autoxide_kernel::mcp::Deleted` khi xoá), không
@@ -636,7 +636,7 @@ theo cách đó: `dyn Mailer` (gửi mail; module `mail`) và `dyn Storage` (lư
 
 ### Bản ghi mà module khác gắn dữ liệu vào
 
-Module như `comments` gắn dữ liệu vào bản ghi của module khác mà không phụ thuộc module đó
+Một module (vd module bình luận) gắn dữ liệu vào bản ghi của module khác mà không phụ thuộc module đó
 (`autoxide_kernel::unstable::resource`):
 
 - `context.resource_type("shop.item", resolver)` trong `Module::start` cho module khác hỏi bản ghi
@@ -666,8 +666,8 @@ Module giữ dữ liệu về người dùng tham gia việc xuất dữ liệu 
   người đó khi nhận (`privacy::deleted_user(event)` cho id). Có thể nhận hai lần;
 - khai mỗi loại dữ liệu cá nhân giữ bao lâu trong `Manifest::retention` (danh sách
   `privacy::RetentionPolicy` — tên `<module>.<loại>`, `DataCategory`, `Keep::Days(n)` /
-  `UntilDeleted` / `Forever`, và biến cấu hình đặt nó), đọc từ cấu hình của module. Module
-  `compliance` liệt kê chúng ở `GET /api/v1/compliance/retention`, so với giới hạn pháp lý.
+  `UntilDeleted` / `Forever`, và biến cấu hình đặt nó), đọc từ cấu hình của module. Đối chiếu từng thời hạn với
+  giới hạn pháp lý áp cho loại dữ liệu đó.
 
 ### Tiền và số dư
 
@@ -719,30 +719,25 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
 - **Không bao giờ sửa hay xoá một giao dịch.** Sửa sai bằng một giao dịch đảo mới
   (`amount.checked_neg()`) trỏ tới giao dịch nó đảo; nhờ vậy số dư luôn giải thích được bằng
   lịch sử.
-- **Kế toán đi qua sổ cái, không qua bảng số dư của riêng bạn.** Ý nghĩa kế toán của một lần
-  bán, một khoản phí hay một lần chi trả (phải thu, doanh thu, GTGT, khoản phải trả người bán)
-  ghi bằng `dyn autoxide_ledger::api::Ledger::post` (hay `settle` cho dòng tiền), kèm `reference`
-  ổn định. Bút toán ngoại tệ được quy đổi theo tỉ giá của ngày đó; truyền tỉ giá đã báo cho khách
-  bằng `NewEntry::exchange_rate`. Đọc tỉ giá bằng `Ledger::exchange_rate` — không tự giữ bảng tỉ
-  giá. Bảng số dư riêng chỉ dành cho thứ không phải kế toán (tồn kho, điểm, hạn mức). Xem
-  [MONEY.vi.md](MONEY.vi.md).
+- **Kế toán chỉ ghi thêm.** Ý nghĩa kế toán của một lần bán, một khoản phí hay một lần chi trả (phải thu, doanh
+  thu, GTGT, khoản phải trả người bán) ghi thành bút toán không bao giờ sửa, mỗi bút toán một `reference` ổn định;
+  bút toán ngoại tệ giữ tỉ giá của ngày đó. Core không kèm sổ cái: module của bạn giữ sổ, và tiền luôn đi qua đối
+  tác có giấy phép.
 - **Số không nhảy** (số hoá đơn, số đơn, số phiếu) lấy bằng
   `autoxide_kernel::unstable::numbering::next(&transaction, tenant, scope)` trong chính transaction ghi bản
   ghi: rollback thì số không bị tiêu.
-- **Chứng từ in ra** (phiếu giao hàng, phiếu nhập, phiếu thu) là chứng từ của module `invoices`:
-  lập bằng `dyn Invoices::create_document` và in bằng `Invoices::render` (HTML theo mẫu của khách,
-  hay PDF). Mẫu khách tự soạn cho việc khác (mail, thông báo) đi qua
+- **Mẫu khách tự soạn** (chứng từ in ra, mail, thông báo) đi qua
   `autoxide_kernel::unstable::template::TemplateEngine` (`context.require::<TemplateEngine>()`): khai
   `TemplateSchema`, gọi `validate` khi lưu và `render` khi in — không dùng ngôn ngữ mẫu nào khác.
 
 ### Tính năng và hạn mức (gói)
 
-Gói của khách (module `plans`, xem `docs/PLANS.vi.md`) quyết khách được dùng module nào, tính năng
+Gói của khách (từ module gói của bạn: core không kèm) quyết khách được dùng module nào, tính năng
 nào bật và được dùng bao nhiêu. Phần module do kernel tự cưỡng chế: gói không có module của bạn thì
 endpoint trả `403 module_not_enabled`, tool MCP bị ẩn, job phải chờ, bên nhận event bị bỏ qua;
 thuê bao tạm khoá hay đã huỷ thì lệnh ghi trả `403 tenant_read_only`. Module không bao giờ được để
 gói tắt (nền như đăng nhập, file) trả `true` ở `Manifest::always_enabled`. Không có gói (hay không
-cài `plans`) thì không đổi gì.
+có module gói) thì không đổi gì.
 
 Tính năng và hạn mức do module tự khai và tự kiểm, qua tay cầm mọi module nhận:
 
@@ -836,7 +831,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
 - Việc người vận hành chạy tay thỉnh thoảng (làm lại dữ liệu dẫn xuất sau khi đổi cấu
   hình, dọn một lần) là một lệnh trong `StartContext::task`: một `Task` kèm các `TaskArgument`
   và một `TaskRun`, chạy bằng `autoxide task <module>.<lệnh> tên=giá_trị`. Nó gọi service,
-  như REST. Xem `modules/media/src/images/refresh.rs`.
+  như REST. Xem `modules/address/src/import.rs`.
 
 ### 9a. Phần của module trên giao diện
 

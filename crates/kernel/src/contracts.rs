@@ -1,12 +1,11 @@
 //! Contracts between modules: traits that one module provides through `StartContext::provide` and other
-//! modules obtain through `require` (AI, mail sending, file storage, personal data, the object registry).
+//! modules obtain through `require` (mail sending, file storage, personal data, the object registry).
 //!
 //! Step 33+ adds more here: `payment`, `einvoice`, `identity`, `sms`, `entitlement`.
 
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod accounts;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-pub mod ai;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod analytics;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

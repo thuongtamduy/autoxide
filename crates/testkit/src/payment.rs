@@ -1,4 +1,4 @@
-//! A fake payment gateway for tests (like `FakeTextModel`): keeps everything in memory, signs webhooks with
+//! A fake payment gateway for tests: keeps everything in memory, signs webhooks with
 //! a fixed key, can simulate an unresponsive partner and build statements.
 
 use autoxide_kernel::time::{Date, Timestamp};

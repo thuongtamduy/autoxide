@@ -4,8 +4,8 @@ Tiếng Anh: [`errors.md`](errors.md). Ví dụ dùng `curl` với biến `API` 
 
 Mọi lỗi theo RFC 9457 Problem Details (`application/problem+json`):
 
-- `code` — ổn định, cho chương trình: **rẽ nhánh theo nó**, không theo câu chữ. Mã của module bắt đầu bằng tên module (`content.not_found`).
-- `type` — URI cố định sinh từ `code`: dòng của mã trong [danh mục lỗi](../error-codes.md) (`…/docs/error-codes.md#content.not_found`), có trạng thái HTTP, câu báo và việc nên làm. Cùng mã thì cùng `type` trên mọi máy chủ; mã của module ngoài repo này không có dòng trong danh mục.
+- `code` — ổn định, cho chương trình: **rẽ nhánh theo nó**, không theo câu chữ. Mã của module bắt đầu bằng tên module (`auth.role_not_found`).
+- `type` — URI cố định sinh từ `code`: dòng của mã trong [danh mục lỗi](../error-codes.md) (`…/docs/error-codes.md#auth.role_not_found`), có trạng thái HTTP, câu báo và việc nên làm. Cùng mã thì cùng `type` trên mọi máy chủ; mã của module ngoài repo này không có dòng trong danh mục.
 - `detail` — câu cho người đọc, theo ngôn ngữ của `Accept-Language` (mặc định `en`, hoặc `vi`).
 - `errors` — với `422`, mỗi trường sai một mục: `field` (vd `items[0].url`), `code`, `detail`. Mọi lỗi của request được báo một lần.
 - header `X-Request-Id` — ghi kèm khi báo lỗi.
@@ -23,7 +23,7 @@ Chưa đăng nhập:
 
 <!-- example: not-signed-in -->
 ```bash
-curl -sS "$API/api/v1/content/entries"
+curl -sS "$API/api/v1/auth/roles"
 # expect: 401
 ```
 
@@ -31,8 +31,8 @@ curl -sS "$API/api/v1/content/entries"
 
 <!-- example: invalid-input -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
-  --json '{"kind":"essay","title":"x"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
+  --json '{"name":"Not A Name","permissions":["nobody.knows"]}'
 # expect: 422
 ```
 
@@ -49,55 +49,48 @@ Bản ghi không tồn tại:
 
 <!-- example: not-found -->
 ```bash
-curl -sS "$API/api/v1/content/entries/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/roles/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "Authorization: Bearer $TOKEN"
 # expect: 404
 ```
 
 ## Sửa một bản ghi: `If-Match`, `428` và `412`
 
-Đọc một bản ghi trả phiên bản của nó trong header `ETag`. Endpoint sửa bản ghi nhận lại giá trị đó trong `If-Match`, để hai người không ghi đè lên nhau. Endpoint có mô tả ghi `If-Match` là bắt buộc trả `428` (mã `precondition_required`) khi thiếu; phiên bản không còn mới nhất thì nhận `412` (mã `precondition_failed`): đọc lại bản ghi, áp thay đổi của bạn lên bản vừa đọc rồi gửi `ETag` mới.
+Đọc một bản ghi trả phiên bản của nó trong header `ETag`. Endpoint sửa bản ghi nhận lại giá trị đó trong `If-Match`, để hai người không ghi đè lên nhau. Endpoint có mô tả ghi `If-Match` là bắt buộc trả `428` (mã `precondition_required`) khi thiếu; phiên bản không còn mới nhất thì nhận `412` (mã `precondition_failed`): đọc lại bản ghi, áp thay đổi của bạn lên bản vừa đọc rồi gửi `ETag` mới. Ví dụ dưới đây sửa một role (`PUT /api/v1/auth/roles/{id}`, nơi `If-Match` không bắt buộc).
 
 Câu trả lời đã nén là một biểu diễn khác, nên `ETag` của nó mang tên cách nén (`"1732…-gzip"`, `"1732…-br"`); gửi lại đúng `ETag` bạn nhận được — máy chủ coi chúng là cùng một phiên bản. `If-Match` cũng nhận danh sách (`"a", "b"`), so với phiên bản mới nhất trong danh sách; `ETag` yếu (`W/…`) không bao giờ khớp `If-Match`.
 
-<!-- example: create-entry -->
+<!-- example: create-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"kind":"post","title":"First title"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"name":"editor","description":"First description"}'
 # expect: 201
-# save: ENTRY=.data.id
+# save: ROLE=.data.id
 ```
 
-<!-- example: read-entry -->
+<!-- example: read-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN"
-# save: ENTRY_ETAG=header:etag
-```
-
-<!-- example: change-without-version -->
-```bash
-curl -sS -X PATCH "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN" \
-  --json '{"title":"Second title"}'
-# expect: 428
+curl -sS "$API/api/v1/auth/roles/$ROLE" -H "Authorization: Bearer $TOKEN"
+# save: ROLE_ETAG=header:etag
 ```
 
 <!-- example: change-with-version -->
 ```bash
-curl -sS -X PATCH "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN" \
-  -H "If-Match: $ENTRY_ETAG" --json '{"title":"Second title"}'
+curl -sS -X PUT "$API/api/v1/auth/roles/$ROLE" -H "Authorization: Bearer $TOKEN" \
+  -H "If-Match: $ROLE_ETAG" --json '{"name":"editor","description":"Second description"}'
 # expect: 200
 ```
 
 <!-- example: change-with-old-version -->
 ```bash
-curl -sS -X PATCH "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN" \
-  -H "If-Match: $ENTRY_ETAG" --json '{"title":"Third title"}'
+curl -sS -X PUT "$API/api/v1/auth/roles/$ROLE" -H "Authorization: Bearer $TOKEN" \
+  -H "If-Match: $ROLE_ETAG" --json '{"name":"editor","description":"Third description"}'
 # expect: 412
 ```
 
 ## Ứng dụng nên làm gì
 
 Các mã ứng dụng web hay di động hay gặp nhất, và cách xử lý từng mã. Rẽ nhánh theo `code`; hiện `detail` cho
-người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đầu bằng tên module (`content.not_found`,
+người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đầu bằng tên module (`auth.role_not_found`,
 `auth.email_taken`): không có cách xử lý riêng thì xử lý theo status.
 
 | Status | `code` | Nghĩa là | Ứng dụng làm gì |
@@ -140,7 +133,7 @@ import { AutoxideError, createClient } from "@autoxide/sdk";
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */, language: "vi" });
 
 try {
-  await api.post("/api/v1/content/entries", { body: { kind: "post", title: "" } });
+  await api.post("/api/v1/auth/roles", { body: { name: "" } });
 } catch (error) {
   if (!(error instanceof AutoxideError)) throw error;
   switch (error.code) {

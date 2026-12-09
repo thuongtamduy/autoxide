@@ -1,17 +1,19 @@
 # Writing a provider adapter
 
 An adapter connects Autoxide to one outside service: a payment gateway, a bank feed, a carrier, an SMS
-provider, an e-invoice provider. This guide is for developers who add one. Every adapter is built the
-same way, so that a tenant sets up any of them with the same API.
+provider, an e-invoice provider. The kernel publishes the contracts; the core ships no adapter for
+payments, bank feeds, SMS or e-invoices, so you write the ones your product needs, in your own
+repository ([writing a module](writing-a-module.md)). This guide is for developers who add one. Every
+adapter is built the same way, so that a tenant sets up any of them with the same API.
 
 Vietnamese: [`provider-adapters.vi.md`](provider-adapters.vi.md).
 
 ## The rules
 
-1. **One small module crate per adapter**, `modules/<name>`, that depends only on the kernel (and on
-   the module that publishes the contract, when the contract is not in the kernel, e.g.
-   `autoxide_shipping::api`). It implements a contract (`PaymentGateway`, `BankFeed`, `SmsSender`,
-   `EInvoiceProvider`, `ShippingCarrier`…) and is registered before the module that uses it.
+1. **One small module crate per adapter**, that depends only on the kernel (and on the module that
+   publishes the contract, when the contract is not in the kernel). It implements a contract of
+   `autoxide_kernel` (`PaymentGateway`, `BankFeed`, `SmsSender`, `EInvoiceProvider`…) and is
+   registered before the module of yours that uses it.
 2. **The account at the provider belongs to the tenant.** API keys, shop ids and webhook secrets are
    tenant settings in the `connection` group, never environment variables. Two tenants on one server
    use two different accounts. A tenant that has not set its account gets the error
@@ -125,7 +127,7 @@ use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, h
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
 accounts.register_webhook(WebhookEndpoint::new(
     "acme.connection.api",
-    "/api/v1/ledger/webhooks/acme",
+    "/api/v1/payments/webhooks/acme",
     "Paste into Acme dashboard > Webhooks > Endpoint URL.",
 ));
 
@@ -153,10 +155,9 @@ fn webhook_ack(&self) -> Option<WebhookAck> {
 - The address alone proves nothing. A provider that offers no signature or key at all cannot be
   connected safely; do not accept unauthenticated notifications.
 
-The receiving routes are `POST /api/v1/ledger/webhooks/{provider}/{hook}` (payment gateways) and
-`POST /api/v1/ledger/bank-feeds/{provider}/{hook}` (bank feeds). A module that receives another kind
-of webhook adds a route of the same shape and resolves the tenant with
-`ProviderAccounts::resolve_webhook`.
+The module that uses the contract owns the receiving route, of the shape
+`POST /api/v1/<module>/webhooks/{provider}/{hook}` (in the example above, a `payments` module of your
+own), and resolves the tenant with `ProviderAccounts::resolve_webhook`.
 
 ### The webhook address in a request
 
@@ -174,14 +175,6 @@ has one, declare a tenant setting `<module>.connection.<kind>.environment` check
 `AUTOXIDE_<NAME>_API_URL` and `AUTOXIDE_<NAME>_SANDBOX_API_URL`. The tenant chooses between the two
 fixed addresses with `Environment::pick`; it never types an address. A kernel sandbox tenant never
 reaches a real adapter at all: the kernel gives it the simulated partners.
-
-## Carriers use the carrier accounts of `shipping`
-
-A shipping adapter is different: the module `shipping` already keeps carrier accounts per tenant
-(several per tenant, credentials encrypted), and `ShippingCarrier` receives the account in every call.
-Such an adapter declares no `connection` settings and no `ConnectionProbe` — the account is tested with
-`ShippingCarrier::check` — and uses only `http_client`, `send`, the signature helpers and the webhook
-functions above.
 
 ## 5. Test without the network
 
@@ -210,15 +203,12 @@ twice, and two tenants with two accounts that never mix.
 
 ## 6. Register and document
 
-- Add the module to `crates/app/src/modules.rs`, before the module that uses the contract, and its
-  crate to `Cargo.toml` and `crates/app/Cargo.toml`.
+- Register the module in your server with `.module(…)`, before the module that uses the contract
+  ([writing a module](writing-a-module.md)).
 - Implement `Manifest::new`, `Manifest::stability` (`Stability::Experimental` until the adapter
   has run against the real service) and `Manifest::depends_on` (what `start` requires).
-- Add the module's name to the experimental list in `crates/app/src/e2e/module_selection.rs`, a line
-  to the table in `docs/MODULES.md` and `docs/MODULES.vi.md`, and its name to the module list expected
-  in `crates/app/tests/integration/cli.rs`.
-- Tests that need another module (`ledger`, `invoices`, `shipping`…) go in `crates/app/src/e2e/`; a
-  module's own tests may not call another module's `module()`.
+- Tests that need the module that uses the adapter go in your server's tests; a module's own tests may
+  not call another module's `module()`.
 - Say in the adapter's guide how to turn it on: `AUTOXIDE_MODULES=official,<name>`.
 - Add `locales/vi.json` for every error code of the adapter.
-- Add a changelog fragment and, for a compliance feature, the legal basis in a decision record.
+- For a compliance feature, write down the legal basis (document, article, date in force).

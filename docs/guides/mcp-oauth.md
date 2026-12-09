@@ -49,7 +49,7 @@ Tokens:
 - The client acts as the person, with kind `agent`, never with more than the approved permissions **and** what the person can do right now. If the person loses a permission, the client loses it too.
 - `tools/list` shows only the tools the approval allows. Calling something the person could do but did not approve answers `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`, so the client can ask for more.
 
-Only staff accounts approve clients (customers of a shop cannot). The approval belongs to the tenant the person was signed in to on the consent page.
+Only staff accounts approve clients (customer accounts cannot). The approval belongs to the tenant the person was signed in to on the consent page.
 
 ## 3. The consent page of your interface
 
@@ -69,10 +69,10 @@ Autoxide has no web pages of its own: the consent page lives in your interface, 
        "redirect_host": "client.example.com",
        "localhost_redirect": false,
        "resource": "https://api.example.com/mcp",
-       "requested_scope": ["content.*"],
+       "requested_scope": ["organizations.*"],
        "permissions": [
-         {"name": "content.read", "description": "…", "risk": "read", "requested": true},
-         {"name": "content.write_own", "description": "…", "risk": "write", "requested": true}
+         {"name": "organizations.units.read", "description": "…", "risk": "read", "requested": true},
+         {"name": "organizations.units.write", "description": "…", "risk": "write", "requested": true}
        ],
        "current_permissions": null,
        "expires_at": "2026-11-27T10:10:00Z"
@@ -83,12 +83,12 @@ Autoxide has no web pages of its own: the consent page lives in your interface, 
    - Show `client_host` and `redirect_host` prominently. `client_name` is chosen by the client and not verified: show it next to the host, never alone.
    - `registration` is `cimd` (metadata document: the host really published it) or `dynamic` (self-registered: anyone could have chosen that name).
    - When `localhost_redirect` is `true`, warn: the code goes back to a program on this device, and any program there could pretend to be this client.
-   - `permissions` are the ones the person holds, narrowed to what the client asked for. Pre-select those with `requested: true`; let the person untick any. A prefix such as `content.*` is only a request: the approval stores the exact names chosen, so permissions added to the server later never slip into an old approval.
+   - `permissions` are the ones the person holds, narrowed to what the client asked for. Pre-select those with `requested: true`; let the person untick any. A prefix such as `organizations.*` is only a request: the approval stores the exact names chosen, so permissions added to the server later never slip into an old approval.
    - `current_permissions` is the person's existing approval of this client for this resource, if any.
 3. **Approve**: `POST /api/v1/auth/oauth/requests/{token}/approve` with
 
    ```json
-   {"permissions": ["content.read", "content.write_own"], "days": 30}
+   {"permissions": ["organizations.units.read", "organizations.units.write"], "days": 30}
    ```
 
    `days` is optional (default and maximum: `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS`). A permission whose `risk` is `destructive`, `sensitive_data` or `money` also needs `"reauth_token"` from `POST /api/v1/auth/me/reauth` (the person confirms with their password, a passkey or a code); without it the answer is `422` and the request keeps waiting.
@@ -126,7 +126,7 @@ curl -sS https://api.example.com/api/v1/auth/oauth/token \
   -d subject_token=axo1_… \
   -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
   -d client_id="$CLIENT_ID" \
-  -d scope="content.read" \
+  -d scope="organizations.units.read" \
   -d actor_name="Research helper"
 ```
 

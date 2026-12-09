@@ -19,7 +19,7 @@ Tạo key phải nhập mật khẩu hiện tại, để access token bị đán
 <!-- example: create-key -->
 ```bash
 curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"name":"Website build","permissions":["content.read"],"current_password":"correct horse battery staple"}'
+  --json '{"name":"Reporting script","permissions":["auth.roles.read"],"current_password":"correct horse battery staple"}'
 # expect: 201
 # save: KEY=.data.key
 # save: KEY_ID=.data.id
@@ -31,13 +31,13 @@ Gửi như token: `Authorization: Bearer axk1_…`. Key có dạng `axk1_<ID kh�
 
 <!-- example: use-key -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY"
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $KEY"
 ```
 
 <!-- example: beyond-its-permissions -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"kind":"post","title":"Not allowed"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"name":"not-allowed"}'
 # expect: 403
 ```
 
@@ -58,7 +58,7 @@ curl -sS -X DELETE "$API/api/v1/auth/api-keys/$KEY_ID" -H "Authorization: Bearer
 
 <!-- example: revoked-key-is-refused -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY"
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $KEY"
 # expect: 401
 ```
 
@@ -74,7 +74,7 @@ import { createClient } from "@autoxide/sdk";
 // A build script. Never write the key in the code: read it from your secret store.
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */ });
 
-for await (const entry of api.paginate("/api/v1/content/entries", { query: { status: "published" } })) {
-  console.log(entry.title);
+for await (const role of api.paginate("/api/v1/auth/roles")) {
+  console.log(role.name, role.permissions);
 }
 ```

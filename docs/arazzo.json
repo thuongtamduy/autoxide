@@ -55,15 +55,14 @@
     },
     {
       "workflowId": "commandWithApproval",
-      "summary": "An AI agent runs a command that waits for a person's approval: here, refunding an order.",
+      "summary": "An AI agent runs a command that waits for a person's approval: here, inviting a person to the tenant.",
       "description": "Any operation with `x-approval: \"agent\"` works the same way: the first call answers 202 with an approval request; once a person approves it, the agent sends exactly the same request again with the same `Idempotency-Key` and the header `Autoxide-Approval`.",
       "inputs": {
         "type": "object",
-        "required": ["agentKey", "orderId", "refund", "idempotencyKey"],
+        "required": ["agentKey", "invitation", "idempotencyKey"],
         "properties": {
           "agentKey": {"type": "string", "description": "API key of kind `agent` (or an OAuth access token)."},
-          "orderId": {"type": "string", "format": "uuid"},
-          "refund": {"type": "object", "description": "Body of the refund (`OrdersRefundRequest`)."},
+          "invitation": {"type": "object", "description": "Body of the invitation (`InvitationRequest`)."},
           "idempotencyKey": {"type": "string", "description": "One key for the whole workflow: the resent request must carry the same."}
         }
       },
@@ -71,13 +70,12 @@
         {
           "stepId": "ask",
           "description": "Send the command; an agent gets 202 and the approval request.",
-          "operationId": "orders_refund_order",
+          "operationId": "auth_create_invitation",
           "parameters": [
             {"name": "Authorization", "in": "header", "value": "Bearer {$inputs.agentKey}"},
-            {"name": "Idempotency-Key", "in": "header", "value": "{$inputs.idempotencyKey}"},
-            {"name": "id", "in": "path", "value": "{$inputs.orderId}"}
+            {"name": "Idempotency-Key", "in": "header", "value": "{$inputs.idempotencyKey}"}
           ],
-          "requestBody": {"contentType": "application/json", "payload": "{$inputs.refund}"},
+          "requestBody": {"contentType": "application/json", "payload": "{$inputs.invitation}"},
           "successCriteria": [{"condition": "$statusCode == 202"}],
           "outputs": {"approvalId": "$response.body#/data/id"}
         },
@@ -102,14 +100,13 @@
         {
           "stepId": "resend",
           "description": "Send exactly the same request again with the approval: it runs once.",
-          "operationId": "orders_refund_order",
+          "operationId": "auth_create_invitation",
           "parameters": [
             {"name": "Authorization", "in": "header", "value": "Bearer {$inputs.agentKey}"},
             {"name": "Idempotency-Key", "in": "header", "value": "{$inputs.idempotencyKey}"},
-            {"name": "Autoxide-Approval", "in": "header", "value": "{$steps.ask.outputs.approvalId}"},
-            {"name": "id", "in": "path", "value": "{$inputs.orderId}"}
+            {"name": "Autoxide-Approval", "in": "header", "value": "{$steps.ask.outputs.approvalId}"}
           ],
-          "requestBody": {"contentType": "application/json", "payload": "{$inputs.refund}"},
+          "requestBody": {"contentType": "application/json", "payload": "{$inputs.invitation}"},
           "successCriteria": [{"condition": "$statusCode == 201 || $statusCode == 200"}]
         }
       ]

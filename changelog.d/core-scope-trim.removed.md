@@ -19,3 +19,7 @@
 - **Breaking:** the commands `autoxide ai check` and `autoxide tenant create --plan …` are removed (their modules are
   gone). `autoxide demo` and the sample configurations (`compose.yml`, `compose.quickstart.yml`, the Kubernetes
   example) now run `AUTOXIDE_MODULES=official` and load only the administrative units on start.
+- **Breaking:** the core no longer has any AI support: the kernel's `TextModel` / `Embedder` contracts
+  (`autoxide_kernel::unstable::ai`), the plain-language list filter `POST /api/v1/kernel/filters/parse`, the testkit
+  fakes `FakeTextModel` / `FakeEmbedder` and every `AUTOXIDE_AI_*` / `AUTOXIDE_EMBEDDING_*` setting are removed. Being
+  agent-friendly now means MCP and OpenAPI for agents to call in; the core calls no AI provider.
