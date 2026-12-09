@@ -125,8 +125,9 @@ async fn xoa_tai_khoan_va_ket_thuc_bo_nhap_cung_thu_tu_khoa() {
 /// Thứ tự khoá chung (bộ nháp → lượt AI → mục → revision → banner) giữa lượt xoá thứ hai (`forget` chạy lại: lượt xoá
 /// lần hai hay event giao lại) và nhánh "đã kết thúc" của `still_queued`. Dòng mà job chiến dịch tạo SAU lần xoá đầu
 /// (bằng bản chụp quyền cũ: trang, lượt AI dựng trang, banner) vẫn mang ID người đã xoá, nên cả hai cùng chạm chúng.
-/// Một transaction "chặn" giữ khoá dòng banner: `still_queued` vào trước (khoá bộ nháp, lượt, mục, revision rồi chờ
-/// banner), lượt xoá thứ hai vào sau, rồi thả chặn. Cùng thứ tự: lượt xoá chờ `still_queued` xong — không vòng chờ.
+/// Một transaction "chặn" giữ khoá dòng banner: `still_queued` vào trước (bộ nháp đã `failed` nên không bị khoá; nó
+/// khoá lượt, mục, revision rồi chờ banner), lượt xoá thứ hai vào sau, rồi thả chặn. Cùng thứ tự: lượt xoá chờ
+/// `still_queued` xong — không vòng chờ.
 /// Thứ tự cũ (`forget` khoá lượt trước bộ nháp, `still_queued` khoá mục trước lượt) thì hai bên chờ nhau và Postgres
 /// huỷ một bên (`deadlock detected`). SQLite chỉ có một người ghi: hai bên chạy lần lượt.
 #[tokio::test]

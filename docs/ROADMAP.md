@@ -907,8 +907,7 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
 - [x] Sau B5c: test `finish_turn` bỏ qua lượt đã kết thúc vì xoá tài khoản; xoá lần hai và kết thúc bộ nháp cùng thứ tự
       khoá (test đua đỏ với thứ tự cũ trên Postgres); lượt xoá lần hai 30 phút sau (`forget_again`) cho dòng ghi muộn;
       job AI có hạn chạy; `cancel_schedules_by` và hồ sơ tác giả đọc bản vừa commit — xong 09/12 (kiểm độc lập 2 vòng đạt)
-- [ ] Còn sau B5c (nit): comment `forget_order.rs` (bộ nháp đã failed không bị khoá); test worker cho
-      `newsletter.forget_again` như content; ngắt dòng doc `newsletter/src/privacy.rs:80`
+- [x] Còn sau B5c (nit): comment `forget_order.rs`; test worker cho `newsletter.forget_again`; ngắt dòng doc — xong 09/12
 - [x] B3a (plans, reporting, audit; 21 lý do xuyên khách; `DataKeysOn` gắn với một khách qua `DataKeys::for_tenant`, gỡ
       `DataKeys::on`) — xong 08/12 (kiểm độc lập 2 vòng đạt)
 - [x] Sau B3a: tách `plans.operator` thành bốn lý do hẹp; rehome chạy lại dùng một dòng nhật ký; nhắc thanh toán giành mốc

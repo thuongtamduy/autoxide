@@ -77,8 +77,8 @@ async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
 
 /// Lượt xoá lần hai, [`AGAIN_AFTER`] sau việc xoá tài khoản: chạy lại cùng phần gỡ (chạy lại không đổi kết quả).
 /// Payload của job giữ ID người đã xoá tới khi hàng job dọn job đã xong (7 ngày sau): cần cho chính việc xoá. Module bị
-/// tắt trước khi job tới hạn thì job chờ tới khi module bật lại (kernel chỉ chạy job theo lịch của module tắt). Ràng buộc: việc ghi thay người dùng tới module này (tool gọi
-/// từ job AI của module khác) phải xong trước mốc này.
+/// tắt trước khi job tới hạn thì job chờ tới khi module bật lại (kernel chỉ chạy job theo lịch của module tắt).
+/// Ràng buộc: việc ghi thay người dùng tới module này (tool gọi từ job AI của module khác) phải xong trước mốc này.
 pub(crate) const FORGET_AGAIN: &str = "newsletter.forget_again";
 const AGAIN_AFTER: autoxide_kernel::time::Duration = autoxide_kernel::time::Duration::from_mins(30);
 

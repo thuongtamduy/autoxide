@@ -556,3 +556,57 @@ async fn xoa_lan_hai_bo_trong_dong_ghi_muon() {
     .await
     .unwrap();
 }
+
+/// Module đang bật đăng ký `newsletter.forget_again`: worker chạy job (không bỏ vào dead-letter vì không ai nhận) và bỏ
+/// trống người tạo của dòng ghi muộn.
+#[tokio::test]
+async fn module_bat_dang_ky_luot_xoa_lan_hai() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::job::{EnqueueOptions, JobQueue, JobStatus};
+    use autoxide_kernel::unstable::mail::Mailer;
+    TestDatabase::run(async |test| {
+        let mailer: Arc<dyn Mailer> = Arc::new(crate::testing::FakeMailer::default());
+        let app = autoxide_testkit::TestApp::builder(test)
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let (user, id, now) = (Uuid::now_v7(), Uuid::now_v7(), Timestamp::now());
+        let row = crate::entity::ListRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            key: "late".into(),
+            name: "{}".into(),
+            description: "{}".into(),
+            double_opt_in: true,
+            public: true,
+            new_posts: "off".into(),
+            new_post_locale: None,
+            created_by: Some(user),
+            created_at: now,
+            updated_at: now,
+        };
+        let write = tenant.db().begin_write().await.unwrap();
+        write.insert(row).exec().await.unwrap();
+        let again = crate::privacy::ForgetAgain { user_id: user };
+        JobQueue::new("newsletter")
+            .enqueue(&write, &tenant, &again, EnqueueOptions::default())
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let done = worker.list("newsletter", JobStatus::Completed, 50).await.unwrap();
+        assert!(done.iter().any(|job| job.kind == crate::privacy::FORGET_AGAIN), "{done:?}");
+        let db = tenant.db();
+        let latest = db.read_latest();
+        let found =
+            latest.find::<crate::entity::ListRow>().filter(crate::entity::ListRow::ID.eq(id));
+        assert_eq!(found.one().await.unwrap().unwrap().created_by, None);
+    })
+    .await
+    .unwrap();
+}
