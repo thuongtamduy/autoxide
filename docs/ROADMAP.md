@@ -464,7 +464,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**chuyển lên trước 1.0 — G22 mục 4**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
       người đồng ý thay (vai, quan hệ) — cần người có chuyên môn xác nhận điều luật và độ tuổi
-- [ ] LG-6 code (**chuyển lên trước 1.0 — G22 mục 5**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
+- [x] LG-6 code (**xong 09/12 — G22 mục 5**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
       đang chạy (ai, mail, SMS, lưu trữ); sổ xử lý gộp tự động; `doctor` cảnh báo bên nhận ngoài Việt Nam
 - [ ] LG-8 code (**sau 1.0**, cùng module sàn): phát `TaxWithheld` khi chi trả cho hộ kinh doanh, lập
       `withholding_certificate`, dữ liệu tờ khai khấu trừ thay
@@ -1052,7 +1052,7 @@ CLAUDE.md. Chặn 1.0.
       số điện thoại, sổ đồng ý ghi người đồng ý thay (định danh băm, vai, quan hệ, cách xác minh) và nhóm tuổi; mục đích
       `discloses_private_life` với trẻ 7–15 cần cả hai bên. Làm sau mục 5 và sau khi G20 B1 gộp (chạm `auth`)
       (pháp lý, bảo mật — kiểm độc lập)
-- [ ] 5. LG-6 chuyển dữ liệu ra nước ngoài — tra luật xong 08/12 (cùng báo cáo, căn cứ ở `docs/DECISIONS.md`
+- [x] 5. **(Xong 09/12 — kiểm độc lập đạt)** LG-6 chuyển dữ liệu ra nước ngoài — tra luật xong 08/12 (cùng báo cáo, căn cứ ở `docs/DECISIONS.md`
       "Chuyển dữ liệu ra nước ngoài", "Sổ bên xử lý"). Còn code: trait kernel `privacy::DataProcessors` nộp qua
       `context.contribute` theo từng khách (không dùng `Module::processors()` tĩnh); `compliance` chụp sổ hằng ngày
       (`first_seen_at` làm mốc 60 ngày), gộp sổ xử lý, xuất nháp phần Mẫu 09 core biết, khách ghi đã nộp hồ sơ; doctor
