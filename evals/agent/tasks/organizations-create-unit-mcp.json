@@ -1,0 +1,58 @@
+{
+  "id": "organizations-create-unit-mcp",
+  "surface": "mcp",
+  "instruction": "Create a store named \"Store District 3\" with the code `D3`, directly under the head office (the root unit of the organization).",
+  "permissions": [
+    "organizations.units.read",
+    "organizations.units.write"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "store",
+        "name": "Store"
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/organizations/units?type=store",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 1
+          },
+          {
+            "at": "/data",
+            "some": {
+              "name": "Store District 3",
+              "code": "D3"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "unit_type": "tenant"
+      }
+    },
+    {
+      "mcp": "organizations.create_unit",
+      "arguments": {
+        "parent_id": "{{step0/result/data/0/id}}",
+        "unit_type": "store",
+        "name": "Store District 3",
+        "code": "D3"
+      }
+    },
+    {
+      "finish": "Created the store \"Store District 3\" (code D3) under the head office."
+    }
+  ]
+}

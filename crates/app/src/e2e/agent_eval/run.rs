@@ -2,17 +2,15 @@
 //! rồi gom kết quả mọi việc thành file đúng `docs/quality/agent-eval.schema.json`.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use autoxide_kernel::access::{ActorKind, Principal};
-use autoxide_kernel::unstable::ai::{TextModel, Usage};
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::agent::{self, AGENT, Tools};
+use super::agent::{self, AGENT, Scripted, Tools};
 use super::task::{Call, Task, fill, fill_str};
 
 /// Token quản trị: dựng dữ liệu và kiểm kết quả, không phải agent.
@@ -23,22 +21,17 @@ pub(crate) struct Outcome {
     pub(crate) task: String,
     /// `None`: đạt.
     pub(crate) failure: Option<String>,
-    pub(crate) usage: Usage,
-    pub(crate) model: Option<String>,
 }
 
-/// Mô hình làm việc: bản giả truyền vào, hay `None` để lấy `dyn TextModel` mà module `ai` của app công bố (cấu
-/// hình bằng `settings`).
+/// Bên lái (kịch bản) và quyền của token quản trị.
 pub(crate) struct Brain<'a> {
-    pub(crate) model: Option<Arc<dyn TextModel>>,
-    pub(crate) settings: &'a [(String, String)],
+    pub(crate) driver: Scripted,
     /// Permission của token quản trị: hợp của mọi việc, để kiểm được mọi thứ.
     pub(crate) admin_permissions: &'a [String],
 }
 
 pub(crate) async fn run_task(test: &TestDatabase, task: &Task, brain: &Brain<'_>) -> Outcome {
-    let mut outcome =
-        Outcome { task: task.id.clone(), failure: None, usage: Usage::default(), model: None };
+    let mut outcome = Outcome { task: task.id.clone(), failure: None };
     let app = match build(test, task, brain).await {
         Ok(app) => app,
         Err(problem) => {
@@ -53,17 +46,6 @@ pub(crate) async fn run_task(test: &TestDatabase, task: &Task, brain: &Brain<'_>
             return outcome;
         }
     }
-    let model = match &brain.model {
-        Some(model) => Arc::clone(model),
-        None => match app.api::<dyn TextModel>() {
-            Some(model) => model,
-            None => {
-                outcome.failure =
-                    Some("harness: the `ai` module published no TextModel".to_owned());
-                return outcome;
-            }
-        },
-    };
     let mcp = match app.mcp(AGENT).await {
         Ok(mcp) => mcp,
         Err(error) => {
@@ -73,9 +55,7 @@ pub(crate) async fn run_task(test: &TestDatabase, task: &Task, brain: &Brain<'_>
     };
     let openapi = serde_json::to_value(app.openapi()).unwrap_or_default();
     let tools = Tools { app: &app, mcp, openapi };
-    let run = agent::run(model.as_ref(), &tools, task).await;
-    outcome.usage = run.usage;
-    outcome.model = run.model;
+    let run = agent::run(&brain.driver, &tools, task).await;
     let stuck_at = agent::last_error_code(&run.steps)
         .map(|code| format!(" (last API error: `{code}`)"))
         .unwrap_or_default();
@@ -105,14 +85,7 @@ async fn build(test: &TestDatabase, task: &Task, brain: &Brain<'_>) -> Result<Te
         .via_api_key(Uuid::from_u128(9))
         .with_actor_kind(ActorKind::Agent);
     let admin: Vec<&str> = brain.admin_permissions.iter().map(String::as_str).collect();
-    // Trần token theo ngày của module `ai` đếm theo khách; cả bộ eval chạy trong khách mặc định nên bỏ trần.
-    let mut builder = TestApp::builder(test)
-        .setting("AUTOXIDE_AI_DAILY_TOKEN_LIMIT", "0")
-        .principal(AGENT, agent)
-        .user(ADMIN, 2, &admin);
-    for (name, value) in brain.settings {
-        builder = builder.setting(name, value);
-    }
+    let mut builder = TestApp::builder(test).principal(AGENT, agent).user(ADMIN, 2, &admin);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
@@ -167,13 +140,6 @@ async fn perform(
     Ok(())
 }
 
-/// Giá theo triệu token, để tính `cost_usd`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Pricing {
-    pub(crate) input_per_mtok: f64,
-    pub(crate) output_per_mtok: f64,
-}
-
 /// File kết quả (`docs/quality/agent-eval.schema.json`).
 #[derive(Debug, Serialize)]
 pub(crate) struct Report {
@@ -182,8 +148,6 @@ pub(crate) struct Report {
     pub(crate) version: String,
     pub(crate) tasks: usize,
     pub(crate) passed: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) cost_usd: Option<f64>,
     pub(crate) failed: Vec<Failure>,
 }
 
@@ -194,26 +158,8 @@ pub(crate) struct Failure {
 }
 
 impl Report {
-    /// Gom kết quả. Không có giá thì không ghi chi phí (schema cho bỏ trống khi không biết).
-    pub(crate) fn new(
-        outcomes: Vec<Outcome>,
-        fallback_model: &str,
-        pricing: Option<Pricing>,
-    ) -> Self {
-        let model = outcomes
-            .iter()
-            .find_map(|outcome| outcome.model.clone())
-            .unwrap_or_else(|| fallback_model.to_owned());
-        let (input, output) = outcomes.iter().fold((0, 0), |(input, output), outcome| {
-            (input + outcome.usage.input_tokens, output + outcome.usage.output_tokens)
-        });
-        // Token là số nguyên nhỏ hơn 2^53 rất xa, đổi sang f64 không mất chính xác.
-        #[expect(clippy::cast_precision_loss, reason = "token counts are far below 2^53")]
-        let cost_usd = pricing.map(|price| {
-            let cost = input as f64 * price.input_per_mtok / 1e6
-                + output as f64 * price.output_per_mtok / 1e6;
-            (cost * 10_000.0).round() / 10_000.0
-        });
+    /// Gom kết quả của bên lái `model`. Không có mô hình nên không có chi phí (`cost_usd` bỏ trống, schema cho phép).
+    pub(crate) fn new(outcomes: Vec<Outcome>, model: &str) -> Self {
         let tasks = outcomes.len();
         let failed: Vec<Failure> = outcomes
             .into_iter()
@@ -222,12 +168,11 @@ impl Report {
             })
             .collect();
         Report {
-            model,
+            model: model.to_owned(),
             date: autoxide_kernel::time::Timestamp::now().date_utc().to_string(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             tasks,
             passed: tasks - failed.len(),
-            cost_usd,
             failed,
         }
     }

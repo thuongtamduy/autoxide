@@ -1,0 +1,61 @@
+{
+  "id": "auth-create-role-mcp",
+  "surface": "mcp",
+  "instruction": "Create a role named `support` that lets people see user accounts and roles, and nothing else.",
+  "permissions": [
+    "auth.roles.read",
+    "auth.roles.manage",
+    "auth.users.read"
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/auth/roles",
+        "save": "role",
+        "select": {
+          "from": "/data",
+          "where": {
+            "name": "support"
+          }
+        }
+      },
+      {
+        "request": "GET /api/v1/auth/roles/{{role/id}}",
+        "assert": [
+          {
+            "at": "/data/permissions",
+            "equals": [
+              "auth.roles.read",
+              "auth.users.read"
+            ]
+          },
+          {
+            "at": "/data/denies",
+            "length": 0
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "auth.list_permissions",
+      "arguments": {
+        "limit": 200
+      }
+    },
+    {
+      "mcp": "auth.create_role",
+      "arguments": {
+        "name": "support",
+        "permissions": [
+          "auth.users.read",
+          "auth.roles.read"
+        ]
+      }
+    },
+    {
+      "finish": "Created the role `support` (read users and roles)."
+    }
+  ]
+}
