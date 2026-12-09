@@ -100,7 +100,7 @@ console.log(`${first.pagination.total ?? "?"} entries`);
 let cursor = first.pagination.next_cursor;
 while (cursor) {
   const page = await api.get("/api/v1/auth/users", { query: { limit: 20, cursor } });
-  for (const entry of page.data) console.log(entry.id, entry.title);
+  for (const entry of page.data) console.log(entry.id, entry.name);
   cursor = page.pagination.next_cursor;
 }
 ```

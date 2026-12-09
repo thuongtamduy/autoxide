@@ -285,7 +285,7 @@ are sent (the example names the events of the sample module `notes`). Reconnecti
 events, limits and the WebSocket variant: [Receiving events in real time](realtime-events.md).
 
 ```ts
-const API_URL = "https://api.example.com";
+export const API_URL = "https://api.example.com";
 
 const answer = await fetch(`${API_URL}/api/v1/kernel/events/stream?names=notes.*`, {
   headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },

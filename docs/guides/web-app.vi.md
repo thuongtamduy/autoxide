@@ -273,7 +273,7 @@ nêu event của module mẫu `notes`). Nối lại không mất event, giới h
 [Nhận event theo thời gian thực](realtime-events.vi.md).
 
 ```ts
-const API_URL = "https://api.example.com";
+export const API_URL = "https://api.example.com";
 
 const answer = await fetch(`${API_URL}/api/v1/kernel/events/stream?names=notes.*`, {
   headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
