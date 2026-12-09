@@ -1,4 +1,4 @@
-//! Filter schema and saved views (step 51 P7).
+//! Filter schema and saved views.
 //!
 //! - **Filter schema.** Each list endpoint (`GET` with a `cursor` parameter) is tagged in OpenAPI with
 //!   `x-autoxide-list` (the list id, e.g. `content.list_content_entries`) and `x-autoxide-filters` (the name,
@@ -31,8 +31,6 @@ use crate::access::{OrgTarget, Permission, Principal};
 use crate::db::{Cond, Queries as _};
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::{OrgId, TenantContext};
@@ -766,41 +764,6 @@ pub(crate) async fn export_user(
             ]))
         })
         .collect()
-}
-
-/// Migration that creates the table `kernel_saved_views` (tenant level, every data database).
-pub(crate) struct CreateSavedViews;
-
-impl crate::migration::Migration for CreateSavedViews {
-    fn name(&self) -> &'static str {
-        "m0019_create_saved_views"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("resource", 200))
-                .column(schema::string_len("name", 400))
-                .column(schema::string_len("scope", 16))
-                .column(schema::uuid_null("org_id"))
-                .column(schema::uuid("owner_id"))
-                .column(schema::text("params"))
-                .column(schema::text("columns"))
-                .column(schema::string_len_null("group_by", 64))
-                .column(schema::string_len_null("density", 16))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .column(schema::timestamp_with_time_zone("updated_at")),
-        );
-        plan.create_index(
-            Index::new("kernel_saved_views_owner_idx").on(TABLE, ["tenant_id", "owner_id", "id"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
 }
 
 #[cfg(test)]

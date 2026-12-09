@@ -70,7 +70,7 @@ impl ApiKeyService {
         status: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<ApiKey>, Error> {
-        // Người duyệt (không quản lý key) chỉ thấy key đang chờ duyệt (bước 54).
+        // Người duyệt (không quản lý key) chỉ thấy key đang chờ duyệt.
         let status = if caller.has(&crate::permissions::API_KEYS_MANAGE) {
             status
         } else if caller.has(&crate::permissions::API_KEYS_APPROVE) {

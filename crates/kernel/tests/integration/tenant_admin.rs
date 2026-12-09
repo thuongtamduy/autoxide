@@ -1,4 +1,4 @@
-//! Quản lý khách (bước 33 A9): tạo khách gọi bộ gieo của mọi module và cấp phát lại được khi hỏng
+//! Quản lý khách: tạo khách gọi bộ gieo của mọi module và cấp phát lại được khi hỏng
 //! giữa chừng; chỉ nhân sự của khách nền tảng quản lý được khách; khách bị khoá nhận 403; chế độ
 //! một khách không tạo được khách. Chạy trên cả SQLite và Postgres.
 

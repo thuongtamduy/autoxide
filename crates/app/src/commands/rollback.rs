@@ -1,4 +1,4 @@
-//! Lệnh `autoxide rollback --to X.Y.Z` (bước 71 G3): lùi database chính và mọi placement
+//! Lệnh `autoxide rollback --to X.Y.Z`: lùi database chính và mọi placement
 //! về đúng các migration của bản X.Y.Z, để binary X.Y.Z chạy lại được.
 //!
 //! - Chạy bằng binary MỚI: chỉ nó có `down` của các migration mới.
@@ -122,11 +122,6 @@ pub(crate) struct Context<'a> {
     pub(crate) placements: &'a Placements,
 }
 
-/// Migration đầu tiên của phần đa khách: bản đích chưa có nó thì không biết placement là gì.
-const TENANCY: (&str, &str) = ("kernel", "m0003_create_tenancy");
-/// Migration thêm cột `kind` của `kernel_migration_runs`: bản đích còn giữ nó thì ghi kết thúc lượt sau cùng được.
-const RUN_KIND: (&str, &str) = ("kernel", "m0043_migration_run_kind");
-
 /// Mọi việc sau khi đã giữ khoá chính (`main_lock`): kiểm bản đích, lấy khoá placement, lập kế hoạch, lùi.
 pub(crate) async fn execute(
     arguments: &Arguments,
@@ -180,14 +175,6 @@ async fn rollback_locked(
             .await
             .map_err(describe)?;
         placements.push((found.name, database));
-    }
-    if !placements.is_empty()
-        && releases.tracks_module(TENANCY.0)
-        && !releases.in_release(target, TENANCY.0, TENANCY.1)
-    {
-        return Err(format!(
-            "`{target}` has no tenant databases (placements), and this installation has some; it cannot go back that far"
-        ));
     }
     let main = context.registry.control().clone();
     let mut limits = DryRunLimits::new(
@@ -253,23 +240,11 @@ async fn rollback_locked(
     }
 
     let current = env!("CARGO_PKG_VERSION");
-    // Sổ lượt cần các cột của m0043 trên database chính. Lần lùi trước đã gỡ m0043 rồi dừng giữa chừng (vd một `down` cũ
-    // từ chối): không ghi lượt lần này, vẫn lùi (khoá migration vẫn loại trừ mọi lượt khác).
-    let ledger = context.placements.has_run_ledger().await.map_err(describe)?;
-    let run = if ledger {
-        Some(context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?)
-    } else {
-        output.push_str(
-            "The main database no longer has the migration-run ledger (an earlier rollback removed it): this \
-             rollback is not recorded as a run.\n",
-        );
-        None
-    };
+    // Sổ lượt (`kernel_migration_runs`) có ở mọi bản phát hành: lượt lùi luôn được ghi.
+    let run =
+        context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?;
     let finish = async |error: Option<String>| -> Result<(), String> {
-        match run {
-            Some(run) => context.placements.finish_run(run, error).await.map_err(describe),
-            None => Ok(()),
-        }
+        context.placements.finish_run(run, error).await.map_err(describe)
     };
     let mut failures = Vec::new();
     for (name, database) in &placements {
@@ -286,9 +261,6 @@ async fn rollback_locked(
             Err(error) => failures.push(format!("{name}: {error}")),
         }
     }
-    // Bản đích còn cột `kind` của bảng lượt thì ghi kết thúc lượt sau khi lùi database chính; không thì phải ghi
-    // TRƯỚC (lùi database chính bỏ chính các cột đó), và lỗi của database chính chỉ in ra, không vào lượt.
-    let finish_last = releases.in_release(target, RUN_KIND.0, RUN_KIND.1);
     if !failures.is_empty() {
         let error = failures.join("\n");
         finish(Some(error.clone())).await?;
@@ -298,17 +270,14 @@ async fn rollback_locked(
         ));
         return Ok(Outcome { output, failed: true });
     }
-    if !finish_last {
-        finish(None).await?;
-    }
+    // Kết thúc lượt ghi SAU khi lùi database chính: mọi bản phát hành đều có bảng lượt (`kernel_migration_runs`) đủ
+    // cột, nên lỗi của database chính cũng vào lượt.
     let main_outcome = match main_lock.verify().await {
         Ok(()) => rollback(context.migrator, &main, &keep).await.map_err(|error| error.to_string()),
         Err(error) => Err(error.to_string()),
     };
-    if finish_last {
-        let error = main_outcome.as_ref().err().map(|error| format!("main: {error}"));
-        finish(error).await?;
-    }
+    let error = main_outcome.as_ref().err().map(|error| format!("main: {error}"));
+    finish(error).await?;
     match main_outcome {
         Ok(reverted) => output.push_str(&format!("main: reverted {}\n", reverted.len())),
         Err(error) => {

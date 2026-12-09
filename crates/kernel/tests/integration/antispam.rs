@@ -18,13 +18,12 @@ use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::antispam::{
-    AntispamConfig, Claim, Limits, SpamGuard, Submission, Verdict, antispam_migration, content_hash,
+    AntispamConfig, Claim, Limits, SpamGuard, Submission, Verdict, content_hash,
 };
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::throttle::{Throttle, throttle_migration};
+use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -33,17 +32,17 @@ struct Demo;
 impl Module for Demo {
     fn manifest(&self) -> Manifest {
         Manifest::new("demo", "").migrations(|| {
-            vec![
-                throttle_migration("m0001_create_throttle", "demo"),
-                antispam_migration("m0002_create_nonces", "demo"),
-                adopt(
-                    "m0003_tenancy",
-                    vec![
-                        autoxide_kernel::unstable::throttle::tenant_table("demo"),
-                        autoxide_kernel::unstable::antispam::tenant_table("demo"),
-                    ],
-                ),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_throttle",
+                |plan| {
+                    autoxide_kernel::unstable::throttle::create_table(plan, "demo");
+                    autoxide_kernel::unstable::antispam::create_table(plan, "demo");
+                },
+                |plan| {
+                    autoxide_kernel::unstable::antispam::drop_table(plan, "demo");
+                    autoxide_kernel::unstable::throttle::drop_table(plan, "demo");
+                },
+            )]
         })
     }
 }

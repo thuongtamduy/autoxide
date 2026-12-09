@@ -1,4 +1,4 @@
-//! Số đo tồn đọng (bước 39, A3) trên database gate đang chọn: đếm job đang chờ, tuổi của job tới
+//! Số đo tồn đọng trên database gate đang chọn: đếm job đang chờ, tuổi của job tới
 //! hạn chờ lâu nhất, dead-letter queue, event chưa giao — cùng câu truy vấn trên SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -12,14 +12,12 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox, outbox_migration};
+use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::job::{
-    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
-    tenant_table,
+    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::job::backlog::{ModuleBacklog, backlog};
 use autoxide_kernel::unstable::module::Modules;
@@ -57,25 +55,29 @@ impl Module for Reports {
     fn manifest(&self) -> Manifest {
         Manifest::new("reports", "")
             .migrations(|| {
-                vec![
-                    jobs_migration("m0001_create_jobs", "reports"),
-                    outbox_migration("m0002_create_events", "reports"),
-                    autoxide_kernel::event::outbox_actor_migration(
-                        "m0003_add_event_actor",
-                        "reports",
-                    ),
-                    adopt(
-                        "m0004_tenancy",
-                        vec![
-                            tenant_table("reports"),
-                            autoxide_kernel::event::tenant_table("reports"),
-                        ],
-                    ),
-                    autoxide_kernel::event::outbox_access_migration(
-                        "k0001_event_access",
-                        "reports",
-                    ),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_create_jobs",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "reports",
+                            &[
+                                autoxide_kernel::migration::HelperTable::Events,
+                                autoxide_kernel::migration::HelperTable::Jobs,
+                            ],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "reports",
+                            &[
+                                autoxide_kernel::migration::HelperTable::Events,
+                                autoxide_kernel::migration::HelperTable::Jobs,
+                            ],
+                        );
+                    },
+                )]
             })
             .events([EventInfo::new("reports.sent", "A report was sent.")])
     }

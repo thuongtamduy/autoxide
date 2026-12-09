@@ -1,5 +1,5 @@
 //! Bước `database_version` của `autoxide doctor`: bản database đang chạy có nằm trong danh sách được hỗ trợ không
-//! (bước 71 G14 "Cam kết nền tảng"; danh sách công khai ở docs/COMPATIBILITY.md, mục
+//! (danh sách công khai ở docs/COMPATIBILITY.md, mục
 //! "Supported platforms"). Ngoài danh sách thì chỉ CẢNH BÁO: máy chủ vẫn chạy, người vận hành biết mình đang ở ngoài
 //! phần CI đã kiểm. Trên SQLite còn kiểm bản SQLite đi kèm có build với QPSG không.
 

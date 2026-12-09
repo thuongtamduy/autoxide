@@ -1,4 +1,4 @@
-//! Nhãn số đo không được theo khách hay người (bước 39, luật code về số đo): mỗi giá trị nhãn là
+//! Nhãn số đo không được theo khách hay người (luật code về số đo): mỗi giá trị nhãn là
 //! một chuỗi số đo sống mãi trong bộ nhớ của tiến trình và của Prometheus — nhãn `tenant_id` làm số
 //! chuỗi tăng theo số khách. Tra theo khách đi qua log, trace, CLI và số đo dùng (`plans`).
 //!

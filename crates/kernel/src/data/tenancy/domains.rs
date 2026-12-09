@@ -1,4 +1,4 @@
-//! A tenant's own domains (spec 33 "REST API"): a tenant attaches its own domain (e.g.
+//! A tenant's own domains: a tenant attaches its own domain (e.g.
 //! `shop.example`), proves ownership with a TXT record, and then requests to that domain go straight to the
 //! tenant (`request.rs`, step 4).
 //!
@@ -22,7 +22,7 @@
 //!   database (like the events of `TenantAdmin`).
 //! - A domain can be attached to a node of the tenant's organization tree (`org_id`, see the wave 2
 //!   design): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
-//!   step 34 organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
+//!   organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
 //!   Attaching / detaching does not change the status or the 7-day deadline.
 //! - The job `kernel.verify_domains` (every 10 minutes) rechecks `pending` domains, and `verified` domains
 //!   more than a day past their last check.
@@ -30,13 +30,11 @@
 //!   other servers see it after at most `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 
 mod checks;
-mod claims;
 mod dns;
 mod http;
 mod service;
 
 pub(crate) use checks::{VerifyDomains, schedule};
-pub(crate) use claims::ShareClaims;
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -59,8 +57,6 @@ use crate::db::{Cond, ControlPlane, Queries as _, TenantDb, TenantKey, is_unique
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{JobContext, JobHandler, Schedule};
-use crate::migration::schema;
-use crate::migration::{Alter, Plan};
 use crate::pagination::{Page, PageRequest};
 
 pub(crate) use http::{routes, tools};
@@ -137,7 +133,7 @@ impl DnsSlot {
     }
 }
 
-/// The organization tree a module publishes (step 34), or none. Filled once after every module has
+/// The organization tree a module publishes, or none. Filled once after every module has
 /// started (`Modules::start_in`). Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct OrgSlot(Arc<OnceLock<Arc<dyn OrgNodes>>>);
@@ -392,27 +388,6 @@ impl std::fmt::Debug for TenantDomains {
 
 fn changed(row: &DomainRow) -> DomainChanged {
     DomainChanged { id: row.id, domain: row.domain.clone(), status: row.status.clone() }
-}
-
-/// The `check_failures` column of `kernel_tenant_domains`: the number of consecutive daily rechecks that
-/// did not find the TXT record of a verified domain.
-pub(crate) struct AddCheckFailures;
-
-impl crate::migration::Migration for AddCheckFailures {
-    fn name(&self) -> &'static str {
-        "m0012_domain_check_failures"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.alter_table(
-            Alter::table("kernel_tenant_domains")
-                .add_column(schema::integer("check_failures").default(0)),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_tenant_domains").drop_column("check_failures"));
-    }
 }
 
 #[cfg(test)]

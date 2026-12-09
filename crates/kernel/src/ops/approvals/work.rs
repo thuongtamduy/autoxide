@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Work inbox (P2): pending requests the caller can decide.
+/// Work inbox: pending requests the caller can decide.
 pub(crate) struct ApprovalsWork;
 
 #[async_trait::async_trait]

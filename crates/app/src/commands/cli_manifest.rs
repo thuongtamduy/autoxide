@@ -2,7 +2,7 @@
 //!
 //! `docs/cli.json` (sinh bằng lệnh này, `cargo xtask regen`) với CLI như `docs/openapi.json` với REST: script của
 //! người vận hành gọi lệnh theo tên và tham số đã biết, đọc mã thoát. `cargo xtask api-diff` so file này với bản ở tag
-//! phát hành trước (trước 1.0 chỉ báo, từ 1.0 chặn). Nguồn là chính khai báo clap — không có danh sách viết tay để
+//! phát hành trước (còn 0.x chỉ báo, từ 1.x chặn). Nguồn là chính khai báo clap — không có danh sách viết tay để
 //! lệch: thêm tham số vào struct `Arguments` là file đổi theo.
 //!
 //! Chỉ phần người dùng thấy: lệnh và tham số `hide` bị bỏ, `--help` / `--version` (clap tự thêm) bị bỏ. Chữ mô tả

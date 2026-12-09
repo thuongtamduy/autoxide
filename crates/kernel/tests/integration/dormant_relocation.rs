@@ -1,4 +1,4 @@
-//! Chế độ "nghỉ" (bước 70 P9) khi tách / gộp / dời khách: bảng của module tắt chỉ có ở một đầu, hay ở hai đầu với
+//! Chế độ "nghỉ" khi tách / gộp / dời khách: bảng của module tắt chỉ có ở một đầu, hay ở hai đầu với
 //! phiên bản migration khác nhau. Kế hoạch (dry run) không đổi schema và đếm cả dòng của module tắt chỉ có ở nguồn;
 //! lượt chạy thật đưa hai đầu về cùng migration rồi chép. Chạy trên cả SQLite và Postgres.
 
@@ -260,17 +260,29 @@ impl autoxide_kernel::job::JobHandler for Sweep {
 impl Module for Queued {
     fn manifest(&self) -> autoxide_kernel::module::Manifest {
         autoxide_kernel::module::Manifest::new("queued", "").migrations(|| {
-            vec![
-                autoxide_kernel::job::jobs_migration("m0001_create_jobs", "queued"),
-                autoxide_kernel::event::outbox_migration("m0002_create_events", "queued"),
-                autoxide_kernel::tenancy::migration::adopt(
-                    "m0003_tenancy",
-                    vec![
-                        autoxide_kernel::event::tenant_table("queued"),
-                        autoxide_kernel::job::tenant_table("queued"),
-                    ],
-                ),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_jobs",
+                |plan| {
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        "queued",
+                        &[
+                            autoxide_kernel::migration::HelperTable::Events,
+                            autoxide_kernel::migration::HelperTable::Jobs,
+                        ],
+                    );
+                },
+                |plan| {
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        "queued",
+                        &[
+                            autoxide_kernel::migration::HelperTable::Events,
+                            autoxide_kernel::migration::HelperTable::Jobs,
+                        ],
+                    );
+                },
+            )]
         })
     }
 

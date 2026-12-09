@@ -512,7 +512,7 @@ impl JobHandler for Cleanup {
     }
 }
 
-/// Job dọn sổ dội khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với lúc
+/// Job dọn sổ dội khi module đang tắt (chế độ nghỉ; `DormantContext::retention_job`): cùng việc với lúc
 /// bật, chỉ cần số ngày giữ — địa chỉ email của người nhận không được giữ quá hạn chỉ vì module tắt.
 pub(crate) struct DormantCleanup(pub u32);
 

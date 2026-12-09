@@ -265,7 +265,7 @@ const MIN_SECRET_LENGTH: usize = 32;
 pub(crate) struct AuthConfig {
     /// `None`: chưa cấu hình, sinh khoá ngẫu nhiên lúc khởi động.
     pub token_secret: Option<Vec<u8>>,
-    /// Khoá ký cũ, chỉ để kiểm token trong lúc đổi khoá (bước 39).
+    /// Khoá ký cũ, chỉ để kiểm token trong lúc đổi khoá.
     pub token_secret_previous: Vec<Vec<u8>>,
     pub access_token_ttl: Duration,
     pub refresh_token_ttl: Duration,
@@ -295,7 +295,7 @@ pub(crate) struct AuthConfig {
     pub login_link: bool,
     pub login_link_url: Option<String>,
     pub login_link_minutes: i64,
-    /// Đăng nhập qua nhà cung cấp danh tính (bước 40 P3) và cho nhà cung cấp ở mạng riêng.
+    /// Đăng nhập qua nhà cung cấp danh tính và cho nhà cung cấp ở mạng riêng.
     pub oidc: bool,
     pub oidc_allow_private_networks: bool,
     /// Lời mời: trang của giao diện, hạn (ngày).
@@ -303,11 +303,11 @@ pub(crate) struct AuthConfig {
     pub invitation_days: i64,
     /// Trần giờ của quyền vào hỗ trợ.
     pub support_max_hours: u32,
-    /// Hạn dài nhất của API key, theo ngày (bước 54).
+    /// Hạn dài nhất của API key, theo ngày.
     pub api_key_max_days: i64,
-    /// Cửa sổ xác nhận lại cho việc nhạy cảm, theo phút (bước 54 P5).
+    /// Cửa sổ xác nhận lại cho việc nhạy cảm, theo phút.
     pub step_up_minutes: i64,
-    /// Máy chủ uỷ quyền OAuth cho MCP (bước 71 G4): trang consent của giao diện (`None`: tắt), đăng ký động,
+    /// Máy chủ uỷ quyền OAuth cho MCP: trang consent của giao diện (`None`: tắt), đăng ký động,
     /// tải metadata của client từ mạng riêng (chỉ để thử), hạn tối đa của một lần duyệt (ngày).
     pub oauth_consent_url: Option<String>,
     pub oauth_dynamic_registration: bool,

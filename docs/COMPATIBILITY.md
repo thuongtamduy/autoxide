@@ -2,11 +2,20 @@
 
 **English** · [Tiếng Việt](COMPATIBILITY.vi.md)
 
-This page says what you can rely on when you upgrade Autoxide, and what may change. It applies from
-version **1.0.0**. Before 1.0 (`0.x`) a minor release (`0.18` → `0.19`) may break any of the
-contracts below, the HTTP API included; every break is listed under **Changed** or **Removed** in
-[`CHANGELOG.md`](../CHANGELOG.md) with what to do instead. From 1.0.0 the rules below apply in
-full: nothing in `/api/v1` breaks.
+This page says what you can rely on when you upgrade Autoxide, and what may change.
+
+## Versions 0.x
+
+While the version is `0.x`, Autoxide is not yet stable: any release may change the HTTP API, the Rust contract,
+migrations that have not been released and settings, without notice in advance. Every change users can see is
+listed in [`CHANGELOG.md`](../CHANGELOG.md), breaks under **Changed** or **Removed** with what to do instead.
+
+The rules on the rest of this page are the promise from the first stable major version (`1.x`) on. The checks that
+enforce them (`cargo xtask api-diff`, `cargo xtask semver`, `migration-safety`) already run on every change: while
+the major version is `0` they only report a break (log, CI job summary); from a major version of `1` or more a break
+fails the gate.
+
+## Semantic Versioning
 
 Autoxide uses [Semantic Versioning](https://semver.org): one version number for the server, the
 Rust crates and the TypeScript SDK.
@@ -27,7 +36,7 @@ small Rust API for writing modules. Everything else may change in a minor releas
 
 | Tier | What | Promise |
 | ---- | ---- | ------- |
-| **Stable** | Of the core and the official modules: the REST API `/api/v1` and `docs/openapi.json` (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (`docs/cli.json`), backup and export files, migrations that never break a running installation, the [stable settings](#configuration), and the [stable Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release |
+| **Stable** | Of the core and the official modules: the REST API `/api/v1` and `docs/openapi.json` (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (`docs/cli.json`), backup and export files, migrations that never break a running installation, the [stable settings](#configuration), and the [stable Rust API for modules](#rust-api-for-modules) | Semantic Versioning from `1.x`: breaks only in a major release |
 | **Experimental** | Experimental modules (none ships with the core today; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
 | **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; changes that users can see are in the changelog |
 | **Internal** | The `autoxide-host` crate, database tables, log lines, text for people | No promise |
@@ -56,8 +65,7 @@ The contract is `docs/openapi.json`, served at `/api/v1/openapi.json`.
 - A new `/api/v2` would only appear in a major release, and `/api/v1` would keep running alongside it
   for at least one more major release.
 - `cargo xtask api-diff` checks every change against the last release in the gate, and fails on a
-  break. Before 1.0 it only reports breaks (log, CI job summary); it fails again by itself once the
-  workspace version reaches `1.0.0`.
+  break (in `0.x` it only reports, see [Versions 0.x](#versions-0x)).
 
 ### Error codes
 
@@ -153,8 +161,8 @@ its deprecation, and the JSON Schema of its payload (`payload`, the `data.payloa
   may be added, never removed, made optional or retyped.
 - `cargo xtask api-diff` compares `docs/events.json` and the `webhooks` section with the last release: a removed
   event (deprecated or not), a changed scope, a payload change against the rule above, a removed payload schema, a
-  removed or retyped field of the webhook body, or a removed header is a break. Before 1.0 it only reports; from 1.0
-  a break fails the gate.
+  removed or retyped field of the webhook body, or a removed header is a break (in `0.x` it only
+  reports).
 - Every event of the kernel and of core and official modules has a payload schema. An event of an experimental
   module may still have `payload: null` (no contract for its fields), and changes to an experimental event's payload
   are only warnings.
@@ -194,8 +202,8 @@ default and the environment variable it reads) and the exit codes with their mea
   command line), plus `3` for `upgrade` (done except for some tenant databases) and `64` for `task`
   (wrong task or argument). An exit code keeps its meaning.
 - Hidden commands and options, the `--help` text and any text printed for people may change.
-- `cargo xtask api-diff` compares `docs/cli.json` with the last release, as it does for the HTTP API:
-  before 1.0 it only reports breaks; from 1.0 a break fails the gate.
+- `cargo xtask api-diff` compares `docs/cli.json` with the last release, as it does for the HTTP API
+  (in `0.x` it only reports breaks).
 
 ### Backup and export files
 
@@ -236,11 +244,11 @@ more:
 | `autoxide_kernel::error` | `Error` and its constructors |
 | `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
-| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
@@ -252,9 +260,9 @@ more:
 
 Everything else public in `autoxide-kernel` and `autoxide-testkit` is **unstable**, and the Rust `api`
 of every module crate (core and official included) is not a contract: use a module through its REST API,
-MCP tools and events. Before 1.0 the unstable items move under `autoxide_kernel::unstable::…` (see
-[Contract tiers](#contract-tiers-of-the-rust-api)); until then the table above is the promise, whatever
-path an item has today. The list is kept in [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) and enforced by
+MCP tools and events. Unstable items are moving under `autoxide_kernel::unstable::…` (see
+[Contract tiers](#contract-tiers-of-the-rust-api)); the table above is the promise, whatever path an item has
+today. The list is kept in [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) and enforced by
 `cargo xtask stable-signatures`: a new `pub` item outside it fails the gate, and signatures are checked only for listed
 items; `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide`.
 
@@ -268,8 +276,8 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
   of `StartContext` (see [Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules
   compile unchanged.
 - `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide` with the previous release
-  on every pull request that touches them and on every release pull request; from 1.0 a break in the listed
-  paths fails the check (an item outside the list is outside the promise).
+  on every pull request that touches them and on every release pull request; a break in the listed paths
+  fails the check (in `0.x` it only reports; an item outside the list is outside the promise).
 - A new major version of a third-party library does **not** force a major release of Autoxide, and
   does not force modules to change their code. Modules reach the database, HTTP, OpenAPI, input
   checks, migrations and time through the kernel's own layers (`autoxide_kernel::db`, `http`,
@@ -280,10 +288,9 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
   `tracing`, `futures-core`, `bytes`) may appear in the contract; a new major version of one of those
   (rare: `serde` 2) is the only library change that is a breaking change. The table is in
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
-- Until 1.0, modules are being moved onto those layers and the old paths still exist; `cargo xtask
-  check` (and `cargo autoxide check` for a module in its own repository) stops a module from depending
-  directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
-  released only once every module has moved.
+- `cargo xtask check` (and `cargo autoxide check` for a module in its own repository) stops a module from
+  depending directly on a library the kernel wraps, except the modules still listed as waiting to move
+  (`xtask/library-baseline.txt`, which only shrinks).
 - The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it
   happens only in a minor release, never in a patch release, and is listed in the changelog.
 
@@ -293,7 +300,7 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 
 | Tier | Where | Promise |
 | ---- | ----- | ------- |
-| **Stable** | The items listed in [Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release, `#[deprecated]` for at least one minor release first |
+| **Stable** | The items listed in [Rust API for modules](#rust-api-for-modules) | Semantic Versioning from `1.x`: breaks only in a major release, `#[deprecated]` for at least one minor release first |
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and the test kit | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
 | **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
@@ -313,8 +320,8 @@ place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives eve
 `FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), the event catalog,
 dispatcher and stream hub (`unstable::event`), and the job worker, `JobRecord`, `runs` and `backlog`
 (`unstable::job`); the test-only handles are `autoxide_testkit::{all_tenants, control_plane}`. The
-stable list itself is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); before 1.0 every other public item
-outside it moves to the unstable tier too. Moving an item to
+stable list itself is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); every other public item outside it
+is moving to the unstable tier too (what is left is in `xtask/stable-surface-baseline.txt`, which only shrinks). Moving an item to
 the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
 the experimental concepts are declared through `Manifest::unstable`.
 
@@ -348,8 +355,8 @@ the kernel API; the Rust `api` of a module crate is not part of the promise at a
 Public enums and structs of the stable tier that are expected to grow are `#[non_exhaustive]` (build structs with
 their constructor, add a `_ =>` arm when matching enums); adding a variant or a field to them is not a break. Today
 this is done for the module contract (`Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `Manifest`
-has no public fields) and for some operations types; the rest of the stable tier gets it, with a check in
-`cargo xtask check`, before 1.0.
+has no public fields) and for some operations types; the rest of the stable tier is still to get it, with a check
+in `cargo xtask check`.
 
 #### Tenant isolation in the Rust API
 
@@ -380,20 +387,20 @@ only to the binary and the test kit (feature `host`), even when a module turns `
 each module on its own (`cargo check --lib`), so a module that uses such an item fails even when a workspace turns the
 feature on for its tests.
 
-Still open before 1.0 (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
+Still open (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
 and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
 `JobContext::database` still reach a raw database (and `unstable::throttle::Throttle::purge` still accepts one),
 `ControlPlane::all_tenants`, `JobContext::all_tenants` and `UpgradeContext::all_tenants` still take a free-form reason
 rather than a declared `CrossTenant` (the `sweep_all_tenants` of each already do), and
 `unstable::tenancy::resolve_link_token` still takes the whole registry (`TenantDirectory::resolve_link_token` takes a
 declared reason). New code
-uses `TenantDirectory`; the rest leaves the module-facing API before 1.0.
+uses `TenantDirectory`; the rest is leaving the module-facing API.
 
 **What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a
 deliberate cross-tenant access visible (a named call, a declared reason, a metric, a list reviewed with every change).
 They are not a sandbox: a module runs inside the server process with the server's permissions, so a module written to
 do harm can get around them (read the process environment, open its own connection). Run only modules you trust.
-Running untrusted code in isolation is planned as WebAssembly plugins, after 1.0.
+Running untrusted code in isolation is not supported.
 
 ### TypeScript and Python SDKs
 
@@ -525,7 +532,7 @@ Every release carries two lists of what is inside:
 
 ## Support
 
-From 1.0 each major version has long-term support:
+From the first stable major version (`1.x`) on, each major version has long-term support:
 
 - The latest minor release gets every fix; the previous minor release gets security fixes for **3 months** after the next
   minor release; when a new major version comes out, the last minor release of the previous major version gets

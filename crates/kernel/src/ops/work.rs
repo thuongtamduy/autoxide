@@ -1,4 +1,4 @@
-//! Work inbox and menu counters (step 51 P2): a module declares **work sources** computed from its own
+//! Work inbox and menu counters: a module declares **work sources** computed from its own
 //! data (comments awaiting approval, new submissions, posts awaiting review…) — there is no work table and no
 //! "handled" state: once the record is handled, the work disappears by itself.
 //!
@@ -344,7 +344,7 @@ impl WorkState {
                 &b.key,
             ))
         });
-        // Hoãn / giao (P10): đọc một lần cho cả danh sách.
+        // Hoãn / giao: đọc một lần cho cả danh sách.
         let keys: Vec<String> = items.iter().map(|item| item.key.clone()).collect();
         let states = crate::ops::work_states::states(tenant, principal.user_id(), &keys).await?;
         let now = Timestamp::now();

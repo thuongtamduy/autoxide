@@ -207,9 +207,7 @@ mod tests {
         let config = Config::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
-        let migrations =
-            vec![Box::new(crate::tenancy::schema::CreateTenancy)
-                as Box<dyn crate::migration::Migration>];
+        let migrations = crate::ops::builtin::migrations();
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)
@@ -268,7 +266,7 @@ mod tests {
             }
             assert_eq!(registry.verified_domain_owner("wait.test").await.unwrap(), None);
             assert_eq!(registry.verified_domain_reads(), 1);
-            // Website theo `Host` dùng cùng ảnh chụp (P16): dội `Host` ngẫu nhiên không truy vấn, không đẩy tên miền
+            // Website theo `Host` dùng cùng ảnh chụp: dội `Host` ngẫu nhiên không truy vấn, không đẩy tên miền
             // thật ra; tên miền chưa xác minh không phải website của ai.
             for index in 0..20_000 {
                 let host = format!("flood-{index}.test");
@@ -302,7 +300,7 @@ mod tests {
         .unwrap();
     }
 
-    // Database điều khiển treo (P16): lượt đọc quá `READ_TIMEOUT` thành lỗi `tenant_domains_unavailable`, không
+    // Database điều khiển treo: lượt đọc quá `READ_TIMEOUT` thành lỗi `tenant_domains_unavailable`, không
     // chờ tới timeout của pool; trong `FAILURE_PAUSE` sau đó request khác lỗi ngay mà không đọc lại; hết lúc
     // tạm dừng thì đọc lại được. Không cần database: lượt đọc giả không bao giờ trả lời.
     #[tokio::test]

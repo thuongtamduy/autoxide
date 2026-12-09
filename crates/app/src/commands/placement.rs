@@ -1,6 +1,6 @@
-//! Lệnh `autoxide placement` (bước 33): thêm, liệt kê, kiểm placement — database giữ dữ liệu của
+//! Lệnh `autoxide placement`: thêm, liệt kê, kiểm placement — database giữ dữ liệu của
 //! khách ở chế độ nhiều khách. Placement chỉ tạo bằng CLI: URL kết nối có mật khẩu, không đi qua
-//! API (đặc tả 33). URL lưu mã hoá; lệnh không bao giờ in URL ra.
+//! API. URL lưu mã hoá; lệnh không bao giờ in URL ra.
 //!
 //! `storage`: đặt / bỏ nơi lưu file riêng của placement (thư mục hay bucket S3), lưu mã hoá; khoá
 //! bí mật đọc từ stdin khi tham số là `-`, không bao giờ in ra.

@@ -1,4 +1,4 @@
-//! Dời khách giữa các placement (bước 33 C2): dry-run không đổi gì; dời thật qua REST (job nền)
+//! Dời khách giữa các placement: dry-run không đổi gì; dời thật qua REST (job nền)
 //! chép mọi dòng của khách — kể cả job chưa chạy và event chưa giao — sang database riêng, khách
 //! nhận 503 trong lúc dời, xong thì dữ liệu ở đích, nguồn sạch, khách khác không bị chạm; dời về;
 //! `keep_source` và `purge`; huỷ; chạy tiếp sau khi "chết" giữa chừng; các lỗi từ chối. Chạy trên
@@ -16,17 +16,16 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
-    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,
+    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription,
 };
 use autoxide_kernel::host::tenancy::NewPlacement;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{
-    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
+    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::tenancy::PlacementKind;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
@@ -115,18 +114,29 @@ impl Module for Shop {
             .migrations(|| {
                 vec![
                     Box::new(CreateItems),
-                    jobs_migration("m0002_create_jobs", "shop"),
-                    outbox_migration("m0003_create_events", "shop"),
-                    autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "shop"),
-                    adopt(
-                        "m0005_tenancy",
-                        vec![
-                            autoxide_kernel::job::tenant_table("shop"),
-                            autoxide_kernel::event::tenant_table("shop"),
-                        ],
+                    autoxide_testkit::migration(
+                        "m0002_create_jobs",
+                        |plan| {
+                            autoxide_kernel::migration::helper_tables(
+                                plan,
+                                "shop",
+                                &[
+                                    autoxide_kernel::migration::HelperTable::Events,
+                                    autoxide_kernel::migration::HelperTable::Jobs,
+                                ],
+                            );
+                        },
+                        |plan| {
+                            autoxide_kernel::migration::drop_helper_tables(
+                                plan,
+                                "shop",
+                                &[
+                                    autoxide_kernel::migration::HelperTable::Events,
+                                    autoxide_kernel::migration::HelperTable::Jobs,
+                                ],
+                            );
+                        },
                     ),
-                    // Đường người làm vào khách (bước 34).
-                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
                 ]
             })
             .events([EventInfo::new("shop.made", "An item was made.")])

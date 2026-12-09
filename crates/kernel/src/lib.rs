@@ -8,7 +8,7 @@
 //! `mcp`. Public paths do NOT carry the group name: the `pub use` below keeps
 //! `autoxide_kernel::unstable::mail::Mailer` for modules in separate repos, and `crate::mail::…` inside the
 //! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::mail`). A new
-//! module goes into the group that fits it (each group file records which step 33+ modules belong there)
+//! module goes into the group that fits it (each group file records which modules belong there)
 //! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
 
 // `#[derive(Record)]` sinh mã gọi `::autoxide_kernel::…`; dòng này cho chính kernel dùng được derive đó.

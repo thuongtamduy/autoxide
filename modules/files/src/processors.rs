@@ -1,4 +1,4 @@
-//! Bên xử lý dữ liệu (G22 mục 5): file người dùng tải lên (ảnh, tài liệu, có thể chứa dữ liệu cá nhân) lưu ở dịch
+//! Bên xử lý dữ liệu: file người dùng tải lên (ảnh, tài liệu, có thể chứa dữ liệu cá nhân) lưu ở dịch
 //! vụ lưu trữ (S3, dịch vụ S3-compatible) là gửi cho nhà cung cấp đó. Lưu trên ổ đĩa của máy chủ thì không có bên nhận.
 //!
 //! Khai theo nơi lưu THẬT của khách, đọc từ chính kho (`Storage::place`, không có khoá): khách trên placement có kho

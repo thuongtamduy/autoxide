@@ -1,4 +1,4 @@
-# Bề mặt Rust ổn định của 1.0: nguồn duy nhất của tập đường Rust có cam kết SemVer (bảng "Rust API for modules" của
+# Bề mặt Rust ổn định: nguồn duy nhất của tập đường Rust có cam kết SemVer (bảng "Rust API for modules" của
 # docs/COMPATIBILITY.md). Đọc bởi `cargo xtask stable-signatures`:
 #
 #   - chữ ký của mục ở đây không được nhắc kiểu thư viện kernel bọc hay kiểu thử nghiệm (`unstable::`);
@@ -101,6 +101,7 @@ autoxide_kernel::migration::prelude
 autoxide_kernel::migration::ModuleMigrations
 autoxide_kernel::migration::HelperTable
 autoxide_kernel::migration::helper_tables
+autoxide_kernel::migration::drop_helper_tables
 autoxide_kernel::migration::DataUpgrade
 autoxide_kernel::migration::UpgradeContext
 
@@ -148,10 +149,6 @@ autoxide_kernel::event::Subscription
 autoxide_kernel::event::Delivered
 autoxide_kernel::event::EventHandler
 autoxide_kernel::event::EventScope
-autoxide_kernel::event::outbox_migration
-autoxide_kernel::event::outbox_actor_migration
-autoxide_kernel::event::outbox_access_migration
-autoxide_kernel::event::tenant_table
 autoxide_kernel::job::JobQueue
 autoxide_kernel::job::EnqueueOptions
 autoxide_kernel::job::JobStatus
@@ -160,8 +157,6 @@ autoxide_kernel::job::Job
 autoxide_kernel::job::JobContext
 autoxide_kernel::job::JobHandler
 autoxide_kernel::job::Schedule
-autoxide_kernel::job::jobs_migration
-autoxide_kernel::job::tenant_table
 
 # ---- MCP: khai tool / prompt / resource ----
 autoxide_kernel::mcp::Tool
@@ -195,7 +190,6 @@ autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
 autoxide_kernel::tenancy::SettingValue
 autoxide_kernel::tenancy::parsed_setting
-autoxide_kernel::tenancy::migration
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData

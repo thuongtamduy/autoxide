@@ -1,4 +1,4 @@
-//! Ca của kiểm độc lập #687 (bước 71 G3), trên cả SQLite và Postgres.
+//! Ca của kiểm độc lập #687, trên cả SQLite và Postgres.
 
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::storage::Storage;
@@ -51,11 +51,11 @@ async fn multi(
 }
 
 impl Multi {
-    /// Gỡ `count` migration mới nhất của `kernel` ở database `url` (như bản trước).
+    /// Gỡ `count` bước mới nhất của `audit` ở database `url` (như bản trước).
     async fn behind(&self, url: &str, dir: &std::path::Path, count: u32) {
         let target =
             Database::connect(&settings_in(url, dir, "multi").config.database).await.unwrap();
-        self.migrator.down(&target, "kernel", count).await.unwrap();
+        self.migrator.down(&target, "audit", count).await.unwrap();
         target.close().await.unwrap();
     }
 }
@@ -139,7 +139,7 @@ async fn sao_luu_gan_day() {
         let database = Database::connect(&setup.config.database).await.unwrap();
         let migrator = setup.modules.migrator().unwrap();
         migrator.up(&database).await.unwrap();
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        migrator.down(&database, "audit", 1).await.unwrap();
         let recent = Arguments { backup: Some(BackupMode::Recent), ..Arguments::default() };
 
         scheduled_backup(&database, settings(test.url(), &dir), "main", hours_ago(48), true).await;
@@ -293,21 +293,9 @@ async fn bang_tuong_thich_tung_placement() {
     TestDatabase::run(async |test| {
         let dir = scratch("per-placement");
         let setup = multi(test, &dir, &["p1"], false).await;
-        // Gỡ cả migration của bản phát hành trước: placement như bản cũ hơn bản đang chạy. Số migration gỡ = số migration
-        // kernel chưa phát hành ở cuối danh sách + 1 (migration cuối của bản phát hành gần nhất) — đếm từ bảng phát hành,
-        // để thêm migration kernel mới không làm hỏng bài này.
-        let releases = crate::releases::MigrationReleases::embedded().unwrap();
-        let latest = releases.releases().last().unwrap().clone();
-        let unreleased = setup
-            .migrator
-            .names()
-            .iter()
-            .filter_map(|name| name.strip_prefix("kernel/"))
-            .rev()
-            .take_while(|name| !releases.in_release(&latest, "kernel", name))
-            .count();
-        let behind = u32::try_from(unreleased + 1).unwrap();
-        setup.behind(&setup.urls[0], &dir, behind).await;
+        // Gỡ bước cuối của bản phát hành gần nhất (upgrade dữ liệu `audit/u0001`): placement như bản cũ hơn bản đang
+        // chạy (module `audit` đã cài mà thiếu một bước của bản đó).
+        setup.behind(&setup.urls[0], &dir, 1).await;
         let steps = [ManualStep {
             id: "test-step",
             since: env!("CARGO_PKG_VERSION"),
@@ -337,7 +325,7 @@ async fn bang_tuong_thich_tung_placement() {
         })
         .await;
         assert_eq!(done.outcome, Outcome::Done, "{done:?}");
-        assert_eq!(done.databases[1].applied, behind as usize, "{done:?}");
+        assert_eq!(done.databases[1].applied, 1, "{done:?}");
         setup.database.close().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     })

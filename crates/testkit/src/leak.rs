@@ -1,4 +1,4 @@
-//! Cross-tenant leak test (step 33, spec "Mandatory tests"): after seeding data in tenant A, call
+//! Cross-tenant leak test (spec "Mandatory tests"): after seeding data in tenant A, call
 //! **every** `GET` endpoint of the app and **every** read-only MCP tool as a user of tenant B (with all
 //! permissions). A violation is a successful answer containing a sign of tenant A: the string
 //! `marker` (seeded in a title, content, email…) or an ID of A.
@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 
 use crate::app::{TestApp, TestAppError, tool};
 
-/// Leak test between two sibling branches of the organization tree (step 34, spec "Mandatory tests"): within
+/// Leak test between two sibling branches of the organization tree (spec "Mandatory tests"): within
 /// one tenant, data seeded in branch A (the string `marker`, the IDs in `ids`); call every `GET` and every
 /// read-only MCP tool with the `token` of a user who has permission only in branch B (e.g.
 /// `.member(token, …, b, &[("notes.read", Scope::Subtree)])`). A violation is a successful answer containing
@@ -127,7 +127,7 @@ pub async fn leak_check(
     Ok(violations)
 }
 
-/// A pagination cursor from tenant A used in tenant B (step 33): for every `GET` that returns a
+/// A pagination cursor from tenant A used in tenant B: for every `GET` that returns a
 /// page (`pagination.next_cursor`), fetch the first page with `limit=1` as `owner` (a user of A) — once per
 /// value of the `sort` parameter if the endpoint has one, to try column-based cursors too — then send that
 /// cursor as `other` (a user of B). A violation is a successful answer containing a sign of A (`marker` or an

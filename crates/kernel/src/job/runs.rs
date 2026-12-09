@@ -1,4 +1,4 @@
-//! User-trackable jobs (step 51 P15): long imports, rebuilds… A module writes a
+//! User-trackable jobs: long imports, rebuilds… A module writes a
 //! `kernel_job_runs` row (tenant-level, present in every data database) when it queues a job whose progress
 //! the user needs to see; the worker marks it done / failed itself when the module's job finishes. Internal
 //! jobs (sending mail, periodic schedules) have no row so they do not show up.
@@ -25,8 +25,6 @@ use uuid::Uuid;
 use crate::access::{Permission, Principal};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
-use crate::migration::schema;
-use crate::migration::{Alter, Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
@@ -101,7 +99,7 @@ pub async fn track<C: crate::db::Executor>(
     Ok(())
 }
 
-/// Event: a user-tracked job finished or failed permanently (step 51 P15/P16) - the notifications module
+/// Event: a user-tracked job finished or failed permanently - the notifications module
 /// notifies the requester ("the import is done").
 pub(crate) const JOB_FINISHED: EventInfo =
     EventInfo::of::<JobFinished>("A background job someone asked for finished or failed for good.");
@@ -451,77 +449,6 @@ async fn retry_job(
     Ok(Data { data: find(&tenant, &principal, id).await? })
 }
 
-/// Migration that creates the `kernel_job_runs` table (tenant-level, every data database).
-pub(crate) struct CreateJobRuns;
-
-impl crate::migration::Migration for CreateJobRuns {
-    fn name(&self) -> &'static str {
-        "m0018_create_job_runs"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("module", 64))
-                .column(schema::string_len("kind", 128))
-                .column(schema::string_len("label", 500))
-                .column(schema::uuid_null("requested_by"))
-                .column(schema::uuid_null("org_id"))
-                .column(schema::string_len("status", 16))
-                .column(schema::big_integer_null("progress_done"))
-                .column(schema::big_integer_null("progress_total"))
-                .column(schema::text_null("result"))
-                .column(schema::text_null("error"))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .column(schema::timestamp_with_time_zone("updated_at"))
-                .column(schema::timestamp_with_time_zone_null("finished_at")),
-        );
-        for (name, columns) in [
-            ("kernel_job_runs_requester_idx", ["tenant_id", "requested_by", "id"]),
-            ("kernel_job_runs_status_idx", ["tenant_id", "status", "id"]),
-        ] {
-            plan.create_index((Index::new(name)).on(TABLE, columns));
-        }
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
-}
-
-/// Migration that added the job's file columns (the list export, since removed; `DropRetiredTables` drops them).
-pub(crate) struct AddJobFiles;
-
-impl crate::migration::Migration for AddJobFiles {
-    fn name(&self) -> &'static str {
-        "m0020_job_run_files"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        // SQLite chỉ thêm một cột mỗi lệnh `ALTER TABLE`.
-        for column in [
-            schema::string_len_null("file_name", 200),
-            schema::big_integer_null("file_size"),
-            schema::timestamp_with_time_zone_null("file_expires_at"),
-        ] {
-            plan.alter_table(Alter::table(TABLE).add_column(column));
-        }
-        plan.create_index(
-            crate::migration::Index::new("kernel_job_runs_file_sweep_idx")
-                .on(TABLE, ["file_expires_at"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_index("kernel_job_runs_file_sweep_idx", TABLE);
-        for column in ["file_expires_at", "file_size", "file_name"] {
-            plan.alter_table(Alter::table(TABLE).drop_column(column));
-        }
-    }
-}
-
 /// Finished tracked jobs are kept this long (the requester's history), then deleted.
 const KEEP_FINISHED: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 * 90);
 /// Rows deleted per statement of [`purge`], and statements per pass.
@@ -554,25 +481,6 @@ pub(crate) async fn purge(database: &crate::database::Database) -> Result<u64, E
     Ok(deleted)
 }
 
-/// Migration that adds the index the cleanup of old tracked jobs ([`purge`]) reads by.
-pub(crate) struct AddJobRunFinishedIndex;
-
-impl crate::migration::Migration for AddJobRunFinishedIndex {
-    fn name(&self) -> &'static str {
-        "k0012_job_run_finished_index"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_index(
-            Index::new("kernel_job_runs_finished_sweep_idx").on(TABLE, ["finished_at"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_index("kernel_job_runs_finished_sweep_idx", TABLE);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,8 +491,7 @@ mod tests {
 
     async fn migrated(url: &str) {
         let database = connect(&[("DATABASE_URL", url)]).await;
-        let migrations: Vec<Box<dyn crate::migration::Migration>> =
-            vec![Box::new(CreateJobRuns), Box::new(AddJobRunFinishedIndex)];
+        let migrations = crate::ops::builtin::migrations();
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)

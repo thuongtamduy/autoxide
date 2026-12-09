@@ -79,30 +79,30 @@ pub struct Modules {
     /// The seeder of initial data for new tenants of every module; filled in after every module has
     /// started.
     seeds: crate::tenancy::admin::Seeds,
-    /// The per-node settings of every module (step 34).
+    /// The per-node settings of every module.
     org_settings: crate::tenancy::OrgSettingCatalog,
-    /// Per-tenant entitlements (step 35): the feature / quota registry and the handle to the provider.
+    /// Per-tenant entitlements: the feature / quota registry and the handle to the provider.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// The DNS lookup for a tenant's custom domains: the one a module publishes (`dyn DnsTxtLookup`),
     /// otherwise the operating system's resolver; filled in after every module has started.
     dns: crate::tenancy::domains::DnsSlot,
-    /// The organization tree a module publishes (step 34), filled in after every module has started.
+    /// The organization tree a module publishes, filled in after every module has started.
     orgs: crate::tenancy::domains::OrgSlot,
     /// What moving a tenant needs (modules, control-plane tables, migrations); filled in after every module
     /// has started.
     moves: crate::tenancy::moves::MoveSetup,
-    /// Modules that have job / event tables, for the backlog metrics over REST (step 39); filled in after
+    /// Modules that have job / event tables, for the backlog metrics over REST; filled in after
     /// startup.
     backlog: crate::job::backlog::BacklogModules,
-    /// The database registry (step 33); available after [`start`](Self::start).
+    /// The database registry; available after [`start`](Self::start).
     tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// The sandbox copy registry (step 38).
+    /// The sandbox copy registry.
     sandbox: crate::tenancy::sandbox::SandboxCatalog,
-    /// The retention period of the sync change stream (`AUTOXIDE_SYNC_RETENTION_DAYS`, step 69 P2).
+    /// The retention period of the sync change stream (`AUTOXIDE_SYNC_RETENTION_DAYS`).
     sync_keep: SignedDuration,
     /// Modules present in the binary but not enabled by `AUTOXIDE_MODULES` (`Modules::select`).
     pub(super) inactive: Vec<super::InactiveModule>,
-    /// The turned-off modules themselves (dormant mode, step 70 P9): their declarations (tables, migrations,
+    /// The turned-off modules themselves (dormant mode): their declarations (tables, migrations,
     /// split / merge policy) and [`Module::dormant`](super::Module::dormant).
     pub(super) dormant: Vec<Loaded>,
     /// The account-deletion handlers turned-off modules registered in `dormant`, filled at `start`.
@@ -173,7 +173,7 @@ impl Modules {
             problems.extend(errors);
             PermissionCatalog::default()
         });
-        // Luật tách nhiệm vụ (bước 54 P7): kiểm sau danh mục, vì cặp xung đột trỏ tới permission của module khác.
+        // Luật tách nhiệm vụ: kiểm sau danh mục, vì cặp xung đột trỏ tới permission của module khác.
         let duties = modules
             .iter()
             .map(|module| {
@@ -191,7 +191,7 @@ impl Modules {
             problems.extend(errors);
             EventCatalog::default()
         });
-        // Event stream được phải trỏ tới permission có thật (bước 40 P5).
+        // Event stream được phải trỏ tới permission có thật.
         for (module, event) in events.streamable() {
             if let Some(permission) = event.stream_permission()
                 && !permissions.contains(permission.name())
@@ -428,7 +428,7 @@ impl Modules {
         self.dns.fill(Some(lookup));
     }
 
-    /// Per-tenant entitlements (step 35): the enforcement layer used by HTTP, MCP, the worker and the event
+    /// Per-tenant entitlements: the enforcement layer used by HTTP, MCP, the worker and the event
     /// dispatcher.
     pub fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()

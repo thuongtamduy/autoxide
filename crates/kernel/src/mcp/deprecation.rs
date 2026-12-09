@@ -1,4 +1,4 @@
-// Chuyển từ `mcp.rs` (G18 cụm E): thông tin công cụ cũ, hạng thử nghiệm (`unstable::mcp`).
+// Tách khỏi `mcp.rs`: thông tin công cụ cũ, hạng thử nghiệm (`unstable::mcp`).
 
 /// A deprecated tool (declared with `Deprecation::tool` in `Manifest::deprecations`): the date,
 /// the removal date and the replacement tool, full names.

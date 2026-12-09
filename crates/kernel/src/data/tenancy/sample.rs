@@ -1,4 +1,4 @@
-//! Sample data for new tenants (step 35): what a module contributes with
+//! Sample data for new tenants: what a module contributes with
 //! `context.contribute::<dyn SampleData>(…)` in `start`.
 
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use crate::error::Error;
 
 use super::{TenantContext, TenantSeed};
 
-/// Seeds a module's sample data for a tenant provisioned under a plan with `sample_data` (step 35). Must be safe
+/// Seeds a module's sample data for a tenant provisioned under a plan with `sample_data`. Must be safe
 /// to rerun and must not create duplicates. A module contributes it in `start`:
 /// `context.contribute::<dyn SampleData>(Arc::new(samples))?`.
 //

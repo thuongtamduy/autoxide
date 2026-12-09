@@ -65,7 +65,7 @@
 #                           `autoxide` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện bọc, và không có mục
 #                           `pub` mới ngoài danh sách; chạy sau clippy, khi có Rust đổi; CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
-#                           từ 1.0.0 tự chặn;
+#                           từ 1.x tự chặn;
 #                           cargo xtask sdk --check: SDK TypeScript và Python khớp docs/openapi.json;
 #                           có Node thì `tsc --noEmit` trên SDK và ví dụ của docs/guides (gate nhanh: khi chúng đổi);
 #                           có uv thì `mypy --strict` và test của SDK Python (gate nhanh: khi chúng đổi)
@@ -423,7 +423,7 @@ if [ "$RUST_CHANGED" = true ]; then
   # Bước trên vẫn bật `host` của kernel (binary kéo `autoxide-host`). Mọi module dựng chung một lệnh, không binary, không
   # test kit, không dev-dependency (`cargo check --lib`): feature của kernel chỉ còn phần các module bật (`unstable`),
   # nên module gọi mục chỉ test kit (`testing`) hay binary (`host`) được dùng thì đỏ thật — như `cargo autoxide check`
-  # làm với module ở repo khác (G20). Feature `unstable` vẫn gộp giữa các module (luật `unstable-feature` kiểm từng
+  # làm với module ở repo khác. Feature `unstable` vẫn gộp giữa các module (luật `unstable-feature` kiểm từng
   # module có khai nó). Gate nhanh bỏ bước này (luật `tenant-context` của `cargo xtask check` báo sớm các lời gọi đó).
   if [ "$QUICK" != 1 ]; then
     step "lint (cargo check --lib of the modules without the binary and test kit: kernel \`testing\` and \`host\` off)"
@@ -455,7 +455,7 @@ if [ "$RUST_CHANGED" = true ] && [ "$LIGHT" = 0 ] && [ -z "${GITHUB_ACTIONS:-}" 
   cargo xtask regen --check
 fi
 
-# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag (đặc tả 31 A1).
+# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag.
 step "api contract (cargo xtask api-diff)"
 cargo xtask api-diff
 

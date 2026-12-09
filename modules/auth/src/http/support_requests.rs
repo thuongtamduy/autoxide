@@ -1,4 +1,4 @@
-//! Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12): chế độ của khách, yêu cầu vào.
+//! Khách duyệt từng lần khi nhân sự nền tảng xin vào: chế độ của khách, yêu cầu vào.
 
 use std::sync::Arc;
 

@@ -14,12 +14,11 @@ use std::time::Duration;
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle, tenant_table, throttle_migration};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 
@@ -28,10 +27,15 @@ struct Demo;
 impl Module for Demo {
     fn manifest(&self) -> Manifest {
         Manifest::new("demo", "").migrations(|| {
-            vec![
-                throttle_migration("m0001_create_throttle", "demo"),
-                adopt("m0002_tenancy", vec![tenant_table("demo")]),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_throttle",
+                |plan| {
+                    autoxide_kernel::unstable::throttle::create_table(plan, "demo");
+                },
+                |plan| {
+                    autoxide_kernel::unstable::throttle::drop_table(plan, "demo");
+                },
+            )]
         })
     }
 }

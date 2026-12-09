@@ -1,4 +1,4 @@
-//! Notes and the activity feed on every record (step 51 P13): one shared place instead of each
+//! Notes and the activity feed on every record: one shared place instead of each
 //! module building its own notes.
 //!
 //! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the record's internal notes and event history
@@ -32,8 +32,6 @@ use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
 use crate::i18n::Language;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::pagination::{
     NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, fetch_statement_page,
     merge_id_pages, page_of, try_map_page, with_filter_problems,
@@ -637,35 +635,4 @@ pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
         .routes(routes!(delete_record_note))
         .routes(routes!(get_record_activity))
         .with_state(Arc::new(state))
-}
-
-/// Migration that creates the table `kernel_record_notes` (tenant level, every data database).
-pub(crate) struct CreateRecordNotes;
-
-impl crate::migration::Migration for CreateRecordNotes {
-    fn name(&self) -> &'static str {
-        "m0023_create_record_notes"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("kind", 128))
-                .column(schema::string_len("record_id", 200))
-                .column(schema::uuid("author_id"))
-                .column(schema::text("body"))
-                .column(schema::text("mentions"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        plan.create_index(
-            Index::new("kernel_record_notes_record_idx")
-                .on(TABLE, ["tenant_id", "kind", "record_id", "id"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
 }

@@ -38,9 +38,6 @@ pub use super::seal::{Sealer, is_sealed};
 /// Minimum length of `AUTOXIDE_SECRET_KEY`.
 const MIN_LENGTH: usize = 32;
 
-/// Derivation label of [`SecretKey::phone_key`] / [`SecretKey::email_key`].
-const CONTACT_KEY_PURPOSE: &str = "autoxide/contact-key/v1";
-
 /// Name of the row that holds the master key in `kernel_secrets`.
 const SIGNING_KEY: &str = "signing_key";
 
@@ -191,7 +188,7 @@ impl SecretKey {
         derive_from(self.master().await?, purpose)
     }
 
-    /// A separate 32-byte key for purpose `purpose` **of tenant `tenant`** (step 33): a token signed with this
+    /// A separate 32-byte key for purpose `purpose` **of tenant `tenant`**: a token signed with this
     /// tenant's key and carried to another tenant cannot be opened. The default tenant uses exactly the key of
     /// [`derive`](Self::derive), so a single-tenant installation changes no key on upgrade.
     pub async fn derive_for(
@@ -204,46 +201,6 @@ impl SecretKey {
         }
         // Byte 0 ngăn cách: không ghép (mục đích, khách) khác nhau thành cùng một nhãn.
         derive_from(self.master().await?, &format!("{purpose}\0tenant\0{tenant}"))
-    }
-
-    /// Contact key of phone number `phone` within tenant `tenant` (spec 45 "anti fake orders"): the
-    /// HMAC-SHA256 of the E.164 number under the tenant's own key, encoded as base64url (43 characters). The
-    /// same number in the same tenant always gives the same key (grouping orders, delivery statistics); two
-    /// tenants give different keys, so data cannot be compared across tenants. Modules store this key instead
-    /// of the number for lookups, and never show it to users.
-    #[cfg(feature = "unstable")]
-    pub async fn phone_key(
-        &self,
-        tenant: crate::tenancy::TenantId,
-        phone: &crate::sms::PhoneNumber,
-    ) -> Result<String, Error> {
-        self.contact_key(tenant, "phone", phone.as_str()).await
-    }
-
-    /// Like [`phone_key`](Self::phone_key) for email: compared case-insensitively, with leading and trailing
-    /// whitespace stripped.
-    pub async fn email_key(
-        &self,
-        tenant: crate::tenancy::TenantId,
-        email: &str,
-    ) -> Result<String, Error> {
-        self.contact_key(tenant, "email", &email.trim().to_lowercase()).await
-    }
-
-    async fn contact_key(
-        &self,
-        tenant: crate::tenancy::TenantId,
-        kind: &str,
-        normalized: &str,
-    ) -> Result<String, Error> {
-        let key = self.derive_for(tenant, CONTACT_KEY_PURPOSE).await?;
-        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
-            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
-        // Byte 0 ngăn cách loại và giá trị: số điện thoại không trùng khoá với email.
-        mac.update(kind.as_bytes());
-        mac.update(b"\0");
-        mac.update(normalized.as_bytes());
-        Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
     }
 
     async fn master(&self) -> Result<&[u8], Error> {

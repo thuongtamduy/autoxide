@@ -42,7 +42,7 @@ mod plan;
 #[cfg(feature = "host")]
 pub(crate) mod rollback;
 pub mod schema;
-pub use helpers::{HelperTable, helper_tables};
+pub use helpers::{HelperTable, drop_helper_tables, helper_tables};
 pub(crate) use history::installed as module_installed;
 pub(crate) use lock::MigrationLock;
 use migrator::{Entry, failure};
@@ -111,24 +111,13 @@ impl UpgradeContext {
     /// `reason` is one the upgrade's module declares in
     /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant); another reason is refused
     /// (`internal_error`, nothing is swept). Each use is counted in
-    /// `kernel_cross_tenant_access_total{module, kind = "sweep"}` and `kernel_all_tenant_queries{module}`. Replaces
-    /// [`all_tenants`](Self::all_tenants), which goes before 1.0.
+    /// `kernel_cross_tenant_access_total{module, kind = "sweep"}` and `kernel_all_tenant_queries{module}`.
     pub fn sweep_all_tenants(
         &self,
         reason: &CrossTenant,
     ) -> Result<crate::db::AllTenants<'_>, Error> {
         self.reasons.admit(self.module, reason, Kind::Sweep)?;
         Ok(crate::db::AllTenants::counted(&self.database, self.module, reason.key()))
-    }
-
-    /// Handles of `db` that read and write tenant records of **every** tenant on the database being upgraded,
-    /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
-    /// `reason` says why, in a few words; each use is counted in `kernel_all_tenant_queries{module}` like
-    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Only data upgrades the `Migrator` runs get
-    /// one, labelled with their module. Being replaced by [`sweep_all_tenants`](Self::sweep_all_tenants), which takes
-    /// a declared reason; removed before 1.0.
-    pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
-        crate::db::AllTenants::counted(&self.database, self.module, reason)
     }
 
     pub fn database(&self) -> &Database {
@@ -156,6 +145,38 @@ impl UpgradeContext {
 pub mod prelude {
     pub use super::schema;
     pub use super::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
+}
+
+/// A migration whose steps come from two functions; for the kernel's own tests.
+#[cfg(test)]
+pub(crate) fn test_migration(
+    name: &'static str,
+    up: impl Fn(&mut Plan) + Send + Sync + 'static,
+    down: impl Fn(&mut Plan) + Send + Sync + 'static,
+) -> Box<dyn Migration> {
+    struct Steps<U, D> {
+        name: &'static str,
+        up: U,
+        down: D,
+    }
+    impl<U, D> Migration for Steps<U, D>
+    where
+        U: Fn(&mut Plan) + Send + Sync,
+        D: Fn(&mut Plan) + Send + Sync,
+    {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        fn up(&self, plan: &mut Plan) {
+            (self.up)(plan);
+        }
+
+        fn down(&self, plan: &mut Plan) {
+            (self.down)(plan);
+        }
+    }
+    Box::new(Steps { name, up, down })
 }
 
 /// The migrations of one module, in the order they are applied.

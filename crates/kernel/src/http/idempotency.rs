@@ -161,7 +161,7 @@ async fn run(
     let tenant = databases.tenant(principal.tenant_id()).await?;
     // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua (A-3.11) —
     // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
-    // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`, bước 54): lệnh ghi luôn bị từ chối ở extractor; không đọc,
+    // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.
     if tenant.read_only()
         || principal.is_read_only()
@@ -170,7 +170,7 @@ async fn run(
         return Ok(next.run(request).await);
     }
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc
-    // định giữ phạm vi như trước bước 33: nâng cấp không làm mất key đang còn hiệu lực.
+    // định giữ phạm vi như bản một khách: nâng cấp không làm mất key đang còn hiệu lực.
     let api_key = principal.credential_id().map(|id| id.as_bytes().to_vec()).unwrap_or_default();
     let scope = if tenant.is_platform() {
         hash(&[principal.user_id().as_bytes(), &api_key])
@@ -365,7 +365,7 @@ async fn settle(
         let outcome = keep(settings, tenant, id, save_by, unknown_result()).await;
         return (response, outcome);
     }
-    // Lệnh chờ người duyệt (bước 51 P12): không giữ 202, để agent gửi lại cùng key khi được duyệt.
+    // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
     let retry_later = response.extensions().get::<RetryLater>().is_some()
         || response

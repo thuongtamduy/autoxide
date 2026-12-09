@@ -14,21 +14,21 @@
 # trong thời gian đó, đo bộ nhớ (RSS), số file đang mở của máy chủ và số kết nối
 # PostgreSQL mỗi 30 giây, rồi kết luận có rò rỉ hay không — thay cho các bài đo ngắn.
 #
-# Chế độ nhiều khách (bước 33): LOADTEST_TENANCY=multi chạy máy chủ ở AUTOXIDE_TENANCY_MODE=multi
+# Chế độ nhiều khách: LOADTEST_TENANCY=multi chạy máy chủ ở AUTOXIDE_TENANCY_MODE=multi
 # với 100 khách trên database chính và 10 khách có database SQLite riêng, rồi thêm bài đo đọc /
 # list / ghi của người dùng một khách chung và một khách riêng (chọn khách bằng credential).
 # LOADTEST_TENANTS (100) và LOADTEST_DEDICATED (10) đổi số khách.
 #
-# Rate limit theo API key (bước 40 P6): LOADTEST_RATE_LIMIT_STORE=memory|database bật giới hạn theo
+# Rate limit theo API key: LOADTEST_RATE_LIMIT_STORE=memory|database bật giới hạn theo
 # API key (1 000 000 request/phút để không có 429, burst LOADTEST_RATE_LIMIT_BURST, mặc định 30 như
 # cấu hình mặc định — lô của `database` là burst / 4) để đo chi phí đếm mỗi request.
 # LOADTEST_ONLY=api_key chỉ chạy bài GET /auth/me bằng API key (so nhanh trước / sau).
 # LOADTEST_ONLY=find chỉ chạy tìm xuyên module (`GET /kernel/find`) ở 50 kết nối, và đọc thường trong lúc tìm.
 #
-# Bộ dữ liệu cỡ thật (bước 39 B2): LOADTEST_DATASET=small|full sinh người dùng bằng `scripts/bench-seed.sh`
+# Bộ dữ liệu cỡ thật: LOADTEST_DATASET=small|full sinh người dùng bằng `scripts/bench-seed.sh`
 # (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật.
 #
-# Đo hằng tuần trên CI (71-G9, `.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
+# Đo hằng tuần trên CI (`.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
 # list có pagination, tạo bản ghi, MCP tools/call, đọc có xác thực) và LOADTEST_JSON_OUT=<file> ghi thêm mỗi bài
 # một dòng JSON (name, connections, rps, p50/p95/p99 tính bằng mili giây, tỉ lệ 2xx, CPU ms của máy chủ mỗi request) cho `scripts/load-compare.py`
 # so với `docs/quality/load-baseline.json`. Số liệu CI là số của runner chung, nhiễu: dùng ngưỡng rộng, không so tuyệt đối.

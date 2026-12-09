@@ -1,4 +1,4 @@
-//! Checkpoints of the audit chain sent outside the database (design G13 §3.3): `{tenant, sequence, chain_hash, at}`
+//! Checkpoints of the audit chain sent outside the database: `{tenant, sequence, chain_hash, at}`
 //! signed with Ed25519 under the tenant's `sign` key (a [`DataKey`](super::DataKey) of kind
 //! [`KeyKind::Sign`](super::KeyKind::Sign), wrapped with the installation key). An [`AuditAnchor`] keeps them where
 //! whoever can write to the database cannot rewrite them (a write-once bucket, the tenant's own system, a

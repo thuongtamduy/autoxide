@@ -1,5 +1,5 @@
-//! Placement: where a tenant's data lives (spec 33 "Connection registry, jobs, events, migrations across
-//! many databases"): add (the connection URL is stored encrypted), list, check migrations
+//! Placement: where a tenant's data lives (connection registry, jobs, events, migrations across many
+//! databases): add (the connection URL is stored encrypted), list, check migrations
 //! (`schema_state`), migrate every placement.
 //!
 //! - Every database has the same schema: a placement runs exactly the migration set of the
@@ -27,7 +27,7 @@ use crate::error::{Error, FieldError};
 use crate::migration::{MigrationLock, MigrationState, Migrator};
 use crate::storage::StorageLocation;
 
-// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song (bước 71 G3).
+// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song.
 mod upgrade;
 #[cfg_attr(not(feature = "host"), allow(unused_imports))]
 pub use upgrade::{EarlierUpgrade, UpgradeRun};
@@ -451,17 +451,6 @@ impl Placements {
                 .map_err(|error| Error::internal(error.to_string())),
             None => Ok(MigrationLock::unshared()),
         }
-    }
-
-    /// Whether the control database still has the migration-run ledger (`kernel/m0043_migration_run_kind`
-    /// applied): an earlier rollback that stopped partway may have reverted it, and then
-    /// [`begin_rollback_run`](Self::begin_rollback_run) cannot record a run.
-    pub async fn has_run_ledger(&self) -> Result<bool, Error> {
-        let states =
-            self.migrator.status(self.registry.control()).await.map_err(migration_error)?;
-        Ok(states.iter().any(|state| {
-            state.module == "kernel" && state.name == "m0043_migration_run_kind" && state.applied
-        }))
     }
 
     /// Records a rollback (`autoxide rollback --to`) as a `kernel_migration_runs` row of kind `rollback`, holding

@@ -172,22 +172,15 @@ fn migrate_voi_cau_hinh_mac_dinh_tu_tao_file_sqlite() {
     assert!(
         listed
             .lines()
-            .any(|line| line.starts_with("auth ") && line.contains(" m0001_create_user ")),
+            .any(|line| line.starts_with("auth ") && line.contains(" m0001_create_auth ")),
         "{listed}"
     );
     assert!(listed.contains("\n0 applied, "), "{listed}");
     assert_eq!(up.status.code(), Some(0), "{}", stderr(&up));
-    // Hàng trăm migration: `up` tóm tắt mỗi module một dòng (từng cái ở `migrate status`).
+    // Mỗi module một migration: `up` liệt kê từng cái (nhiều hơn 20 thì tóm tắt theo module).
     let applied = stdout(&up);
     assert!(applied.starts_with("Applied ") && applied.contains(" migrations:\n"), "{applied}");
-    assert!(
-        applied.lines().any(|line| {
-            line.strip_prefix("  auth: ")
-                .is_some_and(|count| count.parse::<u32>().is_ok_and(|n| n > 1))
-        }),
-        "{applied}"
-    );
-    assert!(applied.contains("autoxide migrate status"), "{applied}");
+    assert!(applied.lines().any(|line| line == "  auth/m0001_create_auth"), "{applied}");
     let again = autoxide(directory.path(), &["migrate", "up"], &[]);
     assert_eq!(stdout(&again), "Nothing to apply: the database is up to date.\n");
     // Không cấu hình gì: database là file SQLite trong thư mục `data/`, tự tạo.
@@ -198,8 +191,8 @@ fn migrate_voi_cau_hinh_mac_dinh_tu_tao_file_sqlite() {
 fn migrate_down_module_khong_ton_tai_thoat_ma_1() {
     let directory = WorkDir::new("migrate-unknown");
 
-    // Không đặt `AUTOXIDE_MODULES`: module chính thức chạy (bước 70 P3); module thử nghiệm đang tắt vẫn có
-    // migration ("nghỉ", bước 70 P9 — `migrate down` gỡ được bảng của nó mà không phải bật lại).
+    // Không đặt `AUTOXIDE_MODULES`: module chính thức chạy; module thử nghiệm đang tắt vẫn có
+    // migration ("nghỉ" — `migrate down` gỡ được bảng của nó mà không phải bật lại).
     let output = autoxide(directory.path(), &["migrate", "down", "nope"], &[]);
 
     assert_eq!(output.status.code(), Some(1));
@@ -320,7 +313,7 @@ fn serve_phuc_vu_roi_dung_em_khi_nhan_sigterm() {
     }
     let address = address.unwrap();
     // Đọc tiếp log ở thread riêng: máy chủ ghi nhiều log sau khi khởi động (vd backup theo lịch
-    // đầu tiên, bước 39); không ai đọc thì ống dẫn đầy và tiến trình đứng chờ khi ghi log.
+    // đầu tiên); không ai đọc thì ống dẫn đầy và tiến trình đứng chờ khi ghi log.
     let rest = std::thread::spawn(move || {
         let mut rest = String::new();
         log.read_to_string(&mut rest).unwrap();
@@ -402,7 +395,7 @@ async fn user_create_tao_admin_va_bao_loi_ro() {
         let short = create("bob@example.com", "short\n");
         assert_eq!(short.status.code(), Some(1));
         assert!(stderr(&short).contains("  - password: must be between 15"), "{}", stderr(&short));
-        // Mật khẩu đã lộ bị chặn cả khi tạo bằng dòng lệnh (bước 71 G7), và không bị in lại.
+        // Mật khẩu đã lộ bị chặn cả khi tạo bằng dòng lệnh, và không bị in lại.
         let breached = create("bob@example.com", "Password123456789\n");
         assert_eq!(breached.status.code(), Some(1));
         let message = stderr(&breached);
@@ -424,7 +417,7 @@ async fn user_create_tao_admin_va_bao_loi_ro() {
         assert_eq!(missing.status.code(), Some(1));
         assert!(stderr(&missing).contains("(auth.account_not_found)"), "{}", stderr(&missing));
 
-        // Gỡ mọi passkey (đặc tả 32 B2): như trên.
+        // Gỡ mọi passkey: như trên.
         let remove = |email: &str| {
             autoxide(directory.path(), &["user", "remove-passkeys", "--email", email], &environment)
         };

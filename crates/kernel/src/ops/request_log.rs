@@ -1,4 +1,4 @@
-//! Per-tenant request log (step 52 item 1): a technical desk for developers and operators to see who
+//! Per-tenant request log: a technical desk for developers and operators to see who
 //! (a person, an API key, an agent) called what, and with what result.
 //!
 //! - Table `kernel_request_log`, tenant level. Each row: time, user, API key, `actor_kind`, method, **route
@@ -40,8 +40,6 @@ use crate::config::RequestLogReads;
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::mcp::Tool;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::Problem;
 use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
@@ -100,7 +98,7 @@ struct Caller {
     tenant_of_user: Option<TenantId>,
     api_key_id: Option<Uuid>,
     actor_kind: Option<ActorKind>,
-    /// Access kept from the tenant (step 54): not logged.
+    /// Access kept from the tenant: not logged.
     concealed: bool,
 }
 
@@ -114,7 +112,7 @@ impl CallerSlot {
     /// Records the authenticated caller.
     pub(crate) fn note_principal(&self, principal: &Principal) {
         if let Ok(mut caller) = self.0.lock() {
-            // "Xem như" (bước 54 P13): người dùng của dòng nhật ký là người xem (người thật).
+            // "Xem như": người dùng của dòng nhật ký là người xem (người thật).
             caller.user_id = Some(principal.viewer().unwrap_or_else(|| principal.user_id()));
             caller.tenant_of_user = Some(principal.tenant_id());
             // Credential uỷ quyền (API key hay grant OAuth; loại người gọi phân biệt).
@@ -650,51 +648,6 @@ pub(crate) fn tools() -> Vec<Tool> {
 
 // --- Migration ------------------------------------------------------------------------------
 
-/// Table `kernel_request_log`.
-pub(crate) struct CreateRequestLog;
-
-const TABLE: &str = "kernel_request_log";
-
-impl crate::migration::Migration for CreateRequestLog {
-    fn name(&self) -> &'static str {
-        "m0031_create_request_log"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::timestamp_with_time_zone("at"))
-                .column(schema::timestamp_with_time_zone("expires_at"))
-                .column(schema::string_len("actor_kind", 16))
-                .column(schema::uuid_null("user_id"))
-                .column(schema::uuid_null("api_key_id"))
-                .column(schema::string_len("method", 8))
-                .column(schema::string_len("path", 300))
-                .column(schema::integer("status"))
-                .column(schema::string_len_null("code", 200))
-                .column(schema::big_integer("duration_ms"))
-                .column(schema::string_len_null("idempotency_key", 255))
-                .column(schema::uuid_null("approval_id"))
-                .column(schema::string_len_null("request_id", 128))
-                .column(schema::string_len_null("trace_id", 32)),
-        );
-        for (name, columns) in [
-            ("kernel_request_log_tenant_idx", vec!["tenant_id", "id"]),
-            ("kernel_request_log_actor_idx", vec!["tenant_id", "actor_kind", "id"]),
-            ("kernel_request_log_key_idx", vec!["tenant_id", "api_key_id", "id"]),
-            ("kernel_request_log_expires_sweep_idx", vec!["expires_at"]),
-        ] {
-            plan.create_index((Index::new(name)).on(TABLE, columns));
-        }
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -732,11 +685,7 @@ mod tests {
             let config = Config::read(&mut reader);
             let (config, _) = reader.finish(config).unwrap();
             let database = Database::connect(&config.database).await.unwrap();
-            let migrations = vec![
-                Box::new(crate::tenancy::schema::CreateTenancy)
-                    as Box<dyn crate::migration::Migration>,
-                Box::new(CreateRequestLog),
-            ];
+            let migrations = crate::ops::builtin::migrations();
             Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
                 .unwrap()
                 .up(&database)
@@ -763,10 +712,7 @@ mod tests {
         let config = Config::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
-        let migrations = vec![
-            Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn crate::migration::Migration>,
-            Box::new(CreateRequestLog),
-        ];
+        let migrations = crate::ops::builtin::migrations();
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)
@@ -842,11 +788,7 @@ mod tests {
             let config = Config::read(&mut reader);
             let (config, _) = reader.finish(config).unwrap();
             let mut database = Database::connect(&config.database).await.unwrap();
-            let migrations = vec![
-                Box::new(crate::tenancy::schema::CreateTenancy)
-                    as Box<dyn crate::migration::Migration>,
-                Box::new(CreateRequestLog),
-            ];
+            let migrations = crate::ops::builtin::migrations();
             Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
                 .unwrap()
                 .up(&database)
@@ -855,7 +797,7 @@ mod tests {
             let deletes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let counter = deletes.clone();
             database.observe_statements(Arc::new(move |sql: &str| {
-                if sql.contains("DELETE") && sql.contains(TABLE) {
+                if sql.contains("DELETE") && sql.contains("kernel_request_log") {
                     counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
             }));

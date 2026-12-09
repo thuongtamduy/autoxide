@@ -1,8 +1,8 @@
 //! Events: side effects of a change (audit, notifications...) travel through events, following the
 //! "transactional outbox" pattern.
 //!
-//! 1. A module declares the events it emits through `Manifest::events` and adds
-//!    [`outbox_migration`] to its migrations: the `<module>_events` table.
+//! 1. A module declares the events it emits through `Manifest::events` and creates the `<module>_events`
+//!    table in its migration ([`helper_tables`](crate::migration::helper_tables) with `HelperTable::Events`).
 //! 2. In the SAME transaction as the data change, the module records the event with
 //!    [`Outbox::record`]. If the transaction fails the event does not exist either; once committed it
 //!    certainly exists - never "changed the data but forgot to notify", nor "notified but the data
@@ -20,7 +20,7 @@ pub(crate) mod catalog;
 pub(crate) mod deliveries;
 // Bộ phát event và luồng SSE: hạng thử nghiệm (`crate::unstable::event`), chỉ binary chạy.
 pub(crate) mod dispatcher;
-mod migration;
+pub(crate) mod migration;
 mod outbox;
 pub(crate) mod signals;
 pub(crate) mod stream;
@@ -35,9 +35,6 @@ use crate::tenancy::TenantContext;
 
 pub(crate) use catalog::EventCatalog;
 pub(crate) use dispatcher::{Dispatcher, MAX_ATTEMPTS};
-pub use migration::{
-    outbox_access_migration, outbox_actor_migration, outbox_migration, tenant_table,
-};
 pub use outbox::Outbox;
 pub(crate) use signals::SignalTopics;
 pub(crate) use stream::StreamHub;
@@ -53,11 +50,11 @@ pub(crate) use stream::StreamHub;
 pub struct EventInfo {
     name: &'static str,
     description: &'static str,
-    /// Activity sentence (step 51 P5) and the permission needed to see it.
+    /// Activity sentence and the permission needed to see it.
     activity: Option<(&'static str, crate::access::Permission)>,
-    /// Permission needed to receive this event through the SSE stream (step 40 P5); `None`: not streamed.
+    /// Permission needed to receive this event through the SSE stream; `None`: not streamed.
     stream: Option<crate::access::Permission>,
-    /// The event also reaches the people named in the payload's `audience` field (step 61).
+    /// The event also reaches the people named in the payload's `audience` field.
     audience: bool,
     /// Whether the event is about data of one organization unit; `None`: not declared.
     scope: Option<EventScope>,
@@ -197,7 +194,7 @@ impl EventInfo {
         self.scope
     }
 
-    /// This event appears in "recent activity" (step 51 P5, `GET /api/v1/audit/activity`) with the English
+    /// This event appears in "recent activity" (`GET /api/v1/audit/activity`) with the English
     /// sentence `sentence` (translated through the module's `text:`): `{actor}` is the name of the person who
     /// acted, other `{name}` placeholders take the same-named field of the event's `after` (or `before`)
     /// data. Only people with `reader` see this line.
@@ -210,7 +207,7 @@ impl EventInfo {
         self
     }
 
-    /// This event is pushed through the real-time stream (`GET /api/v1/kernel/events/stream`, step 40 P5) to
+    /// This event is pushed through the real-time stream (`GET /api/v1/kernel/events/stream`) to
     /// people with `reader` - the same permission as reading the record through REST, because the payload
     /// contains the record's data. Not streamed by default: only events a module explicitly declares go out
     /// (there is no "per-table realtime").
@@ -244,8 +241,8 @@ impl EventInfo {
 
     /// This event also reaches people named in the payload: the payload's `audience` field (an array of user
     /// ids) lists the people who receive the event through the stream even without the `reader` permission of
-    /// [`streamable`](Self::streamable) at tenant-wide depth - e.g. the buyer and the assigned staff of a
-    /// conversation (step 61). The `audience` field is removed from the payload sent to the client. Only
+    /// [`streamable`](Self::streamable) at tenant-wide depth - e.g. the end user and the assigned staff of a
+    /// conversation. The `audience` field is removed from the payload sent to the client. Only
     /// effective together with `streamable`.
     pub const fn to_audience(mut self) -> Self {
         self.audience = true;
@@ -372,10 +369,10 @@ pub struct Actor {
     /// An anonymous stranger who is not logged in (form submission, newsletter signup, a visitor's comment)
     /// — different from the system, even though neither has a `user_id`.
     pub public: bool,
-    /// The path through which the actor entered the tenant (step 34): directly, delegated from a parent
+    /// The path through which the actor entered the tenant: directly, delegated from a parent
     /// tenant, or the platform staff's support access - the tenant's audit shows who came in by which path.
     pub access: crate::access::AccessPath,
-    /// Kind of actor (step 51 P12); `None`: inferred from `user_id` / `public` as before.
+    /// Kind of actor; `None`: inferred from `user_id` / `public` as before.
     pub kind: Option<crate::access::ActorKind>,
 }
 
@@ -424,7 +421,7 @@ impl Actor {
 impl From<&crate::access::Principal> for Actor {
     fn from(principal: &crate::access::Principal) -> Self {
         Actor {
-            // "Xem như" (bước 54 P13): người thật là người xem, không phải người bị xem.
+            // "Xem như": người thật là người xem, không phải người bị xem.
             user_id: Some(principal.viewer().unwrap_or_else(|| principal.user_id())),
             api_key_id: principal.api_key_id(),
             public: false,

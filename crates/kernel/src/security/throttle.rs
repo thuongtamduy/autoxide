@@ -4,8 +4,7 @@
 //! Used for: login locks by email (`auth`), form submission limits by hashed IP or by email
 //! (anti-spam), limits on confirmation emails sent to one address…
 //!
-//! - A module adds `throttle_migration("m00xx_create_throttle", "<module>")` to its own
-//!   migrations (table `<module>_throttle`), like `jobs_migration`.
+//! - A module creates the table `<module>_throttle` in its migration with [`create_table`].
 //! - Each key has a counting window of length `window`. Exceeding `limit` hits within the window blocks the key
 //!   for `lock` (default equal to `window`), then counting restarts from zero.
 //! - Counted keys are stored as an HMAC-SHA256 under a key derived from the server's root key
@@ -19,7 +18,7 @@
 //! - Each count is ONE "insert or add" statement that returns the count — the database queues
 //!   concurrent requests itself, and no request overwrites another request's count. [`Throttle::hit`] counts
 //!   FIRST and then checks, so N requests fired at once cannot exceed `limit`.
-//! - Per tenant (step 33): every function takes the tenant; counts live in the tenant's database, primary key
+//! - Per tenant: every function takes the tenant; counts live in the tenant's database, primary key
 //!   `(tenant_id, key)` — one tenant being flooded does not lock the users of another tenant.
 //! - A limit counted per client address builds its key with [`address_key`] (one IPv4 address, or one IPv6 /64)
 //!   — never from the raw address: a client behind IPv6 owns a whole /64 and can change address on every
@@ -56,7 +55,7 @@ const KEY_PURPOSE: &str = "autoxide/throttle/v1";
 /// The key of a limit counted per client: `kind` plus one IPv4 address, or the /64 block of an IPv6 address
 /// (an IPv4 address written as IPv6, `::ffff:a.b.c.d`, counts as IPv4). One IPv6 client usually owns a whole
 /// /64 and can change address on every request, so counting the exact IPv6 address limits nobody; an IPv4
-/// address is a real resource, and grouping by /24 would make customers behind a mobile carrier's shared NAT
+/// address is a real resource, and grouping by /24 would make end users behind a mobile carrier's shared NAT
 /// block each other. Same grouping as the HTTP rate limiter. `cargo xtask check` (rule `address-key`)
 /// rejects keys built from a raw address.
 pub fn address_key(kind: &str, ip: std::net::IpAddr) -> String {
@@ -373,7 +372,7 @@ fn expired(before: Timestamp, now: Timestamp) -> Condition {
 const PURGE_BATCH: u64 = 1000;
 
 /// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction
-/// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that goes before 1.0.
+/// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that is going away.
 /// Sealed: only these.
 pub trait PurgeTarget: purge_target::Sealed + Sync {
     #[doc(hidden)]
@@ -393,7 +392,7 @@ impl<C: crate::db::Executor + ?Sized> PurgeTarget for C {
 }
 
 // Đường cũ (module chưa chuyển sang `sweep_all_tenants`, vd `auth`): xoá thẳng trên kết nối ghi, mỗi lô tự commit. Gỡ
-// ở G20 C cùng `JobContext.database` công khai.
+// cùng `JobContext.database` công khai.
 impl purge_target::Sealed for Database {}
 
 impl PurgeTarget for Database {
@@ -510,54 +509,29 @@ async fn throttle_tables(database: &Database) -> Result<Vec<String>, Error> {
     Ok(tables)
 }
 
-/// Migration that creates the table `<module>_throttle`. A module that uses [`Throttle`] adds it to its list of
-/// migrations.
-pub fn throttle_migration(
-    name: &'static str,
-    module: &'static str,
-) -> Box<dyn crate::migration::Migration> {
-    Box::new(ThrottleMigration { name, module })
-}
-
-struct ThrottleMigration {
-    name: &'static str,
-    module: &'static str,
-}
-
-impl crate::migration::Migration for ThrottleMigration {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        let table = table_name(self.module);
-        plan.create_table(
-            Table::new(&table)
-                // SHA-256 (base64url) của khoá đếm.
-                .column(schema::string_len("key", 64).primary_key())
-                .column(schema::integer("count"))
-                .column(schema::timestamp_with_time_zone("window_started_at"))
-                .column(schema::timestamp_with_time_zone_null("locked_until")),
-        );
-        plan.create_index(
-            Index::new(format!("{table}_window_idx")).on(&table, ["window_started_at"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(table_name(self.module));
-    }
-}
-
-/// The table `<module>_throttle` after upgrading per tenant (step 33 A4): primary key `(tenant_id, key)`;
-/// cleanup index (all tenants) `…_window_sweep_idx`. Added to the module's migration like
-/// [`event::tenant_table`](crate::event::tenant_table).
-pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
+/// Adds the steps that create the table `<module>_throttle` to `plan`. A module that uses [`Throttle`] calls it in
+/// the `up` of its migration, and [`drop_table`] in its `down`.
+pub fn create_table(plan: &mut Plan, module: &str) {
     let table = table_name(module);
-    crate::tenancy::migration::TenantTable::new(&table)
-        .primary_key(["tenant_id", "key"])
-        .sweep_index(format!("{table}_window_sweep_idx"), ["window_started_at"])
-        .drop_index(format!("{table}_window_idx"))
+    plan.create_table(
+        Table::new(&table)
+            .column(schema::uuid("tenant_id"))
+            // HMAC-SHA256 (base64url) của khoá đếm.
+            .column(schema::string_len("key", 64))
+            .column(schema::integer("count"))
+            .column(schema::timestamp_with_time_zone("window_started_at"))
+            .column(schema::timestamp_with_time_zone_null("locked_until"))
+            .primary_key(["tenant_id", "key"]),
+    );
+    // Job dọn quét mọi khách theo cửa sổ đếm.
+    plan.create_index(
+        Index::new(format!("{table}_window_sweep_idx")).on(&table, ["window_started_at"]),
+    );
+}
+
+/// Adds the step that drops the table `<module>_throttle` to `plan`.
+pub fn drop_table(plan: &mut Plan, module: &str) {
+    plan.drop_table(table_name(module));
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Chế độ "nghỉ" (bước 70 P9): module có trong chương trình nhưng đang tắt
+//! Chế độ "nghỉ": module có trong chương trình nhưng đang tắt
 //! vẫn góp phần vào bản xuất dữ liệu cá nhân, vẫn xoá dữ liệu khi tài khoản bị xoá, và bảng của nó đi
 //! theo khách khi xoá hẳn / dời khách. Database chưa từng có bảng của nó thì không có gì để làm (và không
 //! lỗi). Chạy trên cả SQLite và Postgres.
@@ -160,10 +160,23 @@ impl Module for Accounts {
     fn manifest(&self) -> Manifest {
         Manifest::new("auth", "")
             .migrations(|| {
-                autoxide_kernel::migration::helper_tables(
-                    "auth",
-                    &[autoxide_kernel::migration::HelperTable::Events],
-                )
+                vec![autoxide_testkit::migration(
+                    "m0001_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "auth",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "auth",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
             .events([USER_DELETED_INFO, EventInfo::new(SIGNED_UP, "An account was created.")])
     }

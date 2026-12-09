@@ -250,8 +250,8 @@ async fn run_downs(
     }
     let oids_before = oids(connection).await?;
     // Chạy thử không chạy data upgrade. `down` của ĐÚNG migration mà một data upgrade bị bỏ qua chạy ngay sau
-    // (`DataUpgrade::after`) có thể dựa vào việc upgrade đó đã lùi (vd `webhooks/m0007_widen_secret` thu cột về 100 ký
-    // tự sau khi `u0001_seal_secrets` giải mã secret). Hỏng ở đó VÌ DỮ LIỆU (giá trị quá dài, trùng khoá…, không phải
+    // (`DataUpgrade::after`) có thể dựa vào việc upgrade đó đã lùi (vd migration thu cột về độ dài cũ sau khi upgrade
+    // giải mã secret). Hỏng ở đó VÌ DỮ LIỆU (giá trị quá dài, trùng khoá…, không phải
     // bảng / cột không có) thì bước đó và mọi bước cũ hơn của module (schema đã sai từ đó) là "không đo được": lệnh
     // rollback đòi `--accept-data-loss` cho chúng (chưa biết mất gì, có thể dừng giữa chừng). Mọi lỗi khác vẫn từ chối.
     let mut skipped_after: Vec<(&str, &str)> = Vec::new();

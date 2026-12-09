@@ -1,4 +1,4 @@
-//! So danh mục event (`docs/events.json`, sinh bằng `autoxide events-manifest`) hai bản (G13).
+//! So danh mục event (`docs/events.json`, sinh bằng `autoxide events-manifest`) hai bản.
 //!
 //! Module khác nghe event theo tên, webhook gửi tên ở trường `type`: tên là hợp đồng. Luật:
 //! - Event biến mất là phá vỡ, kể cả event đã khai sắp bỏ (`EventInfo::deprecated`): bản cũ còn phát tới bản major

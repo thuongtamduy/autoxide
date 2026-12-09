@@ -1,4 +1,4 @@
-//! Per-tenant data residency (step 37): a tenant can require its data to stay in one country
+//! Per-tenant data residency: a tenant can require its data to stay in one country
 //! (`kernel_tenants.data_residency`, e.g. `VN`; Law on Cybersecurity 116/2025/QH15 and its implementing decree; to be
 //! checked against the original texts); each placement records the country where its server is
 //! (`kernel_placements.country_code`).
@@ -10,8 +10,6 @@
 //! - Removing the requirement (`None`) is always allowed.
 //!
 //! Both columns are control plane; country codes are ISO 3166-1 alpha-2, uppercase.
-
-use crate::migration::{Alter, Plan};
 
 use super::admin::{PlacementRow, TenantRow, plane};
 use super::{DatabaseRegistry, Placements, TenantId, errors};
@@ -202,32 +200,6 @@ impl Placements {
 }
 
 // --- Migration ------------------------------------------------------------------------------
-
-/// `kernel_placements.country_code`, `kernel_tenants.data_residency` (TEXT NULL). Does not edit the migration
-/// of step 33.
-pub(crate) struct AddDataResidency;
-
-impl crate::migration::Migration for AddDataResidency {
-    fn name(&self) -> &'static str {
-        "m0021_data_residency"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        use crate::migration::schema;
-        plan.alter_table(
-            Alter::table("kernel_placements")
-                .add_column(schema::string_len_null("country_code", 2)),
-        );
-        plan.alter_table(
-            Alter::table("kernel_tenants").add_column(schema::string_len_null("data_residency", 2)),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_tenants").drop_column("data_residency"));
-        plan.alter_table(Alter::table("kernel_placements").drop_column("country_code"));
-    }
-}
 
 #[cfg(test)]
 mod tests {

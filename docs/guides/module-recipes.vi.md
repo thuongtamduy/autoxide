@@ -12,8 +12,8 @@ Tiếng Anh: [`module-recipes.md`](module-recipes.md).
    [`modules/notes/src/entity.rs`](../../modules/notes/src/entity.rs).
 2. Một migration có `up` và `down`, bảng tên `<module>_…`, liệt kê trong `Manifest::migrations` —
    [`modules/notes/src/migration/m0001_create_note.rs`](../../modules/notes/src/migration/m0001_create_note.rs).
-3. Trường mới về sau là một migration MỚI (không sửa migration đã commit); thêm cột cho phép NULL hay có mặc định —
-   [`m0006_org.rs`](../../modules/notes/src/migration/m0006_org.rs).
+3. Trường mới sau một bản phát hành là một migration MỚI `m0002_…` (không sửa migration đã phát hành); thêm cột cho
+   phép NULL hay có mặc định: `plan.alter_table(Alter::table("<bảng>").add_column(schema::uuid_null("<cột>")))`.
 4. Đọc và ghi qua `tenant.db()` trong service, không bao giờ trong handler.
 
 ## Thêm danh sách

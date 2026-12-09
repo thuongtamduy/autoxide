@@ -124,7 +124,7 @@ impl Modules {
         if problems.is_empty() { Ok(tools) } else { Err(ModuleError(problems.join("; "))) }
     }
 
-    /// MCP resources of every module, full URI `autoxide://<module>/<path>` (step 40 P2). Call after
+    /// MCP resources of every module, full URI `autoxide://<module>/<path>`. Call after
     /// [`start`](Self::start). A wrong declaration (a badly formed or duplicate path, a missing permission
     /// declaration, a permission nobody declares) is a startup error.
     pub fn mcp_resources(&self) -> Result<Vec<crate::mcp::McpResource>, ModuleError> {
@@ -154,7 +154,7 @@ impl Modules {
         if problems.is_empty() { Ok(resources) } else { Err(ModuleError(problems.join("; "))) }
     }
 
-    /// MCP prompts of every module, full name `<module>.<name>` (step 40 P2). Call after
+    /// MCP prompts of every module, full name `<module>.<name>`. Call after
     /// [`start`](Self::start). A wrong declaration (a badly formed or duplicate name, `uses` pointing to a
     /// tool not present in the same module's `StartContext::tools`) is a startup error.
     pub fn prompts(&self) -> Result<Vec<crate::mcp::Prompt>, ModuleError> {
@@ -243,7 +243,7 @@ impl Modules {
         let mut modules = Vec::new();
         let mut schedules = Vec::new();
         let mut problems = Vec::new();
-        // Sổ lý do xuyên khách theo module (G20): job chỉ quét mọi khách với lý do chính module của nó khai.
+        // Sổ lý do xuyên khách theo module: job chỉ quét mọi khách với lý do chính module của nó khai.
         let mut sweeps = HashMap::new();
         for module in &self.modules {
             let name = module.name();
@@ -345,7 +345,7 @@ impl Modules {
             .with_entitlements(self.entitlements.clone()))
     }
 
-    /// The backlog gauge updater (step 39): the job tables and event tables of every module, on every
+    /// The backlog gauge updater: the job tables and event tables of every module, on every
     /// database of the database registry. Call after [`start`](Self::start).
     pub fn backlog_monitor(&self) -> Result<crate::job::backlog::BacklogMonitor, ModuleError> {
         let databases = self.started()?;
@@ -417,7 +417,7 @@ impl Modules {
         if !problems.is_empty() {
             return Err(ModuleError(problems.join("; ")));
         }
-        // Module đang tắt chỉ nhận event xoá tài khoản (chế độ "nghỉ", bước 70 P9).
+        // Module đang tắt chỉ nhận event xoá tài khoản (chế độ "nghỉ").
         subscriptions.extend(self.dormant_subscriptions.iter().cloned());
         Ok(Dispatcher::new(databases, self.events.modules(), subscriptions, Arc::clone(&self.wake))
             .with_entitlements(self.entitlements.clone())
@@ -479,7 +479,7 @@ impl Modules {
         Ok(found)
     }
 
-    /// What the GraphQL endpoint is built from (step 71 G7): the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
+    /// What the GraphQL endpoint is built from: the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
     /// module read and the relations every module declared. Call after [`start`](Self::start); pass it to
     /// `unstable::http::Extras::graphql`.
     pub fn graphql(&self) -> crate::graphql::GraphqlSetup {
@@ -499,7 +499,7 @@ impl Modules {
         }
     }
 
-    /// Syncable record kinds of every module (step 69 P2): `(module name, declaration)`, in
+    /// Syncable record kinds of every module: `(module name, declaration)`, in
     /// registration order.
     #[cfg(feature = "unstable")]
     pub fn sync_resources(&self) -> Vec<(&'static str, crate::sync::SyncResource)> {
@@ -515,7 +515,7 @@ impl Modules {
             .iter()
             .map(|module| (module.name(), module.registered().routes.clone().unwrap_or_default()))
             .collect();
-        // Schema bộ lọc (P7): sinh từ tham số của từng endpoint danh sách, gắn vào OpenAPI và giữ
+        // Schema bộ lọc: sinh từ tham số của từng endpoint danh sách, gắn vào OpenAPI và giữ
         // lại để kiểm view đã lưu.
         let mut lists = Vec::new();
         for (name, router) in &mut routes {

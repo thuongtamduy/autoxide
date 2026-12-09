@@ -1,4 +1,4 @@
-//! Splitting / merging tenants (step 38 item 3): split an organization branch of
+//! Splitting / merging tenants: split an organization branch of
 //! tenant T into a separate tenant T' in another database, or merge tenant T' into tenant T under a node,
 //! **keeping primary keys and history unchanged**.
 //!
@@ -53,7 +53,6 @@ pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
-pub(crate) use store::CreateRelocations;
 pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).
@@ -300,7 +299,7 @@ impl Relocation {
         self.tenant_wide(tables, Split::Copy, Merge::Import)
     }
 
-    /// Whole-tenant data stays with the source tenant on a split and moves on a merge (e.g. buyers, subscribers).
+    /// Whole-tenant data stays with the source tenant on a split and moves on a merge (e.g. end users, subscribers).
     pub fn stay(self, tables: &[&'static str]) -> Self {
         self.tenant_wide(tables, Split::Stay, Merge::Import)
     }

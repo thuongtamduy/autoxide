@@ -1,4 +1,4 @@
-//! Đồng bộ khi mất mạng (bước 69 P2) trên module mẫu: luồng thay đổi đúng thứ tự và đủ dấu xoá,
+//! Đồng bộ khi mất mạng trên module mẫu: luồng thay đổi đúng thứ tự và đủ dấu xoá,
 //! con trỏ cũ trả `410`, `If-Match` cũ trả `412` kèm bản hiện tại, lô ghi gửi lại không ghi trùng,
 //! không thấy ghi chú ngoài phạm vi, hai máy cùng sửa một ghi chú — một bên thắng. Chạy trên cả
 //! SQLite và Postgres.

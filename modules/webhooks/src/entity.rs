@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) struct EndpointRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu endpoint (bước 33): handle `tenant.db()` tự lọc theo cột này.
+    /// Khách sở hữu endpoint: handle `tenant.db()` tự lọc theo cột này.
     pub tenant_id: TenantKey,
     pub url: String,
     pub description: String,
@@ -30,8 +30,8 @@ pub(crate) struct EndpointRow {
     pub owner_credential: Option<Uuid>,
     /// Bản chụp quyền (JSON `PrincipalSnapshot`) lúc đó: endpoint không bao giờ nhận hơn những gì họ thấy lúc ấy.
     pub owner_limit: Option<String>,
-    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked`,
-    /// `review_after_upgrade`); `None`: người tắt.
+    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked`);
+    /// `None`: người tắt.
     pub paused_reason: Option<String>,
 }
 
@@ -41,7 +41,7 @@ pub(crate) struct EndpointRow {
 pub(crate) struct DeliveryRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách của endpoint (bước 33).
+    /// Khách của endpoint.
     pub tenant_id: TenantKey,
     pub endpoint_id: Uuid,
     pub event_id: Uuid,

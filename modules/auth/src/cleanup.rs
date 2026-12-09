@@ -24,7 +24,7 @@ pub(crate) fn schedule() -> Schedule {
     Schedule::new(KIND, KIND, std::time::Duration::from_secs(3600))
 }
 
-/// Lịch chạy một lần mỗi database (bước 33): quét dòng hết hạn của MỌI khách trên database đó
+/// Lịch chạy một lần mỗi database: quét dòng hết hạn của MỌI khách trên database đó
 /// bằng các index `…_sweep_idx`; không ghi event nên không cần biết khách của từng dòng.
 pub(crate) struct Cleanup {
     /// Bộ chống spam của kernel, để dọn `auth_antispam_nonces`; `None`: chương trình không có module `antispam`.
@@ -78,7 +78,7 @@ impl JobHandler for Cleanup {
             .with(GrantRow::PARENT_GRANT_ID.is_not_null())
             .with(GrantRow::EXPIRES_AT.lt(now - Duration::from_days(30)));
         removed += delete(&sweep, GrantRow::ID, exchanged).await?;
-        // "Xem như" (bước 54 P13): mã đồng ý hết hạn; phiên hết hạn quá 90 ngày (event audit của nó giữ).
+        // "Xem như": mã đồng ý hết hạn; phiên hết hạn quá 90 ngày (event audit của nó giữ).
         removed +=
             delete(&sweep, ViewAsConsentRow::ID, ViewAsConsentRow::EXPIRES_AT.lt(now)).await?;
         let old_views = ViewAsSessionRow::EXPIRES_AT.lt(now - Duration::from_days(90));

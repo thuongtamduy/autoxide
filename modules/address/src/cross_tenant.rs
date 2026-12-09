@@ -1,4 +1,4 @@
-//! Mọi lý do `address` chạm dữ liệu của khách khác khách nó được trao (G20), khai một chỗ trong
+//! Mọi lý do `address` chạm dữ liệu của khách khác khách nó được trao, khai một chỗ trong
 //! `Manifest::cross_tenant`. Kernel từ chối lý do không có ở đây; mỗi khoá cũng nằm trong
 //! `xtask/cross-tenant-baseline.txt`.
 

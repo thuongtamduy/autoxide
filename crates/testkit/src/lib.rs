@@ -44,6 +44,8 @@ mod idempotency;
 mod leak;
 mod mail;
 pub mod mcp;
+#[cfg(feature = "unstable")]
+mod migration;
 mod openapi_snapshot;
 mod ownership;
 mod postgres;
@@ -72,6 +74,9 @@ pub use dns::{DnsHold, FakeDns};
 pub use idempotency::MemoryIdempotencyStore;
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
 pub use mail::FakeMailer;
+// Migration dựng từ hai hàm (bảng phụ của kernel trong test): hạng thử nghiệm, như `FakeUsers`.
+#[cfg(feature = "unstable")]
+pub use migration::migration;
 pub use openapi_snapshot::{check_openapi_snapshot, check_text_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
 pub use provider::{FakeProviderServer, ProviderRequest, Reply};

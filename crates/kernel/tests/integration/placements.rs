@@ -1,4 +1,4 @@
-//! Placement (bước 33 A9): URL kết nối lưu mã hoá; placement chưa đủ migration thì chỉ khách trên
+//! Placement: URL kết nối lưu mã hoá; placement chưa đủ migration thì chỉ khách trên
 //! nó nhận 503 (và job của nó đợi); `migrate up --all` hỏng giữa chừng thì chạy lại tiếp từ chỗ
 //! dừng. Chạy trên cả SQLite và Postgres.
 

@@ -1,4 +1,4 @@
-//! Test tenants (sandbox, step 38).
+//! Test tenants (sandbox).
 //!
 //! A tenant owner creates a trial copy carrying the real tenant's CONFIGURATION (no personal data): one
 //! `kernel_tenants` row of kind `sandbox`, `sandbox_of` = the source tenant, `parent_id` NULL (not a child
@@ -16,7 +16,6 @@ pub(crate) mod entity;
 pub(crate) mod headers;
 mod http;
 pub(crate) mod mailbox;
-mod migration;
 mod partners;
 mod service;
 mod tools;
@@ -32,9 +31,7 @@ use crate::event::EventInfo;
 pub use copy::{CopyContext, SandboxCopy, SandboxOptions, copied, link_copy};
 pub(crate) use copy::{LinkRow, SandboxCatalog};
 
-pub(crate) use mailbox::CreateSandboxMessages;
 pub use mailbox::{HeldChannel, HeldMessage, HeldReason, SandboxMessage, hold_back, sandbox_only};
-pub(crate) use migration::AddSandbox;
 pub(crate) use partners::PartnerGuard;
 pub use partners::{SANDBOX_PREFIX, SandboxRecipients};
 pub(crate) use service::Wiring;

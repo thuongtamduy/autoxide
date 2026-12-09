@@ -1,6 +1,6 @@
-//! Nâng quyền đúng lúc (bước 54 P6, như Entra PIM): membership "đủ điều kiện" (`eligible`) không có hiệu lực cho tới
+//! Nâng quyền đúng lúc (như Entra PIM): membership "đủ điều kiện" (`eligible`) không có hiệu lực cho tới
 //! khi người giữ nó kích hoạt — lý do bắt buộc, xác nhận lại danh tính (step-up), thời lượng không quá trần của role;
-//! role đánh dấu "cần duyệt" thì kích hoạt tạo yêu cầu duyệt (cơ chế duyệt của kernel, bước 51 P12) và chỉ có hiệu lực
+//! role đánh dấu "cần duyệt" thì kích hoạt tạo yêu cầu duyệt (cơ chế duyệt của kernel) và chỉ có hiệu lực
 //! khi một người KHÁC có `auth.roles.manage` duyệt. Hết hạn thì mất quyền ở request kế (so `expires_at` khi nạp quyền);
 //! job `auth.role_activation_sweep` ghi trạng thái `expired` và event để audit có mốc kết thúc.
 

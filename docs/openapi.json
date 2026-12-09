@@ -4120,7 +4120,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -10044,7 +10044,7 @@
             ]
           },
           "paused_reason": {
-            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
             "type": [
               "string",
               "null"
@@ -11873,7 +11873,7 @@
             "x-autoxide-untrusted": true
           },
           "stream_audience": {
-            "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the customer and the assigned agent of a conversation).",
+            "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the end user and the assigned agent of a conversation).",
             "type": "boolean"
           },
           "stream_permission": {
@@ -15797,7 +15797,7 @@
                   ]
                 },
                 "paused_reason": {
-                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                   "type": [
                     "string",
                     "null"
@@ -50133,7 +50133,7 @@
     },
     "/api/v1/kernel/events/stream": {
       "get": {
-        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
+        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the end user and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
         "operationId": "kernel_stream_events",
         "parameters": [
           {
@@ -54881,7 +54881,7 @@
             }
           },
           {
-            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module (step 35);\nwithout it no tenant has one, so the page is empty.",
+            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module;\nwithout it no tenant has one, so the page is empty.",
             "example": "past_due",
             "in": "query",
             "name": "subscription_status",
@@ -54891,7 +54891,7 @@
             }
           },
           {
-            "description": "`true`: only tenants close to a limit of their plan. Limits come with the plans module\n(step 35); without it no tenant has limits, so the page is empty. `false` filters nothing.",
+            "description": "`true`: only tenants close to a limit of their plan. Limits come with the plans module;\nwithout it no tenant has limits, so the page is empty. `false` filters nothing.",
             "in": "query",
             "name": "near_limit",
             "required": false,
@@ -55020,13 +55020,13 @@
             "operator": "eq"
           },
           {
-            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module (step 35);\nwithout it no tenant has one, so the page is empty.",
+            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module;\nwithout it no tenant has one, so the page is empty.",
             "kind": "string",
             "name": "subscription_status",
             "operator": "eq"
           },
           {
-            "description": "`true`: only tenants close to a limit of their plan. Limits come with the plans module\n(step 35); without it no tenant has limits, so the page is empty. `false` filters nothing.",
+            "description": "`true`: only tenants close to a limit of their plan. Limits come with the plans module;\nwithout it no tenant has limits, so the page is empty. `false` filters nothing.",
             "kind": "boolean",
             "name": "near_limit",
             "operator": "eq"
@@ -56757,7 +56757,7 @@
         ]
       },
       "post": {
-        "description": "Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it\nfirst under a support access grant in force). A sandbox is a test copy with the configuration of the\ntenant and no personal data (no users, buyers, orders, ledger, documents, notifications,\nsecrets or domains). Partners are always simulated in it, mail only reaches staff who may enter\nit, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.\nIt is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the\n`admin` role by default) enter it with the header `Autoxide-Tenant: <sandbox id>`. It is\ndeleted after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days unless extended. Send an `Idempotency-Key`\nto retry safely.",
+        "description": "Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it\nfirst under a support access grant in force). A sandbox is a test copy with the configuration of the\ntenant and no personal data (no users, end users, business records, documents, notifications,\nsecrets or domains). Partners are always simulated in it, mail only reaches staff who may enter\nit, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.\nIt is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the\n`admin` role by default) enter it with the header `Autoxide-Tenant: <sandbox id>`. It is\ndeleted after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days unless extended. Send an `Idempotency-Key`\nto retry safely.",
         "operationId": "kernel_create_tenant_sandbox",
         "parameters": [
           {

@@ -1,4 +1,4 @@
-//! Moving a tenant between placements, `shared` ↔ `dedicated` (spec 33 "Provisioning and moving tenants"):
+//! Moving a tenant between placements, `shared` ↔ `dedicated`:
 //! the command `autoxide tenant move` (runs directly on the server) and REST / MCP for platform staff only
 //! (dry run by default; a real run is done by a background job).
 //!
@@ -61,16 +61,12 @@ use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::i18n::{Language, Translations};
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use crate::migration::Migrator;
-use crate::migration::schema;
 use crate::storage::Storage;
 use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 
 pub(super) use claims::wait_claims;
 pub(crate) use http::{routes, tools};
 
-mod migration;
-
-pub(crate) use migration::{AddTenantMoveGaveUp, CreateTenantMoves};
 mod files;
 mod finish;
 mod phases;
@@ -274,10 +270,10 @@ pub(crate) struct Setup {
     pub(crate) retained: Vec<&'static str>,
     /// Columns left out of tenant data exports (`Manifest::secret_columns`).
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
-    /// Split / merge policy of every module (`Manifest::relocation`, step 38).
+    /// Split / merge policy of every module (`Manifest::relocation`).
     pub(crate) policies: super::relocate::Policies,
     /// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
-    /// mode, step 70 P9): deleting, exporting, moving, splitting and merging a
+    /// mode): deleting, exporting, moving, splitting and merging a
     /// tenant cover their tables too. `control_plane`, `retained` and `policies` already include their
     /// declarations.
     pub(crate) dormant: Vec<(&'static str, Migrator)>,

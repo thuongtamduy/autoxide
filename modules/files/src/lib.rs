@@ -68,7 +68,7 @@ impl Module for FilesModule {
             "files",
             "File storage for every module, on disk or on S3-compatible storage.",
         )
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         .limits([service::STORAGE_LIMIT])
         .migrations(migration::all)
@@ -77,7 +77,7 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::SessionRow>(),
             RecordInfo::of::<entity::PartRow>(),
         ])
-        // Tách / gộp khách (bước 38): file không gắn nút, ở lại khách nguồn
+        // Tách / gộp khách: file không gắn nút, ở lại khách nguồn
         // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
         .relocation(Relocation::new().stay(&["files_file"]).ephemeral(&[
             "files_uploads",
@@ -92,7 +92,7 @@ impl Module for FilesModule {
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
             // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
             Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day).on_control_only(),
-            // Lượt tải thẳng bỏ dở (bước 40 P4): bảng `files_uploads` nằm ở database của từng khách,
+            // Lượt tải thẳng bỏ dở: bảng `files_uploads` nằm ở database của từng khách,
             // nên chạy trên mọi database.
             Schedule::new(uploads::PURGE_UPLOADS, uploads::PURGE_UPLOADS, hour),
             // Upload session bỏ dở: bảng ở database của từng khách, nên chạy trên mọi database.
@@ -178,14 +178,14 @@ impl Module for FilesModule {
         ))?;
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
         context.provide::<dyn api::Files>(service)?;
-        // Nơi lưu riêng của placement (bước 33) mở bằng cùng cài đặt.
+        // Nơi lưu riêng của placement mở bằng cùng cài đặt.
         context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(
             store::Opener,
         ))?;
         context.provide::<dyn Storage>(storage)
     }
 
-    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất thông tin file của người dùng và xoá file — cả nội dung
+    // Chế độ nghỉ: module tắt vẫn xuất thông tin file của người dùng và xoá file — cả nội dung
     // trong kho — khi tài khoản bị xoá. Kho mở từ cấu hình của chính module (module tắt vẫn đọc cấu hình), và
     // chia cho kernel / module tắt khác. Không mở được kho thì bên nghe báo lỗi để event được thử lại, không
     // xoá dở (xem `service::DormantPrivacy`).

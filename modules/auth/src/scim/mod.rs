@@ -1,4 +1,4 @@
-//! Đồng bộ nhân viên qua SCIM 2.0 (bước 66, RFC 7643 / RFC 7644).
+//! Đồng bộ nhân viên qua SCIM 2.0 (RFC 7643 / RFC 7644).
 //!
 //! Hệ thống danh tính của khách (Microsoft Entra ID, Okta, Google Workspace) gọi endpoint SCIM
 //! dưới `/api/v1/auth/scim/v2` bằng **token SCIM** của khách (`axscim1_<ID khách>_<ngẫu nhiên>`,
@@ -61,7 +61,7 @@ pub(crate) const USER_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:User
 pub(crate) const GROUP_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 pub(crate) const LIST_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 
-/// Tính năng theo gói (bước 35): đồng bộ nhân viên qua SCIM.
+/// Tính năng theo gói: đồng bộ nhân viên qua SCIM.
 pub(crate) const SCIM_FEATURE: Feature = Feature::new(
     "auth.scim",
     "Sync staff accounts and groups from the company's identity provider (Microsoft Entra ID, \
@@ -85,7 +85,7 @@ pub(crate) struct ScimCaller {
     /// Người tạo token: SCIM chỉ nhận về, khoá hay đổi email tài khoản mà người này bao trùm quyền
     /// (như với quản trị viên).
     pub created_by: Uuid,
-    /// Địa chỉ và giờ của request: quyền của người tạo tính theo điều kiện membership của họ (bước 54 P5), như API
+    /// Địa chỉ và giờ của request: quyền của người tạo tính theo điều kiện membership của họ, như API
     /// key — không thì token SCIM là đường vòng qua điều kiện.
     pub facts: crate::role::conditions::RequestFacts,
 }

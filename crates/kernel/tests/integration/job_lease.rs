@@ -1,4 +1,4 @@
-//! Job chạy lâu hơn hạn giữ (bước 39, A1): worker gia hạn giữ trong lúc chạy nên worker khác không
+//! Job chạy lâu hơn hạn giữ: worker gia hạn giữ trong lúc chạy nên worker khác không
 //! lấy lại và chạy chồng; mất quyền giữ thì job bị dừng. Chạy trên database gate đang chọn.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -12,13 +12,11 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{
-    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
-    tenant_table,
+    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
@@ -54,10 +52,23 @@ struct SlowModule(Arc<Sleeper>);
 impl Module for SlowModule {
     fn manifest(&self) -> Manifest {
         Manifest::new("slow", "").migrations(|| {
-            vec![
-                jobs_migration("m0001_create_jobs", "slow"),
-                adopt("m0002_tenancy", vec![tenant_table("slow")]),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_jobs",
+                |plan| {
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        "slow",
+                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                    );
+                },
+                |plan| {
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        "slow",
+                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                    );
+                },
+            )]
         })
     }
 

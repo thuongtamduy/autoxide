@@ -1,4 +1,4 @@
-//! Neo chuỗi audit ra ngoài (bước 71 G16, thiết kế G13 §3.3): mỗi 15 phút, với mỗi khách có dòng mới, job
+//! Neo chuỗi audit ra ngoài: mỗi 15 phút, với mỗi khách có dòng mới, job
 //! `audit.anchor` ký một checkpoint `{khách, số thứ tự, mã băm, lúc}` bằng khoá Ed25519 của khách (khoá `sign`, bọc
 //! bằng khoá bản cài) và gửi qua `AuditAnchor` tới nơi người ghi được database không sửa được. Xoá đuôi chuỗi, đặt lại
 //! đầu chuỗi đã ký cũ, hay dựng lại cả chuỗi trước một checkpoint đều lộ: doctor so checkpoint mới nhất, task

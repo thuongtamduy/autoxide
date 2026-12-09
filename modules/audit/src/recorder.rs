@@ -16,9 +16,9 @@ use autoxide_kernel::unstable::security::DataKeys;
 use crate::chain;
 use crate::entity::AuditEntry;
 
-/// Ghi audit log. Không giữ database: dòng ghi vào database của khách mang event (bước 33).
+/// Ghi audit log. Không giữ database: dòng ghi vào database của khách mang event.
 pub(crate) struct Recorder {
-    /// Khoá chuỗi của mọi khách (bước 71 G16).
+    /// Khoá chuỗi của mọi khách.
     pub keys: DataKeys,
 }
 
@@ -192,7 +192,7 @@ fn redacted(event: &Delivered) -> Value {
 }
 
 /// Tách payload thành (trước, sau, phần còn lại), mỗi phần dạng JSON chữ.
-/// Người làm vào khách qua uỷ quyền hay quyền hỗ trợ (bước 34): ghi `access` vào
+/// Người làm vào khách qua uỷ quyền hay quyền hỗ trợ: ghi `access` vào
 /// `details` — phần đã nằm trong chuỗi băm, không đổi cách băm của dòng cũ.
 fn with_access(
     details: Option<String>,

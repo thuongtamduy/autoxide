@@ -55,8 +55,7 @@ impl Handle for MigrationDb<'_> {
     }
 }
 
-// `Executor`: hàm kernel nhận `Executor` (và `Via` cho phần đọc catalog của `tenancy::migration::adopt`) chạy được trên
-// transaction của migration.
+// `Executor`: hàm kernel nhận `Executor` (và `Via` khi đọc catalog) chạy được trên transaction của migration.
 impl sealed_executor::Sealed for MigrationDb<'_> {}
 
 impl Executor for MigrationDb<'_> {

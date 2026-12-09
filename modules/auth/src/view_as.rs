@@ -1,4 +1,4 @@
-//! Xem như người dùng, chỉ đọc (bước 54 P13) — thay cho "đăng nhập thay": người có `auth.view_as` thấy đúng như một
+//! Xem như người dùng, chỉ đọc — thay cho "đăng nhập thay": người có `auth.view_as` thấy đúng như một
 //! người dùng khác thấy, **không bao giờ làm thay**.
 //!
 //! - Mở phiên `POST /view-as` (step-up): không xem chính mình; nhân viên — người xem phải bao trùm mọi quyền của

@@ -1,4 +1,4 @@
-//! MCP resources: read-only documents the agent reads by itself when needed (step 40 P2) - a module's guide,
+//! MCP resources: read-only documents the agent reads by itself when needed - a module's guide,
 //! the JSON Schema of a record kind, the module catalog...
 //!
 //! The name `McpResource` avoids confusion with `autoxide_kernel::unstable::resource` (the record-kind catalog of). A module declares them through `StartContext::mcp_resource` (called after `start`); with a short path

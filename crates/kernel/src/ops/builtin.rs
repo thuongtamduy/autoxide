@@ -12,8 +12,6 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::access::Permission;
 use crate::config::{ConfigReader, Invalid};
 use crate::error::Error;
-use crate::migration::schema;
-use crate::migration::{Plan, Table};
 use crate::module::{Module, StartContext};
 use crate::module_catalog::{self, CatalogState, ModuleCatalog};
 use crate::public_url::PublicUrl;
@@ -21,6 +19,7 @@ use crate::secret::SecretKey;
 use crate::user_flags::{self, UserFlags};
 
 /// Name of the internal module; other modules must not use this name.
+mod schema;
 mod serve;
 
 pub(crate) const NAME: &str = "kernel";
@@ -35,7 +34,7 @@ pub(crate) struct KernelModule {
     catalog: ModuleCatalog,
     /// The kernel's outbox; available after `start` (event `kernel.job_retried`).
     outbox: Option<crate::event::Outbox>,
-    /// Plan-based entitlements (step 35); available after `start` (the navigation registry filters by it).
+    /// Plan-based entitlements; available after `start` (the navigation registry filters by it).
     entitlements: Option<crate::entitlement::EntitlementsHandle>,
     /// Operational alerts (the checks of all modules, results kept for one minute).
     alerts: Arc<crate::ops::alerts::Alerts>,
@@ -55,7 +54,7 @@ pub(crate) struct KernelModule {
     settings: Option<Arc<crate::tenancy::settings::SettingsService>>,
     /// Database registry; available after `start` (platform staff set the settings of other tenants).
     registry: Option<crate::tenancy::DatabaseRegistry>,
-    /// Per-tenant provider accounts (step 70 P7): read connection settings, route webhooks.
+    /// Per-tenant provider accounts: read connection settings, route webhooks.
     accounts: Option<crate::provider::ProviderAccounts>,
     /// Seeder for new tenants, covering all modules.
     seeds: crate::tenancy::admin::Seeds,
@@ -63,7 +62,7 @@ pub(crate) struct KernelModule {
     admin: Option<Arc<crate::tenancy::TenantAdmin>>,
     /// DNS resolver for custom domains (filled after all modules have started).
     dns: crate::tenancy::domains::DnsSlot,
-    /// Organization tree (step 34) for attaching domains to nodes (filled after all modules have started).
+    /// Organization tree for attaching domains to nodes (filled after all modules have started).
     orgs: crate::tenancy::domains::OrgSlot,
     /// Service for a tenant's custom domains; available after `start`.
     domains: Option<Arc<crate::tenancy::TenantDomains>>,
@@ -71,11 +70,11 @@ pub(crate) struct KernelModule {
     move_setup: crate::tenancy::moves::MoveSetup,
     /// Service that moves tenants between placements; available after `start`.
     moves: Option<Arc<crate::tenancy::TenantMoves>>,
-    /// Split / merge tenants (step 38): settings, service, routes, jobs.
+    /// Split / merge tenants: settings, service, routes, jobs.
     relocations: crate::tenancy::relocate::Wiring,
-    /// Test tenants (sandbox, step 38).
+    /// Test tenants (sandbox).
     sandboxes: crate::tenancy::sandbox::Wiring,
-    /// Tenant data export (step 35); available after `start`.
+    /// Tenant data export; available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
     /// Placement migration through the API; available after `start`.
     migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
@@ -83,33 +82,33 @@ pub(crate) struct KernelModule {
     export_days: i64,
     /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find).
     source_timeout: std::time::Duration,
-    /// Event stream settings (step 40 P5); filled at `configure`.
+    /// Event stream settings; filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
-    /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
+    /// `AUTOXIDE_GRAPHQL_*`; filled at `configure`, published at `start` for the HTTP layer.
     graphql: crate::graphql::GraphqlConfig,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
-    /// `AUTOXIDE_SEARCH_BACKEND` (step 40 P7); filled at `configure`.
+    /// `AUTOXIDE_SEARCH_BACKEND`; filled at `configure`.
     search_backend: String,
     /// Registry of searchable document types and the search engine; available after `start`.
     search: Option<crate::search::SearchIndex>,
-    /// Object registry and permission registry (notes on records, step 51 P13); available after `start`.
+    /// Object registry and permission registry (notes on records); available after `start`.
     resources: Option<(crate::resource::ResourceDirectory, crate::access::PermissionCatalog)>,
     /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` (read in the kernel settings): moving a tenant waits this long
     /// for running requests to finish.
     request_timeout: std::time::Duration,
     /// Translations of all modules (translating permission and event descriptions in the module registry); available after `start`.
     translations: crate::i18n::Translations,
-    /// Scheduled backup (step 39): settings, and the runner available after `start`.
+    /// Scheduled backup: settings, and the runner available after `start`.
     backup_config: crate::backup::scheduled::BackupConfig,
     backups: Option<Arc<crate::backup::scheduled::ScheduledBackups>>,
-    /// Modules that have job / event tables, for `GET /kernel/ops/backlog` (step 39).
+    /// Modules that have job / event tables, for `GET /kernel/ops/backlog`.
     backlog: crate::job::backlog::BacklogModules,
-    /// `AUTOXIDE_KEY_STORE`: directory of the tenant keys (step 71 G16); filled at `configure`.
+    /// `AUTOXIDE_KEY_STORE`: directory of the tenant keys; filled at `configure`.
     key_store: Option<std::path::PathBuf>,
     /// Data keys of every tenant; available after `start`.
     data_keys: Option<crate::security::keys::DataKeys>,
-    /// Record shares (step 54 P3); available after `start`.
+    /// Record shares; available after `start`.
     shares: Option<crate::access::Shares>,
 }
 
@@ -315,7 +314,7 @@ impl Module for KernelModule {
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         let secret = match crate::secret::read_setting(reader) {
-            // Chế độ `multi` bắt buộc khoá gốc ngoài database (bước 33): nhiều khách chung một bản
+            // Chế độ `multi` bắt buộc khoá gốc ngoài database: nhiều khách chung một bản
             // cài thì khoá nằm trong database không bảo vệ được bản backup của khách nào.
             Ok(None) if multi_tenant(reader) => reader.reject(
                 &crate::secret::SECRET_KEY,
@@ -391,20 +390,20 @@ impl Module for KernelModule {
         let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
         context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
         self.shares = Some(shares);
-        // Đọc dữ liệu nhạy cảm có audit (bước 54 P8).
+        // Đọc dữ liệu nhạy cảm có audit.
         context.provide::<crate::privacy::SensitiveReads>(Arc::new(
             crate::privacy::SensitiveReads::new(context.outbox()?),
         ))?;
-        // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
+        // Stream event SSE: một hub mỗi tiến trình; `serve` đóng nó khi tắt.
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.event_catalog());
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
-        // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
+        // Chỉ mục tìm kiếm thay được: module khai loại tài liệu, bộ máy theo cấu hình.
         let search = crate::search::SearchIndex::new(&self.search_backend);
         self.search = Some(search.clone());
         context.provide::<crate::search::SearchIndex>(Arc::new(search))?;
-        // Yêu cầu duyệt của agent vào hộp việc của người quyết được (bước 51 P12).
+        // Yêu cầu duyệt của agent vào hộp việc của người quyết được.
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
             crate::ops::approvals::ApprovalsWork,
         ))?;
@@ -412,7 +411,7 @@ impl Module for KernelModule {
         context.contribute::<dyn crate::privacy::PersonalData>(flags.clone())?;
         self.flags.fill(flags);
         let key = self.keys.key_for(context.database());
-        // Khoá dữ liệu của mọi khách (bước 71 G16): audit ký chuỗi băm, trường nhạy cảm mã hoá.
+        // Khoá dữ liệu của mọi khách: audit ký chuỗi băm, trường nhạy cảm mã hoá.
         let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
         self.data_keys = Some(data_keys.clone());
         context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
@@ -528,7 +527,7 @@ impl Module for KernelModule {
     }
 }
 
-/// The menu of the kernel module (step 51 P1).
+/// The menu of the kernel module.
 fn navigation() -> crate::module::navigation::Navigation {
     use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
     use crate::tenancy::{PLACEMENTS_READ, TENANTS_READ};
@@ -563,139 +562,12 @@ fn navigation() -> crate::module::navigation::Navigation {
         )
 }
 
-/// The kernel module's migrations, in order.
+/// The kernel module's migrations: one, every kernel table in its current shape.
 pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
-    vec![
-        Box::new(CreateSecrets),
-        Box::new(user_flags::CreateUserFlags),
-        // Bảng mặt điều khiển của phần đa khách, gieo khách mặc định (bước 33).
-        Box::new(crate::tenancy::schema::CreateTenancy),
-        user_flags::adopt_tenancy(),
-        // Cấu hình theo khách và bảng event của kernel (`kernel.setting_changed`).
-        Box::new(crate::tenancy::settings::CreateTenantSettings),
-        crate::event::outbox_migration("m0006_create_events", NAME),
-        crate::event::outbox_actor_migration("m0007_add_event_actor", NAME),
-        crate::tenancy::migration::adopt(
-            "m0008_tenancy_events",
-            vec![crate::event::tenant_table(NAME)],
-        ),
-        // Hàng đợi job của kernel (`kernel.verify_domains`), theo khách từ đầu.
-        crate::job::jobs_migration("m0009_create_jobs", NAME),
-        crate::tenancy::migration::adopt(
-            "m0010_tenancy_jobs",
-            vec![crate::job::tenant_table(NAME)],
-        ),
-        // Lượt dời khách giữa các placement (mặt điều khiển).
-        Box::new(crate::tenancy::moves::CreateTenantMoves),
-        // Số lần kiểm lại hằng ngày liên tiếp không thấy bản ghi TXT của tên miền đã xác minh.
-        Box::new(crate::tenancy::domains::AddCheckFailures),
-        // Khách chỉ đọc, tách khỏi tạm khoá (đối chiếu thiết kế 2, A-3.11).
-        Box::new(crate::tenancy::admin::AddReadOnly),
-        // Cấu trúc cây tổ chức trong mỗi khách (bước 34): nút và bảng tổ tiên – con cháu.
-        Box::new(crate::tenancy::org_tree::CreateOrgTree),
-        // Đường người làm vào khách (bước 34).
-        crate::event::outbox_access_migration("k0001_event_access", NAME),
-        // Xuất toàn bộ dữ liệu một khách (bước 35).
-        Box::new(crate::tenancy::exports::CreateTenantExports),
-        // Dãy số tuần tự không nhảy số (bước 36): cấp khách hàng, có ở mọi database dữ liệu.
-        Box::new(crate::ops::retired::CreateSequences),
-        // Lượt migrate placement bằng API (mặt điều khiển).
-        Box::new(crate::tenancy::migration_runs::CreateMigrationRuns),
-        // Job người dùng theo dõi được (bước 51 P15): cấp khách hàng, mọi database dữ liệu.
-        Box::new(crate::job::runs::CreateJobRuns),
-        // View đã lưu của danh sách (bước 51 P7): cấp khách hàng, mọi database dữ liệu.
-        Box::new(crate::ops::views::CreateSavedViews),
-        // File của job (bản xuất danh sách, bước 51 P16).
-        Box::new(crate::job::runs::AddJobFiles),
-        // Nơi lưu dữ liệu theo khách (bước 37): nước của placement, yêu cầu của khách.
-        Box::new(crate::tenancy::residency::AddDataResidency),
-        // Hoãn / giao việc của hộp việc (bước 51 P10).
-        Box::new(crate::ops::work_states::CreateWorkStates),
-        // Ghi chú trên mọi bản ghi (bước 51 P13).
-        Box::new(crate::ops::records::CreateRecordNotes),
-        // Yêu cầu duyệt lệnh của agent (bước 51 P12).
-        Box::new(crate::ops::approvals::CreateApprovalRequests),
-        // Danh sách lý do theo khách (bước 51 P18).
-        Box::new(crate::ops::retired::CreateReasonCodes),
-        // Lần dùng / lỗi cuối của kết nối ra ngoài (bước 51).
-        Box::new(crate::ops::connections::CreateConnectionStatus),
-        // Nhãn nội bộ gắn bản ghi (bước 51 P20).
-        Box::new(crate::ops::retired::CreateTags),
-        // Câu chữ khách đổi (bước 51 P21).
-        Box::new(crate::ops::retired::CreateTextOverrides),
-        // Trường tự định nghĩa (bước 51 P19).
-        Box::new(crate::ops::retired::CreateCustomFields),
-        // Ghim của người dùng (bước 52 mục 4).
-        Box::new(crate::ops::pins::CreatePins),
-        // Nhật ký request theo khách (bước 52 mục 1).
-        Box::new(crate::ops::request_log::CreateRequestLog),
-        // Bảng đếm rate limit theo API key dùng chung mọi máy chủ (bước 40 P6).
-        crate::throttle::throttle_migration("m0032_create_throttle", NAME),
-        crate::tenancy::migration::adopt(
-            "m0033_tenancy_throttle",
-            vec![crate::throttle::tenant_table(NAME)],
-        ),
-        // Chỉ mục tìm kiếm mặc định (bước 40 P7): cấp khách hàng, mọi database dữ liệu.
-        Box::new(crate::search::database::CreateSearchDocs),
-        // Lượt tách / gộp khách (bước 38, mặt điều khiển).
-        Box::new(crate::tenancy::relocate::CreateRelocations),
-        // Sổ các lượt backup theo lịch (bước 39, mặt điều khiển).
-        Box::new(crate::backup::scheduled::CreateBackups),
-        // Khách thử nghiệm (bước 38): cột sandbox của `kernel_tenants`.
-        Box::new(crate::tenancy::sandbox::AddSandbox),
-        // Hộp thư giả của sandbox (bước 38): cấp khách hàng, mọi database dữ liệu.
-        Box::new(crate::tenancy::sandbox::CreateSandboxMessages),
-        // Mỗi lúc một lượt migrate placement: unique `active_key` (rà đồng thời mục 31).
-        Box::new(crate::tenancy::migration_runs::AddMigrationRunActiveKey),
-        // Nhiều khách cùng chờ một tên miền, ai xác minh trước được (P-4).
-        Box::new(crate::tenancy::domains::ShareClaims),
-        // Index cho danh sách "của tôi" có phân trang: ghim, view đã lưu (bước 70 P9).
-        Box::new(crate::ops::list_indexes::AddListIndexes),
-        // Index cho danh sách của kernel có phân trang ở cụm 3: job, trường tự định nghĩa (bước 70 P9).
-        Box::new(crate::ops::list_indexes::AddListIndexesKernel),
-        // Loại lượt và phiên bản đi / đến trên `kernel_migration_runs` (bước 71 G3).
-        Box::new(crate::tenancy::migration_runs::kind::AddMigrationRunKind),
-        // Trạng thái giao event theo từng bên nhận: bên lỗi thử lại riêng (bước 71 G1).
-        Box::new(crate::event::deliveries::CreateEventDeliveries),
-        // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3).
-        Box::new(crate::tenancy::migration_runs::kind::AddUpgradeRecords),
-        // `traceparent` của bảng job / event của kernel: lần chạy nối vào trace của request (bước 71 G7).
-        crate::telemetry::trace_context_migration(
-            "k0002_trace_context",
-            NAME,
-            &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
-        ),
-        // Lượt dời khách mà job đã hết lượt thử lại (bước 71 G4): task MCP báo lỗi thay vì `working` mãi.
-        Box::new(crate::tenancy::moves::AddTenantMoveGaveUp),
-        // Cây khoá cho dữ liệu lưu trữ: khoá của khách, khoá dữ liệu đã bọc (bước 71 G16).
-        Box::new(crate::security::keys::schema::CreateKeyTables),
-        // Chỉ mục "chứa" của tìm kiếm mặc định: FTS5 trigram (SQLite), `pg_trgm` (Postgres) (G16).
-        Box::new(crate::search::database::AddSearchTextIndex),
-        // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
-        Box::new(crate::ops::approvals::AddApprovalRequester),
-        // Chia sẻ bản ghi có hạn, API key chọn bản ghi (bước 54 P3, P4): cấp khách hàng, mọi database dữ liệu.
-        Box::new(crate::ops::shares::CreateShares),
-        // Yêu cầu duyệt do module tạo: loại, bản ghi liên quan (bước 54).
-        Box::new(crate::ops::approvals::AddApprovalKind),
-        // Ngưỡng của lệnh hai người theo khách, có ngày hiệu lực (bước 54 P7).
-        Box::new(crate::ops::approvals::CreateDualControlThresholds),
-        // Module tắt lúc tạo khách: gieo dữ liệu khởi đầu khi bật lại (bước 70 P9, mặt điều khiển).
-        Box::new(crate::tenancy::dormant_seeds::CreateDormantSeeds),
-        // Mỗi khách nhiều nhất một lượt xuất chưa xong: hai lần xin cùng lúc trên Postgres thành một lượt (G16).
-        Box::new(crate::tenancy::exports::AddTenantExportUnfinished),
-        // Quyền của người quyết yêu cầu do module tạo, lúc quyết: module kiểm lại theo đúng quyền đó (bước 54).
-        Box::new(crate::ops::approvals::AddApprovalDecider),
-        // Khoá đã nghỉ chỉ kiểm được tới số thứ tự lúc nghỉ: khoá chuỗi audit cũ bị lộ không ký thêm được dòng (G16).
-        Box::new(crate::security::keys::schema::AddRetiredSequence),
-        // Chỉ mục để dọn lịch sử job theo hạn (`job::runs::purge`).
-        Box::new(crate::job::runs::AddJobRunFinishedIndex),
-        // Gỡ bảng / cột của các tính năng kernel đã bỏ (dãy số, lý do, nhãn, câu chữ, trường tự định nghĩa, file
-        // của job, đẩy bản ghi từ sandbox).
-        Box::new(crate::ops::retired::DropRetiredTables),
-    ]
+    vec![Box::new(schema::CreateKernel)]
 }
 
-/// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header (step 33). Permissions
+/// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header. Permissions
 /// keep the same permission names they already have in the target tenant.
 pub(crate) const TENANTS_OPERATE: Permission = Permission::new(
     "kernel.tenants.operate",
@@ -703,28 +575,6 @@ pub(crate) const TENANTS_OPERATE: Permission = Permission::new(
      only for accounts of the platform tenant).",
 )
 .with_risk(crate::access::Risk::SensitiveData);
-
-/// Table `kernel_secrets`: one row per key the program generates itself (name → value).
-struct CreateSecrets;
-
-impl crate::migration::Migration for CreateSecrets {
-    fn name(&self) -> &'static str {
-        "m0001_create_secrets"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_secrets")
-                .column(schema::string_len("name", 64).primary_key())
-                .column(schema::text("value"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_secrets");
-    }
-}
 
 /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, already read by the kernel settings (read before modules).
 fn request_timeout(reader: &ConfigReader<'_>) -> Option<u64> {

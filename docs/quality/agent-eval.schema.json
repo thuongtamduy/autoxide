@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/thuongtamduy/autoxide/docs/quality/agent-eval.schema.json",
   "title": "Autoxide agent eval result",
-  "description": "Result of one run of the sample-task eval for real AI agents (roadmap 71-G4, consumed by scripts/release-metrics.py via --agent-eval; the release workflow reads docs/quality/agent-eval.json when it exists at the release commit). One file = one run: a fresh agent with only the public docs and the API/MCP endpoint is given each sample task and a task counts as done only when a machine check of the resulting server state passes. Threshold for 1.0: passed / tasks above 0.90.",
+  "description": "Result of one run of the sample-task eval for real AI agents (consumed by scripts/release-metrics.py via --agent-eval; the release workflow reads docs/quality/agent-eval.json when it exists at the release commit). One file = one run: a fresh agent with only the public docs and the API/MCP endpoint is given each sample task and a task counts as done only when a machine check of the resulting server state passes. Threshold: passed / tasks above 0.90.",
   "type": "object",
   "required": ["model", "date", "tasks", "passed", "failed"],
   "additionalProperties": false,

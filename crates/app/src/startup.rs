@@ -100,7 +100,7 @@ pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
 .with_example("eu-1");
 
 // Không phải việc lúc khởi động, nhưng đọc cùng chỗ để `.env.example` liệt kê cạnh các biến của chương trình (không
-// thuộc module nào). Chỉ `autoxide doctor` dùng (bước 71 G3 phần d).
+// thuộc module nào). Chỉ `autoxide doctor` dùng.
 pub const UPDATE_CHECK: Setting = Setting::new(
     "AUTOXIDE_UPDATE_CHECK",
     "Let `autoxide doctor` ask the project's GitHub page whether a newer release exists (`true`, or \
@@ -126,7 +126,7 @@ pub struct StartupConfig {
     /// `autoxide doctor` hỏi có bản phát hành mới hơn không (`AUTOXIDE_UPDATE_CHECK`).
     pub update_check: bool,
     /// Nạp dữ liệu mẫu của mọi module (`SampleData`) vào khách mặc định, sau các task. Không đọc từ biến môi trường:
-    /// chỉ `autoxide demo` bật (bước 71 G6), nên `serve` không bao giờ tự ghi dữ liệu mẫu vào database thật.
+    /// chỉ `autoxide demo` bật, nên `serve` không bao giờ tự ghi dữ liệu mẫu vào database thật.
     pub sample_data: bool,
     /// Placement được khởi động mà không xem khi không kết nối được (`AUTOXIDE_UNCHECKED_PLACEMENTS`).
     pub unchecked_placements: Vec<String>,
@@ -472,7 +472,7 @@ async fn run_tasks(runtime: &Runtime, names: &[String]) -> Result<(), String> {
     let tasks = runtime.modules.tasks().map_err(|error| error.to_string())?;
     for name in names {
         let Some((_, task)) = tasks.iter().find(|(full, _)| full == name) else {
-            // Task của module đang tắt (bước 70 P1): bỏ qua kèm cảnh báo, để người chọn tập module
+            // Task của module đang tắt: bỏ qua kèm cảnh báo, để người chọn tập module
             // nhỏ hơn không phải sửa thêm danh sách task (vd của quickstart). Tên sai thật vẫn là lỗi.
             let owner = name.split('.').next().unwrap_or_default();
             if runtime.modules.inactive().iter().any(|module| module.name == owner) {

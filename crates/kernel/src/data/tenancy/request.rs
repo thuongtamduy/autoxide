@@ -1,4 +1,4 @@
-//! The tenant of a request (spec 33 "Tenant context for requests").
+//! The tenant of a request.
 //!
 //! 1. `single` mode: always the default tenant; ignores the domain and header; runs no extra query.
 //! 2. With a credential (`Authorization`): the tenant is taken **from the credential itself** (the `auth`
@@ -63,7 +63,7 @@ impl TenantHint {
         }
     }
 
-    /// The same hint, from the caller's address `client` (conditions by network on a role, step 54 P5).
+    /// The same hint, from the caller's address `client` (conditions by network on a role).
     #[must_use]
     pub fn with_client(mut self, client: Option<std::net::IpAddr>) -> Self {
         self.client = client;
@@ -197,7 +197,7 @@ async fn authenticate_once(
     let authorization =
         parts.headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
     let principal = authenticator.authenticate(authorization, &hint).await?;
-    // API key giới hạn dải IP (bước 54): kiểm ở một chỗ cho mọi endpoint REST và MCP.
+    // API key giới hạn dải IP: kiểm ở một chỗ cho mọi endpoint REST và MCP.
     let client = parts.extensions.get::<crate::http::ClientIp>().and_then(|ip| ip.0);
     principal.admits(client)?;
     // Token OAuth chỉ dùng được ở đúng resource nó được cấp (RFC 8707).
@@ -229,7 +229,7 @@ async fn check(
         if target.id() == principal.tenant_id() {
             return Ok(principal);
         }
-        // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ — bước 34).
+        // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ).
         if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(
                 user_id = %principal.user_id(),

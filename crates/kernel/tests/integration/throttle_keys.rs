@@ -6,9 +6,8 @@
 use std::time::Duration;
 
 use autoxide_kernel::module::{Manifest, Module};
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::throttle::{Throttle, tenant_table, throttle_migration};
+use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Query};
@@ -18,10 +17,15 @@ struct Demo;
 impl Module for Demo {
     fn manifest(&self) -> Manifest {
         Manifest::new("demo", "").migrations(|| {
-            vec![
-                throttle_migration("m0001_create_throttle", "demo"),
-                adopt("m0002_tenancy", vec![tenant_table("demo")]),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_throttle",
+                |plan| {
+                    autoxide_kernel::unstable::throttle::create_table(plan, "demo");
+                },
+                |plan| {
+                    autoxide_kernel::unstable::throttle::drop_table(plan, "demo");
+                },
+            )]
         })
     }
 }
@@ -128,14 +132,25 @@ impl autoxide_kernel::job::JobHandler for Nothing {
 impl Module for Sweeper {
     fn manifest(&self) -> Manifest {
         Manifest::new("sweeper", "").migrations(|| {
-            vec![
-                throttle_migration("m0001_create_throttle", "sweeper"),
-                autoxide_kernel::job::jobs_migration("m0002_create_jobs", "sweeper"),
-                adopt(
-                    "m0003_tenancy",
-                    vec![tenant_table("sweeper"), autoxide_kernel::job::tenant_table("sweeper")],
-                ),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_throttle",
+                |plan| {
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        "sweeper",
+                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                    );
+                    autoxide_kernel::unstable::throttle::create_table(plan, "sweeper");
+                },
+                |plan| {
+                    autoxide_kernel::unstable::throttle::drop_table(plan, "sweeper");
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        "sweeper",
+                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                    );
+                },
+            )]
         })
     }
 

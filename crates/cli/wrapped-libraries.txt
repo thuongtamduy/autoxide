@@ -11,7 +11,7 @@ sqlx-sqlite
 sqlx-postgres
 sea-orm-migration
 sea-schema
-# Driver và ORM database khác: module không mở kết nối riêng tới database của cài đặt (G20).
+# Driver và ORM database khác: module không mở kết nối riêng tới database của cài đặt.
 rusqlite
 libsqlite3-sys
 postgres

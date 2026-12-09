@@ -3427,7 +3427,7 @@ class Operations:
 
         Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it
         first under a support access grant in force). A sandbox is a test copy with the configuration of the
-        tenant and no personal data (no users, buyers, orders, ledger, documents, notifications,
+        tenant and no personal data (no users, end users, business records, documents, notifications,
         secrets or domains). Partners are always simulated in it, mail only reaches staff who may enter
         it, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.
         It is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the
@@ -4577,7 +4577,7 @@ class Operations:
         `stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record
         over REST. Only events of your tenant are sent; with a permission narrower than the whole
         tenant you receive only the events you caused yourself. Events marked `stream_audience` also
-        reach, without the permission, the users they name (e.g. the customer and the assigned agent of
+        reach, without the permission, the users they name (e.g. the end user and the assigned agent of
         a conversation). Only events a module declares streamable are sent — never raw table changes.
 
         Each event is one frame: `id: <event id>`, `event: <event name>`, `data: {"id", "name",

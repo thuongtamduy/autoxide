@@ -1,7 +1,6 @@
-//! Quyền theo nút của `auth` (bước 34 mục 2): role cấp permission kèm độ sâu, membership gắn
+//! Quyền theo nút của `auth`: role cấp permission kèm độ sâu, membership gắn
 //! nút, API key gắn nút (hàng rào). Chạy trên SQLite và Postgres.
 
-use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
@@ -529,54 +528,6 @@ async fn membership_role_va_so_nguoi_phan_trang() {
         whole.sort();
         assert_eq!(paged, whole);
         assert!(paged.contains(&(alpha.id, 1)) && paged.contains(&(reader.id, 1)));
-    })
-    .await
-    .unwrap();
-}
-
-/// Dòng membership `org_id` NULL (dữ liệu cũ, sửa tay) là quyền ở nút gốc: m0047 gắn nó về nút gốc để trang
-/// membership theo nút không giấu nó; dòng NULL trùng nhau hay trùng dòng gốc đã có bị bỏ; chạy lại không đổi.
-#[tokio::test]
-async fn membership_org_null_hien_o_nut_goc_sau_migration() {
-    use autoxide_kernel::pagination::{Order, PageRequest};
-    TestDatabase::run(async |test| {
-        let services = services(test).await;
-        let tenant = &services.tenant;
-        let ann = user(&services, "ann@example.com").await;
-        let bob = user(&services, "bob@example.com").await;
-        let reader = role(&services, "reader", &[], &[("notes.read", Scope::Subtree)]).await;
-        let root = root_of(tenant.id()).as_uuid();
-        let row = |user_id: Uuid, org_id: Option<Uuid>| crate::role::entity::UserRoleRow {
-            id: Uuid::now_v7(),
-            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-            user_id,
-            role_id: reader.id,
-            org_id,
-            created_at: autoxide_kernel::time::Timestamp::now(),
-            conditions: None,
-            eligible: false,
-        };
-        // Ann: hai dòng NULL cùng role (unique không chặn NULL). Bob: một dòng NULL và một dòng ở nút gốc.
-        let transaction = tenant.db().begin_write().await.unwrap();
-        let rows = [row(ann, None), row(ann, None), row(bob, None), row(bob, Some(root))];
-        transaction.insert_many(rows).exec().await.unwrap();
-        transaction.commit().await.unwrap();
-        for _ in 0..2 {
-            let tx = autoxide_testkit::all_tenants(tenant.database()).begin_write().await.unwrap();
-            for sql in crate::migration::m0047_list_page_indexes::ROOT_NULL_MEMBERSHIPS {
-                tx.sql(sql).execute().await.unwrap();
-            }
-            tx.commit().await.unwrap();
-        }
-        let first = PageRequest::first(50, Order::Asc);
-        for person in [ann, bob] {
-            let page = services.roles.memberships_page(tenant, person, &first).await.unwrap();
-            assert_eq!(page.data.len(), 1, "{page:?}");
-            assert_eq!(page.data[0].org_id, root);
-            assert_eq!(page.data[0].roles.iter().map(|r| r.id).collect::<Vec<_>>(), [reader.id]);
-        }
-        let counts = services.roles.role_member_counts(tenant).await.unwrap();
-        assert!(counts.contains(&(reader.id, 2)), "{counts:?}");
     })
     .await
     .unwrap();

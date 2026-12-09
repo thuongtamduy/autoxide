@@ -1,4 +1,4 @@
-//! Bản xuất dữ liệu của khách (`TenantTables::export`, bước 35): mỗi kiểu cột ra JSON đúng dạng — thời điểm RFC
+//! Bản xuất dữ liệu của khách (`TenantTables::export`): mỗi kiểu cột ra JSON đúng dạng — thời điểm RFC
 //! 3339, ngày `YYYY-MM-DD`, NULL là `null` — chỉ dòng của khách được xuất, cột bí mật bị bỏ, giá trị đã niêm phong
 //! (`sealed:`) ra `null` dù cột tên gì.
 

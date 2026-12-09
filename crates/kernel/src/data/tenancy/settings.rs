@@ -1,4 +1,4 @@
-//! Per-tenant configuration and secrets (spec 33 "Per-tenant configuration and secrets").
+//! Per-tenant configuration and secrets.
 //!
 //! - A module declares the per-tenant configuration it accepts through `Manifest::tenant_settings`
 //!   ([`TenantSetting`], name `<module>.<key>`, e.g. `comments.max_links`); the kernel declares
@@ -43,8 +43,6 @@ use crate::access::{Permission, Principal, Risk};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
-use crate::migration::schema;
-use crate::migration::{Plan, Table};
 use crate::response::{Data, Problem};
 use crate::secret::SecretKey;
 use uuid::Uuid;
@@ -96,7 +94,7 @@ fn origin_of(url: &str) -> Option<&str> {
 }
 
 /// Business model of a tenant: the UI picks the setup steps and default screen accordingly.
-/// What may be used is still decided by the plan (step 35); `marketplace` also turns on the seller
+/// What may be used is still decided by the plan; `marketplace` also turns on the seller
 /// identity check before listing.
 pub const BUSINESS_MODEL: TenantSetting = TenantSetting::new(
     "kernel.business_model",
@@ -747,29 +745,3 @@ pub(crate) use rest::routes;
 pub use stale::{StaleReport, StaleSetting, StaleTenantSettings};
 pub(crate) use system::SettingSystem;
 pub(crate) use tools::tools;
-
-/// The `kernel_tenant_settings` table (tenant level, has `tenant_id` from the start).
-pub(crate) struct CreateTenantSettings;
-
-impl crate::migration::Migration for CreateTenantSettings {
-    fn name(&self) -> &'static str {
-        "m0005_create_tenant_settings"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_tenant_settings")
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("name", 100))
-                .column(schema::text("value"))
-                .column(schema::boolean("secret"))
-                .column(schema::uuid_null("updated_by"))
-                .column(schema::timestamp_with_time_zone("updated_at"))
-                .primary_key(["tenant_id", "name"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_tenant_settings");
-    }
-}

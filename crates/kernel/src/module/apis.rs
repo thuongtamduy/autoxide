@@ -20,7 +20,7 @@ pub(super) struct Apis {
     // có kiểm tra (`downcast_ref`) — sai kiểu trả `None` chứ không hỏng bộ nhớ.
     provided: HashMap<TypeId, (&'static str, Box<dyn Any + Send + Sync>)>,
     /// `(module, providing module)` each time a module `require`s a trait of another module: the module
-    /// registry and `plans` learn which module needs which (step 35). A `Mutex` because `require` only
+    /// registry and `plans` learn which module needs which. A `Mutex` because `require` only
     /// borrows `&self`.
     required: std::sync::Mutex<BTreeSet<(&'static str, &'static str)>>,
     /// Traits that many parties contribute to (`contribute`): by type, a list of `(module, Arc<T>)` in

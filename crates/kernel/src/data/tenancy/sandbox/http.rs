@@ -62,7 +62,7 @@ async fn list_sandboxes(
 ///
 /// Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it
 /// first under a support access grant in force). A sandbox is a test copy with the configuration of the
-/// tenant and no personal data (no users, buyers, orders, ledger, documents, notifications,
+/// tenant and no personal data (no users, end users, business records, documents, notifications,
 /// secrets or domains). Partners are always simulated in it, mail only reaches staff who may enter
 /// it, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.
 /// It is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the

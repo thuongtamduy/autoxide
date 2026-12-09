@@ -1,4 +1,4 @@
-//! Mọi lý do `auth` chạm dữ liệu của khách khác khách nó được trao (G20), khai một chỗ trong `Manifest::cross_tenant`
+//! Mọi lý do `auth` chạm dữ liệu của khách khác khách nó được trao, khai một chỗ trong `Manifest::cross_tenant`
 //! để người kiểm thấy trọn bề mặt xuyên khách của module. Kernel từ chối lý do không có ở đây; mỗi khoá cũng nằm trong
 //! `xtask/cross-tenant-baseline.txt`.
 
@@ -79,15 +79,8 @@ pub(crate) const BENCH_SEED: CrossTenant = CrossTenant::new(
     "The operator's benchmark seed command fills the tenant it names by short name with test users.",
 );
 
-/// Bước nâng dữ liệu `u0001_seal_totp` (một lần mỗi database) mã hoá / giải mã secret TOTP của mọi khách.
-pub(crate) const SEAL_TOTP: CrossTenant = CrossTenant::new(
-    "auth.seal_totp",
-    "The data upgrade `u0001_seal_totp` (once per database) encrypts the stored TOTP secrets of every tenant, each \
-     with its own tenant's key, and decrypts them when rolled back.",
-);
-
 /// Mọi lý do, cho `Manifest::cross_tenant`.
-pub(crate) fn all() -> [CrossTenant; 11] {
+pub(crate) fn all() -> [CrossTenant; 10] {
     [
         CLEANUP,
         ROLE_ACTIVATIONS,
@@ -99,6 +92,5 @@ pub(crate) fn all() -> [CrossTenant; 11] {
         SUPPORT,
         SANDBOX,
         BENCH_SEED,
-        SEAL_TOTP,
     ]
 }

@@ -1,5 +1,5 @@
 //! `cargo xtask sdk [--check]`: sinh kiểu TypeScript của SDK (`sdk/typescript/src/schema.ts`) từ
-//! `docs/openapi.json` (đặc tả 31 A2).
+//! `docs/openapi.json`.
 //!
 //! Viết bằng Rust để gate (`--check`) không cần Node: tập JSON Schema utoipa sinh ra nhỏ và biết
 //! trước (`type` / nullable kiểu danh sách, `properties`, `required`, `items`, `enum`, `oneOf`,

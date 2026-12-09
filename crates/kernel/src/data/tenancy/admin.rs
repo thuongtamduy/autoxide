@@ -1,4 +1,4 @@
-//! Tenant management (spec 33 "Provisioning and moving tenants", "REST API"): create, seed initial
+//! Tenant management: create, seed initial
 //! data, view, suspend / resume; the caller's current tenant.
 //!
 //! - Creating a tenant: writes `kernel_tenants` with status `provisioning` → calls the `TenantSeed` of
@@ -11,7 +11,6 @@
 //!   staff who are "entering" another tenant with a header do this from inside that tenant.
 //! - `single` mode: only the default tenant exists; creating a tenant is the error `tenant_single_mode`.
 
-use crate::migration::{Alter, Plan};
 use crate::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -199,7 +198,7 @@ pub(crate) fn plane(control: &crate::database::Database) -> crate::db::ControlPl
     crate::db::ControlPlane::new(control.clone(), "kernel")
 }
 
-/// Subscription status the filter accepts (spec 35).
+/// Subscription status the filter accepts.
 const SUBSCRIPTION_STATES: [&str; 6] =
     ["trialing", "active", "past_due", "suspended", "canceled", "deleted"];
 
@@ -241,11 +240,11 @@ pub struct TenantAdmin {
     registry: DatabaseRegistry,
     seeds: Seeds,
     outbox: Outbox,
-    /// Subscription and limits (module `plans`, step 35): filters `subscription_status`, `near_limit`.
+    /// Subscription and limits (module `plans`): filters `subscription_status`, `near_limit`.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Tables of the modules (for deleting a tenant for good); `None` when not attached.
     setup: Option<super::moves::MoveSetup>,
-    /// Tenant keys (step 71 G16): erasing a tenant destroys its key; `None` when not attached.
+    /// Tenant keys: erasing a tenant destroys its key; `None` when not attached.
     data_keys: Option<crate::security::keys::DataKeys>,
 }
 
@@ -306,7 +305,7 @@ impl TenantAdmin {
         &self.outbox
     }
 
-    /// Subscription and limits for the tenant-list filters (step 35).
+    /// Subscription and limits for the tenant-list filters.
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: crate::entitlement::EntitlementsHandle,
@@ -440,7 +439,7 @@ impl TenantAdmin {
     }
 
     /// Seeds the sample data of `modules` (a module without sample data is skipped) for `tenant`:
-    /// provisioning a new tenant by plan (step 35). Safe to rerun. Returns the seeded modules.
+    /// provisioning a new tenant by plan. Safe to rerun. Returns the seeded modules.
     pub async fn seed_samples(
         &self,
         tenant: TenantId,
@@ -644,24 +643,3 @@ fn subject(id: Uuid) -> String {
 }
 
 // --- Migration ------------------------------------------------------------------------------
-
-/// The `read_only` column of `kernel_tenants`: a read-only tenant (reads work, writes are blocked),
-/// independent of `status` (suspension blocks reads too); see design 2, A-3.11.
-pub(crate) struct AddReadOnly;
-
-impl crate::migration::Migration for AddReadOnly {
-    fn name(&self) -> &'static str {
-        "m0013_tenant_read_only"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        use crate::migration::schema;
-        plan.alter_table(
-            Alter::table("kernel_tenants").add_column(schema::boolean("read_only").default(false)),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_tenants").drop_column("read_only"));
-    }
-}

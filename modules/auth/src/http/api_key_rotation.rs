@@ -1,4 +1,4 @@
-//! `POST /api-keys/{id}/rotate`: thay một API key bằng key mới mà máy không mất lúc nào (bước 54).
+//! `POST /api-keys/{id}/rotate`: thay một API key bằng key mới mà máy không mất lúc nào.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -113,7 +113,7 @@ mod tests {
     use crate::api::{Accounts, NewAccount};
     use crate::http::test_support::{PASSWORD, app, bearer, call};
 
-    // Bước 54: xoay vòng không gián đoạn — key cũ còn chạy trong khoảng chồng, key mới giữ nguyên
+    // xoay vòng không gián đoạn — key cũ còn chạy trong khoảng chồng, key mới giữ nguyên
     // cấu hình và ghi key nó thay; `overlap_hours = 0` thì key cũ thôi chạy ngay.
     #[tokio::test]
     async fn xoay_vong_key_khong_gian_doan() {

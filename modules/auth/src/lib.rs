@@ -1,9 +1,8 @@
 //! Module `auth`: tài khoản người dùng và mật khẩu.
 //!
 //! Đây là module của core, không phải module nghiệp vụ: mọi bản cài Autoxide đều
-//! cần nó. Hiện có: người dùng với mật khẩu hash bằng Argon2id, đăng nhập
-//! bằng access token và refresh token xoay vòng. Các mục sau của lộ trình
-//! thêm role, permission và API key vào chính module này.
+//! cần nó: người dùng với mật khẩu hash bằng Argon2id, đăng nhập bằng access
+//! token và refresh token xoay vòng, role, permission, API key, MFA, passkey, OIDC, SCIM.
 //!
 //! Module khác KHÔNG đọc bảng `auth_…`; chúng lấy người dùng qua trait
 //! [`api::Users`] mà module này công bố lúc khởi động.
@@ -57,8 +56,6 @@ mod login_link;
 mod login_policy_tests;
 mod mfa;
 mod migration;
-#[cfg(test)]
-mod migration_data_tests;
 mod oauth;
 mod oidc;
 #[cfg(test)]
@@ -143,11 +140,11 @@ impl Module for AuthModule {
             "User accounts, sign-in with passwords, passkeys and TOTP, access and refresh tokens, \
              API keys, roles and permissions.",
         )
-        // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
+        // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó.
         .essential()
         // Trạng thái nghi thức passkey (challenge đang chờ): không vào bản xuất dữ liệu khách.
         .secret_columns([("auth_passkey_ceremony", "state")])
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được bật kèm (bước
         // 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
@@ -155,13 +152,12 @@ impl Module for AuthModule {
         .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
-        .upgrades(migration::upgrades)
         .records(records())
         .org_settings(settings::all())
         .tenant_settings(tenant_settings())
         .retention(self.retention())
         .permissions(permissions::all())
-        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all())
         .events(events::all())
         .schedules([
@@ -172,7 +168,7 @@ impl Module for AuthModule {
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(navigation())
-        // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
+        // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
         .relocation(relocation::relocation())
     }
 
@@ -185,7 +181,7 @@ impl Module for AuthModule {
         context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(Arc::new(
             find::Users,
         ))?;
-        // Khách mới có role `admin` (mọi permission) như khách mặc định (bước 33).
+        // Khách mới có role `admin` (mọi permission) như khách mặc định.
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(
             role::AdminRoleSeed,
         ))?;
@@ -193,7 +189,7 @@ impl Module for AuthModule {
             .config
             .clone()
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
-        // Service không giữ database: mỗi hàm nhận khách của request (bước 33).
+        // Service không giữ database: mỗi hàm nhận khách của request.
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
@@ -294,7 +290,7 @@ impl Module for AuthModule {
         if let Ok(settings) = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>() {
             api_keys = api_keys.with_settings(settings);
         }
-        // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn" (bước 54 P4).
+        // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn".
         if let Ok(shares) = context.require::<autoxide_kernel::unstable::access::Shares>() {
             api_keys = api_keys.with_shares(shares);
         }
@@ -335,7 +331,7 @@ impl Module for AuthModule {
             context.permissions().clone(),
             outbox.clone(),
         ));
-        // Máy chủ uỷ quyền OAuth cho client MCP (bước 71 G4): bật khi có public URL và trang
+        // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context
             .require::<autoxide_kernel::unstable::public_url::PublicUrl>()
@@ -364,7 +360,7 @@ impl Module for AuthModule {
                 Arc::new(oauth::Metadata(oauth.clone())),
             )?;
         }
-        // Xem như người dùng, chỉ đọc (bước 54 P13).
+        // Xem như người dùng, chỉ đọc.
         let view_as = Arc::new(view_as::ViewAsService {
             roles: roles.clone(),
             sessions: sessions.clone(),
@@ -468,7 +464,7 @@ impl Module for AuthModule {
             forms: forms.clone(),
         });
         context.provide::<dyn api::Invitations>(invitations.clone())?;
-        // Đồng bộ nhân viên qua SCIM (bước 66): khách lấy từ token SCIM qua sổ database.
+        // Đồng bộ nhân viên qua SCIM: khách lấy từ token SCIM qua sổ database.
         let scim = Arc::new(scim::ScimService {
             tenants: tenants.clone(),
             outbox: outbox.clone(),
@@ -476,7 +472,7 @@ impl Module for AuthModule {
             users: users.clone(),
             roles: roles.clone(),
         });
-        // Nhóm SCIM chưa có luật ánh xạ vào hộp việc (bước 51 P2).
+        // Nhóm SCIM chưa có luật ánh xạ vào hộp việc.
         context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
             scim::UnmappedGroups,
         ))?;
@@ -543,7 +539,7 @@ impl AuthModule {
             spam: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>().ok(),
         };
         context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup)))?;
-        // Nâng quyền đúng lúc (bước 54 P6): ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
+        // Nâng quyền đúng lúc: ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
         context.job(JobRegistration::new(
             role::activation::SWEEP,
             Arc::new(role::activation::ActivationSweep {
@@ -556,7 +552,7 @@ impl AuthModule {
         {
             context.subscribe(subscription)?;
         }
-        // Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12).
+        // Khách duyệt từng lần khi nhân sự nền tảng xin vào.
         context.job(JobRegistration::new(
             support::requests::OPEN_APPROVAL,
             Arc::new(support::requests::ApprovalOpener(state.support.clone())),
@@ -598,17 +594,17 @@ impl AuthModule {
             "MCP clients (Claude, ChatGPT, IDEs) can sign in with OAuth instead of an API key.",
             Arc::new(doctor::McpOAuth { issuer: oauth_issuer }),
         ))?;
-        // Lệnh sinh dữ liệu đo (bước 39 B1): chỉ có khi bật cargo feature `bench-seed`.
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(administrator.tenants.clone()))?;
-        // Uỷ quyền vào sandbox (bước 38): nghe event sandbox của kernel; rào quyền theo khách bị xoá.
+        // Uỷ quyền vào sandbox: nghe event sandbox của kernel; rào quyền theo khách bị xoá.
         for subscription in sandbox::subscriptions() {
             context.subscribe(subscription)?;
         }
         for subscription in guardrail::subscriptions(Some(state.guardrails.clone())) {
             context.subscribe(subscription)?;
         }
-        // Sao role vào sandbox mới (bước 38).
+        // Sao role vào sandbox mới.
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::RoleCopy { roles: state.roles.clone() }),
         )?;
@@ -627,7 +623,7 @@ impl AuthModule {
         Ok(())
     }
 
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân, đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {

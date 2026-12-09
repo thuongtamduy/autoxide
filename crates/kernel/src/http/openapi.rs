@@ -117,7 +117,7 @@ in the smallest currency unit plus a currency code.";
 /// The top of the document: name, version, and the API's shared conventions.
 pub(super) fn base_document() -> OpenApi {
     OpenApiBuilder::new()
-        // OpenAPI 3.2 (bước 71 G7): bản mới nhất mà utoipa sinh được; schema vẫn là JSON Schema 2020-12 như 3.1.
+        // OpenAPI 3.2: bản mới nhất mà utoipa sinh được; schema vẫn là JSON Schema 2020-12 như 3.1.
         .openapi(OpenApiVersion::Version32)
         .info(
             InfoBuilder::new()
@@ -160,7 +160,7 @@ pub(super) fn label_module(module: &str, openapi: &mut OpenApi) {
     }
 }
 
-/// Records on every operation of a plan-governed module (step 35) that it may return 403 because of the
+/// Records on every operation of a plan-governed module that it may return 403 because of the
 /// plan: appends a sentence to an existing 403 response, or adds a new 403 response.
 pub(super) fn document_plan_gate(openapi: &mut OpenApi) {
     for item in openapi.paths.paths.values_mut() {
@@ -272,7 +272,7 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
         for (method, operation) in operations_mut(item) {
             // Lỗi thật luôn trả `application/problem+json` (`response::Problem`), nhưng `body =
             // Problem` trong `#[utoipa::path]` khai `application/json`: sửa thành đúng media type để
-            // tài liệu không hứa sai (đặc tả 31 B4).
+            // tài liệu không hứa sai.
             for response in operation.responses.responses.values_mut() {
                 if let RefOr::T(response) = response {
                     problem_media_type(response);

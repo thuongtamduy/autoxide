@@ -1,4 +1,4 @@
-//! `cargo xtask doctor`: kiểm máy của người phát triển đã đủ đồ để làm việc với repo này chưa (bước 71, G6).
+//! `cargo xtask doctor`: kiểm máy của người phát triển đã đủ đồ để làm việc với repo này chưa.
 //!
 //! Mỗi công cụ có ba mức: `required` (thiếu thì không build/gate được), `recommended` (chạy được nhưng chậm hay
 //! thiếu một phần gate), `optional` (chỉ cần cho việc riêng). Mỗi dòng thiếu kèm MỘT lệnh cài. Lệnh chỉ đọc —

@@ -1,4 +1,4 @@
-//! Trao quyền rủi ro cao đòi xác nhận lại (step-up, bước 54 P5), trên cả SQLite và Postgres: phiên cũ của quản trị viên
+//! Trao quyền rủi ro cao đòi xác nhận lại (step-up), trên cả SQLite và Postgres: phiên cũ của quản trị viên
 //! không trao được role `admin` / role có permission `destructive` / `money` / khách đánh dấu — qua `PUT /users/{id}/roles`,
 //! membership, lời mời, sửa role, xoá role cấm, luật kích hoạt, REST và MCP như nhau — còn role thường thì vẫn trao được;
 //! xác nhận lại xong thì làm được; luật tự động bị chặn (`step_up_not_automatable`); người gọi không gắn `StepUp`

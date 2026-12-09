@@ -1,4 +1,4 @@
-//! [`SearchIndex`]: the registry of searchable document kinds and the engine in use (step 40 P7). The kernel
+//! [`SearchIndex`]: the registry of searchable document kinds and the engine in use. The kernel
 //! publishes it at startup; modules get it with `context.require::<SearchIndex>()` or declare through
 //! `StartContext::search_documents`.
 //!

@@ -1,4 +1,4 @@
-//! Tồn đọng qua REST và MCP (bước 39, A3): `GET /api/v1/kernel/ops/backlog` và tool
+//! Tồn đọng qua REST và MCP: `GET /api/v1/kernel/ops/backlog` và tool
 //! `kernel.ops_backlog` trả cùng số liệu, chỉ cho nhân sự khách nền tảng có `kernel.ops.read`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

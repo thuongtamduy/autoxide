@@ -1,4 +1,4 @@
-//! Settings inherited down the organization tree (step 34 item 4): time zone, currency, language, tax
+//! Settings inherited down the organization tree: time zone, currency, language, tax
 //! profile, policy... A module declares its settings with [`OrgSetting`] (`Manifest::org_settings`); when a
 //! node sets a value, every node below it uses that value unless it sets a different one itself (chain of
 //! settings, a store overrides). If no node on the chain sets it, the setting's default value applies.
@@ -73,7 +73,7 @@ impl OrgSetting {
         self
     }
 
-    /// Changing (or deleting) the setting needs the session's recent authentication (step 54 P5), whatever the
+    /// Changing (or deleting) the setting needs the session's recent authentication, whatever the
     /// permission of the service that stores it: for a setting that loosens a control (e.g. turns off "a second
     /// person approves"). An automation rule cannot change it (`step_up_not_automatable`).
     pub const fn needs_step_up(mut self) -> Self {

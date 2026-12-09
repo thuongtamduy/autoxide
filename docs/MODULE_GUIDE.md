@@ -143,11 +143,11 @@ committed migration is never edited — add a new one. Every migration has a `do
 - Times are UTC; money is an integer of the smallest unit plus a currency code.
 - Add an index for every list and every lookup, and a unique index for every
   uniqueness rule — the database, not a prior `SELECT`, settles concurrent writes.
-- Modules that record events add `autoxide_kernel::event::outbox_migration(...)`; modules
-  with background jobs add `autoxide_kernel::job::jobs_migration(...)`. A **new** module gets both
-  tables in their current shape with one call,
-  `migrations.extend(autoxide_kernel::migration::helper_tables("<module>", &[HelperTable::Events, HelperTable::Jobs]))`,
-  instead of listing each historical step as the existing modules do.
+- The kernel's helper tables are created inside the module's own migration, in their current
+  shape: `helper_tables(plan, "<module>", &[HelperTable::Events, HelperTable::Jobs])` in `up`
+  (events: the outbox behind `Outbox::record`; jobs: the job queue) and
+  `drop_helper_tables(plan, "<module>", …)` with the same tables in `down`
+  (`autoxide_kernel::migration`).
 
 Records are declared with `#[derive(Record)]` and queried through `autoxide_kernel::db`
 (`src/entity.rs` and `src/service.rs` of `modules/notes`): `tenant.db().read()` for reads,
@@ -188,10 +188,9 @@ For a tenant-level table:
   key `id`, globally unique), and indexes that sweep the whole database (expiry, queues,
   retention) — they do not start with `tenant_id` and their name ends in `_sweep_idx`.
 - A list of one tenant ordered by id (`Find::page` on `tenant.db()` with no other selective
-  filter) needs an index on `(tenant_id, id)`; add it with
-  `autoxide_kernel::tenancy::migration::list_index("m00NN_…", vec!["<table>"])`.
-- The helpers `outbox_migration`, `jobs_migration` and the other kernel tables already follow
-  these rules.
+  filter) needs an index on `(tenant_id, id)`:
+  `plan.create_index(Index::new("<table>_tenant_list_idx").on("<table>", ["tenant_id", "id"]))`.
+- `helper_tables` and the other kernel tables already follow these rules.
 
 The test kit and `cargo xtask check` refuse a table or entity without `tenant_id` that is not
 declared as one of the other kinds, and an index that breaks the rule above.
@@ -479,9 +478,9 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Breaking change: add a new endpoint and declare the old one in `Manifest::deprecations`.
   The gate (`cargo xtask api-diff`) compares `docs/openapi.json` with the last release and
-  names each breaking change and the way to do it right. Before 1.0 it only reports them (a
-  breaking change is allowed, described in a `changelog.d/<name>.upgrade.md` fragment); from
-  1.0 it refuses them — the switch follows the workspace version, nobody turns it on by hand.
+  names each breaking change and the way to do it right. While the version is `0.x` it only reports
+  them (a breaking change is allowed, listed in a `changelog.d` fragment); from the first stable major
+  version (`1.x`) it refuses them — the switch follows the workspace version, nobody turns it on by hand.
 - MCP tools are a contract too, kept in `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). For a breaking change add
   a new tool (e.g. `create_note_v2`) and declare the old one with
@@ -549,7 +548,7 @@ REST — the payload goes to everyone with that permission in the tenant. Events
 streamed unless declared.
 
 **Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
-list) to its child tenants, also those on other databases: add `unstable::tenancy::distribution::distribution_migration`, call
+list) to its child tenants, also those on other databases: create its tables with `unstable::tenancy::distribution::create_tables(plan, "<module>")` in your migration (`drop_tables` in `down`), call
 `context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
 `distributor.job("<module>.distribute", apply)` in `StartContext::job`. Your `DistributionApply` writes the child's copy
 through your own service and must be safe to run again: find the copy by `item.reference()` and update it only when
@@ -770,8 +769,8 @@ const NOTES_SYNC: SyncResource =
     SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
 
 fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
-// migrations, at the end:
-autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
+// in the `up` of the module's migration (`drop_table` in `down`):
+autoxide_kernel::unstable::sync::create_table(plan, "notes");
 // in `start`:
 let sync = context.kernel::<SyncLog>()?;
 ```
@@ -814,7 +813,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 ### 9a. What the module shows in interfaces
 
 Interfaces and agents learn from the kernel what a module offers; a module declares its part
-once, next to its code (step 51). Every one of these is optional (default: nothing).
+once, next to its code. Every one of these is optional (default: nothing).
 
 - **Menu**: `Manifest::navigation` — groups and items with permissions, plan features and a
   work counter. Labels are English, translated through the module's `text:` keys.
@@ -823,7 +822,7 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
   snooze and assign them.
 - **Search**: `context.contribute::<dyn FinderSource>(…)` (a `FinderSource`; `fields` and `scoped` when
   it understands `field:value` and `scope=`).
-- **Search index** (large tables, step 40 P7): `context.search_documents(kind, source)` declares a
+- **Search index** (large tables): `context.search_documents(kind, source)` declares a
   searchable kind (`SearchKind`: fields with weights, equality filters, read permission) and a
   `SearchSource` that loads documents from the module's own tables. In the transaction that changes
   a record, call `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (from
@@ -938,19 +937,17 @@ Two kinds of libraries:
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
-`crates/cli/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
+`crates/cli/wrapped-libraries.txt`. Some kernel items still show a wrapped library's type
 (the old `Database::read()`, `StartContext::routes`, the `http` types of the test kit…) while modules move
-onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
-gone from the stable API.
+onto the layers; each of them has a replacement or a plan (`xtask/stable-signatures-baseline.txt`, which only
+shrinks).
 
 Rules the core follows:
 
-- While the version is `0.x`, a breaking change to the contract comes only in a minor
-  release (`0.7` → `0.8`) and is listed under **Changed** or **Removed** in
-  `CHANGELOG.md`, with the Rust items under `### Breaking (Rust)`. A patch release (`0.8.0` →
-  `0.8.1`) never breaks the contract. A newer minimum Rust version is such a change; a new major
-  version of a wrapped library is not.
-- From `1.0` the contract follows Semantic Versioning: a breaking change comes only in a major
+- While the version is `0.x`, the contract may break in any release; every break is listed under
+  **Changed** or **Removed** in `CHANGELOG.md`, with the Rust items under `### Breaking (Rust)`. A
+  newer minimum Rust version is such a change; a new major version of a wrapped library is not.
+- From the first stable major version (`1.x`) the contract follows Semantic Versioning: a breaking change comes only in a major
   release, and `cargo semver-checks` stops a release that breaks it by accident. Only a new major
   version of a vocabulary library waits for a major release of Autoxide; a newer minimum Rust
   version comes only in a minor release, never in a patch release. The whole policy, for the HTTP

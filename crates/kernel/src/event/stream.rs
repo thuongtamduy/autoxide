@@ -1,4 +1,4 @@
-//! Real-time event stream (step 40 P5): pushes to clients over Server-Sent Events the events that
+//! Real-time event stream: pushes to clients over Server-Sent Events the events that
 //! modules **explicitly declare** streamable ([`EventInfo::streamable`](super::EventInfo::streamable)), with
 //! the same content and permissions as reading the record through REST. NOT "per-table realtime" (pushing
 //! every row change): tables are never exposed, only declared events.
@@ -220,7 +220,7 @@ enum Reach {
     /// records. Events declaring `to_audience`: also events naming the caller in `audience`.
     Own,
     /// No permission for the event, but the event declares `to_audience`: only events naming the caller
-    /// in `audience` (e.g. a buyer receiving replies in their own conversation).
+    /// in `audience` (e.g. an end user receiving replies in their own conversation).
     Audience,
 }
 
@@ -388,7 +388,7 @@ impl StreamHub {
         Ok(receiver)
     }
 
-    /// Reserves a connection slot for a whole session (WebSocket, step 69 P3): a session changes its filter
+    /// Reserves a connection slot for a whole session (WebSocket): a session changes its filter
     /// many times, each [`connect`](Self::connect) without a ticket, still counting as one connection. Hub
     /// closing -> 503.
     pub(crate) fn session(&self, tenant: &TenantContext, user: Uuid) -> Result<Ticket, Error> {

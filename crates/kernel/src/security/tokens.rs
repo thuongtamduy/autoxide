@@ -1,6 +1,6 @@
 //! One-time tokens: password reset, email verification, newsletter sign-up confirmation…
 //!
-//! - A module adds `tokens_migration("m00xx_create_tokens", "<module>")` (table `<module>_tokens`).
+//! - A module creates the table `<module>_tokens` in its migration with [`create_table`].
 //! - A token is 32 random bytes (base64url, 43 characters) sent to the user; the database keeps only
 //!   the SHA-256 hash — a leaked table still cannot be used as tokens (OWASP).
 //! - Each token has a `purpose` (e.g. `password_reset`), a `subject` (usually the ID of an object) and
@@ -10,7 +10,7 @@
 //!   databases.
 //! - Flood protection (using the API as a tool to spam other people's inboxes): the caller checks
 //!   [`OneTimeTokens::recent`] before issuing a new token.
-//! - Per tenant (step 33): a token carries its tenant; using a token in another tenant is like an unknown token.
+//! - Per tenant: a token carries its tenant; using a token in another tenant is like an unknown token.
 
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
@@ -381,62 +381,37 @@ fn table_name(module: &str) -> String {
     format!("{module}_tokens")
 }
 
-/// Migration that creates the table `<module>_tokens`. A module using [`OneTimeTokens`] adds it to its list of
-/// migrations.
-pub fn tokens_migration(
-    name: &'static str,
-    module: &'static str,
-) -> Box<dyn crate::migration::Migration> {
-    Box::new(TokensMigration { name, module })
-}
-
-struct TokensMigration {
-    name: &'static str,
-    module: &'static str,
-}
-
-impl crate::migration::Migration for TokensMigration {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        let table = table_name(self.module);
-        plan.create_table(
-            Table::new(&table)
-                .column(schema::pk_uuid("id"))
-                .column(schema::string_len("purpose", 64))
-                .column(schema::string_len("subject", 255))
-                .column(schema::text_null("data"))
-                // SHA-256 (base64url) của token; token thật không được lưu.
-                .column(schema::string_len("token_hash", 64).unique_key())
-                .column(schema::timestamp_with_time_zone("expires_at"))
-                .column(schema::timestamp_with_time_zone_null("used_at"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        plan.create_index(
-            Index::new(format!("{table}_subject_idx"))
-                .on(&table, ["purpose", "subject", "created_at"]),
-        );
-        plan.create_index(Index::new(format!("{table}_expires_idx")).on(&table, ["expires_at"]));
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(table_name(self.module));
-    }
-}
-
-/// The table `<module>_tokens` after upgrading per tenant (step 33 A4): the token is unique within a tenant;
-/// the index for lookup by object starts with `tenant_id`; the cleanup index (all tenants)
-/// `…_expires_sweep_idx`. Add it to the module's migrations like
-/// [`event::tenant_table`](crate::event::tenant_table).
-pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
+/// Adds the steps that create the table `<module>_tokens` to `plan`. A module using [`OneTimeTokens`] calls it in
+/// the `up` of its migration, and [`drop_table`] in its `down`.
+pub fn create_table(plan: &mut Plan, module: &str) {
     let table = table_name(module);
-    crate::tenancy::migration::TenantTable::new(&table)
-        .unique(format!("{table}_token_hash_unique"), ["tenant_id", "token_hash"])
-        .index(format!("{table}_subject_idx"), ["tenant_id", "purpose", "subject", "created_at"])
-        .sweep_index(format!("{table}_expires_sweep_idx"), ["expires_at"])
-        .drop_index(format!("{table}_expires_idx"))
+    plan.create_table(
+        Table::new(&table)
+            .column(schema::uuid("tenant_id"))
+            .column(schema::pk_uuid("id"))
+            .column(schema::string_len("purpose", 64))
+            .column(schema::string_len("subject", 255))
+            .column(schema::text_null("data"))
+            // SHA-256 (base64url) của token; token thật không được lưu.
+            .column(schema::string_len("token_hash", 64))
+            .column(schema::timestamp_with_time_zone("expires_at"))
+            .column(schema::timestamp_with_time_zone_null("used_at"))
+            .column(schema::timestamp_with_time_zone("created_at")),
+    );
+    // Token là duy nhất trong một khách; tra theo đối tượng trong một khách; job dọn quét mọi khách.
+    plan.create_index(
+        Index::unique(format!("{table}_token_hash_unique")).on(&table, ["tenant_id", "token_hash"]),
+    );
+    plan.create_index(
+        Index::new(format!("{table}_subject_idx"))
+            .on(&table, ["tenant_id", "purpose", "subject", "created_at"]),
+    );
+    plan.create_index(Index::new(format!("{table}_expires_sweep_idx")).on(&table, ["expires_at"]));
+}
+
+/// Adds the step that drops the table `<module>_tokens` to `plan`.
+pub fn drop_table(plan: &mut Plan, module: &str) {
+    plan.drop_table(table_name(module));
 }
 
 // Token dùng một lần trên database thật (SQLite và Postgres theo `TEST_DATABASE_URL`): dùng đúng một lần, hết hạn
@@ -456,10 +431,15 @@ mod tests {
         let config = Config::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
-        let demo = vec![
-            tokens_migration("m0001_create_tokens", "demo"),
-            crate::tenancy::migration::adopt("m0002_tenancy_tokens", vec![tenant_table("demo")]),
-        ];
+        let demo = vec![crate::migration::test_migration(
+            "m0001_create_tokens",
+            |plan| {
+                create_table(plan, "demo");
+            },
+            |plan| {
+                drop_table(plan, "demo");
+            },
+        )];
         Migrator::new(vec![
             ModuleMigrations::new("kernel", crate::ops::builtin::migrations()),
             ModuleMigrations::new("demo", demo),
@@ -588,10 +568,8 @@ mod tests {
                 .map(TokenRejection::as_str)
                 .collect();
         assert_eq!(reasons, ["expired", "used", "unknown"]);
-        let migration = tokens_migration("m0007_create_tokens", "demo");
-        assert_eq!(migration.name(), "m0007_create_tokens");
         let mut down = crate::migration::Plan::new(crate::config::DatabaseBackend::Sqlite);
-        migration.down(&mut down);
+        drop_table(&mut down, "demo");
         assert!(format!("{down:?}").contains("steps: 1"), "{down:?}");
     }
 }

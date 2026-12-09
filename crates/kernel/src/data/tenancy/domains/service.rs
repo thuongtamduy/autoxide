@@ -51,7 +51,7 @@ impl TenantDomains {
     }
 
     /// Host names of tenant `tenant`'s verified domains (e.g. `shop.example`), at most 1,000 - for checking
-    /// addresses a buyer's browser is sent back to (`return_url` of a payment). Always empty in
+    /// addresses an end user's browser is sent back to (e.g. the `return_url` of a payment). Always empty in
     /// single-tenant mode, where a tenant cannot add domains.
     pub async fn verified_hosts(&self, tenant: &TenantContext) -> Result<Vec<String>, Error> {
         let plane = plane(self.control());

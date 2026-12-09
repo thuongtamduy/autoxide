@@ -1,4 +1,4 @@
-//! Limits on what a caller who entered another tenant may do (step 54): read-only access, and access kept from the
+//! Limits on what a caller who entered another tenant may do: read-only access, and access kept from the
 //! tenant (a request of a competent authority whose document forbids telling it).
 
 use std::collections::BTreeSet;
@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{PermissionCatalog, Principal, Risk};
 
-/// Reason of `permission_denied`: the caller entered under a read-only grant (platform staff, step 54 P12).
+/// Reason of `permission_denied`: the caller entered under a read-only grant (platform staff).
 const READ_ONLY: &str = "read_only";
 
 impl Principal {
@@ -69,7 +69,7 @@ impl Principal {
 }
 
 impl Principal {
-    /// "View as" (step 54 P13): `viewer` sees what this caller sees, never acts — every change is refused
+    /// "View as": `viewer` sees what this caller sees, never acts — every change is refused
     /// (`read_only_access`), the request log and events name `viewer` as the person.
     #[must_use]
     pub fn viewed_by(mut self, viewer: Uuid) -> Self {

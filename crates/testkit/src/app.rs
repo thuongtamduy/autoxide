@@ -23,7 +23,7 @@
 //! Built like `crates/app/src/runtime.rs`: same authenticator (published by a module, or a fake one when the
 //! test declares a `user`), same idempotency, deprecation, request body limit, MCP tools and translations.
 //!
-//! Multiple tenants (step 33): `.tenant("a")` adds a tenant on the app's database (shared placement),
+//! Multiple tenants: `.tenant("a")` adds a tenant on the app's database (shared placement),
 //! `.tenant_dedicated("b")` adds a tenant on its own database (one more empty database of the same kind);
 //! `.placement("p")` adds a dedicated placement with no tenant yet (a target to move a tenant to);
 //! `.user_in("a", "token-a", 1, &[…])` is a user of tenant `a`. Declaring any tenant runs the app in `multi`

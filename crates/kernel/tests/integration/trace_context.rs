@@ -1,4 +1,4 @@
-//! `traceparent` đi từ request sang job và event (bước 71 G7): việc xếp job / ghi event trong một span đang theo
+//! `traceparent` đi từ request sang job và event: việc xếp job / ghi event trong một span đang theo
 //! dõi lưu trace của span đó; lần chạy job, lượt giao event nối span con vào cùng trace. Module chưa có cột
 //! `traceparent` vẫn chạy như cũ, chỉ không nối trace. Chạy trên database gate đang chọn (SQLite hay Postgres).
 
@@ -17,11 +17,12 @@ use autoxide_kernel::event::{
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
-use autoxide_kernel::migration::{HelperTable, helper_tables};
+use autoxide_kernel::migration::{Alter, HelperTable, drop_helper_tables, helper_tables};
+
+const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
@@ -128,19 +129,19 @@ impl Module for Emitter {
         let (name, with_trace) = (self.name, self.with_trace);
         Manifest::new(name, "")
             .migrations(move || {
-                if with_trace {
-                    // Chuỗi của module mới: có sẵn bước thêm `traceparent` cho cả hai bảng.
-                    return helper_tables(name, &[HelperTable::Events, HelperTable::Jobs]);
-                }
-                // Module cũ, chưa thêm `telemetry::trace_context_migration`.
-                vec![
-                    autoxide_kernel::event::outbox_migration("m0001_events", name),
-                    autoxide_kernel::event::outbox_actor_migration("m0002_actor", name),
-                    adopt("m0003_tenancy", vec![autoxide_kernel::event::tenant_table(name)]),
-                    autoxide_kernel::event::outbox_access_migration("m0004_access", name),
-                    autoxide_kernel::job::jobs_migration("m0005_jobs", name),
-                    adopt("m0006_tenancy", vec![autoxide_kernel::job::tenant_table(name)]),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_tables",
+                    move |plan| {
+                        helper_tables(plan, name, HELPERS);
+                        if !with_trace {
+                            // Bảng của module dựng trước khi có cột `traceparent`.
+                            for table in [format!("{name}_events"), format!("{name}_jobs")] {
+                                plan.alter_table(Alter::table(&table).drop_column("traceparent"));
+                            }
+                        }
+                    },
+                    move |plan| drop_helper_tables(plan, name, HELPERS),
+                )]
             })
             .events({
                 let name = if self.with_trace { Ping::NAME } else { PlainPing::NAME };

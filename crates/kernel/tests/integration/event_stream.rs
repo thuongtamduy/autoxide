@@ -1,4 +1,4 @@
-//! Stream event thời gian thực bằng SSE (bước 40 P5): chỉ event khai `streamable`, lọc theo
+//! Stream event thời gian thực bằng SSE: chỉ event khai `streamable`, lọc theo
 //! permission, khách và tên; nối lại bằng `Last-Event-ID` không mất event; event commit muộn vẫn tới;
 //! hai máy chủ chung một database; giới hạn kết nối; không bị lớp timeout cắt; đóng khi tắt. Chạy
 //! trên cả SQLite và Postgres.
@@ -72,18 +72,23 @@ impl Module for Notes {
     fn manifest(&self) -> Manifest {
         Manifest::new("notes", "")
             .migrations(|| {
-                vec![
-                    autoxide_kernel::event::outbox_migration("m0001_create_events", "notes"),
-                    autoxide_kernel::event::outbox_actor_migration(
-                        "m0002_add_event_actor",
-                        "notes",
-                    ),
-                    autoxide_kernel::tenancy::migration::adopt(
-                        "m0003_tenancy",
-                        vec![autoxide_kernel::event::tenant_table("notes")],
-                    ),
-                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_create_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
             .permissions([NOTES_READ, SECRETS_READ])
             .events([

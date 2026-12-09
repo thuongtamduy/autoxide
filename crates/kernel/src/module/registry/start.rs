@@ -92,7 +92,7 @@ impl Modules {
             module.started(registered, later);
         }
         apis.fill_later();
-        // Module đang tắt (chế độ "nghỉ", bước 70 P9): chỉ phần dữ liệu cá nhân, sau khi mọi module bật
+        // Module đang tắt (chế độ "nghỉ"): chỉ phần dữ liệu cá nhân, sau khi mọi module bật
         // đã khởi động — chúng chỉ thấy thứ module bật công bố.
         let dormant_started = crate::module::dormant::start(
             &self.dormant,
@@ -143,7 +143,7 @@ impl Modules {
         }
         self.apis = apis;
         self.tenancy = Some(registry.clone());
-        // Sổ điều hướng (bước 51 P1): nhóm trùng phải khai giống hệt, mục không trùng.
+        // Sổ điều hướng: nhóm trùng phải khai giống hệt, mục không trùng.
         let navigation = crate::module::navigation::collect(
             self.modules
                 .iter()
@@ -170,7 +170,7 @@ impl Modules {
                 )
             })
             .collect();
-        // Tên module bật / tắt: tạo khách lúc module tắt thì ghi dấu để gieo bù khi bật lại (bước 70 P9).
+        // Tên module bật / tắt: tạo khách lúc module tắt thì ghi dấu để gieo bù khi bật lại.
         self.seeds.fill(
             seeds,
             samples,
@@ -182,7 +182,7 @@ impl Modules {
             registry.clone(),
             self.migrator().map_err(|error| ModuleError(error.to_string()))?,
         );
-        // Module đang tắt vẫn thuộc vòng đời khách (chế độ "nghỉ", bước 70 P9): khai báo bảng của nó
+        // Module đang tắt vẫn thuộc vòng đời khách (chế độ "nghỉ"): khai báo bảng của nó
         // đi cùng module đang bật.
         let every = || self.modules.iter().chain(&self.dormant);
         let retained = every().flat_map(|module| module.manifest().retained_tables).collect();
@@ -202,7 +202,7 @@ impl Modules {
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
-        // Chính sách tách / gộp (bước 38): bảng thuộc chính module, không khai hai lần.
+        // Chính sách tách / gộp: bảng thuộc chính module, không khai hai lần.
         let mut policies = crate::tenancy::relocate::Policies::collect(
             every().map(|module| (module.name(), module.manifest().relocation)).collect(),
         )

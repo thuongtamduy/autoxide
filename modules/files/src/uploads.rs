@@ -1,4 +1,4 @@
-//! Tải file lớn thẳng lên S3 (bước 40 P4): cấp link ký sẵn, xác nhận, dọn lượt bỏ dở.
+//! Tải file lớn thẳng lên S3: cấp link ký sẵn, xác nhận, dọn lượt bỏ dở.
 //! Khung chung (bảng `files_uploads`, đọc lại object) ở `autoxide_kernel::unstable::upload`; nơi lưu là ổ đĩa
 //! thì không có link — client tải qua `POST /api/v1/files` như cũ.
 //!
@@ -115,7 +115,7 @@ impl FileService {
             .await?
             .ok_or_else(direct_upload_unavailable)?;
 
-        // Hạn mức dung lượng (bước 35): giữ chỗ theo cỡ khai ngay khi cấp link, xác nhận khi xong,
+        // Hạn mức dung lượng: giữ chỗ theo cỡ khai ngay khi cấp link, xác nhận khi xong,
         // trả lại khi lượt bị dọn.
         let reference = storage_reference(id);
         let amount = i64::try_from(input.size).map_err(Error::internal)?;

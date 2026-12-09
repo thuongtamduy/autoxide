@@ -12,7 +12,7 @@ categories.workspace = true
 publish.workspace = true
 
 [features]
-# Lệnh `auth.bench_seed` sinh dữ liệu đo (bước 39 B1); bật qua feature `bench-seed` của `autoxide`.
+# Lệnh `auth.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`.
 # Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ
 # bật cùng feature này.
 bench-seed = ["dep:autoxide-testkit"]

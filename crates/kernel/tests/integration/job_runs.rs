@@ -1,4 +1,4 @@
-//! Job theo dõi được (bước 51 P15): job hỏng hẳn hiện `failed` kèm lỗi; chạy lại cần
+//! Job theo dõi được: job hỏng hẳn hiện `failed` kèm lỗi; chạy lại cần
 //! `kernel.jobs.manage`, ghi event, đưa job về hàng đợi.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -7,12 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{
-    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
-    tenant_table,
+    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
@@ -38,10 +36,23 @@ struct Demo(Arc<Mutex<Option<JobQueue>>>);
 impl Module for Demo {
     fn manifest(&self) -> Manifest {
         Manifest::new("demo", "").migrations(|| {
-            vec![
-                jobs_migration("m0001_create_jobs", "demo"),
-                adopt("m0002_tenancy", vec![tenant_table("demo")]),
-            ]
+            vec![autoxide_testkit::migration(
+                "m0001_create_jobs",
+                |plan| {
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        "demo",
+                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                    );
+                },
+                |plan| {
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        "demo",
+                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                    );
+                },
+            )]
         })
     }
 

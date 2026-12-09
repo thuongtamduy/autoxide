@@ -7,8 +7,6 @@ use uuid::Uuid;
 
 use super::{RelocationKind, RelocationPlan, TenantRelocation};
 use crate::error::Error;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::tenancy::TenantTableRows;
 
 pub(crate) const REQUESTED: &str = "requested";
@@ -134,50 +132,6 @@ pub(crate) fn describe(row: Model, placement: Option<String>) -> Result<TenantRe
         updated_at: row.updated_at,
         finished_at: row.finished_at,
     })
-}
-
-/// The `kernel_relocations` table (control plane; only the control database holds data).
-pub(crate) struct CreateRelocations;
-
-impl crate::migration::Migration for CreateRelocations {
-    fn name(&self) -> &'static str {
-        "m0035_create_relocations"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_relocations")
-                .column(schema::pk_uuid("id"))
-                .column(schema::string_len("kind", 16))
-                .column(schema::string_len("state", 16))
-                .column(schema::uuid("source_tenant_id"))
-                .column(schema::uuid_null("target_tenant_id"))
-                .column(schema::uuid_null("org_id"))
-                .column(schema::uuid_null("placement_id"))
-                .column(schema::text("options"))
-                .column(schema::text_null("plan"))
-                .column(schema::text("tables"))
-                .column(schema::text_null("error"))
-                .column(schema::string_len_null("runner", 64))
-                .column(schema::timestamp_with_time_zone_null("runner_until"))
-                .column(schema::uuid_null("requested_by"))
-                .column(schema::uuid_null("created_by"))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .column(schema::timestamp_with_time_zone("updated_at"))
-                .column(schema::timestamp_with_time_zone_null("finished_at")),
-        );
-        for (name, columns) in [
-            ("kernel_relocations_source_idx", ["source_tenant_id", "state"]),
-            ("kernel_relocations_target_idx", ["target_tenant_id", "state"]),
-            ("kernel_relocations_state_idx", ["state", "created_at"]),
-        ] {
-            plan.create_index((Index::new(name)).on("kernel_relocations", columns));
-        }
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_relocations");
-    }
 }
 
 /// New ID for a run.

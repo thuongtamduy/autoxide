@@ -1,4 +1,4 @@
-//! Lệnh rủi ro phải chờ người duyệt khi AI agent gọi (bước 71 G4).
+//! Lệnh rủi ro phải chờ người duyệt khi AI agent gọi.
 //!
 //! Hai luật, kiểm trên file sinh:
 //!

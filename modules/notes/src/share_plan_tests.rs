@@ -1,4 +1,4 @@
-//! Đo câu con OR của chia sẻ (bước 54 P3, rủi ro còn lại "chưa đo trên SQLite"): danh sách ghi chú của người chỉ thấy
+//! Đo câu con OR của chia sẻ (rủi ro còn lại "chưa đo trên SQLite"): danh sách ghi chú của người chỉ thấy
 //! ghi chú của mình CỘNG ghi chú được chia (`Principal::scope_on`) là một câu `… WHERE (phạm vi) OR id IN (SELECT
 //! object_id FROM kernel_shares WHERE …)`. Trên SQLite, câu con phải dò `kernel_shares` bằng index (không quét cả
 //! bảng), và danh sách trên vài nghìn ghi chú vẫn nhanh. Số đo in ra stderr (`--nocapture`). Chạy trên SQLite và

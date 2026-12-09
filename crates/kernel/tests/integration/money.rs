@@ -1,4 +1,4 @@
-//! Nền cho nghiệp vụ tiền (bước 29) trên database thật — gate chạy file này trên cả SQLite và
+//! Nền cho nghiệp vụ tiền trên database thật — gate chạy file này trên cả SQLite và
 //! Postgres: `Money` lưu thành hai cột, trừ số dư có điều kiện khi nhiều request chạy cùng lúc,
 //! khoá dòng.
 
@@ -227,7 +227,7 @@ async fn khoa_mot_dong_co_dieu_kien() {
     .unwrap();
 }
 
-/// Khoá chia sẻ (bước 36): hai transaction cùng giữ khoá chia sẻ trên một dòng được; khoá độc quyền
+/// Khoá chia sẻ: hai transaction cùng giữ khoá chia sẻ trên một dòng được; khoá độc quyền
 /// phải chờ tới khi bên giữ khoá chia sẻ commit.
 #[tokio::test]
 async fn lock_one_shared_blocks_exclusive_lock() {

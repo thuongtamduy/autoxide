@@ -2,7 +2,6 @@
 //! endpoint đó chỉ nhận event của nhánh, và tạm dừng khi chủ mất tài khoản, quyền hay credential. Endpoint của cả
 //! khách giữ hành vi cũ.
 
-use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -506,56 +505,6 @@ async fn doi_mo_ta_hay_tat_khong_doi_quyen_doc_event() {
         let error =
             service.update(&setup.tenant, &south, endpoint.id, rename, None).await.unwrap_err();
         assert_eq!(error.code(), "webhooks.endpoint_not_found");
-    })
-    .await
-    .unwrap();
-}
-
-/// `m0009`: endpoint đang bật có từ trước (không biết ai tạo, có thể là người chỉ quản lý một nhánh) bị tạm dừng chờ rà
-/// (`review_after_upgrade`); endpoint đã tắt giữ nguyên. Người quản lý cả khách bật lại được.
-#[tokio::test]
-async fn m0009_tam_dung_endpoint_cu_cho_ra_lai() {
-    TestDatabase::run(async |test| {
-        use autoxide_kernel::migration::ModuleMigrations;
-        use autoxide_kernel::unstable::migration::Migrator;
-        let (setup, tree, directory) = tree_setup(test).await;
-        let service = &setup.service;
-        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
-        directory.set(&boss);
-        let on = service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
-        let off = service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
-        let disable = EndpointChanges { disabled: Some(true), ..Default::default() };
-        service.update(&setup.tenant, &boss, off.id, disable, None).await.unwrap();
-
-        // Lùi về ngay trước m0009 rồi chạy lại từ đó.
-        let all = crate::migration::all();
-        let from = all.iter().position(|m| m.name() == "m0009_endpoint_scope").unwrap();
-        let steps = u32::try_from(all.len() - from).unwrap();
-        let migrator = Migrator::new(vec![ModuleMigrations::new("webhooks", all)]).unwrap();
-        migrator.down(&setup.database, "webhooks", steps).await.unwrap();
-        migrator.up(&setup.database).await.unwrap();
-
-        // Quay lui sau khi đã tạm dừng: endpoint bị `up` tạm dừng bật lại (bản cũ không có `paused_reason`), endpoint
-        // người tắt vẫn tắt; rồi chạy lại `up` như trên.
-        migrator.down(&setup.database, "webhooks", steps).await.unwrap();
-        let sql = "SELECT COUNT(*) FROM webhooks_endpoint WHERE disabled_at IS NULL";
-        let enabled: Vec<(i64,)> =
-            autoxide_testkit::all_tenants(&setup.database).read().sql(sql).all().await.unwrap();
-        assert_eq!(enabled, vec![(1,)], "only the endpoint the migration paused is enabled again");
-        migrator.up(&setup.database).await.unwrap();
-
-        let paused = service.get(&setup.tenant, &boss, on.id).await.unwrap();
-        assert!(paused.disabled_at.is_some());
-        assert_eq!(paused.paused_reason.as_deref(), Some("review_after_upgrade"));
-        let still_off = service.get(&setup.tenant, &boss, off.id).await.unwrap();
-        assert!(still_off.disabled_at.is_some());
-        assert_eq!(still_off.paused_reason, None);
-        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, None)).await.unwrap();
-        assert_eq!(sent_to(&setup, on.id).await, 0);
-
-        let enable = EndpointChanges { disabled: Some(false), ..Default::default() };
-        let back = service.update(&setup.tenant, &boss, on.id, enable, None).await.unwrap();
-        assert_eq!((back.disabled_at, back.paused_reason), (None, None));
     })
     .await
     .unwrap();

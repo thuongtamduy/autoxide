@@ -32,8 +32,6 @@ use crate::service::{ALL_EVENTS, Endpoint};
 pub(crate) const OWNER_UNAVAILABLE: &str = "owner_unavailable";
 pub(crate) const PERMISSION_LOST: &str = "permission_lost";
 pub(crate) const CREDENTIAL_REVOKED: &str = "credential_revoked";
-/// Endpoint có từ trước khi endpoint có phạm vi (migration `m0009`): chờ người quản lý cả khách rà rồi bật lại.
-pub(crate) const REVIEW_AFTER_UPGRADE: &str = "review_after_upgrade";
 
 /// Nút của endpoint (`None`: gốc của khách).
 pub(crate) fn node(tenant: &TenantContext, org: Option<Uuid>) -> OrgId {

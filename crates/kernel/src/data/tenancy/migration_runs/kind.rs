@@ -1,64 +1,9 @@
 // Loại lượt của `kernel_migration_runs`: `placements` (migrate các placement — lệnh,
 // API, lúc khởi động), `rollback`, `upgrade` (phần placement của `autoxide upgrade`); kèm phiên bản đi và đến của lượt nâng / lùi.
 
-use crate::migration::schema;
-use crate::migration::{Alter, Plan};
-
 /// Kind of a placement migration run.
 pub(crate) const PLACEMENTS: &str = "placements";
 /// Kind of a rollback run.
 pub(crate) const ROLLBACK: &str = "rollback";
 /// Kind of the placement part of `autoxide upgrade`.
 pub(crate) const UPGRADE: &str = "upgrade";
-
-pub(crate) struct AddMigrationRunKind;
-
-/// `kernel_migration_runs.backup` (where `autoxide upgrade` backed up before migrating, so a rerun names it)
-/// and `kernel_backups.pinned_until` (a scheduled backup an upgrade relies on is kept until then, whatever
-/// `AUTOXIDE_BACKUP_KEEP` says) — step 71 G3.
-pub(crate) struct AddUpgradeRecords;
-
-impl crate::migration::Migration for AddUpgradeRecords {
-    fn name(&self) -> &'static str {
-        "m0045_upgrade_records"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.alter_table(
-            Alter::table("kernel_migration_runs")
-                .add_column(schema::string_len_null("backup", 1024)),
-        );
-        plan.alter_table(
-            Alter::table("kernel_backups")
-                .add_column(schema::timestamp_with_time_zone_null("pinned_until")),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_backups").drop_column("pinned_until"));
-        plan.alter_table(Alter::table("kernel_migration_runs").drop_column("backup"));
-    }
-}
-
-impl crate::migration::Migration for AddMigrationRunKind {
-    fn name(&self) -> &'static str {
-        "m0043_migration_run_kind"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        // Mỗi cột một lệnh ALTER: SQLite chỉ nhận một cột mỗi lệnh.
-        for column in [
-            schema::string_len("kind", 16).default(PLACEMENTS).to_owned(),
-            schema::string_len_null("from_version", 32),
-            schema::string_len_null("to_version", 32),
-        ] {
-            plan.alter_table(Alter::table("kernel_migration_runs").add_column(column));
-        }
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        for column in ["to_version", "from_version", "kind"] {
-            plan.alter_table(Alter::table("kernel_migration_runs").drop_column(column));
-        }
-    }
-}

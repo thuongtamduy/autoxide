@@ -1,4 +1,4 @@
-//! Phân phối dữ liệu khách cha → khách con (bước 38, `tenancy::distribution`) với một module mẫu
+//! Phân phối dữ liệu khách cha → khách con (`tenancy::distribution`) với một module mẫu
 //! khai trong test: khách cha ở database chính, khách con ở database riêng và database chung. Chạy
 //! trên cả SQLite và Postgres.
 
@@ -11,16 +11,14 @@ use std::sync::{Arc, OnceLock};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::tenancy::distribution::{
-    Applied, DistributionApply, DistributionItem, Distributor, Targets, distribution_migration,
+    Applied, DistributionApply, DistributionItem, Distributor, Targets,
 };
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::sea_query::{Alias, Expr, OnConflict, Query};
@@ -132,9 +130,29 @@ impl Module for Samples {
         Manifest::new("samples", "").migrations(|| {
             vec![
                 Box::new(CreateItems),
-                distribution_migration("m0002_distributions", "samples"),
-                jobs_migration("m0003_jobs", "samples"),
-                adopt("m0004_tenancy_jobs", vec![autoxide_kernel::job::tenant_table("samples")]),
+                autoxide_testkit::migration(
+                    "m0002_distributions",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "samples",
+                            &[autoxide_kernel::migration::HelperTable::Jobs],
+                        );
+                        autoxide_kernel::unstable::tenancy::distribution::create_tables(
+                            plan, "samples",
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::unstable::tenancy::distribution::drop_tables(
+                            plan, "samples",
+                        );
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "samples",
+                            &[autoxide_kernel::migration::HelperTable::Jobs],
+                        );
+                    },
+                ),
             ]
         })
     }

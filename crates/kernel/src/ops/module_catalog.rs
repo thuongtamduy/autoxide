@@ -57,21 +57,21 @@ pub(crate) struct ModuleCatalog {
     /// Check steps (`autoxide doctor`) of every module, with the module name: operational alerts
     /// (`GET /kernel/ops/alerts`) rerun them.
     checks: Arc<OnceLock<Vec<(&'static str, crate::doctor::Check)>>>,
-    /// Registry of work-inbox sources (step 51 P2): modules register at startup.
+    /// Registry of work-inbox sources: modules register at startup.
     work: crate::ops::work::WorkSources,
-    /// Registry of cross-module search sources (step 51 P3).
+    /// Registry of cross-module search sources.
     finders: crate::ops::find::FinderSources,
     /// Registry of search-suggestion sources for the website.
     suggestions: crate::ops::suggest::SuggestSources,
-    /// How to test outgoing connections (step 51).
+    /// How to test outgoing connections.
     probes: crate::ops::connections::ConnectionProbes,
-    /// Record kinds that can be shared (step 54 P3).
+    /// Record kinds that can be shared.
     shareables: crate::ops::shares::Shareables,
-    /// Per-record history (step 51 P13), published by the audit-log module; filled after every module has started.
+    /// Per-record history, published by the audit-log module; filled after every module has started.
     history: crate::ops::records::HistorySlot,
-    /// WebSocket signal topics that modules contribute (step 69 P3), filled after every module has started.
+    /// WebSocket signal topics that modules contribute, filled after every module has started.
     signal_topics: crate::event::signals::SignalTopicsSlot,
-    /// The gathered navigation registry (step 51 P1).
+    /// The gathered navigation registry.
     navigation: Arc<OnceLock<crate::module::navigation::NavigationCatalog>>,
 }
 
@@ -300,7 +300,7 @@ pub(crate) struct ModuleEvent {
     #[schema(example = "notes.read")]
     stream_permission: Option<String>,
     /// The event also reaches, without `stream_permission`, the users it names as its audience
-    /// (e.g. the customer and the assigned agent of a conversation).
+    /// (e.g. the end user and the assigned agent of a conversation).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stream_audience: bool,
     /// The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,

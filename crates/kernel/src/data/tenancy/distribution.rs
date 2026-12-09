@@ -1,8 +1,8 @@
-//! Distributing data from a parent tenant to child tenants (step 38): a parent
+//! Distributing data from a parent tenant to child tenants: a parent
 //! tenant (chain, head office) pushes one of its records (catalog, price list…) down to its child tenants,
 //! including child tenants that have their own database.
 //!
-//! 1. The module adds [`distribution_migration`] to its migrations: the table `<module>_distributions` (the
+//! 1. The module creates, with [`create_tables`] in its migration, the table `<module>_distributions` (the
 //!    distribution: which record, which version) and `<module>_distribution_targets` (one row per child
 //!    tenant: applied yet, result). The tables live in the parent tenant's database.
 //! 2. Inside the WRITE transaction of the parent's record, the module calls [`Distributor::publish`]: it
@@ -602,70 +602,50 @@ pub fn target_invalid(tenant: TenantId) -> Error {
     .with_param("tenant", tenant.to_string())
 }
 
-/// Migration that creates the distribution tables `<module>_distributions` and `<module>_distribution_targets`
-/// of `module`, like [`outbox_migration`](crate::event::outbox_migration).
-pub fn distribution_migration(
-    name: &'static str,
-    module: &'static str,
-) -> Box<dyn crate::migration::Migration> {
-    Box::new(DistributionMigration { name, module })
+/// Adds the steps that create the distribution tables `<module>_distributions` and `<module>_distribution_targets` of
+/// `module` to `plan`: call it in the `up` of the module's migration, and [`drop_tables`] in its `down`.
+pub fn create_tables(plan: &mut Plan, module: &str) {
+    let distributions = format!("{module}_distributions");
+    let targets = format!("{module}_distribution_targets");
+    plan.create_table(
+        Table::new(&distributions)
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("record_kind", 64))
+            .column(schema::uuid("record_id"))
+            .column(schema::big_integer("version"))
+            // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
+            .column(schema::text("payload"))
+            .column(schema::uuid_null("created_by"))
+            .column(schema::timestamp_with_time_zone("created_at")),
+    );
+    plan.create_index(
+        Index::unique(format!("{distributions}_record_idx"))
+            .on(&distributions, ["tenant_id", "record_kind", "record_id", "version"]),
+    );
+    plan.create_table(
+        Table::new(&targets)
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("distribution_id"))
+            .column(schema::uuid("target_tenant_id"))
+            .column(schema::string_len("status", 16))
+            .column(schema::uuid_null("applied_record_id"))
+            .column(schema::string_len_null("outcome", 16))
+            .column(schema::integer("attempts"))
+            .column(schema::text_null("last_error"))
+            .column(schema::timestamp_with_time_zone_null("applied_at")),
+    );
+    plan.create_index(
+        Index::unique(format!("{targets}_target_idx"))
+            .on(&targets, ["tenant_id", "distribution_id", "target_tenant_id"]),
+    );
 }
 
-struct DistributionMigration {
-    name: &'static str,
-    module: &'static str,
-}
-
-impl crate::migration::Migration for DistributionMigration {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        let distributions = format!("{}_distributions", self.module);
-        let targets = format!("{}_distribution_targets", self.module);
-        plan.create_table(
-            Table::new(&distributions)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("record_kind", 64))
-                .column(schema::uuid("record_id"))
-                .column(schema::big_integer("version"))
-                // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
-                .column(schema::text("payload"))
-                .column(schema::uuid_null("created_by"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        plan.create_index(
-            Index::unique(format!("{distributions}_record_idx"))
-                .on(&distributions, ["tenant_id", "record_kind", "record_id", "version"]),
-        );
-        plan.create_table(
-            Table::new(&targets)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::uuid("distribution_id"))
-                .column(schema::uuid("target_tenant_id"))
-                .column(schema::string_len("status", 16))
-                .column(schema::uuid_null("applied_record_id"))
-                .column(schema::string_len_null("outcome", 16))
-                .column(schema::integer("attempts"))
-                .column(schema::text_null("last_error"))
-                .column(schema::timestamp_with_time_zone_null("applied_at")),
-        );
-        plan.create_index(
-            Index::unique(format!("{targets}_target_idx"))
-                .on(&targets, ["tenant_id", "distribution_id", "target_tenant_id"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        for table in [
-            format!("{}_distribution_targets", self.module),
-            format!("{}_distributions", self.module),
-        ] {
-            plan.drop_table(&table);
-        }
+/// Adds the steps that drop the distribution tables of `module` to `plan`.
+pub fn drop_tables(plan: &mut Plan, module: &str) {
+    for table in [format!("{module}_distribution_targets"), format!("{module}_distributions")] {
+        plan.drop_table(&table);
     }
 }
 

@@ -1,4 +1,4 @@
-//! Lệnh `autoxide upgrade` (bước 71 G3): nâng database
+//! Lệnh `autoxide upgrade`: nâng database
 //! chính và mọi placement lên bản của binary này trong một lệnh.
 //!
 //! 1. Giữ khoá migration chính (như `migrate up`), đọc trạng thái database chính. Database mới hơn binary: từ chối
@@ -45,8 +45,8 @@ const DEFAULT_PARALLEL: u16 = 2;
 const DEFAULT_MAX_AGE_HOURS: u64 = 24;
 /// `--backup recent`: bản định kỳ được dựa vào được ghim (không bị `AUTOXIDE_BACKUP_KEEP` xoá) chừng này ngày.
 const PIN_DAYS: i64 = 30;
-/// Migration thêm cột `kernel_migration_runs.backup` (đọc lượt nâng cấp dở) và `kernel_backups.pinned_until`.
-const UPGRADE_RECORDS: &str = "kernel/m0045_upgrade_records";
+/// Migration của kernel tạo sổ lượt (`kernel_migration_runs`, đọc lượt nâng cấp dở) và `kernel_backups`.
+const KERNEL_TABLES: &str = "kernel/m0001_create_kernel";
 
 /// Cách sao lưu trước khi migrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -378,7 +378,7 @@ async fn locked(
     // Không đọc được sổ lượt: không biết có lần nâng dở hay không — coi như có (`continues_earlier`), để không bao giờ nêu
     // bản sao lưu của lần chạy này (có thể đã ở bản mới) như bản trước nâng cấp.
     let mut ledger_unreadable = false;
-    let earlier = if applied.iter().any(|name| name == UPGRADE_RECORDS) {
+    let earlier = if applied.iter().any(|name| name == KERNEL_TABLES) {
         match context.placements.unfinished_upgrade(current).await {
             Ok(earlier) => earlier,
             Err(error) => {

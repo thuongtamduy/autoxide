@@ -1,4 +1,4 @@
-//! Cross-module search (step 51 P3, the UI's Ctrl K box): a module declares **search sources** for its record
+//! Cross-module search (the UI's Ctrl K box): a module declares **search sources** for its record
 //! kinds; `GET /api/v1/kernel/find?q=` queries the sources the caller has permission for, each source with a
 //! time limit like the work inbox, and groups results by kind. Matching ignores diacritics
 //! (`autoxide_kernel::unstable::search`): a source searches a precomputed search-key column, like every module's search
@@ -85,7 +85,7 @@ pub struct SearchFilter {
     pub raw: String,
 }
 
-/// Search scope over the organization tree (step 51 P9).
+/// Search scope over the organization tree.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SearchScope {
@@ -98,7 +98,7 @@ pub enum SearchScope {
     Subtree(OrgId),
 }
 
-/// A parsed search-box query (step 51 P9): remaining keywords, kinds (`is:`), filters.
+/// A parsed search-box query: remaining keywords, kinds (`is:`), filters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SearchQuery {
@@ -250,7 +250,7 @@ pub trait FinderSource: Send + Sync {
         false
     }
 
-    /// Filter fields the source understands (step 51 P9), e.g. `status`, `updated`. Default: none.
+    /// Filter fields the source understands, e.g. `status`, `updated`. Default: none.
     fn fields(&self) -> &'static [&'static str] {
         &[]
     }

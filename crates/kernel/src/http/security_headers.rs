@@ -1,4 +1,4 @@
-//! Security headers for every response (step 40 P1).
+//! Security headers for every response.
 //!
 //! This layer sits outside the log layer, inside the request id layer: every response passes through -
 //! including the router's 404, rate limiting's 429, CORS preflight, `/health/*`, `/metrics`, `/mcp`. A header

@@ -2,11 +2,19 @@
 
 [English](COMPATIBILITY.md) · **Tiếng Việt**
 
-Trang này nói bạn dựa vào được gì khi nâng cấp Autoxide, và cái gì có thể đổi. Áp dụng từ bản
-**1.0.0**. Trước 1.0 (`0.x`), một bản minor (`0.18` → `0.19`) được phép phá vỡ mọi hợp đồng dưới
-đây, kể cả HTTP API; mỗi chỗ phá vỡ được ghi ở mục **Changed** hay **Removed** của
-[`CHANGELOG.md`](../CHANGELOG.md) kèm việc cần làm thay thế. Từ 1.0.0 các luật dưới đây áp trọn
-vẹn: không gì trong `/api/v1` bị phá vỡ.
+Trang này nói bạn dựa vào được gì khi nâng cấp Autoxide, và cái gì có thể đổi.
+
+## Phiên bản 0.x
+
+Khi phiên bản còn là `0.x`, Autoxide chưa ổn định: bản nào cũng có thể đổi HTTP API, hợp đồng Rust, migration chưa
+phát hành và cấu hình mà không báo trước. Mọi thay đổi người dùng thấy được ghi ở [`CHANGELOG.md`](../CHANGELOG.md),
+chỗ phá vỡ ở mục **Changed** hay **Removed** kèm việc cần làm thay thế.
+
+Các luật ở phần còn lại của trang là cam kết từ phiên bản chính ổn định đầu tiên (`1.x`). Các phép kiểm giữ chúng
+(`cargo xtask api-diff`, `cargo xtask semver`, `migration-safety`) đã chạy ở mọi thay đổi: khi phiên bản chính còn là
+`0` chúng chỉ báo phá vỡ (log, tóm tắt job CI); từ phiên bản chính `1` trở lên, phá vỡ làm gate đỏ.
+
+## Semantic Versioning
 
 Autoxide đánh số theo [Semantic Versioning](https://semver.org): một số phiên bản chung cho máy chủ,
 các crate Rust và SDK TypeScript.
@@ -27,7 +35,7 @@ module. Mọi thứ khác có thể đổi ở bản minor.
 
 | Hạng | Gồm | Cam kết |
 | ---- | --- | ------- |
-| **Ổn định** | Của core và module official: REST API `/api/v1` và `docs/openapi.json` (kèm phần mở rộng và SDK sinh từ nó), mã lỗi, tool MCP, event và webhook, dòng lệnh (`docs/cli.json`), file sao lưu và file xuất, migration không phá bản đang chạy, [biến cấu hình ổn định](#cấu-hình), và [Rust API ổn định cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major |
+| **Ổn định** | Của core và module official: REST API `/api/v1` và `docs/openapi.json` (kèm phần mở rộng và SDK sinh từ nó), mã lỗi, tool MCP, event và webhook, dòng lệnh (`docs/cli.json`), file sao lưu và file xuất, migration không phá bản đang chạy, [biến cấu hình ổn định](#cấu-hình), và [Rust API ổn định cho module](#rust-api-cho-module) | Semantic Versioning từ `1.x`: chỉ phá vỡ ở bản major |
 | **Thử nghiệm** | Module thử nghiệm (hiện không module nào đi kèm core; xem [`docs/MODULES.vi.md`](MODULES.vi.md)), operation / tool / event gắn experimental, GraphQL | Đổi được ở bản minor; mọi thay đổi có trong changelog |
 | **Không ổn định** | Phần còn lại của kernel và testkit (`autoxide_kernel::unstable::…`), `api` Rust của mọi module, biến cấu hình nâng cao | Đổi được ở bản minor; thay đổi người dùng thấy có trong changelog |
 | **Nội bộ** | Crate `autoxide-host`, bảng database, dòng log, chữ cho người đọc | Không cam kết |
@@ -54,8 +62,8 @@ Hợp đồng là `docs/openapi.json`, phục vụ ở `/api/v1/openapi.json`.
   coi giá trị enum lạ là "khác".
 - `/api/v2` (nếu có) chỉ xuất hiện ở bản major, và `/api/v1` vẫn chạy song song ít nhất thêm một bản
   major nữa.
-- `cargo xtask api-diff` trong gate so mọi thay đổi với bản phát hành trước và đỏ khi có phá vỡ. Trước
-  1.0 chỉ báo (log, tóm tắt job CI); tự đỏ lại khi phiên bản của workspace tới `1.0.0`.
+- `cargo xtask api-diff` trong gate so mọi thay đổi với bản phát hành trước và đỏ khi có phá vỡ (ở
+  `0.x` chỉ báo, xem [Phiên bản 0.x](#phiên-bản-0x)).
 
 ### Mã lỗi
 
@@ -146,7 +154,7 @@ gửi tên ở trường `type`.
   thành tuỳ chọn hay đổi kiểu.
 - `cargo xtask api-diff` so `docs/events.json` và phần `webhooks` với bản phát hành trước: bỏ event (kể cả đã khai
   sắp bỏ), đổi phạm vi, đổi payload trái luật trên, bỏ schema payload, bỏ hay đổi kiểu trường của thân webhook, hay bỏ
-  header là phá vỡ. Trước 1.0 chỉ báo; từ 1.0 phá vỡ làm gate đỏ.
+  header là phá vỡ (ở `0.x` chỉ báo).
 - Mọi event của kernel và của module core, official có schema payload. Event của module thử nghiệm còn có thể có
   `payload: null` (trường bên trong chưa có hợp đồng), và đổi payload của event thử nghiệm chỉ là cảnh báo.
 
@@ -184,8 +192,8 @@ nhận giá trị không, các giá trị nhận được, giá trị mặc đ�
   cho `upgrade` (xong trừ vài database của khách) và `64` cho `task` (sai tên lệnh hay tham số). Mã thoát
   giữ nguyên nghĩa.
 - Lệnh và tuỳ chọn ẩn, chữ của `--help` và mọi chữ in ra cho người đọc có thể đổi.
-- `cargo xtask api-diff` so `docs/cli.json` với bản phát hành trước như với HTTP API: trước 1.0 chỉ báo
-  phá vỡ; từ 1.0 phá vỡ làm gate đỏ.
+- `cargo xtask api-diff` so `docs/cli.json` với bản phát hành trước như với HTTP API (ở `0.x` chỉ báo
+  phá vỡ).
 
 ### File sao lưu và file xuất dữ liệu
 
@@ -222,11 +230,11 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 | `autoxide_kernel::error` | `Error` và các hàm tạo |
 | `autoxide_kernel::access` | `Principal` (và `PrincipalSnapshot`), `Permission`, `Risk` và các kiểu phạm vi dùng khi kiểm permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, hàm tổng hợp (`count`, `sum`…), các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` và thứ chúng trả, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, nâng cấp dữ liệu (`DataUpgrade`, `UpgradeContext`) |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, nâng cấp dữ liệu (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, derive `Schema`, `Params`, `Validate`, `ValidJson`, các extractor (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) và kiểu trả (`NoContent`, `Download`, `Redirect`, `Queued`) |
-| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | khai tool, prompt, resource (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
@@ -238,9 +246,8 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 
 Mọi thứ công khai khác của `autoxide-kernel` và `autoxide-testkit` là **không ổn định**, và `api` Rust
 của mọi crate module (kể cả core và official) không phải hợp đồng: dùng module qua REST API, tool MCP và
-event của nó. Trước 1.0, các mục không ổn định chuyển vào `autoxide_kernel::unstable::…` (xem
-[Các hạng hợp đồng](#các-hạng-hợp-đồng-của-rust-api)); tới lúc đó, bảng trên là cam kết, dù hôm nay mục
-nằm ở đường nào.
+event của nó. Các mục không ổn định đang chuyển vào `autoxide_kernel::unstable::…` (xem
+[Các hạng hợp đồng](#các-hạng-hợp-đồng-của-rust-api)); bảng trên là cam kết, dù hôm nay mục nằm ở đường nào.
 
 Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo/reference/semver.html):
 
@@ -252,8 +259,8 @@ Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo
   `StartContext` (xem [Khai báo module](MODULE_GUIDE.vi.md#khai-báo-module)), nên module sẵn có biên dịch
   được mà không phải sửa.
 - `cargo-semver-checks` so `autoxide-kernel`, `autoxide-testkit` và `autoxide` với bản phát hành trước ở mọi pull
-  request chạm vào chúng và ở mọi pull request phát hành; từ 1.0, phá vỡ ở các đường trong danh sách thì kiểm tra đỏ
-  (mục ngoài danh sách nằm ngoài cam kết).
+  request chạm vào chúng và ở mọi pull request phát hành; phá vỡ ở các đường trong danh sách thì kiểm tra đỏ (ở `0.x` chỉ
+  báo; mục ngoài danh sách nằm ngoài cam kết).
 - Thư viện bên thứ ba ra phiên bản lớn mới **không** buộc Autoxide ra bản major, và không buộc
   module phải sửa code. Module chạm database, HTTP, OpenAPI, kiểm đầu vào, migration và thời gian qua
   các lớp riêng của kernel (`autoxide_kernel::db`, `http`, `migration`, `time`…), và phần công khai
@@ -264,9 +271,8 @@ Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo
   hiện trong hợp đồng; một trong số đó lên phiên bản lớn mới (hiếm: `serde` 2) là thay đổi thư viện
   duy nhất tính là phá vỡ. Bảng ở
   [`docs/MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md#độ-ổn-định-của-hợp-đồng-module).
-- Tới 1.0, các module đang được chuyển sang các lớp đó và đường cũ vẫn còn; `cargo xtask check` (và
-  `cargo autoxide check` cho module ở repo riêng) chặn module phụ thuộc thẳng vào thư viện kernel đã bọc, trừ
-  các module còn trong danh sách chờ chuyển. 1.0 chỉ phát hành khi mọi module đã chuyển xong.
+- `cargo xtask check` (và `cargo autoxide check` cho module ở repo riêng) chặn module phụ thuộc thẳng vào thư viện
+  kernel đã bọc, trừ các module còn trong danh sách chờ chuyển (`xtask/library-baseline.txt`, chỉ giảm).
 - Phiên bản Rust tối thiểu theo bản Rust ổn định gần đây (`rust-toolchain.toml`). Nâng nó chỉ ở bản
   minor, không bao giờ ở bản patch, và có ghi trong changelog.
 
@@ -276,15 +282,15 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 
 | Hạng | Ở đâu | Cam kết |
 | ---- | ----- | ------- |
-| **Ổn định** | Các mục liệt kê ở [Rust API cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
+| **Ổn định** | Các mục liệt kê ở [Rust API cho module](#rust-api-cho-module) | Semantic Versioning từ `1.x`: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
 | **Không ổn định** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định): mọi mục công khai khác của kernel và testkit | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
 | **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: sao lưu và khôi phục, cấu hình log / trace của binary và `.env.example` sinh ra, chọn module cho một tiến trình, chép dữ liệu giữa các database, khoá và rollback migration, quản lý placement cùng migration và nâng cấp của chúng, phục vụ app HTTP). Bảy phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật (cùng testkit, qua feature `testing`, cho riêng nó) | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
 Hạng không ổn định gồm hợp đồng của bộ nối nhà cung cấp (`sms`, `push`), tính năng chưa chốt hình dạng (`sync`,
 các công cụ vận hành `find`, `suggest`, `work`, `connections`, `approvals`) và
 (mọi phần đa khách ngoài danh sách ổn định — `unstable::tenancy`: quản trị khách và trạng thái khách, `DEFAULT_TENANT`, placement, `DatabaseRegistry`, tách / gộp khách (`Relocation`), thiết lập theo cây tổ chức, `SiteLinks`, sandbox, phân phối, dời khách, tên miền, site, link token; `TenantDirectory` — cửa sang khách khác, xem [Cách ly khách](#cách-ly-khách-trong-rust-api); của hợp đồng module — `unstable::module`: sổ `Modules`, phần cấu hình client, `navigation`; của cấu hình — `unstable::config`: `Config` của kernel, `ConfigSource`, lỗi cấu hình và kiểu giá trị như `IpRange`) và các dịch vụ dùng chung chưa chốt hình dạng: `accounts`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `task`, `doctor` và các giá trị dùng chung `template`, `email`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`). Của `http`, `access` và `mcp` chỉ phần ở bảng trên là ổn định: `unstable::http` giữ phần dựng app (`build`, `Extras`, `AppRouter`, `lint`), header cache và tải xuống, upload, thân thô và webhook; `unstable::access` giữ danh mục permission, dual control, `Authenticator` mà module đăng nhập công bố, truy cập OAuth, step-up và chia sẻ; `unstable::mcp` giữ tool chạy nền và tool cũ. Phần phục vụ app (`serve`, route health) là nội bộ (`autoxide_host::http`). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Chính danh sách ổn định là
-[`xtask/stable-surface.txt`](../xtask/stable-surface.txt); trước 1.0 mọi mục công khai khác ngoài danh sách đó cũng chuyển
-sang hạng thử nghiệm. Đưa một mục lên hạng ổn định là một quyết
+[`xtask/stable-surface.txt`](../xtask/stable-surface.txt); mọi mục công khai khác ngoài danh sách đó cũng đang chuyển
+sang hạng thử nghiệm (phần còn lại ở `xtask/stable-surface-baseline.txt`, chỉ giảm). Đưa một mục lên hạng ổn định là một quyết
 định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
 thử nghiệm khai qua `Manifest::unstable`.
 
@@ -317,7 +323,7 @@ Rust `api` của crate module không thuộc cam kết.
 Enum và struct công khai của hạng ổn định có thể còn lớn thêm mang `#[non_exhaustive]` (dựng struct bằng hàm dựng, thêm
 nhánh `_ =>` khi `match` enum); thêm biến thể hay trường cho chúng không phải phá vỡ. Hiện đã làm cho hợp đồng module
 (`Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `Manifest` không có trường công khai) và một số kiểu
-vận hành; phần còn lại của hạng ổn định được gắn, kèm phép kiểm trong `cargo xtask check`, trước 1.0.
+vận hành; phần còn lại của hạng ổn định chưa gắn, sẽ gắn kèm phép kiểm trong `cargo xtask check`.
 
 #### Cách ly khách trong Rust API
 
@@ -346,17 +352,17 @@ module bật `unstable`. Module tự khai một `Setting` trùng tên biến c�
 việc cố ý, ngoài điều được hứa ở đây. `cargo autoxide check` build từng module một mình
 (`cargo check --lib`), nên module dùng các mục đó sẽ hỏng cả khi workspace bật feature cho test.
 
-Còn mở trước 1.0 (đang làm, xong thì các dòng này bỏ đi): `unstable::tenancy::DatabaseRegistry` và
+Còn mở (đang làm, xong thì các dòng này bỏ đi): `unstable::tenancy::DatabaseRegistry` và
 `DormantContext::tenancy()` còn trao cả sổ khách, `ControlPlane::all_tenants_in` và `JobContext::database` còn chạm database
 thô (và `unstable::throttle::Throttle::purge` còn nhận nó), `ControlPlane::all_tenants`, `JobContext::all_tenants` và
 `UpgradeContext::all_tenants` còn nhận lý do tự do thay vì `CrossTenant` đã khai (`sweep_all_tenants` của mỗi bên đã
 nhận), và `unstable::tenancy::resolve_link_token` còn nhận cả sổ khách (`TenantDirectory::resolve_link_token` nhận lý do
-đã khai). Code mới dùng `TenantDirectory`; phần còn lại rời API cho module trước 1.0.
+đã khai). Code mới dùng `TenantDirectory`; phần còn lại đang rời API cho module.
 
 **Điều này không hứa.** Các luật trên giữ module không chạm dữ liệu khách khác do sơ ý, và làm việc cố ý xuyên khách hiện
 rõ (lời gọi có tên, lý do đã khai, số đo, danh sách được rà ở mỗi thay đổi). Chúng không phải sandbox: module chạy trong
 tiến trình máy chủ với quyền của máy chủ, nên module viết ra để phá vẫn đi vòng được (đọc biến môi trường của tiến trình,
-tự mở kết nối). Chỉ chạy module bạn tin. Chạy mã không tin cậy trong vùng cách ly là plugin WebAssembly, dự kiến sau 1.0.
+tự mở kết nối). Chỉ chạy module bạn tin. Chưa hỗ trợ chạy mã không tin cậy trong vùng cách ly.
 
 ### SDK TypeScript và Python
 
@@ -486,7 +492,7 @@ Mỗi bản phát hành kèm hai danh sách những gì nằm bên trong:
 
 ## Hỗ trợ
 
-Từ 1.0 mỗi phiên bản major có hỗ trợ dài hạn:
+Từ phiên bản chính ổn định đầu tiên (`1.x`), mỗi phiên bản major có hỗ trợ dài hạn:
 
 - Bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi bản minor kế tiếp ra; khi có
   bản major mới, bản minor cuối của major trước nhận vá bảo mật **6 tháng**. Bản cũ hơn không được vá. Bảng ở

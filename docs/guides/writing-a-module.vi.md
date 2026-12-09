@@ -8,7 +8,7 @@ Hướng dẫn này đi từ một thư mục trống tới một module chạy 
 
 ## Bạn cần gì
 
-- Rust 1.99 trở lên, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file `rust-toolchain.toml` của nó) hoặc mới hơn; `rustup update stable` là đủ. Cài lệnh `cargo autoxide` từ tag cần một bản phát hành đã chứa nó (`v0.21.0` chưa có): xem [Bắt đầu](../GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
+- Rust 1.99 trở lên, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file `rust-toolchain.toml` của nó) hoặc mới hơn; `rustup update stable` là đủ. Cài lệnh `cargo autoxide` từ tag cần một bản phát hành đã chứa nó: xem [Bắt đầu](../GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
 - Với SQLite thì không cần gì thêm. Để chạy test trên PostgreSQL: một máy chủ PostgreSQL 16 trở lên và một người dùng được phép `CREATE DATABASE` (ví dụ `docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine`).
 
 ## 1. Workspace
@@ -148,20 +148,26 @@ impl Module for BookmarksModule {
 Những luật quan trọng nhất, mỗi luật có trong file ví dụ nêu tên:
 
 - **Bảng** (`migration/`, `entity.rs`): tên `bookmarks_…`; ID là UUIDv7 sinh trong ứng dụng; bảng giữ dữ liệu của khách hàng có cột `tenant_id`, và mọi khoá, mọi index bắt đầu bằng cột đó; không foreign key sang bảng của module khác — chỉ giữ ID. Migration cài `autoxide_kernel::migration::Migration`: `up` và `down` chỉ ghi các bước vào một `Plan` (bảng, index, cột bằng schema builder, không viết SQL, để một migration chạy được trên cả hai database; bước dữ liệu là một `DataStep`), và cái nào cũng có `down`. Migration đã phát hành thì không sửa: thêm cái mới.
-- **Bảng phụ trợ** (`migration/mod.rs`): `Outbox::record` cần bảng `bookmarks_events`, job queue cần bảng `bookmarks_jobs`. Đừng tự viết — kernel định nghĩa chúng, và một lời gọi thêm cả hai ở dạng hiện tại, sau migration của chính bạn:
+- **Bảng phụ trợ** (`migration/m0001_create_bookmark.rs`): `Outbox::record` cần bảng `bookmarks_events`, job queue cần bảng `bookmarks_jobs`. Đừng tự viết — kernel định nghĩa chúng, và một lời gọi trong migration của bạn tạo cả hai ở dạng hiện tại:
 
   ```rust
-  use autoxide_kernel::migration::{HelperTable, Migration, helper_tables};
+  use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 
-  pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-      let mut migrations: Vec<Box<dyn Migration>> =
-          vec![Box::new(m0001_create_bookmark::Migration)];
-      migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
-      migrations
+  const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+
+  // in `m0001_create_bookmark.rs`:
+  fn up(&self, plan: &mut Plan) {
+      // … the module's own tables …
+      helper_tables(plan, "bookmarks", HELPERS);
+  }
+
+  fn down(&self, plan: &mut Plan) {
+      drop_helper_tables(plan, "bookmarks", HELPERS);
+      plan.drop_table("bookmarks_bookmark");
   }
   ```
 
-  Chỉ xin thứ module dùng (`&[HelperTable::Events]` cho module không có job). Mỗi bảng phụ trợ là một chuỗi migration riêng, tên cố định, nên bảng cần thêm về sau là một lời gọi nữa **ở cuối** danh sách, không bao giờ sửa lời gọi trước. Module chính thức của core giữ danh sách từng bước cũ của mình, vì các tên đó đã ghi trong database đang chạy.
+  Chỉ xin thứ module dùng (`&[HelperTable::Events]` cho module không có job). Bảng cần thêm sau một bản phát hành là một migration mới gọi `helper_tables` với đúng bảng đó, không bao giờ sửa migration đã phát hành.
 - **Logic ở service** (`service.rs`): mọi hàm nhận `TenantContext` của khách, đọc qua `tenant.db().read()` và ghi trong một transaction `tenant.db().begin_write()` ngắn; các handle này tự lọc mọi truy vấn theo khách, module không tự viết bộ lọc `tenant_id`. Lệnh ghi lưu event của nó trong cùng transaction (`Outbox::record`).
 - **Handler và tool chỉ gọi service** (`http.rs`, `tools.rs`): lấy dữ liệu vào (`ValidJson<T>`), kiểm permission (`principal.require(&BOOKMARKS_WRITE)?`), gọi một hàm của service, trả `Data<T>`, `Page<T>` hoặc `Created<T>`. Route đăng ký bằng `routes!` để có mặt trong tài liệu OpenAPI; dòng `///` và `description` của từng response được chép vào đó, nên viết bằng tiếng Anh cho người gọi API.
 - **Lỗi** mang một `code` ổn định có tiền tố module (`bookmarks.url_taken`) và câu tiếng Anh; câu tiếng Việt nằm dưới cùng mã đó trong `locales/vi.json`.
@@ -324,7 +330,7 @@ Hướng dẫn đầy đủ, kèm lỗi biên dịch hay gặp và cách sửa, 
 2. Đổi tag trong `Cargo.toml` của workspace (cả ba crate của core) rồi build: cargo cập nhật `Cargo.lock` cho các crate của core. Chạy test trên cả hai database.
 3. Trên từng máy chủ: `acme migrate up`, rồi khởi động binary mới — như với máy chủ chính thức ([`docs/DEPLOY.vi.md`](../DEPLOY.vi.md)).
 
-Điều core cam kết: khi phiên bản còn `0.x`, thay đổi phá vỡ hợp đồng module chỉ đến ở bản minor (`0.17` → `0.18`), không bao giờ ở bản patch; thứ sắp bỏ được đánh dấu `#[deprecated]` ít nhất một bản minor trước; hợp đồng module chỉ lớn thêm bằng hàm builder mới của `Manifest` và hàm đăng ký mới của `StartContext`. Từ `1.0` hợp đồng theo Semantic Versioning. Bản đầy đủ ở [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md), mục "Độ ổn định của hợp đồng module".
+Điều core cam kết: khi phiên bản còn `0.x`, hợp đồng module có thể phá vỡ ở bất kỳ bản nào, và mỗi chỗ phá vỡ đều ghi trong changelog; hợp đồng module lớn thêm bằng hàm builder mới của `Manifest` và hàm đăng ký mới của `StartContext`. Từ phiên bản chính ổn định đầu tiên (`1.x`) hợp đồng theo Semantic Versioning, và thứ sắp bỏ được đánh dấu `#[deprecated]` ít nhất một bản minor trước. Bản đầy đủ ở [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md), mục "Độ ổn định của hợp đồng module".
 
 Các crate của core chưa có trên crates.io; cho tới khi có, git tag là cách phụ thuộc vào chúng.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sinh bộ dữ liệu cỡ thật cho bài đo (bước 39 B1). CHỈ dùng cho database đo, không bao giờ cho
+# Sinh bộ dữ liệu cỡ thật cho bài đo. CHỈ dùng cho database đo, không bao giờ cho
 # dữ liệu thật: các lệnh từ chối chạy khi khách đã có dữ liệu.
 #
 #   scripts/bench-seed.sh small     # 1/100: 50 người dùng

@@ -1,5 +1,5 @@
 //! Lệnh `autoxide healthcheck`: hỏi chính máy chủ đang chạy trên máy này có khoẻ không, để dùng làm `HEALTHCHECK` của image
-//! (image không có shell, `curl` hay `wget`) và làm healthcheck của compose (G7).
+//! (image không có shell, `curl` hay `wget`) và làm healthcheck của compose.
 //!
 //! Chỉ dùng thư viện chuẩn: mở một kết nối TCP tới địa chỉ `AUTOXIDE_HTTP_ADDRESS` (địa chỉ "nghe mọi nơi" `0.0.0.0` /
 //! `[::]` đổi thành loopback cùng họ địa chỉ), gửi một request HTTP/1.1 tới `/health/ready` (hay `/health/live`) rồi đọc dòng

@@ -4,10 +4,52 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::{Manifest, Module};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
+
+/// Module mẫu `lag`: hai migration; test làm placement chậm migration thứ hai (xoá index và dòng lịch sử của nó).
+struct Lag;
+
+/// Migration thứ hai của `lag`, như `<module>/<tên>` trong kết quả của API.
+const LAGGING: &str = "lag/m0002_add_index";
+
+impl Module for Lag {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("lag", "").migrations(|| {
+            vec![
+                autoxide_testkit::migration(
+                    "m0001_create_items",
+                    |plan| {
+                        plan.create_table(
+                            Table::new("lag_items")
+                                .column(schema::uuid("tenant_id"))
+                                .column(schema::pk_uuid("id"))
+                                .column(schema::string_len("name", 64)),
+                        );
+                    },
+                    |plan| {
+                        plan.drop_table("lag_items");
+                    },
+                ),
+                autoxide_testkit::migration(
+                    "m0002_add_index",
+                    |plan| {
+                        plan.create_index(
+                            Index::new("lag_items_name_idx").on("lag_items", ["tenant_id", "name"]),
+                        );
+                    },
+                    |plan| {
+                        plan.drop_index("lag_items_name_idx", "lag_items");
+                    },
+                ),
+            ]
+        })
+    }
+}
 
 async fn call(
     app: &TestApp,
@@ -30,6 +72,7 @@ async fn migrate_placement_bang_api() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant_dedicated("solo")
+            .module(Lag)
             .user("ops", 1, &["kernel.tenants.operate"])
             .user("reader", 2, &["kernel.tenants.read"])
             .build()
@@ -40,8 +83,8 @@ async fn migrate_placement_bang_api() {
         let write = solo.database().write();
         let backend = write.get_database_backend();
         for sql in [
-            "DROP INDEX kernel_job_runs_finished_sweep_idx",
-            "DELETE FROM kernel_migrations WHERE version = 'k0012_job_run_finished_index'",
+            "DROP INDEX lag_items_name_idx",
+            "DELETE FROM lag_migrations WHERE version = 'm0002_add_index'",
         ] {
             write
                 .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
@@ -61,7 +104,7 @@ async fn migrate_placement_bang_api() {
         assert_eq!(status, StatusCode::OK, "{dry}");
         let pending = dry["data"]["pending"].as_array().unwrap();
         assert_eq!(pending.len(), 1, "{dry}");
-        assert_eq!(pending[0]["migrations"], json!(["kernel/k0012_job_run_finished_index"]));
+        assert_eq!(pending[0]["migrations"], json!([LAGGING]));
         let (_, again) =
             call(&app, Method::POST, "/placements/migrations", "ops", Some(body)).await;
         assert_eq!(again["data"]["pending"], dry["data"]["pending"], "chạy thử không đổi gì");
@@ -110,10 +153,7 @@ async fn migrate_placement_bang_api() {
             call(&app, Method::GET, &format!("/placements/migrations/{id}"), "ops", None).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         assert_eq!(done["data"]["status"], "done", "{done}");
-        assert_eq!(
-            done["data"]["applied"][0]["migrations"],
-            json!(["kernel/k0012_job_run_finished_index"])
-        );
+        assert_eq!(done["data"]["applied"][0]["migrations"], json!([LAGGING]));
         let (_, listed) = call(&app, Method::GET, "/placements/migrations", "ops", None).await;
         assert_eq!(listed["data"][0]["id"], id);
         // Index đã có lại; chạy thử không còn gì chờ.
@@ -153,6 +193,7 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
         let app = TestApp::builder(test)
             .tenant_dedicated("alpha")
             .tenant_dedicated("beta")
+            .module(Lag)
             .user("ops", 1, &["kernel.tenants.operate"])
             .build()
             .await
@@ -160,11 +201,10 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
         // alpha: chỉ xoá dòng lịch sử — chạy lại migration thì index đã có, hỏng. beta: thiếu thật.
         let alpha = app.tenant("alpha").await.unwrap();
         let beta = app.tenant("beta").await.unwrap();
-        let forget = "DELETE FROM kernel_migrations WHERE version = 'k0012_job_run_finished_index'";
-        for (tenant, sqls) in [
-            (&alpha, vec![forget]),
-            (&beta, vec!["DROP INDEX kernel_job_runs_finished_sweep_idx", forget]),
-        ] {
+        let forget = "DELETE FROM lag_migrations WHERE version = 'm0002_add_index'";
+        for (tenant, sqls) in
+            [(&alpha, vec![forget]), (&beta, vec!["DROP INDEX lag_items_name_idx", forget])]
+        {
             let write = tenant.database().write();
             let backend = write.get_database_backend();
             for sql in sqls {
@@ -191,7 +231,7 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
         assert_eq!(done["data"]["status"], "failed", "{done}");
         let applied = done["data"]["applied"].as_array().unwrap();
         assert_eq!(applied.len(), 1, "{done}");
-        assert_eq!(applied[0]["migrations"], json!(["kernel/k0012_job_run_finished_index"]));
+        assert_eq!(applied[0]["migrations"], json!([LAGGING]));
         let error = done["data"]["error"].as_str().unwrap();
         assert!(error.contains("placement `alpha"), "{error}");
         assert!(!error.contains(applied[0]["placement"].as_str().unwrap()), "{error}");
@@ -208,13 +248,14 @@ async fn job_api_va_lenh_cung_luc_va_luot_bo_do() {
         let app = TestApp::builder(test)
             .tenant_dedicated("alpha")
             .tenant_dedicated("beta")
+            .module(Lag)
             .user("ops", 1, &["kernel.tenants.operate"])
             .build()
             .await
             .unwrap();
         let forget = [
-            "DROP INDEX kernel_job_runs_finished_sweep_idx",
-            "DELETE FROM kernel_migrations WHERE version = 'k0012_job_run_finished_index'",
+            "DROP INDEX lag_items_name_idx",
+            "DELETE FROM lag_migrations WHERE version = 'm0002_add_index'",
         ];
         for slug in ["alpha", "beta"] {
             let tenant = app.tenant(slug).await.unwrap();

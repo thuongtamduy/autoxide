@@ -354,7 +354,7 @@ mod tests {
         assert_eq!((problems[0].field.as_str(), problems[0].code.as_str()), ("reply_to", "email"));
     }
 
-    // Property test (đặc tả 31 B3): chuỗi bất kỳ, kể cả Unicode lạ; độ dài đếm theo byte.
+    // Property test: chuỗi bất kỳ, kể cả Unicode lạ; độ dài đếm theo byte.
     proptest::proptest! {
         #[test]
         fn email_bat_bien(raw in "\\PC{0,80}|[a-zA-Z0-9._%+-]{1,70}@[a-z0-9-]{1,70}(\\.[a-z0-9-]{1,70}){1,3}") {

@@ -1,4 +1,4 @@
-//! Nâng quyền đúng lúc và tài khoản khẩn cấp (bước 54 P6): luật kích hoạt của role, lần kích hoạt của người gọi,
+//! Nâng quyền đúng lúc và tài khoản khẩn cấp: luật kích hoạt của role, lần kích hoạt của người gọi,
 //! danh sách cho quản trị. Không có tool MCP cho việc kích hoạt và đánh dấu khẩn cấp: cả hai đòi xác nhận lại danh
 //! tính trong phiên đăng nhập.
 

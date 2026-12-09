@@ -1,4 +1,4 @@
-//! The parent-child chain of tenants (step 34): ancestors and descendants of a tenant in the register. Moved out
+//! The parent-child chain of tenants: ancestors and descendants of a tenant in the register. Moved out
 //! of `registry.rs` unchanged (split by responsibility).
 
 use super::*;
@@ -16,7 +16,7 @@ pub struct ChildTenant {
 }
 
 impl DatabaseRegistry {
-    /// The ancestor tenants of tenant `id` (the parent-child tenant chain, step 34): the parent first, up to
+    /// The ancestor tenants of tenant `id` (the parent-child tenant chain): the parent first, up to
     /// the root tenant of the chain. Empty when there is no parent or no such tenant. Read at the control
     /// database, one statement per level (short chains); stops at 16 levels so corrupt data cannot loop
     /// forever.

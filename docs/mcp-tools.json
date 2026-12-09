@@ -8769,7 +8769,7 @@
                 ]
               },
               "stream_audience": {
-                "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the customer and the assigned agent of a conversation).",
+                "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the end user and the assigned agent of a conversation).",
                 "type": "boolean"
               },
               "stream_permission": {
@@ -10481,7 +10481,7 @@
                 ]
               },
               "stream_audience": {
-                "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the customer and the assigned agent of a conversation).",
+                "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the end user and the assigned agent of a conversation).",
                 "type": "boolean"
               },
               "stream_permission": {

@@ -180,7 +180,7 @@ impl Manifest {
         &self.translations
     }
 
-    /// The module's tier (step 70 P3): `Official` (default) runs when the installer chooses nothing;
+    /// The module's tier: `Official` (default) runs when the installer chooses nothing;
     /// `Experimental` - API and tables may still change - runs only when explicitly enabled in `AUTOXIDE_MODULES`.
     /// An official module may depend only on official modules.
     pub fn stability(mut self, stability: Stability) -> Self {
@@ -248,7 +248,7 @@ impl Manifest {
         self
     }
 
-    /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
+    /// Settings inherited down the organization tree, named `<module>.<name>`.
     #[autoxide_macros::unstable_pub]
     pub fn org_settings(
         mut self,
@@ -275,7 +275,7 @@ impl Manifest {
         self
     }
 
-    /// The kinds of personal data the module holds and how long each is kept (step 37). The manifest is
+    /// The kinds of personal data the module holds and how long each is kept. The manifest is
     /// read again after `configure`, so periods may come from the module's configuration.
     pub fn retention(
         mut self,
@@ -285,7 +285,7 @@ impl Manifest {
         self
     }
 
-    /// Control-plane tables (step 33): shared across the platform, living only in the control database.
+    /// Control-plane tables: shared across the platform, living only in the control database.
     /// Every other table of the module is tenant-level and must have `tenant_id`.
     pub fn control_plane_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.control_plane_tables.extend(tables);
@@ -304,7 +304,7 @@ impl Manifest {
         self
     }
 
-    /// Plan-based on / off features (`<module>.<name>`, step 35).
+    /// Plan-based on / off features (`<module>.<name>`).
     #[cfg(feature = "unstable")]
     pub fn features(
         mut self,
@@ -314,7 +314,7 @@ impl Manifest {
         self
     }
 
-    /// Plan-based quotas (`<module>.<name>`, step 35). A real counter for a quota is registered at start with
+    /// Plan-based quotas (`<module>.<name>`). A real counter for a quota is registered at start with
     /// [`StartContext::usage_counter`](super::StartContext::usage_counter).
     #[cfg(feature = "unstable")]
     pub fn limits(mut self, limits: impl IntoIterator<Item = crate::entitlement::Limit>) -> Self {
@@ -337,7 +337,7 @@ impl Manifest {
         self
     }
 
-    /// Pairs of permissions one person should not hold together (separation of duties, step 54 P7). Every permission
+    /// Pairs of permissions one person should not hold together (separation of duties). Every permission
     /// named must exist (of any module). Saving a role that holds both is allowed but warned about.
     #[autoxide_macros::unstable_pub]
     pub fn conflicts(
@@ -348,7 +348,7 @@ impl Manifest {
         self
     }
 
-    /// Commands that need a second person (maker-checker, step 54 P7), named `<module>.<name>`; the module calls
+    /// Commands that need a second person (maker-checker), named `<module>.<name>`; the module calls
     /// `autoxide_kernel::unstable::approvals::second_person` where the command runs.
     #[autoxide_macros::unstable_pub]
     pub fn dual_control(
@@ -359,7 +359,7 @@ impl Manifest {
         self
     }
 
-    /// The events the module emits. A module with events adds `event::outbox_migration` to its migrations and
+    /// The events the module emits. A module with events creates its `<module>_events` table (`migration::helper_tables`) and
     /// records events with the `Outbox` from [`StartContext::kernel`](super::StartContext::kernel).
     pub fn events(mut self, events: impl IntoIterator<Item = EventInfo>) -> Self {
         self.events.extend(events);
@@ -402,7 +402,7 @@ impl Manifest {
         self
     }
 
-    /// GraphQL relations (step 71 G7): fields added to the types projected from the module's OpenAPI schemas that
+    /// GraphQL relations: fields added to the types projected from the module's OpenAPI schemas that
     /// follow an id to records of a list operation, loaded in batches. Optional: every REST operation is in the
     /// GraphQL schema without declaring anything.
     pub fn graphql(
@@ -421,14 +421,14 @@ impl Manifest {
         self
     }
 
-    /// Sub-area groups and menu items for the UI (step 51 P1).
+    /// Sub-area groups and menu items for the UI.
     #[autoxide_macros::unstable_pub]
     pub fn navigation(mut self, navigation: Navigation) -> Self {
         self.navigation = navigation;
         self
     }
 
-    /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
+    /// How each tenant-level table travels when a branch is split off or two tenants are merged.
     /// Without it the policy is inferred from the columns.
     #[autoxide_macros::unstable_pub]
     pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
@@ -464,8 +464,8 @@ pub struct UnstableManifest {
 // Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
 #[cfg(feature = "unstable")]
 impl UnstableManifest {
-    /// Record kinds an offline app can sync (step 69 P2): the module adds `sync::changes_migration` to its
-    /// migrations and records changes with the `SyncLog` in the write transaction.
+    /// Record kinds an offline app can sync: the module creates its `<module>_changes` table
+    /// (`sync::create_table`) in its migration and records changes with the `SyncLog` in the write transaction.
     pub fn sync_resources(
         mut self,
         resources: impl IntoIterator<Item = crate::sync::SyncResource>,

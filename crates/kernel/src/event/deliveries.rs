@@ -7,8 +7,6 @@
 //! The table is a tenant-level queue of the kernel (like the `<module>_jobs` queues): it exists on every data database,
 //! moves with the tenant, and must be empty for a split / merge.
 
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
@@ -358,55 +356,9 @@ pub(super) async fn postpone_counted(
     Ok(())
 }
 
-/// Unfinished retries (pending or dead-letter) of the events of `module`, for the backlog gauges (step 39 A3).
+/// Unfinished retries (pending or dead-letter) of the events of `module`, for the backlog gauges.
 pub(crate) fn open_condition(module: &str) -> Condition {
     Condition::all()
         .add(Expr::col(Alias::new("module")).eq(module))
         .add(Expr::col(Alias::new("delivered_at")).is_null())
-}
-
-/// Migration that creates [`TABLE`] (kernel migration list).
-pub(crate) struct CreateEventDeliveries;
-
-impl crate::migration::Migration for CreateEventDeliveries {
-    fn name(&self) -> &'static str {
-        "m0044_create_event_deliveries"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("module", 64))
-                .column(schema::uuid("event_id"))
-                .column(schema::string_len("subscriber", 64))
-                .column(schema::integer("attempts"))
-                .column(schema::timestamp_with_time_zone("next_attempt_at"))
-                .column(schema::timestamp_with_time_zone_null("claimed_until"))
-                .column(schema::timestamp_with_time_zone_null("delivered_at"))
-                .column(schema::timestamp_with_time_zone_null("failed_at"))
-                .column(schema::text_null("last_error"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        // Mỗi bên nhận một dòng cho một event (chặn hai tiến trình cùng ghi).
-        plan.create_index(
-            Index::unique("kernel_event_deliveries_subscriber_idx")
-                .on(TABLE, ["tenant_id", "module", "event_id", "subscriber"]),
-        );
-        // Bộ phát quét mọi khách tìm dòng tới hạn, như bảng event (`…_pending_sweep_idx`).
-        plan.create_index(
-            Index::new("kernel_event_deliveries_pending_sweep_idx")
-                .on(TABLE, ["delivered_at", "failed_at", "next_attempt_at"]),
-        );
-        // Dọn event và đếm tồn đọng theo module phát.
-        plan.create_index(
-            Index::new("kernel_event_deliveries_module_sweep_idx")
-                .on(TABLE, ["module", "delivered_at", "event_id"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
 }

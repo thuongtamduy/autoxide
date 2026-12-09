@@ -100,7 +100,7 @@ pub mod data_kind {
     pub const ONLINE_ACTIVITY: &str = "online_activity";
     /// Payment details and history.
     pub const PAYMENT: &str = "payment";
-    /// Tax code, account and other identifiers of a buyer.
+    /// Tax code, account and other identifiers of a person.
     pub const IDENTIFIER: &str = "identifier";
 }
 
@@ -115,7 +115,7 @@ pub struct Processor {
     pub service: ProcessorService,
     /// Kinds of personal data it receives ([`data_kind`]).
     pub data: Vec<String>,
-    /// Whose data, e.g. `customers`, `staff`, `subscribers`.
+    /// Whose data, e.g. `end_users`, `staff`, `subscribers`.
     pub subjects: Vec<String>,
     /// Where the data goes (ISO 3166-1 alpha-2): the receiving company's country, or the country its servers are in
     /// when that is another one. `None`: not known — the tenant declares it.
@@ -304,7 +304,7 @@ mod tests {
     fn kiem_khoa_ten_nuoc() {
         let good = Processor::new("ai.text", "Anthropic", ProcessorService::Ai)
             .data([data_kind::FREE_TEXT])
-            .subjects(["customers"])
+            .subjects(["end_users"])
             .country(Some("US"));
         assert!(good.check("ai").is_ok());
         assert!(good.outside("VN"));

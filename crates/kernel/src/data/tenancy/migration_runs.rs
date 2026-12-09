@@ -14,8 +14,6 @@ use std::sync::Arc;
 
 use crate::db::Queries as _;
 use crate::http::Validate;
-use crate::migration::schema;
-use crate::migration::{Alter, Index, Plan, Table};
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -57,33 +55,6 @@ pub(crate) struct RunRow {
 pub(crate) mod claim;
 pub(crate) mod kind;
 
-/// The `kernel_migration_runs` table.
-pub(crate) struct CreateMigrationRuns;
-
-impl crate::migration::Migration for CreateMigrationRuns {
-    fn name(&self) -> &'static str {
-        "m0017_create_migration_runs"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_migration_runs")
-                .column(schema::pk_uuid("id"))
-                .column(schema::string_len_null("placement", 64))
-                .column(schema::string_len("status", 16))
-                .column(schema::uuid_null("requested_by"))
-                .column(schema::text("result"))
-                .column(schema::text_null("error"))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .column(schema::timestamp_with_time_zone("updated_at")),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_migration_runs");
-    }
-}
-
 /// Attempts of the job of a run: only a busy lock or a control-database error makes it fail (a migration that
 /// fails is recorded in the run instead), so a few retries are enough.
 const RUN_ATTEMPTS: i32 = 10;
@@ -93,33 +64,6 @@ const JOB_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Value of `active_key` while the run is unfinished.
 const ACTIVE: &str = "active";
-const ACTIVE_INDEX: &str = "kernel_migration_runs_active_key_idx";
-
-/// The `active_key` column (unique) of `kernel_migration_runs`: prevents two simultaneous runs with an index
-/// instead of "read, find no run, insert" (two concurrent requests once both saw empty on Postgres and queued
-/// two parallel migrate runs). Existing data: the newest unfinished run receives the key.
-pub(crate) struct AddMigrationRunActiveKey;
-
-impl crate::migration::Migration for AddMigrationRunActiveKey {
-    fn name(&self) -> &'static str {
-        "m0039_migration_run_active_key"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.alter_table(
-            Alter::table("kernel_migration_runs")
-                .add_column(schema::string_len_null("active_key", 16)),
-        );
-        plan.sql("UPDATE kernel_migration_runs SET active_key = 'active' WHERE id = (SELECT id FROM \
-                 kernel_migration_runs WHERE status IN ('pending', 'running') ORDER BY id DESC LIMIT 1)");
-        plan.create_index(Index::unique(ACTIVE_INDEX).on("kernel_migration_runs", ["active_key"]));
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_index(ACTIVE_INDEX, "kernel_migration_runs");
-        plan.alter_table(Alter::table("kernel_migration_runs").drop_column("active_key"));
-    }
-}
 
 /// Migrations of one placement.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

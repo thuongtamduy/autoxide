@@ -1,4 +1,4 @@
-//! WebSocket của event thời gian thực (bước 69 P3): cùng event, quyền và cách nối lại như SSE; nối
+//! WebSocket của event thời gian thực: cùng event, quyền và cách nối lại như SSE; nối
 //! lại không mất event; hai máy chủ chung một database; token hết hạn thì máy chủ đóng (4401); máy
 //! khách chỉ gửi được lệnh điều khiển, không ghi được dữ liệu; tín hiệu "đang gõ" / "online" chỉ
 //! trong chủ đề module cho vào. Chạy trên cả SQLite và Postgres.
@@ -77,18 +77,23 @@ impl Module for Notes {
     fn manifest(&self) -> Manifest {
         Manifest::new("notes", "")
             .migrations(|| {
-                vec![
-                    autoxide_kernel::event::outbox_migration("m0001_create_events", "notes"),
-                    autoxide_kernel::event::outbox_actor_migration(
-                        "m0002_add_event_actor",
-                        "notes",
-                    ),
-                    autoxide_kernel::tenancy::migration::adopt(
-                        "m0003_tenancy",
-                        vec![autoxide_kernel::event::tenant_table("notes")],
-                    ),
-                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_create_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
             .permissions([NOTES_READ, SECRETS_READ])
             .events([
@@ -477,7 +482,7 @@ async fn may_chu_tat_stream_tra_404_ca_khi_khong_phai_ban_tay() {
     .unwrap();
 }
 
-/// P16: WebSocket không qua CORS nên máy chủ tự kiểm `Origin` (chống cross-site WebSocket hijacking), cùng nguồn với
+/// WebSocket không qua CORS nên máy chủ tự kiểm `Origin` (chống cross-site WebSocket hijacking), cùng nguồn với
 /// CORS và MCP: origin trong `AUTOXIDE_HTTP_CORS_ORIGINS` qua (tới lỗi "không phải bắt tay"), origin lạ bị 403;
 /// máy gọi máy không gửi `Origin` thì không bị chặn.
 #[tokio::test]

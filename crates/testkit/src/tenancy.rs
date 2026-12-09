@@ -1,4 +1,4 @@
-//! Checks the per-tenant schema (step 33) on a migrated database:
+//! Checks the per-tenant schema on a migrated database:
 //!
 //! - tenant-level tables (every table except control-plane tables a module declares through
 //!   `Manifest::control_plane_tables`, the history table `<m>_migrations` and the tables of a kernel "contains" index,
@@ -77,7 +77,7 @@ pub fn schema_tenancy_violations(snapshot: &SchemaSnapshot, control_plane: &[&st
             None => {
                 // Thiếu cột thì báo một lần; khoá và index của bảng xét sau khi nâng.
                 violations.push(format!(
-                    "table `{name}` has no `tenant_id`: add one (`tenancy::migration::adopt`), or \
+                    "table `{name}` has no `tenant_id`: add one (first column of the table), or \
                      declare it in `Manifest::control_plane_tables` if it is shared by the whole \
                      platform"
                 ));

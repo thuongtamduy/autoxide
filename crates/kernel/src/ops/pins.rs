@@ -1,4 +1,4 @@
-//! User pins (step 52 item 4): each person pins at most 20 screens (navigation entries)
+//! User pins: each person pins at most 20 screens (navigation entries)
 //! or records per tenant, so the UI can show them where they are easy to reach (top of the sidebar, the phone's
 //! home screen).
 //!
@@ -30,8 +30,6 @@ use crate::access::Principal;
 use crate::db::{AcceptedBy, Queries, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::ops::module_catalog::ModuleCatalog;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use crate::response::{Created, Data, Problem};
@@ -41,7 +39,6 @@ use crate::tenancy::TenantContext;
 pub(crate) const MAX_PINS: usize = 20;
 const TARGET_MAX: usize = 200;
 const LABEL_MAX: usize = 200;
-const TABLE: &str = "kernel_pins";
 
 /// A row of the table `kernel_pins`.
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
@@ -517,33 +514,3 @@ pub(crate) fn routes(state: PinsState) -> OpenApiRouter {
 }
 
 // --- Migration ------------------------------------------------------------------------------
-
-/// Table `kernel_pins`.
-pub(crate) struct CreatePins;
-
-impl crate::migration::Migration for CreatePins {
-    fn name(&self) -> &'static str {
-        "m0030_create_pins"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::uuid("user_id"))
-                .column(schema::string_len("kind", 16))
-                .column(schema::string_len("target", 200))
-                .column(schema::string_len_null("label", 800))
-                .column(schema::integer("position"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        plan.create_index(
-            Index::unique("kernel_pins_user_target").on(TABLE, ["tenant_id", "user_id", "target"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
-}

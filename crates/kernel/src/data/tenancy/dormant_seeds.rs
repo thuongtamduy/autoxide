@@ -1,4 +1,4 @@
-//! Initial data of a module for the tenants provisioned while the module was turned off (step 70 P9).
+//! Initial data of a module for the tenants provisioned while the module was turned off.
 //!
 //! A tenant gets every module's initial data when it is provisioned ([`TenantSeed`](super::TenantSeed)), but
 //! only from the modules that are turned on in the process that provisions it: a turned-off module never
@@ -32,7 +32,6 @@ use super::{DatabaseRegistry, TenantId, TenantStatus};
 use crate::db::Queries as _;
 use crate::error::Error;
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use crate::migration::schema;
 use crate::time::Timestamp;
 
 /// Job kind of the sweep (control database) that hands marked tenants to their own queue.
@@ -40,8 +39,6 @@ pub(crate) const SEED_DORMANT: &str = "kernel.seed_dormant";
 
 /// Job kind that seeds one module for one tenant (a job of the tenant's own database).
 pub(crate) const SEED_TENANT: &str = "kernel.seed_dormant_tenant";
-
-const TABLE: &str = "kernel_dormant_seeds";
 
 /// Rows read per query.
 const BATCH: u64 = 200;
@@ -65,29 +62,6 @@ pub(crate) mod row {
     }
 
     impl ActiveModelBehavior for ActiveModel {}
-}
-
-/// Migration that creates `kernel_dormant_seeds` (control plane).
-pub(crate) struct CreateDormantSeeds;
-
-impl crate::migration::Migration for CreateDormantSeeds {
-    fn name(&self) -> &'static str {
-        "k0008_dormant_seeds"
-    }
-
-    fn up(&self, plan: &mut crate::migration::Plan) {
-        plan.create_table(
-            crate::migration::Table::new(TABLE)
-                .column(schema::string_len("module", 64))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::timestamp_with_time_zone("marked_at"))
-                .primary_key(["module", "tenant_id"]),
-        );
-    }
-
-    fn down(&self, plan: &mut crate::migration::Plan) {
-        plan.drop_table(TABLE);
-    }
 }
 
 /// Marks every module turned off in this process before `tenant` is seeded: their initial data is missing

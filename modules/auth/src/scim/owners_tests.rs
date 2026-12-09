@@ -1,4 +1,4 @@
-//! Người chịu trách nhiệm cho dữ liệu SCIM (P16): thành viên do token quyền thấp đưa vào nhóm
+//! Người chịu trách nhiệm cho dữ liệu SCIM: thành viên do token quyền thấp đưa vào nhóm
 //! chờ duyệt khi admin đặt luật sau; đồng bộ đưa tài khoản lên cao hơn người tạo liên kết thì thu hồi mọi cách vào cũ.
 //! Qua REST thật, cả SQLite và Postgres.
 
@@ -118,7 +118,7 @@ async fn thanh_vien_do_token_quyen_thap_dua_vao_cho_duyet() {
             assert!(!is_admin(&services, &x).await);
         }
 
-        // Người quyền thấp không duyệt được (thiếu `auth.read_personal` — người duyệt bảo lãnh email, bước 54 P8 — và
+        // Người quyền thấp không duyệt được (thiếu `auth.read_personal` — người duyệt bảo lãnh email — và
         // không cấp được `admin`); người lạ / nhóm lạ: 404.
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
         let (status, _, refused) = call(&app, "POST", &approve, Some(&low), Some(approval(&services, &approve).await)).await;
@@ -596,7 +596,7 @@ async fn approval(services: &Services, path: &str) -> Value {
     json!({"email": email})
 }
 
-/// Người đang có membership có điều kiện (bước 54 P5) không tự duyệt mình vào nhóm SCIM cấp role
+/// Người đang có membership có điều kiện không tự duyệt mình vào nhóm SCIM cấp role
 /// (`auth.own_conditions`).
 #[tokio::test]
 async fn nguoi_co_dieu_kien_khong_tu_cap_role_qua_scim() {

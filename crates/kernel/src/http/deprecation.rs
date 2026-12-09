@@ -188,7 +188,7 @@ pub(super) fn apply(openapi: &mut OpenApi, deprecations: &[(&'static str, Deprec
         }
         operation.description =
             Some(format!("{}{note}", operation.description.clone().unwrap_or_default()));
-        // Ngày gỡ đọc được bằng máy, cho `cargo xtask api-diff` (đặc tả 31 A1). Một khoá duy nhất:
+        // Ngày gỡ đọc được bằng máy, cho `cargo xtask api-diff`. Một khoá duy nhất:
         // `Extensions` của utoipa là `HashMap`, nhiều khoá thì thứ tự trong `openapi.json` đổi
         // giữa các lần sinh.
         if let Some(sunset) = sunset {
@@ -222,7 +222,7 @@ fn header(text: &str) -> HeaderValue {
 pub(crate) const EXPERIMENTAL_NOTE: &str = "**Experimental**: this belongs to an experimental \
      module; it may change between releases, breaking changes included (see the changelog).";
 
-/// Marks every operation of the experimental modules `modules` (step 70 P3): the extension
+/// Marks every operation of the experimental modules `modules`: the extension
 /// `x-stability: experimental` for machines, one sentence in the description for people. An operation without
 /// `x-stability` belongs to an official module.
 pub(super) fn mark_experimental(openapi: &mut OpenApi, modules: &[&'static str]) {

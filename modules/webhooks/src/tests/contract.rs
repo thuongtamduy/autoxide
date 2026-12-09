@@ -71,61 +71,8 @@ async fn dang_ky_event_can_quyen_xem_event() {
     .unwrap();
 }
 
-/// Data upgrade `u0001_seal_secrets`: secret chữ thường của bản cũ được mã hoá, chạy lại không mã hoá
-/// chồng; `down` đưa về chữ thường để bản cũ đọc được. Quét mọi khách của database qua `UpgradeContext::all_tenants`.
-#[tokio::test]
-async fn nang_cap_ma_hoa_secret_chay_lai_duoc_va_dao_nguoc() {
-    use autoxide_kernel::migration::UpgradeContext;
-    TestDatabase::run(async |test| {
-        let setup = setup(test, true).await;
-        let plain = "whsec_plain_old_secret";
-        let id = Uuid::now_v7();
-        let row = EndpointRow {
-            id,
-            tenant_id: TenantKey::new(setup.tenant.id()),
-            url: "https://example.com/hook".to_owned(),
-            description: String::new(),
-            secret: plain.to_owned(),
-            events: "[\"*\"]".to_owned(),
-            disabled_at: None,
-            created_at: Timestamp::now(),
-            updated_at: Timestamp::now(),
-            org_id: None,
-            owner_id: None,
-            owner_credential: None,
-            owner_limit: None,
-            paused_reason: None,
-        };
-        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
-        transaction.insert(row).exec().await.unwrap();
-        transaction.commit().await.unwrap();
-        let stored = async || {
-            let rows = all_tenants(&setup.database).read().find::<EndpointRow>().all().await;
-            rows.unwrap().into_iter().map(|row| row.secret).collect::<Vec<_>>()
-        };
-        let secrets = autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None);
-        let context = UpgradeContext::new(setup.database.clone(), secrets);
-        let upgrade = crate::migration::upgrades().remove(0);
-        assert_eq!(upgrade.name(), "u0001_seal_secrets");
-
-        upgrade.up(&context).await.unwrap();
-        let sealed = stored().await;
-        assert!(sealed[0].starts_with("sealed:v1:"), "{sealed:?}");
-        assert!(!sealed[0].contains(plain));
-        upgrade.up(&context).await.unwrap();
-        assert_eq!(stored().await, sealed, "chạy lại không mã hoá chồng");
-
-        upgrade.down(&context).await.unwrap();
-        assert_eq!(stored().await, [plain]);
-        upgrade.down(&context).await.unwrap();
-        assert_eq!(stored().await, [plain], "chạy lại down không đổi gì");
-    })
-    .await
-    .unwrap();
-}
-
 /// Thân gửi đi dựng từ kiểu `WebhookEvent` (cũng là schema trong mục `webhooks` của OpenAPI) đúng từng byte như bản
-/// dựng bằng `json!` (chữ ký và bên nhận dựa vào nó; G17 thêm `sandbox`), và tài liệu chung có mục `webhooks.event`.
+/// dựng bằng `json!` (chữ ký và bên nhận dựa vào nó; kể cả `sandbox`), và tài liệu chung có mục `webhooks.event`.
 #[tokio::test]
 async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
     TestDatabase::run(async |test| {

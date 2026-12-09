@@ -1,13 +1,9 @@
 //! Module mẫu `shop` của test tách / gộp: bảng, chính sách cho từng bảng, hook của bước chuyển (tách khỏi
 //! `relocation.rs`, chỉ di chuyển code).
-
-use autoxide_kernel::event::outbox_migration;
-use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{ForeignKey, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::{Relocation, RelocationKind, TablePolicy};
 
@@ -121,17 +117,29 @@ impl Module for Shop {
             .migrations(|| {
                 vec![
                     Box::new(CreateShop),
-                    jobs_migration("m0002_create_jobs", "shop"),
-                    outbox_migration("m0003_create_events", "shop"),
-                    autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "shop"),
-                    adopt(
-                        "m0005_tenancy",
-                        vec![
-                            autoxide_kernel::job::tenant_table("shop"),
-                            autoxide_kernel::event::tenant_table("shop"),
-                        ],
+                    autoxide_testkit::migration(
+                        "m0002_create_jobs",
+                        |plan| {
+                            autoxide_kernel::migration::helper_tables(
+                                plan,
+                                "shop",
+                                &[
+                                    autoxide_kernel::migration::HelperTable::Events,
+                                    autoxide_kernel::migration::HelperTable::Jobs,
+                                ],
+                            );
+                        },
+                        |plan| {
+                            autoxide_kernel::migration::drop_helper_tables(
+                                plan,
+                                "shop",
+                                &[
+                                    autoxide_kernel::migration::HelperTable::Events,
+                                    autoxide_kernel::migration::HelperTable::Jobs,
+                                ],
+                            );
+                        },
                     ),
-                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
                 ]
             })
             .relocation(

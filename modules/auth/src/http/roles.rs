@@ -676,7 +676,7 @@ mod tests {
         .unwrap();
     }
 
-    // Bước 54 mục 1 (P11): quyền không nằm trong access token — đổi role, đổi permission của
+    // quyền không nằm trong access token — đổi role, đổi permission của
     // role có hiệu lực ngay ở request kế tiếp với CÙNG token, không chờ token hết hạn.
     #[tokio::test]
     async fn doi_role_co_hieu_luc_o_request_ke_tiep() {

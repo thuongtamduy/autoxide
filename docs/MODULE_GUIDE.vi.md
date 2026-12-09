@@ -143,11 +143,10 @@ Mỗi migration là một file trong `src/migration/` và một dòng ở cuối
 - Thêm index cho mọi danh sách và mọi chỗ tra cứu, và index unique cho mọi luật không
   trùng — database, chứ không phải một câu `SELECT` trước đó, quyết khi hai lệnh ghi
   cùng lúc.
-- Module ghi event thêm `autoxide_kernel::event::outbox_migration(...)`; module có job
-  nền thêm `autoxide_kernel::job::jobs_migration(...)`. Module **mới** có cả hai bảng ở dạng hiện
-  tại bằng một lời gọi,
-  `migrations.extend(autoxide_kernel::migration::helper_tables("<module>", &[HelperTable::Events, HelperTable::Jobs]))`,
-  thay vì liệt kê từng bước lịch sử như các module có sẵn.
+- Bảng phụ của kernel tạo ngay trong migration của module, ở dạng hiện tại:
+  `helper_tables(plan, "<module>", &[HelperTable::Events, HelperTable::Jobs])` trong `up` (event:
+  outbox sau `Outbox::record`; job: hàng đợi job) và `drop_helper_tables(plan, "<module>", …)` với
+  cùng các bảng trong `down` (`autoxide_kernel::migration`).
 
 Bản ghi khai bằng `#[derive(Record)]` và truy vấn qua `autoxide_kernel::db` (`src/entity.rs` và
 `src/service.rs` của `modules/notes`): đọc bằng `tenant.db().read()`, nhiều lệnh ghi đi cùng nhau
@@ -187,9 +186,9 @@ Với bảng cấp khách hàng:
   `id`, duy nhất toàn cục), và index quét cả database (hết hạn, hàng đợi, giữ lại theo thời hạn)
   — không bắt đầu bằng `tenant_id` và tên kết thúc bằng `_sweep_idx`.
 - Danh sách của một khách sắp theo `id` (`Find::page` trên `tenant.db()`, không có bộ lọc chọn lọc
-  khác) cần index `(tenant_id, id)`; thêm bằng
-  `autoxide_kernel::tenancy::migration::list_index("m00NN_…", vec!["<bảng>"])`.
-- Các helper `outbox_migration`, `jobs_migration` và các bảng khác của kernel đã theo sẵn luật này.
+  khác) cần index `(tenant_id, id)`:
+  `plan.create_index(Index::new("<bảng>_tenant_list_idx").on("<bảng>", ["tenant_id", "id"]))`.
+- `helper_tables` và các bảng khác của kernel đã theo sẵn luật này.
 
 Testkit và `cargo xtask check` chặn bảng hay entity thiếu `tenant_id` mà không khai là loại khác,
 và index sai luật trên.
@@ -467,8 +466,8 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Thay đổi phá vỡ: thêm endpoint mới và khai endpoint cũ trong `Manifest::deprecations`.
   Gate (`cargo xtask api-diff`) so `docs/openapi.json` với bản phát hành gần nhất và nêu từng
-  thay đổi phá vỡ cùng cách làm đúng. Trước 1.0 chỉ báo (được phá vỡ, mô tả trong một file mảnh
-  `changelog.d/<tên>.upgrade.md`); từ 1.0 từ chối — công tắc theo phiên bản của workspace, không
+  thay đổi phá vỡ cùng cách làm đúng. Khi phiên bản còn `0.x` chỉ báo (được phá vỡ, ghi trong một
+  file mảnh `changelog.d`); từ phiên bản chính ổn định đầu tiên (`1.x`) từ chối — công tắc theo phiên bản của workspace, không
   ai phải bật tay.
 - Tool MCP cũng là hợp đồng, nằm ở `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). Thay đổi phá vỡ thì thêm
@@ -533,7 +532,7 @@ nêu permission đọc bản ghi qua REST — payload tới mọi người có p
 Event không khai thì không được stream.
 
 **Gửi bản ghi xuống khách con.** Khách cha (trụ sở của chuỗi) đẩy được một bản ghi (danh mục, bảng giá) xuống các khách
-con, kể cả khách ở database khác: thêm `unstable::tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
+con, kể cả khách ở database khác: tạo bảng bằng `unstable::tenancy::distribution::create_tables(plan, "<module>")` trong migration (`drop_tables` ở `down`), gọi `context.kernel::<Distributor>()?` trong
 `start`, `publish` trong transaction ghi bản ghi của khách cha, và khai `distributor.job("<module>.distribute", apply)` ở
 `StartContext::job`. `DistributionApply` của module ghi bản sao ở khách con qua service của chính module và phải chạy lại
 được: tìm bản sao bằng `item.reference()`, chỉ cập nhật khi `item.version` mới hơn phiên bản bản sao đang giữ.
@@ -747,8 +746,8 @@ const NOTES_SYNC: SyncResource =
     SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
 
 fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
-// migration, ở cuối:
-autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
+// trong `up` của migration của module (`drop_table` ở `down`):
+autoxide_kernel::unstable::sync::create_table(plan, "notes");
 // trong `start`:
 let sync = context.kernel::<SyncLog>()?;
 ```
@@ -790,7 +789,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
 ### 9a. Phần của module trên giao diện
 
 Giao diện và agent biết module có gì qua kernel; module khai phần của mình một lần, cạnh code
-của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc định: không có).
+của nó. Mọi mục dưới đây đều tuỳ chọn (mặc định: không có).
 
 - **Menu**: `Manifest::navigation` — nhóm và mục kèm permission, tính năng của gói, bộ đếm việc. Nhãn
   viết tiếng Anh, dịch qua khoá `text:` của module.
@@ -799,7 +798,7 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
   và giao được.
 - **Tìm kiếm**: `context.contribute::<dyn FinderSource>(…)` (một `FinderSource`; `fields` và `scoped` khi nó hiểu
   `trường:giá trị` và `scope=`).
-- **Chỉ mục tìm kiếm** (bảng lớn, bước 40 P7): `context.search_documents(kind, source)` khai một loại
+- **Chỉ mục tìm kiếm** (bảng lớn): `context.search_documents(kind, source)` khai một loại
   tài liệu tìm được (`SearchKind`: trường kèm trọng số, bộ lọc so bằng, permission để đọc) và một
   `SearchSource` đọc tài liệu từ bảng của chính module. Trong transaction đổi bản ghi, gọi
   `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (lấy bằng
@@ -912,18 +911,16 @@ Hai loại thư viện:
 
 Thư viện khác (`reqwest`, `image`, `argon2`…) là việc riêng của module: module tự khai, tự nâng, và
 không để kiểu của chúng lọt ra `api`. Danh sách thư viện đã bọc nằm ở một file,
-`crates/cli/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
+`crates/cli/wrapped-libraries.txt`. Vài thứ của kernel còn lộ kiểu của thư viện đã bọc
 (`Database::read()` cũ, `StartContext::routes`, kiểu `http` của testkit…) trong lúc các module chuyển sang
-lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch, và 1.0 chỉ phát hành khi chúng đã ra khỏi phần
-công khai hạng ổn định.
+lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch (`xtask/stable-signatures-baseline.txt`, chỉ giảm).
 
 Luật core tự giữ:
 
-- Khi phiên bản còn `0.x`, thay đổi phá vỡ hợp đồng chỉ đến ở bản minor (`0.7` → `0.8`)
-  và được ghi ở mục **Changed** hoặc **Removed** của `CHANGELOG.md`, phần Rust ở mục
-  `### Breaking (Rust)`. Bản patch (`0.8.0` → `0.8.1`) không bao giờ phá vỡ hợp đồng. Phiên bản
+- Khi phiên bản còn `0.x`, hợp đồng có thể phá vỡ ở bất kỳ bản nào; mỗi chỗ phá vỡ được ghi ở mục
+  **Changed** hoặc **Removed** của `CHANGELOG.md`, phần Rust ở mục `### Breaking (Rust)`. Phiên bản
   Rust tối thiểu mới hơn là một thay đổi như vậy; thư viện đã bọc lên phiên bản lớn mới thì không.
-- Từ `1.0` hợp đồng theo Semantic Versioning: thay đổi phá vỡ chỉ đến ở bản major, và
+- Từ phiên bản chính ổn định đầu tiên (`1.x`) hợp đồng theo Semantic Versioning: thay đổi phá vỡ chỉ đến ở bản major, và
   `cargo semver-checks` chặn bản phát hành lỡ phá vỡ nó. Chỉ thư viện từ vựng lên phiên bản lớn
   mới mới phải chờ bản major của Autoxide; phiên bản Rust tối thiểu mới hơn chỉ đến ở bản minor,
   không bao giờ ở bản patch. Toàn bộ chính sách, cả cho HTTP API, ở

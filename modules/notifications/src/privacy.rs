@@ -72,7 +72,7 @@ impl PersonalData for NotificationsPersonalData {
 impl NotificationsService {
     /// Xoá dữ liệu của người dùng `user` đã bị xoá: hộp thư, tuỳ chọn, đăng ký đẩy; nhật ký gửi giữ
     /// dòng (thống kê) nhưng bỏ địa chỉ và giá trị. Gọi lại vô hại.
-    // Không dùng `self`: module đang tắt (chế độ "nghỉ", bước 70 P9) gọi được mà không có service.
+    // Không dùng `self`: module đang tắt (chế độ "nghỉ") gọi được mà không có service.
     pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         transaction.delete::<Inbox>().filter(Inbox::USER_ID.eq(user)).exec().await?;

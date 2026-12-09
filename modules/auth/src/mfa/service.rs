@@ -48,7 +48,7 @@ pub(crate) struct TotpSetup {
 }
 
 pub(crate) struct MfaService {
-    /// Khoá gốc: mã hoá secret TOTP khi lưu (bước 33).
+    /// Khoá gốc: mã hoá secret TOTP khi lưu.
     secrets: SecretKey,
     issuer: String,
     // Đếm mã sai khi tắt TOTP / tạo lại recovery code, theo người dùng: người
@@ -428,7 +428,7 @@ impl MfaService {
         if code.len() != usize::from(DIGITS) || !code.chars().all(|c| c.is_ascii_digit()) {
             return Ok(None);
         }
-        // Secret cũ chưa mã hoá đã được upgrade `u0001_seal_totp` niêm phong; chữ trơn còn sót thì `open` báo lỗi.
+        // Secret luôn lưu đã mã hoá; chữ trơn (sửa tay trong database) thì `open` báo lỗi.
         let sealer = self.secrets.sealer().await?;
         let opened = sealer.open(tenant.id(), SECRET_PURPOSE, &row.id.to_string(), &row.secret)?;
         let base32 = std::str::from_utf8(&opened)

@@ -91,7 +91,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         let _ = database.close().await;
         return Err(error.to_string());
     }
-    // Sổ database: chế độ (`AUTOXIDE_TENANCY_MODE`) và các placement (bước 33).
+    // Sổ database: chế độ (`AUTOXIDE_TENANCY_MODE`) và các placement.
     let registry = autoxide_host::tenancy::registry(
         database.clone(),
         config.database.clone(),

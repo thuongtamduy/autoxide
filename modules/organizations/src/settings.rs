@@ -1,4 +1,4 @@
-//! Cài đặt kế thừa theo cây (bước 34 mục 4): ba cài đặt chung do module khai (múi giờ, tiền tệ,
+//! Cài đặt kế thừa theo cây: ba cài đặt chung do module khai (múi giờ, tiền tệ,
 //! ngôn ngữ), và service lưu / đọc giá trị theo nút cho MỌI cài đặt module khác khai
 //! (`Manifest::org_settings`). Giá trị hiệu lực của một nút = giá trị của nút gần nhất trên chuỗi
 //! tổ tiên (gồm chính nó) có đặt; không nút nào đặt → mặc định của cài đặt.
@@ -61,7 +61,7 @@ pub(crate) const LANGUAGES: OrgSetting = OrgSetting::new(
 
 pub(crate) fn all() -> Vec<OrgSetting> {
     let mut all = vec![TIMEZONE, CURRENCY, LANGUAGE, LANGUAGES];
-    // Thương hiệu của website (bước 55): kế thừa theo cây như mọi cài đặt.
+    // Thương hiệu của website: kế thừa theo cây như mọi cài đặt.
     all.extend(crate::storefront::settings());
     all
 }

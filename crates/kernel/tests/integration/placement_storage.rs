@@ -1,4 +1,4 @@
-//! Nơi lưu file riêng của placement (bước 33, "Thứ ngoài bảng"): đặt / bỏ bằng `Placements`, lưu mã
+//! Nơi lưu file riêng của placement: đặt / bỏ bằng `Placements`, lưu mã
 //! hoá, API không bao giờ trả khoá bí mật; khách trên placement đó lưu file ở nơi lưu riêng
 //! (`TenantStorage` tự chọn); dời khách sang placement có nơi lưu riêng chép file sang đó và xoá ở
 //! nguồn, `keep_source` giữ lại, `purge` xoá bản sao; hai cấu hình cùng một chỗ thì không chép, không

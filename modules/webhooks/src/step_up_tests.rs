@@ -1,4 +1,4 @@
-//! Điểm nhận webhook là chương trình nhận dữ liệu cá nhân (bước 54 P5): tạo mới, đổi nơi nhận / event nhận hay bật lại
+//! Điểm nhận webhook là chương trình nhận dữ liệu cá nhân: tạo mới, đổi nơi nhận / event nhận hay bật lại
 //! đòi phiên vừa xác nhận lại; đổi mô tả, tắt thì không; người gọi không gắn `StepUp` (API key) không bị hỏi. Chạy trên
 //! SQLite và Postgres.
 

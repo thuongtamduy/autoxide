@@ -39,16 +39,15 @@ idempotency, webhook, file, mail, thông báo, module mẫu `notes`); module ngh
   không bao giờ vào git.**
 - **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
   (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
-- **Mục tiêu** (chủ dự án, 09/12/2026; không còn "mốc 1.0"): core + 10 module nền (`auth`, `organizations`, `address`,
+- **Mục tiêu** (chủ dự án, 09/12/2026): core + 10 module nền (`auth`, `organizations`, `address`,
   `audit`, `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `notes`) hoàn chỉnh từ cơ bản đến nâng cao.
-  "Trước 1.0 / từ 1.0" ở các luật dưới là theo số phiên bản, không phải mốc kế hoạch. Không dựng module nghiệp vụ hay bộ nối nhà
-  cung cấp trong repo này; danh sách module là danh sách đóng (xem `crates/app/src/modules.rs`), thêm module cần chủ dự
+  Không dựng module nghiệp vụ hay bộ nối nhà cung cấp trong repo này; danh sách module là danh sách đóng (xem `crates/app/src/modules.rs`), thêm module cần chủ dự
   án giao. Module nghiệp vụ cũ lưu ở nhánh `claude/archive-modules-2026-12-09`.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
   khác đọc code và hợp đồng, không đọc kết luận của người viết); còn lại dựa CI xanh.
-- **Trước 1.0 không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không cần
-  `#[deprecated]`, không giữ endpoint cũ, không cần ghi chú nâng cấp. `api-diff`, `semver`, `migration-safety` chỉ cảnh
-  báo; từ 1.0 tự chặn.
+- **Phiên bản 0.x không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không
+  cần `#[deprecated]`, không giữ endpoint cũ, không cần ghi chú nâng cấp. `api-diff`, `semver`, `migration-safety` chỉ
+  cảnh báo khi phiên bản chính là 0; từ phiên bản ổn định đầu tiên (1.x) tự chặn. Chính sách: `docs/COMPATIBILITY.md`.
 
 ## Luật số một: chạy được trên CẢ SQLite và Postgres
 
@@ -140,8 +139,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 1. **Module sở hữu bảng của mình.** Không đọc, ghi, join bảng của module khác.
 2. **Gọi module khác qua trait nó công bố:** `context.provide::<dyn Trait>(…)` trong `start`, bên dùng
    `context.require::<dyn Trait>()`; bên cần đăng ký sau bên cung cấp.
-3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Manifest::events`, thêm
-   `event::outbox_migration`, ghi bằng `Outbox::record(&transaction, …)`; nhận qua `StartContext::subscribe`. Bên nhận chịu
+3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Manifest::events`, tạo bảng
+   event trong migration của module (`migration::helper_tables(plan, …, &[HelperTable::Events])`), ghi bằng `Outbox::record(&transaction, …)`; nhận qua `StartContext::subscribe`. Bên nhận chịu
    được nhận lại.
 4. **Không foreign key xuyên module** — chỉ giữ ID, kể cả với bảng người dùng.
 5. **Logic ở service layer.** Handler: lấy dữ liệu vào → gọi service → trả envelope; không truy vấn database. Thân JSON nhận
@@ -172,7 +171,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   việc") đọc `read_latest()` hay trong transaction ghi; test bằng `TestDatabase::freeze_reads`.
 - **Migration:** khai qua `ModuleMigrations`; viết mới theo `migration::{Migration, Plan}` (bước dữ liệu `DataStep`), không
   `MigrationTrait` / `SchemaManager` (đã gỡ; gate `migration-legacy`); bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
-  phát hành** không sửa — thêm migration mới. Từ 1.0: không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).
+  phát hành** không sửa — thêm migration mới. Từ phiên bản ổn định đầu tiên (1.x): không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).
 - **Truy vấn qua `autoxide_kernel::db`:** `#[derive(Record)]` + `tenant.db()`; module không khai `sea-orm` / `sea-query`
   (gate `wrapped-libraries`; module chưa chuyển nằm trong `xtask/library-baseline.txt`, chỉ giảm — sửa kiểu cũ tới khi chuyển
   cả module). SQL viết tay (`db.sql`, hạng thử nghiệm: `use autoxide_kernel::unstable::db::SqlQueries as _;`) chỉ ở chỗ

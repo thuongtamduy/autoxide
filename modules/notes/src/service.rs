@@ -4,11 +4,11 @@
 //! Mỗi lệnh ghi đi cùng một event trong CÙNG transaction (luật kiến trúc 3): thay đổi
 //! và dòng audit log hoặc cùng có, hoặc cùng không.
 //!
-//! Ghi chú thuộc một khách (bước 33): mọi hàm nhận `&TenantContext` và truy vấn qua `tenant.db()` — handle
+//! Ghi chú thuộc một khách: mọi hàm nhận `&TenantContext` và truy vấn qua `tenant.db()` — handle
 //! của lớp `db` tự lọc MỌI truy vấn theo khách, `INSERT` dòng của khách khác bị từ chối.
 //! Module không gọi thư viện database nào trực tiếp.
 //!
-//! Ghi chú thuộc một nút của cây tổ chức (bước 34) — đây là ví dụ mẫu của "dữ liệu theo nút":
+//! Ghi chú thuộc một nút của cây tổ chức — đây là ví dụ mẫu của "dữ liệu theo nút":
 //! danh sách lọc bằng `principal.scope(…)` (nút + người sở hữu); một ghi chú đọc bằng
 //! `require_at`, ghi bằng `require_write_at` TRONG transaction ghi (nút đang khoá thì từ chối).
 //! Ghi chú ngoài phạm vi báo như không có (404).
@@ -51,18 +51,18 @@ pub(crate) struct NoteChanges {
 // Service không giữ database: database là của khách, đi theo `TenantContext` của từng lời gọi.
 pub(crate) struct NoteService {
     outbox: Outbox,
-    /// Quyền dùng theo gói (bước 35): hạn mức số ghi chú.
+    /// Quyền dùng theo gói: hạn mức số ghi chú.
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
-    /// Luồng thay đổi cho app ngoại tuyến (bước 69 P2): mỗi lệnh ghi thêm một dòng trong CÙNG
+    /// Luồng thay đổi cho app ngoại tuyến: mỗi lệnh ghi thêm một dòng trong CÙNG
     /// transaction, như event.
     sync: SyncLog,
 }
 
-/// Ghi chú đồng bộ được với app ngoại tuyến (bước 69 P2): danh sách ở `/api/v1/notes`.
+/// Ghi chú đồng bộ được với app ngoại tuyến: danh sách ở `/api/v1/notes`.
 pub(crate) const NOTES_SYNC: SyncResource =
     SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
 
-/// Hạn mức số ghi chú của một khách (bước 35). Mẫu cho module khác: khai trong `Manifest::limits`,
+/// Hạn mức số ghi chú của một khách. Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.
 pub(crate) const NOTES_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
     autoxide_kernel::unstable::entitlement::Limit::count("notes.notes", "Notes a tenant can keep.");
@@ -153,7 +153,7 @@ impl NoteService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<Note>, Error> {
-        // Phạm vi `notes.read` CỘNG ghi chú được chia sẻ cho người gọi (bước 54): một câu con có index.
+        // Phạm vi `notes.read` CỘNG ghi chú được chia sẻ cho người gọi: một câu con có index.
         let scope = principal.scope_on(
             tenant,
             &NOTES_READ,
@@ -166,7 +166,7 @@ impl NoteService {
     }
 
     /// Ghi chú đã đổi (hay bị xoá) sau con trỏ của `query`, trong phạm vi `notes.read` của người
-    /// gọi (bước 69 P2). Ghi chú nay ngoài phạm vi thành dấu xoá.
+    /// gọi. Ghi chú nay ngoài phạm vi thành dấu xoá.
     pub(crate) async fn changes(
         &self,
         tenant: &TenantContext,
@@ -251,7 +251,7 @@ impl NoteService {
             .await
             .map_err(|error| title_conflict(error, title.as_deref().unwrap_or_default()))?;
         let Some(after) = changed.into_iter().next() else {
-            // Người khác vừa sửa: 412 kèm bản hiện tại, để app ngoại tuyến tự gộp (bước 69 P2).
+            // Người khác vừa sửa: 412 kèm bản hiện tại, để app ngoại tuyến tự gộp.
             return Err(autoxide_kernel::version::changed_with(
                 &crate::http::NoteResponse::from(before.clone()),
                 before.updated_at,
@@ -287,7 +287,7 @@ impl NoteService {
             transaction.rollback().await?;
             return Err(not_found(id));
         }
-        // Chia sẻ của ghi chú đi cùng ghi chú (bước 54).
+        // Chia sẻ của ghi chú đi cùng ghi chú.
         Shares::forget_object(&transaction, tenant, &NOTE_SHARES, id).await?;
         let event = events::NoteDeleted(Change { before: Some(snapshot(&note)), after: None });
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
@@ -319,7 +319,7 @@ impl EventHandler for NoteService {
     }
 }
 
-/// Phần dữ liệu cá nhân của module khi nó đang tắt (chế độ "nghỉ", bước 70 P9): cùng bản xuất và cùng
+/// Phần dữ liệu cá nhân của module khi nó đang tắt (chế độ "nghỉ"): cùng bản xuất và cùng
 /// việc xoá như khi bật, chỉ cần luồng thay đổi — không cần cả service.
 pub(crate) struct DormantNotes {
     pub sync: SyncLog,
@@ -385,7 +385,7 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Err
     Ok(notes.into_iter().map(|note| note.id).collect())
 }
 
-/// Nút và người sở hữu của một ghi chú, để kernel kiểm người chia sẻ có quyền trên nó (bước 54).
+/// Nút và người sở hữu của một ghi chú, để kernel kiểm người chia sẻ có quyền trên nó.
 #[autoxide_kernel::async_trait]
 impl ShareTarget for NoteService {
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {

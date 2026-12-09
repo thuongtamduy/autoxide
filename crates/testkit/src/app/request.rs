@@ -127,7 +127,7 @@ impl TestRequest<'_> {
 
     /// Sends through the router (no network port opened) and reads the whole answer. A response that deviates
     /// from the endpoint's OpenAPI contract (undeclared status code, wrong media type, wrong body schema) is
-    /// an error (spec 31 B4) — unless [`unchecked`](Self::unchecked) is called.
+    /// an error — unless [`unchecked`](Self::unchecked) is called.
     pub async fn send(mut self) -> Result<TestResponse, TestAppError> {
         self.add_idempotency_key();
         let request = self

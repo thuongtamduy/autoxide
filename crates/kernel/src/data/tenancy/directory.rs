@@ -1,4 +1,4 @@
-//! The one door a module has to the data of a tenant other than the one it was handed (G20): opening another
+//! The one door a module has to the data of a tenant other than the one it was handed: opening another
 //! tenant, the platform tenant, every tenant, every database of the installation, every file store. Each door is a
 //! method with its own name and takes a [`CrossTenant`] reason that the module declares in
 //! [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant): a reason the module did not declare is
@@ -444,8 +444,7 @@ mod tests {
             let config = crate::config::Config::read(&mut reader);
             let (config, _) = reader.finish(config).unwrap();
             let database = Database::connect(&config.database).await.unwrap();
-            let migrations = vec![Box::new(crate::tenancy::schema::CreateTenancy)
-                as Box<dyn crate::migration::Migration>];
+            let migrations = crate::ops::builtin::migrations();
             Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
                 .unwrap()
                 .up(&database)

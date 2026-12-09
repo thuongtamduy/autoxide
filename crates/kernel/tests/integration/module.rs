@@ -266,7 +266,7 @@ async fn hai_module_cong_bo_cung_mot_trait_la_loi() {
     .unwrap();
 }
 
-/// Nhiều module cùng góp một trait (`contribute`, bước 36); module sau thấy mọi bộ góp trước nó theo
+/// Nhiều module cùng góp một trait (`contribute`); module sau thấy mọi bộ góp trước nó theo
 /// thứ tự đăng ký; một module góp hai lần là lỗi.
 #[tokio::test]
 async fn nhieu_module_cung_gop_mot_trait() {

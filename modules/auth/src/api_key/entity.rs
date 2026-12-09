@@ -16,22 +16,22 @@ pub(crate) struct KeyRow {
     pub prefix: String,
     pub key_hash: String,
     pub expires_at: Option<Timestamp>,
-    /// Dải IP được gọi, CIDR cách nhau bằng dấu phẩy (bước 54); NULL: mọi địa chỉ.
+    /// Dải IP được gọi, CIDR cách nhau bằng dấu phẩy; NULL: mọi địa chỉ.
     pub allowed_ips: Option<String>,
-    /// Key này thay key nào khi xoay vòng (bước 54); NULL: tạo mới.
+    /// Key này thay key nào khi xoay vòng; NULL: tạo mới.
     pub rotated_from: Option<Uuid>,
-    /// Nút của hàng rào (bước 34); nút gốc = không rào. Luôn có giá trị.
+    /// Nút của hàng rào; nút gốc = không rào. Luôn có giá trị.
     pub org_id: Option<Uuid>,
     pub last_used_at: Option<Timestamp>,
     pub created_at: Timestamp,
-    /// `human`, `agent` hay `service` (bước 51 P12).
+    /// `human`, `agent` hay `service`.
     pub kind: String,
-    /// `active` hay `pending` (chờ quản trị duyệt, bước 54).
+    /// `active` hay `pending` (chờ quản trị duyệt).
     pub status: String,
     /// Người duyệt và lúc duyệt; NULL khi key không cần duyệt.
     pub approved_by: Option<Uuid>,
     pub approved_at: Option<Timestamp>,
-    /// Key chỉ với tới bản ghi đã chọn (bước 54 P4): bản ghi nằm trong `kernel_shares` (`subject_kind = api_key`).
+    /// Key chỉ với tới bản ghi đã chọn: bản ghi nằm trong `kernel_shares` (`subject_kind = api_key`).
     pub records_only: bool,
 }
 

@@ -1,4 +1,4 @@
-//! `/llms.txt` - a page for AI agents to discover the server on their own (step 40 P2), in the format of
+//! `/llms.txt` - a page for AI agents to discover the server on their own, in the format of
 //! [llmstxt.org](https://llmstxt.org): an H1, a one-sentence summary in `>`, `##` sections with lists of links.
 //!
 //! The content is **generated from code when the router is built** (registered modules, `Manifest::new`,

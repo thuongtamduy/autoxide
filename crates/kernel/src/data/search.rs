@@ -16,7 +16,7 @@
 //!
 //! "Contains" cannot use an index: the database scans the rows left after the other filters. That suffices
 //! for tables of a few hundred thousand rows; for larger ones, a search index can replace it
-//! ([`SearchIndex`], step 40 P7): the module declares document kinds, and the engine is the default
+//! ([`SearchIndex`]): the module declares document kinds, and the engine is the default
 //! [`DatabaseSearch`] or an external one.
 
 mod backend;

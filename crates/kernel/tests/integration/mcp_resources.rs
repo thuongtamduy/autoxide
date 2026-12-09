@@ -1,4 +1,4 @@
-//! Resource và prompt MCP (bước 40 P2), gọi bằng client MCP của testkit (`autoxide_testkit::mcp`, nói đặc tả 2026-07-28): lọc theo permission,
+//! Resource và prompt MCP, gọi bằng client MCP của testkit (`autoxide_testkit::mcp`, nói đặc tả 2026-07-28): lọc theo permission,
 //! không lộ sự tồn tại, đối số trong ranh giới, khai báo sai bị từ chối lúc khởi động; và trang
 //! `/llms.txt`.
 

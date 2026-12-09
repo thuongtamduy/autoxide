@@ -1,4 +1,4 @@
-//! Lệnh `autoxide tenant` (bước 33): quản lý khách từ máy chủ — tạo, xem, tạm khoá, mở lại, cấp
+//! Lệnh `autoxide tenant`: quản lý khách từ máy chủ — tạo, xem, tạm khoá, mở lại, cấp
 //! phát lại khách tạo hỏng giữa chừng, dời khách sang placement khác. Chạy với quyền của người vận
 //! hành máy chủ (như `autoxide user`), gọi cùng service với REST (`TenantAdmin`, `TenantMoves`).
 //! `tenant move` chạy ngay trong lệnh (không qua job nền, không giới hạn thời gian).

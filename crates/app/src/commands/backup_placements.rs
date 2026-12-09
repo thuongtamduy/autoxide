@@ -1,4 +1,4 @@
-//! `autoxide backup --all` và `autoxide restore --placement <tên>` (bước 71 G3): database
+//! `autoxide backup --all` và `autoxide restore --placement <tên>`: database
 //! riêng của từng khách (placement) và nơi lưu file riêng của nó, cạnh bản backup của database chính:
 //!
 //! ```text

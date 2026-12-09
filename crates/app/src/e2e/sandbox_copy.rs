@@ -1,4 +1,4 @@
-//! Sao cấu hình vào sandbox (bước 38), mọi module thật: cài đặt không bí mật, role, mẫu thông báo đang dùng sang
+//! Sao cấu hình vào sandbox, mọi module thật: cài đặt không bí mật, role, mẫu thông báo đang dùng sang
 //! sandbox; người dùng thì không. Bản ghi của module thử [`trial`](super::usable::trial) được sao với ID mới và nối
 //! với bản gốc trong bảng nối của kernel. Chạy trên cả SQLite và Postgres.
 

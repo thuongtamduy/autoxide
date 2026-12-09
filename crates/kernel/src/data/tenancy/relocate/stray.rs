@@ -1,4 +1,4 @@
-//! Rows attached to an organization unit that is not in the tenant's tree (P17): written before the permission
+//! Rows attached to an organization unit that is not in the tenant's tree: written before the permission
 //! decision required the unit to exist (PT-8), with a made-up unit or a unit of another tenant. A caller with a
 //! tenant-wide grant still sees them in lists, but opening, changing or deleting one by id answers 403 / 404,
 //! because every decision on a unit now requires the unit to be in the tree. The operator lists them, then

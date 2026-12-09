@@ -44,7 +44,7 @@ pub fn module() -> impl Module {
 struct AuditModule {
     /// Khoá chuỗi của mọi khách: điền ở `start`, chính sách tách / gộp (khai trong manifest) dùng sau đó.
     keys: relocation::KeySlot,
-    /// `AUTOXIDE_AUDIT_ANCHOR_DIR`: thư mục checkpoint (bước 71 G16); điền ở `configure`.
+    /// `AUTOXIDE_AUDIT_ANCHOR_DIR`: thư mục checkpoint; điền ở `configure`.
     anchor_dir: Option<std::path::PathBuf>,
 }
 
@@ -55,7 +55,7 @@ impl Module for AuditModule {
             "audit",
             "Append-only audit log: who changed what, on which record, when, before and after.",
         )
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
@@ -64,12 +64,12 @@ impl Module for AuditModule {
             RecordInfo::of::<entity::ChainedEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
         ])
-        // Tách / gộp khách (bước 38): ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
+        // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
-        // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (bước 71 G16; không có nơi lưu thì job không làm gì).
+        // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì).
         .schedules([anchor::schedule()])
         .permissions([http::AUDIT_READ])
-        // Mọi lý do chạm khách khác khách được trao (G20): một chỗ, xem `cross_tenant.rs`.
+        // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(
@@ -103,11 +103,11 @@ impl Module for AuditModule {
             AuditService::new(context.kernel()?)
                 .with_events(context.events().clone(), context.translations().clone()),
         );
-        // Lịch sử theo bản ghi cho dòng hoạt động của kernel (bước 51 P13).
+        // Lịch sử theo bản ghi cho dòng hoạt động của kernel.
         context.provide::<dyn RecordHistory>(service.clone())?;
-        // Khoá chuỗi băm của mọi khách (bước 71 G16).
+        // Khoá chuỗi băm của mọi khách.
         let keys = (*context.require::<DataKeys>()?).clone();
-        // Gieo đầu chuỗi băm trống (đã ký) cho khách mới (bước 33).
+        // Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
         context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed { keys: keys.clone() }))?;
         self.keys.fill(keys.clone());
         let tenants: TenantDirectory = context.kernel()?;
@@ -158,7 +158,7 @@ impl Module for AuditModule {
     }
 }
 
-/// Gieo đầu chuỗi băm trống (đã ký) cho khách mới (bước 33).
+/// Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
 struct HeadSeed {
     keys: DataKeys,
 }

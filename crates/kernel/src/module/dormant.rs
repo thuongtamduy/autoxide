@@ -1,4 +1,4 @@
-//! Dormant mode (step 70 P9): a module that is in the program but turned off
+//! Dormant mode: a module that is in the program but turned off
 //! (`AUTOXIDE_MODULES`) still takes part in personal data and the tenant lifecycle, so its data is never
 //! left out when a person asks for their data or for its deletion, or when a tenant is moved or deleted
 //! (Vietnam, Personal Data Protection Law 91/2025/QH15 and Decree 356/2025/ND-CP; check the original texts).

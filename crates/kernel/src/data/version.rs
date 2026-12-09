@@ -293,7 +293,7 @@ pub fn changed() -> Error {
 }
 
 /// A 412 error like [`changed`], with the current record `current` (in the form it is read) and its version
-/// `version` (step 69 P2): an offline app merges its own changes into the server version itself and resends
+/// `version`: an offline app merges its own changes into the server version itself and resends
 /// with the new `ETag`, without re-reading. If `current` cannot be turned into JSON, it still returns 412,
 /// without the record.
 pub fn changed_with<T: Serialize>(current: &T, version: Timestamp) -> Error {

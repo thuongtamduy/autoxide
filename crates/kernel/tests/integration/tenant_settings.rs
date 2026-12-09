@@ -1,4 +1,4 @@
-//! Cấu hình theo khách (bước 33 A7): đặt / đọc / bỏ qua REST, secret lưu mã hoá và không bao giờ
+//! Cấu hình theo khách: đặt / đọc / bỏ qua REST, secret lưu mã hoá và không bao giờ
 //! trả ra (API, event), khách khác không thấy, cấu hình không ai khai bị từ chối; nhóm `connection`
 //! (lọc `?group=`, quy ước tên) và cấu hình đã đổi tên chỉ đọc theo tên mới (đối chiếu thiết kế
 //! đợt 2). Chạy trên cả SQLite và Postgres.
@@ -43,8 +43,8 @@ impl Module for Demo {
     }
 }
 
-// Module `demo` ở bản sau: hai cấu hình trên thành kết nối đối tác, đổi tên theo quy ước. Trước 1.0
-// không giữ tên cũ: giá trị đặt dưới tên cũ không còn được đọc.
+// Module `demo` ở bản sau: hai cấu hình trên thành kết nối đối tác, đổi tên theo quy ước. Phiên bản
+// 0.x không giữ tên cũ: giá trị đặt dưới tên cũ không còn được đọc.
 const PARTNER_KEY: TenantSetting =
     TenantSetting::new("demo.connection.partner.key", "Key of the demo partner.")
         .secret()
@@ -305,7 +305,7 @@ async fn names(database: &Database) -> Vec<String> {
 }
 
 /// Đối chiếu thiết kế đợt 2: cấu hình kết nối đối tác đổi tên theo quy ước
-/// `<module>.connection.<loại>.<trường>`. Trước 1.0 không giữ tên cũ: giá trị khách đặt dưới tên cũ
+/// `<module>.connection.<loại>.<trường>`. Phiên bản 0.x không giữ tên cũ: giá trị khách đặt dưới tên cũ
 /// không còn được đọc, API từ chối tên cũ (`tenant_setting_unknown`); đặt / bỏ theo tên mới.
 #[tokio::test]
 async fn doi_ten_cau_hinh_chi_doc_ten_moi() {
@@ -507,7 +507,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
     .unwrap();
 }
 
-/// Tool MCP (bước 70 P7): đặt cấu hình thường, bỏ cấu hình, thử kết nối; secret chỉ đặt qua REST.
+/// Tool MCP: đặt cấu hình thường, bỏ cấu hình, thử kết nối; secret chỉ đặt qua REST.
 #[tokio::test]
 async fn tool_dat_va_bo_cau_hinh_khong_nhan_secret() {
     TestDatabase::run(async |test| {
@@ -560,7 +560,7 @@ async fn tool_dat_va_bo_cau_hinh_khong_nhan_secret() {
     .unwrap();
 }
 
-/// Tài khoản nhà cung cấp theo khách (bước 70 P7): khách chưa đặt → `provider.not_configured`,
+/// Tài khoản nhà cung cấp theo khách: khách chưa đặt → `provider.not_configured`,
 /// không rơi về tài khoản của khách khác; định danh webhook của hai khách khác nhau và chỉ mở đúng
 /// đường của nó.
 #[tokio::test]

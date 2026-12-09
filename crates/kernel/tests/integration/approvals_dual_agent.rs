@@ -1,4 +1,4 @@
-//! Lệnh vừa cần duyệt khi agent gọi (`x-approval: agent`) vừa cần người thứ hai (bước 54 P7), cả SQLite và Postgres:
+//! Lệnh vừa cần duyệt khi agent gọi (`x-approval: agent`) vừa cần người thứ hai, cả SQLite và Postgres:
 //! agent không kẹt — header `Autoxide-Approval` nêu cả hai yêu cầu; lệnh còn chờ người thứ hai thì bản duyệt agent được
 //! trả lại để gửi lại cùng bản duyệt của người thứ hai; lệnh chạy đúng một lần.
 

@@ -1,4 +1,4 @@
-//! Luật `migration-safety` (bước 71 G3): migration **chưa phát hành** không được làm hỏng
+//! Luật `migration-safety`: migration **chưa phát hành** không được làm hỏng
 //! bản đang chạy trong lúc nâng cấp (bản cũ và bản mới chạy song song sau bước mở rộng) hay làm `rollback` mất dữ liệu,
 //! trừ khi ghi rõ đó là bước thu hẹp của mở rộng–thu hẹp (expand–contract).
 //!

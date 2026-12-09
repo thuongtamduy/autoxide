@@ -1,4 +1,4 @@
-//! The sandbox's fake mailbox (step 38): what the sandbox would have sent out but is held back: SMS, push
+//! The sandbox's fake mailbox: what the sandbox would have sent out but is held back: SMS, push
 //! notifications, mail to people other than staff, webhooks to URLs not allowed.
 //!
 //! - The `kernel_sandbox_messages` table, tenant-level, in the sandbox's database (the same placement as
@@ -17,12 +17,9 @@ use super::SANDBOXES_READ;
 use crate::access::Principal;
 use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageRequest};
 use crate::tenancy::TenantContext;
 
-const TABLE: &str = "kernel_sandbox_messages";
 /// Maximum length of text written to the mailbox (subject, recipient): truncated instead of erroring.
 const SHORT_MAX: usize = 320;
 
@@ -227,61 +224,4 @@ pub(crate) async fn list(
     }
     let page = find.page(MessageRow::ID, page).await?;
     Ok(page.map(describe))
-}
-
-/// The table linking a sandbox record to its original record in the real tenant (configuration copy, push to
-/// the real tenant).
-const LINKS: &str = "kernel_sandbox_links";
-
-/// Migration `m0038_create_sandbox_tables`, in every data database: the fake mailbox and the table linking
-/// sandbox records ↔ original tenant (`kind`, record in the sandbox, original record, record pushed to the
-/// real tenant).
-pub(crate) struct CreateSandboxMessages;
-
-impl crate::migration::Migration for CreateSandboxMessages {
-    fn name(&self) -> &'static str {
-        "m0038_create_sandbox_tables"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("channel", 16))
-                .column(schema::string_len("provider", 64))
-                .column(schema::string_len("reason", 32))
-                .column(schema::string_len_null("recipient", 320))
-                .column(schema::string_len_null("subject", 320))
-                .column(schema::text("body"))
-                .column(schema::timestamp_with_time_zone("created_at")),
-        );
-        plan.create_index(
-            Index::new("kernel_sandbox_messages_tenant").on(TABLE, ["tenant_id", "id"]),
-        );
-        plan.create_table(
-            Table::new(LINKS)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("kind", 64))
-                .column(schema::uuid("record_id"))
-                .column(schema::uuid_null("source_id"))
-                .column(schema::uuid_null("promoted_id"))
-                .column(schema::string_len_null("promoted_fingerprint", 64))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .column(schema::timestamp_with_time_zone("updated_at")),
-        );
-        plan.create_index(
-            Index::unique("kernel_sandbox_links_record")
-                .on(LINKS, ["tenant_id", "kind", "record_id"]),
-        );
-        plan.create_index(
-            Index::new("kernel_sandbox_links_source").on(LINKS, ["tenant_id", "kind", "source_id"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(LINKS);
-        plan.drop_table(TABLE);
-    }
 }

@@ -1,4 +1,4 @@
-//! Ma trận nâng cấp của CI (bước 71 G3): các kịch bản chỉ hứa cho MỘT bước nâng, nên chỉ
+//! Ma trận nâng cấp của CI: các kịch bản chỉ hứa cho MỘT bước nâng, nên chỉ
 //! chạy khi image là bản phát hành ngay trước (`TEST_UPGRADE_PREVIOUS=true`, `cargo xtask upgrade-test` đặt):
 //!
 //! - bản cũ đang chạy trong lúc `autoxide upgrade` nâng database (migration mở rộng), rồi bản cũ và bản mới cùng phục

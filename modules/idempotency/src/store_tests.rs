@@ -391,7 +391,7 @@ async fn key_het_han_va_lan_dau_chet_giua_chung() {
     .unwrap();
 }
 
-/// Bước 33: cùng key ở hai khách là hai lần chạy khác nhau (trên database chung và database
+/// cùng key ở hai khách là hai lần chạy khác nhau (trên database chung và database
 /// riêng); job dọn chạy trên từng database.
 #[tokio::test]
 async fn cung_key_o_hai_khach_deu_chay() {

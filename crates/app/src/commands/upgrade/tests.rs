@@ -1,4 +1,4 @@
-//! `autoxide upgrade` trên cả SQLite và Postgres (bước 71 G3).
+//! `autoxide upgrade` trên cả SQLite và Postgres.
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::unstable::config::ConfigSource;
@@ -65,7 +65,7 @@ async fn cai_moi_roi_chay_lai() {
         assert_eq!(report.outcome, Outcome::Done, "{report:?}");
         assert_eq!(report.from, None);
         assert_eq!(report.backup, None, "cài mới không sao lưu");
-        assert!(report.databases[0].applied > 100, "{report:?}");
+        assert!(report.databases[0].applied >= 11, "{report:?}");
         assert!(report.rollback.is_empty());
 
         let again = upgrade(test, &dir, &arguments).await;
@@ -92,8 +92,8 @@ async fn nang_tu_ban_cu_co_sao_luu() {
         let database = Database::connect(&setup.config.database).await.unwrap();
         let migrator = setup.modules.migrator().unwrap();
         migrator.up(&database).await.unwrap();
-        // Lùi migration mới nhất của `kernel`: như database của một bản trước.
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        // Lùi bước mới nhất của `audit` (upgrade dữ liệu `u0001`): như database của một bản trước.
+        migrator.down(&database, "audit", 1).await.unwrap();
         database.close().await.unwrap();
 
         let planned =
@@ -200,12 +200,12 @@ async fn nhieu_khach_nang_ca_placement() {
         };
         let p1 = add("p1").await;
         placements.up_all().await.unwrap();
-        // Cả hai như ở bản trước: thiếu migration mới nhất của `kernel`.
+        // Cả hai như ở bản trước: thiếu bước mới nhất của `audit`.
         let migrator = setup.modules.migrator().unwrap();
         let p1_database =
             Database::connect(&settings_in(&p1, &dir, "multi").config.database).await.unwrap();
         for target in [&database, &p1_database] {
-            migrator.down(target, "kernel", 1).await.unwrap();
+            migrator.down(target, "audit", 1).await.unwrap();
         }
         let state = async || {
             let listed = placements.list().await.unwrap();
@@ -235,7 +235,7 @@ async fn nhieu_khach_nang_ca_placement() {
 
         // Placement trống: từ chối, không migrate gì (kể cả `main`).
         add("p2").await;
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        migrator.down(&database, "audit", 1).await.unwrap();
         let refused = upgrade_in(test, &dir, &Arguments::default(), "multi").await;
         assert_eq!(refused.outcome, Outcome::Refused, "{refused:?}");
         let message = refused.message.clone().unwrap_or_default();
@@ -265,7 +265,7 @@ async fn sao_luu_hong_thi_khong_migrate() {
         let database = Database::connect(&setup.config.database).await.unwrap();
         let migrator = setup.modules.migrator().unwrap();
         migrator.up(&database).await.unwrap();
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        migrator.down(&database, "audit", 1).await.unwrap();
         database.close().await.unwrap();
         let backup = dir.join("taken");
         std::fs::create_dir_all(&backup).unwrap();
@@ -300,7 +300,7 @@ async fn khoa_mat_luc_sao_luu_thi_khong_migrate() {
         let database = Database::connect(&setup.config.database).await.unwrap();
         let migrator = setup.modules.migrator().unwrap();
         migrator.up(&database).await.unwrap();
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        migrator.down(&database, "audit", 1).await.unwrap();
         let postgres = database.write().get_database_backend() == sea_orm::DatabaseBackend::Postgres;
         database.close().await.unwrap();
 
@@ -656,7 +656,7 @@ async fn nhieu_khach_song_song_luot_upgrade() {
         let p1 =
             Database::connect(&settings_in(&urls[0], &dir, "multi").config.database).await.unwrap();
         for target in [&database, &p1] {
-            migrator.down(target, "kernel", 1).await.unwrap();
+            migrator.down(target, "audit", 1).await.unwrap();
         }
         p1.close().await.unwrap();
         // Như một tiến trình khác: pool placement mở để dựng dữ liệu không giữ kết nối trong lúc nâng cấp.

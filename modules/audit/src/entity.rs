@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) struct AuditEntry {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách của event (bước 33): mỗi khách một chuỗi băm.
+    /// Khách của event: mỗi khách một chuỗi băm.
     pub tenant_id: TenantKey,
     pub module: String,
     pub action: String,
@@ -30,11 +30,11 @@ pub(crate) struct AuditEntry {
     pub sequence: Option<i64>,
     pub payload_hash: Option<String>,
     pub chain_hash: Option<String>,
-    /// Khoá chuỗi đã ký dòng (`audit-v2`, bước 71 G16); trống ở dòng `v1`.
+    /// Khoá chuỗi đã ký dòng (`audit-v2`); trống ở dòng `v1`.
     pub chain_key_id: Option<Uuid>,
 }
 
-/// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema sau `m0008_keyed_chain`.
+/// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema của `m0001_create_audit`.
 /// Kiểm chuỗi và data upgrade `u0001_sign_chain_heads` đọc qua Record này: upgrade chạy (cả `down`) ở đúng schema đó,
 /// nên Record đầy đủ ([`AuditEntry`]) có cột thêm về sau sẽ hỏng. Không thêm cột vào đây; chỉ đọc và cập nhật cột
 /// chuỗi, không insert qua nó (dòng mới thiếu `org_id`).

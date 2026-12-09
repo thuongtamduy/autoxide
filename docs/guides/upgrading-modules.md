@@ -12,9 +12,9 @@ Vietnamese: [`upgrading-modules.vi.md`](upgrading-modules.vi.md).
 Your module compiles against the **module contract**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide`
 and the `api` of core and official modules ([`docs/COMPATIBILITY.md`](../COMPATIBILITY.md#rust-api-for-modules)).
 
-- **Before 1.0**, a breaking change to it comes only in a minor release (`0.1` → `0.2`), never in a patch
-  release. Each one is listed in the changelog.
-- **From 1.0**, it comes only in a major release, and an item that goes away is `#[deprecated]` for at least one
+- **While the version is `0.x`**, it may break in any release ([`docs/COMPATIBILITY.md`](../COMPATIBILITY.md#versions-0x)).
+  Each break is listed in the changelog.
+- **From the first stable major version (`1.x`)**, a break comes only in a major release, and an item that goes away is `#[deprecated]` for at least one
   minor release first — the compiler warning names its replacement.
 - The **experimental tier** (`autoxide_kernel::unstable::…`, Cargo feature `unstable`) may change in any minor
   release. If your module turns that feature on, read those changelog lines too.
@@ -85,7 +85,7 @@ usual ways to keep a change compatible:
 - **New required trait method**: give it a default body.
 - **A type that will grow**: make it `#[non_exhaustive]` when it is introduced.
 
-Before 1.0 a breaking change may still ship in a minor release; say it in a `changelog.d` entry so this guide's
+While the version is `0.x` a breaking change may ship in any release; say it in a `changelog.d` entry so this guide's
 step 1 has a line to read. To run the check on your machine: `cargo xtask semver --changed origin/main` (it needs
 `cargo-semver-checks` and prints how to install it when it is missing; it builds the old release too, so it takes
 a while).

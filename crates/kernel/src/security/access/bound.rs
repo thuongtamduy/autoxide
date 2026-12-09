@@ -93,7 +93,7 @@ impl Principal {
     }
 }
 
-/// Whether the grants `outer` together reach everything grant `inner` reaches (step 54: who approves an agent's
+/// Whether the grants `outer` together reach everything grant `inner` reaches (who approves an agent's
 /// command must reach at least as far as the agent). One grant may cover `inner` alone; otherwise several `unit` /
 /// `subtree` grants together cover a `subtree`, `tenant` or `own` grant when every unit of its branch (the whole tree
 /// for `tenant` and `own`, whose records may sit at any unit) is reached by one of them. `same_user`: both sides are

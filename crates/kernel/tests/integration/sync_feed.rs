@@ -9,7 +9,7 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_kernel::unstable::sync::{ChangesQuery, SyncLog, SyncResource, changes_migration};
+use autoxide_kernel::unstable::sync::{ChangesQuery, SyncLog, SyncResource};
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
@@ -28,7 +28,11 @@ async fn connect(pairs: Vec<(&str, String)>) -> Database {
 fn migrator() -> Migrator {
     Migrator::new(vec![ModuleMigrations::new(
         "notes",
-        vec![changes_migration("m0001_changes", "notes")],
+        vec![autoxide_testkit::migration(
+            "m0001_changes",
+            |plan| autoxide_kernel::unstable::sync::create_table(plan, "notes"),
+            |plan| autoxide_kernel::unstable::sync::drop_table(plan, "notes"),
+        )],
     )])
     .unwrap()
 }
