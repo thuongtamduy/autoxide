@@ -236,5 +236,6 @@
   "field:must name 1 to 200 processors by key (at most 100 characters each)": "phải nêu 1 đến 200 bên xử lý theo khoá (mỗi khoá tối đa 100 ký tự)",
   "text:The tenant declared the country of a data processor, an exception for it or its first transfer (`key`, `country`, `exemption`, `first_transfer_at`).": "Khách khai nước của một bên xử lý dữ liệu, một ngoại lệ cho bên đó hay lần chuyển đầu (`key`, `country`, `exemption`, `first_transfer_at`).",
   "text:The tenant recorded that it submitted the impact assessment of transfers abroad (`filing_id`, `kind`, `submitted_at`, `processors`).": "Khách ghi đã nộp hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài (`filing_id`, `kind`, `submitted_at`, `processors`).",
-  "field:is required when the declared country differs from the one the module knows ({known}): say why": "bắt buộc khi nước khai khác nước module biết ({known}): hãy nêu lý do"
+  "field:is required when the declared country differs from the one the module knows ({known}): say why": "bắt buộc khi nước khai khác nước module biết ({known}): hãy nêu lý do",
+  "field:is required when the first transfer you declare is later than when the register saw this party abroad ({seen}): say why": "bắt buộc khi lần chuyển đầu bạn khai muộn hơn lúc sổ thấy bên này ở nước ngoài ({seen}): hãy nêu lý do"
 }
