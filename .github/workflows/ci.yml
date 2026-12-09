@@ -2,6 +2,11 @@
 # PostgreSQL thấp nhất được hỗ trợ và mới nhất, cộng quét secret trong toàn bộ lịch sử git. `./gate.sh` trên
 # máy vẫn là định nghĩa "xong"; CI là lưới thứ hai.
 #
+# Hai chế độ database: push `main`, pull request (PR lô `claude/batch-*` mang nhãn `full-ci`) chạy test trên SQLite VÀ
+# PostgreSQL (16, 18, 19); chạy tay (workflow_dispatch) mặc định chỉ SQLite (input `databases` = `sqlite`), để vòng kiểm
+# sau mỗi lần gộp vào `develop` nhanh — lỗi chỉ-Postgres lộ ở PR lô. Chạy tay với `databases` = `all` thì như push `main`.
+# Tên job `gate (…)` và `ci-ok` nói rõ lần chạy không có PostgreSQL, để không ai tưởng đã kiểm nó.
+#
 # Mọi job chỉ chạy khi repo công khai: repo riêng tư thì GitHub tính phí runner, nên
 # job bị bỏ qua trước khi xin runner — không tốn phút nào.
 name: CI
@@ -10,9 +15,14 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Chạy tay (Actions → Run workflow), vd sau khi đổi cài đặt của repo.
+  # Chạy tay (Actions → Run workflow), vd sau khi đổi cài đặt của repo hay để kiểm `develop` sau mỗi lần gộp.
   workflow_dispatch:
     inputs:
+      databases:
+        description: "Databases the tests run on: sqlite (fast; PostgreSQL is checked on the batch pull request and on the push to main) or all (SQLite and PostgreSQL 16, 18, 19)"
+        type: choice
+        options: [sqlite, all]
+        default: sqlite
       publish-check:
         description: "Also run crates.io packaging (cargo xtask publish-check, ~1.5 h)"
         type: boolean
@@ -45,7 +55,7 @@ jobs:
   #   chạy bị huỷ (lần chờ bị thay bởi lần mới hơn) hay đỏ vẫn được tính. Không tìm được (chưa có lần xanh, commit đó không
   #   còn là tổ tiên) thì chạy hết. Chạy lại cả workflow của một commit ĐÃ xanh trên `main` thì mốc là chính HEAD: các job
   #   theo mẫu bị bỏ qua (kết quả xanh của chúng đã có);
-  # - chạy tay: chạy hết.
+  # - chạy tay: chạy hết (mọi job); riêng phần database của test xem `databases` ở trên.
   # Push `main` và chạy tay LUÔN chạy test nâng cấp và dựng thử image (chủ dự án quyết;
   # image dựng bản release từ mọi mã Rust), song song với gate nên không làm lâu thêm; mẫu file chỉ áp cho pull request.
   # Theo mẫu ở cả push `main`: MCP OAuth, luật cảnh báo, MSRV. Commit phát hành luôn đổi `Cargo.toml` và `Cargo.lock` nên MCP
@@ -204,12 +214,15 @@ jobs:
       # Pull request chỉ chạy PostgreSQL thấp nhất (có kết quả sớm); push main và chạy tay chạy cả hai.
       # Pull request mang nhãn `full-ci` cũng chạy 18 và 19 (vd thay đổi chạm bản Postgres hỗ trợ).
       postgres-newer: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+      # Chạy tay mặc định chỉ SQLite (input `databases` của workflow này); mọi sự kiện khác chạy cả hai database.
+      databases: ${{ inputs.databases == 'sqlite' && 'sqlite' || 'all' }}
 
   # Tên check cũ, có thể là check bắt buộc của branch protection: chỉ xanh khi mọi phần của gate
   # xanh. `always()`: phần nào đỏ thì job này vẫn chạy và báo đỏ, không bị bỏ qua (check bị bỏ qua
   # được tính là đạt).
   gate:
-    name: gate (PostgreSQL ${{ (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')) && '16' || '16, 18, 19' }})
+    # Chạy tay chỉ SQLite: tên nói rõ không có PostgreSQL (check bắt buộc của `main` không bao giờ là lần chạy tay).
+    name: gate (${{ inputs.databases == 'sqlite' && 'SQLite only, NO PostgreSQL' || format('PostgreSQL {0}', (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')) && '16' || '16, 18, 19') }})
     if: ${{ always() && !github.event.repository.private }}
     needs: parts
     runs-on: ubuntu-24.04
@@ -354,7 +367,8 @@ jobs:
       - run: cargo build --locked -p autoxide
       - run: scripts/mcp-oauth-e2e.sh
         env:
-          MCP_OAUTH_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          # Chạy tay chỉ SQLite: không đặt URL thì script bỏ phần PostgreSQL.
+          MCP_OAUTH_POSTGRES_URL: ${{ inputs.databases != 'sqlite' && 'postgres://postgres:postgres@127.0.0.1:5432/postgres' || '' }}
 
   # Hợp đồng Rust (bước 70 P4, docs/COMPATIBILITY.md): `cargo semver-checks` so phần công khai của
   # autoxide-kernel, autoxide-testkit và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng.
@@ -573,7 +587,8 @@ jobs:
       fail-fast: false
       matrix:
         from: [previous, oldest]
-        database: [sqlite, postgres]
+        # Chạy tay chỉ SQLite (input `databases`): ma trận không có phần tử PostgreSQL.
+        database: ${{ fromJSON(inputs.databases == 'sqlite' && '["sqlite"]' || '["sqlite", "postgres"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -817,7 +832,8 @@ jobs:
   # chúng (kể cả ca bị huỷ vì commit mới hơn). Lần chạy bị huỷ vì PR có commit mới hơn thì không báo đỏ,
   # như job `gate`.
   ci-ok:
-    name: ci-ok
+    # Chạy tay chỉ SQLite: tên nói rõ xanh ở đây KHÔNG gồm PostgreSQL.
+    name: ${{ inputs.databases == 'sqlite' && 'ci-ok (SQLite only, NO PostgreSQL)' || 'ci-ok' }}
     if: ${{ always() && !github.event.repository.private }}
     needs:
       - plan
@@ -851,7 +867,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DATABASES: ${{ inputs.databases }}
         run: |
+          if [ "$DATABASES" = sqlite ]; then
+            echo "::notice title=No PostgreSQL::this run tested SQLite only; PostgreSQL is checked on the batch pull request and on the push to main."
+            echo "This run tested **SQLite only** (input \`databases\` = sqlite): a green result does not cover PostgreSQL." >> "$GITHUB_STEP_SUMMARY"
+          fi
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           bad="$(jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")' <<<"$NEEDS")"
           [ -z "$bad" ] && exit 0

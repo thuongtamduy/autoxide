@@ -1,4 +1,4 @@
-//! `cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-newer]`: in matrix (JSON) các máy chạy test của
+//! `cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-newer | --sqlite-only]`: in matrix (JSON) các máy chạy test của
 //! CI — mỗi phần tử một shard `{"name", "part", "shard", "postgres"}` cho job `tests` của `.github/workflows/gate.yml`.
 //!
 //! - Không có `--tests`: gate đầy đủ (push lên main, tag, chạy tay) — cách chia cố định như trước: SQLite 4 phần,
@@ -8,6 +8,9 @@
 //!   database tính theo chi phí ước lượng của các test được chọn, tối đa SQLite 4, Postgres 8:
 //!   PR chỉ chạm vài crate không chiếm nhiều máy cho vài trăm test. Matrix rỗng (`[]`, workflow bỏ qua job `tests`) chỉ khi filterset là `none()`;
 //!   JSON lạ hay không test nào khớp một filterset khác là lỗi (fail-closed).
+//!
+//! - `--sqlite-only`: không shard PostgreSQL nào (lần chạy tay của CI trên `develop`; PostgreSQL kiểm ở PR lô và push
+//!   `main`). Không đi cùng `--postgres-newer`.
 //!
 //! Chỉ đổi SỐ máy, không đổi test nào chạy: `--partition count:k/n` của nextest chia đúng tập test đã chọn thành n phần
 //! rời nhau, cộng lại đủ.
@@ -152,8 +155,19 @@ fn shards(selected: Selected, cost: &Cost) -> usize {
     if needed >= cost.max_shards as f64 { cost.max_shards } else { (needed as usize).max(1) }
 }
 
+/// Bản PostgreSQL mà matrix có shard.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Postgres {
+    /// Không chạy PostgreSQL (chỉ SQLite).
+    None,
+    /// Chỉ bản thấp nhất được hỗ trợ (16).
+    Minimum,
+    /// Mọi bản được hỗ trợ (16, 18, 19).
+    All,
+}
+
 /// Matrix cho job `tests`. `selected`: `None` là gate đầy đủ (chia cố định).
-pub fn matrix(selected: Option<Selected>, postgres_newer: bool) -> String {
+pub fn matrix(selected: Option<Selected>, postgres_mode: Postgres) -> String {
     let (sqlite, postgres) = match selected {
         None => (SQLITE.max_shards, POSTGRES.max_shards),
         Some(selected) => (shards(selected, &SQLITE), shards(selected, &POSTGRES_PR)),
@@ -162,8 +176,12 @@ pub fn matrix(selected: Option<Selected>, postgres_newer: bool) -> String {
     for k in 1..=sqlite {
         entries.push(entry(&format!("sqlite {k}/{sqlite}"), "sqlite", k, sqlite, "16"));
     }
-    // Bản thấp nhất được hỗ trợ (16) luôn chạy; `--postgres-newer` thêm các bản mới hơn được hỗ trợ (STACK.md).
-    let versions: &[&str] = if postgres_newer { &["16", "18", "19"] } else { &["16"] };
+    // Bản thấp nhất được hỗ trợ (16) chạy trừ khi `--sqlite-only`; `--postgres-newer` thêm các bản mới hơn (STACK.md).
+    let versions: &[&str] = match postgres_mode {
+        Postgres::None => &[],
+        Postgres::Minimum => &["16"],
+        Postgres::All => &["16", "18", "19"],
+    };
     for version in versions {
         for k in 1..=postgres {
             let name = format!("postgres {version} {k}/{postgres}");
@@ -188,19 +206,34 @@ mod tests {
 
     #[test]
     fn gate_day_du_chia_co_dinh_nhu_truoc() {
-        let full = names(&matrix(None, false));
+        let full = names(&matrix(None, Postgres::Minimum));
         assert_eq!(full.len(), 10);
         assert_eq!(full[0], "sqlite 1/4");
         assert_eq!(full[9], "postgres 16 6/6");
-        let newer = names(&matrix(None, true));
+        let newer = names(&matrix(None, Postgres::All));
         assert_eq!(newer.len(), 22);
         assert_eq!(newer[15], "postgres 18 6/6");
         assert_eq!(newer[21], "postgres 19 6/6");
     }
 
     #[test]
+    fn chi_sqlite_khong_co_shard_postgres_nao() {
+        // Gate đầy đủ: 4 shard SQLite, không Postgres.
+        let full = names(&matrix(None, Postgres::None));
+        assert_eq!(full, ["sqlite 1/4", "sqlite 2/4", "sqlite 3/4", "sqlite 4/4"]);
+        // Pull request: vẫn chia SQLite theo test được chọn, không Postgres.
+        let leaf = Selected { app: 300, other: 100 };
+        assert_eq!(names(&matrix(Some(leaf), Postgres::None)).len(), 3);
+        let tool = Selected { app: 0, other: 120 };
+        assert_eq!(names(&matrix(Some(tool), Postgres::None)), ["sqlite 1/1"]);
+        // Không test nào được chọn vẫn là matrix rỗng.
+        assert_eq!(matrix(Some(Selected { app: 0, other: 0 }), Postgres::None), "[]");
+    }
+
+    #[test]
     fn moi_phan_tu_co_du_truong_cho_workflow() {
-        let value: serde_json::Value = serde_json::from_str(&matrix(None, false)).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(&matrix(None, Postgres::Minimum)).unwrap();
         assert_eq!(
             value[4],
             serde_json::json!({"name": "postgres 16 1/6", "part": "postgres", "shard": "1/6", "postgres": "16"})
@@ -220,18 +253,21 @@ mod tests {
         let leaf = Selected { app: 300, other: 100 };
         assert_eq!(shards(leaf, &SQLITE), 3);
         assert_eq!(shards(leaf, &POSTGRES_PR), 5);
-        assert_eq!(names(&matrix(Some(leaf), false)).len(), 8);
+        assert_eq!(names(&matrix(Some(leaf), Postgres::Minimum)).len(), 8);
     }
 
     #[test]
     fn pr_chi_cham_cong_cu_mot_may_moi_database() {
         let tool = Selected { app: 0, other: 120 };
-        assert_eq!(names(&matrix(Some(tool), false)), ["sqlite 1/1", "postgres 16 1/1"]);
+        assert_eq!(
+            names(&matrix(Some(tool), Postgres::Minimum)),
+            ["sqlite 1/1", "postgres 16 1/1"]
+        );
     }
 
     #[test]
     fn khong_test_nao_duoc_chon_thi_matrix_rong() {
-        assert_eq!(matrix(Some(Selected { app: 0, other: 0 }), false), "[]");
+        assert_eq!(matrix(Some(Selected { app: 0, other: 0 }), Postgres::Minimum), "[]");
     }
 
     const LIST: &str = r#"{
@@ -306,7 +342,7 @@ mod tests {
     #[test]
     fn dau_ra_that_cua_nextest() {
         assert_eq!(count(REAL_NONE, "none()\n").unwrap(), Selected { app: 0, other: 0 });
-        assert_eq!(matrix(Some(count(REAL_NONE, "none()\n").unwrap()), false), "[]");
+        assert_eq!(matrix(Some(count(REAL_NONE, "none()\n").unwrap()), Postgres::Minimum), "[]");
         assert_eq!(
             count(REAL_LISTED, "package(=xtask) & test(/rust_free/)").unwrap(),
             Selected { app: 0, other: 1 }

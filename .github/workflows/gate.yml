@@ -3,6 +3,9 @@
 # `postgres-nightly.yml` (mỗi đêm, Postgres 16, 18, 19),
 # để cả ba chạy đúng một cách chia và không lặp cấu hình.
 #
+# Input `databases` = `sqlite` (chạy tay mặc định của ci.yml): chỉ shard SQLite, ví dụ module ngoài không chạy phần Postgres;
+# mặc định `all` giữ đúng hành vi cũ cho mọi nơi gọi khác.
+#
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
 # `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push, tag và chạy tay chạy
 # gate đầy đủ. Điều kiện "repo công khai" và "PR ghép lô" do workflow gọi kiểm (ở job gọi), không ở đây.
@@ -27,6 +30,10 @@ on:
         description: "Also run the tests on the newer supported PostgreSQL versions 18 and 19 (besides the minimum supported 16)"
         type: boolean
         default: false
+      databases:
+        description: "Databases the tests run on: all (SQLite and PostgreSQL) or sqlite (no PostgreSQL shard and no PostgreSQL in the external module example; `postgres-newer` is then ignored)"
+        type: string
+        default: all
 
 permissions:
   contents: read
@@ -148,8 +155,9 @@ jobs:
       RUSTC_WRAPPER: sccache
       # Phòng xa: server sccache chết giữa lúc biên dịch thì biên dịch lại bằng rustc thường thay vì báo lỗi.
       SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
-      # Database dùng xong bỏ của CI: mật khẩu này không bảo vệ gì.
-      GATE_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      # Database dùng xong bỏ của CI: mật khẩu này không bảo vệ gì. `databases` = sqlite: không đặt URL thì
+      # `check.sh` và `gate.sh --only example` bỏ phần PostgreSQL.
+      GATE_POSTGRES_URL: ${{ inputs.databases != 'sqlite' && 'postgres://postgres:postgres@127.0.0.1:5432/postgres' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -292,10 +300,16 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           POSTGRES_NEWER: ${{ inputs.postgres-newer }}
+          DATABASES: ${{ inputs.databases }}
         run: |
           args=()
           [ "$EVENT_NAME" = pull_request ] && args+=(--tests target/gate-archive/tests.json --filter target/gate-archive/filter)
-          [ "$POSTGRES_NEWER" = true ] && args+=(--postgres-newer)
+          # `sqlite`: không shard PostgreSQL nào (`--sqlite-only` loại trừ `--postgres-newer`).
+          if [ "$DATABASES" = sqlite ]; then
+            args+=(--sqlite-only)
+          elif [ "$POSTGRES_NEWER" = true ]; then
+            args+=(--postgres-newer)
+          fi
           matrix="$(cargo xtask test-shards "${args[@]}")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" | jq -r '.[].name'
@@ -325,8 +339,8 @@ jobs:
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
         # Postgres được hỗ trợ (STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
-        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main, chạy tay và lần chạy
-        # hằng đêm (postgres-nightly.yml) thì chạy cả ba.
+        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main, PR lô (`full-ci`) và lần chạy
+        # hằng đêm (postgres-nightly.yml) thì chạy cả ba. `databases` = sqlite (chạy tay mặc định): không shard Postgres nào.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     services:
       # Job SQLite cũng có service Postgres (khởi động song song với checkout, không tốn thời gian)
