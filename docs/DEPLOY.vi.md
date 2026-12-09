@@ -771,15 +771,16 @@ cũng bị tính vào rate limiting theo địa chỉ như mọi endpoint khác;
 chứng chỉ mới. Xác minh, gỡ tên miền hay tạm khoá khách có hiệu lực trên mọi máy chủ sau tối đa
 `AUTOXIDE_TENANCY_CACHE_SECONDS` giây (mặc định `10`).
 
-## Tài khoản của một khách: nhân sự, người mua, uỷ quyền
+## Tài khoản của một khách: nhân sự, người dùng cuối, uỷ quyền
 
 Mỗi khách có hai loại tài khoản. **Nhân sự** (`realm: staff`, mặc định) làm việc bằng role và
-permission. **Người mua** (`realm: customer`) là tài khoản của cửa hàng: đăng nhập được, không có
-permission nào, tách khỏi nhân sự dù trùng email. Người mua đăng ký bằng
-`POST /api/v1/auth/registrations` và đăng nhập bằng `POST /api/v1/auth/login`, cùng với
-`"realm": "customer"`; khách đóng đăng ký người mua bằng cài đặt theo cây tổ chức
-`auth.customer_registration` (`false`). Nhân sự quản lý người mua bằng `GET /api/v1/auth/customers`
-và `PATCH /api/v1/auth/customers/{id}` (permission `auth.customers.read`, `auth.customers.manage`).
+permission. **Người dùng cuối** (`realm: end_user`) là người dùng của chính khách — những người khách
+phục vụ qua sản phẩm của bạn (B2B2C): đăng nhập được, không có permission nào, tách khỏi nhân sự dù
+trùng email. Người dùng cuối đăng ký bằng `POST /api/v1/auth/registrations` và đăng nhập bằng
+`POST /api/v1/auth/login`, cùng với `"realm": "end_user"`; khách đóng đăng ký người dùng cuối bằng cài
+đặt theo cây tổ chức `auth.end_user_registration` (`false`). Nhân sự quản lý họ bằng
+`GET /api/v1/auth/end-users` và `PATCH /api/v1/auth/end-users/{id}` (permission
+`auth.end_users.read`, `auth.end_users.manage`).
 
 **Chính sách đăng nhập theo khách.** Cài đặt tổ chức ở nút gốc của khách (`PUT
 /api/v1/organizations/units/{id}/settings/{key}`) cho khách tự quyết, trong giới hạn của máy chủ:

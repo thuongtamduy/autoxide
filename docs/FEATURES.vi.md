@@ -54,7 +54,7 @@ Core gồm những gì, theo thứ tự dựng:
 12. Passkey; 13–14. quản lý tài khoản, webhook, hợp đồng API chặt hơn
 15. Tổ chức và danh tính: cây tổ chức trong mỗi khách (trụ sở, vùng, cửa hàng…) với quyền theo một
     nút hay một nhánh, cài đặt kế thừa theo cây, website riêng của từng nút, hồ sơ công khai của cửa
-    hàng; tài khoản người mua tách khỏi nhân sự, lời mời, đăng nhập bằng link, uỷ quyền theo chuỗi
+    hàng; tài khoản người dùng cuối tách khỏi nhân sự, lời mời, đăng nhập bằng link, uỷ quyền theo chuỗi
     khách, quyền vào hỗ trợ có thời hạn; danh mục đơn vị hành chính Việt Nam cho địa chỉ
     ([`docs/ADDRESS.vi.md`](ADDRESS.vi.md))
 16. Thông báo: tin bảo mật và giao dịch qua email, SMS, push web và di động và hộp thư trong

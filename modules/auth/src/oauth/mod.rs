@@ -316,7 +316,7 @@ pub(crate) fn require_person(principal: &Principal) -> Result<(), Error> {
     crate::access::require_session(principal)?;
     // Cho phép client làm thay mình là việc của chính người đó, trong khách của mình: không qua uỷ quyền, hỗ trợ hay
     // nhân sự nền tảng vào khách khác.
-    if principal.realm() == autoxide_kernel::access::Realm::Customer
+    if principal.realm() == autoxide_kernel::access::Realm::EndUser
         || principal.operator_from().is_some()
         || !matches!(principal.access(), autoxide_kernel::access::AccessPath::Direct)
     {

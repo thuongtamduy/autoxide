@@ -94,24 +94,11 @@ fn nguoi_dung_giu_nguyen_json() {
             email: "cy@example.com".to_owned(),
             name: "Cy".to_owned(),
             admin: true,
-            sign_in: None,
         }),
     };
     assert_eq!(
         value(&admin),
         json!({"after": {"email": "cy@example.com", "name": "Cy", "admin": true}})
-    );
-    let phone = UserCreated {
-        after: CreatedUser::Account(CreatedAccount {
-            email: String::new(),
-            name: "Di".to_owned(),
-            admin: false,
-            sign_in: Some("phone_otp".to_owned()),
-        }),
-    };
-    assert_eq!(
-        value(&phone),
-        json!({"after": {"email": "", "name": "Di", "admin": false, "sign_in": "phone_otp"}})
     );
 }
 

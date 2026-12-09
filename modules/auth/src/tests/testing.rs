@@ -63,7 +63,6 @@ pub struct Services {
     pub verifications: Arc<crate::verify::EmailVerifications>,
     pub passkeys: Arc<crate::passkey::PasskeyService>,
     pub reauth: Arc<crate::reauth::Reauthentication>,
-    pub phone: Arc<crate::phone::PhoneSignIn>,
     pub mails: Arc<FakeMailer>,
     pub database: Database,
     /// Khách mặc định trên database của test.
@@ -161,6 +160,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         links: Default::default(),
         url: None,
         tenants: tenants.clone(),
+        forms: Default::default(),
     });
     let personal_data = autoxide_kernel::privacy::PersonalDataExport::default();
     personal_data
@@ -176,25 +176,16 @@ pub async fn services(test: &TestDatabase) -> Services {
             }),
         )
         .unwrap();
-    let phone = Arc::new(crate::phone::PhoneSignIn::new(
-        sessions.clone(),
-        autoxide_kernel::secret::SecretKey::new(database.clone(), None),
-        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        None,
-        autoxide_kernel::module::Later::ready(None),
-    ));
     let reauth = Arc::new(crate::reauth::Reauthentication {
         sessions: sessions.clone(),
         mfa: mfa.clone(),
         passkeys: passkeys.clone(),
-        phone: phone.clone(),
         mailer: mails.clone(),
         translations: translations.clone(),
         ttl: Duration::from_mins(10),
     });
     Services {
         reauth,
-        phone,
         personal_data,
         passkeys,
         users,
@@ -238,7 +229,9 @@ pub async fn request_reset(
     email: &str,
     language: autoxide_kernel::i18n::Language,
 ) {
-    services.resets.request(&services.tenant, email, Default::default(), language).await.unwrap();
+    let tenant = &services.tenant;
+    let proof = Default::default();
+    services.resets.request(tenant, email, Default::default(), language, proof).await.unwrap();
     send_resets(services).await;
 }
 

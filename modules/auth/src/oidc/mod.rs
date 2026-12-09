@@ -640,11 +640,11 @@ impl OidcService {
         email: String,
     ) -> Result<Uuid, Error> {
         let open = match realm {
-            Realm::Customer => {
+            Realm::EndUser => {
                 crate::settings::enabled(
                     self.orgs.as_ref(),
                     tenant,
-                    &crate::settings::CUSTOMER_REGISTRATION,
+                    &crate::settings::END_USER_REGISTRATION,
                 )
                 .await?
             }
@@ -678,7 +678,7 @@ impl OidcService {
             crate::user::display_name(external.name.as_deref(), &email).chars().take(100).collect();
         let input = NewUser { email: email.clone(), name, password: None };
         let user = match realm {
-            Realm::Customer => self.users.create_customer(tenant, Actor::system(), input).await?,
+            Realm::EndUser => self.users.create_end_user(tenant, Actor::system(), input).await?,
             Realm::Staff => self.users.create(tenant, Actor::system(), input).await?,
         };
         let role = provider.default_role_id;

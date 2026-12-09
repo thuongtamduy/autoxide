@@ -115,7 +115,7 @@ gọi. Tool `read_only` chỉ đòi permission rủi ro `read` (`crates/app/src/
 ### Step-up (xác nhận lại trước việc nhạy cảm)
 
 Permission có rủi ro `destructive` hoặc `money`, hay do khách đánh dấu, đòi xác thực **gần đây**: đăng nhập hoặc
-`POST /api/v1/auth/me/reauth` (`method`: `password`, `totp`, `passkey`, `email_link`, `phone_code`) trong vòng
+`POST /api/v1/auth/me/reauth` (`method`: `password`, `totp`, `passkey`, `email_link`) trong vòng
 `AUTOXIDE_AUTH_STEP_UP_MINUTES` (mặc định 15, 1–120). Thiếu → 401 `step_up_required` kèm
 `WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=<giây>` (RFC 9470); gọi lại bằng access
 token mà `reauth` trả.
@@ -249,7 +249,7 @@ người bị xem, `act.sub` = người xem, không có refresh token, tối đa
 | Người bị xem | Điều kiện |
 |---|---|
 | Nhân viên cùng khách | người xem bao trùm mọi permission của họ (403 `auth.target_has_more_permissions`); không bao giờ xem chủ khách, người giữ `admin` ở nút gốc (403 `auth.view_as_owner`) |
-| Người mua | người mua tạo mã đồng ý: `POST /api/v1/auth/me/view-as-consent` → 6 chữ số, 30 phút, dùng một lần, lưu băm; sai 5 lần thì mã mất tác dụng; `DELETE /me/view-as-consent` rút phép và kết thúc phiên đang mở (403 `auth.view_as_consent_required`, `auth.view_as_consent_invalid`) |
+| Người dùng cuối | người dùng cuối tạo mã đồng ý: `POST /api/v1/auth/me/view-as-consent` → 6 chữ số, 30 phút, dùng một lần, lưu băm; sai 5 lần thì mã mất tác dụng; `DELETE /me/view-as-consent` rút phép và kết thúc phiên đang mở (403 `auth.view_as_consent_required`, `auth.view_as_consent_invalid`) |
 | Bất kỳ ai, người xem là nhân sự nền tảng | chỉ trong lần cấp `support` còn hạn; không dưới `legal_request` (403 `auth.view_as_legal_request`) |
 
 Không mở từ API key, từ trong phiên xem như khác, từ lần cấp chỉ đọc hay uỷ quyền (403 `auth.view_as_not_allowed`);

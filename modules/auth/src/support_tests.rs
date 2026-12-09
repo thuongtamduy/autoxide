@@ -68,7 +68,7 @@ pub(crate) async fn set_mode(setup: &Setup, mode: &str) {
 }
 
 /// Khách nền tảng (`boss` quản trị, `agent` nhân sự) và khách `shop` (`owner` quản trị) ở chế độ mặc định
-/// (`per_request`); role `support` của khách nền tảng chỉ có `auth.customers.read`.
+/// (`per_request`); role `support` của khách nền tảng chỉ có `auth.end_users.read`.
 pub(crate) async fn setup_in(test: &TestDatabase) -> (Setup, crate::testing::Services) {
     let services = crate::testing::services(test).await;
     let mailer: Arc<dyn Mailer> = services.mails.clone();
@@ -94,7 +94,7 @@ pub(crate) async fn setup_in(test: &TestDatabase) -> (Setup, crate::testing::Ser
         requires_mfa: false,
         name: "support".to_owned(),
         description: String::new(),
-        permissions: vec!["auth.customers.read".to_owned()],
+        permissions: vec!["auth.end_users.read".to_owned()],
         grants: Vec::new(),
     };
     let role_id = services.roles.create(&platform, Actor::system(), role).await.unwrap().id;
@@ -148,7 +148,7 @@ async fn ho_tro_het_han_thi_mat_quyen() {
     TestDatabase::run(async |test| {
         let (setup, _) = setup(test).await;
         // Nhân sự nền tảng không vào được dữ liệu khách nếu không có lần cấp.
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, too_long) = call(
             &setup,
@@ -176,7 +176,7 @@ async fn ho_tro_het_han_thi_mat_quyen() {
         let id = granted["data"]["id"].as_str().unwrap().to_owned();
 
         let (status, listed) =
-            call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+            call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::OK, "{listed}");
         let (_, tenants) = call(&setup, "GET", "/me/tenants", &setup.agent, None, None).await;
         assert_eq!(tenants["data"][1]["access"], "support", "{tenants}");
@@ -188,7 +188,7 @@ async fn ho_tro_het_han_thi_mat_quyen() {
         assert_eq!(me["data"]["access"], "support");
         assert_eq!(me["data"]["tenant_id"], json!(setup.shop.id().as_uuid()));
         assert!(me["data"]["home_tenant_id"].is_string(), "{me}");
-        assert_eq!(me["data"]["permissions"], json!(["auth.customers.read"]));
+        assert_eq!(me["data"]["permissions"], json!(["auth.end_users.read"]));
         let (status, mine) =
             call(&setup, "GET", "/me/memberships", &setup.agent, Some("shop"), None).await;
         assert_eq!((status, mine["data"].clone()), (StatusCode::OK, json!([])), "{mine}");
@@ -227,7 +227,7 @@ async fn ho_tro_het_han_thi_mat_quyen() {
             .await
             .unwrap();
         expire.commit().await.unwrap();
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     })
     .await
@@ -259,7 +259,7 @@ async fn khach_tu_thu_hoi_tru_yeu_cau_co_tham_quyen() {
                 .await;
         assert_eq!(status, StatusCode::OK, "{revoked}");
         assert_eq!(revoked["data"]["revoked_by_tenant"], true);
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "thu hồi có hiệu lực ngay");
 
         let (status, legal) = call(
@@ -325,7 +325,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
             .unwrap()
             .unwrap();
         assert_eq!(entered.access().as_str(), "support");
-        assert!(entered.allows("auth.customers.read"));
+        assert!(entered.allows("auth.end_users.read"));
     })
     .await
     .unwrap();
@@ -425,7 +425,7 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
         let unknown = support.enter(&agent, &setup.shop, &RequestFacts::new(None)).await.unwrap();
         assert!(unknown.is_none(), "không biết địa chỉ: không vào");
         let inside = support.enter(&agent, &setup.shop, &from("203.0.113.9")).await.unwrap();
-        assert!(inside.is_some_and(|entered| entered.allows("auth.customers.read")));
+        assert!(inside.is_some_and(|entered| entered.allows("auth.end_users.read")));
     })
     .await
     .unwrap();

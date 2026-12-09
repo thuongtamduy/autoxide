@@ -57,7 +57,7 @@ async fn nguoi_mua_kiem_mat_khau_hien_tai() {
             name: "Buyer".to_owned(),
             password: Some(PASSWORD.to_owned()),
         };
-        let buyer = services.users.create_customer(tenant, Actor::system(), input).await.unwrap();
+        let buyer = services.users.create_end_user(tenant, Actor::system(), input).await.unwrap();
         services.sessions.check_password(tenant, buyer.id, PASSWORD).await.unwrap();
         let wrong = services.sessions.check_password(tenant, buyer.id, "not my password").await;
         assert_eq!(wrong.unwrap_err().code(), "auth.wrong_password");
@@ -175,10 +175,10 @@ async fn nguoi_mua_doi_cach_viet_email_khong_vuot_khoa() {
             name: "Buyer".to_owned(),
             password: Some(PASSWORD.to_owned()),
         };
-        services.users.create_customer(tenant, Actor::system(), input).await.unwrap();
+        services.users.create_end_user(tenant, Actor::system(), input).await.unwrap();
         let ip = Some("203.0.113.7".parse().unwrap());
         let login = async |email: &str, password: &str| {
-            services.sessions.login_in(tenant, Realm::Customer, email, password, ip, None).await
+            services.sessions.login_in(tenant, Realm::EndUser, email, password, ip, None).await
         };
         for _ in 0..5 {
             let error = login("buyer@example.com", "wrong password!").await.unwrap_err();

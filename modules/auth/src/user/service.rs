@@ -146,14 +146,14 @@ impl UserService {
         self.create_in(tenant, actor, input, admin, Realm::Staff).await
     }
 
-    /// Tạo tài khoản người mua của khách `tenant`: không role, không permission.
-    pub(crate) async fn create_customer(
+    /// Tạo tài khoản người dùng cuối của khách `tenant`: không role, không permission.
+    pub(crate) async fn create_end_user(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         input: NewUser,
     ) -> Result<User, Error> {
-        self.create_in(tenant, actor, input, false, Realm::Customer).await
+        self.create_in(tenant, actor, input, false, Realm::EndUser).await
     }
 
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
@@ -357,7 +357,7 @@ impl UserService {
         self.find_by_email_in(tenant, Realm::Staff, email).await
     }
 
-    /// Tài khoản `realm` có email `email` (cùng email có thể là nhân sự và người mua).
+    /// Tài khoản `realm` có email `email` (cùng email có thể là nhân sự và người dùng cuối).
     pub(crate) async fn find_by_email_in(
         &self,
         tenant: &TenantContext,
@@ -423,7 +423,7 @@ impl UserService {
         self.list_in(tenant, Realm::Staff, search, status, page).await
     }
 
-    /// Như [`list`](Self::list), cho tài khoản `realm` (người mua: `GET /customers`).
+    /// Như [`list`](Self::list), cho tài khoản `realm` (người dùng cuối: `GET /end-users`).
     pub(crate) async fn list_in(
         &self,
         tenant: &TenantContext,

@@ -1702,7 +1702,7 @@
       "description": "Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again. A default role must be one you could give yourself (`auth.role_beyond_you`).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A new sign-in provider. `realm` is `staff` (default) or `customer`.",
+        "description": "A new sign-in provider. `realm` is `staff` (default) or `end_user`.",
         "properties": {
           "allow_signup": {
             "description": "Let someone without an account get one by signing in (still needs registration open, or\n`default_role_id`). Default `false`.",
@@ -1767,10 +1767,10 @@
             "type": "string"
           },
           "realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           },
@@ -1807,10 +1807,10 @@
       "output_schema": {
         "$defs": {
           "Realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           }
@@ -1883,7 +1883,7 @@
               },
               "realm": {
                 "$ref": "#/$defs/Realm",
-                "description": "`staff` or `customer`: which accounts sign in with it."
+                "description": "`staff` or `end_user`: which accounts sign in with it."
               },
               "redirect_uris": {
                 "description": "Pages of the interface the provider may send the browser back to.",
@@ -3611,7 +3611,7 @@
               },
               "realm": {
                 "$ref": "#/$defs/Realm",
-                "description": "`staff` or `customer`: which accounts sign in with it."
+                "description": "`staff` or `end_user`: which accounts sign in with it."
               },
               "redirect_uris": {
                 "description": "Pages of the interface the provider may send the browser back to.",
@@ -3650,10 +3650,10 @@
             "type": "object"
           },
           "Realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           }
@@ -5609,10 +5609,10 @@
       "output_schema": {
         "$defs": {
           "Realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           }
@@ -5685,7 +5685,7 @@
               },
               "realm": {
                 "$ref": "#/$defs/Realm",
-                "description": "`staff` or `customer`: which accounts sign in with it."
+                "description": "`staff` or `end_user`: which accounts sign in with it."
               },
               "redirect_uris": {
                 "description": "Pages of the interface the provider may send the browser back to.",

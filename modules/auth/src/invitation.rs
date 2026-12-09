@@ -27,6 +27,7 @@ use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::antispam::Form;
 use crate::events;
 use crate::permissions::INVITATIONS_MANAGE;
 use crate::session::{SessionService, Tokens};
@@ -152,6 +153,8 @@ pub(crate) struct Invitations {
     pub days: i64,
     /// Hạn mức số nhân sự theo gói (bước 35).
     pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
+    /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`).
+    pub forms: crate::antispam::PublicForms,
 }
 
 fn now() -> Timestamp {
@@ -411,16 +414,16 @@ impl Invitations {
         self.mailer.send(tenant, mail).await
     }
 
-    /// Chấp nhận lời mời bằng `token`. `principal`: người gọi nếu đã đăng nhập.
+    /// Chấp nhận lời mời bằng `token`. `accepter`: ai gửi lệnh (đã đăng nhập hay chưa, token form chống spam).
     pub(crate) async fn accept(
         &self,
         request: Option<&TenantContext>,
         token: &str,
         name: Option<String>,
         password: Option<String>,
-        principal: Option<&Principal>,
-        user_agent: Option<&str>,
+        accepter: Accepter<'_>,
     ) -> Result<Accepted, Error> {
+        let Accepter { principal, user_agent, proof } = accepter;
         if let Some(problem) = FieldError::blank("token", token) {
             return Err(Error::validation(vec![problem]));
         }
@@ -428,6 +431,9 @@ impl Invitations {
         else {
             return Err(invalid().with_reason(TokenRejection::Unknown.as_str()));
         };
+        // Chống spam (pha một) với khách của token, TRƯỚC khi hash mật khẩu hay ghi gì. Người đã đăng nhập: không đòi
+        // token form.
+        let pass = self.forms.check(&tenant, Form::Invitation, proof, principal).await?;
         // Xem token (chưa tiêu) để biết lời mời: kiểm mọi đầu vào TRƯỚC khi tiêu token.
         let peeked = tokens().peek(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
         let Some(id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) else {
@@ -495,7 +501,7 @@ impl Invitations {
                 .reserve(tenant_id, &crate::role::MEMBERS_LIMIT, 1, &reference)
                 .await?;
         }
-        let account = Accepting { raw, new_account, user_id };
+        let account = Accepting { raw, new_account, user_id, pass };
         let accepted =
             self.accept_roles(tenant, account, &invitation, &roles, principal, user_agent).await;
         if joining {
@@ -563,9 +569,14 @@ impl Invitations {
         principal: Option<&Principal>,
         user_agent: Option<&str>,
     ) -> Result<Accepted, Error> {
-        let Accepting { raw, new_account, user_id } = account;
+        let Accepting { raw, new_account, user_id, pass } = account;
         let id = invitation.id;
         let transaction = tenant.db().begin_write().await?;
+        // Token form chống spam dùng một lần, giữ trong CÙNG transaction: lệnh hỏng thì token còn dùng lại được.
+        if !pass.claim_in(&transaction, &tenant).await? {
+            transaction.rollback().await?;
+            return Err(crate::antispam::token_used(Form::Invitation));
+        }
         // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
         // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè
         // `revoked` thành `accepted`. Dòng lời mời rồi mới tới token: cùng thứ tự khoá với `revoke` / `resend`, không
@@ -628,6 +639,17 @@ struct Accepting<'a> {
     raw: &'a str,
     new_account: Option<PreparedUser>,
     user_id: Uuid,
+    pass: crate::antispam::Pass,
+}
+
+/// Ai gửi lệnh nhận lời mời.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Accepter<'a> {
+    /// Người gọi nếu đã đăng nhập.
+    pub principal: Option<&'a Principal>,
+    pub user_agent: Option<&'a str>,
+    /// Token form chống spam (`AUTOXIDE_AUTH_ANTISPAM`), cho người chưa đăng nhập.
+    pub proof: crate::antispam::FormProof<'a>,
 }
 
 fn existing_account(principal: Option<&Principal>) -> bool {
@@ -721,4 +743,4 @@ fn shown(personal: bool, mut row: Invitation) -> Invitation {
 
 #[cfg(test)]
 #[path = "invitation_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -13,7 +13,7 @@
 //! 2. "Đã kiểm quyền" = trước chỗ đó có một câu lệnh trọn (kết thúc bằng `;`) nhắc tới `principal` và có `?` hay
 //!    `return Err` — `principal.require(&P)?`, `require_cod_read(&principal)?`, `check_admin(…, &principal, …)
 //!    .await?`… (`Actor::from(&principal)` không có `?` nên không tính).
-//! 3. Vi phạm khi chưa kiểm quyền mà: operation khai `x-permissions` khác rỗng (trừ `x-buyers: true`, nơi khách
+//! 3. Vi phạm khi chưa kiểm quyền mà: operation khai `x-permissions` khác rỗng (trừ `x-end-users: true`, nơi khách
 //!    mua không có permission và service tự quyết); hoặc sau chỗ đọc trang thân hàm mới gọi
 //!    `principal.require…(…)?` / `require_platform(&principal)?`.
 //!
@@ -67,7 +67,7 @@ fn check_text(file: &str, text: &str) -> Vec<Violation> {
         let Some(close) = matching(code, open, b'(', b')') else { break };
         // Chuỗi trong `code` đã bị che: đọc khai báo ở bản nguyên văn, cùng vị trí.
         let attribute = &source.raw[open..close];
-        let guarded = declares_permissions(attribute) && !attribute.contains("\"x-buyers\"");
+        let guarded = declares_permissions(attribute) && !attribute.contains("\"x-end-users\"");
         let Some(function) = find_word(&code[close..], "fn").first().map(|at| close + at) else {
             break;
         };
@@ -270,12 +270,12 @@ mod tests {
         assert!(check_text("a.rs", &filter).is_empty());
 
         // Khách mua đi qua lớp kiểm mà không có permission: service tự quyết.
-        let buyers = handler(
+        let end_users = handler(
             "\"things.use\"",
             "    let page = PageRequest::try_from(page)?;\n    service.wallet(principal.user_id(), &page).await",
         )
-        .replace("json!([\"things.use\"])))", "json!([\"things.use\"])), (\"x-buyers\" = json!(true)))");
-        assert!(check_text("a.rs", &buyers).is_empty());
+        .replace("json!([\"things.use\"])))", "json!([\"things.use\"])), (\"x-end-users\" = json!(true)))");
+        assert!(check_text("a.rs", &end_users).is_empty());
 
         let marked = handler(
             "\"things.read\"",

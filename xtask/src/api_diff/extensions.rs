@@ -1,7 +1,7 @@
 //! So phần mở rộng `x-*` của operation OpenAPI (G13): những dấu mà client và agent dựa vào ngoài schema.
 //!
 //! Hợp đồng:
-//! - `x-public: true` (gọi không cần đăng nhập), `x-buyers: true` (người mua gọi được): mất là phá vỡ.
+//! - `x-public: true` (gọi không cần đăng nhập), `x-end-users: true` (người dùng cuối gọi được): mất là phá vỡ.
 //! - `x-approval` (agent phải chờ người duyệt): thêm là phá vỡ (agent chạy một mình nhận `approval_required`).
 //! - `x-idempotency: "required"`: thêm là phá vỡ (client cũ không gửi `Idempotency-Key`).
 //! - `x-stability: "experimental"`: operation ổn định chuyển sang thử nghiệm là phá vỡ; operation vốn thử nghiệm thì
@@ -32,11 +32,11 @@ pub(super) fn diff_extensions(report: &mut Report, label: &str, old: &Value, new
             "The operation was public (`x-public`) and now needs a signed-in caller",
         );
     }
-    if flag(old, "x-buyers") && !flag(new, "x-buyers") {
+    if flag(old, "x-end-users") && !flag(new, "x-end-users") {
         report.breaking_at(
-            "operation.buyers_removed",
+            "operation.end_users_removed",
             label,
-            "Buyers could call the operation (`x-buyers`) and no longer can",
+            "End users could call the operation (`x-end-users`) and no longer can",
         );
     }
     match (old.get("x-approval"), new.get("x-approval")) {
@@ -109,10 +109,10 @@ mod tests {
     }
 
     #[test]
-    fn mat_public_hay_buyers_la_pha_vo() {
+    fn mat_public_hay_end_users_la_pha_vo() {
         assert_eq!(rules(json!({"x-public": true}), json!({})), ["operation.sign_in_required"]);
-        assert_eq!(rules(json!({"x-buyers": true}), json!({})), ["operation.buyers_removed"]);
-        assert!(rules(json!({}), json!({"x-public": true, "x-buyers": true})).is_empty());
+        assert_eq!(rules(json!({"x-end-users": true}), json!({})), ["operation.end_users_removed"]);
+        assert!(rules(json!({}), json!({"x-public": true, "x-end-users": true})).is_empty());
     }
 
     #[test]

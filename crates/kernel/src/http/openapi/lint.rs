@@ -13,7 +13,7 @@ use super::{OpenApiDocument, operations};
 /// - `x-public: true` - callable without signing in;
 /// - `x-permissions: [..]` - requires sign-in and one of the permissions (an empty list: only sign-in is
 ///   required); the HTTP layer refuses a caller with none of them before the handler runs.
-///   With `x-buyers: true` as well, a buyer account (which has no permissions)
+///   With `x-end-users: true` as well, an end-user account (which has no permissions)
 ///   may also call the operation; staff still need one of the permissions.
 ///
 /// Each declared permission must be mentioned in the operation's description or 403 response, so the
@@ -139,7 +139,7 @@ pub fn lint(document: &OpenApiDocument) -> Vec<String> {
 
 /// A `HEAD` declared next to a `GET` follows its own `x-permissions` in the permission layer,
 /// so it must not be more open than that `GET`: when the `GET` lists permissions, the
-/// `HEAD` lists permissions too, each of them also opening the `GET`, and lets buyer accounts in (`x-buyers`) only
+/// `HEAD` lists permissions too, each of them also opening the `GET`, and lets end-user accounts in (`x-end-users`) only
 /// when the `GET` does. Both public is fine.
 fn head_problems(path: &str, item: &PathItem) -> Option<String> {
     let (Some(get), Some(head)) = (&item.get, &item.head) else { return None };
@@ -154,16 +154,16 @@ fn head_problems(path: &str, item: &PathItem) -> Option<String> {
             .filter_map(|value| value.as_str().map(str::to_owned))
             .collect()
     };
-    let buyers = |operation: &Operation| {
+    let end_users = |operation: &Operation| {
         operation
             .extensions
             .as_ref()
-            .and_then(|extensions| extensions.get("x-buyers"))
+            .and_then(|extensions| extensions.get("x-end-users"))
             .is_some_and(|value| value == true)
     };
-    if buyers(head) && !buyers(get) {
+    if end_users(head) && !end_users(get) {
         return Some(format!(
-            "HEAD {path}: lets buyer accounts in (`x-buyers`) but GET {path} does not — remove `x-buyers` from the HEAD"
+            "HEAD {path}: lets end-user accounts in (`x-end-users`) but GET {path} does not — remove `x-end-users` from the HEAD"
         ));
     }
     let (get, head) = (listed(get), listed(head));
@@ -297,9 +297,9 @@ mod tests {
     fn item(get: serde_json::Value, head: serde_json::Value) -> PathItem {
         let operation = |permissions: serde_json::Value| {
             let mut operation = json!({"responses": {}});
-            if permissions == json!("buyers") {
+            if permissions == json!("end_users") {
                 operation["x-permissions"] = json!(["m.read"]);
-                operation["x-buyers"] = json!(true);
+                operation["x-end-users"] = json!(true);
             } else if !permissions.is_null() {
                 operation["x-permissions"] = permissions;
             }
@@ -319,9 +319,9 @@ mod tests {
         assert!(head_problems("/p", &item(json!(["m.read"]), json!(null))).is_some());
         assert!(head_problems("/p", &item(json!(["m.read"]), json!([]))).is_some());
         assert!(head_problems("/p", &item(json!(["m.read"]), json!(["m.peek"]))).is_some());
-        // HEAD cho tài khoản người mua vào mà GET không: lỗi; cả hai cho thì được.
-        assert!(head_problems("/p", &item(json!(["m.read"]), json!("buyers"))).is_some());
-        assert!(head_problems("/p", &item(json!("buyers"), json!("buyers"))).is_none());
+        // HEAD cho tài khoản người dùng cuối vào mà GET không: lỗi; cả hai cho thì được.
+        assert!(head_problems("/p", &item(json!(["m.read"]), json!("end_users"))).is_some());
+        assert!(head_problems("/p", &item(json!("end_users"), json!("end_users"))).is_none());
     }
 
     #[test]

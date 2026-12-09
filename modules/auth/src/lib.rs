@@ -13,6 +13,9 @@ mod access;
 mod activation_sweep_tests;
 #[cfg(test)]
 mod activation_tests;
+mod antispam;
+#[cfg(test)]
+mod antispam_tests;
 pub mod api;
 mod api_key;
 #[cfg(test)]
@@ -67,9 +70,6 @@ mod password_change_tests;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
-mod phone;
-#[cfg(test)]
-mod phone_tests;
 mod policy;
 mod privacy;
 mod reauth;
@@ -299,6 +299,13 @@ impl Module for AuthModule {
             api_keys = api_keys.with_shares(shares);
         }
         let api_keys = Arc::new(api_keys);
+        // Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`): `SpamGuard` do module nội bộ `antispam` của
+        // kernel công bố (luôn đăng ký trước mọi module).
+        let forms = antispam::PublicForms::new(if config.antispam {
+            Some(context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?)
+        } else {
+            None
+        });
         let resets = Arc::new(reset::PasswordResets {
             jobs: jobs.clone(),
             users: users.clone(),
@@ -308,6 +315,7 @@ impl Module for AuthModule {
             links: links.clone(),
             url: config.password_reset_url.clone(),
             tenants: tenants.clone(),
+            forms: forms.clone(),
         });
         let delegations = Arc::new(delegation::DelegationService {
             tenants: tenants.clone(),
@@ -405,21 +413,10 @@ impl Module for AuthModule {
                 mfa: mfa.clone(),
             },
         ))?;
-        // Đăng nhập bằng số: module cung cấp bộ mã (đăng ký sau) cắm qua `AuthExtensions`.
-        let phone = Arc::new(phone::PhoneSignIn::new(
-            sessions.clone(),
-            secrets.as_ref().clone(),
-            outbox.clone(),
-            context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            // Tạo tài khoản từ token xem đơn: `orders` đăng ký sau nên nối muộn.
-            context.later::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>(),
-        ));
-        context.provide::<dyn api::AuthExtensions>(phone.clone())?;
         let reauth = Arc::new(reauth::Reauthentication {
             sessions: sessions.clone(),
             mfa: mfa.clone(),
             passkeys: passkeys.clone(),
-            phone: phone.clone(),
             mailer: mailer.clone(),
             translations: context.translations().clone(),
             ttl: autoxide_kernel::time::Duration::from_std(config.reauth_ttl),
@@ -436,6 +433,7 @@ impl Module for AuthModule {
             url: config.login_link_url.clone(),
             minutes: config.login_link_minutes,
             tenants: tenants.clone(),
+            forms: forms.clone(),
         });
         let oidc = Arc::new(oidc::OidcService {
             enabled: config.oidc,
@@ -467,6 +465,7 @@ impl Module for AuthModule {
             url: config.invitation_url.clone(),
             days: config.invitation_days,
             entitlements: entitlements.clone(),
+            forms: forms.clone(),
         });
         context.provide::<dyn api::Invitations>(invitations.clone())?;
         // Đồng bộ nhân viên qua SCIM (bước 66): khách lấy từ token SCIM qua sổ database.
@@ -485,7 +484,6 @@ impl Module for AuthModule {
             view_as,
             oauth,
             scim,
-            phone,
             oidc,
             support,
             invitations: invitations.clone(),
@@ -504,6 +502,7 @@ impl Module for AuthModule {
             verifications: verifications.clone(),
             passkeys,
             self_registration: config.self_registration,
+            forms,
             country_header: config.country_header.clone(),
         };
         self.register(
@@ -540,7 +539,10 @@ impl AuthModule {
         context.tools(tools::all(&state))?;
         // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
         context.routes(http::endpoints((*state).clone()))?;
-        context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup::Cleanup)))?;
+        let cleanup = cleanup::Cleanup {
+            spam: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>().ok(),
+        };
+        context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup)))?;
         // Nâng quyền đúng lúc (bước 54 P6): ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
         context.job(JobRegistration::new(
             role::activation::SWEEP,
@@ -655,15 +657,15 @@ fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
     use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
     Navigation::default()
         .group(NavGroup::new("organization", "Organization", "sitemap", 90))
-        .group(NavGroup::new("customers", "Customers", "users", 60))
+        .group(NavGroup::new("end_users", "End users", "users", 60))
         .group(NavGroup::new("settings", "Settings", "gear", 110))
         .item(
             NavItem::new("organization.access", "organization", "People and roles", 20)
                 .permissions(&[crate::permissions::USERS_READ, crate::permissions::ROLES_READ]),
         )
         .item(
-            NavItem::new("customers.accounts", "customers", "Buyer accounts", 10)
-                .permissions(&[crate::permissions::CUSTOMERS_READ]),
+            NavItem::new("end_users.accounts", "end_users", "End-user accounts", 10)
+                .permissions(&[crate::permissions::END_USERS_READ]),
         )
         .item(
             NavItem::new("settings.api_keys", "settings", "API keys", 20)

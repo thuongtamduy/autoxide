@@ -127,7 +127,7 @@ A tool declares its permission (`.requires(…)`), `tools/list` shows only tools
 
 A permission whose risk is `destructive` or `money`, or one the tenant marks, needs a **recent**
 authentication: sign-in or `POST /api/v1/auth/me/reauth` (`method`: `password`, `totp`, `passkey`,
-`email_link`, `phone_code`) within `AUTOXIDE_AUTH_STEP_UP_MINUTES` (default 15, 1–120). Otherwise 401
+`email_link`) within `AUTOXIDE_AUTH_STEP_UP_MINUTES` (default 15, 1–120). Otherwise 401
 `step_up_required` with `WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=<s>`
 (RFC 9470); retry with the access token `reauth` returns.
 
@@ -275,7 +275,7 @@ token, at most **30 minutes**, re-checked against `auth_view_as_sessions` on eac
 | Viewed user | Condition |
 |---|---|
 | Staff of the same tenant | the viewer covers all their permissions (403 `auth.target_has_more_permissions`); never the owner, a holder of `admin` at the root (403 `auth.view_as_owner`) |
-| A customer | the customer made a consent code: `POST /api/v1/auth/me/view-as-consent` → 6 digits, 30 minutes, single use, stored hashed; 5 wrong tries kill it; `DELETE /me/view-as-consent` withdraws it and ends open sessions (403 `auth.view_as_consent_required`, `auth.view_as_consent_invalid`) |
+| An end user | the end user made a consent code: `POST /api/v1/auth/me/view-as-consent` → 6 digits, 30 minutes, single use, stored hashed; 5 wrong tries kill it; `DELETE /me/view-as-consent` withdraws it and ends open sessions (403 `auth.view_as_consent_required`, `auth.view_as_consent_invalid`) |
 | Any, viewer is platform staff | only inside a live `support` grant; not under `legal_request` (403 `auth.view_as_legal_request`) |
 
 Not from an API key, from inside another view-as session, from a read-only grant or a delegation (403

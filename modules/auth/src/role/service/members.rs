@@ -137,7 +137,7 @@ impl RoleService {
             .update::<UserRow>()
             .set(UserRow::UPDATED_AT, now())
             .filter(UserRow::ID.eq(user_id))
-            // Người mua không có role: như không có người dùng này.
+            // Người dùng cuối không có role: như không có người dùng này.
             .filter(UserRow::REALM.eq("staff".to_owned()))
             .exec()
             .await?;
@@ -470,7 +470,7 @@ impl RoleService {
             .update::<UserRow>()
             .set(UserRow::UPDATED_AT, now())
             .filter(UserRow::ID.eq(user_id))
-            // Người mua không có role: như không có người dùng này.
+            // Người dùng cuối không có role: như không có người dùng này.
             .filter(UserRow::REALM.eq("staff".to_owned()))
             .exec()
             .await?;

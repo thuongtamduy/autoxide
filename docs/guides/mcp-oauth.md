@@ -49,7 +49,7 @@ Tokens:
 - The client acts as the person, with kind `agent`, never with more than the approved permissions **and** what the person can do right now. If the person loses a permission, the client loses it too.
 - `tools/list` shows only the tools the approval allows. Calling something the person could do but did not approve answers `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`, so the client can ask for more.
 
-Only staff accounts approve clients (customer accounts cannot). The approval belongs to the tenant the person was signed in to on the consent page.
+Only staff accounts approve clients (end-user accounts cannot). The approval belongs to the tenant the person was signed in to on the consent page.
 
 ## 3. The consent page of your interface
 

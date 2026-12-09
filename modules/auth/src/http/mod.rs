@@ -5,9 +5,9 @@ mod account;
 mod activations;
 pub(crate) mod api_key_rotation;
 pub(crate) mod api_keys;
-mod customers;
 mod delegations;
 mod email;
+mod end_users;
 mod guardrails;
 pub(crate) mod invitations;
 mod login_link;
@@ -16,7 +16,6 @@ mod mfa;
 pub(crate) mod oauth;
 pub(crate) mod oidc;
 mod passkeys;
-mod phone;
 mod reauth;
 mod reset;
 pub(crate) mod roles;
@@ -57,9 +56,7 @@ pub(crate) struct HttpState {
     pub resets: Arc<PasswordResets>,
     pub verifications: Arc<EmailVerifications>,
     pub passkeys: Arc<crate::passkey::PasskeyService>,
-    /// Đăng nhập bằng số điện thoại + mã qua SMS (bước 47).
-    pub phone: Arc<crate::phone::PhoneSignIn>,
-    /// Cây tổ chức: cài đặt của khách (`auth.customer_registration`…). `None`: app không có
+    /// Cây tổ chức: cài đặt của khách (`auth.end_user_registration`…). `None`: app không có
     /// module `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// Quyền vào hỗ trợ của nhân sự nền tảng.
@@ -79,6 +76,8 @@ pub(crate) struct HttpState {
     pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
     /// Cho người lạ tự đăng ký (`POST /registrations`).
     pub self_registration: bool,
+    /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`), cho `POST /registrations`.
+    pub forms: crate::antispam::PublicForms,
     /// Header mang quốc gia của người gọi do proxy tin cậy đặt (`AUTOXIDE_AUTH_COUNTRY_HEADER`); `None`: phiên không có quốc gia.
     pub country_header: Option<String>,
 }
@@ -103,10 +102,9 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(passkeys::login_routes())
         .merge(sessions::routes())
         .merge(reauth::routes())
-        .merge(customers::routes())
+        .merge(end_users::routes())
         .merge(delegations::routes())
         .merge(login_link::routes())
-        .merge(phone::routes())
         .merge(oidc::routes())
         .merge(invitations::routes())
         .merge(support::routes())

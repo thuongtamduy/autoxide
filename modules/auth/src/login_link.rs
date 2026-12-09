@@ -102,6 +102,8 @@ pub(crate) struct LoginLinks {
     pub url: Option<String>,
     pub minutes: i64,
     pub tenants: TenantDirectory,
+    /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`).
+    pub forms: crate::antispam::PublicForms,
 }
 
 impl LoginLinks {
@@ -125,11 +127,13 @@ impl LoginLinks {
         realm: Realm,
         bind_device: bool,
         language: Language,
+        proof: crate::antispam::FormProof<'_>,
     ) -> Result<Option<String>, Error> {
         self.require_enabled()?;
         if let Some(problem) = FieldError::blank("email", email) {
             return Err(Error::validation(vec![problem]));
         }
+        let pass = self.forms.check(tenant, crate::antispam::Form::LoginLink, proof, None).await?;
         let secret = if bind_device { Some(random_token(32)?) } else { None };
         let job = LoginLinkJob {
             email: email.trim().to_owned(),
@@ -138,6 +142,11 @@ impl LoginLinks {
             device: secret.as_deref().map(sha256),
         };
         let transaction = tenant.db().begin_write().await?;
+        // Token form đã dùng: trả lời như lần đầu (secret mới, vô dụng), không xếp mail thứ hai.
+        if !pass.claim_in(&transaction, tenant).await? {
+            transaction.rollback().await?;
+            return Ok(secret);
+        }
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         transaction.commit().await?;
         Ok(secret)

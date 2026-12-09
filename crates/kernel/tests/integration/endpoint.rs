@@ -37,7 +37,7 @@ async fn read() -> &'static str {
     path = "/item",
     permission = ["probe.write", "probe.read"],
     approval = "agent",
-    extensions(("x-buyers" = json!(true))),
+    extensions(("x-end-users" = json!(true))),
     responses((status = 204, description = "Deleted."))
 )]
 async fn remove() -> NoContent {
@@ -90,10 +90,10 @@ async fn ba_cach_khai_qua_lint_va_phan_mo_rong_khong_mat() {
         assert_eq!(public, Some(serde_json::json!(true)));
         let signed_in = extension(&app, "/api/v1/probe/me", "get", "x-permissions");
         assert_eq!(signed_in, Some(serde_json::json!([])));
-        // `x-buyers` của tác giả đứng cạnh `x-permissions` và `x-approval` do macro sinh: không mục nào mất.
+        // `x-end-users` của tác giả đứng cạnh `x-permissions` và `x-approval` do macro sinh: không mục nào mất.
         let at = |name| extension(&app, "/api/v1/probe/item", "delete", name);
         assert_eq!(at("x-permissions"), Some(serde_json::json!(["probe.write", "probe.read"])));
-        assert_eq!(at("x-buyers"), Some(serde_json::json!(true)));
+        assert_eq!(at("x-end-users"), Some(serde_json::json!(true)));
         assert_eq!(at("x-approval"), Some(serde_json::json!("agent")));
         // `merge` và `nest` của `Routes`.
         assert!(extension(&app, "/api/v1/probe/inner", "get", "x-public").is_some());

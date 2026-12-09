@@ -66,7 +66,7 @@ fn caller() -> impl Strategy<Value = Principal> {
             let user = Uuid::from_u128(7);
             let mut principal = match kind {
                 0 => Principal::with_all_permissions(user),
-                1 => Principal::customer(user),
+                1 => Principal::end_user(user),
                 _ => Principal::with_grants(
                     user,
                     grants

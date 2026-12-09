@@ -59,6 +59,16 @@ pub(crate) const LOGIN_LOCK_MINUTES: Setting = Setting::new(
 )
 .with_default("15");
 
+pub(crate) const ANTISPAM: Setting = Setting::new(
+    "AUTOXIDE_AUTH_ANTISPAM",
+    "Require a form token on the public account endpoints — creating an account, asking for a \
+     password reset or a sign-in link, accepting an invitation without signing in (`true` or \
+     `false`). The interface gets one from `GET /api/v1/antispam/token?scope=auth:…` when it \
+     shows the form and sends it as `form_token`, with the `challenge` solution when \
+     AUTOXIDE_ANTISPAM_CHALLENGE asks for one. Each token works once.",
+)
+.with_default("false");
+
 pub(crate) const LOGIN_LINK: Setting = Setting::new(
     "AUTOXIDE_AUTH_LOGIN_LINK",
     "Let people sign in with a link sent by email, without a password (`true` or `false`). \
@@ -279,6 +289,8 @@ pub(crate) struct AuthConfig {
     pub passkey: Option<PasskeyConfig>,
     /// Hạn của token xác nhận lại.
     pub reauth_ttl: Duration,
+    /// Đòi token form chống spam ở endpoint công khai.
+    pub antispam: bool,
     /// Đăng nhập bằng link qua email: bật không, trang của giao diện, hạn (phút).
     pub login_link: bool,
     pub login_link_url: Option<String>,
@@ -361,6 +373,7 @@ impl AuthConfig {
             reader.get_with(&LOGIN_MAX_FAILURES, |raw| parse_in_range(raw, 1u32, 100));
         let lock = reader.get_with(&LOGIN_LOCK_MINUTES, |raw| parse_in_range(raw, 1u64, 1440));
         let reauth = reader.get_with(&REAUTH_MINUTES, |raw| parse_in_range(raw, 1u64, 60));
+        let antispam = reader.get_with(&ANTISPAM, parse_bool);
         let login_link = reader.get_with(&LOGIN_LINK, parse_bool);
         let login_link_url = reader.optional_with(&LOGIN_LINK_URL, token_url);
         let oidc = reader.get_with(&OIDC, parse_bool);
@@ -453,6 +466,7 @@ impl AuthConfig {
             country_header: country_header?,
             passkey: passkey_config(reader, rp_id?, origins?)?,
             reauth_ttl: Duration::from_secs(reauth? * 60),
+            antispam: antispam?,
             login_link: login_link?,
             login_link_url: login_link_url?,
             login_link_minutes: login_link_minutes?,

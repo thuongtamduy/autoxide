@@ -409,7 +409,7 @@ pub(crate) struct ViewAsEnded {
 pub(crate) struct EndedViewAs {
     /// The session's id.
     pub session_id: Uuid,
-    /// `actor`, `target` when the customer withdrew consent, or `revoked`.
+    /// `actor`, `target` when the end user withdrew consent, or `revoked`.
     pub ended_by: String,
 }
 
@@ -420,10 +420,10 @@ pub(crate) struct ViewAsConsentIssued {
     pub after: ViewAsConsent,
 }
 
-/// A customer's consent to be viewed by support.
+/// An end user's consent to be viewed by support.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ViewAsConsent {
-    /// The customer.
+    /// The end user.
     pub user_id: Uuid,
     /// When the code stops working.
     pub expires_at: Timestamp,

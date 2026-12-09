@@ -188,7 +188,7 @@ async fn nguoi_mua_phai_cap_ma_dung_mot_lan_va_rut_phep() {
             password: Some(PASSWORD.to_owned()),
         };
         let buyer =
-            services.users.create_customer(&services.tenant, Actor::system(), input).await.unwrap();
+            services.users.create_end_user(&services.tenant, Actor::system(), input).await.unwrap();
         let (status, refused) = open(&app, &admin, json!({"target_user_id": buyer.id})).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["code"], "auth.view_as_consent_required");
@@ -197,9 +197,9 @@ async fn nguoi_mua_phai_cap_ma_dung_mot_lan_va_rut_phep() {
         let (status, _, staff) =
             call(&app, "POST", "/me/view-as-consent", Some(&admin), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{staff}");
-        assert_eq!(staff["code"], "auth.view_as_consent_customer_only");
+        assert_eq!(staff["code"], "auth.view_as_consent_end_user_only");
         let login =
-            json!({"email": "buyer@example.com", "password": PASSWORD, "realm": "customer"});
+            json!({"email": "buyer@example.com", "password": PASSWORD, "realm": "end_user"});
         let (status, _, signed) = call(&app, "POST", "/login", None, Some(login)).await;
         assert_eq!(status, StatusCode::OK, "{signed}");
         let buyer_token = format!("Bearer {}", signed["data"]["access_token"].as_str().unwrap());
@@ -284,9 +284,9 @@ async fn doan_ma_song_song_deu_bi_dem() {
             password: Some(PASSWORD.to_owned()),
         };
         let buyer =
-            services.users.create_customer(&services.tenant, Actor::system(), input).await.unwrap();
+            services.users.create_end_user(&services.tenant, Actor::system(), input).await.unwrap();
         let login =
-            json!({"email": "buyer@example.com", "password": PASSWORD, "realm": "customer"});
+            json!({"email": "buyer@example.com", "password": PASSWORD, "realm": "end_user"});
         let (_, _, signed) = call(&app, "POST", "/login", None, Some(login)).await;
         let buyer_token = format!("Bearer {}", signed["data"]["access_token"].as_str().unwrap());
         let (_, _, consent) =

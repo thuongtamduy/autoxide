@@ -111,7 +111,7 @@ nhiều khách trong một tiến trình; đây là chế độ có nhiều ranh
 | Bên | Credential | Được tin làm gì |
 | --- | ---------- | --------------- |
 | Khách vãng lai | không | route công khai của một khách (cửa hàng, nội dung đã đăng, biểu mẫu, bình luận, tìm kiếm công khai) |
-| Người mua | access token của tài khoản người mua | bản ghi của chính họ; không bao giờ dữ liệu nhân sự |
+| Người dùng cuối | access token của tài khoản người dùng cuối | bản ghi của chính họ; không bao giờ dữ liệu nhân sự |
 | Nhân sự của khách | access token, có thể kèm TOTP / passkey; permission từ role, có thể giới hạn theo đơn vị tổ chức và điều kiện (dải IP, khung giờ) | điều permission cho phép, trong khách và nhánh của họ |
 | Quản trị viên của khách | như nhân sự, giữ permission tương đương quản trị | mọi thứ trong khách của mình; **không** khách khác (xem [`SECURITY.vi.md`](../SECURITY.vi.md), "Những gì không tính là lỗ hổng") |
 | Máy / AI agent | API key `axk1_…` (phạm vi ∩ quyền hiện tại của chủ key, rào IP và danh sách bản ghi tuỳ chọn) | phạm vi của key; không bao giờ hơn chủ key |

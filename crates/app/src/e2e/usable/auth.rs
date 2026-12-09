@@ -228,12 +228,12 @@ async fn api_key_nha_cung_cap_dang_nhap_scim_va_khach() {
         let mappings = expect(app, "GET", "/api/v1/auth/scim/group-mappings", admin, None, 200).await;
         assert_eq!(mappings["data"].as_array().unwrap().len(), 1, "{mappings}");
 
-        // Khách tự đăng ký; nhân viên xem tài khoản khách.
-        let body = json!({"email": "buyer@example.com", "name": "Buyer", "password": "a long buyer password", "realm": "customer"});
+        // Người dùng cuối tự đăng ký; nhân viên xem tài khoản người dùng cuối.
+        let body = json!({"email": "ann@example.com", "name": "Ann", "password": "a long end-user password", "realm": "end_user"});
         expect(app, "POST", "/api/v1/auth/registrations", ANONYMOUS, Some(body), 202).await;
-        let customers = expect(app, "GET", "/api/v1/auth/customers", admin, None, 200).await;
-        let customer = customers["data"][0]["id"].as_str().unwrap_or_else(|| panic!("{customers}")).to_owned();
-        expect(app, "GET", &format!("/api/v1/auth/customers/{customer}"), admin, None, 200).await;
+        let end_users = expect(app, "GET", "/api/v1/auth/end-users", admin, None, 200).await;
+        let end_user = end_users["data"][0]["id"].as_str().unwrap_or_else(|| panic!("{end_users}")).to_owned();
+        expect(app, "GET", &format!("/api/v1/auth/end-users/{end_user}"), admin, None, 200).await;
 
         // Nhật ký audit có các việc trên.
         drain(app).await;

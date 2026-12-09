@@ -24,6 +24,15 @@ class NotModified(TypedDict):
 class AcceptInvitationRequest(TypedDict):
     """Accept an invitation."""
 
+    #: The solution of the challenge that came with the form token (the ALTCHA widget's
+    #: payload), when there was one.
+    challenge: NotRequired[str | None]
+
+    #: Form token from `GET /api/v1/antispam/token?scope=auth:invitation`, when the server asks for one
+    #: (`antispam` in `GET /api/v1/kernel/client-config`) and you are not signed in. Ask for it on the
+    #: tenant's domain or with its `Autoxide-Tenant` header. Works once.
+    form_token: NotRequired[str | None]
+
     #: For a new account: display name (default: the one in the invitation).
     name: NotRequired[str | None]
 
@@ -766,6 +775,11 @@ class ChildTenantResponse(TypedDict):
 class ClientConfigResponseAuth(TypedDict):
     """Sign-in settings an interface needs."""
 
+    #: `true` when the public account forms (create an account, reset a password, sign-in link,
+    #: accept an invitation) need a form token (`AUTOXIDE_AUTH_ANTISPAM`): fetch one from
+    #: `GET /api/v1/antispam/token?scope=auth:…` when the form is shown and send it as `form_token`.
+    antispam: bool
+
     #: `true` when people can sign in with a link sent by email (`AUTOXIDE_AUTH_LOGIN_LINK`,
     #: `POST /api/v1/auth/login/link`): show "sign in with a link".
     login_link: bool
@@ -1267,27 +1281,6 @@ class CurrentTenant(TypedDict):
     status: str
 
 
-class CustomerResponse(TypedDict):
-    """A customer account of the tenant's shop."""
-
-    created_at: str
-
-    #: When the account was disabled; `null` while active.
-    disabled_at: NotRequired[str | None]
-
-    #: Masked (`b•••@example.com`) without `auth.read_personal`.
-    email: str
-
-    #: When the email was confirmed; `null` while not verified.
-    email_verified_at: NotRequired[str | None]
-
-    id: str
-
-    name: str
-
-    updated_at: str
-
-
 class Data_AcceptedResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -1451,13 +1444,6 @@ class Data_CurrentTenant(TypedDict):
     data: CurrentTenant
 
 
-class Data_CustomerResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A customer account of the tenant's shop.
-    data: CustomerResponse
-
-
 class Data_DelegationResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -1477,6 +1463,13 @@ class Data_DualControlView(TypedDict):
 
     #: A dual-control command and its thresholds.
     data: DualControlView
+
+
+class Data_EndUserResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: An end-user account of the tenant.
+    data: EndUserResponse
 
 
 class Data_EndedSessionsResponse(TypedDict):
@@ -1759,13 +1752,6 @@ class Data_PersonalDataResponse(TypedDict):
     #: Everything the server keeps about you: one entry per module that keeps personal
     #: data, named after the module.
     data: PersonalDataResponse
-
-
-class Data_PhoneCodeResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A sign-in code was sent.
-    data: PhoneCodeResponse
 
 
 class Data_Pin(TypedDict):
@@ -2076,7 +2062,7 @@ class Data_Vec_RoleResponse(TypedDict):
 class Data_ViewAsConsentResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: A customer's consent code.
+    #: An end user's consent code.
     data: ViewAsConsentResponse
 
 
@@ -2249,6 +2235,27 @@ class EmergencyAccountResponse(TypedDict):
     created_by: NotRequired[str | None]
 
     user_id: str
+
+
+class EndUserResponse(TypedDict):
+    """An end-user account of the tenant."""
+
+    created_at: str
+
+    #: When the account was disabled; `null` while active.
+    disabled_at: NotRequired[str | None]
+
+    #: Masked (`b•••@example.com`) without `auth.read_personal`.
+    email: str
+
+    #: When the email was confirmed; `null` while not verified.
+    email_verified_at: NotRequired[str | None]
+
+    id: str
+
+    name: str
+
+    updated_at: str
 
 
 class EndedSessionsResponse(TypedDict):
@@ -2763,9 +2770,17 @@ class LoginLinkRequest(TypedDict):
     #: opened on another device (or intercepted) is useless. Keep the secret on this device.
     bind_device: NotRequired[bool]
 
+    #: The solution of the challenge that came with the form token (the ALTCHA widget's
+    #: payload), when there was one.
+    challenge: NotRequired[str | None]
+
     email: str
 
-    #: `staff` (default) or `customer`.
+    #: Form token from `GET /api/v1/antispam/token?scope=auth:login-link`, when the server asks for one
+    #: (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+    form_token: NotRequired[str | None]
+
+    #: `staff` (default) or `end_user`.
     realm: NotRequired[Realm]
 
 
@@ -2795,7 +2810,7 @@ class LoginRequest(TypedDict):
 
     password: str
 
-    #: `staff` (default) or `customer`: a customer account of this tenant's shop is separate
+    #: `staff` (default) or `end_user`: an end-user account of this tenant is separate
     #: from a staff account with the same email.
     realm: NotRequired[Realm]
 
@@ -4296,10 +4311,6 @@ Page_ConnectionWebhook: TypeAlias = 'Page[ConnectionWebhook]'
 
 
 # One page of a list.
-Page_CustomerResponse: TypeAlias = 'Page[CustomerResponse]'
-
-
-# One page of a list.
 Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 
@@ -4313,6 +4324,10 @@ Page_DualControlView: TypeAlias = 'Page[DualControlView]'
 
 # One page of a list.
 Page_EmergencyAccountResponse: TypeAlias = 'Page[EmergencyAccountResponse]'
+
+
+# One page of a list.
+Page_EndUserResponse: TypeAlias = 'Page[EndUserResponse]'
 
 
 # One page of a list.
@@ -4639,49 +4654,6 @@ class PersonalDataResponse(TypedDict):
     auth: dict[str, Any]
 
 
-class PhoneCodeRequest(TypedDict):
-    """A phone number to send a sign-in code to."""
-
-    #: Mobile number, e.g. `0912345678` or `+84912345678`.
-    phone: str
-
-
-class PhoneCodeResponse(TypedDict):
-    """A sign-in code was sent."""
-
-    #: Send this with the code to `POST /api/v1/auth/phone/login`.
-    challenge_id: str
-
-    #: The code stops working at this time.
-    expires_at: str
-
-
-class PhoneLoginRequest(TypedDict):
-    """A sign-in code to check."""
-
-    #: The `challenge_id` from `POST /api/v1/auth/phone/codes`.
-    challenge_id: str
-
-    #: The 6-digit code from the SMS.
-    code: str
-
-    #: Display name when this creates a new account (1 to 100 characters); otherwise ignored. Without
-    #: it the account is named after the masked number.
-    name: NotRequired[str | None]
-
-
-class PhoneSignupRequest(TypedDict):
-    """A verified phone token to create an account from."""
-
-    #: The order lookup token from `POST /api/v1/orders/public/orders/lookup/{id}/confirm` (the buyer
-    #: already proved the number with a one-time code).
-    lookup_token: str
-
-    #: Display name for the new account (1 to 100 characters). Without it the account is named after
-    #: the masked number.
-    name: NotRequired[str | None]
-
-
 class Pin(TypedDict):
     """A shortcut the signed-in user pinned: a screen of the navigation or a record."""
 
@@ -4892,7 +4864,7 @@ class ProviderPatch(TypedDict):
 
 
 class ProviderRequest(TypedDict):
-    """A new sign-in provider. `realm` is `staff` (default) or `customer`."""
+    """A new sign-in provider. `realm` is `staff` (default) or `end_user`."""
 
     #: Let someone without an account get one by signing in (still needs registration open, or
     #: `default_role_id`). Default `false`.
@@ -4929,9 +4901,9 @@ class ProviderRequest(TypedDict):
     #: Label for the "Sign in with …" button, 1 to 100 characters.
     name: str
 
-    #: The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
-    #: one tenant's shop, without permissions).
-    realm: NotRequired[Literal["staff", "customer"]]
+    #: The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+    #: one tenant's own users, without permissions).
+    realm: NotRequired[Literal["staff", "end_user"]]
 
     #: Pages of the interface the provider may send the browser back to (1 to 20, exact match).
     redirect_uris: list[str]
@@ -4977,7 +4949,7 @@ class ProviderResponse(TypedDict):
 
     name: str
 
-    #: `staff` or `customer`: which accounts sign in with it.
+    #: `staff` or `end_user`: which accounts sign in with it.
     realm: Realm
 
     #: Pages of the interface the provider may send the browser back to.
@@ -5092,16 +5064,16 @@ class PublicProviderResponse(TypedDict):
     slug: str
 
 
-# The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
-# one tenant's shop, without permissions).
-Realm: TypeAlias = 'Literal["staff", "customer"]'
+# The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+# one tenant's own users, without permissions).
+Realm: TypeAlias = 'Literal["staff", "end_user"]'
 
 
 class ReauthRequest(TypedDict):
     """Proof that you are the account owner, for one sensitive change."""
 
     #: How you prove it is you.
-    method: Literal["password", "totp", "passkey", "email_link", "phone_code"]
+    method: Literal["password", "totp", "passkey", "email_link"]
 
     #: With `passkey`.
     passkey_ceremony_id: NotRequired[str | None]
@@ -5111,12 +5083,6 @@ class ReauthRequest(TypedDict):
 
     #: With `password`.
     password: NotRequired[str | None]
-
-    #: With `phone_code`.
-    phone_challenge_id: NotRequired[str | None]
-
-    #: With `phone_code`: the 6-digit code from the SMS.
-    phone_code: NotRequired[str | None]
 
     #: With `totp`.
     totp_code: NotRequired[str | None]
@@ -5205,8 +5171,16 @@ class RefreshRequest(TypedDict):
 class RegisterRequest(TypedDict):
     """A new account created by its owner."""
 
+    #: The solution of the challenge that came with the form token (the ALTCHA widget's
+    #: payload), when there was one.
+    challenge: NotRequired[str | None]
+
     #: Email; also the sign-in name.
     email: str
+
+    #: Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
+    #: (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+    form_token: NotRequired[str | None]
 
     #: Display name, 1 to 200 characters.
     name: str
@@ -5214,9 +5188,9 @@ class RegisterRequest(TypedDict):
     #: 15 to 128 characters, not a common or breached password.
     password: str
 
-    #: `staff` (default; needs self-registration on the server) or `customer`: a customer
-    #: account of this tenant's shop, without any permission (open unless the tenant turns off
-    #: the setting `auth.customer_registration`).
+    #: `staff` (default; needs self-registration on the server) or `end_user`: an end-user
+    #: account of this tenant, without any permission (open unless the tenant turns off
+    #: the setting `auth.end_user_registration`).
     realm: NotRequired[Realm]
 
 
@@ -5461,9 +5435,17 @@ class ResetConfirmation(TypedDict):
 class ResetRequest(TypedDict):
     """The account whose password to reset."""
 
+    #: The solution of the challenge that came with the form token (the ALTCHA widget's
+    #: payload), when there was one.
+    challenge: NotRequired[str | None]
+
     email: str
 
-    #: `staff` (default) or `customer`: a customer account of this tenant's shop is separate
+    #: Form token from `GET /api/v1/antispam/token?scope=auth:password-reset`, when the server asks for one
+    #: (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+    form_token: NotRequired[str | None]
+
+    #: `staff` (default) or `end_user`: an end-user account of this tenant is separate
     #: from a staff account with the same email.
     realm: NotRequired[Realm]
 
@@ -6806,8 +6788,8 @@ class UnitTypeResponse(TypedDict):
     updated_at: str
 
 
-class UpdateCustomerRequest(TypedDict):
-    """Changes to a customer account. Omitted fields stay as they are."""
+class UpdateEndUserRequest(TypedDict):
+    """Changes to an end-user account. Omitted fields stay as they are."""
 
     #: `true` disables the account and signs it out everywhere; `false` enables it.
     disabled: NotRequired[bool | None]
@@ -6985,7 +6967,7 @@ class VerificationConfirmation(TypedDict):
 
 
 class ViewAsConsentResponse(TypedDict):
-    """A customer's consent code."""
+    """An end user's consent code."""
 
     #: Give it to support; it works once, for 30 minutes.
     code: str
@@ -6996,7 +6978,7 @@ class ViewAsConsentResponse(TypedDict):
 class ViewAsRequest(TypedDict):
     """Whom to view as."""
 
-    #: For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
+    #: For an end user: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
     consent_code: NotRequired[str | None]
 
     #: The user to view as, in this workspace.
@@ -7025,7 +7007,7 @@ class ViewAsTarget(TypedDict):
 
     name: str
 
-    #: `staff` or `customer`.
+    #: `staff` or `end_user`.
     realm: str
 
 

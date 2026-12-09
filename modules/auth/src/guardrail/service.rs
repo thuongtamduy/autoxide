@@ -363,7 +363,7 @@ fn copy_for(rail: &GuardrailRow, target: Uuid) -> GuardrailRow {
 fn not_a_child(child: Uuid) -> Error {
     Error::forbidden(
         "auth.guardrail_not_a_child",
-        "Only a tenant above `{tenant}` in the customer tree can set its guardrail, from its own \
+        "Only a tenant above `{tenant}` in the tenant tree can set its guardrail, from its own \
          account (not while working in another tenant).",
     )
     .with_param("tenant", child)

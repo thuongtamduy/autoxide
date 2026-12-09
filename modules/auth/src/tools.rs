@@ -673,6 +673,7 @@ mod tests {
                 url: None,
                 days: 7,
                 entitlements: Default::default(),
+                forms: Default::default(),
             }),
             login_links: Arc::new(crate::login_link::LoginLinks {
                 enabled: false,
@@ -689,6 +690,7 @@ mod tests {
                     &services.database,
                     &crate::testing::manifest(),
                 ),
+                forms: Default::default(),
             }),
             delegations: Arc::new(crate::delegation::DelegationService {
                 tenants: autoxide_testkit::tenant_directory(
@@ -700,8 +702,8 @@ mod tests {
             }),
             guardrails,
             personal_data: services.personal_data.clone(),
-            phone: services.phone.clone(),
             self_registration: false,
+            forms: Default::default(),
             country_header: None,
         })
     }

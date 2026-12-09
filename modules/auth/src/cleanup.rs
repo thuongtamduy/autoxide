@@ -1,5 +1,5 @@
 //! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: refresh token hết hạn hay đã thu hồi, lượt MFA, token một
-//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như". Không có job này các bảng đó lớn mãi. Số
+//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như", nonce của token form chống spam. Không có job này các bảng đó lớn mãi. Số
 //! đếm đăng nhập sai (`auth_throttle`) do kernel dọn mỗi giờ.
 
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -26,7 +26,10 @@ pub(crate) fn schedule() -> Schedule {
 
 /// Lịch chạy một lần mỗi database (bước 33): quét dòng hết hạn của MỌI khách trên database đó
 /// bằng các index `…_sweep_idx`; không ghi event nên không cần biết khách của từng dòng.
-pub(crate) struct Cleanup;
+pub(crate) struct Cleanup {
+    /// Bộ chống spam của kernel, để dọn `auth_antispam_nonces`; `None`: chương trình không có module `antispam`.
+    pub spam: Option<std::sync::Arc<autoxide_kernel::unstable::antispam::SpamGuard>>,
+}
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
@@ -50,6 +53,10 @@ impl JobHandler for Cleanup {
         removed += autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .purge(&transaction, now)
             .await?;
+        // Nonce token form chống spam đã hết hạn (dọn cả khi `AUTOXIDE_AUTH_ANTISPAM` vừa tắt).
+        if let Some(spam) = &self.spam {
+            removed += spam.purge_nonces(&transaction, "auth").await?;
+        }
         transaction.commit().await?;
         // Lời mời hết hạn quá lâu; event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);
@@ -172,7 +179,7 @@ mod tests {
             let context =
                 JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
                     .declared_by(&crate::testing::manifest());
-            Cleanup.run(&context).await.unwrap();
+            Cleanup { spam: None }.run(&context).await.unwrap();
 
             let mut left: Vec<String> = tenant
                 .db()
@@ -232,7 +239,7 @@ mod tests {
             let context =
                 JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
                     .declared_by(&crate::testing::manifest());
-            Cleanup.run(&context).await.unwrap();
+            Cleanup { spam: None }.run(&context).await.unwrap();
 
             // Còn token mới nhất (chưa hết hạn).
             assert_eq!(count(&database, "auth_refresh_token").await, 1);

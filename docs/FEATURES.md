@@ -60,7 +60,7 @@ What the core contains, in build order:
 12. Passkeys; 13–14. account management, webhooks, a hardened API contract
 15. Organizations and identity: an organization tree in each tenant (head office, regions,
     stores…) with permissions scoped to a unit or a branch, settings inherited down the tree,
-    a website per unit, public store profiles; customer accounts apart from staff, invitations,
+    a website per unit, public store profiles; end-user accounts apart from staff, invitations,
     sign-in links, delegation down chains of tenants, time-limited support access; the official
     list of Vietnamese administrative units for addresses ([`docs/ADDRESS.md`](ADDRESS.md))
 16. Notifications: security and transactional messages by email, SMS, web and mobile

@@ -4,6 +4,17 @@
 
 /** Accept an invitation. */
 export type AcceptInvitationRequest = {
+  /**
+   * The solution of the challenge that came with the form token (the ALTCHA widget's
+   * payload), when there was one.
+   */
+  challenge?: string | null;
+  /**
+   * Form token from `GET /api/v1/antispam/token?scope=auth:invitation`, when the server asks for one
+   * (`antispam` in `GET /api/v1/kernel/client-config`) and you are not signed in. Ask for it on the
+   * tenant's domain or with its `Autoxide-Tenant` header. Works once.
+   */
+  form_token?: string | null;
   /** For a new account: display name (default: the one in the invitation). */
   name?: string | null;
   /**
@@ -593,6 +604,12 @@ export type ClientConfigResponse = {
   /** Sign-in settings an interface needs. */
   auth: {
     /**
+     * `true` when the public account forms (create an account, reset a password, sign-in link,
+     * accept an invitation) need a form token (`AUTOXIDE_AUTH_ANTISPAM`): fetch one from
+     * `GET /api/v1/antispam/token?scope=auth:…` when the form is shown and send it as `form_token`.
+     */
+    antispam: boolean;
+    /**
      * `true` when people can sign in with a link sent by email (`AUTOXIDE_AUTH_LOGIN_LINK`,
      * `POST /api/v1/auth/login/link`): show "sign in with a link".
      */
@@ -937,20 +954,6 @@ export type CurrentTenant = {
   sandbox_of?: string | null;
   slug: string;
   status: string;
-};
-
-/** A customer account of the tenant's shop. */
-export type CustomerResponse = {
-  created_at: string;
-  /** When the account was disabled; `null` while active. */
-  disabled_at?: string | null;
-  /** Masked (`b•••@example.com`) without `auth.read_personal`. */
-  email: string;
-  /** When the email was confirmed; `null` while not verified. */
-  email_verified_at?: string | null;
-  id: string;
-  name: string;
-  updated_at: string;
 };
 
 /** Envelope of a single result. */
@@ -1426,23 +1429,6 @@ export type Data_CurrentTenant = {
 };
 
 /** Envelope of a single result. */
-export type Data_CustomerResponse = {
-  /** A customer account of the tenant's shop. */
-  data: {
-    created_at: string;
-    /** When the account was disabled; `null` while active. */
-    disabled_at?: string | null;
-    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
-    email: string;
-    /** When the email was confirmed; `null` while not verified. */
-    email_verified_at?: string | null;
-    id: string;
-    name: string;
-    updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_DelegationResponse = {
   /** A delegation: holders of a role of the parent tenant work in a child tenant with it. */
   data: {
@@ -1510,6 +1496,23 @@ export type Data_DualControlView = {
     description: string;
     /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
     thresholds: ThresholdView[];
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_EndUserResponse = {
+  /** An end-user account of the tenant. */
+  data: {
+    created_at: string;
+    /** When the account was disabled; `null` while active. */
+    disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
+    email: string;
+    /** When the email was confirmed; `null` while not verified. */
+    email_verified_at?: string | null;
+    id: string;
+    name: string;
+    updated_at: string;
   };
 };
 
@@ -2273,17 +2276,6 @@ export type Data_PersonalDataResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_PhoneCodeResponse = {
-  /** A sign-in code was sent. */
-  data: {
-    /** Send this with the code to `POST /api/v1/auth/phone/login`. */
-    challenge_id: string;
-    /** The code stops working at this time. */
-    expires_at: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_Pin = {
   /** A shortcut the signed-in user pinned: a screen of the navigation or a record. */
   data: {
@@ -2337,7 +2329,7 @@ export type Data_ProviderResponse = {
     /** `google`, `microsoft`, `github` or `oidc`. */
     kind: string;
     name: string;
-    /** `staff` or `customer`: which accounts sign in with it. */
+    /** `staff` or `end_user`: which accounts sign in with it. */
     realm: Realm;
     /** Pages of the interface the provider may send the browser back to. */
     redirect_uris: string[];
@@ -3315,7 +3307,7 @@ export type Data_Vec_RoleResponse = {
 
 /** Envelope of a single result. */
 export type Data_ViewAsConsentResponse = {
-  /** A customer's consent code. */
+  /** An end user's consent code. */
   data: {
     /** Give it to support; it works once, for 30 minutes. */
     code: string;
@@ -3486,6 +3478,20 @@ export type EmergencyAccountResponse = {
   created_at: string;
   created_by?: string | null;
   user_id: string;
+};
+
+/** An end-user account of the tenant. */
+export type EndUserResponse = {
+  created_at: string;
+  /** When the account was disabled; `null` while active. */
+  disabled_at?: string | null;
+  /** Masked (`b•••@example.com`) without `auth.read_personal`. */
+  email: string;
+  /** When the email was confirmed; `null` while not verified. */
+  email_verified_at?: string | null;
+  id: string;
+  name: string;
+  updated_at: string;
 };
 
 /** How many sessions were ended. */
@@ -3891,8 +3897,18 @@ export type LoginLinkRequest = {
    * opened on another device (or intercepted) is useless. Keep the secret on this device.
    */
   bind_device?: boolean;
+  /**
+   * The solution of the challenge that came with the form token (the ALTCHA widget's
+   * payload), when there was one.
+   */
+  challenge?: string | null;
   email: string;
-  /** `staff` (default) or `customer`. */
+  /**
+   * Form token from `GET /api/v1/antispam/token?scope=auth:login-link`, when the server asks for one
+   * (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+   */
+  form_token?: string | null;
+  /** `staff` (default) or `end_user`. */
   realm?: Realm;
 };
 
@@ -3919,7 +3935,7 @@ export type LoginRequest = {
   email: string;
   password: string;
   /**
-   * `staff` (default) or `customer`: a customer account of this tenant's shop is separate
+   * `staff` (default) or `end_user`: an end-user account of this tenant is separate
    * from a staff account with the same email.
    */
   realm?: Realm;
@@ -5341,24 +5357,6 @@ export type Page_ConnectionWebhook = {
 };
 
 /** One page of a list. */
-export type Page_CustomerResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    created_at: string;
-    /** When the account was disabled; `null` while active. */
-    disabled_at?: string | null;
-    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
-    email: string;
-    /** When the email was confirmed; `null` while not verified. */
-    email_verified_at?: string | null;
-    id: string;
-    name: string;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_DelegationResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -5439,6 +5437,24 @@ export type Page_EmergencyAccountResponse = {
     created_at: string;
     created_by?: string | null;
     user_id: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_EndUserResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** When the account was disabled; `null` while active. */
+    disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
+    email: string;
+    /** When the email was confirmed; `null` while not verified. */
+    email_verified_at?: string | null;
+    id: string;
+    name: string;
+    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -6141,7 +6157,7 @@ export type Page_ProviderResponse = {
     /** `google`, `microsoft`, `github` or `oidc`. */
     kind: string;
     name: string;
-    /** `staff` or `customer`: which accounts sign in with it. */
+    /** `staff` or `end_user`: which accounts sign in with it. */
     realm: Realm;
     /** Pages of the interface the provider may send the browser back to. */
     redirect_uris: string[];
@@ -6981,47 +6997,6 @@ export type PersonalDataResponse = Record<string, unknown> & {
   auth: Record<string, unknown>;
 };
 
-/** A phone number to send a sign-in code to. */
-export type PhoneCodeRequest = {
-  /** Mobile number, e.g. `0912345678` or `+84912345678`. */
-  phone: string;
-};
-
-/** A sign-in code was sent. */
-export type PhoneCodeResponse = {
-  /** Send this with the code to `POST /api/v1/auth/phone/login`. */
-  challenge_id: string;
-  /** The code stops working at this time. */
-  expires_at: string;
-};
-
-/** A sign-in code to check. */
-export type PhoneLoginRequest = {
-  /** The `challenge_id` from `POST /api/v1/auth/phone/codes`. */
-  challenge_id: string;
-  /** The 6-digit code from the SMS. */
-  code: string;
-  /**
-   * Display name when this creates a new account (1 to 100 characters); otherwise ignored. Without
-   * it the account is named after the masked number.
-   */
-  name?: string | null;
-};
-
-/** A verified phone token to create an account from. */
-export type PhoneSignupRequest = {
-  /**
-   * The order lookup token from `POST /api/v1/orders/public/orders/lookup/{id}/confirm` (the buyer
-   * already proved the number with a one-time code).
-   */
-  lookup_token: string;
-  /**
-   * Display name for the new account (1 to 100 characters). Without it the account is named after
-   * the masked number.
-   */
-  name?: string | null;
-};
-
 /** A shortcut the signed-in user pinned: a screen of the navigation or a record. */
 export type Pin = {
   created_at: string;
@@ -7193,7 +7168,7 @@ export type ProviderPatch = {
   scopes?: string | null;
 };
 
-/** A new sign-in provider. `realm` is `staff` (default) or `customer`. */
+/** A new sign-in provider. `realm` is `staff` (default) or `end_user`. */
 export type ProviderRequest = {
   /**
    * Let someone without an account get one by signing in (still needs registration open, or
@@ -7227,10 +7202,10 @@ export type ProviderRequest = {
   /** Label for the "Sign in with …" button, 1 to 100 characters. */
   name: string;
   /**
-   * The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
-   * one tenant's shop, without permissions).
+   * The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+   * one tenant's own users, without permissions).
    */
-  realm?: "staff" | "customer";
+  realm?: "staff" | "end_user";
   /** Pages of the interface the provider may send the browser back to (1 to 20, exact match). */
   redirect_uris: string[];
   /** Space-separated scopes; default `openid email profile` (`read:user user:email` for GitHub). */
@@ -7260,7 +7235,7 @@ export type ProviderResponse = {
   /** `google`, `microsoft`, `github` or `oidc`. */
   kind: string;
   name: string;
-  /** `staff` or `customer`: which accounts sign in with it. */
+  /** `staff` or `end_user`: which accounts sign in with it. */
   realm: Realm;
   /** Pages of the interface the provider may send the browser back to. */
   redirect_uris: string[];
@@ -7352,25 +7327,21 @@ export type PublicProviderResponse = {
 };
 
 /**
- * The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
- * one tenant's shop, without permissions).
+ * The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+ * one tenant's own users, without permissions).
  */
-export type Realm = "staff" | "customer";
+export type Realm = "staff" | "end_user";
 
 /** Proof that you are the account owner, for one sensitive change. */
 export type ReauthRequest = {
   /** How you prove it is you. */
-  method: "password" | "totp" | "passkey" | "email_link" | "phone_code";
+  method: "password" | "totp" | "passkey" | "email_link";
   /** With `passkey`. */
   passkey_ceremony_id?: string | null;
   /** With `passkey`: the browser's `AuthenticationResponseJSON`. */
   passkey_credential?: Record<string, unknown> | null;
   /** With `password`. */
   password?: string | null;
-  /** With `phone_code`. */
-  phone_challenge_id?: string | null;
-  /** With `phone_code`: the 6-digit code from the SMS. */
-  phone_code?: string | null;
   /** With `totp`. */
   totp_code?: string | null;
 };
@@ -7448,16 +7419,26 @@ export type RefreshRequest = {
 
 /** A new account created by its owner. */
 export type RegisterRequest = {
+  /**
+   * The solution of the challenge that came with the form token (the ALTCHA widget's
+   * payload), when there was one.
+   */
+  challenge?: string | null;
   /** Email; also the sign-in name. */
   email: string;
+  /**
+   * Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
+   * (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+   */
+  form_token?: string | null;
   /** Display name, 1 to 200 characters. */
   name: string;
   /** 15 to 128 characters, not a common or breached password. */
   password: string;
   /**
-   * `staff` (default; needs self-registration on the server) or `customer`: a customer
-   * account of this tenant's shop, without any permission (open unless the tenant turns off
-   * the setting `auth.customer_registration`).
+   * `staff` (default; needs self-registration on the server) or `end_user`: an end-user
+   * account of this tenant, without any permission (open unless the tenant turns off
+   * the setting `auth.end_user_registration`).
    */
   realm?: Realm;
 };
@@ -7672,9 +7653,19 @@ export type ResetConfirmation = {
 
 /** The account whose password to reset. */
 export type ResetRequest = {
+  /**
+   * The solution of the challenge that came with the form token (the ALTCHA widget's
+   * payload), when there was one.
+   */
+  challenge?: string | null;
   email: string;
   /**
-   * `staff` (default) or `customer`: a customer account of this tenant's shop is separate
+   * Form token from `GET /api/v1/antispam/token?scope=auth:password-reset`, when the server asks for one
+   * (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+   */
+  form_token?: string | null;
+  /**
+   * `staff` (default) or `end_user`: an end-user account of this tenant is separate
    * from a staff account with the same email.
    */
   realm?: Realm;
@@ -8793,8 +8784,8 @@ export type UnitTypeResponse = {
   updated_at: string;
 };
 
-/** Changes to a customer account. Omitted fields stay as they are. */
-export type UpdateCustomerRequest = {
+/** Changes to an end-user account. Omitted fields stay as they are. */
+export type UpdateEndUserRequest = {
   /** `true` disables the account and signs it out everywhere; `false` enables it. */
   disabled?: boolean | null;
   /** New display name, 1 to 200 characters. */
@@ -8945,7 +8936,7 @@ export type VerificationConfirmation = {
   token: string;
 };
 
-/** A customer's consent code. */
+/** An end user's consent code. */
 export type ViewAsConsentResponse = {
   /** Give it to support; it works once, for 30 minutes. */
   code: string;
@@ -8954,7 +8945,7 @@ export type ViewAsConsentResponse = {
 
 /** Whom to view as. */
 export type ViewAsRequest = {
-  /** For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`). */
+  /** For an end user: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`). */
   consent_code?: string | null;
   /** The user to view as, in this workspace. */
   target_user_id: string;
@@ -8977,7 +8968,7 @@ export type ViewAsResponse = {
 export type ViewAsTarget = {
   id: string;
   name: string;
-  /** `staff` or `customer`. */
+  /** `staff` or `end_user`. */
   realm: string;
 };
 
@@ -9391,49 +9382,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/auth/customers": {
-    /** List or search the customer accounts of the shop. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { q?: string; status?: "active" | "disabled"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_CustomerResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/customers/{id}": {
-    /** Get a customer account. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_CustomerResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Rename, disable or enable a customer account. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: UpdateCustomerRequest;
-      responses: {
-        200: Data_CustomerResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        412: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/auth/delegations": {
     /** List the delegations of this tenant. */
     get: {
@@ -9527,6 +9475,49 @@ export interface paths {
         200: Page_EmergencyAccountResponse;
         401: Problem;
         403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/end-users": {
+    /** List or search the end-user accounts of the tenant. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { q?: string; status?: "active" | "disabled"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_EndUserResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/end-users/{id}": {
+    /** Get an end-user account. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_EndUserResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename, disable or enable an end-user account. */
+    patch: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateEndUserRequest;
+      responses: {
+        200: Data_EndUserResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -9686,6 +9677,7 @@ export interface paths {
       requestBody: LoginLinkRequest;
       responses: {
         202: Data_LoginLinkResponse;
+        400: Problem;
         404: Problem;
         422: Problem;
         429: Problem;
@@ -10239,7 +10231,7 @@ export interface paths {
     };
   };
   "/api/v1/auth/me/view-as-consent": {
-    /** Allow support to view your account, read-only (customers). */
+    /** Allow support to view your account, read-only (end users). */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
       responses: {
@@ -10250,7 +10242,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Withdraw your consent (customers). */
+    /** Withdraw your consent (end users). */
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       responses: {
@@ -10541,6 +10533,7 @@ export interface paths {
       requestBody: ResetRequest;
       responses: {
         202: void;
+        400: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -10575,55 +10568,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/auth/phone-signups": {
-    /** Create a buyer account from a verified order lookup. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      requestBody: PhoneSignupRequest;
-      responses: {
-        201: Data_TokenResponse;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/phone/codes": {
-    /** Send a sign-in code to a phone number. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      requestBody: PhoneCodeRequest;
-      responses: {
-        202: Data_PhoneCodeResponse;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/phone/login": {
-    /** Sign in, or create a buyer account, with a code sent by SMS. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      requestBody: PhoneLoginRequest;
-      responses: {
-        200: Data_TokenResponse;
-        201: Data_TokenResponse;
-        202: Data_MfaChallengeResponse;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/auth/refresh": {
     /** Exchange a refresh token for a new pair of tokens. */
     post: {
@@ -10646,6 +10590,7 @@ export interface paths {
       requestBody: RegisterRequest;
       responses: {
         202: Data_RegistrationResponse;
+        400: Problem;
         403: Problem;
         422: Problem;
         429: Problem;

@@ -117,18 +117,18 @@ impl OrgTarget {
     }
 }
 
-// Loại tài khoản (bước 34): nhân sự (`staff`) có permission; người mua (`customer`) là tài khoản
-// của một khách, không có permission nào.
-/// The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
-/// one tenant's shop, without permissions).
+// Loại tài khoản (bước 34): nhân sự (`staff`) có permission; người dùng cuối (`end_user`) là tài
+// khoản của một khách, không có permission nào (mô hình B2B2C: khách phục vụ người dùng của chính họ).
+/// The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+/// one tenant's own users, without permissions).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Realm {
     /// Staff of a tenant: has the permissions of their roles.
     #[default]
     Staff,
-    /// A customer account of one tenant: signs in, has no permission.
-    Customer,
+    /// An end-user account of one tenant: signs in, has no permission.
+    EndUser,
 }
 
 /// Kind of actor (step 51 P12): written to the audit (`actor_kind`), used to require approval of risky
