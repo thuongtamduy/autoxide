@@ -258,7 +258,7 @@ impl PlansService {
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
         let mut details = details(&self.control.read(), &ids, false).await?;
         let counts =
-            subscriber_counts(&self.every(&crate::cross_tenant::OPERATOR)?.read(), &ids).await?;
+            subscriber_counts(&self.every(&crate::cross_tenant::PLAN_USAGE)?.read(), &ids).await?;
         Ok(page.map(|plan| {
             let (grants, prices) = details.remove(&plan.id).unwrap_or_default();
             let subscribers = Some(counts.get(&plan.id).copied().unwrap_or(0));
@@ -303,13 +303,13 @@ impl PlansService {
     }
 
     pub(crate) async fn get_plan(&self, id: Uuid) -> Result<PlanRow, Error> {
-        let everyone = self.every(&crate::cross_tenant::OPERATOR)?;
+        let everyone = self.every(&crate::cross_tenant::PLAN_USAGE)?;
         plan_in(&self.control.read(), &everyone.read(), id).await
     }
 
     /// Gói `id` sau một lệnh ghi: đọc bản đã commit mới nhất (bản sao đọc có thể chưa thấy gói vừa ghi — 404 sai).
     pub(crate) async fn written_plan(&self, id: Uuid) -> Result<PlanRow, Error> {
-        let everyone = self.every(&crate::cross_tenant::OPERATOR)?;
+        let everyone = self.every(&crate::cross_tenant::PLAN_USAGE)?;
         plan_in(&self.control.read_latest(), &everyone.read_latest(), id).await
     }
 }
@@ -352,7 +352,7 @@ impl PlansService {
     ) -> Result<PlanRow, Error> {
         let input = self.check_plan(input)?;
         // Đọc thuê bao của mọi khách (`in_use`) trong cùng transaction.
-        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
+        let transaction = self.every(&crate::cross_tenant::PLAN_USAGE)?.begin_write().await?;
         let current = lock_plan(&transaction, id).await?;
         if expected.is_some_and(|expected| expected != current.updated_at) {
             return Err(autoxide_kernel::version::changed());

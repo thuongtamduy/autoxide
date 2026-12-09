@@ -44,12 +44,30 @@ pub(crate) const PLATFORM: CrossTenant = CrossTenant::new(
      sign-up is sent from it.",
 );
 
-/// Nhân sự nền tảng quản lý gói, thuê bao, ghi đè, kỳ thanh toán và lượng dùng của mọi khách.
-pub(crate) const OPERATOR: CrossTenant = CrossTenant::new(
-    "plans.operator",
-    "Platform staff (holding the `plans.*` operator permissions) list and change the subscriptions, overrides, \
-     billing periods and usage of any tenant, see how many tenants use each plan, and filter and expand the tenant \
-     list by subscription and usage.",
+/// Nhân sự nền tảng xem và đổi thuê bao, ghi đè, quyền dùng của bất kỳ khách nào.
+pub(crate) const STAFF_SUBSCRIPTIONS: CrossTenant = CrossTenant::new(
+    "plans.staff_subscriptions",
+    "Platform staff (holding the `plans.subscriptions.*` operator permissions) list the subscriptions and overrides \
+     of every tenant, assign a plan to a tenant, set or remove a tenant's override and see a tenant's entitlements.",
+);
+
+/// Nhân sự nền tảng xem, ghi nhận đã thu và huỷ kỳ thanh toán của bất kỳ khách nào.
+pub(crate) const STAFF_BILLING: CrossTenant = CrossTenant::new(
+    "plans.staff_billing",
+    "Platform staff read, mark paid (reconciled by hand) and void the billing period of any tenant.",
+);
+
+/// Gói đang có bao nhiêu khách dùng (danh sách / xem gói, đổi gói đã có người dùng).
+pub(crate) const PLAN_USAGE: CrossTenant = CrossTenant::new(
+    "plans.plan_usage",
+    "Platform staff see how many tenants use each plan, and changing a plan checks whether any tenant uses it.",
+);
+
+/// Danh sách khách của kernel (nhân sự nền tảng) lọc và mở rộng theo thuê bao, lượng dùng.
+pub(crate) const TENANT_LIST: CrossTenant = CrossTenant::new(
+    "plans.tenant_list",
+    "The kernel's tenant list for platform staff filters tenants by subscription status or by a limit used past \
+     80%, and expands each tenant with its subscription and usage.",
 );
 
 /// Thay đổi thuê bao của một khách ghi cùng transaction với event (event ghi dưới khách nền tảng).
@@ -129,10 +147,13 @@ pub(crate) const SANDBOX_ENTITLEMENTS: CrossTenant = CrossTenant::new(
      in the registry to find that owner.",
 );
 
-pub(crate) fn all() -> [CrossTenant; 13] {
+pub(crate) fn all() -> [CrossTenant; 16] {
     [
         PLATFORM,
-        OPERATOR,
+        STAFF_SUBSCRIPTIONS,
+        STAFF_BILLING,
+        PLAN_USAGE,
+        TENANT_LIST,
         SUBSCRIPTION_CHANGE,
         STORE_PURCHASES,
         PAYMENTS,

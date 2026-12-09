@@ -63,7 +63,7 @@ impl PlansService {
         page: &PageRequest,
     ) -> Result<Page<SubscriptionRow>, Error> {
         // Nhà vận hành: thuê bao của mọi khách.
-        let read = self.every(&crate::cross_tenant::OPERATOR)?.read();
+        let read = self.every(&crate::cross_tenant::STAFF_SUBSCRIPTIONS)?.read();
         let mut select = read.find::<subscription::Model>();
         if let Some(status) = &filter.status {
             select = select.filter(subscription::Model::STATUS.eq(status.clone()));
@@ -92,7 +92,7 @@ impl PlansService {
             return Ok(Vec::new());
         }
         let rows = self
-            .every(&crate::cross_tenant::OPERATOR)?
+            .every(&crate::cross_tenant::TENANT_LIST)?
             .read()
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.is_in(tenants.iter().map(|id| key(*id))))
@@ -141,9 +141,10 @@ impl PlansService {
             return Err(platform_exempt());
         }
         // Khách phải tồn tại (lỗi 404 của kernel khi không có).
-        self.open(tenant, &crate::cross_tenant::OPERATOR).await?;
+        self.open(tenant, &crate::cross_tenant::STAFF_SUBSCRIPTIONS).await?;
         let at = now();
-        let transaction = self.every(&crate::cross_tenant::OPERATOR)?.begin_write().await?;
+        let transaction =
+            self.every(&crate::cross_tenant::STAFF_SUBSCRIPTIONS)?.begin_write().await?;
         let chosen = transaction
             .find::<plan::Model>()
             .filter(plan::Model::ID.eq(input.plan_id))

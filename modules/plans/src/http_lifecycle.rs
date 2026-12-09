@@ -185,7 +185,6 @@ async fn change_subscription(
     ValidJson(input): ValidJson<ChangeRequest>,
 ) -> Result<Data<SubscriptionResponse>, Error> {
     principal.require(&BILLING_MANAGE)?;
-    service.ensure_not_store_billed(tenant.id()).await?;
     let change = ChangeInput {
         plan_id: input.plan_id,
         price_id: input.price_id,
@@ -224,8 +223,7 @@ async fn cancel_subscription(
     ValidJson(input): ValidJson<CancelRequest>,
 ) -> Result<Data<SubscriptionResponse>, Error> {
     principal.require(&BILLING_MANAGE)?;
-    service.ensure_not_store_billed(tenant.id()).await?;
-    service.cancel(Actor::from(&principal), tenant.id(), input.at_period_end).await?;
+    service.cancel(Actor::from(&principal), tenant.id(), input.at_period_end, true).await?;
     own_subscription(&service, tenant.id()).await
 }
 
@@ -253,7 +251,6 @@ async fn resume_subscription(
     principal: Principal,
 ) -> Result<Data<SubscriptionResponse>, Error> {
     principal.require(&BILLING_MANAGE)?;
-    service.ensure_not_store_billed(tenant.id()).await?;
     service.resume(tenant.id()).await?;
     own_subscription(&service, tenant.id()).await
 }
@@ -287,7 +284,7 @@ async fn cancel_tenant_subscription(
 ) -> Result<Data<SubscriptionResponse>, Error> {
     operator(&principal, &SUBSCRIPTIONS_MANAGE)?;
     let tenant = TenantId::from_uuid(tenant_id);
-    service.cancel(Actor::from(&principal), tenant, false).await?;
+    service.cancel(Actor::from(&principal), tenant, false, false).await?;
     own_subscription(&service, tenant).await
 }
 

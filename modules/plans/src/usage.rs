@@ -497,7 +497,7 @@ impl PlansService {
     pub(crate) async fn tenants_with_status(&self, status: &str) -> Result<Vec<TenantId>, Error> {
         use crate::entity::subscription;
         let ids: Vec<(TenantKey,)> = self
-            .every(&crate::cross_tenant::OPERATOR)?
+            .every(&crate::cross_tenant::TENANT_LIST)?
             .read()
             .find::<subscription::Model>()
             .filter(subscription::Model::STATUS.eq(status.to_owned()))
@@ -589,7 +589,7 @@ impl PlansService {
             return Ok(found);
         }
         let rows = self
-            .every(&crate::cross_tenant::OPERATOR)?
+            .every(&crate::cross_tenant::TENANT_LIST)?
             .read()
             .find::<usage::Model>()
             .filter(usage::Model::TENANT_ID.is_in(tenants.iter().map(|id| tenant_key(*id))))

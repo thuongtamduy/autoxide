@@ -209,3 +209,32 @@ async fn tach_doc_cay_nut_ban_moi_nhat_khi_ban_sao_tre() {
     .await
     .unwrap();
 }
+
+/// Chạy lại một lượt dời kho (job thử lại) dùng lại dòng nhật ký của lượt đó: một dòng cho mỗi lượt, `done` khi xong.
+#[tokio::test]
+async fn chay_lai_luot_doi_kho_mot_dong_nhat_ky() {
+    use crate::entity::RehomeRow;
+    TestDatabase::run(async |test| {
+        let sales = Sales::default();
+        let app = TestApp::builder(test)
+            .tenant("a")
+            .tenant("b")
+            .module(sales.clone())
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let reporting = reporting(&app);
+        sales.sell(&a, None, Money::new(1000, Currency::VND)).await;
+        settle(&app, &reporting).await;
+        let run = merge(&a, &b);
+        assert_eq!(reporting.rehome(&b, &run).await.unwrap(), 2);
+        assert_eq!(reporting.rehome(&b, &run).await.unwrap(), 0);
+        let logs = b.db().read_latest().find::<RehomeRow>().all().await.unwrap();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        assert_eq!((logs[0].status.as_str(), logs[0].moved_facts), ("done", 2));
+    })
+    .await
+    .unwrap();
+}

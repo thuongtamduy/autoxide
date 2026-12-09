@@ -2,6 +2,8 @@
 //! tiếp tục, mail nhắc không gửi trùng, job và lần thu tiền cùng lúc, bộ lọc danh sách khách. Thời
 //! gian "trôi" bằng cách sửa mốc trong database rồi chạy worker (job dùng giờ thật).
 
+mod reminders;
+
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;

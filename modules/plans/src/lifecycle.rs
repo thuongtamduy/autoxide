@@ -674,7 +674,7 @@ impl PlansService {
             }
             // Nhà vận hành: kỳ của bất kỳ khách nào.
             None => {
-                self.every(&crate::cross_tenant::OPERATOR)?
+                self.every(&crate::cross_tenant::STAFF_BILLING)?
                     .read()
                     .find::<billing_period::Model>()
                     .filter(billing_period::Model::ID.eq(id))

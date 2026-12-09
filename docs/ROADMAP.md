@@ -910,11 +910,13 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
       trả 403 thay 404 (thấp) — đang làm ở `claude/g21-content-ai-followups`
 - [x] B3a (plans, reporting, audit; 21 lý do xuyên khách; `DataKeysOn` gắn với một khách qua `DataKeys::for_tenant`, gỡ
       `DataKeys::on`) — xong 08/12 (kiểm độc lập 2 vòng đạt)
-- [ ] Sau B3a: `reporting::visible()` còn dùng `principal.grants` (cần API kernel liệt kê nút người gọi tới được);
-      `plans.operator` rộng; rehome thêm một dòng nhật ký `running` mỗi lần retry; nhắc thanh toán: test đường trả mốc khi
-      gửi lỗi, lệnh giành mốc lọc `status = open`; `ensure_not_store_billed` kiểm lại trong transaction ghi của
-      change / cancel / resume; test `PruneLocalJob` qua `declared_by`, `ChainProbe` nhiều placement (thấp, phần lớn có từ
-      trước)
+- [x] Sau B3a: tách `plans.operator` thành bốn lý do hẹp; rehome chạy lại dùng một dòng nhật ký; nhắc thanh toán giành mốc
+      lọc `status = open`, có test trả mốc khi gửi lỗi; chặn thuê bao trả qua cửa hàng kiểm trong transaction ghi của
+      change / cancel / resume; `ChainProbe` kiểm mọi placement — xong 08/12 (kiểm độc lập đạt)
+- [ ] Còn sau B3a (thấp): `reporting::visible()` còn dùng `principal.grants` (cần API kernel liệt kê nút người gọi tới
+      được); test `PruneLocalJob` qua `declared_by`; rehome: unique index `(tenant_id, relocation_id)` chống hai lượt
+      chạy song song, `moved_facts` đếm thiếu khi lượt trước chết giữa chừng; commit test đua mua cửa hàng ∥ khách tự huỷ;
+      `cancel` dùng enum thay hai bool liền nhau
 - [ ] B3b (compliance, sau LG-6). Chuyển trong module (đếm 07/12, code ngoài test): ~88 `all_tenants("…")` → `sweep_all_tenants(&CrossTenant)`
       + `Manifest::cross_tenant` + dòng `xtask/cross-tenant-baseline.txt`; 17 `all_tenants_in` → `TenantDirectory`;
       ~52 `.database` / `job.database`; ~207 dòng `DatabaseRegistry`; 7 `DormantContext::tenancy()`

@@ -138,8 +138,9 @@ impl PlansService {
     }
 }
 
-/// Ghi mốc `key` vào kỳ `period` nếu cột mốc còn đúng như lúc đọc (`period.reminders`): giá trị mới khi giành được,
-/// `None` khi lượt khác đã đổi mốc trước (UPDATE có điều kiện, trong transaction ghi ngắn, ngoài lúc gửi mail).
+/// Ghi mốc `key` vào kỳ `period` nếu kỳ còn mở và cột mốc còn đúng như lúc đọc (`period.reminders`): giá trị mới khi
+/// giành được, `None` khi kỳ đã trả / huỷ hay lượt khác đã đổi mốc trước (UPDATE có điều kiện, trong transaction ghi
+/// ngắn, ngoài lúc gửi mail).
 pub(crate) async fn claim_reminder(
     every: &autoxide_kernel::db::AllTenants<'_>,
     period: &billing_period::Model,
@@ -155,7 +156,7 @@ pub(crate) async fn claim_reminder(
     Ok((changed == 1).then_some(claimed))
 }
 
-/// Đổi cột mốc của kỳ `period` từ `from` sang `to` (chỉ khi còn là `from`); số dòng đã đổi.
+/// Đổi cột mốc của kỳ `period` từ `from` sang `to` (chỉ khi còn là `from` và kỳ còn mở); số dòng đã đổi.
 async fn set_reminders(
     every: &autoxide_kernel::db::AllTenants<'_>,
     period: &billing_period::Model,
@@ -170,6 +171,8 @@ async fn set_reminders(
         .filter(billing_period::Model::ID.eq(period.id))
         .filter(billing_period::Model::TENANT_ID.eq(period.tenant_id))
         .filter(billing_period::Model::REMINDERS.eq(from.to_owned()))
+        // Kỳ vừa trả / huỷ sau khi lượt nhắc đọc danh sách: không giành mốc, không gửi.
+        .filter(billing_period::Model::STATUS.eq("open".to_owned()))
         .exec()
         .await?;
     transaction.commit().await?;
