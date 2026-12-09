@@ -237,7 +237,7 @@ tower = { version = "0.5", features = ["util"] }
 hyper = { version = "1.12", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1.21", features = ["server-auto", "tokio"] }
 # Client WebSocket cho test của `GET /api/v1/kernel/events/ws` (cùng bản axum dùng).
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 # Property test cho bộ kiểm đầu vào: sinh đầu vào ngẫu nhiên, thu gọn ca hỏng.
 # Bỏ `fork` / `timeout` (chạy mỗi ca trong tiến trình con): không cần.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
