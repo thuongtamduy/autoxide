@@ -5,5 +5,7 @@
 pub(crate) mod auth;
 pub(crate) mod foundation;
 pub(crate) mod kernel;
+pub(crate) mod kernel_more;
 pub(crate) mod kit;
 pub(crate) mod platform;
+pub(crate) mod trial;

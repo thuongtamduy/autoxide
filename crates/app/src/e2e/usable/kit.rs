@@ -2,7 +2,6 @@
 //! dựng app với mọi module của binary và một quản trị viên có mọi permission của module, gọi REST và
 //! tool MCP rồi đòi trả lời thành công kèm thông báo rõ khi hỏng.
 
-use autoxide_kernel::time::Duration;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, tool};
 use serde_json::Value;
@@ -85,7 +84,7 @@ pub(crate) async fn app(test: &TestDatabase) -> TestApp {
     app_with(test, |builder| builder).await
 }
 
-/// Gọi `method path` (đường dẫn đầy đủ, vd `/api/v1/tax/rates`) với token `who` ([`ANONYMOUS`]: không
+/// Gọi `method path` (đường dẫn đầy đủ, vd `/api/v1/address/provinces`) với token `who` ([`ANONYMOUS`]: không
 /// đăng nhập); trả mã và thân JSON (`Null` khi thân rỗng hay không phải JSON).
 pub(crate) async fn call(
     app: &TestApp,
@@ -141,11 +140,11 @@ pub(crate) async fn call_tool(app: &TestApp, who: &str, name: &str, arguments: V
     }
 }
 
-/// Nạp dữ liệu tham chiếu đi kèm bản cài (đơn vị hành chính, biểu thuế, giới hạn khuyến mại theo luật)
-/// như người vận hành chạy `autoxide task address.import`, `tax.import_pack`, `promotions.load_legal_data`.
+/// Nạp dữ liệu tham chiếu đi kèm bản cài (đơn vị hành chính) như người vận hành chạy
+/// `autoxide task address.import`.
 pub(crate) async fn import_reference_data(app: &TestApp) {
     let tasks = app.modules().tasks().unwrap();
-    for name in ["address.import", "tax.import_pack", "promotions.load_legal_data"] {
+    for name in ["address.import"] {
         let (_, task) = tasks.iter().find(|(full, _)| full == name).unwrap();
         task.run(&task.parse(&[]).unwrap()).await.unwrap();
     }
