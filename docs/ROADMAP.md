@@ -281,7 +281,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [x] Công cụ dòng lệnh độc lập — xong: `cargo autoxide new` / `check` (`crates/cli`), chi tiết ở `docs/roadmap/done.md`
 - [ ] **(Sau 1.0, 03/12)** `cargo autoxide make <loại>` kiểu `artisan make:` (thêm thực thể / endpoint / migration vào module có sẵn),
       `cargo autoxide doctor` (máy người viết module), `migrate-module` (sửa module sang hợp đồng mới); đăng
-      `autoxide-cli` lên crates.io (chủ dự án, `docs/RELEASING.md`)
+      `autoxide-cli` lên crates.io khi chủ dự án mở lại việc đăng gói (`docs/RELEASING.md`)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
@@ -482,14 +482,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       thử) chỉ giữ bản tóm lược cho người dùng
 - [x] Phát hành gói từ `release.yml`: job `npm` / `pypi` / `crates-io` sau `publish`, chỉ trên tag `v*`; OIDC, token
       `NPM_TOKEN` / `CARGO_REGISTRY_TOKEN` dự phòng; 44 crate (`docs/RELEASING.md` "Đăng gói"; 60b266d3)
-  - [ ] Chủ dự án: ~~tạo environment `npm`, `crates-io`; giới hạn tag `v*` cho cả ba~~ (xong 03/12); tạo org `autoxide` trên npm; xác nhận
-        email crates.io (nên xin nâng giới hạn crate mới); sau bản đầu gắn Trusted Publisher rồi xoá hai secret token
-  - [ ] Sửa tài liệu cài đặt theo gói đã đăng: README `sdk/typescript`, `sdk/python` (còn ghi chưa có trên npm/PyPI),
-        README / GETTING-STARTED / writing-a-module / `examples/external-module` (đang cài bằng URL / git tag),
-        `crates/cli/src/scaffold.rs` (nguồn core theo crates.io); `ci.yml` còn trỏ mục cũ "Đăng lên crates.io"
-  - [ ] Đăng gói lần đầu ở bản 1.0 (chủ dự án): công tắc biến repo `PUBLISH_PACKAGES` (mặc định tắt). ~1 tuần trước
-        1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
-        kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
+  - [ ] **(Không chặn 1.0 — chủ dự án 09/12: chỉ công khai trên GitHub, chưa đăng gói đi đâu)** Chủ dự án: tạo org
+        `autoxide` trên npm; xác nhận email crates.io; gắn Trusted Publisher; đặt `PUBLISH_PACKAGES=true` — chỉ khi
+        chủ dự án mở lại việc đăng gói
+  - [ ] Cài đặt chỉ từ GitHub (chủ dự án 09/12): rà README `sdk/typescript`, `sdk/python`, README / GETTING-STARTED /
+        writing-a-module / `examples/external-module`, `crates/cli/src/scaffold.rs` (nguồn core đang theo crates.io —
+        phải là git / tag GitHub), `ci.yml` (mục cũ "Đăng lên crates.io"): không chỗ nào bảo người dùng cài từ npm /
+        crates.io / PyPI; cài SDK và CLI từ git tag hay tệp đính kèm Release
 
 - [x] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
