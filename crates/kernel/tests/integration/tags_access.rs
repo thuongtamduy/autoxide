@@ -10,7 +10,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 #[tokio::test]
-async fn nguoi_mua_khong_doc_duoc_nhan_noi_bo() {
+async fn nguoi_dung_cuoi_khong_doc_duoc_nhan_noi_bo() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .user("boss", 1, &["kernel.tags.manage"])
@@ -32,10 +32,10 @@ async fn nguoi_mua_khong_doc_duoc_nhan_noi_bo() {
         assert_eq!(staff.status_code(), StatusCode::OK);
         assert_eq!(staff.json()["data"][0]["name"], "Fraud suspect");
 
-        let buyer = app.get("/api/v1/kernel/tags").token("buyer").send().await.unwrap();
-        assert_eq!(buyer.status_code(), StatusCode::FORBIDDEN);
-        assert_eq!(buyer.json()["code"], "kernel.tags_staff_only");
-        assert!(!buyer.text().contains("Fraud suspect"));
+        let end_user = app.get("/api/v1/kernel/tags").token("end_user").send().await.unwrap();
+        assert_eq!(end_user.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(end_user.json()["code"], "kernel.tags_staff_only");
+        assert!(!end_user.text().contains("Fraud suspect"));
     })
     .await
     .unwrap();
