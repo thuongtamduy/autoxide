@@ -56,6 +56,13 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   (chủ dự án).
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.
   Thay đổi chạm migration, dạng dữ liệu hay phụ thuộc thì gắn `full-ci`.
+- **Kiểm `develop` bằng CI chạy tay** (chủ dự án, 09/12/2026): phiên điều phối sau mỗi lần gộp chạy
+  `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=develop`. Mặc định (input
+  `databases` = `sqlite`) lần chạy chỉ test trên **SQLite**, các job `gate (SQLite only, NO PostgreSQL)` và
+  `ci-ok (SQLite only, NO PostgreSQL)` nói rõ điều đó; test nâng cấp và MCP OAuth cũng bỏ phần PostgreSQL. PostgreSQL
+  (16, 18, 19) chỉ chạy đủ ở PR lô `claude/batch-*` (nhãn `full-ci`) và push `main`; lỗi chỉ-Postgres lộ ở PR lô, sửa
+  trên `develop` như thường. Muốn kiểm Postgres trên một nhánh ngay thì thêm `-f 'inputs[databases]=all'`. Xanh ở lần
+  chạy SQLite KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database" vẫn nguyên, chỉ dời lúc kiểm.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
 
 ## Xong một mục, một bước
