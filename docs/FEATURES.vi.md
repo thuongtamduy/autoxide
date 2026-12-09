@@ -62,8 +62,8 @@ Core gồm những gì, theo thứ tự dựng (xem [`docs/ROADMAP.md`](ROADMAP.
     ([`docs/NOTIFICATIONS.vi.md`](NOTIFICATIONS.vi.md))
 
 Các module nghiệp vụ từng dựng trên core này trước 1.0 (catalog, orders, content, media, plans…) không
-còn đi kèm: core giữ các hợp đồng chúng dùng (thanh toán, hoá đơn điện tử, SMS, khối của trang, mô hình AI)
-cho module của bạn.
+còn đi kèm: core giữ các hợp đồng chúng dùng (thanh toán, hoá đơn điện tử, SMS, khối của trang)
+cho module của bạn. Core không gọi nhà cung cấp AI nào: AI agent làm việc với nó như client API và MCP.
 
 ## Chi tiết về tài khoản, file, mail và webhook
 

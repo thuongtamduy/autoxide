@@ -1441,7 +1441,7 @@ without bound). To look into one tenant:
 - **Trace names and links.** Spans follow the OpenTelemetry semantic conventions: requests are
   `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` on 5xx),
   jobs and event deliveries are `process <kind or event>` (`messaging.*`), calls to providers are client
-  spans (`server.address`, never the URL). Every outgoing call (providers, AI, object storage, identity
+  spans (`server.address`, never the URL). Every outgoing call (providers, object storage, identity
   providers, webhooks) carries `traceparent`, so a service that traces joins the same trace. A job queued or
   an event recorded during a request keeps that request's `traceparent` in its row: the job run and the event
   delivery are child spans of the request, in the same trace, even when they run later or in a worker process.

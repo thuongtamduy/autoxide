@@ -134,7 +134,7 @@ fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
 
 ## 4. AI thấy gì
 
-AI dựng trang nhận danh sách khối khách dùng được: tên, gợi ý cho AI và schema props của từng khối.
+AI agent dựng trang (client API hay MCP) đọc danh sách khối khách dùng được (`GET /api/v1/kernel/blocks`): tên, gợi ý cho AI và schema props của từng khối.
 Viết gợi ý thành một câu nói **khi nào** dùng khối và không được dùng nó vào việc gì. Giữ props ít, đặt tên dễ
 hiểu; thêm `description` cho props không rõ nghĩa. Mọi thứ AI trả lời đều qua cùng bộ kiểm với bố cục của người.
 

@@ -139,7 +139,8 @@ fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
 
 ## 4. What the AI sees
 
-An AI that builds pages receives the list of blocks the tenant can use: each name, the AI hint and the
+An AI agent that builds pages (an API or MCP client) reads the list of blocks the tenant can use
+(`GET /api/v1/kernel/blocks`): each name, the AI hint and the
 props schema. Write the hint as one sentence saying **when** to use the block and what it must not be
 used for. Keep props few and named plainly; give `description` to props whose meaning is not obvious.
 Whatever the AI answers goes through the same checks as a person's layout.

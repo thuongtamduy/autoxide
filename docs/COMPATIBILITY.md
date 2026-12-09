@@ -302,11 +302,10 @@ The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`,
 `payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
 `custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
 everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, distribution, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
-and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
+and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `accounts`, `identity`, `mail`, `storage`, `provider`,
 `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
 `numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,
-`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`; the testkit fakes
-of `ai` are `autoxide_testkit::ai` behind the testkit feature `unstable`). Of `http`, `access` and `mcp` only the
+`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`). Of `http`, `access` and `mcp` only the
 parts above are stable: `unstable::http` holds assembling the app (`build`, `Extras`, `AppRouter`, `lint`), cache and
 download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, dual control, the
 `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing and `PostingVerifier`; `unstable::mcp`
@@ -323,7 +322,7 @@ the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declar
 the experimental concepts are declared through `Manifest::unstable`.
 
 Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-`FakeSmsSender`, `FakePaymentGateway` or `FakeTextModel`, for the testkit too), then write the `unstable::` path:
+`FakeSmsSender` or `FakePaymentGateway`, for the testkit too), then write the `unstable::` path:
 
 ```toml
 [dependencies]

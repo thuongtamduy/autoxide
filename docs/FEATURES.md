@@ -69,7 +69,8 @@ What the core contains, in build order (see [`docs/ROADMAP.md`](ROADMAP.md)):
 
 The business modules that were built on this core before 1.0 (catalog, orders, content, media,
 plans…) are no longer shipped: the core keeps the contracts they used (payments, e-invoices, SMS,
-blocks of pages, AI models) for your own modules.
+blocks of pages) for your own modules. The core calls no AI provider: AI agents work with it as API and MCP
+clients.
 
 ## Accounts, files, mail and webhooks in detail
 

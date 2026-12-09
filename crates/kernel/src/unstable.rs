@@ -18,7 +18,7 @@
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{einvoice, payment, provider, push, sms, voice, zns};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng (cụm F của G18).
-pub use crate::contracts::{accounts, ai, identity, mail, resource, storage};
+pub use crate::contracts::{accounts, identity, mail, resource, storage};
 pub use crate::data::{numbering, reference, search, upload};
 pub use crate::ops::{doctor, task};
 pub use crate::security::{antispam, entitlement, idempotency, ip_hash, net, throttle, tokens};

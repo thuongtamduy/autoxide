@@ -72,7 +72,6 @@ Limits:
 
 - Requests with an API key share its rate limit (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`).
 - Every write lands in the audit log. Its entry carries `actor_api_key_id`, the id of the key (`GET /api/v1/auth/api-keys` lists the keys with their names).
-- AI results are suggestions and drafts that a person reviews; nothing an agent writes is published by itself.
 - Tool results have the same shape as REST: `{"data": …}`, or a page with `pagination`; errors carry the same `code`.
 - A tool the key may not use is hidden, and calling it answers `Unknown tool`, exactly like a tool that does not exist. Tools that always fail for an API key (`auth.create_api_key`, `auth.rotate_api_key`: they need a password session) are hidden from API keys too.
 - Changing a record that has a `version`: send the `version` exactly as the tool returned it; the same value without its quotes works too (`"1795…"` or `"\"1795…\""`). If the record changed since, the tool answers `precondition_failed`: read it again and pass the new `version`.

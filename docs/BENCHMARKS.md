@@ -1,7 +1,8 @@
 # Đo hiệu năng
 
 > **Ghi chú 09/12/2026:** các module nghiệp vụ (`content`, `media`, `comments`, `forms`, `plans`, `promotions`, `orders`…) đã
-> được gỡ khỏi repo. Các mục đo chúng dưới đây giữ làm lịch sử; số đo của core (`notes`, `files`, `auth`, kernel) vẫn áp dụng.
+> được gỡ khỏi repo, cùng mọi phần AI của kernel (hai mục đo tìm theo ý nghĩa bằng vector đã bỏ). Các mục đo module
+> nghiệp vụ dưới đây giữ làm lịch sử; số đo của core (`notes`, `files`, `auth`, kernel) vẫn áp dụng.
 
 Bộ đo của core nằm ở `modules/notes/benches/core.rs`. Nó đi qua toàn bộ đường
 của một request thật — các lớp HTTP của kernel (request id, log, CORS, idempotency, ngôn
@@ -200,30 +201,6 @@ Kết luận: **không thấy rò rỉ** bộ nhớ, file hay kết nối databa
 trong phút đầu (bộ nhớ đệm, pool ấm lên) rồi gần như phẳng (nửa sau so với nửa đầu: +4%
 SQLite, +0,4% PostgreSQL); số kết nối PostgreSQL giữ nguyên 21 suốt bài. Máy chủ vẫn sẵn
 sàng sau tải.
-
-## Tìm theo ý nghĩa: duyệt hết vector — 12/11/2026
-
-Bước 18 tìm theo ý nghĩa bằng cách so câu tìm với **mọi** vector của một ngôn ngữ
-trong bộ nhớ (tích vô hướng trên vector đã chuẩn hoá, giữ 50 kết quả tốt nhất), không dùng
-index ANN hay `pgvector` — để chạy như nhau trên SQLite và Postgres. Đo phần tính toán đó
-bằng đúng phép tính của `autoxide_kernel::unstable::ai::vector` (`dot`, `normalize`), build tối ưu
-(`-C opt-level=3`, không `target-cpu=native`), **một nhân** Intel Xeon 2,1 GHz của máy 4
-nhân dùng chung; mỗi cỡ 7 lần, lấy trung vị. Không gồm lần gọi embedding cho câu tìm (một
-request tới nhà cung cấp, có bộ nhớ đệm) và lần đọc một dòng `version`.
-
-| Số đoạn × chiều | Trung vị | Nhanh nhất – chậm nhất | Bộ nhớ vector |
-| --------------- | -------: | ---------------------: | ------------: |
-| 10.000 × 1.024  | 8,3 ms   | 8,1 – 11,4 ms          | ~41 MB        |
-| 100.000 × 1.024 | 107 ms   | 94 – 115 ms            | ~410 MB       |
-
-Thời gian tăng tuyến tính theo số đoạn; một bài ~1.500 chữ là 5–6 đoạn, nên 10.000 đoạn
-≈ 2.000 bài một ngôn ngữ. **Ngưỡng chấp nhận được**: dưới 50 ms cho phần tính toán,
-tức khoảng 40.000 đoạn mỗi ngôn ngữ trên máy cỡ này. Vượt ngưỡng đó mới là lý do cho một bước
-sau (vector `f16` / `int8` để giảm bộ nhớ và băng thông, chia việc ra nhiều nhân, hay index
-ANN / nhánh `pgvector` sau một trait) — không làm trước khi đo được cần.
-
-Nạp lại vector vào bộ nhớ (sau khi index đổi) đọc mọi dòng của ngôn ngữ đó một lần; với trang
-sửa bài liên tục mà có nhiều đoạn, đó là chi phí đáng theo dõi trước tiên.
 
 ## Mốc trước bước 33 (đa khách) — 15/11/2026
 
@@ -588,25 +565,6 @@ nhanh nhất trong 7 lần:
 mà response nhỏ đi 4–5 lần. `openapi.json` được nén lại mỗi request (11 ms gzip, 9 ms brotli cho 3 MB) —
 vẫn hơn 300 request/giây cho một tài liệu ít đổi, có `Cache-Control: max-age=300`; nếu sau này thành điểm
 nóng thì nén sẵn một lần lúc khởi động.
-
-## Tìm theo ý nghĩa trên cỡ thật (bước 39 B6) — 19/11/2026
-
-Cùng máy và cách như mục "Tìm theo ý nghĩa: duyệt hết vector" ở trên
-(build release, vector chuẩn hoá ngẫu nhiên, trung vị 7 lần), chương trình đo tạm ngoài repo chép đúng phép tính của
-`vector::dot` và vòng duyệt của `content` (mỗi bài 2 đoạn, giữ đoạn tốt nhất mỗi bài trong `HashMap`). Cỡ thật của bộ
-`full`: 50 000 bài một ngôn ngữ, ~500 từ mỗi bài → 2 đoạn (300 từ, chồng 50) → **100 000 đoạn mỗi ngôn ngữ**.
-
-| Đoạn × chiều | `dot` cũ, 1 nhân | `dot` 8 làn, 1 nhân | 8 làn + vòng duyệt thật, 1 nhân | 8 làn + vòng duyệt thật, 4 nhân | Bộ nhớ |
-| ------------ | ---------------: | ------------------: | ------------------------------: | ------------------------------: | -----: |
-| 100 000 × 768   | 108 ms | 38 ms  | 45 ms | **17 ms** | ~307 MB |
-| 100 000 × 1 024 | 137 ms | 52 ms  | 59 ms | **20 ms** | ~410 MB |
-| 100 000 × 1 536 | 209 ms | 78 ms  | 87 ms | **30 ms** | ~614 MB |
-| 200 000 × 1 024 | 281 ms | 105 ms | —     | 35 ms (chỉ `dot`) | ~819 MB |
-
-(`int8`: 38 ms cho 100 000 × 1 024 một nhân — chỉ nhanh hơn `dot` 8 làn ~30%, không chọn.) 50 kết quả đầu của `dot` 8
-làn giống hệt `dot` cũ ở mọi cỡ. Kết luận: dưới ngưỡng 50 ms tới ~250 000 đoạn × 1 024 chiều mỗi ngôn ngữ
-trên máy 4 nhân; vòng duyệt không còn chạy trên thread async. Giới hạn kế tiếp là bộ nhớ (cột cuối, mỗi khách mỗi
-ngôn ngữ mỗi bản), không phải thời gian.
 
 ## Rà index bằng EXPLAIN (bước 39) — 20/11/2026
 

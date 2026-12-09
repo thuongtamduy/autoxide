@@ -9,7 +9,8 @@ repository. Short on purpose: the full rules for the project's own agents are in
 Autoxide is a Rust backend core: REST + OpenAPI, an MCP endpoint for AI agents, and ten foundation modules
 (`auth`, `organizations`, `address`, `audit`, `idempotency`, `webhooks`, `files`, `mail`, `notifications` and the
 sample module `notes`). It runs on **SQLite and PostgreSQL** (both, always). The core stays neutral: no business
-concept of one industry (orders, stock, patients) goes into it; you write that as a module of your own.
+concept of one industry (orders, stock, patients) goes into it; you write that as a module of your own. The core
+calls no AI provider: being agent-friendly means MCP + OpenAPI for agents to call in.
 
 ## First steps
 

@@ -16,8 +16,7 @@
 //! tenant missing from the registry (e.g. a leftover job of a deleted sandbox) is refused with
 //! `tenant_not_found` and never reaches the real partner.
 //!
-//! Not wrapped: `TextModel` / `Embedder` (no legal or monetary consequence; the AI quota is counted separately
-//! for sandboxes), `ExchangeRateSource` (reads public data only), `Storage`.
+//! Not wrapped: `ExchangeRateSource` (reads public data only), `Storage`.
 
 use crate::time::{Date, Timestamp};
 use jiff::SignedDuration;

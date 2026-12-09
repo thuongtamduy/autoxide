@@ -91,8 +91,6 @@ pub(crate) struct ModuleCatalog {
     references: crate::ops::usages::ReferenceSources,
     /// Per-record history (step 51 P13), published by the audit-log module; filled after every module has started.
     history: crate::ops::records::HistorySlot,
-    /// The AI model (published by the `ai` module), filled after every module has started (step 52).
-    model: crate::ops::filter_parse::TextModelSlot,
     /// WebSocket signal topics that modules contribute (step 69 P3), filled after every module has started.
     signal_topics: crate::event::signals::SignalTopicsSlot,
     /// Filter schema of every list (P7), filled when routes are built.
@@ -177,10 +175,6 @@ impl ModuleCatalog {
 
     pub(crate) fn setup_steps(&self) -> crate::ops::setup::SetupSteps {
         self.setup.clone()
-    }
-
-    pub(crate) fn text_model(&self) -> crate::ops::filter_parse::TextModelSlot {
-        self.model.clone()
     }
 
     pub(crate) fn signal_topics(&self) -> crate::event::signals::SignalTopicsSlot {

@@ -72,7 +72,6 @@ Giới hạn:
 
 - Request bằng API key dùng chung giới hạn của key (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`).
 - Mọi lệnh ghi vào audit log. Dòng audit mang `actor_api_key_id`, id của key (`GET /api/v1/auth/api-keys` liệt kê key kèm tên).
-- Kết quả AI là gợi ý và bản nháp để người duyệt; agent không tự đăng được gì.
 - Kết quả tool cùng hình dạng với REST: `{"data": …}`, hay một trang kèm `pagination`; lỗi mang cùng `code`.
 - Tool mà key không được dùng thì bị ẩn, và gọi nó trả `Unknown tool`, y như tool không tồn tại. Tool luôn lỗi với API key (`auth.create_api_key`, `auth.rotate_api_key`: cần phiên đăng nhập bằng mật khẩu) cũng bị ẩn với API key.
 - Sửa bản ghi có `version`: gửi `version` đúng như tool trả về; cùng giá trị bỏ dấu ngoặc kép cũng được (`"1795…"` hay `"\"1795…\""`). Bản ghi đã đổi từ lúc đọc thì tool trả `precondition_failed`: đọc lại rồi gửi `version` mới.

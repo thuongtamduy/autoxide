@@ -1380,7 +1380,7 @@ không giới hạn). Để xem một khách:
 - **Tên và liên kết trace.** Span theo semantic conventions của OpenTelemetry: request là
   `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` khi 5xx),
   job và lượt giao event là `process <loại hay tên event>` (`messaging.*`), lời gọi nhà cung cấp là span client
-  (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, AI, object storage, nhà cung
+  (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, object storage, nhà cung
   cấp danh tính, webhook) mang `traceparent`, nên dịch vụ có ghi trace nối vào cùng trace. Job xếp hay event
   ghi trong một request giữ `traceparent` của request đó trong dòng của nó: lần chạy job và lượt giao event là span
   con của request, cùng trace, kể cả khi chạy sau đó hay ở tiến trình worker. Resource mang `service.name` và

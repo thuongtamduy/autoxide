@@ -12,7 +12,7 @@
   kiểm lại thu hồi, luồng event xét lại mỗi 10 giây, mỗi lệnh ghi của lô đồng bộ đều được đếm, bảng hạn mức có khoá
   và được dọn, `AUTOXIDE_SECRET_KEY` bắt buộc ở production; 09/12/2026 — module nghiệp vụ và bộ nối nhà cung cấp đã
   được gỡ khỏi core: các dòng của chúng (chuỗi sổ cái, callback thanh toán và vận chuyển, tính năng AI, nội dung công
-  khai) đã bỏ
+  khai) đã bỏ, và core không còn gọi nhà cung cấp AI nào (B8)
 - **Mục lộ trình:** bước 71, G13 ([`docs/ROADMAP.md`](ROADMAP.md))
 - **Dựa trên:** [đợt rà soát tháng 11/2026](security/review-2026-11.md) (rà code và test hộp đen) và
   [đợt test bảo mật và hiệu năng tháng 11/2026](security/pentest-2026-11/README.vi.md) (29.566 case trên cả hai
@@ -106,7 +106,7 @@ nhiều khách trong một tiến trình; đây là chế độ có nhiều ranh
 | Mô hình phân quyền | role, membership kèm điều kiện, uỷ quyền, lần cấp hỗ trợ, chia sẻ bản ghi, phạm vi API key, grant OAuth | Leo thang quyền | B3 |
 | Nhật ký kiểm toán | `modules/audit` (chuỗi băm có khoá, checkpoint có chữ ký ngoài database) | Chối bỏ; bằng chứng sau sự cố | B3, B6 |
 | Tính sẵn sàng | máy chủ HTTP, hàng đợi job, outbox, kết nối ghi database | Mọi khách trên một máy chủ dùng chung | B1, B2, B6 |
-| Ngân sách nhà cung cấp | Lượt gửi SMS và push, lệnh gọi ra do khách hay người vận hành trả | Lạm dụng chi phí | B7, B8 |
+| Ngân sách nhà cung cấp | Lượt gửi SMS và push, lệnh gọi ra do khách hay người vận hành trả | Lạm dụng chi phí | B7 |
 
 ## Các bên
 
@@ -148,7 +148,7 @@ flowchart TB
   end
   subgraph Out["Bên thứ ba do khách hay người vận hành chọn"]
     X["B7 mail, webhook ra,<br/>OIDC, push, SMS,<br/>nhà cung cấp của module bạn"]
-    AI["B8 nhà cung cấp AI"]
+    AI["B8 nhà cung cấp AI<br/>(không có: core không gọi mô hình)"]
   end
   OP["B9 người vận hành:<br/>CLI, môi trường"]
   C -->|HTTPS| RP
@@ -181,7 +181,7 @@ tiến trình và, mặc định, một database.
 | B5 | module → kernel, module → module | trait, event, bảng, module ngoài biên dịch chung |
 | B6 | core → database và kho file | truy vấn, migration, sao lưu, chuỗi audit, khoá lưu trữ |
 | B7 | core ↔ nhà cung cấp | callback vào, lệnh gọi ra địa chỉ do người dùng chọn |
-| B8 | core → nhà cung cấp AI | prompt chứa nội dung của khách, kết quả của mô hình |
+| B8 | core → nhà cung cấp AI | không có: core không gọi nhà cung cấp AI nào |
 | B9 | người vận hành → máy chủ | lệnh CLI, môi trường, kho khoá, telemetry |
 
 ---
@@ -438,23 +438,10 @@ module của bạn, dòng tiền (core không bao giờ giữ tiền của ngư�
 
 ## B8. Core ↔ nhà cung cấp AI
 
-**Tài sản:** nội dung của khách gửi cho mô hình; ngân sách mô hình của người vận hành hay khách; tính toàn vẹn của thứ
-được đăng; chỉ dẫn cho mô hình.
-
-**Điểm vào:** không có trong core và các module nền: không module nào đi kèm core gọi hay cung cấp mô hình. Kernel giữ
-các hợp đồng (`TextModel`, `Embedder`, `kernel/contracts/ai.rs`) và bộ lọc danh sách bằng lời thường
-(`kernel/ops/filter_parse.rs`), chỉ chạy khi module của bạn cung cấp mô hình. AI agent với vai client API thuộc B1–B3.
-
-**Giả định tin cậy:**
-
-- Không mô hình nào được gọi cho tới khi module của bạn cung cấp một mô hình và người vận hành cấu hình nhà cung cấp.
-- Kết quả của mô hình là dữ liệu chưa tin: phải khớp JSON Schema và chỉ thành **gợi ý hay bản nháp**; người (hay agent
-  có permission) quyết.
-- Luật cho mô hình ở `instructions`; dữ liệu người dùng chỉ ở `input`.
-
-| STRIDE | Mối đe doạ | Control đang có | Rủi ro còn lại | Mức |
-| ------ | ---------- | --------------- | -------------- | --- |
-| S | Nội dung kẻ tấn công kiểm soát bảo mô hình làm việc khác (prompt injection) | Hợp đồng tách chỉ dẫn và dữ liệu vào; kết quả phải khớp JSON Schema; bộ lọc danh sách phân tích xong được kiểm với schema bộ lọc và không bao giờ chạy lệnh | Injection vẫn làm lệch được kết quả; trong module của bạn, người duyệt là control | Thấp |
+Core không gọi nhà cung cấp AI nào: không có hợp đồng mô hình, không có bộ nối nhà cung cấp, không có cấu hình AI, nên
+không gì đi qua ranh giới này. "Thân thiện với AI" nghĩa là chiều ngược lại: AI agent gọi core như client API và MCP,
+thuộc B1–B3. Module của bạn mà gọi mô hình thì thêm ranh giới này vào mô hình đe doạ của riêng bạn: tách luật cho mô hình
+khỏi dữ liệu nó đọc, coi kết quả của nó là dữ liệu chưa tin, và để người quyết thứ nó soạn nháp.
 
 ## B9. Người vận hành ↔ máy chủ
 
@@ -489,8 +476,7 @@ Người vận hành được tin, nên ranh giới này nói về **nhầm lẫ
 - Quản trị viên làm điều quản trị viên được làm trong khách của mình.
 - Giao diện người dùng và bên dùng SDK (repo riêng), reverse proxy, cấu hình TLS, hệ điều hành, môi trường chạy
   container, DNS của tên miền khách.
-- Module nghiệp vụ và bộ nối nhà cung cấp của bạn; tài khoản thật ở nhà cung cấp và nhà cung cấp AI; bảo mật của chính
-  họ.
+- Module nghiệp vụ và bộ nối nhà cung cấp của bạn; tài khoản thật ở nhà cung cấp; bảo mật của chính họ.
 - Module ngoài do người cài biên dịch vào binary.
 - Chuỗi cung ứng ngoài phần `cargo deny`, `gitleaks`, action đã ghim và bản phát hành có ký phủ
   ([`docs/VERIFYING.vi.md`](VERIFYING.vi.md)).
@@ -515,7 +501,7 @@ bước.
 | Đặt giới hạn theo khách (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` hay theo gói) trên máy chủ dùng chung; nhiều máy chủ thì dùng `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` | Giới hạn theo khách tắt mặc định; giới hạn trong bộ nhớ nhân lên theo số máy chủ (giới hạn theo địa chỉ luôn theo tiến trình) | B1 D |
 | Bảo vệ `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD[_FILE]` | Mật khẩu khởi tạo tạo ra quản trị viên | B9 |
 | Rà module ngoài như mọi thư viện phụ thuộc; chạy `cargo autoxide check` trên chúng | Không có sandbox trong tiến trình | B5 |
-| Chọn nhà cung cấp AI và nhắn tin, ký thoả thuận xử lý dữ liệu với họ | Nội dung của khách rời máy chủ | B7, B8 |
+| Chọn nhà cung cấp nhắn tin, ký thoả thuận xử lý dữ liệu với họ | Nội dung của khách rời máy chủ | B7 |
 | Chạy nhiều máy chủ cùng cấu hình và `AUTOXIDE_TENANCY_CACHE_SECONDS` ngắn nếu cần ngừng khách có hiệu lực nhanh | Cache theo từng tiến trình | B4 |
 | Vá hệ điều hành, môi trường container và PostgreSQL; không giữ log lâu hơn cần | Ngoài máy chủ | — |
 

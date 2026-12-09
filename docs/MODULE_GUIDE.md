@@ -600,7 +600,7 @@ Tool::new("create_note", "Create a note.", move |principal: Principal, input: Cr
 Mark tools that only read with `.read_only()` and tools that destroy data with
 `.destructive()`. Mark `.idempotent()` a write that changes nothing more when called again with the same
 arguments (setting a value, deleting a record), and `.open_world()` a tool that reaches people or systems
-outside the server (sends a mail or message, calls a payment, shipping or AI provider). The title shown by
+outside the server (sends a mail or message, calls a payment, shipping or other provider). The title shown by
 clients comes from the name (`create_note` → `Create note`); set another with `.titled("…")`. Use
 `PageInput` for list tools.
 

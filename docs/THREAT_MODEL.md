@@ -12,7 +12,7 @@
   revocation re-checked by automations, event streams re-checked every 10 s, every write of a sync batch counted,
   keyed and purged limiter tables, `AUTOXIDE_SECRET_KEY` required in production; 2026-12-09 — the business modules
   and provider connectors were removed from the core: their rows (ledger chain, payment and carrier callbacks, AI
-  features, public content) are gone
+  features, public content) are gone, and the core no longer calls any AI provider (B8)
 - **Roadmap item:** step 71, G13 ([`docs/ROADMAP.md`](ROADMAP.md))
 - **Builds on:** the [November 2026 review](security/review-2026-11.md) (code review and black-box test) and the
   [November 2026 security and performance test](security/pentest-2026-11/README.md) (29,566 cases on both databases)
@@ -104,7 +104,7 @@ run by the project.
 | Permission model | roles, memberships with conditions, delegations, support grants, record shares, API key scopes, OAuth grants | Elevation of privilege | B3 |
 | Audit log | `modules/audit` (keyed hash chain, signed checkpoints outside the database) | Repudiation; evidence after an incident | B3, B6 |
 | Availability | HTTP server, job queue, outbox, database write connection | Every tenant on a server shares them | B1, B2, B6 |
-| Provider budgets | SMS and push sends, outbound calls paid by the tenant or operator | Cost abuse | B7, B8 |
+| Provider budgets | SMS and push sends, outbound calls paid by the tenant or operator | Cost abuse | B7 |
 
 ## Actors
 
@@ -146,7 +146,7 @@ flowchart TB
   end
   subgraph Out["Third parties chosen by tenant or operator"]
     X["B7 mail, outbound webhooks,<br/>OIDC, push, SMS,<br/>providers of your modules"]
-    AI["B8 AI providers"]
+    AI["B8 AI providers<br/>(none: the core calls no model)"]
   end
   OP["B9 operator:<br/>CLI, environment"]
   C -->|HTTPS| RP
@@ -179,7 +179,7 @@ share one process and, by default, one database.
 | B5 | module → kernel, module → module | traits, events, tables, external modules compiled in |
 | B6 | core → database and file store | queries, migrations, backups, audit chain, keys at rest |
 | B7 | core ↔ providers | inbound callbacks, outbound calls to addresses chosen by users |
-| B8 | core → AI providers | prompts with tenant content, model output |
+| B8 | core → AI providers | none: the core calls no AI provider |
 | B9 | operator → server | CLI commands, environment, key store, telemetry |
 
 ---
@@ -441,24 +441,10 @@ modules of yours, money flows (the core never holds buyers' money), shipment sta
 
 ## B8. Core ↔ AI providers
 
-**Assets:** tenant content sent to a model; the operator's or tenant's model budget; integrity of what gets
-published; the instructions given to the model.
-
-**Entry points:** none in the core and its foundation modules: no module shipped with the core calls a model or
-provides one. The kernel holds the contracts (`TextModel`, `Embedder`, `kernel/contracts/ai.rs`) and a plain-language
-list filter (`kernel/ops/filter_parse.rs`) that works only when a module of yours provides a model. AI agents as API
-clients are covered by B1–B3.
-
-**Trust assumptions:**
-
-- No model is called until a module of yours provides one and the operator configures its provider.
-- Model output is untrusted data: it must match a JSON Schema and only becomes a **suggestion or draft**; a person
-  (or an agent with the permission) decides.
-- Rules for the model are in `instructions`; user data is only in `input`.
-
-| STRIDE | Threat | Existing control | Residual risk | Level |
-| ------ | ------ | ---------------- | ------------- | ----- |
-| S | Content an attacker controls tells the model to do something else (prompt injection) | The contracts separate instructions and input; output must match a JSON Schema; a parsed list filter is validated against the filter schema and never runs a command | Injection can still bias a result; in your modules, the human reviewer is the control | Low |
+The core calls no AI provider: it has no model contract, no provider connector and no AI setting, so nothing crosses
+this boundary. "Agent-friendly" means the other direction: AI agents call the core as API and MCP clients, covered by
+B1–B3. A module of yours that calls a model adds this boundary to your own threat model: keep the rules for the model
+apart from the data it reads, treat its output as untrusted data, and let a person decide what it drafts.
 
 ## B9. Operator ↔ server
 
@@ -494,7 +480,7 @@ The operator is trusted, so this boundary is about **mistakes** and about **what
 - Administrators doing what administrators may do inside their own tenant.
 - User interfaces and SDK consumers (separate repositories), the reverse proxy, TLS configuration, the operating
   system, the container runtime, DNS of tenants' domains.
-- Business modules and provider connectors of your own; real provider accounts and AI providers; their own security.
+- Business modules and provider connectors of your own; real provider accounts; their own security.
 - External modules compiled into the binary by an installer.
 - Supply chain beyond what `cargo deny`, `gitleaks`, pinned actions and signed releases cover
   ([`docs/VERIFYING.md`](VERIFYING.md)).
@@ -518,7 +504,7 @@ These controls are not in the server; several rows above count on them. [`docs/D
 | Set a per-tenant limit (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` or per plan) on a shared server; with several servers use `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` | The per-tenant limit is off by default; in-memory limits multiply by the number of servers (the per-address limit is always per process) | B1 D |
 | Protect `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD[_FILE]` | The bootstrap password creates an administrator | B9 |
 | Review external modules like any dependency; run `cargo autoxide check` on them | There is no in-process sandbox | B5 |
-| Choose AI and messaging providers and sign their data processing agreements | Tenant content leaves the server | B7, B8 |
+| Choose messaging providers and sign their data processing agreements | Tenant content leaves the server | B7 |
 | Run several servers with the same configuration and a short `AUTOXIDE_TENANCY_CACHE_SECONDS` if suspension must take effect fast | Caches are per process | B4 |
 | Keep the operating system, container runtime and PostgreSQL patched; keep logs no longer than needed | Outside the server | — |
 
