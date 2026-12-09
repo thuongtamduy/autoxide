@@ -10,8 +10,8 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::host::backup::{
-    BACKUP_PREFIX, BackupManifest, BackupSink, DATABASE_FILE, MANIFEST, StorageSink,
-    new_private_dir, open_sqlite, write_backup,
+    BACKUP_PREFIX, BackupManifest, BackupOf, BackupSink, DATABASE_FILE, MANIFEST, StorageSink,
+    UnownedTables, new_private_dir, open_sqlite, write_backup, write_backup_of,
 };
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
@@ -232,4 +232,50 @@ fn thu_muc_tam_tao_moi_va_tu_choi_co_san() {
     std::os::unix::fs::symlink(&fresh, &link).unwrap();
     assert!(new_private_dir(&link).is_err(), "a symlink is refused");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Bảng có dữ liệu mà không module nào của bản backup sở hữu: mặc định dừng, kể tên bảng; `UnownedTables::LeaveOut`
+/// (job theo lịch) thì backup phần còn lại và ghi bảng bị bỏ vào `backup.json`. Bảng trống không bị kể.
+#[tokio::test]
+async fn backup_bao_bang_khong_thuoc_module_nao() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        let backend = sea_orm::ConnectionTrait::get_database_backend(database.write());
+        for sql in [
+            "CREATE TABLE gone_order (id INTEGER)",
+            "INSERT INTO gone_order (id) VALUES (1), (2), (3)",
+            "CREATE TABLE gone_empty (id INTEGER)",
+        ] {
+            let statement = autoxide_kernel::database::statement(backend, sql, []);
+            sea_orm::ConnectionTrait::execute_raw(database.write(), statement).await.unwrap();
+        }
+        let storage = Arc::new(MemoryStorage::new());
+        let sink = StorageSink::new(storage.clone(), format!("{BACKUP_PREFIX}main/unowned/"));
+
+        let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+        let refused = write_backup(&database, &migrator, &["shop"], None, &sink, &scratch)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("gone_order (3 rows)"), "{refused}");
+        assert!(!refused.contains("gone_empty"), "{refused}");
+        assert!(storage.keys().await.unwrap().is_empty(), "a refused backup writes nothing");
+
+        let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+        let of = BackupOf::default().with_unowned(UnownedTables::LeaveOut);
+        let manifest = write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
+            .await
+            .unwrap();
+        assert_eq!(manifest.left_out.len(), 1);
+        assert_eq!(
+            (manifest.left_out[0].table.as_str(), manifest.left_out[0].rows),
+            ("gone_order", 3)
+        );
+        assert!(manifest.tables.iter().all(|table| table.table != "gone_order"));
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
 }

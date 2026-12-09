@@ -184,7 +184,6 @@ pub(crate) async fn page_for(
     select.cond_where(visible_to(principal));
     let rows = fetch_statement_page_filtered(
         select,
-        None,
         Alias::new("id").into_column_ref(),
         |row| Ok(row.try_get("", "id")?),
         |row| Ok(may_see(principal, &view(row)?)),

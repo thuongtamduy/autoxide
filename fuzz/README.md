@@ -9,8 +9,7 @@ Cargo workspace because libFuzzer needs a nightly compiler.
 | `page_query`    | `limit`, `cursor`, `order`, `count` of every list endpoint (pagination cursors) |
 | `tenant_hint`   | The `Host` and `Autoxide-Tenant` headers that select a tenant                   |
 | `search_query`  | The search-box query language (`is:`, `-word`, comparisons, quoted phrases)     |
-| `csv_read`      | CSV import files, and write-then-read round trips                                |
-| `decimal_money` | Decimal amounts, money and currency codes                                        |
+| `money`         | Money amounts and currency codes                                                |
 | `timestamp`     | RFC 3339 timestamps and clock times                                              |
 
 ## Run

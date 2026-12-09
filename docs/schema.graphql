@@ -3,6 +3,17 @@ Accept an invitation.
 """
 input AcceptInvitationRequestInput {
 	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
+	"""
+	Form token from `GET /api/v1/antispam/token?scope=auth:invitation`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`) and you are not signed in. Ask for it on the
+	tenant's domain or with its `Autoxide-Tenant` header. Works once.
+	"""
+	form_token: String
+	"""
 	For a new account: display name (default: the one in the invitation).
 	"""
 	name: String
@@ -535,42 +546,6 @@ type AppliedGuardrailsResponse {
 }
 
 """
-Records to tag or untag in one call.
-"""
-input ApplyTagInputInput {
-	"""
-	Records that get the tag (those that have it already are skipped).
-	"""
-	add: [String]
-	"""
-	Type of the records, e.g. `content.entry`.
-	"""
-	kind: String!
-	"""
-	Records that lose the tag.
-	"""
-	remove: [String]
-}
-
-"""
-What a bulk tagging changed.
-"""
-type ApplyTagResult {
-	"""
-	Records that got the tag.
-	"""
-	added: [String]
-	"""
-	Records that lost the tag.
-	"""
-	removed: [String]
-	"""
-	Records left as they were: already tagged, untagged, at 50 tags, or not found.
-	"""
-	skipped: [String]
-}
-
-"""
 A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
 """
 type ApprovalRequest {
@@ -823,68 +798,6 @@ type BatchResult {
 }
 
 """
-A block type that pages can use.
-"""
-type BlockTypeView {
-	"""
-	One sentence on when to use the block, for people and AI page builders.
-	"""
-	ai_hint: String
-	category: String
-	children: String
-	"""
-	Plan feature the block needs; only blocks the tenant's plan includes are listed.
-	"""
-	feature: String
-	"""
-	The public page carries data for this block in `blocks_data`.
-	"""
-	has_data: Boolean
-	"""
-	Name of the block in the language of `Accept-Language`.
-	"""
-	label: String
-	"""
-	The module that provides the block.
-	"""
-	module: String
-	"""
-	`<module>.<block>`, e.g. `catalog.product_grid`.
-	"""
-	name: String
-	"""
-	JSON Schema (draft 2020-12 subset) of the block's `props`. Extra keywords: `x-responsive`
-	(the value may be `{base, md?, lg?}` per screen size), `x-media` (an id from `media`),
-	`x-link` (an http(s), mailto:, tel: link or a path on the site).
-	"""
-	props_schema: JSON
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type BlockTypeViewConnection {
-	edges: [BlockTypeViewEdge!]!
-	nodes: [BlockTypeView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type BlockTypeViewEdge {
-	node: BlockTypeView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 A mail address of this tenant that bounced: how often, why, and whether mail to it is
 suppressed.
 """
@@ -1006,37 +919,6 @@ type BrandResponseSocialLinksItem {
 }
 
 """
-What a bulk request would act on.
-"""
-type BulkPreview {
-	count: Int64
-	ids: [String]
-}
-
-"""
-Records to act on: either `ids`, or `filter` with `expected_count`.
-"""
-input BulkRequestInput {
-	"""
-	`true`: only say which records would be acted on (`200` with `count` and `ids`); nothing is
-	queued or changed.
-	"""
-	dry_run: Boolean
-	"""
-	How many records the caller saw matching `filter`; required with it, unless `dry_run`.
-	"""
-	expected_count: Int64
-	"""
-	Filters of the list (see `x-autoxide-filters`): every matching record.
-	"""
-	filter: JSON
-	"""
-	Up to 500 record ids.
-	"""
-	ids: [String]
-}
-
-"""
 What the provider sent back to `redirect_uri`.
 """
 input CallbackRequestInput {
@@ -1096,7 +978,7 @@ input CanCheckInput {
 	"""
 	feature: String
 	"""
-	A counted limit the action uses one more of, e.g. `kernel.custom_fields`.
+	A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
 	"""
 	limit: String
 	"""
@@ -1624,145 +1506,6 @@ type CurrentTenant {
 }
 
 """
-A custom field of the tenant.
-"""
-type CustomFieldView {
-	active: Boolean
-	created_at: String
-	"""
-	`text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,
-	`options`, `url`, `email`, `phone`, `media` or `reference`.
-	"""
-	data_type: String
-	"""
-	Any JSON value of the field's type.
-	"""
-	default: JSON
-	"""
-	Lists filter on it (`cf.<key>=`).
-	"""
-	filterable: Boolean
-	"""
-	Help texts by language.
-	"""
-	help: JSON
-	id: ID
-	"""
-	`snake_case`, never changes: the key in the records' `custom_fields`.
-	"""
-	key: String
-	"""
-	Labels by language.
-	"""
-	labels: JSON
-	"""
-	Longest text, largest number (or date).
-	"""
-	max: String
-	"""
-	Shortest text, smallest number (or date as `YYYY-MM-DD`).
-	"""
-	min: String
-	"""
-	Allowed values of `option` / `options`.
-	"""
-	options: [String]
-	"""
-	Personal data: goes into personal-data exports and erasure.
-	"""
-	personal_data: Boolean
-	position: Int
-	"""
-	With `reference`: the record type it points to.
-	"""
-	reference_kind: String
-	required: Boolean
-	"""
-	Digits after the decimal point of `decimal` (0 to 6).
-	"""
-	scale: Int
-	"""
-	The record type, e.g. `content.entry`.
-	"""
-	target: String
-	updated_at: String
-	"""
-	`internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it).
-	"""
-	visibility: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type CustomFieldViewConnection {
-	edges: [CustomFieldViewEdge!]!
-	nodes: [CustomFieldView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type CustomFieldViewEdge {
-	node: CustomFieldView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-A customer account of the tenant's shop.
-"""
-type CustomerResponse {
-	created_at: String
-	"""
-	When the account was disabled; `null` while active.
-	"""
-	disabled_at: String
-	"""
-	Masked (`b•••@example.com`) without `auth.read_personal`.
-	"""
-	email: String
-	"""
-	When the email was confirmed; `null` while not verified.
-	"""
-	email_verified_at: String
-	id: ID
-	name: String
-	updated_at: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type CustomerResponseConnection {
-	edges: [CustomerResponseEdge!]!
-	nodes: [CustomerResponse]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type CustomerResponseEdge {
-	node: CustomerResponse
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 Backlog of one database.
 """
 type DatabaseBacklog {
@@ -2033,6 +1776,52 @@ type EmergencyAccountResponseEdge {
 }
 
 """
+An end-user account of the tenant.
+"""
+type EndUserResponse {
+	created_at: String
+	"""
+	When the account was disabled; `null` while active.
+	"""
+	disabled_at: String
+	"""
+	Masked (`b•••@example.com`) without `auth.read_personal`.
+	"""
+	email: String
+	"""
+	When the email was confirmed; `null` while not verified.
+	"""
+	email_verified_at: String
+	id: ID
+	name: String
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type EndUserResponseConnection {
+	edges: [EndUserResponseEdge!]!
+	nodes: [EndUserResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type EndUserResponseEdge {
+	node: EndUserResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 How many sessions were ended.
 """
 type EndedSessionsResponse {
@@ -2161,33 +1950,6 @@ type EventTypeResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
-}
-
-"""
-The changeable settings of a field; omitted fields stay (or take their default).
-"""
-input FieldSettingsInput {
-	active: Boolean
-	"""
-	With `data_type`: change the type (only while no record has a value).
-	"""
-	data_type: String
-	"""
-	Any JSON value of the field's type.
-	"""
-	default: JSON
-	filterable: Boolean
-	help: JSON
-	labels: JSON
-	max: String
-	min: String
-	options: [String]
-	personal_data: Boolean
-	position: Int
-	reference_kind: String
-	required: Boolean
-	scale: Int
-	visibility: String
 }
 
 """
@@ -2606,28 +2368,6 @@ type JSONEdge {
 }
 
 """
-A file written by a job.
-"""
-type JobFile {
-	"""
-	When it is deleted.
-	"""
-	expires_at: String
-	"""
-	File name without extension.
-	"""
-	name: String
-	"""
-	Size in bytes.
-	"""
-	size: Int64
-	"""
-	Where to download it (signed in, as the job's requester or with `kernel.jobs.read`).
-	"""
-	url: String
-}
-
-"""
 How far a job is.
 """
 type JobProgress {
@@ -2644,7 +2384,6 @@ type JobRunView {
 	Why it failed, when `failed`.
 	"""
 	error: String
-	file: JobFile
 	finished_at: String
 	id: ID
 	kind: String
@@ -2830,9 +2569,19 @@ input LoginLinkRequestInput {
 	opened on another device (or intercepted) is useless. Keep the secret on this device.
 	"""
 	bind_device: Boolean
+	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
 	email: String!
 	"""
-	`staff` (default) or `customer`.
+	Form token from `GET /api/v1/antispam/token?scope=auth:login-link`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+	"""
+	form_token: String
+	"""
+	`staff` (default) or `end_user`.
 	"""
 	realm: String
 }
@@ -2872,7 +2621,7 @@ input LoginRequestInput {
 	email: String!
 	password: String!
 	"""
-	`staff` (default) or `customer`: a customer account of this tenant's shop is separate
+	`staff` (default) or `end_user`: an end-user account of this tenant is separate
 	from a staff account with the same email.
 	"""
 	realm: String
@@ -3112,50 +2861,6 @@ input MembershipsRequestInput {
 	Replaces every membership the user had; `[]` removes all.
 	"""
 	memberships: [MembershipRequestInput]!
-}
-
-"""
-The tag to merge into.
-"""
-input MergeTagInput {
-	"""
-	Every record of the merged tag gets this tag; the merged tag is deleted.
-	"""
-	into: ID!
-}
-
-"""
-The value of a figure: `money` (`amount` in the smallest unit of `currency`), `count`, or
-`ratio` (`numerator` / `denominator`).
-"""
-type MetricValueView {
-	amount: Int64
-	count: Int64
-	currency: String
-	denominator: Int64
-	kind: String
-	numerator: Int64
-}
-
-"""
-A figure for a dashboard.
-"""
-type MetricView {
-	"""
-	How it is computed (period, time zone, what is included), in the language of
-	`Accept-Language`: show it behind an ⓘ.
-	"""
-	definition: String
-	"""
-	Navigation group of the figure.
-	"""
-	group: String
-	id: String
-	"""
-	Label in the language of `Accept-Language`.
-	"""
-	label: String
-	value: MetricValueView
 }
 
 """
@@ -4409,7 +4114,7 @@ type Mutation {
 		approval: ID,		input: SupportGrantRequestInput!
 	): SupportGrantResponse
 	"""
-	Allow support to view your account, read-only (customers).
+	Allow support to view your account, read-only (end users).
 	
 	Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the
 	old one.
@@ -4516,7 +4221,7 @@ type Mutation {
 	
 	Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you
 	must hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).
-	Customers: only with the code they made. Platform staff: only under a running `support` grant. The returned
+	End users: only with the code they made. Platform staff: only under a running `support` grant. The returned
 	token shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in
 	the audit log.
 	
@@ -4541,39 +4246,6 @@ type Mutation {
 		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
 		"""
 		idempotency_key: String,		input: PasskeyLoginRequestInput!
-	): TokenResponse
-	"""
-	Sign in, or create a buyer account, with a code sent by SMS.
-	
-	Public, for buyers. A number that already has a buyer account signs in to it; a new number
-	creates an account without email or password when the shop lets buyers create accounts (201).
-	When the account has two-step sign-in on, answers 202: continue with
-	`POST /api/v1/auth/login/mfa`. Each code works once and allows a few wrong tries.
-	
-	REST: `POST /api/v1/auth/phone/login`.
-	"""
-	auth_phone_login(
-		"""
-		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
-		"""
-		idempotency_key: String,		input: PhoneLoginRequestInput!
-	): TokenResponse
-	"""
-	Create a buyer account from a verified order lookup.
-	
-	Public, for guest buyers who looked an order up with a code sent by SMS. Creates a buyer account
-	for that phone number, with no email and no password, and signs in. Later sign-ins use a code
-	sent by SMS (`POST /api/v1/auth/phone/codes`) or a passkey added to the account. Next, call
-	`POST /api/v1/orders/me/orders/claim` with the same token to move the guest orders to the
-	account. Limited per address per hour.
-	
-	REST: `POST /api/v1/auth/phone-signups`.
-	"""
-	auth_phone_signup(
-		"""
-		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
-		"""
-		idempotency_key: String,		input: PhoneSignupRequestInput!
 	): TokenResponse
 	"""
 	Confirm it is you, for a sensitive change.
@@ -4863,8 +4535,8 @@ type Mutation {
 	"""
 	Create your own account, without telling whether the email already has one.
 	
-	Open only when the server enables self-registration (or, for `customer`, when the tenant
-	lets customers create accounts); otherwise answers 403. Always answers 202 with the same
+	Open only when the server enables self-registration (or, for `end_user`, when the tenant
+	lets end users create accounts); otherwise answers 403. Always answers 202 with the same
 	body for a valid request: a new account (without any role) gets a mail to confirm the
 	address; an email that already has an account gets a notice instead, and nothing changes.
 	Then sign in with `POST /api/v1/auth/login`.
@@ -5136,7 +4808,7 @@ type Mutation {
 		idempotency_key: String
 	): SupportGrantResponse
 	"""
-	Withdraw your consent (customers).
+	Withdraw your consent (end users).
 	
 	The unused code stops working and any session viewing your account ends at once.
 	
@@ -5207,26 +4879,10 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Send a sign-in code to a phone number.
-	
-	Public, for buyers. The answer is the same whether the number already has an account or not. Which
-	numbers are accepted and how many codes may be sent are decided by the code sender a module plugs in
-	(`PhoneCodes`), which also gives the error codes of the 403, 422 and 429 answers; with none plugged in
-	this answers 503 `auth.phone_sign_in_unavailable`.
-	
-	REST: `POST /api/v1/auth/phone/codes`.
-	"""
-	auth_send_phone_sign_in_code(
-		"""
-		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
-		"""
-		idempotency_key: String,		input: PhoneCodeRequestInput!
-	): PhoneCodeResponse
-	"""
 	Set the most permissions a tenant below this one can use.
 	
 	Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
-	tenant). The tenant must be below this one in the customer tree. Takes effect for that tenant
+	tenant). The tenant must be below this one in the tenant tree. Takes effect for that tenant
 	and every tenant below it, for every role including administrators, within 30 seconds on every
 	server. Guardrails set by several tenants above all apply: a tenant cannot widen what a tenant
 	above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the
@@ -5417,22 +5073,22 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
-	Rename, disable or enable a customer account.
+	Rename, disable or enable an end-user account.
 	
-	Requires `auth.customers.manage`. Disabling signs the customer out everywhere.
+	Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
 	
-	REST: `PATCH /api/v1/auth/customers/{id}`. Permission: `auth.customers.manage`.
+	REST: `PATCH /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.manage`.
 	"""
-	auth_update_customer(
+	auth_update_end_user(
 		"""
-		Id of the customer account.
+		Id of the end-user account.
 		"""
 		id: ID!,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
-		idempotency_key: String,		input: UpdateCustomerRequestInput!
-	): CustomerResponse
+		idempotency_key: String,		input: UpdateEndUserRequestInput!
+	): EndUserResponse
 	"""
 	Change your display name, preferred language or time zone.
 	
@@ -5491,6 +5147,23 @@ type Mutation {
 		idempotency_key: String,		input: UpdateUserRequestInput!
 	): UserResponse
 	"""
+	Cancel an upload session.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.
+	
+	REST: `DELETE /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_cancel_upload_session(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Complete an upload straight to storage.
 	
 	Requires `files.upload` (your own uploads; `files.manage` for anyone's). The server reads the
@@ -5510,6 +5183,29 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): FileResponse
+	"""
+	Complete an upload session: put the parts together into the file.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
+	server puts the parts together in the background (a large file takes a while): the answer is `202` with the
+	session in `status` `completing`, and `Location` points to it. Follow it with
+	`GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
+	`POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
+	`files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
+	complete again) or `failed`. Calling it again answers the same way, without starting it twice.
+	
+	REST: `POST /api/v1/files/upload-sessions/{id}/complete`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_complete_upload_session(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): UploadSessionResponse
 	"""
 	Delete a file.
 	
@@ -5546,6 +5242,24 @@ type Mutation {
 		idempotency_key: String!,		input: StartUploadRequestInput!
 	): UploadLink
 	"""
+	Start an upload in parts.
+	
+	Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
+	send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
+	you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
+	`POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
+	storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
+	`Idempotency-Key` header.
+	
+	REST: `POST /api/v1/files/upload-sessions`. Permission: `files.upload`.
+	"""
+	files_start_upload_session(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: StartUploadSessionRequestInput!
+	): UploadSessionResponse
+	"""
 	Add a domain to this tenant.
 	
 	Requires `kernel.domains.manage`. The domain starts `pending`: set the returned DNS `record`
@@ -5564,28 +5278,6 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: NewTenantDomainInput!
 	): TenantDomain
-	"""
-	Tag or untag many records at once.
-	
-	Requires the write permission of the record type across the whole tenant (as for
-	`PUT /records/{kind}/{id}/tags`). Adds
-	the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
-	in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
-	already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
-	`POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.
-	
-	REST: `POST /api/v1/kernel/tags/{id}/apply`.
-	"""
-	kernel_apply_tag(
-		"""
-		Id of the tag.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: ApplyTagInputInput!
-	): ApplyTagResult
 	"""
 	Approve an agent's command.
 	
@@ -5631,19 +5323,6 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): TenantExport
-	"""
-	Define a custom field.
-	
-	Requires `kernel.custom_fields.manage`. At most 100 fields per record type.
-	
-	REST: `POST /api/v1/kernel/custom-fields`. Permission: `kernel.custom_fields.manage`.
-	"""
-	kernel_create_custom_field(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: JSON!
-	): CustomFieldView
 	"""
 	Write a note on a record.
 	
@@ -5692,19 +5371,6 @@ type Mutation {
 		"""
 		approval: ID,		input: ShareInputInput!
 	): Share
-	"""
-	Create a tag.
-	
-	Requires `kernel.tags.manage`.
-	
-	REST: `POST /api/v1/kernel/tags`. Permission: `kernel.tags.manage`.
-	"""
-	kernel_create_tag(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: NewTagInput!
-	): TagView
 	"""
 	Create a tenant.
 	
@@ -5768,30 +5434,6 @@ type Mutation {
 		idempotency_key: String!,		input: NewSandboxInput!
 	): JSON
 	"""
-	Turn a custom field off.
-	
-	Requires `kernel.custom_fields.manage`. The field stops being shown and accepted; values already
-	on records stay (a field is never deleted with its data).
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/custom-fields/{id}`. Permission: `kernel.custom_fields.manage`.
-	"""
-	kernel_delete_custom_field(
-		"""
-		Id of the field.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
 	Delete your note on a record.
 	
 	Only the note's author, who must still be able to read the record.
@@ -5826,7 +5468,7 @@ type Mutation {
 	Delete a sandbox.
 	
 	Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. Everything tried in it is
-	deleted now and cannot be recovered; promote what you want to keep first.
+	deleted now and cannot be recovered.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
@@ -5893,29 +5535,6 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Delete a tag.
-	
-	Requires `kernel.tags.manage`. Records that carried it lose it.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/tags/{id}`. Permission: `kernel.tags.manage`.
-	"""
-	kernel_delete_tag(
-		"""
-		Id of the tag.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
 	Remove one of this tenant's settings.
 	
 	Requires `kernel.settings.manage` held at the tenant's root unit, like setting one. The
@@ -5931,33 +5550,6 @@ type Mutation {
 		Name of the setting.
 		"""
 		name: String!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
-	Go back to the default text.
-	
-	Requires `kernel.texts.manage`. Answers 204 even when the tenant had not replaced it.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/texts/{locale}/{key}`. Permission: `kernel.texts.manage`.
-	"""
-	kernel_delete_text(
-		"""
-		Language, e.g. `vi`.
-		"""
-		locale: String!,
-		"""
-		The text's key.
-		"""
-		key: String!,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -5996,23 +5588,6 @@ type Mutation {
 		approval: ID,		input: EraseRequestInput!
 	): TenantErasure
 	"""
-	Export a list.
-	
-	Requires the permission of the list's export (usually the one that reads the list). Exports
-	the records of `resource` matching `params` as CSV in a background job: follow it with
-	`GET /api/v1/kernel/jobs/{id}` and download the file from `GET /api/v1/kernel/jobs/{id}/file`
-	once `succeeded`. The job reads with the caller's permissions; at most 100 000 rows
-	(`result.truncated` says when more matched).
-	
-	REST: `POST /api/v1/kernel/exports`.
-	"""
-	kernel_export_list(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: NewExportInput!
-	): JobRunView
-	"""
 	Extend a sandbox.
 	
 	Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. It is then deleted
@@ -6030,30 +5605,6 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): Sandbox
-	"""
-	Merge a tag into another.
-	
-	Requires `kernel.tags.manage`. Every record carrying this tag carries `into` instead; this tag
-	is deleted.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `POST /api/v1/kernel/tags/{id}/merge`. Permission: `kernel.tags.manage`.
-	"""
-	kernel_merge_tag(
-		"""
-		Id of the tag to merge away.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: MergeTagInput!
-	): TagView
 	"""
 	Move a tenant to another placement.
 	
@@ -6082,36 +5633,6 @@ type Mutation {
 		"""
 		approval: ID,		input: TenantMoveRequestInput!
 	): TenantMovePlan
-	"""
-	Promote records tried in a sandbox to the real tenant, as drafts.
-	
-	Requires `kernel.sandboxes.manage`, called in the real tenant of the sandbox, plus the
-	permission each module needs to write the record (e.g. `content.write` for a page): you cannot
-	promote what you could not write by hand. Up to 100 records. Each one becomes a **draft** in the
-	real tenant — nothing is published or enabled, and what is live is never overwritten. A record
-	copied from the real tenant updates the draft of its original; a record made in the sandbox
-	becomes a new draft. Promoting again with the same content gives `unchanged`. A name, path or
-	code already taken in the real tenant gives `conflict` for that record while the others go on.
-	Send an `Idempotency-Key` to retry safely.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `POST /api/v1/kernel/sandboxes/{id}/promote`. Permission: `kernel.sandboxes.manage`.
-	"""
-	kernel_promote_sandbox(
-		"""
-		Id of the sandbox.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: PromoteInputInput!
-	): PromoteResult
 	"""
 	Reject an agent's command.
 	
@@ -6236,33 +5757,6 @@ type Mutation {
 		idempotency_key: String!
 	): JobRunView
 	"""
-	Run an action on many records.
-	
-	Requires the permission of the action, and an `Idempotency-Key`. Send either `ids` (up to 500)
-	or `filter` with `expected_count`: when the records matching `filter` now are not
-	`expected_count`, nothing is done (409 `kernel.bulk_count_changed`). The action runs in a
-	background job with your permissions, checked on each record: follow it with
-	`GET /api/v1/kernel/jobs/{id}`; its `result.items` says what happened to each record (`ok`,
-	`skipped` with a reason, `failed` with the error `code`). With `dry_run`, nothing is done: the
-	answer lists the records it would act on.
-	
-	REST: `POST /api/v1/kernel/bulk/{resource}/{action}`.
-	"""
-	kernel_run_bulk_action(
-		"""
-		The list, as `x-autoxide-list`, e.g. `content.list_content_entries`.
-		"""
-		resource: String!,
-		"""
-		The action, e.g. `archive`.
-		"""
-		action: String!,
-		"""
-		Required: a random UUID per bulk request.
-		"""
-		idempotency_key: String!,		input: BulkRequestInput!
-	): BulkPreview
-	"""
 	Set the threshold of a dual-control command for a currency.
 	
 	Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
@@ -6281,56 +5775,6 @@ type Mutation {
 		"""
 		approval: ID,		input: ThresholdRequestInput!
 	): DualControlView
-	"""
-	Change or add a reason.
-	
-	Requires `kernel.reasons.manage`. Changes the labels, order or on / off of a reason; a code the
-	list does not have yet becomes the tenant's own reason. Reasons required by law stay on
-	(`kernel.reason_legal`). Codes are lower-case letters, digits and `_` (`kernel.reason_invalid`).
-	A tenant adds at most `AUTOXIDE_REASONS_TENANT_MAX` reasons of its own to one list
-	(`kernel.reason_limit_reached`).
-	
-	REST: `PUT /api/v1/kernel/reasons/{list}/{code}`. Permission: `kernel.reasons.manage`.
-	"""
-	kernel_set_reason(
-		"""
-		The list, e.g. `orders.cancel`.
-		"""
-		list: String!,
-		"""
-		The reason's code, e.g. `customer_request`.
-		"""
-		code: String!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: ReasonChangeInput!
-	): [ReasonView]
-	"""
-	Set the tags of a record.
-	
-	Requires the permission that writes the record (each taggable type declares it), across the whole
-	tenant: a permission held only at some units is answered 404. Replaces the
-	record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
-	creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
-	tags per record. Emits `kernel.record_tags_changed`.
-	
-	REST: `PUT /api/v1/kernel/records/{kind}/{id}/tags`.
-	"""
-	kernel_set_record_tags(
-		"""
-		Type of the record, e.g. `content.entry`.
-		"""
-		kind: String!,
-		"""
-		Id of the record.
-		"""
-		id: String!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: RecordTagsInputInput!
-	): [TagRef]
 	"""
 	Set a setting of a tenant (platform staff).
 	
@@ -6375,29 +5819,6 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: TenantSettingValueInput!
 	): TenantSettingState
-	"""
-	Replace a text.
-	
-	Requires `kernel.texts.manage`. Sets the tenant's wording of `key` in `locale`: plain text of
-	1 to 500 characters with exactly the `{placeholders}` of the default. Error codes and texts
-	required by law cannot be replaced.
-	
-	REST: `PUT /api/v1/kernel/texts/{locale}/{key}`. Permission: `kernel.texts.manage`.
-	"""
-	kernel_set_text(
-		"""
-		Language, e.g. `vi`.
-		"""
-		locale: String!,
-		"""
-		The text's key, e.g. `content.term.post` or `ui.orders.title`.
-		"""
-		key: String!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: TextInputInput!
-	): TextView
 	"""
 	Migrate the tenant databases (placements), or see what would run.
 	
@@ -6455,41 +5876,6 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): ConnectionTest
-	"""
-	Change a custom field.
-	
-	Requires `kernel.custom_fields.manage`. Labels, options, constraints and the rest change; the
-	key never does, and the type only while no record has a value (`kernel.custom_field_type_locked`).
-	
-	REST: `PATCH /api/v1/kernel/custom-fields/{id}`. Permission: `kernel.custom_fields.manage`.
-	"""
-	kernel_update_custom_field(
-		"""
-		Id of the field.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: FieldSettingsInput!
-	): CustomFieldView
-	"""
-	Change a tag.
-	
-	Requires `kernel.tags.manage`.
-	
-	REST: `PATCH /api/v1/kernel/tags/{id}`. Permission: `kernel.tags.manage`.
-	"""
-	kernel_update_tag(
-		"""
-		Id of the tag.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: TagChangesInput!
-	): TagView
 	"""
 	Rename, suspend or resume a tenant.
 	
@@ -7699,28 +7085,6 @@ type NavigationView {
 }
 
 """
-A list to export.
-"""
-input NewExportInput {
-	"""
-	The columns to write, in order; omitted: every column of the export.
-	"""
-	columns: [String]
-	"""
-	Only `csv`, the default.
-	"""
-	format: String
-	"""
-	Filters and order of the list, checked like a saved view (see `x-autoxide-filters`).
-	"""
-	params: JSON
-	"""
-	The list, as `x-autoxide-list` of its endpoint, e.g. `content.list_content_entries`.
-	"""
-	resource: String!
-}
-
-"""
 A note to write.
 """
 input NewRecordNoteInput {
@@ -7750,24 +7114,6 @@ input NewSandboxInput {
 	Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted.
 	"""
 	role_id: ID
-}
-
-"""
-A tag to create.
-"""
-input NewTagInput {
-	"""
-	A color of the fixed palette; `gray` by default.
-	"""
-	color: String
-	"""
-	At most 500 characters.
-	"""
-	description: String
-	"""
-	1 to 50 characters; unique in the tenant, ignoring case and accents.
-	"""
-	name: String!
 }
 
 """
@@ -8122,7 +7468,7 @@ type NotificationMessage {
 	created_at: String
 	dedupe_key: String
 	"""
-	Why it failed (error code of the provider, `zns_template_missing`…).
+	Why it failed (error code of the provider…).
 	"""
 	error_code: String
 	id: ID
@@ -8135,13 +7481,14 @@ type NotificationMessage {
 	reason: String
 	sent_at: String
 	"""
-	Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.
+	Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and
+	`channel_removed`); empty otherwise.
 	"""
 	skip_reason: String
 	"""
 	`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
 	sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
-	stopped sending advertising).
+	stopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).
 	"""
 	status: String
 	user_id: ID
@@ -8321,7 +7668,6 @@ type NotificationTemplateDraft {
 	short: String
 	subject: String
 	updated_at: String
-	zns_template_id: String
 }
 
 """
@@ -8340,17 +7686,13 @@ input NotificationTemplateDraftRequestInput {
 	"""
 	body_text: String
 	"""
-	Short text for SMS, ZNS and push. Required on `sms`, `zns`, `web_push`, `mobile_push`.
+	Short text for SMS and push. Required on `sms`, `web_push`, `mobile_push`.
 	"""
 	short: String
 	"""
 	Email subject, push and inbox title. Required on `email`, `in_app`, `web_push`, `mobile_push`.
 	"""
 	subject: String
-	"""
-	Approved Zalo ZNS template id (channel `zns`).
-	"""
-	zns_template_id: String
 }
 
 """
@@ -8450,7 +7792,6 @@ type NotificationTemplateVersion {
 	short: String
 	subject: String
 	version: Int
-	zns_template_id: String
 }
 
 """
@@ -8904,65 +8245,6 @@ type PermissionResponseEdge {
 }
 
 """
-A phone number to send a sign-in code to.
-"""
-input PhoneCodeRequestInput {
-	"""
-	Mobile number, e.g. `0912345678` or `+84912345678`.
-	"""
-	phone: String!
-}
-
-"""
-A sign-in code was sent.
-"""
-type PhoneCodeResponse {
-	"""
-	Send this with the code to `POST /api/v1/auth/phone/login`.
-	"""
-	challenge_id: ID
-	"""
-	The code stops working at this time.
-	"""
-	expires_at: String
-}
-
-"""
-A sign-in code to check.
-"""
-input PhoneLoginRequestInput {
-	"""
-	The `challenge_id` from `POST /api/v1/auth/phone/codes`.
-	"""
-	challenge_id: ID!
-	"""
-	The 6-digit code from the SMS.
-	"""
-	code: String!
-	"""
-	Display name when this creates a new account (1 to 100 characters); otherwise ignored. Without
-	it the account is named after the masked number.
-	"""
-	name: String
-}
-
-"""
-A verified phone token to create an account from.
-"""
-input PhoneSignupRequestInput {
-	"""
-	The order lookup token from `POST /api/v1/orders/public/orders/lookup/{id}/confirm` (the buyer
-	already proved the number with a one-time code).
-	"""
-	lookup_token: String!
-	"""
-	Display name for the new account (1 to 100 characters). Without it the account is named after
-	the masked number.
-	"""
-	name: String
-}
-
-"""
 A shortcut the signed-in user pinned: a screen of the navigation or a record.
 """
 type Pin {
@@ -9173,111 +8455,6 @@ type Pool {
 }
 
 """
-A kind of record that can be promoted from a sandbox to the real tenant.
-"""
-type PromotableKind {
-	description: String
-	"""
-	`<module>.<kind>`, e.g. `content.page`.
-	"""
-	kind: String
-	"""
-	The module that owns it.
-	"""
-	module: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type PromotableKindConnection {
-	edges: [PromotableKindEdge!]!
-	nodes: [PromotableKind]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type PromotableKindEdge {
-	node: PromotableKind
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-Why a record could not be promoted.
-"""
-type PromoteConflict {
-	"""
-	The field that clashes, e.g. `slug`.
-	"""
-	field: String
-	message: String
-}
-
-"""
-What to promote.
-"""
-input PromoteInputInput {
-	"""
-	1 to 100 records of the sandbox.
-	"""
-	items: [PromoteItemInput]!
-}
-
-"""
-One record of the sandbox to promote.
-"""
-input PromoteItemInput {
-	"""
-	Id of the record in the sandbox.
-	"""
-	id: ID!
-	"""
-	A kind from `GET /api/v1/kernel/sandboxes/promotable`.
-	"""
-	kind: String!
-}
-
-"""
-Outcome of one promoted record.
-"""
-type PromoteOutcome {
-	conflict: PromoteConflict
-	"""
-	Id of the record in the sandbox.
-	"""
-	id: ID
-	kind: String
-	"""
-	`created_draft` (a new draft in the real tenant), `updated_draft` (the draft or pending
-	change of the record in the real tenant was replaced; what is live is untouched),
-	`unchanged` (already promoted with the same content) or `conflict` (a name, path or code
-	is taken in the real tenant; see `conflict`).
-	"""
-	outcome: String
-	"""
-	The record in the real tenant; `null` on `conflict`.
-	"""
-	target_id: ID
-}
-
-"""
-Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled
-in the real tenant: people there publish the drafts themselves.
-"""
-type PromoteResult {
-	items: [PromoteOutcome]
-}
-
-"""
 Changes to a sign-in provider; fields left out stay as they are, `null` clears.
 """
 input ProviderPatchInput {
@@ -9298,7 +8475,7 @@ input ProviderPatchInput {
 }
 
 """
-A new sign-in provider. `realm` is `staff` (default) or `customer`.
+A new sign-in provider. `realm` is `staff` (default) or `end_user`.
 """
 input ProviderRequestInput {
 	"""
@@ -9347,8 +8524,8 @@ input ProviderRequestInput {
 	"""
 	name: String!
 	"""
-	The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
-	one tenant's shop, without permissions).
+	The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+	one tenant's own users, without permissions).
 	"""
 	realm: String
 	"""
@@ -9403,7 +8580,7 @@ type ProviderResponse {
 	kind: String
 	name: String
 	"""
-	`staff` or `customer`: which accounts sign in with it.
+	`staff` or `end_user`: which accounts sign in with it.
 	"""
 	realm: String
 	"""
@@ -9982,18 +9159,18 @@ type Query {
 	"""
 	auth_export_personal_data: JSON
 	"""
-	Get a customer account.
+	Get an end-user account.
 	
-	Requires `auth.customers.read`.
+	Requires `auth.end_users.read`.
 	
-	REST: `GET /api/v1/auth/customers/{id}`. Permission: `auth.customers.read`.
+	REST: `GET /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.read`.
 	"""
-	auth_get_customer(
+	auth_get_end_user(
 		"""
-		Id of the customer account.
+		Id of the end-user account.
 		"""
 		id: ID!
-	): CustomerResponse
+	): EndUserResponse
 	"""
 	Get your two-step sign-in settings.
 	
@@ -10279,39 +9456,6 @@ type Query {
 		count: Boolean
 	): ChildTenantResponseConnection
 	"""
-	List or search the customer accounts of the shop.
-	
-	Requires `auth.customers.read`. Newest first unless `order=asc`.
-	
-	REST: `GET /api/v1/auth/customers`. Permission: `auth.customers.read`.
-	"""
-	auth_list_customers(
-		"""
-		Only customers whose email or name contains this text, without regard to case or accents.
-		"""
-		q: String,
-		"""
-		Only `active` or only `disabled` accounts.
-		"""
-		status: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): CustomerResponseConnection
-	"""
 	List the delegations of this tenant.
 	
 	Requires `auth.delegations.read`. `outgoing`: given to child tenants; `incoming`: received
@@ -10366,6 +9510,39 @@ type Query {
 		"""
 		count: Boolean
 	): EmergencyAccountResponseConnection
+	"""
+	List or search the end-user accounts of the tenant.
+	
+	Requires `auth.end_users.read`. Newest first unless `order=asc`.
+	
+	REST: `GET /api/v1/auth/end-users`. Permission: `auth.end_users.read`.
+	"""
+	auth_list_end_users(
+		"""
+		Only end users whose email or name contains this text, without regard to case or accents.
+		"""
+		q: String,
+		"""
+		Only `active` or only `disabled` accounts.
+		"""
+		status: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): EndUserResponseConnection
 	"""
 	List the guardrails this tenant set for tenants below it.
 	
@@ -11046,6 +10223,20 @@ type Query {
 		id: ID!
 	): FileResponse
 	"""
+	Get an upload session: how much has arrived.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare
+	`received_parts` with `part_count`, and list the parts to see which numbers are missing.
+	
+	REST: `GET /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_get_upload_session(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!
+	): UploadSessionResponse
+	"""
 	List your files.
 	
 	Requires `files.upload`. Newest first unless `order=asc`.
@@ -11070,6 +10261,35 @@ type Query {
 		"""
 		count: Boolean
 	): FileResponseConnection
+	"""
+	List the parts received by an upload session.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.
+	
+	REST: `GET /api/v1/files/upload-sessions/{id}/parts`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_upload_parts(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): UploadPartResponseConnection
 	"""
 	Tell whether a domain may get a TLS certificate.
 	
@@ -11178,19 +10398,6 @@ type Query {
 	"""
 	kernel_get_current_tenant: CurrentTenant
 	"""
-	Get a custom field.
-	
-	`kernel.custom_fields.manage`, or the permission that reads its record type.
-	
-	REST: `GET /api/v1/kernel/custom-fields/{id}`.
-	"""
-	kernel_get_custom_field(
-		"""
-		Id of the field.
-		"""
-		id: ID!
-	): CustomFieldView
-	"""
 	Get a background job.
 	
 	Your own job, or any tracked job of the tenant with `kernel.jobs.read`: its status, progress
@@ -11267,25 +10474,6 @@ type Query {
 		id: ID!
 	): MigrationRun
 	"""
-	Get the tenant's wording.
-	
-	No sign-in needed. The texts the tenant of the request replaced in `locale` (key → text), for
-	an interface to use instead of its own. Carries an `ETag`: send it in `If-None-Match` to get
-	`304` when nothing changed.
-	
-	REST: `GET /api/v1/kernel/public/texts`.
-	"""
-	kernel_get_public_texts(
-		"""
-		Language of the texts, e.g. `vi`. Defaults to `en`.
-		"""
-		locale: String,
-		"""
-		Only keys starting with this, e.g. `ui.`.
-		"""
-		prefix: String
-	): JSON
-	"""
 	Get the activity of a record.
 	
 	Requires being able to read the record. Its internal notes and the events recorded about it
@@ -11321,45 +10509,6 @@ type Query {
 		count: Boolean
 	): ActivityItemConnection
 	"""
-	Get where a record is used.
-	
-	Requires being able to read the record. The records of every module that point to it — posts
-	using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-	hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
-	created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
-	adds the total on the first page). Exception: a module that has no paged usage lookup of its own
-	orders its records by a stable key derived from their fields instead of creation time, and such
-	records are interleaved with the others by that key.
-	
-	REST: `GET /api/v1/kernel/records/{kind}/{id}/usages`.
-	"""
-	kernel_get_record_usages(
-		"""
-		Type of the record, e.g. `media.item`.
-		"""
-		kind: String!,
-		"""
-		Id of the record.
-		"""
-		id: String!,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): ReferrerConnection
-	"""
 	Get a split or merge of tenants.
 	
 	Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →
@@ -11387,36 +10536,6 @@ type Query {
 		"""
 		id: ID!
 	): TenantRelocation
-	"""
-	Get the setup checklist.
-	
-	Any signed-in user. The setup steps modules declare for the tenant's business model
-	(`kernel.business_model`), among those you have permission for, each `done` or not as computed
-	from the data — there is nothing to tick by hand.
-	
-	REST: `GET /api/v1/kernel/setup`.
-	"""
-	kernel_get_setup: SetupView
-	"""
-	Get the summary figures.
-	
-	Any signed-in user. The figures modules declare (counts, money, ratios) for a navigation
-	group, or for every group when `group` is omitted (the overview page), among those the caller
-	has permission for at `org_id`. Each figure carries its `definition` — how it is computed —
-	in the caller's language. A slow or failing figure is skipped and named in `incomplete`.
-	
-	REST: `GET /api/v1/kernel/summary`.
-	"""
-	kernel_get_summary(
-		"""
-		Only the figures of this navigation group (e.g. `marketing`); omitted: every group.
-		"""
-		group: String,
-		"""
-		The organization unit chosen; omitted: the whole tenant.
-		"""
-		org_id: ID
-	): SummaryView
 	"""
 	Get a tenant.
 	
@@ -11533,33 +10652,6 @@ type Query {
 		count: Boolean
 	): ApprovalRequestConnection
 	"""
-	List the block types this tenant can use.
-	
-	Any signed-in user. Blocks of modules that run on this server and are in the tenant's plan,
-	with their props schema; labels in the language of `Accept-Language`. Ordered by name
-	(`order=desc` reverses it); paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/blocks`.
-	"""
-	kernel_list_blocks(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): BlockTypeViewConnection
-	"""
 	List the webhook addresses of this tenant.
 	
 	Requires `kernel.settings.manage`. One line per webhook an installed partner connection
@@ -11589,40 +10681,6 @@ type Query {
 		count: Boolean
 	): ConnectionWebhookConnection
 	"""
-	List custom fields.
-	
-	`kernel.custom_fields.manage`, or the permission that reads `target`'s records (without
-	`target`: the fields of every record type you may read). The fields the tenant defined, by
-	`position` (`order=desc` reverses it; paged with `limit` / `cursor`) — interfaces and agents
-	build forms and filter chips from them. The rows read per request are bounded: a page may hold
-	fewer than `limit` items (even none) while `pagination.next_cursor` is set — keep following it
-	until it is `null`. With `count=true`, `total` is left out when the list is too long to count.
-	
-	REST: `GET /api/v1/kernel/custom-fields`.
-	"""
-	kernel_list_custom_fields(
-		"""
-		Only the fields of this record type, e.g. `content.entry`.
-		"""
-		target: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): CustomFieldViewConnection
-	"""
 	List the commands that need a second person, with their thresholds.
 	
 	Requires `kernel.settings.manage`. In command-name order (`order=desc` reverses it).
@@ -11650,7 +10708,7 @@ type Query {
 	"""
 	List background jobs.
 	
-	Any signed-in user sees the jobs they started (exports, bulk changes…); with
+	Any signed-in user sees the jobs they started (imports, rebuilds…); with
 	`kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged
 	with `limit` / `cursor`.
 	
@@ -11837,42 +10895,6 @@ type Query {
 		count: Boolean
 	): PlacementConnection
 	"""
-	List the reasons of a list.
-	
-	Anyone who reads the module that owns the list (`<module>.read`), or holds
-	`kernel.reasons.manage`. The module's reasons and the tenant's own, by `position` then code
-	(`order=desc` reverses it; paged with `limit` / `cursor`), with labels in the language of
-	`Accept-Language`.
-	
-	REST: `GET /api/v1/kernel/reasons/{list}`.
-	"""
-	kernel_list_reasons(
-		"""
-		The list, e.g. `orders.cancel`.
-		"""
-		list: String!,
-		"""
-		`true`: also the reasons turned off.
-		"""
-		include_inactive: Boolean,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): ReasonViewConnection
-	"""
 	List the events of a record.
 	
 	Requires `kernel.devtools.read`. The events recorded about the record in the audit log
@@ -11969,9 +10991,8 @@ type Query {
 	List what this sandbox kept instead of sending out.
 	
 	Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: <sandbox id>`).
-	Partners are always simulated in a sandbox: payments succeed, e-invoices get numbers starting
-	with `SANDBOX-`, identity checks pass, and every such call is listed here with SMS, Zalo
-	messages and push notifications. Mail to anyone but staff who may enter the sandbox, and
+	Partners are always simulated in a sandbox: SMS and push notifications get receipts starting
+	with `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and
 	webhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed
 	here too instead of being sent. Newest first unless `order=asc`.
 	
@@ -11979,7 +11000,7 @@ type Query {
 	"""
 	kernel_list_sandbox_messages(
 		"""
-		Only this channel: `partner`, `sms`, `zns`, `push`, `mail` or `webhook`.
+		Only this channel: `sms`, `push`, `mail` or `webhook`.
 		"""
 		channel: String,
 		"""
@@ -11999,32 +11020,6 @@ type Query {
 		"""
 		count: Boolean
 	): SandboxMessageConnection
-	"""
-	List the kinds of records that can be promoted from a sandbox.
-	
-	Requires `kernel.sandboxes.read`. Each module declares its own kinds (pages, mail templates…).
-	By kind (`order=desc` reverses it); paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/sandboxes/promotable`. Permission: `kernel.sandboxes.read`.
-	"""
-	kernel_list_sandbox_promotable(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): PromotableKindConnection
 	"""
 	List a tenant's settings (platform staff).
 	
@@ -12152,33 +11147,6 @@ type Query {
 		"""
 		count: Boolean
 	): SyncResourceViewConnection
-	"""
-	List the tags.
-	
-	Any signed-in staff account; customer accounts get 403 `kernel.tags_staff_only`. Every tag of
-	the tenant, by name ignoring case and accents (`order=desc` reverses it; paged with `limit` /
-	`cursor`), with how many records carry it.
-	
-	REST: `GET /api/v1/kernel/tags`.
-	"""
-	kernel_list_tags(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): TagViewConnection
 	"""
 	List this tenant's domains.
 	
@@ -12365,45 +11333,6 @@ type Query {
 		expand: String
 	): TenantConnection
 	"""
-	List the texts a tenant may replace.
-	
-	Requires `kernel.texts.manage`. The texts modules let tenants replace (with their default in
-	`locale`) and the tenant's interface texts (`ui.*`), with the tenant's wording when set. By key
-	(`order=desc` reverses it); paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/texts`. Permission: `kernel.texts.manage`.
-	"""
-	kernel_list_texts(
-		"""
-		Language of the texts, e.g. `vi`. Defaults to `en`.
-		"""
-		locale: String,
-		"""
-		Only keys starting with this, e.g. `ui.` or `orders.`.
-		"""
-		prefix: String,
-		"""
-		`true`: only the texts the tenant replaced.
-		"""
-		overridden: Boolean,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): TextViewConnection
-	"""
 	List the work waiting for you.
 	
 	Any signed-in user. Work that modules compute from their data (comments waiting for approval,
@@ -12431,22 +11360,6 @@ type Query {
 		"""
 		include_snoozed: Boolean
 	): WorkView
-	"""
-	Open a record by its code.
-	
-	Any signed-in user. Asks the modules' code readers (order numbers, tracking numbers, invoice
-	numbers, page addresses…), among those the caller has permission for, and answers the first
-	record found. No record and no permission answer the same 404, so a code never reveals that a
-	record exists.
-	
-	REST: `GET /api/v1/kernel/resolve`.
-	"""
-	kernel_resolve_code(
-		"""
-		An order number, tracking number, invoice number, page address…, as typed.
-		"""
-		code: String
-	): ResolvedView
 	"""
 	Get one bounce record.
 	
@@ -13352,68 +12265,6 @@ type Query {
 }
 
 """
-Changes to a reason; omitted fields stay. A code the list does not have yet is added.
-"""
-input ReasonChangeInput {
-	active: Boolean
-	"""
-	The tenant's labels by language (`vi`, `en`…), up to 200 characters each; an empty label
-	goes back to the default. A new code needs at least one.
-	"""
-	labels: JSON
-	position: Int
-}
-
-"""
-One reason of a list.
-"""
-type ReasonView {
-	active: Boolean
-	"""
-	Declared by the module (else added by the tenant).
-	"""
-	builtin: Boolean
-	code: String
-	"""
-	In the language of `Accept-Language`: the tenant's own label, else the default.
-	"""
-	label: String
-	"""
-	The tenant's own labels, by language.
-	"""
-	labels: JSON
-	"""
-	Required by law: cannot be turned off.
-	"""
-	legal: Boolean
-	position: Int
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type ReasonViewConnection {
-	edges: [ReasonViewEdge!]!
-	nodes: [ReasonView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type ReasonViewEdge {
-	node: ReasonView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 Proof that you are the account owner, for one sensitive change.
 """
 input ReauthRequestInput {
@@ -13433,14 +12284,6 @@ input ReauthRequestInput {
 	With `password`.
 	"""
 	password: String
-	"""
-	With `phone_code`.
-	"""
-	phone_challenge_id: ID
-	"""
-	With `phone_code`: the 6-digit code from the SMS.
-	"""
-	phone_code: String
 	"""
 	With `totp`.
 	"""
@@ -13552,20 +12395,6 @@ type RecordNoteEdge {
 }
 
 """
-The tags of a record.
-"""
-input RecordTagsInputInput {
-	"""
-	New tags to create and attach by name (an existing name is reused).
-	"""
-	new_tags: [String]
-	"""
-	The tags the record has after the call (replaces the current ones).
-	"""
-	tag_ids: [ID]
-}
-
-"""
 A type of record in the resource directory.
 """
 type RecordType {
@@ -13620,49 +12449,6 @@ type RecoveryCodesResponse {
 }
 
 """
-A record that points to the record asked about.
-"""
-type Referrer {
-	"""
-	How it points: e.g. `featured_media`, `body`, `menu_item`.
-	"""
-	field: String
-	id: String
-	"""
-	Type of the pointing record, e.g. `content.entry`.
-	"""
-	kind: String
-	"""
-	What staff call it (title, name).
-	"""
-	title: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type ReferrerConnection {
-	edges: [ReferrerEdge!]!
-	nodes: [Referrer]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type ReferrerEdge {
-	node: Referrer
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 A refresh token, as returned by sign-in or by the previous refresh.
 """
 input RefreshRequestInput {
@@ -13674,9 +12460,19 @@ A new account created by its owner.
 """
 input RegisterRequestInput {
 	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
+	"""
 	Email; also the sign-in name.
 	"""
 	email: String!
+	"""
+	Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+	"""
+	form_token: String
 	"""
 	Display name, 1 to 200 characters.
 	"""
@@ -13686,9 +12482,9 @@ input RegisterRequestInput {
 	"""
 	password: String!
 	"""
-	`staff` (default; needs self-registration on the server) or `customer`: a customer
-	account of this tenant's shop, without any permission (open unless the tenant turns off
-	the setting `auth.customer_registration`).
+	`staff` (default; needs self-registration on the server) or `end_user`: an end-user
+	account of this tenant, without any permission (open unless the tenant turns off
+	the setting `auth.end_user_registration`).
 	"""
 	realm: String
 }
@@ -14012,26 +12808,22 @@ input ResetConfirmationInput {
 The account whose password to reset.
 """
 input ResetRequestInput {
+	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
 	email: String!
 	"""
-	`staff` (default) or `customer`: a customer account of this tenant's shop is separate
+	Form token from `GET /api/v1/antispam/token?scope=auth:password-reset`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+	"""
+	form_token: String
+	"""
+	`staff` (default) or `end_user`: an end-user account of this tenant is separate
 	from a staff account with the same email.
 	"""
 	realm: String
-}
-
-"""
-The record a code opens.
-"""
-type ResolvedView {
-	id: String
-	kind: String
-	"""
-	Screen id of the navigation that opens the record.
-	"""
-	screen: String
-	subtitle: String
-	title: String
 }
 
 """
@@ -14299,9 +13091,8 @@ type SandboxEdge {
 }
 
 """
-Something the sandbox would have sent out and kept instead: a partner call (payment, payout,
-e-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who
-is not staff of the tenant, or a webhook to a URL not allowed.
+Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
+someone who is not staff of the tenant, or a webhook to a URL not allowed.
 """
 type SandboxMessage {
 	"""
@@ -14309,13 +13100,13 @@ type SandboxMessage {
 	"""
 	body: JSON
 	"""
-	`partner`, `sms`, `zns`, `push`, `mail` or `webhook`.
+	`sms`, `push`, `mail` or `webhook`.
 	"""
 	channel: String
 	created_at: String
 	id: ID
 	"""
-	The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`.
+	The partner or module, e.g. `smtp`, `webhooks`.
 	"""
 	provider: String
 	"""
@@ -14713,46 +13504,6 @@ input SettingValueRequestInput {
 }
 
 """
-One setup step.
-"""
-type SetupStepView {
-	"""
-	Selling cannot start before it is done.
-	"""
-	blocking: Boolean
-	"""
-	Computed from the tenant's data.
-	"""
-	done: Boolean
-	id: String
-	"""
-	What to do, in the language of `Accept-Language`.
-	"""
-	label: String
-	"""
-	Screen id of the navigation where it is done.
-	"""
-	screen: String
-}
-
-"""
-The setup checklist.
-"""
-type SetupView {
-	"""
-	Blocking steps not done yet.
-	"""
-	blocking_left: Int
-	done: Int
-	"""
-	Steps that did not answer in time or failed (counted as not done).
-	"""
-	incomplete: [String]
-	steps: [SetupStepView]
-	total: Int
-}
-
-"""
 A share of a record.
 """
 type Share {
@@ -14970,6 +13721,33 @@ input StartUploadRequestInput {
 }
 
 """
+A file to upload in parts.
+"""
+input StartUploadSessionRequestInput {
+	"""
+	Media type of the file.
+	"""
+	content_type: String!
+	"""
+	File name, 1 to 255 characters, without `/` or `\`.
+	"""
+	name: String!
+	"""
+	Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
+	when the file would have over 10000 parts).
+	"""
+	part_size: Int64
+	"""
+	SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+	"""
+	sha256: String
+	"""
+	Exact size of the whole file in bytes.
+	"""
+	size: Int64!
+}
+
+"""
 What a website shows about its store: the brand and the location.
 """
 type StorefrontResponse {
@@ -14987,17 +13765,6 @@ type StorefrontResponse {
 	IANA time zone of the unit; opening hours are local times in it.
 	"""
 	timezone: String
-}
-
-"""
-The figures.
-"""
-type SummaryView {
-	"""
-	Figures that did not answer in time or failed.
-	"""
-	incomplete: [String]
-	metrics: [MetricView]
 }
 
 """
@@ -15318,69 +14085,6 @@ One item of a page, with where to continue after it.
 """
 type SyncResourceViewEdge {
 	node: SyncResourceView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-Changes to a tag; omitted fields stay.
-"""
-input TagChangesInput {
-	color: String
-	"""
-	At most 500 characters; `""` clears it.
-	"""
-	description: String
-	name: String
-}
-
-"""
-A tag, as attached to a record.
-"""
-type TagRef {
-	"""
-	One of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`.
-	"""
-	color: String
-	id: ID
-	name: String
-}
-
-"""
-A tag of the tenant.
-"""
-type TagView {
-	color: String
-	created_at: String
-	description: String
-	id: ID
-	name: String
-	"""
-	Records carrying it.
-	"""
-	uses: Int64
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type TagViewConnection {
-	edges: [TagViewEdge!]!
-	nodes: [TagView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type TagViewEdge {
-	node: TagView
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
@@ -15914,60 +14618,6 @@ type TenantTableRows {
 }
 
 """
-The tenant's wording.
-"""
-input TextInputInput {
-	"""
-	Plain text (no HTML), 1 to 500 characters, with exactly the `{placeholders}` of the default.
-	"""
-	text: String!
-}
-
-"""
-One text a tenant may replace.
-"""
-type TextView {
-	"""
-	The default wording in `locale` (`null` for `ui.*` keys: the interface owns it).
-	"""
-	default: String
-	key: String
-	"""
-	Required by law: cannot be replaced.
-	"""
-	legal: Boolean
-	locale: String
-	"""
-	The tenant's wording, when set.
-	"""
-	text: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type TextViewConnection {
-	edges: [TextViewEdge!]!
-	nodes: [TextView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type TextViewEdge {
-	node: TextView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 A threshold to set.
 """
 input ThresholdRequestInput {
@@ -16195,9 +14845,9 @@ type UnitTypeResponseEdge {
 }
 
 """
-Changes to a customer account. Omitted fields stay as they are.
+Changes to an end-user account. Omitted fields stay as they are.
 """
-input UpdateCustomerRequestInput {
+input UpdateEndUserRequestInput {
 	"""
 	`true` disables the account and signs it out everywhere; `false` enables it.
 	"""
@@ -16320,6 +14970,113 @@ type UploadLink {
 	Signed URL of the storage to send the file to (not this server).
 	"""
 	url: String
+}
+
+"""
+A part received.
+"""
+type UploadPartResponse {
+	"""
+	Number of the part, from 1.
+	"""
+	number: Int64
+	"""
+	When it was received.
+	"""
+	received_at: String
+	"""
+	SHA-256 of the part, as 64 hex digits.
+	"""
+	sha256: String
+	"""
+	Size in bytes.
+	"""
+	size: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type UploadPartResponseConnection {
+	edges: [UploadPartResponseEdge!]!
+	nodes: [UploadPartResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type UploadPartResponseEdge {
+	node: UploadPartResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+An upload session: where an upload in parts stands.
+"""
+type UploadSessionResponse {
+	"""
+	Media type of the file it becomes.
+	"""
+	content_type: String
+	created_at: String
+	"""
+	`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
+	parts and complete again) or `files.upload_session_failed`.
+	"""
+	error: String
+	"""
+	The session and its parts are removed if no part arrives before this time (every part moves it later).
+	"""
+	expires_at: String
+	"""
+	The file the session became once completed.
+	"""
+	file_id: ID
+	"""
+	Id of the session.
+	"""
+	id: ID
+	"""
+	Name of the file it becomes.
+	"""
+	name: String
+	"""
+	Number of parts, numbered from 1.
+	"""
+	part_count: Int64
+	"""
+	Size of each part in bytes; the last part holds the rest.
+	"""
+	part_size: Int64
+	"""
+	Bytes received so far.
+	"""
+	received_bytes: Int64
+	"""
+	Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
+	"""
+	received_parts: Int64
+	"""
+	SHA-256 of the whole file declared at the start, if any.
+	"""
+	sha256: String
+	"""
+	Size of the whole file in bytes.
+	"""
+	size: Int64
+	"""
+	`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
+	`file_id`) or `failed` (completing failed for good; start a new session).
+	"""
+	status: String
 }
 
 """
@@ -16469,7 +15226,7 @@ input VerificationConfirmationInput {
 }
 
 """
-A customer's consent code.
+An end user's consent code.
 """
 type ViewAsConsentResponse {
 	"""
@@ -16484,7 +15241,7 @@ Whom to view as.
 """
 input ViewAsRequestInput {
 	"""
-	For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
+	For an end user: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
 	"""
 	consent_code: String
 	"""
@@ -16517,7 +15274,7 @@ type ViewAsTarget {
 	id: ID
 	name: String
 	"""
-	`staff` or `customer`.
+	`staff` or `end_user`.
 	"""
 	realm: String
 }

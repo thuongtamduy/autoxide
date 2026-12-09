@@ -354,14 +354,6 @@ impl TestApp {
         self.modules.api::<T>()
     }
 
-    // Kiểu trả về thuộc hạng thử nghiệm của kernel nên hàm cũng sau feature `unstable` của testkit.
-    #[cfg(feature = "unstable")]
-    /// The block registry of the modules in the app (step 67): a test calls a module's `BlockData` the way
-    /// `content` does on a public read.
-    pub fn blocks(&self) -> autoxide_kernel::unstable::blocks::Blocks {
-        self.modules.blocks()
-    }
-
     pub fn get(&self, uri: &str) -> TestRequest<'_> {
         self.request(Method::GET, uri)
     }

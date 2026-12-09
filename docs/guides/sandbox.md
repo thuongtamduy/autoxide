@@ -1,8 +1,7 @@
 # Trying changes in a sandbox
 
 A sandbox is a test copy of your tenant. Change roles, templates or settings there, try
-notifications and webhooks without touching real people or real partners, then bring what you
-like back as **drafts**. Sandboxes exist when the server runs several tenants
+notifications and webhooks without touching real people or real partners. Sandboxes exist when the server runs several tenants
 (`AUTOXIDE_TENANCY_MODE=multi`).
 
 Vietnamese: [`sandbox.vi.md`](sandbox.vi.md).
@@ -44,8 +43,8 @@ Every answer from a sandbox carries `Autoxide-Sandbox: true` and `X-Robots-Tag: 
 Inside a sandbox:
 
 - **Partners are always simulated.** The kernel hands modules simulated partners instead of the real
-  ones (payment, e-invoice, SMS, identity checks…): nothing reaches a bank, a carrier, a tax provider or
-  an SMS gateway, whatever your tenant has set up. These results are never legal evidence.
+  ones (SMS, web push, mobile push, mail): nothing reaches an SMS gateway or a push service, whatever your
+  tenant has set up. These results are never legal evidence.
 - **Mail** reaches only the verified e-mail of staff who may enter the sandbox. Mail to anyone else is
   kept, not sent.
 - **Webhooks** go only to URLs that start with a prefix in the tenant setting
@@ -55,41 +54,16 @@ Inside a sandbox:
   then the field. Deliveries from a sandbox also carry the header `Autoxide-Sandbox: true`, handy for
   routing, but the header is not signed — do not trust it alone.
 
-Everything kept back is listed in the sandbox message box:
+Everything kept back is listed in the sandbox message box, by channel (`sms`, `push`, `mail`,
+`webhook`):
 
 ```bash
 curl -sS "$API/api/v1/kernel/sandbox/messages?channel=mail" \
   -H "Authorization: Bearer $TOKEN" -H "Autoxide-Tenant: $SANDBOX"
 ```
 
-## Bring changes back
-
-From your real tenant (without `Autoxide-Tenant`), promote records of the sandbox. List the kinds
-with `GET /api/v1/kernel/sandboxes/promotable`: a module declares the kinds it can promote
-(`Manifest::promotable`); the foundation modules shipped with the core declare none, so the list holds
-the kinds of your own modules.
-
-```bash
-curl -sS "$API/api/v1/kernel/sandboxes/$SANDBOX/promote" \
-  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" \
-  --json '{"items": [{"kind": "<a kind from the list>", "id": "'"$RECORD"'"}]}'
-```
-
-Each record gets an outcome:
-
-| Outcome | Meaning |
-| --- | --- |
-| `created_draft` | A new draft in your tenant (the record was made in the sandbox) |
-| `updated_draft` | The draft of the original was replaced; what is live is unchanged until you publish |
-| `unchanged` | Already promoted with the same content |
-| `conflict` | A slug, name or code is taken in your tenant; see `conflict.field` |
-
-Nothing is published or enabled for you, and you need the permission of the module too (the
-one that lets you write that kind of record). Agents do the same with the MCP tools `kernel.list_promotable` and
-`kernel.promote_sandbox`.
-
 ## Extend or delete
 
 `POST /api/v1/kernel/sandboxes/{id}/extend` gives it another `AUTOXIDE_TENANCY_SANDBOX_DAYS` days
 (30 by default) from now. `DELETE /api/v1/kernel/sandboxes/{id}` deletes it and everything tried in
-it at once; promote first what you want to keep.
+it at once.

@@ -121,8 +121,6 @@ validator = { version = "0.21", features = ["derive"] }
 # thuộc qua `url`.
 idna = "1.1"
 uuid = { version = "1.29", features = ["serde", "v7"] }
-# Số thập phân cho TÍNH tiền, thuế, tỉ giá; tiền LƯU vẫn là số nguyên `Money`.
-rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
 # Bộ dựng mẫu cho mẫu do khách tự soạn (mẫu in, mail, thông báo): cú pháp Jinja, hộp cát,
 # giới hạn bước chạy (`fuel`). Bỏ feature mặc định: không `multi_template` (không include / extends /
 # loader → không đọc file), không `macros`; `debug` chỉ để lỗi cú pháp có cột (hàm `debug()` bị gỡ).
@@ -146,7 +144,6 @@ bytes = "1.12"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 # Slug (kernel): chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
-slug = "0.1"
 # Bỏ dấu khi tìm theo chữ ("da lat" ra "Đà Lạt"): tách chữ và dấu (NFD) rồi bỏ dấu
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
 unicode-normalization = "0.1"

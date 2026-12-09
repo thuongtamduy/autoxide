@@ -435,6 +435,13 @@ migration, nên `restore` không biết nó có dữ liệu của module mà b�
 chúng bằng bản build có đủ mọi module của nguồn. Đừng thêm file vào thư mục backup (`restore` đếm file
 trong `files/`, một file `.DS_Store` cũng làm nó từ chối). Bản backup chứa các
 module đang bật: module đang tắt mà còn dữ liệu thì lệnh dừng và nói cấu hình nào bật nó.
+Bảng có dữ liệu mà không thuộc module nào của bản build này (module đã gỡ khỏi bản build, bảng tự tạo)
+cũng làm lệnh dừng, kèm tên từng bảng: cài bản build có module của chúng, xoá bảng nếu không cần dữ liệu,
+hoặc chạy `autoxide backup --leave-out-unowned` (hay `autoxide upgrade --leave-out-unowned`) để backup phần còn lại (`backup.json` khi đó liệt kê
+chúng ở `left_out`, và `restore` nhắc lại). Backup theo lịch bỏ qua các bảng đó và ghi cảnh báo vào log; `autoxide doctor` và `autoxide upgrade --dry-run` báo trước các bảng này.
+Cài đặt khách của module đã gỡ vẫn nằm trong database (cả secret); liệt kê bằng
+`autoxide tenant settings prune --dry-run` (`autoxide doctor` cũng cảnh báo) rồi xoá bằng lệnh đó không
+có `--dry-run`.
 Cất
 `AUTOXIDE_SECRET_KEY` ở nơi an toàn, tách khỏi bản
 backup: thiếu nó thì secret đã mã hoá trong bản backup không đọc được.
@@ -764,15 +771,16 @@ cũng bị tính vào rate limiting theo địa chỉ như mọi endpoint khác;
 chứng chỉ mới. Xác minh, gỡ tên miền hay tạm khoá khách có hiệu lực trên mọi máy chủ sau tối đa
 `AUTOXIDE_TENANCY_CACHE_SECONDS` giây (mặc định `10`).
 
-## Tài khoản của một khách: nhân sự, người mua, uỷ quyền
+## Tài khoản của một khách: nhân sự, người dùng cuối, uỷ quyền
 
 Mỗi khách có hai loại tài khoản. **Nhân sự** (`realm: staff`, mặc định) làm việc bằng role và
-permission. **Người mua** (`realm: customer`) là tài khoản của cửa hàng: đăng nhập được, không có
-permission nào, tách khỏi nhân sự dù trùng email. Người mua đăng ký bằng
-`POST /api/v1/auth/registrations` và đăng nhập bằng `POST /api/v1/auth/login`, cùng với
-`"realm": "customer"`; khách đóng đăng ký người mua bằng cài đặt theo cây tổ chức
-`auth.customer_registration` (`false`). Nhân sự quản lý người mua bằng `GET /api/v1/auth/customers`
-và `PATCH /api/v1/auth/customers/{id}` (permission `auth.customers.read`, `auth.customers.manage`).
+permission. **Người dùng cuối** (`realm: end_user`) là người dùng của chính khách — những người khách
+phục vụ qua sản phẩm của bạn (B2B2C): đăng nhập được, không có permission nào, tách khỏi nhân sự dù
+trùng email. Người dùng cuối đăng ký bằng `POST /api/v1/auth/registrations` và đăng nhập bằng
+`POST /api/v1/auth/login`, cùng với `"realm": "end_user"`; khách đóng đăng ký người dùng cuối bằng cài
+đặt theo cây tổ chức `auth.end_user_registration` (`false`). Nhân sự quản lý họ bằng
+`GET /api/v1/auth/end-users` và `PATCH /api/v1/auth/end-users/{id}` (permission
+`auth.end_users.read`, `auth.end_users.manage`).
 
 **Chính sách đăng nhập theo khách.** Cài đặt tổ chức ở nút gốc của khách (`PUT
 /api/v1/organizations/units/{id}/settings/{key}`) cho khách tự quyết, trong giới hạn của máy chủ:

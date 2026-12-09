@@ -18,7 +18,7 @@ use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 const SETTINGS: &str = "organizations_setting";
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait as _, DatabaseBackend};
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 async fn app(test: &TestDatabase) -> TestApp {
@@ -38,12 +38,13 @@ async fn app(test: &TestDatabase) -> TestApp {
     app
 }
 
-/// Mọi module của binary. (Module mẫu `notes` không có ở đây: nó chưa khai chính sách tách / gộp cho bảng của mình.)
+/// Mọi module của binary, cùng module mẫu `notes` (không đăng ký sẵn trong binary, nhưng người ta chép theo nó: chính
+/// sách tách / gộp của nó phải đúng như mọi module khác).
 fn with_modules(mut builder: TestAppBuilder<'_>) -> TestAppBuilder<'_> {
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
-    builder
+    builder.boxed_module(Box::new(autoxide_notes::module()))
 }
 
 async fn tenant(app: &TestApp, slug: &str) -> TenantContext {
@@ -77,6 +78,19 @@ async fn unit(app: &TestApp, parent: Uuid, name: &str) -> Uuid {
         .unwrap();
     assert_eq!(answer.status_code(), 201, "{}", answer.text());
     answer.json()["data"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// Một ghi chú ở nút `org` của khách `a` (qua REST): một dòng `notes_note` và một dòng `notes_changes`.
+async fn note(app: &TestApp, org: Uuid, title: &str) {
+    let answer = app
+        .post("/api/v1/notes")
+        .token("owner")
+        .header("autoxide-tenant", "a")
+        .json(json!({"title": title, "body": "text", "org_id": org}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status_code(), 201, "{}", answer.text());
 }
 
 /// Múi giờ `zone` riêng cho nút `org` của khách `slug` (qua REST, như người dùng thật): một dòng của [`SETTINGS`].
@@ -204,6 +218,11 @@ async fn split_and_merge_with_every_module() {
         set_time_zone(&app, "a", north, "Asia/Ho_Chi_Minh").await;
         set_time_zone(&app, "a", shop, "Asia/Bangkok").await;
         set_time_zone(&app, "a", root, "Asia/Tokyo").await;
+        // Ghi chú ở hai nút trong nhánh `north` và một ở gốc (module mẫu `notes`, chính sách `by_org`).
+        for (org, title) in [(north, "North plan"), (shop, "Shop plan"), (root, "Head office plan")]
+        {
+            note(&app, org, title).await;
+        }
         settle(&app).await;
         // Uỷ quyền sang khách con mang đơn vị của KHÁCH CON (không có trong cây của `a`): bảng mà đơn vị quyết định
         // quyền (`Relocation::access_scoped`) không bao giờ bị báo hay gắn lại.
@@ -244,6 +263,14 @@ async fn split_and_merge_with_every_module() {
         .keep_parent(false);
         let plan = serde_json::to_value(service.plan(&split, Language::En).await.unwrap()).unwrap();
         assert_eq!(plan["ready"], json!(true), "{plan}");
+        // Mọi bảng của `notes` (module mẫu) có chính sách khai rõ, không phải kernel đoán theo cột.
+        let inferred: Vec<&Value> = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|warning| warning["code"] == "relocation_policy_inferred")
+            .collect();
+        assert!(inferred.is_empty(), "{inferred:?}");
         let started = service.start(Actor::system(), &split, None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
@@ -255,6 +282,11 @@ async fn split_and_merge_with_every_module() {
         assert_eq!(count(&spare, SETTINGS, ("tenant_id", north)).await, 2);
         assert_eq!(count(&main, SETTINGS, ("tenant_id", root)).await, 1);
         assert_eq!(count(&spare, "organizations_unit", ("tenant_id", north)).await, 2);
+        // Ghi chú và luồng thay đổi của chúng đi theo nút; ghi chú ở gốc ở lại.
+        for table in ["notes_note", "notes_changes"] {
+            assert_eq!(count(&spare, table, ("tenant_id", north)).await, 2, "{table}");
+            assert_eq!(count(&main, table, ("tenant_id", root)).await, 1, "{table}");
+        }
         // Nhánh rời đi cùng dữ liệu của nó: nguồn không còn dòng trỏ vào nút đã rời.
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");

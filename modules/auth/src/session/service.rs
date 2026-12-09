@@ -186,7 +186,7 @@ impl SessionService {
         self.login_in(tenant, Realm::Staff, email, password, None, user_agent).await
     }
 
-    /// Như [`login`](Self::login), cho tài khoản `realm`. Bộ đếm lần sai của người mua
+    /// Như [`login`](Self::login), cho tài khoản `realm`. Bộ đếm lần sai của người dùng cuối
     /// tách khỏi của nhân sự cùng email.
     /// `ip`: địa chỉ client — lần sai đếm theo cặp email + địa chỉ.
     pub(crate) async fn login_in(
@@ -360,7 +360,7 @@ impl SessionService {
             .get(tenant, user_id)
             .await?
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
-        // Đếm và kiểm theo tài khoản (không theo email: người mua chỉ có số điện thoại có email rỗng, nhiều tài khoản
+        // Đếm và kiểm theo tài khoản (không theo email: người dùng cuối chỉ có số điện thoại có email rỗng, nhiều tài khoản
         // cùng email rỗng).
         let key = account_key(user.id);
         self.throttle.reserve(tenant, &key).await?;
@@ -752,7 +752,7 @@ fn now() -> Timestamp {
 }
 
 /// Khoá của login throttling: email của nhân sự giữ nguyên (bộ đếm cũ còn hiệu lực), của người
-/// mua có tiền tố — sai mật khẩu ở cửa hàng không khoá đăng nhập của nhân sự cùng email.
+/// mua có tiền tố — sai mật khẩu ở khách không khoá đăng nhập của nhân sự cùng email.
 #[cfg(test)]
 mod tests;
 

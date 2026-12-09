@@ -1,9 +1,10 @@
 # Viết một bộ nối nhà cung cấp
 
-Bộ nối (adapter) nối Autoxide với một dịch vụ bên ngoài: cổng thanh toán, nguồn biến động số dư ngân
-hàng, hãng vận chuyển, nhà cung cấp SMS, nhà cung cấp hoá đơn điện tử. Hướng dẫn này dành cho người phát
-triển thêm một bộ nối. Kernel công bố các hợp đồng; core không kèm bộ nối nào cho thanh toán, biến động số
-dư, SMS hay hoá đơn điện tử, nên bạn tự viết bộ nối sản phẩm của bạn cần, ở repo riêng ([viết module](writing-a-module.vi.md)).
+Bộ nối (adapter) nối Autoxide với một dịch vụ bên ngoài: nhà cung cấp SMS, dịch vụ thông báo đẩy, cổng
+thanh toán, hãng vận chuyển. Hướng dẫn này dành cho người phát triển thêm một bộ nối. Kernel công bố hợp đồng
+cho SMS và thông báo đẩy (`SmsSender`, `WebPushSender`, `MobilePushSender`) và mail (`Mailer`); hợp đồng cho
+thứ khác (thanh toán, vận chuyển…) do module của bạn công bố. Core không kèm bộ nối nào cho SMS hay thông báo
+đẩy, nên bạn tự viết bộ nối sản phẩm của bạn cần, ở repo riêng ([viết module](writing-a-module.vi.md)).
 Mọi bộ nối dựng cùng một cách, để khách cài bộ nối nào cũng bằng cùng một API.
 
 Tiếng Anh: [`provider-adapters.md`](provider-adapters.md).
@@ -11,8 +12,9 @@ Tiếng Anh: [`provider-adapters.md`](provider-adapters.md).
 ## Luật
 
 1. **Mỗi bộ nối một crate module nhỏ**, chỉ phụ thuộc kernel (và module công bố hợp đồng, khi hợp đồng
-   không nằm ở kernel). Nó cài một hợp đồng của `autoxide_kernel` (`PaymentGateway`, `BankFeed`,
-   `SmsSender`, `EInvoiceProvider`…) và được đăng ký trước module của bạn dùng nó.
+   không nằm ở kernel). Nó cài một hợp đồng (`SmsSender`, `WebPushSender`,
+   `MobilePushSender` hay `Mailer` của `autoxide_kernel`, hoặc của một module của bạn) và được đăng ký trước
+   module của bạn dùng nó.
 2. **Tài khoản ở nhà cung cấp là của khách (tenant).** API key, mã cửa hàng, secret webhook là cấu hình
    theo khách thuộc nhóm `connection`, không bao giờ là biến môi trường. Hai khách trên một máy chủ
    dùng hai tài khoản khác nhau. Khách chưa đặt tài khoản thì nhận lỗi `provider.not_configured`; bộ
@@ -106,7 +108,7 @@ của nhà cung cấp) để test và sandbox trỏ đi chỗ khác được.
 Gửi ID Autoxide đưa (`payment_id`, `document_id`, `reference`…) làm mã chống trùng hay mã của merchant ở
 nhà cung cấp, để gọi lại không tạo thêm một thanh toán, một kiện hàng, một tin nhắn hay một hoá đơn.
 
-Đăng ký một `ConnectionProbe` (`context.connection_probe`) gọi một lời gọi rẻ có xác thực, để khách thử
+Đăng ký một `ConnectionProbe` (`context.contribute::<dyn ConnectionProbe>(…)`) gọi một lời gọi rẻ có xác thực, để khách thử
 tài khoản từ trang cài đặt. Báo mỗi lần dùng bằng `context.kernel::<ConnectionStatus>()?.record(…)`; câu báo không
 được chứa secret.
 

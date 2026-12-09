@@ -1,9 +1,10 @@
 # Writing a provider adapter
 
-An adapter connects Autoxide to one outside service: a payment gateway, a bank feed, a carrier, an SMS
-provider, an e-invoice provider. The kernel publishes the contracts; the core ships no adapter for
-payments, bank feeds, SMS or e-invoices, so you write the ones your product needs, in your own
-repository ([writing a module](writing-a-module.md)). This guide is for developers who add one. Every
+An adapter connects Autoxide to one outside service: an SMS provider, a push service, a payment
+gateway, a carrier. The kernel publishes the contracts for SMS and push (`SmsSender`, `WebPushSender`,
+`MobilePushSender`) and mail (`Mailer`); a contract for anything else (payments, shipping…) is published
+by a module of your own. The core ships no adapter for SMS or push, so you write the ones your product
+needs, in your own repository ([writing a module](writing-a-module.md)). This guide is for developers who add one. Every
 adapter is built the same way, so that a tenant sets up any of them with the same API.
 
 Vietnamese: [`provider-adapters.vi.md`](provider-adapters.vi.md).
@@ -11,9 +12,9 @@ Vietnamese: [`provider-adapters.vi.md`](provider-adapters.vi.md).
 ## The rules
 
 1. **One small module crate per adapter**, that depends only on the kernel (and on the module that
-   publishes the contract, when the contract is not in the kernel). It implements a contract of
-   `autoxide_kernel` (`PaymentGateway`, `BankFeed`, `SmsSender`, `EInvoiceProvider`…) and is
-   registered before the module of yours that uses it.
+   publishes the contract, when the contract is not in the kernel). It implements a contract
+   (`SmsSender`, `WebPushSender`, `MobilePushSender` or `Mailer` of `autoxide_kernel`, or one of your own
+   modules) and is registered before the module of yours that uses it.
 2. **The account at the provider belongs to the tenant.** API keys, shop ids and webhook secrets are
    tenant settings in the `connection` group, never environment variables. Two tenants on one server
    use two different accounts. A tenant that has not set its account gets the error
@@ -110,7 +111,7 @@ Send the id Autoxide gives you (`payment_id`, `document_id`, `reference`…) as 
 idempotency or merchant reference, so a retried call does not create a second payment, parcel,
 message or invoice.
 
-Register a `ConnectionProbe` (`context.connection_probe`) that makes one cheap authenticated call, so
+Register a `ConnectionProbe` (`context.contribute::<dyn ConnectionProbe>(…)`) that makes one cheap authenticated call, so
 the tenant can test the account from the settings page. Report each use with
 `context.kernel::<ConnectionStatus>()?.record(…)`; the message must not contain a secret.
 

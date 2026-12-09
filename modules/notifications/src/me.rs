@@ -124,7 +124,7 @@ impl NotificationsService {
                 problems.push(FieldError::new(
                     format!("items[{index}].channel"),
                     "invalid",
-                    "must be `email`, `sms`, `zns`, `web_push`, `in_app` or `mobile_push`",
+                    "must be `email`, `sms`, `web_push`, `in_app` or `mobile_push`",
                 ));
             }
         }

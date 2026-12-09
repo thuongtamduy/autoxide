@@ -42,6 +42,7 @@ pub(crate) async fn write_all(
     modules: &[&str],
     directory: &Path,
     only: Option<&std::collections::BTreeSet<String>>,
+    unowned: backup::UnownedTables,
 ) -> Result<(String, Vec<String>), String> {
     let Some(registry) = runtime.modules.tenancy() else { return Ok((String::new(), Vec::new())) };
     if registry.mode() != TenancyMode::Multi {
@@ -91,7 +92,8 @@ pub(crate) async fn write_all(
             files,
             &backup::DirectorySink::new(&target),
             &scratch,
-            BackupOf::placement(BackupPlacement::new(found.id, found.name.clone())),
+            BackupOf::placement(BackupPlacement::new(found.id, found.name.clone()))
+                .with_unowned(unowned),
         )
         .await
         .map_err(|error| format!("placement `{}`: {}", found.name, describe(error)))?;
@@ -105,6 +107,10 @@ pub(crate) async fn write_all(
             manifest.rows(),
             manifest.tables.len(),
             manifest.files
+        ));
+        text.push_str(&super::backup::left_out_warning(
+            &manifest,
+            &format!("placement {}", found.name),
         ));
         names.push(found.name);
     }

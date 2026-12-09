@@ -38,19 +38,14 @@ pub mod bench_seed;
 mod contract;
 mod coverage;
 mod dns;
-#[cfg(feature = "unstable")]
-mod einvoice;
 mod host_bridge;
 pub mod http;
 mod idempotency;
-mod identity;
 mod leak;
 mod mail;
 pub mod mcp;
 mod openapi_snapshot;
 mod ownership;
-#[cfg(feature = "unstable")]
-mod payment;
 mod postgres;
 mod provider;
 #[cfg(feature = "unstable")]
@@ -58,17 +53,15 @@ mod push;
 mod replica;
 mod s3;
 mod schema;
+#[cfg(feature = "unstable")]
+mod sms;
 mod sqlite;
 mod stale;
 mod statements;
 mod storage;
-#[cfg(feature = "unstable")]
-mod store;
 mod subscriber;
 mod template;
 mod tenancy;
-#[cfg(feature = "unstable")]
-mod voice;
 
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 // Người dùng giả đổi được giữa chừng: hạng thử nghiệm như `TestApp::modules`.
@@ -76,24 +69,14 @@ pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, 
 pub use app::FakeUsers;
 pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
-#[cfg(feature = "unstable")]
-pub use einvoice::{FAKE_EINVOICE_PROVIDER, FakeEInvoiceProvider};
 pub use idempotency::MemoryIdempotencyStore;
-#[cfg(feature = "unstable")]
-pub use identity::FakeSmsSender;
-pub use identity::{FAKE_IDENTITY_PROVIDER, FakeIdentityVerifier};
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
 pub use mail::FakeMailer;
 pub use openapi_snapshot::{check_openapi_snapshot, check_text_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
-#[cfg(feature = "unstable")]
-pub use payment::{
-    FAKE_PROVIDER, FAKE_RATE_PROVIDER, FakeBankFeed, FakeExchangeRateSource, FakePaymentGateway,
-    FakePayoutGateway, FakePayoutOutcome,
-};
 pub use provider::{FakeProviderServer, ProviderRequest, Reply};
 #[cfg(feature = "unstable")]
-pub use push::{FakeMobilePushSender, FakeWebPushSender, FakeZnsSender};
+pub use push::{FakeMobilePushSender, FakeWebPushSender};
 pub use s3::{
     TEST_S3_ACCESS_KEY_ID, TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_SECRET_ACCESS_KEY, s3_settings,
 };
@@ -101,9 +84,9 @@ pub use schema::{
     ColumnSnapshot, IndexSnapshot, SchemaSnapshot, TableSnapshot, schema_snapshot,
     schema_snapshot_where,
 };
-pub use storage::{MemoryStorage, MemoryStorageOpener};
 #[cfg(feature = "unstable")]
-pub use store::FakeStorePurchases;
+pub use sms::FakeSmsSender;
+pub use storage::{MemoryStorage, MemoryStorageOpener};
 pub use subscriber::thread_subscriber;
 pub use template::{
     TEST_DATABASE_TEMPLATE, enabled as template_enabled, prepare as prepare_from_template,
@@ -156,8 +139,6 @@ pub fn register_tenant_tables(tables: &[&'static str]) {
 pub fn register_control_plane(tables: &[&'static str]) {
     host_bridge::register_control_plane(tables);
 }
-#[cfg(feature = "unstable")]
-pub use voice::{FAKE_RECORDING, FAKE_VOICE_PROVIDER, FakeVoiceProvider};
 
 use std::fmt;
 use std::path::PathBuf;

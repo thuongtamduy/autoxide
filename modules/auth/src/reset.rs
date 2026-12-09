@@ -62,7 +62,7 @@ pub(crate) const SEND_RESET: &str = "auth.send_password_reset";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ResetJob {
     pub email: String,
-    /// Tài khoản nhân sự hay người mua có email này; job cũ không có: nhân sự.
+    /// Tài khoản nhân sự hay người dùng cuối có email này; job cũ không có: nhân sự.
     #[serde(default)]
     pub realm: autoxide_kernel::access::Realm,
     /// Mã ngôn ngữ của mail (`en`, `vi`).
@@ -100,6 +100,8 @@ pub(crate) struct PasswordResets {
     pub url: Option<String>,
     /// Sổ database: tìm khách ghi trong token của link.
     pub tenants: TenantDirectory,
+    /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`).
+    pub forms: crate::antispam::PublicForms,
 }
 
 impl PasswordResets {
@@ -111,10 +113,17 @@ impl PasswordResets {
         email: &str,
         realm: autoxide_kernel::access::Realm,
         language: Language,
+        proof: crate::antispam::FormProof<'_>,
     ) -> Result<(), Error> {
+        let form = crate::antispam::Form::PasswordReset;
+        let pass = self.forms.check(tenant, form, proof, None).await?;
         let job =
             ResetJob { email: email.trim().to_owned(), realm, language: language.tag().to_owned() };
         let transaction = tenant.db().begin_write().await?;
+        // Token form đã dùng: trả lời như lần đầu, không xếp mail thứ hai.
+        if !pass.claim_in(&transaction, tenant).await? {
+            return transaction.rollback().await;
+        }
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         transaction.commit().await
     }
@@ -453,6 +462,7 @@ mod tests {
                 links: autoxide_kernel::unstable::tenancy::SiteLinks::new(settings.clone()),
                 url: Some("https://www.example.com/reset?token={token}".to_owned()),
                 tenants: services.resets.tenants.clone(),
+                forms: Default::default(),
             };
             let job = |email: &str| ResetJob {
                 email: email.to_owned(),

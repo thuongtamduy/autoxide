@@ -1,4 +1,4 @@
-//! Xem như người dùng, chỉ đọc (bước 54 P13): mở / kết thúc phiên, mã đồng ý của người mua.
+//! Xem như người dùng, chỉ đọc (bước 54 P13): mở / kết thúc phiên, mã đồng ý của người dùng cuối.
 
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
 pub(crate) struct ViewAsRequest {
     /// The user to view as, in this workspace.
     target_user_id: Uuid,
-    /// For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
+    /// For an end user: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
     #[schema(example = "042917")]
     consent_code: Option<String>,
 }
@@ -35,7 +35,7 @@ pub(crate) struct ViewAsRequest {
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ViewAsTarget {
     id: Uuid,
-    /// `staff` or `customer`.
+    /// `staff` or `end_user`.
     #[schema(example = "staff")]
     realm: String,
     name: String,
@@ -53,7 +53,7 @@ pub(crate) struct ViewAsResponse {
     target: ViewAsTarget,
 }
 
-/// A customer's consent code.
+/// An end user's consent code.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ViewAsConsentResponse {
     /// Give it to support; it works once, for 30 minutes.
@@ -66,7 +66,7 @@ pub(crate) struct ViewAsConsentResponse {
 ///
 /// Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you
 /// must hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).
-/// Customers: only with the code they made. Platform staff: only under a running `support` grant. The returned
+/// End users: only with the code they made. Platform staff: only under a running `support` grant. The returned
 /// token shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in
 /// the audit log.
 #[endpoint(
@@ -78,7 +78,7 @@ pub(crate) struct ViewAsConsentResponse {
     responses(
         (status = 201, description = "The session is open.", body = Data<ViewAsResponse>, headers(("Location" = String, description = "Address of the current session."))),
         (status = 401, description = "Not signed in, or the sign-in is too old for this (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`); yourself (`auth.view_as_self`); an owner (`auth.view_as_owner`); someone with permissions you lack (`auth.target_has_more_permissions`); a customer without a code (`auth.view_as_consent_required`) or with a wrong one (`auth.view_as_consent_invalid`); a grant for a request of a competent authority (`auth.view_as_legal_request`); from an API key, a read-only grant, a delegation or another view-as session (`auth.session_required`, `auth.view_as_not_allowed`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`); yourself (`auth.view_as_self`); an owner (`auth.view_as_owner`); someone with permissions you lack (`auth.target_has_more_permissions`); an end user without a code (`auth.view_as_consent_required`) or with a wrong one (`auth.view_as_consent_invalid`); a grant for a request of a competent authority (`auth.view_as_legal_request`); from an API key, a read-only grant, a delegation or another view-as session (`auth.session_required`, `auth.view_as_not_allowed`).", body = Problem),
         (status = 404, description = "No such active user in this workspace; code `auth.user_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
@@ -151,7 +151,7 @@ async fn end_view_as(
     Ok(NoContent)
 }
 
-/// Allow support to view your account, read-only (customers).
+/// Allow support to view your account, read-only (end users).
 ///
 /// Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the
 /// old one.
@@ -163,7 +163,7 @@ async fn end_view_as(
     responses(
         (status = 201, description = "The code.", body = Data<ViewAsConsentResponse>, headers(("Location" = String, description = "Address of the consent."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Not a customer account; code `auth.view_as_consent_customer_only`.", body = Problem),
+        (status = 403, description = "Not an end-user account; code `auth.view_as_consent_end_user_only`.", body = Problem),
     )
 )]
 async fn issue_view_as_consent(
@@ -176,7 +176,7 @@ async fn issue_view_as_consent(
     Ok(Created::new("/auth/me/view-as-consent", data))
 }
 
-/// Withdraw your consent (customers).
+/// Withdraw your consent (end users).
 ///
 /// The unused code stops working and any session viewing your account ends at once.
 #[endpoint(
@@ -187,7 +187,7 @@ async fn issue_view_as_consent(
     responses(
         (status = 204, description = "Withdrawn."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Not a customer account; code `auth.view_as_consent_customer_only`.", body = Problem),
+        (status = 403, description = "Not an end-user account; code `auth.view_as_consent_end_user_only`.", body = Problem),
     )
 )]
 async fn revoke_view_as_consent(

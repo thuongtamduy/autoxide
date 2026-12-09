@@ -1447,6 +1447,45 @@
     index auth_refresh_token_user_idx (tenant_id, user_id)
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
 
+## m0057_drop_phone_key
+~ table auth_user
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column email varchar(254) NOT NULL
+    column name varchar(200) NOT NULL
+    column password_hash text NULL
+    column disabled_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column email_verified_at timestamp_with_timezone_text NULL
+    column search_text varchar NOT NULL DEFAULT ''
+    column last_sign_in_at timestamp_with_timezone_text NULL
+    column locale varchar(35) NULL
+    column time_zone varchar(64) NULL
+    column realm varchar(16) NOT NULL DEFAULT 'staff'
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_email_unique (tenant_id, realm, email)
+    index auth_user_tenant_list_idx (tenant_id, id)
+
+## m0058_end_user_realm (no schema change)
+
+## m0059_antispam_nonces
++ table auth_antispam_nonces
+    column nonce_hash varchar(64) NOT NULL
+    column result varchar(255) NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (nonce_hash)
+    index auth_antispam_nonces_expires_sweep_idx (expires_at)
+
+## m0060_tenancy_antispam_nonces
+~ table auth_antispam_nonces
+    column tenant_id uuid_text NOT NULL
+    column nonce_hash varchar(64) NOT NULL
+    column result varchar(255) NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, nonce_hash)
+    index auth_antispam_nonces_expires_sweep_idx (expires_at)
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid_text NOT NULL

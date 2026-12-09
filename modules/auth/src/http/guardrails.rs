@@ -125,7 +125,7 @@ async fn applied_guardrails(
 /// Set the most permissions a tenant below this one can use.
 ///
 /// Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
-/// tenant). The tenant must be below this one in the customer tree. Takes effect for that tenant
+/// tenant). The tenant must be below this one in the tenant tree. Takes effect for that tenant
 /// and every tenant below it, for every role including administrators, within 30 seconds on every
 /// server. Guardrails set by several tenants above all apply: a tenant cannot widen what a tenant
 /// above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the

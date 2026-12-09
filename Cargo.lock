@@ -331,7 +331,6 @@ dependencies = [
  "hmac 0.13.0",
  "libc",
  "reqwest",
- "rust_decimal",
  "sea-orm",
  "serde",
  "serde_json",
@@ -491,14 +490,12 @@ dependencies = [
  "proptest",
  "reqwest",
  "ring",
- "rust_decimal",
  "rustls",
  "sea-orm",
  "sea-query-sqlx",
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "slug",
  "tokio",
  "tokio-tungstenite",
  "tower",
@@ -594,7 +591,6 @@ dependencies = [
  "bytes",
  "futures-util",
  "http-body-util",
- "rust_decimal",
  "sea-orm",
  "serde",
  "serde_json",
@@ -1275,12 +1271,6 @@ dependencies = [
  "syn 2.0.119",
  "unicode-xid",
 ]
-
-[[package]]
-name = "deunicode"
-version = "1.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
 
 [[package]]
 name = "digest"
@@ -4086,16 +4076,6 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
-
-[[package]]
-name = "slug"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "882a80f72ee45de3cc9a5afeb2da0331d58df69e4e7d8eeb5d3c7784ae67e724"
-dependencies = [
- "deunicode",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "smallvec"

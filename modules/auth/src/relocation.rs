@@ -49,6 +49,8 @@ pub(crate) fn relocation() -> Relocation {
         ])
         .ephemeral(&[
             "auth_throttle",
+            // Nonce của token form chống spam: chỉ chặn gửi lại trong vài giờ.
+            "auth_antispam_nonces",
             "auth_tokens",
             "auth_refresh_token",
             "auth_mfa_challenge",
@@ -56,7 +58,7 @@ pub(crate) fn relocation() -> Relocation {
             "auth_support_grant",
             // Yêu cầu vào nằm ở database nền tảng, gắn yêu cầu duyệt ở khách nguồn: xin lại ở khách mới.
             "auth_support_requests",
-            // Phiên "xem như" và mã đồng ý của người mua sống ngắn, gắn khách nguồn: mở lại ở khách mới.
+            // Phiên "xem như" và mã đồng ý của người dùng cuối sống ngắn, gắn khách nguồn: mở lại ở khách mới.
             "auth_view_as_sessions",
             "auth_view_as_consents",
             // Lần kích hoạt role có hạn ngắn và gắn yêu cầu duyệt của khách nguồn: người dùng kích hoạt lại ở khách mới.

@@ -152,7 +152,6 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
-                "kernel.list_custom_fields",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
                 "kernel.list_share_kinds",

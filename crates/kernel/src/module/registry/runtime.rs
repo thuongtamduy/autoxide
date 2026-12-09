@@ -393,13 +393,10 @@ impl Modules {
         for module in &self.modules {
             for subscription in module.registered().subscriptions.clone() {
                 let event = subscription.event();
-                // `privacy::USER_DELETED` và `moderation::TARGET_*` là hợp đồng của kernel: module
-                // dọn dữ liệu / sở hữu đích được đăng ký nhận chúng kể cả khi chưa cài module quản
-                // lý tài khoản / xử lý vụ việc nào.
+                // `privacy::USER_DELETED` là hợp đồng của kernel: module dọn dữ liệu được đăng ký nhận nó kể cả khi
+                // chưa cài module quản lý tài khoản nào.
                 let known = event == Subscription::ALL
                     || event == crate::privacy::USER_DELETED
-                    || event == crate::moderation::TARGET_RESTRICTED
-                    || event == crate::moderation::TARGET_RESTORED
                     || self.events.contains(event);
                 if !known && subscription.is_optional() {
                     // Module phát event chưa cài: không lỗi, chỉ ghi lại để người vận hành biết.
@@ -530,7 +527,6 @@ impl Modules {
                 translations: self.translations.clone(),
             };
             let schemas = crate::ops::views::schemas(lists);
-            self.catalog.lists().fill(schemas.clone());
             let views = crate::ops::views::ViewsState { lists: schemas };
             let me = crate::user_flags::routes(flags)
                 .merge(crate::ops::my_permissions::routes(mine))

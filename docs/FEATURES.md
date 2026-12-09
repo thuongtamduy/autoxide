@@ -60,16 +60,17 @@ What the core contains, in build order:
 12. Passkeys; 13–14. account management, webhooks, a hardened API contract
 15. Organizations and identity: an organization tree in each tenant (head office, regions,
     stores…) with permissions scoped to a unit or a branch, settings inherited down the tree,
-    a website per unit, public store profiles; customer accounts apart from staff, invitations,
+    a website per unit, public store profiles; end-user accounts apart from staff, invitations,
     sign-in links, delegation down chains of tenants, time-limited support access; the official
     list of Vietnamese administrative units for addresses ([`docs/ADDRESS.md`](ADDRESS.md))
-16. Notifications: security and transactional messages by email, SMS, Zalo ZNS, web and mobile
+16. Notifications: security and transactional messages by email, SMS, web and mobile
     push and an in-app inbox, with templates, branding and per-user preferences
     ([`docs/NOTIFICATIONS.md`](NOTIFICATIONS.md))
 
 The business modules that were built on this core before 1.0 (catalog, orders, content, media,
-plans…) are no longer shipped: the core keeps the contracts they used (payments, e-invoices, SMS,
-blocks of pages) for your own modules. The core calls no AI provider: AI agents work with it as API and MCP
+plans…) are no longer shipped, nor are the contracts only they used (payments, e-invoices, page blocks…):
+a module of yours declares such a contract itself. The core keeps the general ones (SMS, push, mail, file
+storage). The core calls no AI provider: AI agents work with it as API and MCP
 clients.
 
 ## Accounts, files, mail and webhooks in detail

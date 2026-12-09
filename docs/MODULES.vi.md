@@ -47,7 +47,7 @@ qua `address`), và chỉ làm được ít hơn khi module đó tắt.
 | `organizations` | official | — | Cây tổ chức trong mỗi khách (trụ sở, vùng, cửa hàng, người bán…), loại đơn vị, vòng đời và cài đặt. |
 | `audit` | official | — | Audit log chỉ ghi thêm: ai đổi gì, trên bản ghi nào, khi nào, trước và sau. |
 | `webhooks` | official | — | Webhook có chữ ký (Standard Webhooks) gửi event của module tới hệ thống khác, có retry và lịch sử gửi. |
-| `notifications` | official | — | Thông báo bảo mật và giao dịch tới người dùng qua email, SMS, Zalo ZNS, web push, push di động và hộp thư trong ứng dụng, có mẫu và tuỳ chọn nhận. |
+| `notifications` | official | — | Thông báo bảo mật và giao dịch tới người dùng qua email, SMS, web push, push di động và hộp thư trong ứng dụng, có mẫu và tuỳ chọn nhận. |
 <!-- modules:end -->
 
 `GET /api/v1/kernel/modules` liệt kê các module đang chạy trên một máy chủ, kèm `stability` của

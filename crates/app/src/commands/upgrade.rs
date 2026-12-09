@@ -87,6 +87,12 @@ pub struct Arguments {
     /// of the database, a snapshot of the volume).
     #[arg(long)]
     no_backup: bool,
+    /// Back up even when a database has tables that hold rows but belong to no module of this
+    /// program (a module removed from the build, a table made by hand): they are left out of the
+    /// backup and listed in its `backup.json`. Without it such tables stop the upgrade before
+    /// anything is migrated (`--dry-run` shows it for the main database).
+    #[arg(long, conflicts_with = "no_backup")]
+    leave_out_unowned: bool,
     /// Confirm that a manual step of the upgrade is done (repeat for each); the command lists the
     /// steps it needs and refuses until each is confirmed.
     #[arg(long = "confirm", value_name = "ID")]
@@ -288,6 +294,7 @@ pub(crate) async fn execute_with(
     let outcome = match autoxide_host::tenancy::placements(&settings.modules, &registry) {
         Ok(placements) => {
             let context = Context {
+                modules: &settings.modules,
                 releases: &releases,
                 migrator: &migrator.keyed_on(&database),
                 database: &database,
@@ -326,6 +333,7 @@ pub(crate) async fn execute_with(
 }
 
 struct Context<'a> {
+    modules: &'a autoxide_kernel::unstable::module::Modules,
     releases: &'a MigrationReleases,
     migrator: &'a Migrator,
     database: &'a Database,
@@ -438,6 +446,22 @@ async fn locked(
             }
         }
     }
+    // Bảng không thuộc module nào sẽ làm bản sao lưu dừng: báo ngay, kể cả khi `--dry-run` (database chính; placement
+    // thì lúc sao lưu thật).
+    if mode == Some(BackupMode::Now)
+        && has_work
+        && !arguments.leave_out_unowned
+        && let Some(problem) =
+            super::backup::unowned_problem(context.modules, context.database).await?
+    {
+        return Ok(Report::refused(
+            from,
+            format!(
+                "{problem}; run again with `--leave-out-unowned` to back up without them, or with \
+                 `--no-backup` when you have another way back"
+            ),
+        ));
+    }
     if arguments.dry_run {
         return Ok(report);
     }
@@ -459,9 +483,18 @@ async fn locked(
             .filter(|entry| entry.pending > 0 || entry.error.is_some())
             .map(|entry| entry.name.clone())
             .collect();
-        if let Err(error) =
-            super::backup::run_backup_of(reload()?, directory.clone(), context.multi, Some(&behind))
-                .await
+        if let Err(error) = super::backup::run_backup_of(
+            reload()?,
+            directory.clone(),
+            context.multi,
+            Some(&behind),
+            if arguments.leave_out_unowned {
+                autoxide_host::backup::UnownedTables::LeaveOut
+            } else {
+                autoxide_host::backup::UnownedTables::Refuse
+            },
+        )
+        .await
         {
             return Ok(Report {
                 outcome: Outcome::Refused,

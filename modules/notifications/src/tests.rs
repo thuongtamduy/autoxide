@@ -605,3 +605,41 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
     .await
     .unwrap();
 }
+
+const TEXTED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::Sms],
+    template("shop.texted", "Code", "Your code is {code}.", "Code {code}"),
+);
+
+/// Máy chủ không có bên gửi của kênh (không module nào công bố `SmsSender`): kênh tắt — tin được ghi `skipped`
+/// với lý do `channel_disabled`, báo trong `skipped` của kết quả, không lỗi và không thử gửi.
+#[tokio::test]
+async fn kenh_khong_co_ben_gui_thi_tat() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("admin", 1, ADMIN_PERMISSIONS)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let notifier = app.api::<dyn Notifier>().unwrap();
+        notifier.declare(TEXTED).unwrap();
+        let notification = Notification::new(
+            TEXTED.key(),
+            Recipient::Phone("+84912345678".to_owned()),
+            json!({"code": "123456"}),
+            "texted-1",
+        );
+        let outcome = notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
+        assert!(outcome.message_ids.is_empty(), "{outcome:?}");
+        assert_eq!(outcome.skipped.len(), 1, "{outcome:?}");
+        assert_eq!(outcome.skipped[0].channel, Channel::Sms);
+        assert_eq!(outcome.skipped[0].reason, SkipReason::ChannelDisabled);
+        run_jobs(&app).await;
+        let sent = statuses(&app, "texted-1").await;
+        assert_eq!(sent["sms"], ("skipped".to_owned(), "channel_disabled".to_owned()));
+    })
+    .await
+    .unwrap();
+}

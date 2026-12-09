@@ -447,6 +447,13 @@ migrations, so `restore` cannot tell whether it holds data of a module this buil
 those with a build that has every module the source had. Do not add files to a backup directory
 (`restore` counts the files under `files/`, so even a `.DS_Store` makes it refuse). The backup holds the modules that are turned on: if
 a module that is turned off still has data, the command stops and says which setting turns it on.
+Tables that hold rows but belong to no module of this build (a module removed from it, a table made by
+hand) stop it too, listed by name: install the build that has their module, drop the tables if their
+data is not needed, or run `autoxide backup --leave-out-unowned` (or `autoxide upgrade --leave-out-unowned`) to back up without them (`backup.json`
+then lists them under `left_out`, and `restore` reminds you). Scheduled backups leave such tables out
+and log a warning; `autoxide doctor` and `autoxide upgrade --dry-run` report such tables ahead. Tenant settings of a removed module stay in the database (secrets included); list
+them with `autoxide tenant settings prune --dry-run` (`autoxide doctor` warns about them too) and
+remove them without `--dry-run`.
 Keep
 `AUTOXIDE_SECRET_KEY` in a safe place apart from the backups: without it, the encrypted secrets in
 a backup cannot be read.
@@ -790,15 +797,16 @@ tenant. When another proxy in front rewrites `Host`, it must send the visitor's 
 certificate. Verifying, removing a domain or suspending its tenant reaches every server within
 `AUTOXIDE_TENANCY_CACHE_SECONDS` (default `10`).
 
-## Accounts of a tenant: staff, customers, delegation
+## Accounts of a tenant: staff, end users, delegation
 
 Each tenant has two kinds of accounts. **Staff** (`realm: staff`, the default) work with roles and
-permissions. **Customers** (`realm: customer`) are the accounts of the tenant's shop: they sign in,
-have no permission, and are separate from staff even with the same email. Customers register with
-`POST /api/v1/auth/registrations` and sign in with `POST /api/v1/auth/login`, both with
-`"realm": "customer"`; a tenant closes customer sign-up with the organization setting
-`auth.customer_registration` (`false`). Staff manage them with `GET /api/v1/auth/customers` and
-`PATCH /api/v1/auth/customers/{id}` (permissions `auth.customers.read`, `auth.customers.manage`).
+permissions. **End users** (`realm: end_user`) are the tenant's own users — the people the tenant
+serves through your product (B2B2C): they sign in, have no permission, and are separate from staff
+even with the same email. End users register with `POST /api/v1/auth/registrations` and sign in with
+`POST /api/v1/auth/login`, both with `"realm": "end_user"`; a tenant closes end-user sign-up with the
+organization setting `auth.end_user_registration` (`false`). Staff manage them with
+`GET /api/v1/auth/end-users` and `PATCH /api/v1/auth/end-users/{id}` (permissions
+`auth.end_users.read`, `auth.end_users.manage`).
 
 **Sign-in policy per tenant.** Organization settings at a tenant's root unit (`PUT
 /api/v1/organizations/units/{id}/settings/{key}`) let a tenant decide for itself, within the server's

@@ -1702,7 +1702,7 @@
       "description": "Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again. A default role must be one you could give yourself (`auth.role_beyond_you`).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A new sign-in provider. `realm` is `staff` (default) or `customer`.",
+        "description": "A new sign-in provider. `realm` is `staff` (default) or `end_user`.",
         "properties": {
           "allow_signup": {
             "description": "Let someone without an account get one by signing in (still needs registration open, or\n`default_role_id`). Default `false`.",
@@ -1767,10 +1767,10 @@
             "type": "string"
           },
           "realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           },
@@ -1807,10 +1807,10 @@
       "output_schema": {
         "$defs": {
           "Realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           }
@@ -1883,7 +1883,7 @@
               },
               "realm": {
                 "$ref": "#/$defs/Realm",
-                "description": "`staff` or `customer`: which accounts sign in with it."
+                "description": "`staff` or `end_user`: which accounts sign in with it."
               },
               "redirect_uris": {
                 "description": "Pages of the interface the provider may send the browser back to.",
@@ -3611,7 +3611,7 @@
               },
               "realm": {
                 "$ref": "#/$defs/Realm",
-                "description": "`staff` or `customer`: which accounts sign in with it."
+                "description": "`staff` or `end_user`: which accounts sign in with it."
               },
               "redirect_uris": {
                 "description": "Pages of the interface the provider may send the browser back to.",
@@ -3650,10 +3650,10 @@
             "type": "object"
           },
           "Realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           }
@@ -5609,10 +5609,10 @@
       "output_schema": {
         "$defs": {
           "Realm": {
-            "description": "The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of\none tenant's shop, without permissions).",
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
             "enum": [
               "staff",
-              "customer"
+              "end_user"
             ],
             "type": "string"
           }
@@ -5685,7 +5685,7 @@
               },
               "realm": {
                 "$ref": "#/$defs/Realm",
-                "description": "`staff` or `customer`: which accounts sign in with it."
+                "description": "`staff` or `end_user`: which accounts sign in with it."
               },
               "redirect_uris": {
                 "description": "Pages of the interface the provider may send the browser back to.",
@@ -6055,6 +6055,211 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Cancel an upload session that is not completed; the parts received are removed. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload session to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.cancel_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Cancel upload session"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Complete an upload session once every part arrived: the server puts the parts together into one file in the background and answers with the session (`status` `completing`). Call `files.get_upload_session` until `status` is `completed` (the file is `file_id`), `pending` with `error` (fix the parts, complete again) or `failed`. Calling it again does not start it twice. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload session to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.complete_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An upload session: where an upload in parts stands.",
+            "properties": {
+              "content_type": {
+                "description": "Media type of the file it becomes.",
+                "example": "video/mp4",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The file the session became once completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the session.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "video.mp4",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1.",
+                "example": 88,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes; the last part holds the rest.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_bytes": {
+                "description": "Bytes received so far.",
+                "example": 335544320,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_parts": {
+                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
+                "example": 40,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the whole file in bytes.",
+                "example": 734003200,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "example": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "received_parts",
+              "received_bytes",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Complete upload session"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": false,
         "open_world": false,
@@ -6412,6 +6617,154 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "See how far an upload session got: `received_parts` of `part_count`, `received_bytes`, `status` and `expires_at`. Your own sessions need `files.upload`; anyone's need `files.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload session to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.get_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An upload session: where an upload in parts stands.",
+            "properties": {
+              "content_type": {
+                "description": "Media type of the file it becomes.",
+                "example": "video/mp4",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The file the session became once completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the session.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "video.mp4",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1.",
+                "example": 88,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes; the last part holds the rest.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_bytes": {
+                "description": "Bytes received so far.",
+                "example": 335544320,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_parts": {
+                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
+                "example": 40,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the whole file in bytes.",
+                "example": 734003200,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "example": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "received_parts",
+              "received_bytes",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Get upload session"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -6573,6 +6926,161 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the parts an upload session received, in part order; a number missing from the list still has to be sent. Follow `pagination.next_cursor` for more. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The parts of an upload session to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of parts received) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the upload session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (part order, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_upload_parts",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "UploadPartResponse": {
+            "description": "A part received.",
+            "properties": {
+              "number": {
+                "description": "Number of the part, from 1.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_at": {
+                "description": "When it was received.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "SHA-256 of the part, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "number",
+              "size",
+              "sha256",
+              "received_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/UploadPartResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List upload parts"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
@@ -6687,6 +7195,184 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Start uploading a file in parts (works whether files are stored on disk or on S3): give its name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts travel as base64) and the SHA-256 of the whole file. Then send every part with `files.upload_part` and finish with `files.complete_upload_session`. The tenant's storage quota holds the whole size from now on.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file to upload in parts.",
+        "properties": {
+          "content_type": {
+            "description": "Media type of the file.",
+            "example": "video/mp4",
+            "type": "string"
+          },
+          "name": {
+            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
+            "example": "video.mp4",
+            "type": "string"
+          },
+          "part_size": {
+            "description": "Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more\nwhen the file would have over 10000 parts).",
+            "example": 8388608,
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sha256": {
+            "description": "SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "Exact size of the whole file in bytes.",
+            "example": 734003200,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "content_type",
+          "size"
+        ],
+        "type": "object"
+      },
+      "name": "files.start_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An upload session: where an upload in parts stands.",
+            "properties": {
+              "content_type": {
+                "description": "Media type of the file it becomes.",
+                "example": "video/mp4",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The file the session became once completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the session.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "video.mp4",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1.",
+                "example": 88,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes; the last part holds the rest.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_bytes": {
+                "description": "Bytes received so far.",
+                "example": 335544320,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_parts": {
+                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
+                "example": 40,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the whole file in bytes.",
+                "example": 734003200,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "example": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "received_parts",
+              "received_bytes",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload"
+      ],
+      "stability": "official",
+      "title": "Start upload session"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Upload a small file, its content base64-encoded (the size and type limits of the server apply). Upload large files with `POST /api/v1/files`.",
       "input_schema": {
         "additionalProperties": false,
@@ -6777,6 +7463,101 @@
       ],
       "stability": "official",
       "title": "Upload file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Send one part of an upload session, base64-encoded, with the SHA-256 of its bytes. Every part but the last is exactly `part_size` bytes. Sending a part again replaces it. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One part to send.",
+        "properties": {
+          "content_base64": {
+            "description": "The bytes of the part, base64-encoded (standard alphabet, with padding).",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the upload session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "description": "Number of the part, from 1 to `part_count`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "SHA-256 of the part's bytes, as 64 hex digits.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "sha256",
+          "content_base64"
+        ],
+        "type": "object"
+      },
+      "name": "files.upload_part",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A part received.",
+            "properties": {
+              "number": {
+                "description": "Number of the part, from 1.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_at": {
+                "description": "When it was received.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "SHA-256 of the part, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "number",
+              "size",
+              "sha256",
+              "received_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Upload part"
     },
     {
       "annotations": {
@@ -9387,250 +10168,6 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the custom fields this tenant added to record types you may read (key, type, labels, options, whether lists filter on it with `cf.<key>=`). Write their values in a record's `custom_fields`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which custom fields to list.",
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "The `next_cursor` of the previous page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`asc` (by position, the default) or `desc`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "target": {
-            "description": "Only the fields of this record type, e.g. `content.entry`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_custom_fields",
-      "output_schema": {
-        "$defs": {
-          "CustomFieldView": {
-            "description": "A custom field of the tenant.",
-            "properties": {
-              "active": {
-                "type": "boolean"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "data_type": {
-                "description": "`text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,\n`options`, `url`, `email`, `phone`, `media` or `reference`.",
-                "type": "string"
-              },
-              "default": {
-                "description": "Any JSON value of the field's type."
-              },
-              "filterable": {
-                "description": "Lists filter on it (`cf.<key>=`).",
-                "type": "boolean"
-              },
-              "help": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Help texts by language.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "key": {
-                "description": "`snake_case`, never changes: the key in the records' `custom_fields`.",
-                "type": "string"
-              },
-              "labels": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Labels by language.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "max": {
-                "description": "Longest text, largest number (or date).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "min": {
-                "description": "Shortest text, smallest number (or date as `YYYY-MM-DD`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "options": {
-                "description": "Allowed values of `option` / `options`.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "personal_data": {
-                "description": "Personal data: goes into personal-data exports and erasure.",
-                "type": "boolean"
-              },
-              "position": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "reference_kind": {
-                "description": "With `reference`: the record type it points to.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "scale": {
-                "description": "Digits after the decimal point of `decimal` (0 to 6).",
-                "format": "int32",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "target": {
-                "description": "The record type, e.g. `content.entry`.",
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "visibility": {
-                "description": "`internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it).",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "target",
-              "key",
-              "data_type",
-              "labels",
-              "help",
-              "required",
-              "options",
-              "visibility",
-              "filterable",
-              "personal_data",
-              "position",
-              "active",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          },
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/CustomFieldView"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [],
-      "stability": "official",
-      "title": "List custom fields"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
       "description": "List the current tenant's own domains, newest first, with their status (`pending`, `verified`, `failed`) and the DNS TXT record that verifies each.",
       "input_schema": {
         "additionalProperties": false,
@@ -10476,147 +11013,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the kinds of records that can be promoted from a sandbox to your tenant.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which page of promotable kinds.",
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "The `next_cursor` of the previous page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`asc` (by kind, the default) or `desc`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_promotable",
-      "output_schema": {
-        "$defs": {
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          },
-          "PromotableKind": {
-            "description": "A kind of record that can be promoted from a sandbox to the real tenant.",
-            "properties": {
-              "description": {
-                "type": "string"
-              },
-              "kind": {
-                "description": "`<module>.<kind>`, e.g. `content.page`.",
-                "example": "content.page",
-                "type": "string"
-              },
-              "module": {
-                "description": "The module that owns it.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "module",
-              "description"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/PromotableKind"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.read"
-      ],
-      "stability": "official",
-      "title": "List promotable"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Inside a sandbox: list what it kept instead of sending out — simulated partner calls (payments, e-invoices, identity checks), SMS, Zalo and push messages, mail to people who cannot enter the sandbox and webhooks to URLs not allowed. Newest first.",
+      "description": "Inside a sandbox: list what it kept instead of sending out — simulated SMS and push messages, mail to people who cannot enter the sandbox and webhooks to URLs not allowed. Newest first.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which kept messages of the current sandbox to list.",
         "properties": {
           "channel": {
-            "description": "Only this channel: `partner`, `sms`, `zns`, `push`, `mail` or `webhook`.",
+            "description": "Only this channel: `sms`, `push`, `mail` or `webhook`.",
             "type": [
               "string",
               "null"
@@ -10692,13 +11095,13 @@
             "type": "object"
           },
           "SandboxMessage": {
-            "description": "Something the sandbox would have sent out and kept instead: a partner call (payment, payout,\ne-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who\nis not staff of the tenant, or a webhook to a URL not allowed.",
+            "description": "Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to\nsomeone who is not staff of the tenant, or a webhook to a URL not allowed.",
             "properties": {
               "body": {
                 "description": "Details of the call (amounts, text, payload)."
               },
               "channel": {
-                "description": "`partner`, `sms`, `zns`, `push`, `mail` or `webhook`.",
+                "description": "`sms`, `push`, `mail` or `webhook`.",
                 "example": "mail",
                 "type": "string"
               },
@@ -10711,7 +11114,7 @@
                 "type": "string"
               },
               "provider": {
-                "description": "The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`.",
+                "description": "The partner or module, e.g. `smtp`, `webhooks`.",
                 "type": "string"
               },
               "reason": {
@@ -12286,133 +12689,6 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": true,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Promote records tried in a sandbox to your tenant as drafts (nothing is published or enabled; what is live is never overwritten). Call it in the real tenant. Each record gets `created_draft`, `updated_draft`, `unchanged` or `conflict`.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Records of a sandbox to promote.",
-        "properties": {
-          "id": {
-            "description": "Id of the sandbox.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "items": {
-            "description": "1 to 100 records of the sandbox, each `<kind>:<id>` with a kind from\n`kernel.list_promotable`, e.g. `content.page:0190…`.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "items"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.promote_sandbox",
-      "output_schema": {
-        "$defs": {
-          "PromoteConflict": {
-            "description": "Why a record could not be promoted.",
-            "properties": {
-              "field": {
-                "description": "The field that clashes, e.g. `slug`.",
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "field",
-              "message"
-            ],
-            "type": "object"
-          },
-          "PromoteOutcome": {
-            "description": "Outcome of one promoted record.",
-            "properties": {
-              "conflict": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PromoteConflict",
-                    "description": "Why it was not promoted, on `conflict`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "id": {
-                "description": "Id of the record in the sandbox.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "type": "string"
-              },
-              "outcome": {
-                "description": "`created_draft` (a new draft in the real tenant), `updated_draft` (the draft or pending\nchange of the record in the real tenant was replaced; what is live is untouched),\n`unchanged` (already promoted with the same content) or `conflict` (a name, path or code\nis taken in the real tenant; see `conflict`).",
-                "example": "created_draft",
-                "type": "string"
-              },
-              "target_id": {
-                "description": "The record in the real tenant; `null` on `conflict`.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "id",
-              "outcome"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled\nin the real tenant: people there publish the drafts themselves.",
-            "properties": {
-              "items": {
-                "items": {
-                  "$ref": "#/$defs/PromoteOutcome"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "items"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.manage"
-      ],
-      "stability": "official",
-      "title": "Promote sandbox"
-    },
-    {
-      "annotations": {
-        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": true,
@@ -13316,7 +13592,6 @@
             "enum": [
               "email",
               "sms",
-              "zns",
               "web_push",
               "in_app",
               "mobile_push"
@@ -13512,7 +13787,7 @@
                 "type": "string"
               },
               "error_code": {
-                "description": "Why it failed (error code of the provider, `zns_template_missing`…).",
+                "description": "Why it failed (error code of the provider…).",
                 "type": [
                   "string",
                   "null"
@@ -13546,11 +13821,11 @@
                 ]
               },
               "skip_reason": {
-                "description": "Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.",
+                "description": "Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and\n`channel_removed`); empty otherwise.",
                 "type": "string"
               },
               "status": {
-                "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending, or `skip_reason` `category_removed`: an advertising message still waiting when the server\nstopped sending advertising).",
+                "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending, or `skip_reason` `category_removed`: an advertising message still waiting when the server\nstopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).",
                 "type": "string"
               },
               "user_id": {
@@ -14227,7 +14502,6 @@
             "enum": [
               "email",
               "sms",
-              "zns",
               "web_push",
               "in_app",
               "mobile_push"
@@ -14464,19 +14738,12 @@
             "type": "string"
           },
           "short": {
-            "description": "SMS, ZNS and push text.",
+            "description": "SMS and push text.",
             "type": "string"
           },
           "subject": {
             "description": "Email subject, push and inbox title.",
             "type": "string"
-          },
-          "zns_template_id": {
-            "description": "Approved Zalo ZNS template id.",
-            "type": [
-              "string",
-              "null"
-            ]
           }
         },
         "required": [
@@ -14519,12 +14786,6 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
-              },
-              "zns_template_id": {
-                "type": [
-                  "string",
-                  "null"
-                ]
               }
             },
             "required": [

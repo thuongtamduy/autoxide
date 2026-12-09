@@ -179,8 +179,7 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
                 "demo.greeting",
                 "kernel.business_model",
                 "kernel.public_url",
-                "kernel.sandbox.webhook_urls",
-                "kernel.tags.restricted"
+                "kernel.sandbox.webhook_urls"
             ]
         );
         assert_eq!(list["data"][1]["value"], "Xin chào");
@@ -364,7 +363,6 @@ async fn doi_ten_cau_hinh_chi_doc_ten_moi() {
                 ("kernel.business_model", &Value::Null),
                 ("kernel.public_url", &Value::Null),
                 ("kernel.sandbox.webhook_urls", &Value::Null),
-                ("kernel.tags.restricted", &Value::Null),
             ]
         );
         let (status, none) =
@@ -461,7 +459,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         assert_eq!(names, ["demo.connection.partner.account", "demo.connection.partner.key"]);
         assert_eq!(only[0]["value"], "acct-1");
         let all = client.call_tool(tool("kernel.list_settings", json!({}))).await.unwrap();
-        assert_eq!(all.structured_content.unwrap()["data"].as_array().unwrap().len(), 7);
+        assert_eq!(all.structured_content.unwrap()["data"].as_array().unwrap().len(), 6);
 
         // Tool và REST cùng tham số trang: cùng trang, cùng con trỏ; theo `next_cursor` tới hết, theo tên.
         let rest = app
@@ -479,7 +477,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         let first = first.structured_content.unwrap();
         assert_eq!(first["data"], rest["data"]);
         assert_eq!(first["pagination"], rest["pagination"]);
-        assert_eq!(first["pagination"]["total"], 7);
+        assert_eq!(first["pagination"]["total"], 6);
         let mut names: Vec<String> = Vec::new();
         let mut page = first;
         loop {
@@ -499,7 +497,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
                 .unwrap();
             page = next.structured_content.unwrap();
         }
-        assert_eq!(names.len(), 7);
+        assert_eq!(names.len(), 6);
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);

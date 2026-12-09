@@ -18,6 +18,7 @@ mod migration;
 mod permissions;
 mod processors;
 mod service;
+mod sessions;
 mod store;
 mod tools;
 mod uploads;
@@ -58,6 +59,9 @@ impl Module for FilesModule {
         // `configure`, nên giới hạn lấy được từ cấu hình).
         let max = self.config.as_ref().map_or(0, |config| config.limits.max_bytes);
         let bytes = usize::try_from(max).unwrap_or(usize::MAX);
+        // Một phần của upload session nhận tới cỡ phần lớn nhất của cấu hình.
+        let part = self.config.as_ref().map_or(0, |config| config.sessions.part_max_bytes);
+        let part = usize::try_from(part).unwrap_or(usize::MAX);
         let day = std::time::Duration::from_secs(24 * 3600);
         let hour = std::time::Duration::from_secs(3600);
         Manifest::new(
@@ -68,13 +72,21 @@ impl Module for FilesModule {
         .always_enabled()
         .limits([service::STORAGE_LIMIT])
         .migrations(migration::all)
-        .records([RecordInfo::of::<entity::FileRow>()])
+        .records([
+            RecordInfo::of::<entity::FileRow>(),
+            RecordInfo::of::<entity::SessionRow>(),
+            RecordInfo::of::<entity::PartRow>(),
+        ])
         // Tách / gộp khách (bước 38): file không gắn nút, ở lại khách nguồn
         // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
-        .relocation(Relocation::new().stay(&["files_file"]).ephemeral(&["files_uploads"]))
+        .relocation(Relocation::new().stay(&["files_file"]).ephemeral(&[
+            "files_uploads",
+            "files_upload_sessions",
+            "files_upload_parts",
+        ]))
         .permissions(permissions::all())
         .events(events::all())
-        .body_limits([BodyLimit::post("/", bytes)])
+        .body_limits([BodyLimit::post("/", bytes), BodyLimit::put(sessions::http::PART_PATH, part)])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
@@ -83,6 +95,8 @@ impl Module for FilesModule {
             // Lượt tải thẳng bỏ dở (bước 40 P4): bảng `files_uploads` nằm ở database của từng khách,
             // nên chạy trên mọi database.
             Schedule::new(uploads::PURGE_UPLOADS, uploads::PURGE_UPLOADS, hour),
+            // Upload session bỏ dở: bảng ở database của từng khách, nên chạy trên mọi database.
+            Schedule::new(sessions::PURGE_SESSIONS, sessions::PURGE_SESSIONS, hour),
         ])
     }
 
@@ -120,6 +134,8 @@ impl Module for FilesModule {
         let mut service = FileService::new(storage.clone(), context.kernel()?, config.limits);
         service.entitlements = context.kernel()?;
         service.direct = config.direct;
+        service.sessions = config.sessions;
+        service.jobs = context.kernel()?;
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         let service = Arc::new(service);
         context.contribute::<dyn PersonalData>(service.clone())?;
@@ -139,7 +155,26 @@ impl Module for FilesModule {
         ))?;
         context.job(JobRegistration::new(
             uploads::PURGE_UPLOADS,
-            Arc::new(uploads::PurgeUploads { service: service.clone(), databases }),
+            Arc::new(uploads::PurgeUploads {
+                service: service.clone(),
+                databases: databases.clone(),
+            }),
+        ))?;
+        context.job(JobRegistration::new(
+            sessions::PURGE_SESSIONS,
+            Arc::new(sessions::PurgeSessions { service: service.clone(), databases }),
+        ))?;
+        // Nối hàng GiB có thể lâu: job được chạy tới 6 giờ (worker tự gia hạn giữ job, không ai chạy trùng).
+        context.job(
+            JobRegistration::new(
+                sessions::COMPLETE_SESSION,
+                Arc::new(sessions::CompleteSession { service: service.clone() }),
+            )
+            .timeout(std::time::Duration::from_secs(6 * 3600)),
+        )?;
+        context.job(JobRegistration::new(
+            sessions::REMOVE_PARTS,
+            Arc::new(sessions::RemoveParts { service: service.clone() }),
         ))?;
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
         context.provide::<dyn api::Files>(service)?;

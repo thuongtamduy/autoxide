@@ -52,15 +52,15 @@ pub(crate) const GUARDRAILS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
-pub(crate) const CUSTOMERS_READ: Permission = Permission::new(
-    "auth.customers.read",
-    "See the customer accounts of the tenant's shop (email, name, status), never their passwords.",
+pub(crate) const END_USERS_READ: Permission = Permission::new(
+    "auth.end_users.read",
+    "See the end-user accounts of the tenant (email, name, status), never their passwords.",
 )
 .with_risk(Risk::SensitiveData);
 
-pub(crate) const CUSTOMERS_MANAGE: Permission = Permission::new(
-    "auth.customers.manage",
-    "Rename, disable and enable customer accounts of the tenant's shop.",
+pub(crate) const END_USERS_MANAGE: Permission = Permission::new(
+    "auth.end_users.manage",
+    "Rename, disable and enable end-user accounts of the tenant.",
 );
 
 pub(crate) const INVITATIONS_MANAGE: ScopedPermission = ScopedPermission::new(
@@ -110,7 +110,7 @@ pub(crate) const SUPPORT_ACCESS_MANAGE: Permission = Permission::new(
 pub(crate) const VIEW_AS: Permission = Permission::new(
     "auth.view_as",
     "See the workspace exactly as another user sees it, read-only, to check their permissions and \
-     screens; never act as them. Not for owners (role `admin` at the root unit); a customer must \
+     screens; never act as them. Not for owners (role `admin` at the root unit); an end user must \
      allow it with a code.",
 )
 .with_risk(Risk::SensitiveData);
@@ -173,8 +173,8 @@ pub(crate) fn all() -> Vec<Permission> {
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
         GUARDRAILS_MANAGE,
-        CUSTOMERS_READ,
-        CUSTOMERS_MANAGE,
+        END_USERS_READ,
+        END_USERS_MANAGE,
         DELEGATIONS_READ,
         DELEGATIONS_MANAGE,
         INVITATIONS_MANAGE.permission(),

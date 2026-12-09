@@ -8,12 +8,12 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_testkit::TestDatabase;
 
-use super::{InvitationJob, Invitations, NewInvitation, SEND_INVITATION};
+use super::{Accepter, InvitationJob, Invitations, NewInvitation, SEND_INVITATION};
 use crate::role::RoleInput;
 use crate::testing::{Services, last_token, services, take_jobs};
 use crate::user::NewUser;
 
-fn invitations(services: &Services) -> Invitations {
+pub(crate) fn invitations(services: &Services) -> Invitations {
     Invitations {
         links: Default::default(),
         users: services.users.clone(),
@@ -30,10 +30,11 @@ fn invitations(services: &Services) -> Invitations {
         url: None,
         days: 7,
         entitlements: Default::default(),
+        forms: Default::default(),
     }
 }
 
-async fn role(services: &Services, permissions: &[&str]) -> uuid::Uuid {
+pub(crate) async fn role(services: &Services, permissions: &[&str]) -> uuid::Uuid {
     let input = RoleInput {
         denies: Vec::new(),
         requires_mfa: false,
@@ -46,7 +47,7 @@ async fn role(services: &Services, permissions: &[&str]) -> uuid::Uuid {
 }
 
 /// Quản trị viên thật (lúc nhận lời mời, quyền của người mời được đọc lại từ database).
-async fn admin(services: &Services) -> Principal {
+pub(crate) async fn admin(services: &Services) -> Principal {
     let input = NewUser {
         email: format!("boss-{}@example.com", uuid::Uuid::now_v7()),
         name: "Boss".to_owned(),
@@ -58,7 +59,7 @@ async fn admin(services: &Services) -> Principal {
     services.roles.principal(tenant, boss.id).await.unwrap()
 }
 
-fn invite(email: &str, role: uuid::Uuid) -> NewInvitation {
+pub(crate) fn invite(email: &str, role: uuid::Uuid) -> NewInvitation {
     NewInvitation {
         email: email.to_owned(),
         name: None,
@@ -69,7 +70,7 @@ fn invite(email: &str, role: uuid::Uuid) -> NewInvitation {
 }
 
 /// Chạy job gửi mail mời như worker; trả token trong mail cuối.
-async fn deliver(services: &Services, invitations: &Invitations) -> String {
+pub(crate) async fn deliver(services: &Services, invitations: &Invitations) -> String {
     for payload in take_jobs(services, SEND_INVITATION).await {
         let job: InvitationJob = serde_json::from_str(&payload).unwrap();
         invitations.send(&services.tenant, &job).await.unwrap();
@@ -90,12 +91,14 @@ async fn nhan_loi_moi_chan_mat_khau_da_lo() {
         invitations.create(tenant, Some(&boss), input, Language::En).await.unwrap();
         let token = deliver(&services, &invitations).await;
         let breached = Some("Password123456789".to_owned());
-        let refused = invitations.accept(Some(tenant), &token, None, breached, None, None).await;
+        let refused =
+            invitations.accept(Some(tenant), &token, None, breached, Accepter::default()).await;
         let error = refused.err().unwrap();
         assert_eq!(error.code(), "validation_failed");
         assert_eq!(error.fields()[0].code, crate::password::COMMON_PASSWORD);
         let good = Some("a long and unusual passphrase".to_owned());
-        let accepted = invitations.accept(Some(tenant), &token, None, good, None, None).await;
+        let accepted =
+            invitations.accept(Some(tenant), &token, None, good, Accepter::default()).await;
         assert!(accepted.unwrap().tokens.is_some());
     })
     .await
@@ -119,7 +122,10 @@ async fn chap_nhan_loi_moi_dong_thoi() {
             let (invitations, tenant, token) =
                 (invitations.clone(), services.tenant.clone(), token.clone());
             tasks.push(tokio::spawn(async move {
-                invitations.accept(Some(&tenant), &token, None, None, None, None).await.ok()
+                invitations
+                    .accept(Some(&tenant), &token, None, None, Accepter::default())
+                    .await
+                    .ok()
             }));
         }
         let mut accepted = Vec::new();
@@ -156,7 +162,7 @@ async fn thu_hoi_dong_thoi_voi_nhan_loi_moi() {
                 .unwrap();
             let token = deliver(&services, &invitations).await;
             let (accepted, revoked) = tokio::join!(
-                invitations.accept(Some(tenant), &token, None, None, None, None),
+                invitations.accept(Some(tenant), &token, None, None, Accepter::default()),
                 invitations.revoke(tenant, &boss, row.id),
             );
             match (accepted, revoked) {
@@ -191,11 +197,11 @@ async fn loi_moi_het_han_thu_hoi_gui_lai() {
         invitations.resend(tenant, &boss, row.id, Language::En).await.unwrap();
         let second = deliver(&services, &invitations).await;
         assert_ne!(first, second);
-        let old = invitations.accept(Some(tenant), &first, None, None, None, None).await;
+        let old = invitations.accept(Some(tenant), &first, None, None, Accepter::default()).await;
         assert_eq!(old.err().unwrap().code(), "auth.invitation_invalid", "gửi lại thu hồi link cũ");
         let revoked = invitations.revoke(tenant, &boss, row.id).await.unwrap();
         assert_eq!(revoked.status, "revoked");
-        let late = invitations.accept(Some(tenant), &second, None, None, None, None).await;
+        let late = invitations.accept(Some(tenant), &second, None, None, Accepter::default()).await;
         assert_eq!(late.err().unwrap().code(), "auth.invitation_invalid");
         let resend = invitations.resend(tenant, &boss, row.id, Language::En).await;
         assert_eq!(resend.unwrap_err().code(), "auth.invitation_not_pending");
@@ -218,7 +224,8 @@ async fn loi_moi_het_han_thu_hoi_gui_lai() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        let expired = invitations.accept(Some(tenant), &token, None, None, None, None).await;
+        let expired =
+            invitations.accept(Some(tenant), &token, None, None, Accepter::default()).await;
         assert_eq!(expired.err().unwrap().code(), "auth.invitation_invalid");
     })
     .await
@@ -249,15 +256,31 @@ async fn nguoi_moi_khong_cap_duoc_quyen_minh_khong_co() {
         let existing = invite("dan@example.com", powerful);
         invitations.create(tenant, Some(&boss), existing, Language::En).await.unwrap();
         let token = deliver(&services, &invitations).await;
-        let anonymous = invitations.accept(Some(tenant), &token, None, None, None, None).await;
+        let anonymous =
+            invitations.accept(Some(tenant), &token, None, None, Accepter::default()).await;
         assert_eq!(anonymous.err().unwrap().code(), "auth.invitation_sign_in_required");
         let stranger = Principal::new(uuid::Uuid::now_v7(), []).in_tenant(tenant.id());
-        let wrong =
-            invitations.accept(Some(tenant), &token, None, None, Some(&stranger), None).await;
+        let wrong = invitations
+            .accept(
+                Some(tenant),
+                &token,
+                None,
+                None,
+                Accepter { principal: Some(&stranger), ..Default::default() },
+            )
+            .await;
         assert_eq!(wrong.err().unwrap().code(), "auth.invitation_email_mismatch");
         let me = Principal::new(dan.id, []).in_tenant(tenant.id());
-        let accepted =
-            invitations.accept(Some(tenant), &token, None, None, Some(&me), None).await.unwrap();
+        let accepted = invitations
+            .accept(
+                Some(tenant),
+                &token,
+                None,
+                None,
+                Accepter { principal: Some(&me), ..Default::default() },
+            )
+            .await
+            .unwrap();
         assert!(accepted.tokens.is_none(), "tài khoản có sẵn: không mở phiên mới");
         assert!(
             services.roles.principal(tenant, dan.id).await.unwrap().allows("auth.users.manage")
@@ -329,8 +352,10 @@ async fn nguoi_moi_o_nhanh_khong_cap_duoc_role_ca_khach() {
             .await
             .unwrap();
         let token = deliver(&services, &invitations).await;
-        let accepted =
-            invitations.accept(Some(tenant), &token, None, None, None, None).await.unwrap();
+        let accepted = invitations
+            .accept(Some(tenant), &token, None, None, Accepter::default())
+            .await
+            .unwrap();
         let joined = services.roles.principal(tenant, accepted.user_id).await.unwrap();
         assert!(joined.allows("notes.read"));
     })
@@ -372,7 +397,8 @@ async fn nhan_loi_moi_kiem_lai_quyen_nguoi_moi() {
             .unwrap();
         let token = deliver(&services, &invitations).await;
         services.roles.set_memberships(tenant, &boss, hr.id, Vec::new()).await.unwrap();
-        let refused = invitations.accept(Some(tenant), &token, None, None, None, None).await;
+        let refused =
+            invitations.accept(Some(tenant), &token, None, None, Accepter::default()).await;
         assert_eq!(refused.err().unwrap().code(), "auth.invitation_invalid");
         assert!(
             services.users.find_by_email(tenant, "late@example.com").await.unwrap().is_none(),
@@ -426,8 +452,10 @@ async fn loi_moi_che_email_va_ten_mac_dinh_khong_la_email() {
 
         // Nhận lời mời không nêu tên: tên hiển thị là phần trước `@`, không phải email đầy đủ.
         let good = Some("a long and unusual passphrase".to_owned());
-        let accepted =
-            invitations.accept(Some(tenant), &token, None, good, None, None).await.unwrap();
+        let accepted = invitations
+            .accept(Some(tenant), &token, None, good, Accepter::default())
+            .await
+            .unwrap();
         let user = services.users.get(tenant, accepted.user_id).await.unwrap().unwrap();
         assert_eq!(user.email, made.email);
         assert_eq!(user.name, "grace.hopper");

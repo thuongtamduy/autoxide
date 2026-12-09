@@ -126,7 +126,7 @@ fn pair_key(email: &str, ip: Option<IpAddr>) -> String {
 }
 
 /// Khoá đếm lần sai của một tài khoản đã biết (mật khẩu hiện tại, mã MFA): theo ID, không theo
-/// email — không ghi email thô làm khoá, và người mua chỉ có số điện thoại (email rỗng) không dùng
+/// email — không ghi email thô làm khoá, và người dùng cuối chỉ có số điện thoại (email rỗng) không dùng
 /// chung một bộ đếm.
 pub(super) fn account_key(user_id: uuid::Uuid) -> String {
     format!("account:{user_id}")
@@ -137,9 +137,9 @@ pub(super) fn account_key(user_id: uuid::Uuid) -> String {
 pub(super) fn throttle_key(realm: autoxide_kernel::access::Realm, email: &str) -> String {
     let email = autoxide_kernel::unstable::email::normalize(email);
     match realm {
-        // Tiền tố theo loại tài khoản cho cả hai: "email" `customer:…` của nhân sự không trùng bộ đếm của người mua.
+        // Tiền tố theo loại tài khoản cho cả hai: "email" `end_user:…` của nhân sự không trùng bộ đếm của người dùng cuối.
         autoxide_kernel::access::Realm::Staff => format!("staff:{email}"),
-        autoxide_kernel::access::Realm::Customer => format!("customer:{email}"),
+        autoxide_kernel::access::Realm::EndUser => format!("end_user:{email}"),
     }
 }
 

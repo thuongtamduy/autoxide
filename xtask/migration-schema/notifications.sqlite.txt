@@ -261,9 +261,9 @@
     column body_text text NOT NULL
     column body_html text NULL
     column short varchar(500) NOT NULL
-    column zns_template_id varchar(64) NULL
     column updated_by uuid_text NULL
     column updated_at timestamp_with_timezone_text NOT NULL
+    column zns_template_id varchar(64) NULL
     UNIQUE index (auto) (tenant_id, kind, channel, locale)
 + table notifications_template_live
     column tenant_id uuid_text NOT NULL
@@ -285,9 +285,9 @@
     column body_text text NOT NULL
     column body_html text NULL
     column short varchar(500) NOT NULL
-    column zns_template_id varchar(64) NULL
     column published_by uuid_text NULL
     column published_at timestamp_with_timezone_text NOT NULL
+    column zns_template_id varchar(64) NULL
     UNIQUE index (auto) (id)
     UNIQUE index notifications_template_versions_key_idx (tenant_id, kind, channel, locale, version)
 
@@ -451,3 +451,32 @@
     index notifications_messages_status_idx (tenant_id, status)
     index notifications_messages_user_idx (tenant_id, user_id, id)
 - table notifications_invitations
+
+## m0015_drop_zns
+~ table notifications_template_drafts
+    column tenant_id uuid_text NOT NULL
+    column kind varchar(100) NOT NULL
+    column channel varchar(16) NOT NULL
+    column locale varchar(16) NOT NULL
+    column subject varchar(300) NOT NULL
+    column body_text text NOT NULL
+    column body_html text NULL
+    column short varchar(500) NOT NULL
+    column updated_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, kind, channel, locale)
+~ table notifications_template_versions
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column kind varchar(100) NOT NULL
+    column channel varchar(16) NOT NULL
+    column locale varchar(16) NOT NULL
+    column version integer NOT NULL
+    column subject varchar(300) NOT NULL
+    column body_text text NOT NULL
+    column body_html text NULL
+    column short varchar(500) NOT NULL
+    column published_by uuid_text NULL
+    column published_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index notifications_template_versions_key_idx (tenant_id, kind, channel, locale, version)

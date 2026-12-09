@@ -4,7 +4,7 @@ Vietnamese: [`authentication.vi.md`](authentication.vi.md). Examples use `curl` 
 
 ## Sign in
 
-Send the email and password. The answer holds a short-lived **access token** (send it with every request) and a **refresh token** (to get the next pair). An account with two-step sign-in answers `202` with an `mfa_token` instead (and `methods`, `expires_in`); finish with `POST /api/v1/auth/login/mfa` and `{"mfa_token": …, "code": …}`, where `code` is the 6-digit code of the authenticator app or an unused recovery code. The `mfa_token` allows a few tries within `expires_in` seconds and ends when a code is accepted; afterwards it answers `401 auth.invalid_mfa_token` (sign in again). A wrong code answers `401 auth.invalid_mfa_code`. A code that was accepted once cannot be used again within its 30-second window, nor an older one — signing in twice in a row, wait for the next code. (`challenge_id` belongs to signing in with a phone number, below.)
+Send the email and password. The answer holds a short-lived **access token** (send it with every request) and a **refresh token** (to get the next pair). An account with two-step sign-in answers `202` with an `mfa_token` instead (and `methods`, `expires_in`); finish with `POST /api/v1/auth/login/mfa` and `{"mfa_token": …, "code": …}`, where `code` is the 6-digit code of the authenticator app or an unused recovery code. The `mfa_token` allows a few tries within `expires_in` seconds and ends when a code is accepted; afterwards it answers `401 auth.invalid_mfa_token` (sign in again). A wrong code answers `401 auth.invalid_mfa_code`. A code that was accepted once cannot be used again within its 30-second window, nor an older one — signing in twice in a row, wait for the next code.
 
 On a server that hosts several tenants, sign in on the tenant's domain or with the `Autoxide-Tenant` header. The tokens you get name their tenant, so the requests that follow — with the access token, `/refresh`, `/logout`, `/login/mfa`, and the links in password-reset and verification mails — need neither the header nor the domain. Sending a token together with a header (or domain) of another tenant is refused.
 
@@ -25,28 +25,13 @@ curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 
 When the server turns it on (`AUTOXIDE_AUTH_LOGIN_LINK=true`), `POST /api/v1/auth/login/link` with `{"email": …}` sends a one-time sign-in link (valid `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES`, 15 by default). It always answers 202 the same way, whether or not the email has an account. Finish with `POST /api/v1/auth/login/link/confirm` and the `token` from the mail; the answer is the same as `/login` (tokens, or an `mfa_token` when two-step sign-in is on). Send `"bind_device": true` to get a `device_secret` and send it back with the token: the link then works only on this device. Opening a link on an account whose email is not verified yet proves the email is yours: the email becomes verified, and the password, sessions, passkeys, API keys, an unfinished two-step sign-in setup and external sign-ins set before are removed (someone else may have signed up with your email). An account whose second step would be lost is left as it is: with TOTP the link still asks for the code; when a passkey is its only second step for a role requiring two-step sign-in, the link is refused (`auth.login_link_passkey_required`) and you sign in with the passkey.
 
-## Customers: sign in with a phone number
+## Staff and end users
 
-Customer accounts can sign in, or be created, with a code sent by SMS. The core does not send or check
-these codes itself: a module of yours plugs the code service into `auth`
-(`autoxide_auth::api::PhoneCodes`) and sends the SMS through a provider. Until one is plugged in, these
-endpoints answer 503 `auth.phone_sign_in_unavailable`.
+A tenant has two kinds of accounts. **Staff** (`"realm": "staff"`, the default) work with roles and permissions. **End users** (`"realm": "end_user"`) are the people the tenant serves through your product: they sign in, have no permissions, and are separate from staff even with the same email. Send `"realm": "end_user"` to `/registrations`, `/login`, `/password-reset` and `/login/link` to act on an end-user account. A tenant lets end users create their own accounts unless it turns off the organization setting `auth.end_user_registration`; staff with `auth.end_users.read` / `auth.end_users.manage` list and manage them under `/api/v1/auth/end-users`.
 
-1. `POST /api/v1/auth/phone/codes` with `{"phone": "0912345678"}` answers 202 with a `challenge_id`.
-   The answer is the same whether the number has an account or not.
-2. `POST /api/v1/auth/phone/login` with `{"challenge_id": "…", "code": "123456", "name": "Lan"}`.
-   A number that already has a customer account signs in to it (200). A new number creates a customer
-   account without email or password (201) when the tenant lets customers create accounts; `name` is
-   used only then. Both answer with the same tokens as `/login`, or 202 when the account has two-step
-   sign-in on.
+## Spam protection on public forms
 
-Such an account has `email` set to `""` until the customer adds one. To confirm a sensitive change
-(`POST /api/v1/auth/me/reauth`) it uses `"method": "phone_code"` with a fresh `phone_challenge_id`
-and `phone_code` sent to its own number; after that it can add a passkey and sign in with it.
-
-The module that plugs in the codes decides how long a code lives and limits the tries against guessing
-(NIST SP 800-63B-4: short-lived codes, few wrong tries, limits per number and per client). Offer
-customers a second way to sign in (password or passkey) — NIST requires one for SMS codes.
+With `AUTOXIDE_AUTH_ANTISPAM=true` (off by default; `antispam` in `GET /api/v1/kernel/client-config` says which), creating an account, asking for a password reset or a sign-in link, and accepting an invitation without signing in need a **form token**. When the form is shown, get one from `GET /api/v1/antispam/token?scope=…` (`auth:registration`, `auth:password-reset`, `auth:login-link`, `auth:invitation`) and send it as `form_token` with the form. When the server also sets `AUTOXIDE_ANTISPAM_CHALLENGE=altcha`, the token comes with a `challenge`: solve it with the ALTCHA widget and send the solution as `challenge`. A missing, wrong, expired or other form's token answers 400 (`antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`): get a new token and send again. Each token works once — sending it again answers as the first time without doing anything (accepting an invitation answers `auth.form_token_used`) — so fetch a new one for every attempt, also after an answer 422 (a weak password).
 
 ## Refresh before the access token expires
 

@@ -1,9 +1,8 @@
 //! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
 //! [`SampleData`](crate::tenancy::SampleData), `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
-//! [`PersonalData`](crate::privacy::PersonalData), [`DataProcessors`](crate::privacy::DataProcessors), `PostingVerifier` (experimental), `WorkSource`,
-//! `FinderSource`, `SuggestSource`, `SummaryMetric`, `ExportSource`, `BulkAction`, `CodeResolver`, `SetupStep`,
-//! `ConnectionProbe`, `ReferenceSource`.
+//! [`PersonalData`](crate::privacy::PersonalData), [`DataProcessors`](crate::privacy::DataProcessors), `WorkSource`,
+//! `FinderSource`, `SuggestSource`, `ConnectionProbe`.
 
 // Cài đặt: `contribute::<T>` là hàm generic, `T` biết lúc biên dịch. `Arc<T>` được xem như `dyn Any` rồi thử ép
 // về từng `Arc<dyn Trait>` của kernel (`downcast_ref` so `TypeId`, sai kiểu trả `None` — không có gì không an
@@ -34,20 +33,10 @@ impl StartContext<'_> {
         route! {
             dyn crate::privacy::PersonalData => self.personal_data;
             dyn crate::privacy::DataProcessors => self.processors;
-            dyn crate::access::PostingVerifier => self.verification;
             dyn crate::ops::work::WorkSource => self.work;
             dyn crate::ops::find::FinderSource => self.finders;
             dyn crate::ops::suggest::SuggestSource => self.suggestions;
-            dyn crate::ops::summary::SummaryMetric => self.metrics;
-            dyn crate::ops::list_exports::ExportSource => self.exports;
-            dyn crate::ops::bulk::BulkAction => self.bulk;
-            dyn crate::ops::resolve::CodeResolver => self.resolvers;
-            dyn crate::ops::setup::SetupStep => self.setup;
             dyn crate::ops::connections::ConnectionProbe => self.probes;
-        }
-        if let Some(api) = api.downcast_ref::<Arc<dyn crate::ops::usages::ReferenceSource>>() {
-            self.references.register(module, Arc::clone(api));
-            return Some(Ok(()));
         }
         None
     }

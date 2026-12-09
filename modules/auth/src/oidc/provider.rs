@@ -37,7 +37,7 @@ pub(crate) struct ProviderRow {
     /// JSON: mảng tên miền email được phép; `None`: mọi tên miền.
     pub allowed_email_domains: Option<String>,
     pub allow_signup: bool,
-    /// `staff` hay `customer`: loại tài khoản đăng nhập bằng nhà cung cấp này.
+    /// `staff` hay `end_user`: loại tài khoản đăng nhập bằng nhà cung cấp này.
     pub realm: String,
     pub default_org_id: Option<Uuid>,
     pub default_role_id: Option<Uuid>,
@@ -451,7 +451,7 @@ impl ProviderService {
     }
 
     /// Nút và role mặc định cho tài khoản mới: role phải có, nút trong khách, người khai phải có
-    /// mọi permission của role (không tự nâng quyền qua người đăng ký); người mua không có role.
+    /// mọi permission của role (không tự nâng quyền qua người đăng ký); người dùng cuối không có role.
     async fn check_defaults(
         &self,
         tenant: &TenantContext,
@@ -468,11 +468,11 @@ impl ProviderService {
             }
             return Ok(Vec::new());
         };
-        if row.realm() == Realm::Customer {
+        if row.realm() == Realm::EndUser {
             return Ok(vec![FieldError::new(
                 "default_role_id",
                 "invalid",
-                "customer accounts have no roles; leave it out for `realm` `customer`",
+                "end-user accounts have no roles; leave it out for `realm` `end_user`",
             )]);
         }
         let org = row

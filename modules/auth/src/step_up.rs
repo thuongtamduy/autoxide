@@ -31,7 +31,7 @@ pub(crate) const STEP_UP: TenantSetting = TenantSetting::new(
 pub(crate) const STEP_UP_PERMISSIONS: TenantSetting = TenantSetting::new(
     "auth.step_up_permissions",
     "Permissions this workspace also treats as sensitive, comma-separated (e.g. \
-     `customers.export,auth.users.manage`): a signed-in user needs a recent confirmation for them, as \
+     `notes.write,auth.users.manage`): a signed-in user needs a recent confirmation for them, as \
      for deleting for good. Empty (default): only the built-in sensitive permissions.",
 )
 .checked(check_permissions)
@@ -80,7 +80,7 @@ fn parse_permissions(raw: &str) -> Result<Vec<String>, FieldError> {
         return Err(FieldError::new(
             "value",
             "invalid",
-            "must be at most {max} permission names like `customers.export`, comma-separated",
+            "must be at most {max} permission names like `notes.write`, comma-separated",
         )
         .with_param("max", MAX_MARKED));
     }

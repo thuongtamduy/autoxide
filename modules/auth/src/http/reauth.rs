@@ -34,9 +34,6 @@ pub(crate) enum ReauthMethod {
     Passkey,
     /// A mail to your address with the token.
     EmailLink,
-    /// A code sent by SMS to the number you sign in with: `phone_challenge_id` (from
-    /// `POST /api/v1/auth/phone/codes`) and `phone_code`. For accounts without email.
-    PhoneCode,
 }
 
 /// Proof that you are the account owner, for one sensitive change.
@@ -57,11 +54,6 @@ pub(crate) struct ReauthRequest {
     /// With `passkey`: the browser's `AuthenticationResponseJSON`.
     #[schema(value_type = Option<Object>)]
     passkey_credential: Option<serde_json::Value>,
-    /// With `phone_code`.
-    phone_challenge_id: Option<Uuid>,
-    /// With `phone_code`: the 6-digit code from the SMS.
-    #[validate(length(max = 16))]
-    phone_code: Option<String>,
 }
 
 /// A confirmation token.
@@ -105,9 +97,9 @@ fn missing(field: &str) -> Error {
         (status = 202, description = "With `email_link`: the token is on its way to your address.", body = Data<ReauthResponse>),
         (status = 400, description = "The password is wrong; code `auth.wrong_password`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Called with an API key (`auth.session_required`), or, with `phone_code`, sign-in codes of the number are locked after too many wrong codes in a row (error code from the phone code sender).", body = Problem),
-        (status = 422, description = "A field the method needs is missing, or the code or passkey answer is wrong; see `errors`. With `phone_code`, the error code comes from the phone code sender.", body = Problem),
-        (status = 429, description = "Too many wrong attempts for this email (`auth.login_throttled`), or, with `phone_code`, too many wrong codes for this number today (error code from the phone code sender).", body = Problem),
+        (status = 403, description = "Called with an API key; code `auth.session_required`.", body = Problem),
+        (status = 422, description = "A field the method needs is missing, or the code or passkey answer is wrong; see `errors`.", body = Problem),
+        (status = 429, description = "Too many wrong attempts for this email; code `auth.login_throttled`.", body = Problem),
     )
 )]
 async fn reauthenticate(
@@ -131,10 +123,6 @@ async fn reauthenticate(
             credential: input.passkey_credential.unwrap_or_default(),
         }),
         ReauthMethod::EmailLink => Proof::EmailLink,
-        ReauthMethod::PhoneCode => Proof::PhoneCode {
-            challenge_id: input.phone_challenge_id.ok_or_else(|| missing("phone_challenge_id"))?,
-            code: input.phone_code.ok_or_else(|| missing("phone_code"))?,
-        },
     };
     let status = if input.method == ReauthMethod::EmailLink { 202 } else { 200 };
     let by_mail = input.method == ReauthMethod::EmailLink;

@@ -4,11 +4,11 @@
 use autoxide_kernel::unstable::tenancy::OrgSetting;
 use serde_json::Value;
 
-/// Khách cho người mua tự tạo tài khoản (`POST /registrations` với `realm: customer`).
-pub(crate) const CUSTOMER_REGISTRATION: OrgSetting = OrgSetting::new(
-    "auth.customer_registration",
-    "Whether customers can create their own accounts on this tenant's shop \
-     (`POST /api/v1/auth/registrations` with `realm: customer`). Read at the root unit.",
+/// Khách cho người dùng cuối tự tạo tài khoản (`POST /registrations` với `realm: end_user`).
+pub(crate) const END_USER_REGISTRATION: OrgSetting = OrgSetting::new(
+    "auth.end_user_registration",
+    "Whether end users can create their own accounts on this tenant \
+     (`POST /api/v1/auth/registrations` with `realm: end_user`). Read at the root unit.",
 )
 .with_default("true")
 .with_schema(r#"{"type":"boolean"}"#)
@@ -60,7 +60,7 @@ pub(crate) const TOTP_ISSUER: OrgSetting = OrgSetting::new(
 .checked(totp_issuer);
 
 pub(crate) fn all() -> Vec<OrgSetting> {
-    vec![CUSTOMER_REGISTRATION, STAFF_REGISTRATION, PASSWORD_MIN_LENGTH, SESSION_DAYS, TOTP_ISSUER]
+    vec![END_USER_REGISTRATION, STAFF_REGISTRATION, PASSWORD_MIN_LENGTH, SESSION_DAYS, TOTP_ISSUER]
 }
 
 fn password_length(value: &Value) -> Result<Value, String> {

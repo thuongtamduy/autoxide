@@ -167,7 +167,7 @@ them like the rest of the operation:
 | Extension | Meaning | Break |
 | --------- | ------- | ----- |
 | `x-public: true` | Callable without signing in | Removing it |
-| `x-buyers: true` | Callable by a signed-in buyer | Removing it |
+| `x-end-users: true` | Callable by a signed-in end user | Removing it |
 | `x-approval` | An AI agent's call waits for a person's approval | Adding it |
 | `x-idempotency: "required"` | The `Idempotency-Key` header is required | Adding it |
 | `x-stability: "experimental"` | Not covered by this policy | Adding it to a stable operation |
@@ -297,17 +297,16 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and the test kit | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
 | **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
-The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`, `voice`, `sms`, `push`,
-`payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
-`custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
+The unstable tier holds the contracts of provider connectors (`sms`, `push`), features whose shape is still
+settling (`sync`, the operations helpers `find`, `suggest`, `work`, `connections`, `approvals`)
 everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, distribution, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
-and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `accounts`, `identity`, `mail`, `storage`, `provider`,
+and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `accounts`, `mail`, `storage`, `provider`,
 `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
-`numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,
+`task`, `doctor` and the value helpers `template`, `email`,
 `phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`). Of `http`, `access` and `mcp` only the
 parts above are stable: `unstable::http` holds assembling the app (`build`, `Extras`, `AppRouter`, `lint`), cache and
 download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, dual control, the
-`Authenticator` a sign-in module publishes, OAuth access, step-up, sharing and `PostingVerifier`; `unstable::mcp`
+`Authenticator` a sign-in module publishes, OAuth access, step-up and sharing; `unstable::mcp`
 background tools and tool deprecations. Serving the app (`serve`, the health routes) is internal
 (`autoxide_host::http`). The data paths keep their stable part in
 place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`; `Sql`,
@@ -320,7 +319,7 @@ the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declar
 the experimental concepts are declared through `Manifest::unstable`.
 
 Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-`FakeSmsSender` or `FakePaymentGateway`, for the testkit too), then write the `unstable::` path:
+`FakeSmsSender` or `FakeWebPushSender`, for the testkit too), then write the `unstable::` path:
 
 ```toml
 [dependencies]

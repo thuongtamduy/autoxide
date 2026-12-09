@@ -1,7 +1,6 @@
 # Ngoại lệ có chủ đích của luật hình dạng API (`cargo xtask check`, xtask/src/api_shape.rs). Mỗi dòng: `<luật> <METHOD> <đường dẫn> # lý do`. Endpoint mới không thêm
 # dòng ở đây trừ khi có lý do thật; dòng không còn khớp vi phạm nào thì gate nhắc xoá.
 
-api-closed-body POST /api/v1/kernel/custom-fields # thân ghép bằng `#[serde(flatten)]` (FieldSettings đã đóng)
 
 # api-unpaged-list: mọi danh sách là `Page<T>` (đã xong). Chỉ còn
 # ba tra cứu theo khoá client gửi (không phải danh sách lớn dần), là ngoại lệ được cho phép

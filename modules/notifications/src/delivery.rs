@@ -13,8 +13,7 @@ use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose};
-use autoxide_kernel::unstable::zns::ZnsMessage;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::{Channel, NotificationKind, SkipReason};
@@ -103,7 +102,6 @@ impl NotificationsService {
         let result = match channel {
             Channel::Email => self.send_email(tenant, &row, &rendered).await,
             Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
-            Channel::Zns => self.send_zns(tenant, &row).await,
             Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
             Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
             Channel::InApp => self.send_in_app(tenant, &kind, &row, &rendered).await,
@@ -191,30 +189,6 @@ impl NotificationsService {
             ))
             .await?;
         Ok(Sent::Done(Some(receipt.provider_reference)))
-    }
-
-    async fn send_zns(&self, tenant: &TenantContext, row: &Message) -> Result<Sent, Error> {
-        let Some(sender) = &self.zns else {
-            return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
-        };
-        let Some(phone) =
-            row.address.as_deref().and_then(|raw| PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE))
-        else {
-            return Ok(Sent::Skipped(SkipReason::NoAddress));
-        };
-        // Mã mẫu ZNS do khách đăng ký với Zalo: ở mẫu khách tự soạn đang dùng.
-        let chosen = self
-            .live_content(tenant, &row.kind, Channel::Zns.as_str(), &row.locale)
-            .await?
-            .and_then(|content| content.zns_template_id);
-        let Some(template_id) = chosen else {
-            return Ok(Sent::Failed("zns_template_missing".to_owned()));
-        };
-        let params: Value = serde_json::from_str(&row.params).unwrap_or_else(|_| json!({}));
-        let reference = sender
-            .send(ZnsMessage::new(tenant.id(), phone, template_id, params, row.id.to_string()))
-            .await?;
-        Ok(Sent::Done(Some(reference)))
     }
 
     fn push_content(row: &Message, rendered: &Rendered) -> PushContent {

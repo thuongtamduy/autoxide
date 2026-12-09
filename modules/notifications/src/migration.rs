@@ -10,6 +10,7 @@ mod m0011_template_ids;
 mod m0012_drop_old_templates;
 mod m0013_inbox_states;
 mod m0014_drop_marketing;
+mod m0015_drop_zns;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
@@ -56,6 +57,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0013_inbox_states::Migration),
         // Bỏ nhóm tin quảng cáo: bảng tin mời và cột chỉ tin quảng cáo dùng (thu gọn core).
         Box::new(m0014_drop_marketing::Migration),
+        // Bỏ kênh Zalo ZNS: tin còn chờ huỷ, tuỳ chọn và mẫu của kênh, cột mã mẫu ZNS (thu gọn core).
+        Box::new(m0015_drop_zns::Migration),
     ]
 }
 

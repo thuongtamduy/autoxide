@@ -50,7 +50,7 @@ pub(crate) struct LoginRequest {
     #[validate(length(min = 1, max = 1024))]
     #[schema(example = "correct horse battery staple")]
     password: String,
-    /// `staff` (default) or `customer`: a customer account of this tenant's shop is separate
+    /// `staff` (default) or `end_user`: an end-user account of this tenant is separate
     /// from a staff account with the same email.
     #[serde(default)]
     realm: autoxide_kernel::access::Realm,

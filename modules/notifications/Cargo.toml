@@ -1,6 +1,6 @@
 [package]
 name = "autoxide-notifications"
-description = "Autoxide module: notifications to people over email, SMS, Zalo ZNS, web push, mobile push and an in-app inbox — kinds declared by modules, per-user preferences, platform notices to tenant admins."
+description = "Autoxide module: notifications to people over email, SMS, web push, mobile push and an in-app inbox — kinds declared by modules, per-user preferences, platform notices to tenant admins."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

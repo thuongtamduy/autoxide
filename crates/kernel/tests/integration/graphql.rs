@@ -22,6 +22,8 @@ use uuid::Uuid;
 mod absent;
 // Trần đầu ra, ngân sách byte và introspection: tách riêng cho file ngắn.
 mod budget;
+// Module thử có danh sách, tạo, sửa, xoá theo khách.
+mod labels;
 
 const PROBE_READ: Permission = Permission::new("probe.read", "Read the probe.");
 
@@ -267,23 +269,24 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
         let app = TestApp::builder(test)
             .tenant("a")
             .tenant("b")
-            .user_in("a", "admin_a", 1, &["kernel.tags.manage"])
+            .user_in("a", "admin_a", 1, &["label.manage"])
             .user_in("a", "reader_a", 2, &[])
-            .user_in("b", "admin_b", 3, &["kernel.tags.manage"])
+            .user_in("b", "admin_b", 3, &["label.manage"])
             .provide::<dyn IdempotencyStore>(Arc::new(
                 autoxide_testkit::MemoryIdempotencyStore::default(),
             ))
+            .module(labels::Labels::new())
             .build()
             .await
             .unwrap();
         let create = "mutation($name: String!, $key: String) { \
-                      kernel_create_tag(input: {name: $name}, idempotency_key: $key) { id name } }";
+                      label_create_label(input: {name: $name}, idempotency_key: $key) { id name } }";
 
         // Thiếu permission: field null, lỗi mang đúng `code` REST trả cho cùng người gọi; không ghi gì.
         let denied = graphql(&app, "reader_a", create, json!({"name": "Alpha"})).await;
-        assert_eq!(denied["data"]["kernel_create_tag"], Value::Null, "{denied}");
+        assert_eq!(denied["data"]["label_create_label"], Value::Null, "{denied}");
         let rest = app
-            .post("/api/v1/kernel/tags")
+            .post("/api/v1/label")
             .token("reader_a")
             .json(json!({"name": "Alpha"}))
             .send()
@@ -292,31 +295,31 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
         assert_eq!(rest.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(first_code(&denied), rest.json()["code"].as_str().unwrap(), "{denied}");
         assert_eq!(denied["errors"][0]["extensions"]["status"], 403);
-        assert_eq!(denied["errors"][0]["path"], json!(["kernel_create_tag"]), "{denied}");
+        assert_eq!(denied["errors"][0]["path"], json!(["label_create_label"]), "{denied}");
 
         // Có permission: tạo được; gọi lại cùng `idempotency_key` trả đúng bản đầu, không tạo thêm.
         let key = Uuid::now_v7().to_string();
         let created = graphql(&app, "admin_a", create, json!({"name": "Alpha", "key": key})).await;
-        let id = created["data"]["kernel_create_tag"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created["data"]["kernel_create_tag"]["name"], "Alpha");
+        let id = created["data"]["label_create_label"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(created["data"]["label_create_label"]["name"], "Alpha");
         let again = graphql(&app, "admin_a", create, json!({"name": "Alpha", "key": key})).await;
-        assert_eq!(again["data"]["kernel_create_tag"]["id"], id.as_str(), "{again}");
+        assert_eq!(again["data"]["label_create_label"]["id"], id.as_str(), "{again}");
 
         // Đọc qua connection: khách `a` thấy, khách `b` không thấy.
-        let list = "{ kernel_list_tags(first: 50) { nodes { id name } edges { cursor node { id } } \
+        let list = "{ label_list_labels(first: 50) { nodes { id name } edges { cursor node { id } } \
                     pageInfo { hasNextPage hasPreviousPage endCursor } } }";
         let mine = graphql(&app, "reader_a", list, json!({})).await;
-        let names: Vec<&str> = mine["data"]["kernel_list_tags"]["nodes"]
+        let names: Vec<&str> = mine["data"]["label_list_labels"]["nodes"]
             .as_array()
             .unwrap()
             .iter()
             .map(|node| node["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["Alpha"], "{mine}");
-        assert_eq!(mine["data"]["kernel_list_tags"]["pageInfo"]["hasNextPage"], false);
-        assert_eq!(mine["data"]["kernel_list_tags"]["pageInfo"]["hasPreviousPage"], false);
+        assert_eq!(mine["data"]["label_list_labels"]["pageInfo"]["hasNextPage"], false);
+        assert_eq!(mine["data"]["label_list_labels"]["pageInfo"]["hasPreviousPage"], false);
         let other = graphql(&app, "admin_b", list, json!({})).await;
-        assert_eq!(other["data"]["kernel_list_tags"]["nodes"], json!([]), "{other}");
+        assert_eq!(other["data"]["label_list_labels"]["nodes"], json!([]), "{other}");
 
         // Người của `a` chọn khách `b` bằng header: GraphQL từ chối đúng như REST.
         let crossing = app
@@ -328,7 +331,7 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
             .await
             .unwrap();
         let rest = app
-            .get("/api/v1/kernel/tags")
+            .get("/api/v1/label")
             .token("admin_a")
             .header("autoxide-tenant", "b")
             .send()
@@ -341,11 +344,11 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
 
         // Sửa bản ghi của khách khác bằng id của nó: không thấy, như REST.
         let rename =
-            "mutation($id: ID!) { kernel_update_tag(id: $id, input: {name: \"Beta\"}) { id } }";
+            "mutation($id: ID!) { label_update_label(id: $id, input: {name: \"Beta\"}) { id } }";
         let foreign = graphql(&app, "admin_b", rename, json!({"id": id})).await;
-        assert_eq!(foreign["data"]["kernel_update_tag"], Value::Null, "{foreign}");
+        assert_eq!(foreign["data"]["label_update_label"], Value::Null, "{foreign}");
         let rest = app
-            .patch(&format!("/api/v1/kernel/tags/{id}"))
+            .patch(&format!("/api/v1/label/{id}"))
             .token("admin_b")
             .json(json!({"name": "Beta"}))
             .send()
@@ -355,7 +358,7 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
 
         // Không đăng nhập: lỗi xác thực của REST.
         let anonymous = graphql(&app, "", list, json!({})).await;
-        let rest = app.get("/api/v1/kernel/tags").send().await.unwrap();
+        let rest = app.get("/api/v1/label").send().await.unwrap();
         assert_eq!(rest.status_code(), StatusCode::UNAUTHORIZED);
         assert_eq!(first_code(&anonymous), rest.json()["code"].as_str().unwrap(), "{anonymous}");
 
@@ -368,7 +371,7 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
         )
         .await;
         let rest = app
-            .post("/api/v1/kernel/tags")
+            .post("/api/v1/label")
             .token("admin_a")
             .json(json!({"name": ""}))
             .send()
@@ -396,8 +399,8 @@ async fn moi_field_goc_dem_nhu_mot_request_rest() {
         let answer = graphql(
             &app,
             "robot",
-            "{ a: kernel_list_tags { nodes { id } } b: kernel_list_tags { nodes { id } } \
-             c: kernel_list_tags { nodes { id } } }",
+            "{ a: kernel_list_record_types { nodes { kind } } b: kernel_list_record_types { nodes { kind } } \
+             c: kernel_list_record_types { nodes { kind } } }",
             json!({}),
         )
         .await;
@@ -423,7 +426,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
 
         let many: String = (0..21)
-            .map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} "))
+            .map(|index| format!("f{index}: kernel_list_record_types {{ nodes {{ kind }} }} "))
             .collect();
         let answer = graphql(&app, "ann", &format!("{{ {many} }}"), json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
@@ -431,7 +434,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
 
         // Field dữ liệu: sâu quá `AUTOXIDE_GRAPHQL_MAX_DEPTH` (10).
         let deep =
-            "{ kernel_list_tags { a { b { c { d { e { f { g { h { i { j } } } } } } } } } } }";
+            "{ kernel_list_record_types { a { b { c { d { e { f { g { h { i { j } } } } } } } } } } }";
         let answer = graphql(&app, "ann", deep, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
         // Cây introspection: tới 16 tầng (query chuẩn của client cần ~13), sâu hơn thì từ chối.
@@ -440,7 +443,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         let answer = graphql(&app, "ann", &deep, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
 
-        let broken = graphql(&app, "ann", "{ kernel_list_tags { ", json!({})).await;
+        let broken = graphql(&app, "ann", "{ kernel_list_record_types { ", json!({})).await;
         assert_eq!(first_code(&broken), "graphql_invalid_query", "{broken}");
         let unknown = graphql(&app, "ann", "{ no_such_field }", json!({})).await;
         assert_eq!(first_code(&unknown), "graphql_invalid_query", "{unknown}");
@@ -456,7 +459,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         assert_eq!(batch.json()["code"], "graphql_batch_unsupported");
 
         let huge = format!(
-            "{{\"query\": \"{{ kernel_list_tags {{ nodes {{ id }} }} }}\", \"x\": \"{}\"}}",
+            "{{\"query\": \"{{ kernel_list_record_types {{ nodes {{ kind }} }} }}\", \"x\": \"{}\"}}",
             "a".repeat(70_000)
         );
         let too_large = app
@@ -472,7 +475,7 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         let text = app
             .post("/api/v1/graphql")
             .header("content-type", "text/plain")
-            .bytes("{ kernel_list_tags { nodes { id } } }")
+            .bytes("{ kernel_list_record_types { nodes { kind } } }")
             .send()
             .await
             .unwrap();
@@ -493,7 +496,9 @@ async fn tat_graphql_hay_tat_introspection_theo_cau_hinh() {
             .unwrap();
         let answer = graphql(&app, "ann", "{ __schema { queryType { name } } }", json!({})).await;
         assert!(answer["errors"].is_array(), "{answer}");
-        let fine = graphql(&app, "ann", "{ kernel_list_tags { nodes { id } } }", json!({})).await;
+        let fine =
+            graphql(&app, "ann", "{ kernel_list_record_types { nodes { kind } } }", json!({}))
+                .await;
         assert!(fine.get("errors").is_none(), "{fine}");
 
         let off =
@@ -575,20 +580,21 @@ async fn quan_he_nap_theo_lo_va_giu_quyen() {
 #[tokio::test]
 async fn agent_goi_lenh_can_duyet_qua_graphql_nhu_rest() {
     TestDatabase::run(async |test| {
-        let robot = Principal::new(Uuid::from_u128(9), ["kernel.tags.manage".to_owned()])
+        let robot = Principal::new(Uuid::from_u128(9), ["label.manage".to_owned()])
             .via_api_key(Uuid::from_u128(10))
             .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
         let app = TestApp::builder(test)
-            .user("boss", 1, &["kernel.tags.manage"])
+            .user("boss", 1, &["label.manage"])
             .principal("robot", robot)
             .provide::<dyn IdempotencyStore>(Arc::new(
                 autoxide_testkit::MemoryIdempotencyStore::default(),
             ))
+            .module(labels::Labels::new())
             .build()
             .await
             .unwrap();
         let created = app
-            .post("/api/v1/kernel/tags")
+            .post("/api/v1/label")
             .token("boss")
             .json(json!({"name": "Old"}))
             .send()
@@ -596,7 +602,7 @@ async fn agent_goi_lenh_can_duyet_qua_graphql_nhu_rest() {
             .unwrap();
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let delete = "mutation($id: ID!, $key: String, $approval: ID) { \
-                      kernel_delete_tag(id: $id, idempotency_key: $key, approval: $approval) }";
+                      label_delete_label(id: $id, idempotency_key: $key, approval: $approval) }";
         let key = Uuid::now_v7().to_string();
 
         // Agent: chưa làm gì, nhận yêu cầu duyệt.
@@ -604,7 +610,7 @@ async fn agent_goi_lenh_can_duyet_qua_graphql_nhu_rest() {
         assert_eq!(first_code(&waiting), "approval_required", "{waiting}");
         let approval =
             waiting["errors"][0]["extensions"]["approval"]["id"].as_str().unwrap().to_owned();
-        let still = app.get("/api/v1/kernel/tags").token("boss").send().await.unwrap().json();
+        let still = app.get("/api/v1/label").token("boss").send().await.unwrap().json();
         assert_eq!(still["data"].as_array().unwrap().len(), 1, "chưa xoá: {still}");
 
         // Mã duyệt bịa: bị từ chối như REST.
@@ -629,8 +635,8 @@ async fn agent_goi_lenh_can_duyet_qua_graphql_nhu_rest() {
             graphql(&app, "robot", delete, json!({"id": id, "key": key, "approval": approval}))
                 .await;
         assert!(done.get("errors").is_none(), "{done}");
-        assert_eq!(done["data"]["kernel_delete_tag"], true, "{done}");
-        let after = app.get("/api/v1/kernel/tags").token("boss").send().await.unwrap().json();
+        assert_eq!(done["data"]["label_delete_label"], true, "{done}");
+        let after = app.get("/api/v1/label").token("boss").send().await.unwrap().json();
         assert_eq!(after["data"], json!([]), "{after}");
     })
     .await
@@ -648,7 +654,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
             .unwrap();
 
         // Giá trị lồng vài nghìn tầng: từ chối trước khi parse (parser đệ quy, tràn stack thì cả tiến trình chết).
-        let deep = format!("{{ kernel_list_tags(order: {}1{}) {{ nodes {{ id }} }} }}", "[".repeat(5000), "]".repeat(5000));
+        let deep = format!("{{ kernel_list_record_types(order: {}1{}) {{ nodes {{ kind }} }} }}", "[".repeat(5000), "]".repeat(5000));
         let answer = graphql(&app, "ann", &deep, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
 
@@ -657,7 +663,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
         for index in 0..30 {
             bomb.push_str(&format!(" fragment F{index} on Query {{ ...F{} ...F{} }}", index + 1, index + 1));
         }
-        bomb.push_str(" fragment F30 on Query { kernel_list_tags { nodes { id } } }");
+        bomb.push_str(" fragment F30 on Query { kernel_list_record_types { nodes { kind } } }");
         let started = std::time::Instant::now();
         let answer = graphql(&app, "ann", &bomb, json!({})).await;
         // Đếm field gốc theo mỗi lần xuất hiện chặn nó trước cả bước đếm kích thước.
@@ -682,7 +688,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
             .post("/api/v1/graphql")
             .without_idempotency_key()
             .token("no-such-token")
-            .json(json!({"query": "{ kernel_list_tags { nodes { id } } }"}))
+            .json(json!({"query": "{ kernel_list_record_types { nodes { kind } } }"}))
             .send()
             .await
             .unwrap();
@@ -694,7 +700,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
                 .post("/api/v1/graphql")
                 .token("ann")
                 .header("idempotency-key", "same-key")
-                .json(json!({"query": "{ kernel_list_tags { nodes { id } } }"}))
+                .json(json!({"query": "{ kernel_list_record_types { nodes { kind } } }"}))
                 .send()
                 .await
                 .unwrap();
@@ -779,7 +785,7 @@ async fn loi_rieng_cua_graphql_dich_theo_code() {
         let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
         // Từ chối trước khi chạy, có tham số.
         let many: String = (0..21)
-            .map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} "))
+            .map(|index| format!("f{index}: kernel_list_record_types {{ nodes {{ kind }} }} "))
             .collect();
         let answer = graphql_vi(&app, &format!("{{ {many} }}")).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
@@ -810,7 +816,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let app = TestApp::builder(test).build().await.unwrap();
 
         let flood = format!(
-            "{{ kernel_list_tags {} {{ nodes {{ id }} }} }}",
+            "{{ kernel_list_record_types {} {{ nodes {{ kind }} }} }}",
             "@skip(if: true) ".repeat(4000)
         );
         assert!(flood.len() < 64 * 1024);
@@ -830,13 +836,13 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         // tên ngắn mà nhiều biến thì biến được đếm như đối số.
         let variables: String = (0..3000).map(|index| format!("$v{index}: Int ")).collect();
         let long = format!(
-            "query {}({variables}) {{ kernel_list_tags {{ nodes {{ id }} }} }}",
+            "query {}({variables}) {{ kernel_list_record_types {{ nodes {{ kind }} }} }}",
             "N".repeat(20_000)
         );
         let answer = graphql(&app, "", &long, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_name_too_long", "{answer}");
         assert_eq!(answer["errors"].as_array().unwrap().len(), 1);
-        let many = format!("query Q({variables}) {{ kernel_list_tags {{ nodes {{ id }} }} }}");
+        let many = format!("query Q({variables}) {{ kernel_list_record_types {{ nodes {{ kind }} }} }}");
         let answer = graphql(&app, "", &many, json!({})).await;
         assert_refused_early(&answer);
 
@@ -946,12 +952,12 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let answer = graphql(&app, "", &chain, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
         // Field lạ: lỗi không kèm gợi ý "Did you mean" (tốn CPU theo số field của kiểu).
-        let answer = graphql(&app, "", "{ kernel_list_tagz { nodes { id } } }", json!({})).await;
+        let answer = graphql(&app, "", "{ kernel_list_record_typez { nodes { id } } }", json!({})).await;
         assert!(!answer.to_string().contains("Did you mean"), "{answer}");
 
         // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
         let unknown =
-            format!("{{ kernel_list_tags {} {{ nodes {{ id }} }} }}", "@nope ".repeat(300));
+            format!("{{ kernel_list_record_types {} {{ nodes {{ kind }} }} }}", "@nope ".repeat(300));
         let answer = graphql(&app, "", &unknown, json!({})).await;
         let errors = answer["errors"].as_array().unwrap();
         assert_eq!(errors.len(), 51, "{answer}");

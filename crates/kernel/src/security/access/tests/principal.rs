@@ -58,7 +58,7 @@ fn loai_nguoi_goi_theo_duong_vao_va_credential() {
 
 #[test]
 fn nguoi_mua_la_realm_rieng() {
-    assert_eq!(Principal::customer(user()).realm(), Realm::Customer);
+    assert_eq!(Principal::end_user(user()).realm(), Realm::EndUser);
     assert_eq!(Principal::new(user(), Vec::<String>::new()).realm(), Realm::Staff);
 }
 
@@ -287,29 +287,6 @@ impl Authenticator for Silent {
 #[test]
 fn bo_xac_thuc_mac_dinh_khong_tu_quyet_vao_khach() {
     assert!(!Silent.decides_entry());
-}
-
-struct Lenient;
-
-#[async_trait::async_trait]
-impl PostingVerifier for Lenient {
-    async fn is_verified(
-        &self,
-        _tenant: &crate::tenancy::TenantContext,
-        _user_id: Uuid,
-    ) -> Result<bool, Error> {
-        Ok(true)
-    }
-}
-
-#[tokio::test]
-async fn xac_thuc_dang_bai_mac_dinh_khong_bat_buoc_moi_noi() {
-    let slot = PostingVerification::default();
-    assert_eq!(format!("{slot:?}"), "PostingVerification { registered: false }");
-    assert!(!slot.required_everywhere(&test_tenant()).await.unwrap());
-    slot.register("auth", Arc::new(Lenient)).unwrap();
-    assert_eq!(format!("{slot:?}"), "PostingVerification { registered: true }");
-    assert!(!slot.required_everywhere(&test_tenant()).await.unwrap());
 }
 
 #[tokio::test]

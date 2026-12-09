@@ -2,6 +2,7 @@
 //! file mới và một dòng vào cuối [`all`].
 
 mod m0001_create_file;
+mod m0008_create_upload_sessions;
 
 use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
@@ -44,5 +45,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Bảng của upload chia phần nối lại được (upload session).
+        Box::new(m0008_create_upload_sessions::Migration),
     ]
 }

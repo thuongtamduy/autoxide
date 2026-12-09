@@ -70,9 +70,9 @@ Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`
 | Khái niệm | Chỗ khai |
 | --- | --- |
 | tên, mô tả | `Manifest::new(name, description)` |
-| hạng, `essential`, `always_enabled`, phụ thuộc, migration, nâng cấp dữ liệu, record, cài đặt theo khách / theo cây, bảng giữ lại, thời hạn lưu, bảng control-plane, tính năng, hạn mức, permission, event, event vòng đời, lịch, deprecation, giới hạn thân request, điều hướng, danh sách lý do, câu khách đổi được, chính sách tách / gộp | hàm cùng tên của `Manifest` (`stability`, `depends_on`, `migrations`, `permissions`…) |
+| hạng, `essential`, `always_enabled`, phụ thuộc, migration, nâng cấp dữ liệu, record, cài đặt theo khách / theo cây, bảng giữ lại, thời hạn lưu, bảng control-plane, tính năng, hạn mức, permission, event, event vòng đời, lịch, deprecation, giới hạn thân request, điều hướng, chính sách tách / gộp | hàm cùng tên của `Manifest` (`stability`, `depends_on`, `migrations`, `permissions`…) |
 | bản dịch | `Manifest::translation` (mỗi ngôn ngữ một lần gọi) |
-| trường tự định nghĩa, số liệu báo cáo, sự kiện phân tích, phễu, mẫu tự động hoá, loại đẩy được từ sandbox, đồng bộ offline, khối trang | `Manifest::unstable` (`UnstableManifest::…`) |
+| đồng bộ offline | `Manifest::unstable` (`UnstableManifest::…`) |
 | đăng ký nghe event | `StartContext::subscribe` (mỗi đăng ký một lần gọi) |
 | route REST | `StartContext::routes` |
 | tool MCP | `StartContext::tools` |
@@ -87,15 +87,14 @@ Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`
 | --- |
 | `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
 | `unstable::tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
-| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
+| `privacy::PersonalData`, `privacy::DataProcessors` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
-| `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
-| `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
+| `ops::connections::ConnectionProbe` |
 
 Luôn ghi rõ trait: `contribute(Arc::new(x))` thiếu `::<dyn Trait>` là đóng góp kiểu cụ thể, không ai đọc, và lỗi khi
 khởi động. Module đang nghỉ không khởi động nên không đóng góp gì.
 
-Đăng ký gắn một khoá với cài đặt giữ lệnh riêng: `resource_type`, `badge_source`, `block_data`, `taggable`,
+Đăng ký gắn một khoá với cài đặt giữ lệnh riêng: `resource_type`, `badge_source`,
 `usage_counter`, `search_documents`, `search_backend`. Handle của kernel lấy bằng `context.kernel::<H>()`: `Outbox`,
 `JobQueue`, `SyncLog`, `ControlPlane`, `DatabaseRegistry`, `EntitlementsHandle`, `PersonalDataExport`… (các kiểu cài
 `KernelHandle`).
@@ -369,13 +368,12 @@ như `audit`.
 
 Chủ khách tạo được sandbox: một khách loại `sandbox` mang cấu hình của khách thật, không mang dữ liệu
 cá nhân, tự xoá sau `AUTOXIDE_TENANCY_SANDBOX_DAYS` ngày. Nhân viên vào bằng
-`Autoxide-Tenant: <id sandbox>`. Module tham gia theo ba cách; chỉ hai cách sau cần viết code.
+`Autoxide-Tenant: <id sandbox>`. Module tham gia theo hai cách; chỉ cách thứ hai cần viết code.
 
 **Đối tác được giả lập sẵn.** Kernel bọc mọi hợp đồng đối tác mà module công bố hay góp
-(`PaymentGateway`, `PayoutGateway`, `BankFeed`, `SmsSender`, `ZnsSender`, `WebPushSender`,
-`MobilePushSender`, `EInvoiceProvider`, `IdentityVerifier`, `Mailer`). Lời gọi cho sandbox không bao giờ
-tới đối tác: nó nhận kết quả giả cố định (mã bắt đầu bằng `SANDBOX-`, phiên eKYC bằng `sandbox:`; lớp bọc quyết theo khách, không theo mã) và được ghi vào hộp thư giả của
-sandbox. Đừng rẽ nhánh theo `TenantContext::is_sandbox()` trong code nghiệp vụ; hợp đồng đối tác do
+(`SmsSender`, `WebPushSender`, `MobilePushSender`, `Mailer`). Lời gọi cho sandbox không bao giờ
+tới đối tác: nó nhận kết quả giả cố định (mã biên nhận bắt đầu bằng `SANDBOX-`; lớp bọc quyết theo khách, không theo mã) và được ghi vào hộp thư giả của
+sandbox. Ngoại lệ duy nhất là mail tới email đã xác minh của nhân viên được vào sandbox: mail đó được gửi thật. Đừng rẽ nhánh theo `TenantContext::is_sandbox()` trong code nghiệp vụ; hợp đồng đối tác do
 chính module định nghĩa (ví dụ hợp đồng hãng vận chuyển) thì đổi sang bản giả cho sandbox ở đúng một
 chỗ.
 
@@ -409,23 +407,6 @@ impl SandboxCopy for ShopCopy {
   bước kiểm chạy như thường. Bản sao có ID mới; `link_copy` nhớ bản gốc, `copied` tìm bản sao của một
   bản gốc (để bỏ qua khi job chạy lại, hay để đổi tham chiếu cha – con).
 - Bản ghi không ghi được ở sandbox: bỏ qua và ghi log, đừng làm hỏng cả lần sao.
-
-**Cho người dùng đẩy bản ghi về** bằng `UnstableManifest::promotable`. `POST /api/v1/kernel/sandboxes/{id}/promote`
-gọi `PromoteApply` của module ở khách thật với principal **của người gọi** (module kiểm permission của
-mình như REST). Luôn ghi **bản nháp**: không đăng, không bật, không ghi đè bản đang chạy.
-`request.existing` là bản ghi ở khách thật cần sửa (bản gốc mà bản ghi được sao từ, hay bản lần đẩy trước
-tạo); `None` nghĩa là tạo bản nháp mới. Trả `Unchanged` khi dấu vân tay nội dung bằng `previous`, và
-`Conflict` (không phải lỗi) khi tên, đường dẫn hay mã đã bị dùng.
-
-```rust
-fn promotable(&self) -> Vec<Promotable> {
-    vec![Promotable::new(
-        "shop.banner",
-        "A banner: becomes a draft banner in the real tenant.",
-        Arc::new(Banners { service: self.service.clone() }),
-    )]
-}
-```
 
 ### 3. Permission
 
@@ -551,12 +532,6 @@ Event mà màn hình của client cần thấy ngay thì đẩy qua stream thờ
 nêu permission đọc bản ghi qua REST — payload tới mọi người có permission đó trong khách.
 Event không khai thì không được stream.
 
-**Số liệu báo cáo.** Event mang một số liệu nghiệp vụ (số tiền bán, số chứng từ) có thể đổ vào báo cáo của cả cây khách
-hàng (do module báo cáo của bạn dựng, kể cả từ khách ở database khác): trả một `FactSource` từ `UnstableManifest::facts` — event (của chính
-module), các loại số liệu nó sinh (`FactKind::new("notes.created_count", "…", Measure::Quantity, &[])`) và một hàm thuần
-đổi event thành `Fact` (hàm phụ `org_field`, `money_field`). Số liệu không bao giờ chứa dữ liệu cá nhân: không tên, email
-hay ID người dùng.
-
 **Gửi bản ghi xuống khách con.** Khách cha (trụ sở của chuỗi) đẩy được một bản ghi (danh mục, bảng giá) xuống các khách
 con, kể cả khách ở database khác: thêm `unstable::tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
 `start`, `publish` trong transaction ghi bản ghi của khách cha, và khai `distributor.job("<module>.distribute", apply)` ở
@@ -650,9 +625,6 @@ Một module (vd module bình luận) gắn dữ liệu vào bản ghi của mod
 - `context.badge_source(kind, &["seller"], resolver)` tính nhãn của tác giả trên bản ghi của loại bất
   kỳ, vd `seller` cho người quản lý sản phẩm. Mỗi nhãn của một loại do một module tính; nhãn là mã ổn
   định, không phải câu chữ.
-- `context.contribute::<dyn PostingVerifier>(…)` (một module trong cả chương trình) trả lời tài khoản đã xác thực để
-  đăng nội dung chưa (số điện thoại hay định danh); `context.kernel::<PostingVerification>()` để hỏi. Chưa ai
-  đăng ký thì mọi tài khoản đăng nhập tính là đã xác thực.
 
 ### Dữ liệu cá nhân
 
@@ -685,13 +657,6 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   `{"amount": "1999", "currency": "USD"}` — `amount` là chuỗi, vì JavaScript làm tròn số lớn
   hơn 2^53. Dùng thẳng `Money` trong kiểu request và response; schema OpenAPI của nó nói rõ
   điều này.
-- **Tính bằng số thập phân, không bao giờ bằng `f64`**: thuế suất, tỉ giá hay số lượng là
-  `autoxide_kernel::unstable::decimal::Decimal`. `Money::apply_rate(rate, rounding)` và
-  `Money::convert(rate, to, rounding)` nhân rồi làm tròn về đơn vị nhỏ nhất;
-  `Money::to_decimal` / `Money::from_decimal(value, currency, rounding)` đổi qua lại chính xác.
-  Mỗi lần đổi nêu một `Rounding` (`HalfUp`, `HalfEven`, `Down`, `Up`, `Floor`, `Ceiling`) —
-  không có mặc định ngầm. Lưu số thập phân dạng chữ bằng `decimal::to_column` / `from_column`;
-  trong JSON dùng `DecimalString` (chuỗi như `"0.08"`; đầu vào sai là `decimal.invalid`).
 - **Đổi số dư bằng một câu cập nhật có điều kiện**, không bao giờ "đọc, kiểm, ghi":
   `transaction.update::<Wallet>().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE)
   .filter(Wallet::ID.eq(id)).exec()` trả `0` khi không đủ số dư (hay dòng không còn) và không bao giờ để
@@ -705,14 +670,6 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   async move { … })`. Nó chạy lại closure khi PostgreSQL báo deadlock hay serialization
   failure, hoặc SQLite bận lâu; lỗi khác trả ngay. Closure tự mở transaction và phải chịu được
   chạy lại: không gửi mail, không gọi mạng, không đổi gì ngoài database bên trong nó.
-- **Mã tham chiếu của client chặn trùng lệnh mãi mãi.** Header `Idempotency-Key` chỉ sống 24
-  giờ. Lệnh có hậu quả lâu dài (thanh toán, chuyển tiền) nhận một `reference` từ người gọi,
-  kiểm bằng `reference::Reference::checked`, và lưu cùng bản ghi bên cạnh
-  `reference::fingerprint(&nội_dung)` dưới một unique index trên (người sở hữu,
-  `reference`). Chạy lệnh bằng `reference::submit_once`, gọi `reference::replayed` trên bản ghi
-  đã lưu trước: cùng mã, cùng nội dung thì trả bản ghi cũ (`Submitted::Replayed`, trả `200`),
-  khác nội dung thì lỗi `reference_reused` (422), và các bản gửi trùng đồng thời chỉ tạo một
-  bản ghi.
 - **Ghi event trong cùng transaction** với thay đổi (`Outbox::record`), để audit log và module
   khác thấy mọi biến động. Audit log là chuỗi băm: `autoxide doctor` báo dòng đầu tiên bị sửa
   hay bị xoá.
@@ -723,9 +680,6 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   thu, GTGT, khoản phải trả người bán) ghi thành bút toán không bao giờ sửa, mỗi bút toán một `reference` ổn định;
   bút toán ngoại tệ giữ tỉ giá của ngày đó. Core không kèm sổ cái: module của bạn giữ sổ, và tiền luôn đi qua đối
   tác có giấy phép.
-- **Số không nhảy** (số hoá đơn, số đơn, số phiếu) lấy bằng
-  `autoxide_kernel::unstable::numbering::next(&transaction, tenant, scope)` trong chính transaction ghi bản
-  ghi: rollback thì số không bị tiêu.
 - **Mẫu khách tự soạn** (chứng từ in ra, mail, thông báo) đi qua
   `autoxide_kernel::unstable::template::TemplateEngine` (`context.require::<TemplateEngine>()`): khai
   `TemplateSchema`, gọi `validate` khi lưu và `render` khi in — không dùng ngôn ngữ mẫu nào khác.
@@ -843,9 +797,8 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
 - **Hộp việc**: `context.contribute::<dyn WorkSource>(…)` — một `WorkSource` tính việc từ dữ liệu (không có cờ "đã
   xong"), kèm số đếm cho menu. Mỗi việc có khoá ổn định `<nguồn>:<id bản ghi>`, nên người dùng hoãn
   và giao được.
-- **Tìm và mã**: `context.contribute::<dyn FinderSource>(…)` (một `FinderSource`; `fields` và `scoped` khi nó hiểu
-  `trường:giá trị` và `scope=`) và `context.contribute::<dyn CodeResolver>(…)` (số đơn, đường dẫn trang… cho
-  `GET /api/v1/kernel/resolve`).
+- **Tìm kiếm**: `context.contribute::<dyn FinderSource>(…)` (một `FinderSource`; `fields` và `scoped` khi nó hiểu
+  `trường:giá trị` và `scope=`).
 - **Chỉ mục tìm kiếm** (bảng lớn, bước 40 P7): `context.search_documents(kind, source)` khai một loại
   tài liệu tìm được (`SearchKind`: trường kèm trọng số, bộ lọc so bằng, permission để đọc) và một
   `SearchSource` đọc tài liệu từ bảng của chính module. Trong transaction đổi bản ghi, gọi
@@ -855,37 +808,14 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
   máy. Bộ máy mặc định là database; module khác thêm bộ máy bằng `context.search_backend(name, …)`,
   chọn bằng `AUTOXIDE_SEARCH_BACKEND`, không module nào phải sửa. `autoxide task kernel.reindex`
   dựng lại chỉ mục.
-- **Số liệu và thiết lập**: `context.contribute::<dyn SummaryMetric>(…)` (`MetricInfo` luôn kèm câu định nghĩa) và
-  `context.contribute::<dyn SetupStep>(…)` (xong hay chưa tính từ dữ liệu).
 - **Hoạt động**: `EventInfo::activity(…)` cho event một câu đọc được; ghi chú và lịch sử của mọi bản
   ghi trong sổ đối tượng do kernel lo.
 - **Danh sách**: mọi endpoint danh sách (`GET` có `cursor`) tự có `x-autoxide-filters` từ chính
-  tham số query của nó — giữ chúng trong một struct `IntoParams`. Xuất: `context.contribute::<dyn ExportSource>(…)`
-  với id của danh sách. Thao tác hàng loạt: `context.contribute::<dyn BulkAction>(…)`; hành động phải chịu được việc
-  làm lại.
+  tham số query của nó — giữ chúng trong một struct `IntoParams`.
 - **Lệnh rủi ro**: thêm `("x-approval" = json!("agent"))` vào `extensions` của route; tool MCP làm
   cùng việc gọi `.requires_approval_for_agent()`.
-- **Lựa chọn của khách**: `Manifest::reason_lists` (mã kèm nhãn tiếng Anh; mã pháp lý luôn bật),
-  `Manifest::overridable_texts` (thuật ngữ khách đổi được; không bao giờ là câu của lỗi),
-  `context.taggable(kind, write_permission)` cho nhãn nội bộ, và `UnstableManifest::custom_field_targets`
-  cho trường tự định nghĩa. Module nhận trường tự định nghĩa lưu `custom_fields` trên bản ghi, kiểm
-  bằng `CustomFields::validate`, thêm `custom_fields::index_migration` và ghi index bằng
-  `CustomFields::write_index` trong cùng transaction với bản ghi.
 - **Kết nối đối tác**: cấu hình tên `<module>.connection.<loại>.<trường>`;
   `context.contribute::<dyn ConnectionProbe>(…)` để thử, `ConnectionStatus::record` sau mỗi lần dùng.
-- **Khối của trang** (bước 67): `UnstableManifest::blocks` khai khối module cung cấp cho trang dựng từ khối —
-  `BlockType::new("<module>.<khối>", nhóm, nhãn, gợi_ý_cho_AI, schema_props)`, kèm `.with_data()`,
-  `.with_children()`, `.requires(tính_năng)`. Schema props là phần con JSON Schema của
-  `autoxide_kernel::unstable::blocks::schema` (object nào cũng đóng; `x-responsive`, `x-media`, `x-link`);
-  schema sai thì máy chủ không khởi động. Khối `with_data` gắn một `BlockData` trong `start` bằng
-  `context.block_data(tên, …)`: trả lời mọi khối loại đó của một trang trong một lần gọi, chỉ dữ
-  liệu công khai, `None` cho tham chiếu không còn công khai.
-
-### 9b. Khối cho trang dựng từ khối
-
-Module có thứ cần hiện trên trang website (form, lưới sản phẩm, menu) khai khối bằng `UnstableManifest::blocks()` và,
-với khối cần dữ liệu hiện tại, gắn một `BlockData` trong `start`. Hướng dẫn từng bước, kèm luật của schema
-props và cách test, ở [`docs/guides/page-blocks.vi.md`](guides/page-blocks.vi.md).
 
 ### 10. Bản dịch
 
@@ -1017,8 +947,7 @@ Luật core tự giữ:
       agent cần hướng dẫn hay mẫu lời nhắc
 - [ ] Mã lỗi có tiền tố và có bản dịch
 - [ ] Dữ liệu về người dùng được xuất (`PersonalData`) và xoá khi nhận `USER_DELETED`
-- [ ] Tiền dùng `Money`; số dư đổi bằng `Update::adjust`, khoá dòng theo thứ tự id, lệnh có
-      hậu quả lâu dài chống trùng bằng `reference`
+- [ ] Tiền dùng `Money`; số dư đổi bằng `Update::adjust`, khoá dòng theo thứ tự id
 - [ ] Bảng cấp khách hàng có `tenant_id` đứng đầu mọi khoá và index; mọi truy vấn qua `tenant.db()`;
       `seed_tenant` chạy lại được; có bài rò rỉ (`leak_check`)
 - [ ] Dữ liệu theo nút: `org_id`, `ScopedPermission`, danh sách bằng `principal.scope`, ghi bằng

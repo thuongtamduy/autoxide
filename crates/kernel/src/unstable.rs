@@ -16,20 +16,16 @@
 // vẫn viết `crate::blocks::…` như cũ (lib.rs giữ `pub(crate) use`), nên bật hay tắt feature không đổi code bên trong.
 
 // Hợp đồng của bộ nối nhà cung cấp.
-pub use crate::contracts::{einvoice, payment, provider, push, sms, voice, zns};
+pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng (cụm F của G18).
-pub use crate::contracts::{accounts, identity, mail, resource, storage};
-pub use crate::data::{numbering, reference, search, upload};
+pub use crate::contracts::{accounts, mail, resource, storage};
+pub use crate::data::{search, upload};
 pub use crate::ops::{doctor, task};
 pub use crate::security::{antispam, entitlement, idempotency, ip_hash, net, throttle, tokens};
-pub use crate::values::{csv, decimal, email, phone, public_url, slug, template};
+pub use crate::values::{email, phone, public_url, template};
 // Tính năng chưa chín.
-pub use crate::contracts::{analytics, blocks, moderation, report, store};
 pub use crate::data::sync;
-pub use crate::ops::{
-    automation, bulk, connections, custom_fields, find, list_exports, reasons, resolve, suggest,
-    summary, tags, texts, usages, work,
-};
+pub use crate::ops::{connections, find, suggest, work};
 
 /// Approval requests a module raises itself (step 54): activating an eligible role, a command that needs two people.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
@@ -135,7 +131,7 @@ pub mod http {
 }
 
 /// The experimental part of access control: the permission catalog and dual control, the authenticator a sign-in
-/// module publishes, OAuth access, step-up, sharing records, verifying who may post content. Checking permissions
+/// module publishes, OAuth access, step-up, sharing records. Checking permissions
 /// ([`crate::access::Principal`], [`crate::access::Permission`]) stays in [`crate::access`].
 pub mod access {
     pub use crate::ops::shares::{KeyShares, Shares};
@@ -146,7 +142,6 @@ pub mod access {
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
     };
-    pub use crate::security::access::posting::{PostingVerification, PostingVerifier};
     pub use crate::security::access::share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
     pub use crate::security::access::step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
 }
@@ -207,7 +202,9 @@ pub mod tenancy {
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
-    pub use crate::data::tenancy::settings::{BUSINESS_MODEL, CONNECTION_GROUP};
+    pub use crate::data::tenancy::settings::{
+        BUSINESS_MODEL, CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
+    };
     pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
@@ -219,7 +216,7 @@ pub mod tenancy {
         pub use crate::data::tenancy::errors::{tenant_domain_dns_failed, tenant_slug_taken};
     }
 
-    /// Copying a tenant's data into a sandbox and promoting it back.
+    /// Copying a tenant's configuration into a sandbox.
     pub mod sandbox {
         pub use crate::data::tenancy::sandbox::*;
     }

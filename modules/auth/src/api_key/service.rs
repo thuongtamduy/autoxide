@@ -435,7 +435,7 @@ impl ApiKeyService {
         self.revoke_where(tenant, caller, id, None).await
     }
 
-    /// `require_covers` với chủ key `owner`. Chủ key không phải nhân sự (người mua): không có gì để so — quyền
+    /// `require_covers` với chủ key `owner`. Chủ key không phải nhân sự (người dùng cuối): không có gì để so — quyền
     /// `auth.api_keys.manage` là đủ (`require_covers` chỉ nhận nhân sự và trả `auth.user_not_found` với người khác).
     async fn require_covers_owner(
         &self,

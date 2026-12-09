@@ -4,7 +4,7 @@ Tiếng Anh: [`authentication.md`](authentication.md). Ví dụ dùng `curl` v�
 
 ## Đăng nhập
 
-Gửi email và mật khẩu. Câu trả lời có **access token** sống ngắn (gửi kèm mọi request) và **refresh token** (để lấy cặp kế tiếp). Tài khoản bật xác thực hai bước thì trả `202` kèm `mfa_token` (cùng `methods`, `expires_in`); hoàn tất bằng `POST /api/v1/auth/login/mfa` với `{"mfa_token": …, "code": …}`, trong đó `code` là mã 6 số của ứng dụng xác thực hoặc một recovery code chưa dùng. `mfa_token` cho thử vài lần trong `expires_in` giây và hết hiệu lực khi một mã được nhận; sau đó nó trả `401 auth.invalid_mfa_token` (đăng nhập lại). Mã sai trả `401 auth.invalid_mfa_code`. Mã đã được nhận một lần thì không dùng lại được trong cửa sổ 30 giây của nó, mã cũ hơn cũng vậy — đăng nhập hai lần liền nhau thì chờ mã kế tiếp. (`challenge_id` là của đăng nhập bằng số điện thoại, bên dưới.)
+Gửi email và mật khẩu. Câu trả lời có **access token** sống ngắn (gửi kèm mọi request) và **refresh token** (để lấy cặp kế tiếp). Tài khoản bật xác thực hai bước thì trả `202` kèm `mfa_token` (cùng `methods`, `expires_in`); hoàn tất bằng `POST /api/v1/auth/login/mfa` với `{"mfa_token": …, "code": …}`, trong đó `code` là mã 6 số của ứng dụng xác thực hoặc một recovery code chưa dùng. `mfa_token` cho thử vài lần trong `expires_in` giây và hết hiệu lực khi một mã được nhận; sau đó nó trả `401 auth.invalid_mfa_token` (đăng nhập lại). Mã sai trả `401 auth.invalid_mfa_code`. Mã đã được nhận một lần thì không dùng lại được trong cửa sổ 30 giây của nó, mã cũ hơn cũng vậy — đăng nhập hai lần liền nhau thì chờ mã kế tiếp.
 
 Trên máy chủ phục vụ nhiều khách, đăng nhập trên tên miền của khách hoặc kèm header `Autoxide-Tenant`. Token nhận được ghi sẵn khách của nó, nên các request sau — bằng access token, `/refresh`, `/logout`, `/login/mfa`, và link trong mail đặt lại mật khẩu hay xác minh email — không cần header hay tên miền nữa. Gửi token kèm header (hay tên miền) của khách khác thì bị từ chối.
 
@@ -25,26 +25,13 @@ curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 
 Khi máy chủ bật (`AUTOXIDE_AUTH_LOGIN_LINK=true`), `POST /api/v1/auth/login/link` với `{"email": …}` gửi một link đăng nhập dùng một lần (sống `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES`, mặc định 15 phút). Endpoint luôn trả 202 như nhau dù email có tài khoản hay không. Hoàn tất bằng `POST /api/v1/auth/login/link/confirm` với `token` trong mail; kết quả như `/login` (token, hay `mfa_token` khi bật xác thực hai bước). Gửi `"bind_device": true` để nhận `device_secret` rồi gửi lại nó cùng token: link khi đó chỉ dùng được trên thiết bị này. Mở link trên tài khoản chưa xác minh email chứng minh email là của bạn: email thành đã xác minh, mật khẩu, phiên, passkey, API key, xác thực hai bước đang bật dở và đăng nhập ngoài đặt trước đó bị gỡ (có thể người khác đã đăng ký bằng email của bạn). Tài khoản mà việc này làm mất bước thứ hai thì giữ nguyên: có TOTP thì link vẫn hỏi mã; passkey là bước thứ hai duy nhất của role đòi xác thực hai bước thì link bị từ chối (`auth.login_link_passkey_required`), hãy đăng nhập bằng passkey.
 
-## Người mua: đăng nhập bằng số điện thoại
+## Nhân sự và người dùng cuối
 
-Tài khoản người mua đăng nhập, hay được tạo, bằng mã gửi qua SMS. Core không tự gửi hay kiểm mã này: một
-module của bạn cắm bộ mã vào `auth` (`autoxide_auth::api::PhoneCodes`) và gửi SMS qua một nhà cung cấp.
-Chưa cắm thì các endpoint này trả 503 `auth.phone_sign_in_unavailable`.
+Một khách có hai loại tài khoản. **Nhân sự** (`"realm": "staff"`, mặc định) làm việc bằng role và permission. **Người dùng cuối** (`"realm": "end_user"`) là những người khách phục vụ qua sản phẩm của bạn: đăng nhập được, không có permission nào, tách khỏi nhân sự dù trùng email. Gửi `"realm": "end_user"` tới `/registrations`, `/login`, `/password-reset` và `/login/link` để làm việc với tài khoản người dùng cuối. Khách cho người dùng cuối tự tạo tài khoản trừ khi tắt cài đặt tổ chức `auth.end_user_registration`; nhân sự có `auth.end_users.read` / `auth.end_users.manage` xem và quản lý họ dưới `/api/v1/auth/end-users`.
 
-1. `POST /api/v1/auth/phone/codes` với `{"phone": "0912345678"}` trả 202 kèm `challenge_id`. Câu trả
-   lời giống nhau dù số đã có tài khoản hay chưa.
-2. `POST /api/v1/auth/phone/login` với `{"challenge_id": "…", "code": "123456", "name": "Lan"}`. Số đã
-   có tài khoản người mua thì đăng nhập vào đó (200). Số mới thì tạo tài khoản người mua không email,
-   không mật khẩu (201) khi khách cho người mua tự tạo tài khoản; `name` chỉ dùng lúc đó. Cả hai trả
-   cùng token như `/login`, hoặc 202 khi tài khoản bật đăng nhập hai bước.
+## Chống spam ở form công khai
 
-Tài khoản như vậy có `email` là `""` cho tới khi người mua thêm email. Để xác nhận một thay đổi nhạy cảm
-(`POST /api/v1/auth/me/reauth`), dùng `"method": "phone_code"` với `phone_challenge_id` và `phone_code`
-mới gửi tới chính số của mình; sau đó thêm được passkey và đăng nhập bằng passkey.
-
-Module cắm bộ mã quyết mã sống bao lâu và giới hạn số lần thử chống đoán mã (NIST SP 800-63B-4: mã sống
-ngắn, ít lần sai, giới hạn theo số và theo client). Hãy cho người mua thêm một cách đăng nhập (mật khẩu
-hay passkey) — NIST đòi điều này với mã SMS.
+Khi `AUTOXIDE_AUTH_ANTISPAM=true` (mặc định tắt; `antispam` trong `GET /api/v1/kernel/client-config` cho biết), tạo tài khoản, xin mail đặt lại mật khẩu hay link đăng nhập, và nhận lời mời khi chưa đăng nhập cần **token form**. Lúc hiện form, lấy token từ `GET /api/v1/antispam/token?scope=…` (`auth:registration`, `auth:password-reset`, `auth:login-link`, `auth:invitation`) rồi gửi trong trường `form_token` cùng form. Khi máy chủ đặt thêm `AUTOXIDE_ANTISPAM_CHALLENGE=altcha`, token đi kèm `challenge`: giải bằng widget ALTCHA và gửi lời giải trong trường `challenge`. Token thiếu, sai, hết hạn hay của form khác trả 400 (`antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`): lấy token mới rồi gửi lại. Mỗi token dùng một lần — gửi lại thì trả lời như lần đầu mà không làm gì (nhận lời mời trả `auth.form_token_used`) — nên mỗi lần gửi lấy token mới, kể cả sau câu trả lời 422 (mật khẩu yếu).
 
 ## Làm mới trước khi access token hết hạn
 

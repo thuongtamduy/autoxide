@@ -1,4 +1,4 @@
-//! Copying configuration into a sandbox and pushing what was tried to the real tenant (step 38).
+//! Copying configuration into a sandbox (step 38).
 //!
 //! - A module declares [`SandboxCopy`] through `contribute::<dyn SandboxCopy>`: the `kernel.sandbox_copy` job calls them
 //!   in registration order, after seeding the new tenant's data for the sandbox and before staff can enter. It
@@ -6,10 +6,6 @@
 //!   files, or secrets. A copy gets a new ID; it is linked to the original by [`link_copy`] (table
 //!   `kernel_sandbox_links`), so a rerun creates no duplicate and references between records follow the
 //!   original ([`copied`]).
-//! - A module declares [`Promotable`] through `UnstableManifest::promotable`: `POST /kernel/sandboxes/{id}/promote`
-//!   calls [`PromoteApply::promote`] in the real tenant's context, with the caller's own permissions. The
-//!   real tenant always receives a DRAFT (never auto-published or enabled), and never overwrites the running
-//!   version.
 
 use crate::time::Timestamp;
 use std::sync::{Arc, OnceLock};
@@ -32,12 +28,8 @@ pub(crate) struct LinkRow {
     pub kind: String,
     /// The record in the sandbox.
     pub record_id: Uuid,
-    /// The original record at the real tenant it was copied from; `None`: created new in the sandbox.
+    /// The original record at the real tenant it was copied from.
     pub source_id: Option<Uuid>,
-    /// The record at the real tenant that the most recent push created / edited.
-    pub promoted_id: Option<Uuid>,
-    /// Content fingerprint of the most recent push (pushing the same content again → `unchanged`).
-    pub promoted_fingerprint: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -74,79 +66,12 @@ pub trait SandboxCopy: Send + Sync {
     async fn copy(&self, context: &CopyContext<'_>) -> Result<u64, Error>;
 }
 
-/// One item to push to the real tenant.
-#[non_exhaustive]
-pub struct PromoteRequest<'a> {
-    pub sandbox: &'a TenantContext,
-    /// The real tenant (the sandbox's source tenant).
-    pub target: &'a TenantContext,
-    /// The caller, at the real tenant: the module checks its own permission as REST does.
-    pub principal: &'a Principal,
-    /// The record in the sandbox.
-    pub id: Uuid,
-    /// The record at the real tenant that should receive the change: the one the previous push created, or
-    /// failing that the original the sandbox record was copied from. `None`: create a new draft. The module
-    /// checks that this record still exists.
-    pub existing: Option<Uuid>,
-}
-
-/// Result of pushing one item.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Promoted {
-    /// Created a new draft at the real tenant.
-    CreatedDraft(Uuid),
-    /// Edited the draft / pending revision of the record at the real tenant (the running version stays as is).
-    UpdatedDraft(Uuid),
-    /// Nothing differs from what was pushed.
-    Unchanged(Uuid),
-    /// Name / path / code conflict at the real tenant: this item is not pushed, other items still run.
-    Conflict { field: String, message: String },
-}
-
-/// A module pushes one record kind from the sandbox to the real tenant.
-//
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
-pub trait PromoteApply: Send + Sync {
-    /// Writes record `request.id` of the sandbox to the real tenant through the module's service, ALWAYS as a
-    /// draft / disabled. The `fingerprint` of the pushed content is kept by the kernel: the module returns
-    /// `Unchanged` when the content equals `previous` (the same hash function the module uses).
-    async fn promote(
-        &self,
-        request: &PromoteRequest<'_>,
-        previous: Option<&str>,
-    ) -> Result<(Promoted, Option<String>), Error>;
-}
-
-/// One record kind that can be pushed to the real tenant.
-#[derive(Clone)]
-#[non_exhaustive]
-pub struct Promotable {
-    /// `<module>.<kind>`, vd `content.page`.
-    pub kind: &'static str,
-    /// English description for API callers.
-    pub description: &'static str,
-    pub apply: Arc<dyn PromoteApply>,
-}
-
-impl Promotable {
-    pub fn new(
-        kind: &'static str,
-        description: &'static str,
-        apply: Arc<dyn PromoteApply>,
-    ) -> Self {
-        Promotable { kind, description, apply }
-    }
-}
-
-/// Registry of copy / push of every module, filled once after every module starts. Cheap to clone.
+/// Registry of the copies of every module, filled once after every module starts. Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct SandboxCatalog(Arc<OnceLock<CatalogInner>>);
 
 struct CatalogInner {
     copies: Vec<(&'static str, Arc<dyn SandboxCopy>)>,
-    promotables: Vec<(&'static str, Promotable)>,
     /// The published authenticator: says whether a chosen `role_id` is a role of the tenant.
     authenticator: Option<Arc<dyn crate::access::Authenticator>>,
 }
@@ -155,10 +80,9 @@ impl SandboxCatalog {
     pub(crate) fn fill(
         &self,
         copies: Vec<(&'static str, Arc<dyn SandboxCopy>)>,
-        promotables: Vec<(&'static str, Promotable)>,
         authenticator: Option<Arc<dyn crate::access::Authenticator>>,
     ) {
-        let _ = self.0.set(CatalogInner { copies, promotables, authenticator });
+        let _ = self.0.set(CatalogInner { copies, authenticator });
     }
 
     pub(crate) fn authenticator(&self) -> Option<Arc<dyn crate::access::Authenticator>> {
@@ -167,10 +91,6 @@ impl SandboxCatalog {
 
     pub(crate) fn copies(&self) -> Vec<(&'static str, Arc<dyn SandboxCopy>)> {
         self.0.get().map(|inner| inner.copies.clone()).unwrap_or_default()
-    }
-
-    pub(crate) fn promotables(&self) -> Vec<(&'static str, Promotable)> {
-        self.0.get().map(|inner| inner.promotables.clone()).unwrap_or_default()
     }
 }
 
@@ -193,8 +113,6 @@ pub async fn link_copy(
         kind: kind.to_owned(),
         record_id,
         source_id: Some(source_id),
-        promoted_id: None,
-        promoted_fingerprint: None,
         created_at: at,
         updated_at: at,
     };
@@ -229,64 +147,26 @@ pub async fn copied(
         .map(|row| row.record_id))
 }
 
-/// The original record at the real tenant of record `record_id` in the sandbox, or the one the previous push created.
-pub async fn promoted_target(
-    sandbox: &TenantContext,
-    kind: &str,
-    record_id: Uuid,
-) -> Result<Option<Uuid>, Error> {
-    Ok(link_of(sandbox, kind, record_id).await?.and_then(|row| row.promoted_id.or(row.source_id)))
-}
-
-pub(crate) async fn link_of(
-    sandbox: &TenantContext,
-    kind: &str,
-    record_id: Uuid,
-) -> Result<Option<LinkRow>, Error> {
-    sandbox
-        .db()
-        .read()
-        .find::<LinkRow>()
-        .filter(LinkRow::KIND.eq(kind.to_owned()))
-        .filter(LinkRow::RECORD_ID.eq(record_id))
-        .one()
-        .await
-}
-
-/// Records the result of pushing `record_id` (the record at the real tenant, the content fingerprint).
-pub(crate) async fn record_promotion(
-    sandbox: &TenantContext,
-    kind: &str,
-    record_id: Uuid,
-    promoted_id: Uuid,
-    fingerprint: Option<String>,
-) -> Result<(), Error> {
-    let at = now();
-    // Một lệnh upsert (không "đọc rồi ghi"): hai lượt promote cùng bản ghi đồng thời không đụng khoá duy nhất (500);
-    // dòng đã có thì chỉ cập nhật kết quả của lần đẩy, dòng chưa có thì tạo mới (không có bản gốc: tạo ở sandbox).
-    let write = sandbox.db().begin_write().await?;
-    write
-        .insert(LinkRow {
-            id: Uuid::now_v7(),
-            tenant_id: TenantKey::new(sandbox.id()),
-            kind: kind.to_owned(),
-            record_id,
-            source_id: None,
-            promoted_id: Some(promoted_id),
-            promoted_fingerprint: fingerprint,
-            created_at: at,
-            updated_at: at,
-        })
-        .on_conflict_update(
-            [LinkRow::TENANT_ID.key(), LinkRow::KIND.key(), LinkRow::RECORD_ID.key()],
-            [
-                LinkRow::PROMOTED_ID.updated(),
-                LinkRow::PROMOTED_FINGERPRINT.updated(),
-                LinkRow::UPDATED_AT.updated(),
-            ],
-        )
-        .exec()
-        .await?;
-    write.commit().await?;
-    Ok(())
+impl super::service::TenantSandboxes {
+    /// Copies the kernel's configuration and then every module's from `source` to `sandbox`.
+    pub(super) async fn copy_configuration(
+        &self,
+        source: &TenantContext,
+        sandbox: &TenantContext,
+        options: SandboxOptions,
+    ) -> Result<(), Error> {
+        let mut copied = crate::tenancy::settings::copy_plain(source, sandbox).await?;
+        // Bên làm của job: mọi permission, chỉ ở sandbox (bản sao của chính khách).
+        // `in_tenant`: quyết định quyền theo đơn vị tra cây của sandbox.
+        let principal = Principal::with_all_permissions(Uuid::nil()).in_tenant(sandbox.id());
+        let context = CopyContext { source, sandbox, options, principal: &principal };
+        for (module, copy) in self.catalog.copies() {
+            let count = copy.copy(&context).await.inspect_err(|error| {
+                tracing::warn!(module, sandbox_id = %sandbox.id(), code = error.code(), "sandbox copy failed");
+            })?;
+            copied += count;
+        }
+        tracing::info!(sandbox_id = %sandbox.id(), copied, "sandbox configuration copied");
+        Ok(())
+    }
 }

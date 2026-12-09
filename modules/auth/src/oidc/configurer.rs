@@ -19,7 +19,7 @@ impl OidcService {
         provider: &Provider,
         user: &crate::api::User,
     ) -> Result<bool, Error> {
-        if user.realm == Realm::Customer {
+        if user.realm == Realm::EndUser {
             return Ok(true);
         }
         let target = self.roles.principal(tenant, user.id).await?;

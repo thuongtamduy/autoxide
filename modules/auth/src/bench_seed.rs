@@ -32,7 +32,7 @@ pub(crate) fn task(tenants: TenantDirectory) -> Task {
             "bench_seed",
             "Make `count` made-up users (default 5000) for load tests, all with the password \
              `correct horse battery staple`, and write their ids to the `ids` file. Refuses to run \
-             unless the customer has at most one user.",
+             unless the tenant has at most one user.",
             Arc::new(Seed { tenants }),
         ),
         Task::argument,
@@ -54,7 +54,7 @@ impl TaskRun for Seed {
         let existing = tenant.db().read().find::<UserRow>().count().await?;
         if existing > 1 {
             return Err(bench_seed::refused(&format!(
-                "the customer already has {existing} users; seed only a fresh database"
+                "the tenant already has {existing} users; seed only a fresh database"
             )));
         }
         let hash = Passwords::new().hash(BENCH_PASSWORD.to_owned()).await?;
@@ -90,7 +90,6 @@ fn rows(tenant_id: TenantId, count: u64, hash: &str, now: Timestamp) -> Vec<User
                 locale: None,
                 time_zone: None,
                 realm: entity::realm_str(autoxide_kernel::access::Realm::Staff).to_owned(),
-                phone_key: None,
             }
         })
         .collect()

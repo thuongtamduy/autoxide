@@ -68,8 +68,7 @@ impl IntoResponse for Queued {
 
 /// The response `body`, marked `Idempotent-Replayed: true` when `replayed`: for an endpoint that makes a write safe
 /// to retry itself (a public endpoint the kernel's idempotency layer does not cover, a sale keyed by its own
-/// `reference`), so its caller sees a retry exactly as the kernel marks one. `Replayed::from(submitted)` takes the
-/// flag from a [`Submitted`](crate::reference::Submitted).
+/// `reference`), so its caller sees a retry exactly as the kernel marks one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
@@ -85,15 +84,6 @@ impl<T> Replayed<T> {
     /// `body`, marked when `replayed`.
     pub fn new(body: T, replayed: bool) -> Self {
         Replayed { body, replayed }
-    }
-}
-
-impl<T> From<crate::reference::Submitted<T>> for Replayed<T> {
-    fn from(submitted: crate::reference::Submitted<T>) -> Self {
-        match submitted {
-            crate::reference::Submitted::Created(body) => Replayed::new(body, false),
-            crate::reference::Submitted::Replayed(body) => Replayed::new(body, true),
-        }
     }
 }
 
@@ -312,14 +302,13 @@ mod tests {
 #[cfg(test)]
 mod replayed_tests {
     use super::*;
-    use crate::reference::Submitted;
     use crate::response::Data;
 
     #[test]
     fn phat_lai_moi_gan_header() {
-        let first = Replayed::from(Submitted::Created(Data { data: 1 })).into_response();
+        let first = Replayed::new(Data { data: 1 }, false).into_response();
         assert!(first.headers().get("idempotent-replayed").is_none());
-        let again = Replayed::from(Submitted::Replayed(Data { data: 1 })).into_response();
+        let again = Replayed::new(Data { data: 1 }, true).into_response();
         assert_eq!(again.status(), StatusCode::OK);
         assert_eq!(again.headers().get("idempotent-replayed").unwrap(), "true");
         let empty = Replayed::new(NoContent, true).into_response();

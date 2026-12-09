@@ -499,7 +499,6 @@ impl ScimService {
                         locale: None,
                         time_zone: None,
                         realm: user::realm_str(Realm::Staff).to_owned(),
-                        phone_key: None,
                     };
                     transaction.insert(account.clone()).exec().await.map_err(unique_to_scim)?;
                     (None, account, None)

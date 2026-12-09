@@ -52,6 +52,8 @@ mod m0053_role_activation;
 mod m0054_support_requests;
 mod m0055_view_as;
 mod m0056_live_session_index;
+mod m0057_drop_phone_key;
+mod m0058_end_user_realm;
 pub(crate) mod u0001_seal_totp;
 
 use autoxide_kernel::migration::Migration;
@@ -111,7 +113,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0029_org_scopes::Migration),
         // Ngôn ngữ, múi giờ ưa thích; role bắt buộc MFA (bước 34 mục 9).
         Box::new(m0030_account::Migration),
-        // Danh tính hai lớp: nhân sự và người mua (bước 34 mục 8).
+        // Danh tính hai lớp: nhân sự và người dùng cuối (bước 34 mục 8).
         Box::new(m0031_realm::Migration),
         // Uỷ quyền theo cây khách hàng (bước 34 mục 10).
         Box::new(m0032_delegations::Migration),
@@ -137,7 +139,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0041_tenant_guardrails::Migration),
         // Xác nhận lại cho việc nhạy cảm (bước 54).
         Box::new(m0042_session_authenticated_at::Migration),
-        // Tài khoản người mua chỉ có số điện thoại (bước 47).
+        // Tài khoản người dùng cuối chỉ có số điện thoại (bước 47).
         Box::new(m0043_phone_accounts::Migration),
         // Đồng bộ nhân viên qua SCIM 2.0: token SCIM, liên kết tài khoản (bước 66).
         Box::new(m0044_scim::Migration),
@@ -165,6 +167,16 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0055_view_as::Migration),
         // Index một phần cho câu kiểm "phiên còn sống" của mỗi request.
         Box::new(m0056_live_session_index::Migration),
+        // Gỡ đăng nhập bằng số điện thoại: bỏ cột `phone_key` và index unique của nó.
+        Box::new(m0057_drop_phone_key::Migration),
+        // Realm `customer` → `end_user`, permission `auth.customers.*` → `auth.end_users.*`.
+        Box::new(m0058_end_user_realm::Migration),
+        // Nonce của token form chống spam ở endpoint công khai (`AUTOXIDE_AUTH_ANTISPAM`), theo khách.
+        autoxide_kernel::unstable::antispam::antispam_migration("m0059_antispam_nonces", "auth"),
+        autoxide_kernel::tenancy::migration::adopt(
+            "m0060_tenancy_antispam_nonces",
+            vec![autoxide_kernel::unstable::antispam::tenant_table("auth")],
+        ),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

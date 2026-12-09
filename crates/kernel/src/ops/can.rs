@@ -40,7 +40,7 @@ pub(crate) struct CanCheck {
     /// A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
     #[serde(default)]
     pub feature: Option<String>,
-    /// A counted limit the action uses one more of, e.g. `kernel.custom_fields`.
+    /// A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
     #[serde(default)]
     pub limit: Option<String>,
 }

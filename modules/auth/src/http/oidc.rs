@@ -180,7 +180,7 @@ pub(crate) struct ProviderResponse {
     allowed_email_domains: Option<Vec<String>>,
     /// Whether someone without an account may get one by signing in.
     allow_signup: bool,
-    /// `staff` or `customer`: which accounts sign in with it.
+    /// `staff` or `end_user`: which accounts sign in with it.
     realm: Realm,
     /// Unit where new accounts get `default_role_id`; `null`: the root unit.
     default_org_id: Option<Uuid>,
@@ -215,7 +215,7 @@ impl From<Provider> for ProviderResponse {
     }
 }
 
-/// A new sign-in provider. `realm` is `staff` (default) or `customer`.
+/// A new sign-in provider. `realm` is `staff` (default) or `end_user`.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProviderRequest {
@@ -248,7 +248,7 @@ pub(crate) struct ProviderRequest {
     /// `default_role_id`). Default `false`.
     #[serde(default)]
     allow_signup: bool,
-    // `staff` (mặc định) hay `customer`. Không viết `///` ở đây: trường `inline` có doc thành `allOf` sai kiểu
+    // `staff` (mặc định) hay `end_user`. Không viết `///` ở đây: trường `inline` có doc thành `allOf` sai kiểu
     // (chuỗi giao với object, SDK sinh `& Record<string, unknown>`); mô tả lấy từ chính `Realm`, mặc định ghi ở
     // mô tả của `ProviderRequest` (như `RoleGrant::scope`).
     #[serde(default)]
