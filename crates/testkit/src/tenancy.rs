@@ -77,7 +77,7 @@ pub fn schema_tenancy_violations(snapshot: &SchemaSnapshot, control_plane: &[&st
             None => {
                 // Thiếu cột thì báo một lần; khoá và index của bảng xét sau khi nâng.
                 violations.push(format!(
-                    "table `{name}` has no `tenant_id`: add one (`tenancy::migration::adopt`), or \
+                    "table `{name}` has no `tenant_id`: add one (first column of the table), or \
                      declare it in `Manifest::control_plane_tables` if it is shared by the whole \
                      platform"
                 ));

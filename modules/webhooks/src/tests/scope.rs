@@ -510,6 +510,9 @@ async fn doi_mo_ta_hay_tat_khong_doi_quyen_doc_event() {
     .unwrap();
 }
 
+/// Event mang dữ liệu cá nhân (`EventInfo::personal`): chủ endpoint (nhánh hay cả khách) thiếu quyền đọc không che thì
+/// riêng event đó bị bỏ qua — endpoint không dừng, event khác vẫn giao. Endpoint cả khách cũng kiểm lại người nhận trách
+/// nhiệm lúc giao: mất quyền thì ngừng nhận các event đó.
 #[tokio::test]
 async fn event_ca_nhan_bo_qua_khi_chu_thieu_quyen() {
     TestDatabase::run(async |test| {
