@@ -510,7 +510,11 @@ Failed in:
 
     #[test]
     fn semver_tu_1_0_thi_chan() {
-        assert_eq!(mode("1.0.0", "v0.19.0", false), Mode::Report, "the first 1.x release may break 0.x");
+        assert_eq!(
+            mode("1.0.0", "v0.19.0", false),
+            Mode::Report,
+            "the first 1.x release may break 0.x"
+        );
         assert_eq!(mode("1.1.0", "v1.0.0", false), Mode::Deny);
         assert_eq!(mode("2.3.4", "v2.3.0", false), Mode::Deny);
         // Pull request: base là SHA, không phải tag.
