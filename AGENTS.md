@@ -53,7 +53,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
    secrets, tokens, passwords or request bodies.
 9. **Tests** for every change, in `tests/integration/` with a `mod` line in `main.rs` (no stray `tests/<name>.rs`).
    Database tests get their database from `TestDatabase::run`, apps from `TestApp::builder`.
-10. **Scope until 1.0: the core and the ten foundation modules.** No business modules or provider connectors in this
+10. **Scope: the core and the ten foundation modules** (no planned "1.0" milestone; "before / from 1.0" in these rules is about the version number). No business modules or provider connectors in this
     repository; the list of modules is closed and only the maintainers add one. Work is assigned by the maintainers; the
     internal task list is not kept on `main`. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in

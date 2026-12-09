@@ -39,8 +39,9 @@ idempotency, webhook, file, mail, thông báo, module mẫu `notes`); module ngh
   không bao giờ vào git.**
 - **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
   (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
-- **Đường tới 1.0** (chủ dự án, 09/12/2026): 1.0 = core + 10 module nền (`auth`, `organizations`, `address`, `audit`,
-  `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `notes`). Không dựng module nghiệp vụ hay bộ nối nhà
+- **Mục tiêu** (chủ dự án, 09/12/2026; không còn "mốc 1.0"): core + 10 module nền (`auth`, `organizations`, `address`,
+  `audit`, `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `notes`) hoàn chỉnh từ cơ bản đến nâng cao.
+  "Trước 1.0 / từ 1.0" ở các luật dưới là theo số phiên bản, không phải mốc kế hoạch. Không dựng module nghiệp vụ hay bộ nối nhà
   cung cấp trong repo này; danh sách module là danh sách đóng (xem `crates/app/src/modules.rs`), thêm module cần chủ dự
   án giao. Module nghiệp vụ cũ lưu ở nhánh `claude/archive-modules-2026-12-09`.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
