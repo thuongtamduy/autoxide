@@ -154,13 +154,17 @@ async fn nhac_lich_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
             assert_eq!(status, StatusCode::CREATED, "{booked}");
             booked["data"]["booking"]["id"].as_str().unwrap().to_owned()
         };
-        let moved = book(in_minutes(90)).await;
-        let cancelled = book(in_minutes(60)).await;
+        // Mọi mốc tính từ một gốc: gọi `in_minutes` nhiều lần thì giữa chừng (`freeze_reads` mất vài giây) có thể vượt
+        // một mốc 5 phút, lịch 30 phút sau bị đẩy thêm 5 phút và chồng lên lịch kế bên (409 `slot_taken`).
+        let base = in_minutes(0);
+        let at = |minutes: i64| base + Duration::from_mins(minutes);
+        let moved = book(at(90)).await;
+        let cancelled = book(at(60)).await;
         test.freeze_reads(shop.database()).await.unwrap();
         // Lịch đặt sau khi bản sao dừng: lượt quét chỉ thấy nó khi đọc bản vừa commit.
-        let soon = in_minutes(30);
+        let soon = at(30);
         let fresh = book(soon).await;
-        let later = in_minutes(100);
+        let later = at(100);
         admin(shop, "POST", &format!("/bookings/bookings/{moved}/reschedule"), Some(json!({"starts_at": later})), StatusCode::OK).await;
         admin(shop, "POST", &format!("/bookings/bookings/{cancelled}/cancel"), Some(json!({})), StatusCode::OK).await;
         remind_now(shop).await;
