@@ -1,5 +1,5 @@
 //! Aggregate reads: `select((…))` + `group_by`, `having`, order by an aggregate, the number of groups, and a
-//! keyset page ranked by an aggregate (K1 of `docs/research/clusters-4-7.md`).
+//! keyset page ranked by an aggregate.
 //!
 //! Every statement built here starts from a [`Find`] of the handle, so it carries the handle's tenant filter in
 //! its `WHERE`; the count of groups wraps that same statement as a subquery, filter included. `HAVING` and the

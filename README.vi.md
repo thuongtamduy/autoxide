@@ -128,7 +128,7 @@ printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > autoxide.env
 chmod 600 autoxide.env
 
-IMAGE=ghcr.io/thuongtamduy/autoxide:0.21.0   # một bản phát hành ở trang GitHub Releases
+IMAGE=ghcr.io/thuongtamduy/autoxide:latest   # hay ghim một bản ở trang GitHub Releases (X.Y.Z)
 RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
 
 # 1. Tạo bảng (máy chủ không khởi động được nếu chưa làm bước này; làm lại sau mỗi lần cập nhật)
@@ -188,7 +188,6 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 - [`docs/BUILD-FROM-SOURCE.vi.md`](docs/BUILD-FROM-SOURCE.vi.md) — build từ mã nguồn, cấu hình, test
 - [`docs/FEATURES.vi.md`](docs/FEATURES.vi.md) — core gồm những gì: tài khoản, phiên, file, mail, webhook, danh sách tính năng
 - [`STACK.md`](STACK.md) — dùng thư viện nào và vì sao
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — dựng gì, theo thứ tự nào
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)
 - [`CLAUDE.md`](CLAUDE.md) — luật cho người đóng góp, là người hay AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — thay đổi của từng bản phát hành (tiếng Anh); image
@@ -229,8 +228,7 @@ trong Git, `.env` thì không. [`CONTRIBUTING.vi.md`](CONTRIBUTING.vi.md) hướ
 bị máy, những luật quan trọng nhất và cách gửi thay đổi.
 
 Mỗi commit có một dòng `Signed-off-by` ([DCO](DCO), `git commit -s`). Câu hỏi: [`SUPPORT.vi.md`](SUPPORT.vi.md). Quyết
-định được đưa ra thế nào và cách đề xuất thay đổi: [`GOVERNANCE.vi.md`](GOVERNANCE.vi.md). Dự án đang đi đâu (tiếng Anh):
-[`docs/ROADMAP.public.md`](docs/ROADMAP.public.md). Xây và đăng module của riêng bạn:
+định được đưa ra thế nào và cách đề xuất thay đổi: [`GOVERNANCE.vi.md`](GOVERNANCE.vi.md). Xây và đăng module của riêng bạn:
 [`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md). Dùng tên dự án: [`TRADEMARK.vi.md`](TRADEMARK.vi.md).
 
 ## Bảo mật

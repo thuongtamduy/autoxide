@@ -54,8 +54,8 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 9. **Tests** for every change, in `tests/integration/` with a `mod` line in `main.rs` (no stray `tests/<name>.rs`).
    Database tests get their database from `TestDatabase::run`, apps from `TestApp::builder`.
 10. **Scope until 1.0: the core and the ten foundation modules.** No business modules or provider connectors in this
-    repository; the list of modules is closed and only the maintainers add one. Bug fixes, debt and the items of step
-    71 of `docs/ROADMAP.md` only. A module of your own lives in your own repository (see the last section).
+    repository; the list of modules is closed and only the maintainers add one. Work is assigned by the maintainers; the
+    internal task list is not kept on `main`. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in
     force; rules that change (rates, deadlines, document lists) are data with an effective date, never hard-coded; write the
     legal basis in `docs/DECISIONS.md`. Agents decide without waiting for a lawyer: research the latest version from
@@ -64,7 +64,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
     reports a violation it prints a `how to fix:` line.
 13. **Keep the kernel clean.** When you change how something is done, remove the old way in the same change: no
     two parallel paths, no dead code, no temporary bridges. What cannot go yet is listed in an `xtask/` baseline
-    (which may only shrink) with a roadmap item.
+    (which may only shrink) with the reason written on that line or in a comment.
 
 ## Before you push
 

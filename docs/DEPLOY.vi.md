@@ -206,14 +206,6 @@ Lệnh lùi từ chối thì khôi phục bản sao lưu mà lần nâng cấp �
 `/var/lib/autoxide/backups/upgrade-<từ>-to-<đến>-<giờ>/` (xem "Backup và khôi phục" bên dưới cho
 `autoxide restore`). Bản sao lưu cũ vẫn ở đó: xoá các thư mục không còn cần.
 
-**Volume `backups` với image 0.21.0:** image chỉ tạo sẵn `/var/lib/autoxide/backups` của user máy chủ từ
-bản sau 0.21.0. Volume `backups` do container 0.21.0 tạo lần đầu thuộc `root`, nên sao lưu vào đó bị từ
-chối và máy chủ không khởi động. Docker gán cho volume còn trống chủ sở hữu của thư mục trong image khi
-image mới hơn dùng nó lần đầu, nên chỉ gặp khi chính image 0.21.0 có migration để áp (database từ trước
-0.21.0). Khi đó hoặc tự sao lưu rồi chạy một lần `docker compose run --rm upgrade upgrade --no-backup`,
-hoặc giao volume cho user máy chủ:
-`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
-
 ### 6. Backup và khôi phục
 
 ```bash

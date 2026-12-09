@@ -15,9 +15,8 @@ agent follows. The rules below are the same, only shorter. Everyone taking part 
 - **New features**: open an issue first and describe the problem you want to solve. The
   core stays neutral about business domains (no orders, stock or patients in the core —
   those belong in modules, and this repository takes no business module: write yours in your own
-  repository, see [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md)), and the order of work follows
-  [`docs/ROADMAP.md`](docs/ROADMAP.md), so a short discussion saves you from writing code
-  that cannot be merged.
+  repository, see [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md)), and the maintainers decide
+  the order of work, so a short discussion saves you from writing code that cannot be merged.
 
 ## Set up your machine
 
@@ -129,7 +128,7 @@ in that list runs everything.
 - **Documentation in two languages.** User-facing documents (`README`, guides in `docs/`,
   this file) have an English version and a Vietnamese one (`*.vi.md`) with the same
   content: change both in the same commit. Internal documents (`CLAUDE.md`, `STACK.md`,
-  `docs/ROADMAP.md`, `docs/DECISIONS.md`) and code comments may be in Vietnamese.
+  `docs/DECISIONS.md`) and code comments may be in Vietnamese.
 
 The full list of rules is in [`CLAUDE.md`](CLAUDE.md); the decisions currently in force, by topic, are in
 [`docs/DECISIONS.md`](docs/DECISIONS.md).

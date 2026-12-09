@@ -133,7 +133,7 @@ printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > autoxide.env
 chmod 600 autoxide.env
 
-IMAGE=ghcr.io/thuongtamduy/autoxide:0.21.0   # a release from the GitHub Releases page
+IMAGE=ghcr.io/thuongtamduy/autoxide:latest   # or pin a release from the GitHub Releases page (X.Y.Z)
 RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
 
 # 1. Create the tables (the server will not start before this, and again after every update)
@@ -193,7 +193,6 @@ never share foreign keys. These rules are checked automatically by the gate.
 - [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md) — building from the source, configuration, tests
 - [`docs/FEATURES.md`](docs/FEATURES.md) — what the core contains: accounts, sessions, files, mail, webhooks, the feature list
 - [`STACK.md`](STACK.md) — which libraries are used and why
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — what is built, in what order
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — the decisions in force, by topic (no history; git keeps it)
 - [`CLAUDE.md`](CLAUDE.md) — the rules for contributors, human or AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — what changed in each release; released Docker images
@@ -235,8 +234,7 @@ belongs in Git, never `.env`. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how 
 your machine, the rules that matter most and how to send a change.
 
 Every commit carries a `Signed-off-by` line ([DCO](DCO), `git commit -s`). Questions: [`SUPPORT.md`](SUPPORT.md). How
-decisions are made and how to propose a change: [`GOVERNANCE.md`](GOVERNANCE.md). Where the project is going:
-[`docs/ROADMAP.public.md`](docs/ROADMAP.public.md). Building and listing your own module:
+decisions are made and how to propose a change: [`GOVERNANCE.md`](GOVERNANCE.md). Building and listing your own module:
 [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md). Using the name: [`TRADEMARK.md`](TRADEMARK.md).
 
 ## Security

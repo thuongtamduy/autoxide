@@ -1,4 +1,4 @@
-//! Lớp `db`, phần biểu thức nhỏ (K2 của `docs/research/clusters-4-7.md`): `Expr::coalesce` trong `SELECT`, `WHERE`
+//! Lớp `db`, phần biểu thức nhỏ: `Expr::coalesce` trong `SELECT`, `WHERE`
 //! và `UPDATE … SET`; upsert có biểu thức (`ON CONFLICT … SET failures = failures + 1`) — đúng tổng khi ghi đồng
 //! thời, không chạm dòng của khách khác; tìm chuỗi nguyên văn phân biệt hoa thường, giống nhau trên SQLite và
 //! Postgres.

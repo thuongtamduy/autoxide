@@ -1,4 +1,4 @@
-//! Key hierarchy for data at rest (step 71 G16, design `docs/research/g13-field-encryption-audit.md`):
+//! Key hierarchy for data at rest:
 //!
 //! ```text
 //! installation key (KEK) ── wraps ──► tenant key (one per tenant, in the key store or a KMS)

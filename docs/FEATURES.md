@@ -2,7 +2,7 @@
 
 English · [Tiếng Việt](FEATURES.vi.md)
 
-The core is complete: **every step of the roadmap is done** — project skeleton,
+The core contains the project skeleton,
 foundation, login with roles and permissions, two-step sign-in, events and audit log,
 job queue, i18n and idempotency, email, file storage, MCP endpoint, sample module,
 tooling and deployment, passkeys, session management, account deletion and data
@@ -41,7 +41,7 @@ are stored on local disk or in S3. AI agents call the system as tools over MCP a
 `/mcp`, read its resources (the module list, the OpenAPI document) and prompts, and find their way from
 `/llms.txt`, a page generated from the code.
 
-What the core contains, in build order (see [`docs/ROADMAP.md`](ROADMAP.md)):
+What the core contains, in build order:
 
 1. Foundation: configuration, database access, migrations per module, the module
    contract, one error type, HTTP under `/api/v1`, OpenAPI, health checks, logs,

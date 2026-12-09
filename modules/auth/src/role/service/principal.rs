@@ -532,7 +532,7 @@ pub(crate) async fn roles_blocked_by_mfa(
 /// TOTP). Role đòi MFA được tính theo tài khoản *đã bật* yếu tố thứ hai; đăng nhập bằng mật khẩu chỉ hỏi
 /// mã TOTP, nên tài khoản như vậy mở được phiên mang quyền của role chỉ bằng mật khẩu. Các cách đăng
 /// nhập không qua yếu tố thứ hai từ chối tài khoản này (`auth.passkey_required`): chỉ passkey mở phiên
-/// (rà soát bảo mật 2026-11, M-8 của `docs/security/review-2026-11.md`).
+/// (phát hiện của đợt rà soát bảo mật 11/2026).
 pub(crate) async fn passkey_required(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
     passkey_required_on(&tenant.db().read(), user_id).await
 }

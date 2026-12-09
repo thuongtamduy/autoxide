@@ -109,9 +109,7 @@ The business features of your product (orders, bookings, posts…) live in modul
 your own — no copy of Autoxide needed. Install the
 `cargo autoxide` command once (Rust from [rustup.rs](https://rustup.rs); `vX.Y.Z` is the release you build on, see the
 release page), then create and test the module. The command needs Rust 1.99 or newer (`rustup update stable`; an older
-`cargo` stops with "requires rustc 1.99 or newer"). A release only has the command if its tag contains `crates/cli`
-(`v0.21.0` does not): until the next release, install from the main branch (`--branch main` in place of `--tag vX.Y.Z`) and
-give `cargo autoxide new` the path of a checkout of Autoxide with `--core-path <checkout>`.
+`cargo` stops with "requires rustc 1.99 or newer").
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli

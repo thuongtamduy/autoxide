@@ -42,7 +42,7 @@ repository = "https://github.com/example/autoxide-bookmarks"
 tier = "community"                      # official | community  (stable/experimental là hạng hợp đồng của core)
 
 [compatibility]
-autoxide = ">=0.19, <0.21"              # các bản core bản phát hành này đã được thử (khoảng SemVer)
+autoxide = ">=0.1, <0.3"                # các bản core bản phát hành này đã được thử (khoảng SemVer)
 rust-version = "1.99"                   # phiên bản Rust tối thiểu
 databases = ["sqlite", "postgres"]      # cần cả hai để vào danh sách bên dưới
 
@@ -98,4 +98,4 @@ kiểm năm điểm trên, không kiểm chất lượng mã, và có thể xoá
 Module chính thức là các module nền trong `modules/` của repo này, do người duy trì Autoxide bảo trì, qua đủ gate và gắn
 nhãn hạng hợp đồng (ổn định hay thử nghiệm). Module nghiệp vụ là module cộng đồng: tác giả tự bảo trì ở repo riêng, không
 mang cam kết nào của dự án Autoxide. Một phần nền mà nhiều module nghiệp vụ cần có thể được đề xuất đưa vào core bằng một
-[RFC](rfcs/README.md).
+[RFC](../GOVERNANCE.vi.md#đề-xuất-một-thay-đổi-quy-trình-rfc).

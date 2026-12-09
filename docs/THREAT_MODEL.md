@@ -7,15 +7,14 @@
 > penetration testing by people outside the project. It is **not** an audit and does not claim that Autoxide is free
 > of vulnerabilities. To report a problem, follow [`SECURITY.md`](../SECURITY.md).
 
-- **Date:** 2026-12-04, the `develop` branch of the `0.x` series before `1.0.0-rc.1` (first version 2026-11-26)
+- **Date:** 2026-12-04, the `develop` branch before the first release, 0.0.1 (first version of this document 2026-11-26)
 - **Updated:** 2026-12-04 — six Medium rows now have controls and are Low: branch-scoped outbound webhooks,
   revocation re-checked by automations, event streams re-checked every 10 s, every write of a sync batch counted,
   keyed and purged limiter tables, `AUTOXIDE_SECRET_KEY` required in production; 2026-12-09 — the business modules
   and provider connectors were removed from the core: their rows (ledger chain, payment and carrier callbacks, AI
   features, public content) are gone, and the core no longer calls any AI provider (B8)
-- **Roadmap item:** step 71, G13 ([`docs/ROADMAP.md`](ROADMAP.md))
-- **Builds on:** the [November 2026 review](security/review-2026-11.md) (code review and black-box test) and the
-  [November 2026 security and performance test](security/pentest-2026-11/README.md) (29,566 cases on both databases)
+- **Builds on:** the November 2026 internal review (code review and black-box test) and the November 2026 security
+  and performance test (29,566 cases on both databases); their reports are not kept in the repository
 - **Method:** [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats) per
   trust boundary — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclosure, **D**enial of service,
   **E**levation of privilege
@@ -510,8 +509,8 @@ These controls are not in the server; several rows above count on them. [`docs/D
 
 ## Residual risks without a full control
 
-Rows above with level **Medium**. None is High at the time of writing. Status of every item lives in
-[`docs/ROADMAP.md`](ROADMAP.md); only classes are named here — details of an open issue are shared privately, through
+Rows above with level **Medium**. None is High at the time of writing. The maintainers track the status of every
+item; only classes are named here — details of an open issue are shared privately, through
 the channel in [`SECURITY.md`](../SECURITY.md).
 
 | # | Risk | Boundary | Why not Low |
@@ -522,9 +521,8 @@ the channel in [`SECURITY.md`](../SECURITY.md).
 ## How to use this for the external test
 
 **Set-up.** Use `AUTOXIDE_TENANCY_MODE=multi`, at least two tenants plus the platform tenant, an organization tree
-with unit-scoped staff and membership conditions, and both databases. The scripts of the November 2026 round
-([`docs/security/pentest-2026-11/scripts/`](security/pentest-2026-11/scripts/)) build such a set-up and a case
-matrix; reuse them as a baseline rather than repeating the generated groups. Point every provider at a local fake or a
+with unit-scoped staff and membership conditions, and both databases. Script the set-up and a case matrix
+(role × tenant × organization unit × endpoint) so a run can be repeated. Point every provider at a local fake or a
 sandbox account you own; test only your own installation.
 
 **Suggested focus, most value first:**
@@ -549,7 +547,7 @@ sandbox account you own; test only your own installation.
 7. **Residual risks above:** confirm or refute each Medium row with a concrete case.
 8. **Each control marked (to verify)** below.
 
-**Reporting.** Use the severity scale of the [November 2026 review](security/review-2026-11.md#severity) and the
+**Reporting.** Rate severity with [CVSS v4.0](https://www.first.org/cvss/v4-0/) (Critical, High, Medium, Low) and use the
 private channel in [`SECURITY.md`](../SECURITY.md). Name the boundary (B1–B9) and STRIDE category from this document.
 
 ## Controls to verify

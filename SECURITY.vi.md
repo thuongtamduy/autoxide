@@ -36,9 +36,8 @@ bản mới nhất của dòng bạn dùng trước khi báo, và ghi trong báo
 ## Rà soát bảo mật
 
 Trước bản 1.0, nhóm duy trì đã rà soát bảo mật toàn bộ mã nguồn vào tháng 11/2026. Đây là **rà soát
-nội bộ có AI hỗ trợ, không phải kiểm toán của một bên thứ ba độc lập**. Phạm vi, cách làm, từng phát
-hiện kèm mức độ và cách sửa, cùng phần chưa rà được ghi ở
-[`docs/security/review-2026-11.md`](docs/security/review-2026-11.md) (tiếng Anh).
+nội bộ có AI hỗ trợ, không phải kiểm toán của một bên thứ ba độc lập**. Các phát hiện đã được sửa
+trong code; báo cáo chi tiết không giữ trong repo. Loại vấn đề còn mở được liệt kê trong mô hình mối đe doạ bên dưới.
 
 Mô hình mối đe doạ của core — các ranh giới tin cậy, control ở từng ranh giới, việc còn mở và trọng tâm đề xuất cho
 người kiểm thử bên ngoài — nằm ở [`docs/THREAT_MODEL.vi.md`](docs/THREAT_MODEL.vi.md).

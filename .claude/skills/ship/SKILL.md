@@ -29,7 +29,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   rồi:
   1. Việc chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: **kiểm độc lập** trước — gọi một
      agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình; sửa mọi lỗi nó nêu, lỗi đã sửa
-     thì cho kiểm lại. Rủi ro nhỏ không sửa thì ghi vào `docs/ROADMAP.md`.
+     thì cho kiểm lại. Rủi ro nhỏ không sửa thì nêu trong tin báo phiên điều phối (bước 4).
   2. `git fetch origin develop && git merge origin/develop`; xung đột ở baseline (`xtask/*.txt`) thì lấy bản
      `develop` rồi áp đúng phần giảm của mình; nhánh đổi API thì `cargo xtask sdk`.
   3. `cargo xtask check` (và `cargo xtask regen --check` nếu đổi cấu hình / API / migration), rồi
@@ -65,10 +65,11 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   chạy SQLite KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database" vẫn nguyên, chỉ dời lúc kiểm.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
 
-## Xong một mục, một bước
+## Xong một việc
 
-- Xong một mục: đánh dấu `[x]` trong `docs/ROADMAP.md`, commit. Mục đã xong chuyển dần sang `docs/roadmap/done.md`.
-- Xong trọn một bước: gộp vào `main`, **không** phát hành.
-- Phát hành khi xong một giai đoạn của lộ trình hay khi chủ dự án bảo, theo `docs/RELEASING.md`: merge PR phát hành là đủ,
+- Xong một việc: commit, gộp theo mục trên, báo phiên điều phối (danh sách việc còn lại do điều phối giữ ở nhánh
+  `claude/lo-trinh`, không nằm trên `main`).
+- Gộp vào `main` **không** có nghĩa là phát hành.
+- Phát hành khi chủ dự án bảo, theo `docs/RELEASING.md`: merge PR phát hành là đủ,
   tag và Release tự chạy, dùng lại CI xanh của đúng commit trên `main`.
 - Thay đổi người dùng thấy: `changelog.d/<tên>.<mục>.md` (xem `changelog.d/README.md`), không sửa `CHANGELOG.md`.

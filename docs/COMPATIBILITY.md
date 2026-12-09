@@ -283,8 +283,7 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
 - Until 1.0, modules are being moved onto those layers and the old paths still exist; `cargo xtask
   check` (and `cargo autoxide check` for a module in its own repository) stops a module from depending
   directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
-  released only once every module has moved. A module of your own written against 0.21 follows
-  [`UPGRADING-1.0.md`](UPGRADING-1.0.md); `cargo autoxide upgrade` makes the mechanical part of the move.
+  released only once every module has moved.
 - The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it
   happens only in a minor release, never in a patch release, and is listed in the changelog.
 
@@ -315,9 +314,8 @@ place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives eve
 `FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), the event catalog,
 dispatcher and stream hub (`unstable::event`), and the job worker, `JobRecord`, `runs` and `backlog`
 (`unstable::job`); the test-only handles are `autoxide_testkit::{all_tenants, control_plane}`. The
-full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có)
-(§2.1); before 1.0 every other item outside the stable list moves there too (the inventory is in
-[`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md), in Vietnamese). Moving an item to
+stable list itself is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); before 1.0 every other public item
+outside it moves to the unstable tier too. Moving an item to
 the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
 the experimental concepts are declared through `Manifest::unstable`.
 
