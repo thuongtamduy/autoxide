@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [page_query, tenant_hint, search_query, csv_read, decimal_money, timestamp]
+        target: [page_query, tenant_hint, search_query, money, timestamp]
     env:
       CARGO_INCREMENTAL: "0"
       # libFuzzer cần nightly (cờ sanitizer); ghim ngày để một bản nightly hỏng không làm đỏ cả lịch.

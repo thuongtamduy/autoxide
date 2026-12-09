@@ -70,9 +70,9 @@ The `Module` trait has four functions: `manifest`, `configure`, `start`, `dorman
 | Concept | Where |
 | --- | --- |
 | name, description | `Manifest::new(name, description)` |
-| tier, `essential`, `always_enabled`, dependencies, migrations, data upgrades, records, tenant / tree settings, retained tables, retention, control-plane tables, features, limits, permissions, events, lifecycle events, schedules, deprecations, body limits, navigation, reason lists, overridable texts, split / merge policy | the `Manifest` function of that name (`stability`, `depends_on`, `migrations`, `permissions`…) |
+| tier, `essential`, `always_enabled`, dependencies, migrations, data upgrades, records, tenant / tree settings, retained tables, retention, control-plane tables, features, limits, permissions, events, lifecycle events, schedules, deprecations, body limits, navigation, split / merge policy | the `Manifest` function of that name (`stability`, `depends_on`, `migrations`, `permissions`…) |
 | translations | `Manifest::translation` (one call per language) |
-| custom fields, report facts, analytics events, funnels, automation templates, promotable kinds, offline sync, page blocks | `Manifest::unstable` (`UnstableManifest::…`) |
+| offline sync | `Manifest::unstable` (`UnstableManifest::…`) |
 | event subscriptions | `StartContext::subscribe` (one call per subscription) |
 | REST routes | `StartContext::routes` |
 | MCP tools | `StartContext::tools` |
@@ -88,16 +88,15 @@ right registry:
 | --- |
 | `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
 | `unstable::tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
-| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
+| `privacy::PersonalData`, `privacy::DataProcessors` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
-| `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
-| `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
+| `ops::connections::ConnectionProbe` |
 
 Name the trait every time: `contribute(Arc::new(x))` without `::<dyn Trait>` contributes the concrete type, which nobody
 reads, and fails at start. A dormant module does not start, so it contributes nothing.
 
-Registrations that bind a key to an implementation keep their own call: `resource_type`, `badge_source`, `block_data`,
-`taggable`, `usage_counter`, `search_documents`, `search_backend`. Kernel handles come from `context.kernel::<H>()`:
+Registrations that bind a key to an implementation keep their own call: `resource_type`, `badge_source`,
+`usage_counter`, `search_documents`, `search_backend`. Kernel handles come from `context.kernel::<H>()`:
 `Outbox`, `JobQueue`, `SyncLog`, `ControlPlane`, `DatabaseRegistry`, `EntitlementsHandle`, `PersonalDataExport`… (the
 types that implement `KernelHandle`).
 
@@ -380,13 +379,13 @@ copy. A table that needs its own handling (a hash chain, a counter keyed by text
 
 A tenant owner can make a sandbox: a tenant of kind `sandbox` with the configuration of the real
 tenant and none of its personal data, deleted after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days. Staff enter
-it with `Autoxide-Tenant: <sandbox id>`. A module takes part in three ways; only the last two need code.
+it with `Autoxide-Tenant: <sandbox id>`. A module takes part in two ways; only the second needs code.
 
 **Partners are simulated for you.** The kernel wraps every partner contract a module provides or
-contributes (`PaymentGateway`, `PayoutGateway`, `BankFeed`, `SmsSender`, `ZnsSender`,
-`WebPushSender`, `MobilePushSender`, `EInvoiceProvider`, `IdentityVerifier`, `Mailer`). A call for a
-sandbox never reaches the partner: it gets a fixed simulated result (references start with
-`SANDBOX-`, eKYC sessions with `sandbox:`; the wrapper decides by the tenant, never by the reference) and is listed in the sandbox message box. Do not branch on `TenantContext::is_sandbox()`
+contributes (`SmsSender`, `WebPushSender`, `MobilePushSender`, `Mailer`). A call for a
+sandbox never reaches the partner: it gets a fixed simulated result (receipt codes start with
+`SANDBOX-`; the wrapper decides by the tenant, never by the receipt) and is listed in the sandbox message box.
+Mail to the verified email of staff who may enter the sandbox is the one exception: it is really sent. Do not branch on `TenantContext::is_sandbox()`
 in business code; a partner contract that your module defines itself (a carrier contract, for example) must swap in its simulated implementation for a sandbox in one place.
 
 **Copy your configuration** with a `SandboxCopy` contributed in `start`. The kernel calls it once, in
@@ -419,24 +418,6 @@ impl SandboxCopy for ShopCopy {
   events and checks run as usual. Copies get new ids; `link_copy` remembers the original, and
   `copied` finds the copy of an original (to skip it on a rerun, or to map a parent).
 - A record that cannot be written in the sandbox: skip it and log, do not fail the whole copy.
-
-**Let people bring records back** with `UnstableManifest::promotable`. `POST /api/v1/kernel/sandboxes/{id}/promote`
-calls your `PromoteApply` in the real tenant with the **caller's** principal (check your own
-permissions as REST does). Always write a **draft**: never publish, never enable, never overwrite
-what is live. `request.existing` is the record in the real tenant to update (the original it was
-copied from, or the one a previous promotion made); `None` means create a new draft. Return
-`Unchanged` when the content fingerprint equals `previous`, and `Conflict` (not an error) when a
-name, path or code is taken.
-
-```rust
-fn promotable(&self) -> Vec<Promotable> {
-    vec![Promotable::new(
-        "shop.banner",
-        "A banner: becomes a draft banner in the real tenant.",
-        Arc::new(Banners { service: self.service.clone() }),
-    )]
-}
-```
 
 ### 3. Permissions
 
@@ -567,12 +548,6 @@ An event a client screen should see at once can be pushed over the real-time str
 REST — the payload goes to everyone with that permission in the tenant. Events are not
 streamed unless declared.
 
-**Report figures.** An event that carries a business figure (an amount sold, a count of documents) can feed the
-reports of a whole customer tree (built by a reporting module of yours, also from tenants on other databases): return a
-`FactSource` from `UnstableManifest::facts` — the event (one of your own), the kinds it produces
-(`FactKind::new("notes.created_count", "…", Measure::Quantity, &[])`) and a pure function that turns the event
-into `Fact`s (helpers `org_field`, `money_field`). Facts never hold personal data: no names, emails or user ids.
-
 **Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
 list) to its child tenants, also those on other databases: add `unstable::tenancy::distribution::distribution_migration`, call
 `context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
@@ -669,9 +644,6 @@ A module (a comments module, for example) attaches data to records of other modu
 - `context.badge_source(kind, &["seller"], resolver)` computes badges of an author on a record of
   any kind, e.g. `seller` for someone who manages a product. Each badge of a kind comes from one
   module; badges are stable codes, never sentences.
-- `context.contribute::<dyn PostingVerifier>(…)` (one module in the whole program) answers whether an account is
-  verified to post content (phone or identity); `context.kernel::<PostingVerification>()` asks it. With no
-  verifier registered every signed-in account counts as verified.
 
 ### Personal data
 
@@ -705,14 +677,6 @@ databases.
   `{"amount": "1999", "currency": "USD"}` — `amount` is a string, because JavaScript
   rounds numbers above 2^53. Use `Money` directly in request and response types; its
   OpenAPI schema says this.
-- **Calculate with decimals, never with `f64`**: a tax rate, an exchange rate or a quantity
-  is an `autoxide_kernel::unstable::decimal::Decimal`. `Money::apply_rate(rate, rounding)` and
-  `Money::convert(rate, to, rounding)` multiply and round back to minor units;
-  `Money::to_decimal` / `Money::from_decimal(value, currency, rounding)` convert exactly.
-  Every conversion names a `Rounding` (`HalfUp`, `HalfEven`, `Down`, `Up`, `Floor`,
-  `Ceiling`) — there is no hidden default. Store a decimal as text with
-  `decimal::to_column` / `from_column`; in JSON use `DecimalString` (a string such as
-  `"0.08"`; bad input is `decimal.invalid`).
 - **Change a balance with one conditional update**, never "read, check, write":
   `transaction.update::<Wallet>().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE)
   .filter(Wallet::ID.eq(id)).exec()` returns `0` when the balance is not enough (or the row is gone)
@@ -727,15 +691,6 @@ databases.
   serialization failure, or SQLite stays busy; any other error returns at once. The
   closure opens its own transaction and must be safe to run again: no mail, no network
   calls, no changes outside the database inside it.
-- **A client reference stops duplicate commands for good.** The `Idempotency-Key` header
-  only lives 24 hours. For a command with lasting effect (a payment, a transfer) accept a
-  `reference` from the caller, check it with `reference::Reference::checked`, and store it
-  with the record next to `reference::fingerprint(&content)` under a unique index on
-  (owner, `reference`). Run the command with `reference::submit_once`, calling
-  `reference::replayed` on the stored record first: the same reference with the same
-  content returns the earlier record (`Submitted::Replayed`, answer `200`), with different
-  content it fails with `reference_reused` (422), and concurrent duplicates create one
-  record.
 - **Record the event in the same transaction** as the change (`Outbox::record`), so the
   audit log and other modules see every movement. The audit log is a hash chain:
   `autoxide doctor` reports the first entry that was changed or removed.
@@ -746,9 +701,6 @@ databases.
   what is owed to a seller) is posted as entries that are never changed, each with a stable `reference`; an entry in
   a foreign currency keeps the rate of its day. The core ships no ledger: a module of yours keeps the books, and
   money itself always goes through licensed partners.
-- **Numbers without gaps** (invoice, order or receipt numbers) come from
-  `autoxide_kernel::unstable::numbering::next(&transaction, tenant, scope)` inside the transaction that
-  writes the record: a rollback does not use up the number.
 - **Templates a tenant writes** (printed documents, mails, notifications) go through `autoxide_kernel::unstable::template::TemplateEngine`
   (`context.require::<TemplateEngine>()`): declare a `TemplateSchema`, call `validate` on save
   and `render` to print — never another template language.
@@ -869,9 +821,8 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
 - **Work inbox**: `context.contribute::<dyn WorkSource>(…)` — a `WorkSource` computes the work from data (no "done"
   flag), with a count for the menu. Items have a stable key `<source>:<record id>`, so people
   snooze and assign them.
-- **Search and codes**: `context.contribute::<dyn FinderSource>(…)` (a `FinderSource`; `fields` and `scoped` when
-  it understands `field:value` and `scope=`) and `context.contribute::<dyn CodeResolver>(…)` (order numbers, page
-  addresses… for `GET /api/v1/kernel/resolve`).
+- **Search**: `context.contribute::<dyn FinderSource>(…)` (a `FinderSource`; `fields` and `scoped` when
+  it understands `field:value` and `scope=`).
 - **Search index** (large tables, step 40 P7): `context.search_documents(kind, source)` declares a
   searchable kind (`SearchKind`: fields with weights, equality filters, read permission) and a
   `SearchSource` that loads documents from the module's own tables. In the transaction that changes
@@ -881,38 +832,14 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
   units inside the engine. The engine is the database by default; a module adds another with
   `context.search_backend(name, …)`, chosen by `AUTOXIDE_SEARCH_BACKEND`, without changes to other
   modules. `autoxide task kernel.reindex` rebuilds the index.
-- **Figures and setup**: `context.contribute::<dyn SummaryMetric>(…)` (a `MetricInfo` always carries its
-  definition) and `context.contribute::<dyn SetupStep>(…)` (done is computed from data).
 - **Activity**: `EventInfo::activity(…)` gives an event a readable sentence; notes and history of
   any record of the resource directory come from the kernel.
 - **Lists**: every list endpoint (a `GET` with `cursor`) gets `x-autoxide-filters` from its own
-  query parameters — keep them in one `IntoParams` struct. Exports: `context.contribute::<dyn ExportSource>(…)` with
-  the list's id. Bulk actions: `context.contribute::<dyn BulkAction>(…)`; the action must be safe to repeat.
+  query parameters — keep them in one `IntoParams` struct.
 - **Risky commands**: add `("x-approval" = json!("agent"))` to the route's `extensions`; an MCP
   tool doing the same calls `.requires_approval_for_agent()`.
-- **Tenant choices**: `Manifest::reason_lists` (codes with English labels; legal ones stay on),
-  `Manifest::overridable_texts` (terms a tenant may reword; never error texts),
-  `context.taggable(kind, write_permission)` for internal tags, and
-  `UnstableManifest::custom_field_targets` for custom fields. A module taking custom fields stores
-  `custom_fields` on its records, checks them with `CustomFields::validate`, adds
-  `custom_fields::index_migration` and writes the index with `CustomFields::write_index` in the
-  same transaction as the record.
 - **Connections to partners**: settings named `<module>.connection.<kind>.<field>`;
   `context.contribute::<dyn ConnectionProbe>(…)` to test one, `ConnectionStatus::record` after each use.
-- **Page blocks** (step 67): `UnstableManifest::blocks` declares the blocks the module offers to pages built
-  from blocks — `BlockType::new("<module>.<block>", category, label, ai_hint, props_schema)`, with
-  `.with_data()`, `.with_children()`, `.requires(feature)`. The props schema is the JSON Schema
-  subset of `autoxide_kernel::unstable::blocks::schema` (every object closed; `x-responsive`, `x-media`,
-  `x-link`); a wrong schema stops the server at start. A block `with_data` registers a `BlockData`
-  in `start` with `context.block_data(name, …)`: it answers all blocks of that kind on a page in one
-  call, only with public data, `None` for a reference that is no longer public.
-
-### 9b. Blocks for pages built from blocks
-
-A module that has something to show on a website page (a form, a product grid, a menu) declares blocks
-with `UnstableManifest::blocks()` and, for blocks that need current data, registers a `BlockData` in `start`.
-The step-by-step guide, with the props schema rules and tests, is
-[`docs/guides/page-blocks.md`](guides/page-blocks.md).
 
 ### 10. Translations
 
@@ -1047,8 +974,7 @@ Rules the core follows:
       where agents need a guide or a template
 - [ ] Error codes prefixed and translated
 - [ ] Data about users exported (`PersonalData`) and deleted on `USER_DELETED`
-- [ ] Money as `Money`; balances changed with `Update::adjust`, rows locked in id order,
-      lasting commands deduplicated by `reference`
+- [ ] Money as `Money`; balances changed with `Update::adjust`, rows locked in id order
 - [ ] Tenant-level tables have `tenant_id` first in every key and index; every query on `tenant.db()`;
       `seed_tenant` safe to run again; a leak test (`leak_check`)
 - [ ] Data of a unit: `org_id`, `ScopedPermission`, lists with `principal.scope`, writes with

@@ -218,7 +218,7 @@ async function withRetry<T>(send: () => Promise<T>, tries = 3): Promise<T> {
 
 const key = crypto.randomUUID(); // one key for this one action, reused by every retry
 const created = await withRetry(() =>
-  api.post("/api/v1/kernel/tags", { body: { name: "Hello" }, idempotencyKey: key }),
+  api.post("/api/v1/organizations/groups", { body: { name: "Hello" }, idempotencyKey: key }),
 );
 console.log(created.id);
 ```
@@ -288,9 +288,8 @@ for (;;) {
 
 ## 9. Endpoint công khai: ngôn ngữ và website
 
-Endpoint công khai không cần đăng nhập: trong các module nền là đơn vị hành chính (`/api/v1/address/…`),
-hồ sơ website và cửa hàng (`/api/v1/organizations/public/…`) và câu chữ của khách
-(`GET /api/v1/kernel/public/texts`).
+Endpoint công khai không cần đăng nhập: trong các module nền là đơn vị hành chính (`/api/v1/address/…`)
+và hồ sơ website, cửa hàng (`/api/v1/organizations/public/…`).
 
 - Thông báo theo `Accept-Language` (`language` khi tạo client): mặc định `en`, hoặc `vi`.
 - `site` chọn website (một đơn vị tổ chức) khi trang của bạn không chạy trên tên miền riêng của website đó;

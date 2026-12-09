@@ -193,8 +193,8 @@ browser sessions of tenants' websites.
 `/.well-known/api-catalog`, `/`; `/health/*`; `/metrics` (`AUTOXIDE_HTTP_METRICS`, optionally on its own port with
 `AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE) and `/api/v1/kernel/events/ws`
 (WebSocket); uploads through the server or straight to S3; `POST /api/v1/kernel/sync/batch` (offline sync); public
-reads (administrative units, a website's profile and stores, the tenant's wording); the anti-spam service for public
-forms of your modules; signed-link downloads (list exports, tenant data exports); `GET /api/v1/kernel/domains/allowed`; SCIM
+reads (administrative units, a website's profile and stores); the anti-spam service for public
+forms of your modules; signed-link downloads (tenant data exports); `GET /api/v1/kernel/domains/allowed`; SCIM
 routes (public in OpenAPI, authenticated by SCIM token); inbound provider webhooks (B7); headers
 `Host`, `Origin`, `Autoxide-Tenant`, `Authorization`, `Idempotency-Key`, `If-Match`, `traceparent`, the
 client-address header.
@@ -298,7 +298,7 @@ invitations, OIDC, SCIM, API keys, roles, delegations, support grants and reques
 | T | Decide on an organization unit that is not in the tenant | `OrgTree::contains` / `ensure_exists` (PT-8); closure table (`kernel/data/tenancy/org_tree.rs`) | Rows created before PT-8 that point at unknown units still show to tenant-wide readers; a clean-up command is open (P17) | Low |
 | T | Change configuration at runtime | Settings declared once with `Setting` and read through `ConfigReader` (gate `env-access`); per-tenant secret settings write-only and sealed (`kernel/contracts/provider.rs`, `kernel/data/tenancy/settings.rs`); tenant settings changes are audited | An API key with `kernel.settings.manage` can turn step-up off for the tenant (by design: keys are not asked for step-up) | Low |
 | R | Security actions without a trace | Events for sign-in, role changes, grants, delegations, support access, key changes go to the audit chain; support access needs a reason; the tenant sees support grants in its own audit (`modules/auth/src/support/`) | `legal_request` support grants can be withheld from the tenant's audit (`withhold_notice`) until the platform lifts the flag, and stay possible when the tenant set support access to `disabled` — by design for lawful requests | Low |
-| I | Personal data in logs and limiter tables | No bodies, tokens, query strings or raw IPs in logs; IPs hashed with a keyed HMAC by /24 or /64 where stored for analytics and audit (`kernel/security/ip_hash.rs`); phone numbers masked in logs; limiter keys (IPv4, IPv6 /64, phone numbers, emails) stored as an HMAC-SHA256 under a per-tenant key derived from the root key (`kernel/security/throttle.rs`) | Counters stored before the change restarted from zero once (accepted). With `AUTOXIDE_SECRET_KEY` unset — allowed only on a development server — the root key is in the database, so a dump can still recompute the keys | Low |
+| I | Personal data in logs and limiter tables | No bodies, tokens, query strings or raw IPs in logs; IPs hashed with a keyed HMAC by /24 or /64 where stored for audit (`kernel/security/ip_hash.rs`); phone numbers masked in logs; limiter keys (IPv4, IPv6 /64, phone numbers, emails) stored as an HMAC-SHA256 under a per-tenant key derived from the root key (`kernel/security/throttle.rs`) | Counters stored before the change restarted from zero once (accepted). With `AUTOXIDE_SECRET_KEY` unset — allowed only on a development server — the root key is in the database, so a dump can still recompute the keys | Low |
 | D | Limiter tables grow without bound | The job worker's hourly clean-up (the same pass that deletes old jobs) runs on every database and deletes, in every `<module>_throttle` table (found in the catalog, turned-off modules included), the rows whose window started more than 25 hours ago and that are not blocked; windows are at most one day (`kernel/security/throttle.rs`); modules may purge sooner (`Throttle::purge`); idempotency rows expire after 24 h | A blocked key keeps its row until the block ends | Low |
 | D | Outbox / job poll load | Idle passes cost one `EXISTS` per database; graceful stop between batches (PT-17) | None known | Low |
 | T | Jobs or events processed twice or by two workers | Jobs claimed with `SKIP LOCKED` (PostgreSQL) or one atomic statement (SQLite) behind the `Claim` trait (`kernel/job/claim.rs`); events written in the business transaction and claimed with a conditional update (`kernel/event/outbox.rs`, `dispatcher.rs`); subscribers tolerate redelivery | Multi-server CI test is a separate G13 item | Low |
@@ -336,8 +336,7 @@ tenant; sandboxes (`kernel/data/tenancy/sandbox*`); tenant exports (`kernel/data
 | I | Placement credentials disclosed | Connection URLs and own-storage settings sealed, bound to the placement id (`kernel/data/tenancy/registry.rs`) | None known | Low |
 | I | Data leaves the agreed country | Per-tenant residency; moves to a placement in another or unknown country are refused (`kernel/data/tenancy/residency.rs`) | The country of a placement is declared by the operator, not measured | Low |
 | I | A sandbox copies personal data | A sandbox copies configuration and, if asked, up to `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` products (at most 1,000), stays on the source tenant's placement and expires (`kernel/data/tenancy/sandbox.rs`, `sandbox/service.rs`) | Completeness of "configuration and products only" per module **(to verify)** | Low |
-| T | Sandbox records pushed back into the real tenant bypass checks | Promotion needs `kernel.sandboxes.manage` (`kernel/data/tenancy/sandbox/promote.rs`); each module's adapter writes through its own service, which re-validates (e.g. `modules/auth/src/sandbox.rs`) | That every adapter re-checks permissions and invariants **(to verify)** | Low |
-| S | A real tenant receives a sandbox's fake partner result (payment paid, eKYC verified) | Every partner contract is wrapped by the kernel (`kernel/data/tenancy/sandbox/partners.rs`); the wrapper decides by the tenant in the tenant registry, never by the shape of a reference | None known | Low |
+| S | A real tenant receives a sandbox's fake partner result (an SMS or push reported as sent) | Every partner contract is wrapped by the kernel (`kernel/data/tenancy/sandbox/partners.rs`); the wrapper decides by the tenant in the tenant registry, never by the shape of a reference | None known | Low |
 | I | Tenant export leaks secrets or other tenants' data | Export omits the job queue, outbox and secret columns; download needs a signed-in request or a 24-hour signed link; platform staff only through a valid support grant (`kernel/data/tenancy/exports.rs`) | Every sealed value (`sealed:` marker) is written as `null` whatever its column is called; one-way hashes are still left out **by column name** (`_hash`, `_token`, `secret`, `sealed`, `password` in `kernel/data/transfer.rs`), so a hash column named otherwise is exported | Low |
 | D | Too many open pools | At most `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pools, least recently used dropped (`kernel/data/tenancy/registry.rs`) | None known | Low |
 | D | Cache staleness after suspension or domain removal | Invalidation at once on the server that changed it; others within `AUTOXIDE_TENANCY_CACHE_SECONDS` | Suspension and domain removal take up to one TTL on other servers | Low |
@@ -414,7 +413,7 @@ modules of yours, money flows (the core never holds buyers' money), shipment sta
   bodies as `RawBody` under the route's body limit, `kernel/http/raw_body.rs`).
 - **Outbound:** mail (`modules/mail`, tenant SMTP), outbound webhooks (`modules/webhooks`, Standard Webhooks
   signatures), OIDC discovery, OAuth client metadata documents, web push and mobile push (`WebPushSender`,
-  `MobilePushSender` contracts), SMS and ZNS (`SmsSender`, `ZnsSender`), and the providers of your modules.
+  `MobilePushSender` contracts), SMS (`SmsSender`), and the providers of your modules.
 - **Addresses chosen by users:** webhook targets, OIDC issuers, SMTP hosts, push subscription endpoints, OAuth client
   ids, and `return_url`s of outside flows in your modules.
 
@@ -422,7 +421,7 @@ modules of yours, money flows (the core never holds buyers' money), shipment sta
 
 - Every provider account belongs to a tenant and is configured by that tenant; the server never falls back to
   another tenant's account (`kernel/contracts/provider.rs`).
-- The core ships no connector for payments, bank feeds, carriers, SMS, e-invoices or identity checks; a connector of
+- The core ships no connector for SMS, push, payments, carriers or other partners; a connector of
   yours follows [`docs/guides/provider-adapters.md`](guides/provider-adapters.md).
 
 | STRIDE | Threat | Existing control | Residual risk | Level |
@@ -556,8 +555,7 @@ Controls described by the design or documentation but not traced end to end in t
 
 1. Every module that holds personal data registers it for export and deletion; nothing enforces it for new modules
    (B5).
-2. A sandbox copies configuration and products only, for every module; every sandbox promotion adapter re-checks
-   permissions and invariants (B4).
+2. A sandbox copies configuration and products only, for every module (B4).
 3. Inbound provider callbacks: that each connector's event or transaction id is the provider's own unique id (B7).
 4. Text from people stored as plain text: that every client-facing field is documented as text, not HTML (B1).
 

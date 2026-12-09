@@ -199,7 +199,6 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
-                "kernel.list_custom_fields",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
                 "notes.whoami",
@@ -213,7 +212,6 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
-                "kernel.list_custom_fields",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
                 "notes.whoami",
@@ -256,11 +254,11 @@ async fn endpoint_rieng_cua_module_chi_co_tool_cua_module() {
         );
         // Tool của module khác không có ở đây, kể cả khi người gọi được dùng nó ở `/mcp`.
         let other = notes
-            .call_tool(CallToolRequestParams::new("kernel.list_custom_fields"))
+            .call_tool(CallToolRequestParams::new("kernel.list_approvals"))
             .await
             .unwrap_err()
             .to_string();
-        assert!(other.contains("Unknown tool `kernel.list_custom_fields`"), "{other}");
+        assert!(other.contains("Unknown tool `kernel.list_approvals`"), "{other}");
         notes.cancel().await.unwrap();
 
         let kernel = client(&url.at("/kernel"), "reader").await;
@@ -271,7 +269,6 @@ async fn endpoint_rieng_cua_module_chi_co_tool_cua_module() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
-                "kernel.list_custom_fields",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
             ]
