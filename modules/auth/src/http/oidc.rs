@@ -1,4 +1,4 @@
-//! Đăng nhập qua nhà cung cấp danh tính (bước 40 P3): luồng đăng nhập (`/oidc/…`), liên kết của
+//! Đăng nhập qua nhà cung cấp danh tính: luồng đăng nhập (`/oidc/…`), liên kết của
 //! chính chủ (`/me/identities…`) và quản trị nhà cung cấp của khách (`/oidc-providers…`).
 
 use autoxide_kernel::time::Timestamp;

@@ -1,4 +1,4 @@
-//! User-trackable jobs (step 51 P15): long imports, rebuilds… A module writes a
+//! User-trackable jobs: long imports, rebuilds… A module writes a
 //! `kernel_job_runs` row (tenant-level, present in every data database) when it queues a job whose progress
 //! the user needs to see; the worker marks it done / failed itself when the module's job finishes. Internal
 //! jobs (sending mail, periodic schedules) have no row so they do not show up.
@@ -101,7 +101,7 @@ pub async fn track<C: crate::db::Executor>(
     Ok(())
 }
 
-/// Event: a user-tracked job finished or failed permanently (step 51 P15/P16) - the notifications module
+/// Event: a user-tracked job finished or failed permanently - the notifications module
 /// notifies the requester ("the import is done").
 pub(crate) const JOB_FINISHED: EventInfo =
     EventInfo::of::<JobFinished>("A background job someone asked for finished or failed for good.");

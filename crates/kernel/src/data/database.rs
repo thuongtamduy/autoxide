@@ -42,7 +42,7 @@ pub use observe::{in_statement_scope, statement_scope};
 
 // Kết nối thô của SeaORM: kernel dùng nội bộ; ngoài kernel chỉ thấy khi bật feature `host` (binary qua `autoxide-host`,
 // testkit qua `testing`) để backup, doctor, test viết SQL tay. Module — kể cả bật `unstable` — không thấy chúng: module
-// làm việc với handle của `db` (G20). `#[unstable_pub(feature = "host")]` sinh hai bản cùng thân: `pub` khi bật feature,
+// làm việc với handle của `db`. `#[unstable_pub(feature = "host")]` sinh hai bản cùng thân: `pub` khi bật feature,
 // `pub(crate)` khi tắt (Rust không có `pub` theo điều kiện).
 
 /// Maximum number of runs of [`Database::write_with_retry`] (the first run plus 4 reruns).

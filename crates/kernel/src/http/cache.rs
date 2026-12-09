@@ -1,4 +1,4 @@
-//! `Cache-Control`, `ETag` and `Vary` for shared caches (CDN, reverse proxy) - step 39 B5.
+//! `Cache-Control`, `ETag` and `Vary` for shared caches (CDN, reverse proxy).
 //!
 //! Handlers still decide their own `Cache-Control`; this layer only enforces three rules so that no
 //! response is cached in the wrong place:

@@ -1,4 +1,4 @@
-//! Hộp thư (bước 52 mục 4) qua REST và MCP, cả SQLite và Postgres: lý do nhận (suy ra và do bên gửi nêu), bộ lọc,
+//! Hộp thư qua REST và MCP, cả SQLite và Postgres: lý do nhận (suy ra và do bên gửi nêu), bộ lọc,
 //! xong / lưu, bộ lọc lưu được bằng saved view của kernel, job dọn tin đã xong sau 90 ngày (tin đã lưu được giữ), và
 //! không ai đọc hay sửa được tin của người khác.
 

@@ -1,4 +1,4 @@
-//! Field-level access to personal data (step 54 P8).
+//! Field-level access to personal data.
 //!
 //! - A response field holding personal data is classified in OpenAPI with
 //!   `#[schema(extensions(("x-data-class" = json!("personal"))))]` — [`DataClass`]: `personal` (email, phone number,
@@ -152,7 +152,7 @@ impl SensitiveReads {
         if ids.is_empty() {
             return Ok(());
         }
-        // Lần vào giữ kín với khách (yêu cầu của cơ quan có thẩm quyền cấm thông báo, bước 54): không ghi vào outbox
+        // Lần vào giữ kín với khách (yêu cầu của cơ quan có thẩm quyền cấm thông báo): không ghi vào outbox
         // của khách; lần cấp và người cấp đã ghi ở khách nền tảng.
         if principal.is_concealed() {
             tracing::info!(

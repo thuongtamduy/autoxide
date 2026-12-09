@@ -91,7 +91,7 @@ mod tests {
                 recovery.reset_mfa(&services.tenant, "ghost@example.com").await.unwrap_err();
             assert_eq!(missing.code(), "auth.account_not_found");
 
-            // Gỡ passkey (đặc tả 32 B2).
+            // Gỡ passkey.
             let pass = "correct horse battery staple";
             services
                 .users

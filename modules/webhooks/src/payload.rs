@@ -1,4 +1,4 @@
-// Thân webhook gửi đi và phần `webhooks` của tài liệu OpenAPI (bước 71 G7): một
+// Thân webhook gửi đi và phần `webhooks` của tài liệu OpenAPI: một
 // kiểu dữ liệu vừa để dựng thân (serde) vừa để khai schema (`Schema` của kernel), nên tài liệu không lệch khỏi thứ thật sự gửi.
 
 use autoxide_kernel::event::Delivered;

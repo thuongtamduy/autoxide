@@ -84,7 +84,7 @@ impl Module for Notes {
                         "m0003_tenancy",
                         vec![autoxide_kernel::event::tenant_table("notes")],
                     ),
-                    // Đường người làm vào khách (bước 34).
+                    // Đường người làm vào khách.
                     autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
                 ]
             })
@@ -492,7 +492,7 @@ async fn ben_nhan_panic_hay_dong_hong_khong_chan_event_sau() {
     .unwrap();
 }
 
-/// Module nghe event của module có thể chưa cài (`Subscription::optional`, bước 41).
+/// Module nghe event của module có thể chưa cài (`Subscription::optional`).
 struct OptionalListener {
     recorder: Arc<Recorder>,
 }

@@ -1,4 +1,4 @@
-//! The organization tree within a tenant (step 34): head office → region → store / warehouse / seller…
+//! The organization tree within a tenant: head office → region → store / warehouse / seller…
 //!
 //! The kernel keeps the **structure** of the tree: two tenant-level tables, present in every database of the fleet:
 //!
@@ -449,7 +449,7 @@ impl OrgTree {
 
     /// Every node in the branch of one of `roots` (including those nodes themselves), without duplicates; for
     /// places that must filter by branch in a database OTHER than the one holding the tree (e.g. a combined
-    /// reporting store in the root tenant's database, step 38), where the subquery of
+    /// reporting store in the root tenant's database), where the subquery of
     /// [`subtree_condition_on`](Self::subtree_condition_on) cannot run.
     pub async fn descendants<C: crate::db::Executor>(
         connection: &C,
@@ -672,11 +672,11 @@ mod migration {
 }
 
 /// A tenant's organization tree as the kernel sees it: it only asks "does this node belong to the tenant".
-/// The module that holds the organization tree (step 34) publishes `context.provide::<dyn OrgNodes>(…)` in
+/// The module that holds the organization tree publishes `context.provide::<dyn OrgNodes>(…)` in
 /// `Module::start`; until a module publishes it, the kernel treats the tenant as having no nodes (e.g. a
 /// domain can only be attached to `null`).
 ///
-/// Distinct from `OrgDirectory` of the `organizations` module (step 34, the full contract of the organization
+/// Distinct from `OrgDirectory` of the `organizations` module (the full contract of the organization
 /// tree for other modules): this is the narrow part the kernel needs, and the kernel depends on no module.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.

@@ -1,4 +1,4 @@
-//! User pins (step 52 item 4): each person pins at most 20 screens (navigation entries)
+//! User pins: each person pins at most 20 screens (navigation entries)
 //! or records per tenant, so the UI can show them where they are easy to reach (top of the sidebar, the phone's
 //! home screen).
 //!

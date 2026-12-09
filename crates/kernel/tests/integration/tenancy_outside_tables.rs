@@ -1,4 +1,4 @@
-//! Thứ ngoài bảng cũng theo khách (bước 33 A8): khoá file có tiền tố khách, khoá ký riêng mỗi
+//! Thứ ngoài bảng cũng theo khách: khoá file có tiền tố khách, khoá ký riêng mỗi
 //! khách (khách mặc định giữ khoá cũ), token form của khách A bị từ chối ở khách B.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

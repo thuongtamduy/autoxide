@@ -1,4 +1,4 @@
-//! Job và event theo khách, trên nhiều database (bước 33 A4): worker chia lượt công bằng giữa các
+//! Job và event theo khách, trên nhiều database: worker chia lượt công bằng giữa các
 //! khách, khoá chống trùng theo khách, lịch chạy mỗi database một lần, bộ phát giao event trên mọi
 //! database kèm đúng khách. Chạy trên cả SQLite và Postgres; placement riêng là một database thêm
 //! cùng loại (`TestDatabase::extra_database`).
@@ -132,7 +132,7 @@ impl Module for Reports {
                             autoxide_kernel::event::tenant_table("reports"),
                         ],
                     ),
-                    // Đường người làm vào khách (bước 34).
+                    // Đường người làm vào khách.
                     autoxide_kernel::event::outbox_access_migration(
                         "k0001_event_access",
                         "reports",

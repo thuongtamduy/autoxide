@@ -79,7 +79,7 @@ pub(crate) struct ProfileRow {
     pub updated_at: Timestamp,
 }
 
-/// Nhóm nút ngoài cây (bước 38); khoá chính (`tenant_id`, `id`).
+/// Nhóm nút ngoài cây; khoá chính (`tenant_id`, `id`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "organizations_group", scope = tenant)]
 pub(crate) struct Group {

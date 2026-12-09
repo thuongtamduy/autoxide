@@ -1,4 +1,4 @@
-//! Module `address` (bước 34 mục 5–6): danh mục đơn vị hành chính dùng chung mọi
+//! Module `address`: danh mục đơn vị hành chính dùng chung mọi
 //! khách (Việt Nam sau sáp nhập 2025: tỉnh → xã / phường / đặc khu, không cấp huyện), nhập từ
 //! nguồn chính thức bằng lệnh `autoxide task address.import`, tra công khai qua REST / MCP, và
 //! kiểm địa chỉ cho module khác qua [`api::AdministrativeUnits`].
@@ -39,7 +39,7 @@ impl Module for AddressModule {
             "Administrative units of Vietnam (provinces and communes after the 2025 merger) and \
              address checks, shared by every tenant.",
         )
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         .migrations(migration::all)
         .control_plane_tables(["address_dataset", "address_unit"])

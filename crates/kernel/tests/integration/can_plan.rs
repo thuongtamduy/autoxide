@@ -1,4 +1,4 @@
-//! Giải thích quyền theo gói (bước 51 P11): việc cần tính năng gói chưa có → `feature_not_in_plan`,
+//! Giải thích quyền theo gói: việc cần tính năng gói chưa có → `feature_not_in_plan`,
 //! hạn mức đã dùng hết → `quota_exceeded` (kèm lượng dùng thật), cả hai kèm `upgrade_to` — mã gói
 //! đang bán mở được việc đó.
 

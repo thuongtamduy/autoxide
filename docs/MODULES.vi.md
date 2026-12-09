@@ -26,7 +26,7 @@ hình chọn chúng: `AUTOXIDE_MODULES`.
 Một module thuộc trọn một hạng; không chia hạng bên trong một module. Module chính thức không bao
 giờ phụ thuộc module thử nghiệm.
 
-**Điều kiện lên chính thức:** không còn mục dở trong lộ trình; đã có người dùng thật; API không
+**Điều kiện lên chính thức:** không còn việc dở; đã có người dùng thật; API không
 phải đổi qua vài bản liên tiếp; riêng bộ nối tới nhà cung cấp bên ngoài: đã chạy thử với tài khoản
 thật.
 

@@ -1,4 +1,4 @@
-//! Endpoint của máy chủ uỷ quyền OAuth 2.1 cho client MCP (bước 71 G4).
+//! Endpoint của máy chủ uỷ quyền OAuth 2.1 cho client MCP.
 //!
 //! `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/oauth/register` theo đúng wire format của RFC (query,
 //! form-urlencoded, JSON trần, lỗi `{error, error_description}`) — ngoại lệ có chủ đích với envelope và Problem.

@@ -1,4 +1,4 @@
-//! Test tải thẳng (bước 40 P4): trên nơi lưu giả cấp link (cả hai database), trên ổ đĩa (không
+//! Test tải thẳng: trên nơi lưu giả cấp link (cả hai database), trên ổ đĩa (không
 //! cấp link), và trên S3 thật khi `TEST_S3_ENDPOINT` được đặt (gate luôn đặt, dùng moto).
 
 use autoxide_kernel::time::{Duration, Timestamp};

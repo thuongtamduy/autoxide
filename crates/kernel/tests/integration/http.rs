@@ -199,7 +199,7 @@ async fn route_cua_module_nam_duoi_api_v1_ten_module() {
     // Tài liệu OpenAPI ghi đúng đường dẫn mà router phục vụ.
     let api = api_with(&default_config());
     let paths: Vec<&str> = api.openapi.paths().collect();
-    // `/` (trang chủ), `/llms.txt` (bước 40 P2), tài liệu theo module, `/llms-full.txt`
+    // `/` (trang chủ), `/llms.txt`, tài liệu theo module, `/llms-full.txt`
     // danh mục RFC 9727 và endpoint GraphQL luôn có.
     assert_eq!(
         paths,
@@ -608,7 +608,7 @@ async fn tai_lieu_tu_gan_tag_ma_dinh_danh_va_loi_mac_dinh_cho_moi_endpoint() {
     let get_one = &document["paths"]["/api/v1/notes/{id}"]["get"];
     assert!(get_one["responses"]["404"].is_object());
     // `body = Problem` khai `application/json` trong `#[utoipa::path]`; kernel sửa thành media type
-    // lỗi thật trả (đặc tả 31 B4).
+    // lỗi thật trả.
     let not_found = &get_one["responses"]["404"]["content"];
     assert_eq!(
         not_found["application/problem+json"]["schema"]["$ref"],

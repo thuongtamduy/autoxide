@@ -1,4 +1,4 @@
-//! Membership theo nút của cây tổ chức (bước 34 mục 2): người làm ở nút nào với role nào.
+//! Membership theo nút của cây tổ chức: người làm ở nút nào với role nào.
 //! `PUT /users/{id}/roles` cũ vẫn chạy: nó là membership ở nút gốc.
 
 use autoxide_kernel::time::Timestamp;

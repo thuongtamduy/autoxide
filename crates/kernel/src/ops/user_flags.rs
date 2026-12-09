@@ -2,7 +2,7 @@
 //! v0.13 marker" per **account**, not per browser — switching devices does not show old hints again.
 //!
 //! - The table `kernel_user_flags` of the internal `kernel` module: a tenant-level table, (`tenant_id`,
-//!   `user_id`, `key`) unique, the value is a short string. Every query filters by tenant (step 33).
+//!   `user_id`, `key`) unique, the value is a short string. Every query filters by tenant.
 //! - API under `/api/v1/me/flags` (`GET` by prefix, `PUT` to overwrite, `DELETE`), only the caller's own flags;
 //!   no endpoint reads another person's flags. Login is required, no permission is needed.
 //! - Each person has at most `AUTOXIDE_USER_FLAGS_MAX` flags. Two requests creating NEW flags at the same
@@ -295,7 +295,7 @@ impl PersonalData for UserFlags {
             .all()
             .await?;
         let flags: Vec<Flag> = rows.into_iter().map(Flag::from).collect();
-        // View đã lưu (P7) là thiết lập giao diện của người dùng như cờ: xuất cùng chỗ.
+        // View đã lưu là thiết lập giao diện của người dùng như cờ: xuất cùng chỗ.
         let views = crate::ops::views::export_user(tenant, user_id).await?;
         let pins = crate::ops::pins::export_user(tenant, user_id).await?;
         Ok(json!({ "user_flags": flags, "saved_views": views, "pins": pins }))
@@ -311,7 +311,7 @@ impl EventHandler for UserFlags {
             crate::ops::views::forget_user(event.tenant.database().write(), &event.tenant, user_id)
                 .await?;
             crate::ops::pins::forget_user(&event.tenant, user_id).await?;
-            // Chia sẻ bản ghi cho người bị xoá (bước 54).
+            // Chia sẻ bản ghi cho người bị xoá.
             let write = event.tenant.db().begin_write().await?;
             let subject = crate::access::ShareSubject::User(user_id);
             crate::access::Shares::forget_subject(&write, &event.tenant, subject).await?;
@@ -464,7 +464,7 @@ impl crate::migration::Migration for CreateUserFlags {
     }
 }
 
-/// `kernel_user_flags` per tenant (step 33): unique key `(tenant_id, user_id, key)`.
+/// `kernel_user_flags` per tenant: unique key `(tenant_id, user_id, key)`.
 pub(crate) fn adopt_tenancy() -> Box<dyn crate::migration::Migration> {
     crate::tenancy::migration::adopt(
         "m0004_tenancy_user_flags",

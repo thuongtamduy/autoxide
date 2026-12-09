@@ -1,5 +1,5 @@
 //! Quyền mà dữ liệu SCIM được dùng: quyền LÚC NÀY của người tạo token, người duyệt thành viên hay người bảo lãnh liên
-//! kết — kèm điều kiện membership của họ khi có request (bước 54 P5).
+//! kết — kèm điều kiện membership của họ khi có request.
 
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::tenancy::TenantContext;

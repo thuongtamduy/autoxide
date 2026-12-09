@@ -1,4 +1,4 @@
-//! Liên kết tài khoản với danh tính ở nhà cung cấp ngoài (bảng `auth_identity`, bước 40 P3): một
+//! Liên kết tài khoản với danh tính ở nhà cung cấp ngoài (bảng `auth_identity`): một
 //! dòng cho mỗi `(nhà cung cấp, subject)`. Email và cờ xác minh là bản chụp lúc đăng nhập gần
 //! nhất — dữ liệu cá nhân: có trong bản xuất, xoá cùng tài khoản.
 

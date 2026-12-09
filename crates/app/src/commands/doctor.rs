@@ -158,7 +158,7 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     let database_ok = probe_database(&database).await;
     let usable = passes(&database_ok);
     lines.push(line("database", Some(database_ok)));
-    // Bản database ngoài danh sách được hỗ trợ chỉ là cảnh báo (G14, docs/COMPATIBILITY.md).
+    // Bản database ngoài danh sách được hỗ trợ chỉ là cảnh báo (docs/COMPATIBILITY.md).
     if usable {
         lines.push(line("database_version", Some(database_version::probe(&database).await)));
     }
@@ -248,7 +248,7 @@ async fn probe_migrations(modules: &Modules, database: &Database) -> Finding {
         Ok(migrator) => match migrator.pending(database).await {
             Ok(pending) => Ok(pending),
             Err(error) => match error.database_newer() {
-                // Database mới hơn binary (bước 71 G3): không phải migration hỏng, cách sửa khác hẳn.
+                // Database mới hơn binary: không phải migration hỏng, cách sửa khác hẳn.
                 Some(newer) => {
                     return Finding::failed(newer.error().message())
                         .with_hint(newer_database_hint(newer.module()));
@@ -296,7 +296,7 @@ fn newer_database_hint(module: &str) -> String {
     }
 }
 
-/// Module đang tắt mà database còn dữ liệu của nó (bước 70 P3): người nâng cấp phải thấy điều này. Tắt có chủ ý
+/// Module đang tắt mà database còn dữ liệu của nó: người nâng cấp phải thấy điều này. Tắt có chủ ý
 /// (`-tên` trong `AUTOXIDE_MODULES`) thì chỉ là thông tin; không ai nói mà module không được chọn (vd vì bản mới đổi
 /// hạng nó sang thử nghiệm) thì là LỖI, như lúc `serve` khởi động. Không có module nào
 /// như vậy thì không có bước này.
@@ -365,7 +365,7 @@ fn probe_renamed(values: &[autoxide_kernel::unstable::config::SettingValue]) -> 
     })
 }
 
-/// API công khai qua `https` mà không gửi HSTS (bước 40 P1): gợi ý, không lỗi. Không có URL công
+/// API công khai qua `https` mà không gửi HSTS: gợi ý, không lỗi. Không có URL công
 /// khai `https` thì không có bước này.
 fn probe_hsts(
     values: &[autoxide_kernel::unstable::config::SettingValue],
@@ -399,7 +399,7 @@ fn probe_hsts(
     })
 }
 
-/// Đếm rate limit trong database mà dùng SQLite (bước 40 P6): vẫn đúng nhưng vô ích — SQLite chỉ
+/// Đếm rate limit trong database mà dùng SQLite: vẫn đúng nhưng vô ích — SQLite chỉ
 /// cho một tiến trình máy chủ — và thêm lệnh ghi lên kết nối ghi duy nhất. Gợi ý, không lỗi.
 fn probe_rate_limit_store(config: &autoxide_kernel::unstable::config::Config) -> Option<Finding> {
     let shared =
@@ -472,7 +472,7 @@ mod tests {
         crate::settings::read(&source).unwrap()
     }
 
-    /// HSTS chỉ được nhắc khi API công khai qua `https` (bước 40 P1).
+    /// HSTS chỉ được nhắc khi API công khai qua `https`.
     #[test]
     fn nhac_hsts_khi_url_cong_khai_la_https() {
         let probe = |pairs: &[(&str, &str)]| {
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(probe(&[]), None);
         assert_eq!(probe(&[("AUTOXIDE_HTTP_PUBLIC_URL", "http://localhost:8080")]), None);
         let https = ("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com");
-        // Bước 71 G7: URL `https` tự bật HSTS; chỉ cảnh báo khi người vận hành tắt nó.
+        // URL `https` tự bật HSTS; chỉ cảnh báo khi người vận hành tắt nó.
         assert_eq!(probe(&[https]), Some(Status::Ok));
         assert_eq!(probe(&[https, ("AUTOXIDE_HTTP_HSTS_SECONDS", "0")]), Some(Status::Warning));
         assert_eq!(
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(probe(&[https, ("AUTOXIDE_HTTP_HSTS_SECONDS", "600")]), Some(Status::Ok));
     }
 
-    /// `database` + SQLite: nhắc dùng `memory` (bước 40 P6).
+    /// `database` + SQLite: nhắc dùng `memory`.
     #[test]
     fn nhac_khi_dem_rate_limit_trong_sqlite() {
         let probe = |pairs: &[(&str, &str)]| {
@@ -538,7 +538,7 @@ mod tests {
                     ("secret_key", "skipped")
                 ]
             );
-            // Module đang chạy và đang tắt (bước 70 P1); test đọc cấu hình với mọi module.
+            // Module đang chạy và đang tắt; test đọc cấu hình với mọi module.
             assert!(lines[1].message.contains("modules run: mail, files,"), "{}", lines[1].message);
             assert!(lines[1].message.ends_with("No module is turned off."), "{}", lines[1].message);
             assert_eq!(lines[4].hint.as_deref(), Some("Run `autoxide migrate up`."));
@@ -559,7 +559,7 @@ mod tests {
             for expected in [
                 ("migrations", "ok"),
                 ("secret_key", "warning"),
-                // Bản cài mới chưa có bản backup theo lịch nào (bước 39).
+                // Bản cài mới chưa có bản backup theo lịch nào.
                 ("kernel.backup_age", "warning"),
                 ("auth.administrator", "warning"),
                 // Chưa đặt khoá ký access token: máy chủ tự sinh khoá mỗi lần khởi động.
@@ -580,7 +580,7 @@ mod tests {
                 "{text}"
             );
 
-            // Database được một bản mới hơn migrate (bước 71 G3): báo `kernel.database_newer` và cách sửa riêng,
+            // Database được một bản mới hơn migrate: báo `kernel.database_newer` và cách sửa riêng,
             // không phải "migration hỏng".
             let database = Database::connect(&setup.config.database).await.unwrap();
             let write = database.write();

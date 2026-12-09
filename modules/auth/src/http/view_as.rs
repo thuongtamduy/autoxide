@@ -1,4 +1,4 @@
-//! Xem như người dùng, chỉ đọc (bước 54 P13): mở / kết thúc phiên, mã đồng ý của người dùng cuối.
+//! Xem như người dùng, chỉ đọc: mở / kết thúc phiên, mã đồng ý của người dùng cuối.
 
 use std::sync::Arc;
 

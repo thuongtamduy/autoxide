@@ -1,4 +1,4 @@
-//! Điều kiện theo ngữ cảnh trên một membership (bước 54 P5, như Conditional Access của Entra): role ở nút đó chỉ
+//! Điều kiện theo ngữ cảnh trên một membership (như Conditional Access của Entra): role ở nút đó chỉ
 //! có hiệu lực khi request đến từ dải IP được phép và / hoặc trong khung giờ làm việc. Permission CẤM của role
 //! (`effect = deny`) luôn có hiệu lực, không theo điều kiện: điều kiện chỉ thu hẹp, không mở rộng.
 //!
@@ -230,7 +230,7 @@ pub(crate) fn own_conditions() -> Error {
     )
 }
 
-/// Người dùng `user_id` giữ ít nhất một membership có giới hạn: có điều kiện (bước 54 P5) hay chỉ đủ điều kiện (P6) —
+/// Người dùng `user_id` giữ ít nhất một membership có giới hạn: có điều kiện hay chỉ đủ điều kiện —
 /// người như vậy không tự cấp role cho mình (đường vòng qua giới hạn, hay qua lần kích hoạt có hạn).
 pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
     connection: &H,
@@ -308,7 +308,7 @@ pub(crate) fn self_loosens(
     })
 }
 
-/// Người `user_id` có membership giới hạn (điều kiện, role đủ điều kiện — bước 54) VÀ đang giữ role `role_id`: người
+/// Người `user_id` có membership giới hạn (điều kiện, role đủ điều kiện) VÀ đang giữ role `role_id`: người
 /// đó không sửa role này — nới nó là giữ lại quyền của lần kích hoạt có hạn sau khi hết hạn, hay ra ngoài điều kiện.
 pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
     connection: &H,

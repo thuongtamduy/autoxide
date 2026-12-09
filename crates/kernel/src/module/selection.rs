@@ -1,4 +1,4 @@
-//! Choosing which modules run (`AUTOXIDE_MODULES`, step 70 P1 and P3).
+//! Choosing which modules run (`AUTOXIDE_MODULES`).
 //!
 //! The binary has every module, but an installation runs only the modules it needs. [`Modules::select`]
 //! takes a LIST of modules (from this repo or written outside it) together with the selection read from

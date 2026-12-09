@@ -1,4 +1,4 @@
-//! Approval requests a module raises itself (step 54): activating an eligible role, a command that needs two people,
+//! Approval requests a module raises itself: activating an eligible role, a command that needs two people,
 //! a platform staff member asking to enter a tenant. The same table, list, work inbox and decision endpoints as the
 //! commands of AI agents; the module learns the outcome from the event `kernel.approval_decided` (its `kind` and
 //! `reference`). The person who asked never decides, and the person who decides confirms who they are (step-up).

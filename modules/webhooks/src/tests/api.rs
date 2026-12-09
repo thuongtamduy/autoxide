@@ -38,7 +38,7 @@ async fn quan_ly_qua_api_khong_lo_secret() {
         let (status, events) = call("GET", "/events", "admin", None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(events["data"].as_array().unwrap().iter().any(|event| event["name"] == DEMO_EVENT));
-        // Sổ event là một trang theo tên (bước 70 P9): theo `next_cursor` tới hết không trùng không sót,
+        // Sổ event là một trang theo tên: theo `next_cursor` tới hết không trùng không sót,
         // `order=desc` ngược lại.
         let mut walked: Vec<Vec<String>> = Vec::new();
         for order in ["asc", "desc"] {
@@ -168,7 +168,7 @@ async fn endpoint_kem_lan_gui_moi_nhat_va_loc_trang_thai() {
     .unwrap();
 }
 
-/// Bước 33: event của khách `a` chỉ tạo lần gửi tới endpoint của `a` (khách `b` có
+/// event của khách `a` chỉ tạo lần gửi tới endpoint của `a` (khách `b` có
 /// endpoint nghe cùng event mà không nhận gì); secret ký lưu đã mã hoá; người của `b` không đọc
 /// được endpoint của `a`.
 #[tokio::test]
@@ -224,7 +224,7 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
     .unwrap();
 }
 
-/// Bàn kỹ thuật (bước 52): lần gửi đã hỏng hẳn được gửi lại bằng tay (cùng thân, cùng
+/// Bàn kỹ thuật: lần gửi đã hỏng hẳn được gửi lại bằng tay (cùng thân, cùng
 /// `webhook-id`); lần gửi đang chờ thì không; danh sách cả khách lọc theo trạng thái.
 #[tokio::test]
 async fn gui_lai_lan_giao_da_hong() {
@@ -297,7 +297,7 @@ async fn gui_lai_lan_giao_da_hong() {
     .unwrap();
 }
 
-/// Sandbox (bước 38): webhook tới URL không có trong `kernel.sandbox.webhook_urls` không được
+/// Sandbox: webhook tới URL không có trong `kernel.sandbox.webhook_urls` không được
 /// gửi — lần giao ghi `sandboxed`, nội dung vào hộp thư giả; URL được cho phép thì gửi thật.
 #[tokio::test]
 async fn sandbox_chi_gui_toi_url_duoc_phep() {
@@ -355,7 +355,7 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         assert_eq!(row.unwrap().status, "succeeded");
         let requests = receiver.requests.lock().unwrap().clone();
         assert_eq!(requests.len(), 1);
-        // G15: lần gửi từ sandbox mang `Autoxide-Sandbox: true`.
+        // lần gửi từ sandbox mang `Autoxide-Sandbox: true`.
         assert_eq!(requests[0].0.get("autoxide-sandbox").map(String::as_str), Some("true"));
         // Cờ đáng tin nằm trong thân đã ký: sửa `sandbox` thành `false` thì chữ ký không còn khớp.
         let (headers, body) = &requests[0];

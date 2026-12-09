@@ -1,4 +1,4 @@
-//! Notes and the activity feed on every record (step 51 P13): one shared place instead of each
+//! Notes and the activity feed on every record: one shared place instead of each
 //! module building its own notes.
 //!
 //! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the record's internal notes and event history

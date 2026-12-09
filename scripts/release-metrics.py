@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Bảng chỉ số của một bản phát hành (71-G9, ngưỡng cho 1.0 ở docs/RELEASING.md, mục "Chỉ số của mỗi bản phát hành").
+"""Bảng chỉ số của một bản phát hành (ngưỡng ở docs/RELEASING.md, mục "Chỉ số của mỗi bản phát hành").
 
     scripts/release-metrics.py --version X.Y.Z --sha <commit của tag> [--first-request time.json]
                                [--agent-eval results.json] [--repo owner/repo]
 
 Đọc số từ nơi đã sinh ra nó, không tự đo lại: thời gian tới request đầu tiên (file JSON của
-scripts/release-time-to-first-request.sh), job `upgrade` của CI trên đúng commit phát hành (G3), lần chạy gần nhất
-của load.yml (p95), bộ eval agent (G4, file `{"tasks": N, "passed": M}`), và số đo người mới làm module đầu
+scripts/release-time-to-first-request.sh), job `upgrade` của CI trên đúng commit phát hành, lần chạy gần nhất
+của load.yml (p95), bộ eval agent (file `{"tasks": N, "passed": M}`), và số đo người mới làm module đầu
 (docs/quality/first-module-timing.json). Thiếu nguồn nào thì ghi rõ "chưa đo" / "chờ …", không bịa số. Ghi bảng Markdown
 ra stdout (và $GITHUB_STEP_SUMMARY); thoát mã 3 khi có chỉ số ĐÃ ĐO mà không đạt ngưỡng (mã 0 nếu không; lỗi một nguồn chỉ làm chỉ số đó "chưa đo") (chỉ số chưa đo không làm đỏ:
-ngưỡng 1.0 do chủ dự án và phiên điều phối kiểm tay lúc chốt 1.0). Cần `gh` đã đăng nhập cho các nguồn trên GitHub.
+bản major chỉ ra khi chủ dự án kiểm tay đủ cả năm chỉ số). Cần `gh` đã đăng nhập cho các nguồn trên GitHub.
 """
 import argparse
 import json
@@ -66,7 +66,7 @@ def upgrade(repo: str, sha: str):
     jobs = gh_json("run", "view", str(done[0]["databaseId"]), "--repo", repo, "--json", "jobs")["jobs"]
     ups = [job for job in jobs if job["name"].lower().startswith("upgrade")]
     if not ups:
-        return "chờ G3 (không thấy job `upgrade`)", None
+        return "chưa có (không thấy job `upgrade`)", None
     passed = sum(1 for job in ups if job["conclusion"] == "success")
     failed = sum(1 for job in ups if job["conclusion"] == "failure")
     # Job bị bỏ qua (PR không chạm dữ liệu đã lưu), bị huỷ hay chưa có kết luận không phải một lần chạy xong: "chưa đo",
@@ -78,7 +78,7 @@ def upgrade(repo: str, sha: str):
 
 def agent_eval(path: str | None):
     if not path or not Path(path).exists():
-        return "chờ G4 (chưa có file kết quả eval)", None
+        return "chưa có (chưa có file kết quả eval)", None
     data = json.loads(Path(path).read_text())
     # Định dạng: docs/quality/agent-eval.schema.json. Thiếu trường bắt buộc là lỗi (không đoán).
     for key in ("model", "date", "tasks", "passed", "failed"):

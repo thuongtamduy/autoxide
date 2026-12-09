@@ -1,4 +1,4 @@
-//! A tenant's own domains (spec 33 "REST API"): a tenant attaches its own domain (e.g.
+//! A tenant's own domains: a tenant attaches its own domain (e.g.
 //! `shop.example`), proves ownership with a TXT record, and then requests to that domain go straight to the
 //! tenant (`request.rs`, step 4).
 //!
@@ -22,7 +22,7 @@
 //!   database (like the events of `TenantAdmin`).
 //! - A domain can be attached to a node of the tenant's organization tree (`org_id`, see the wave 2
 //!   design): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
-//!   step 34 organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
+//!   organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
 //!   Attaching / detaching does not change the status or the 7-day deadline.
 //! - The job `kernel.verify_domains` (every 10 minutes) rechecks `pending` domains, and `verified` domains
 //!   more than a day past their last check.
@@ -137,7 +137,7 @@ impl DnsSlot {
     }
 }
 
-/// The organization tree a module publishes (step 34), or none. Filled once after every module has
+/// The organization tree a module publishes, or none. Filled once after every module has
 /// started (`Modules::start_in`). Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct OrgSlot(Arc<OnceLock<Arc<dyn OrgNodes>>>);

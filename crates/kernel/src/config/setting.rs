@@ -35,7 +35,7 @@ pub struct Setting {
     /// for at least one minor release and six months (`docs/COMPATIBILITY.md`). Set them with
     /// [`Setting::renamed_from`].
     pub old_names: &'static [&'static str],
-    /// The variable is part of the stable configuration (`docs/COMPATIBILITY.md`): from 1.0 its name, meaning and
+    /// The variable is part of the stable configuration (`docs/COMPATIBILITY.md`): from the first stable major version (`1.x`) its name, meaning and
     /// default change only in a major release. `false` means an **advanced** setting that may change in a minor
     /// release. Set it with [`Setting::stable`].
     pub stable: bool,

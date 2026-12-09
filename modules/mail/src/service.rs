@@ -1,6 +1,6 @@
 //! `Mailer` của module: đưa mail vào job queue; job gửi qua [`Transport`].
 //!
-//! Theo khách (bước 33): mail xếp hàng trên database của khách gửi nó; job gửi qua máy chủ SMTP và
+//! Theo khách: mail xếp hàng trên database của khách gửi nó; job gửi qua máy chủ SMTP và
 //! địa chỉ người gửi của khách đó khi khách đã đặt (`mail.connection.smtp.url`,
 //! `mail.connection.smtp.from`; tên theo quy ước kết nối đối tác), không thì qua cấu hình chung của máy chủ.
 
@@ -79,7 +79,7 @@ pub(crate) const TENANT_SMTP_URL: TenantSetting = TenantSetting::new(
 .group(CONNECTION_GROUP)
 .checked(check_smtp_url);
 
-/// Nước của máy chủ SMTP riêng của khách (sổ bên xử lý dữ liệu, G22 mục 5).
+/// Nước của máy chủ SMTP riêng của khách (sổ bên xử lý dữ liệu).
 pub(crate) const TENANT_SMTP_COUNTRY: TenantSetting = TenantSetting::new(
     "mail.connection.smtp.country",
     "Country (ISO 3166-1 alpha-2, like `VN`) of the company that runs this tenant's own SMTP server \
@@ -325,7 +325,7 @@ impl JobHandler for Sender {
             None => builder.singlepart(SinglePart::plain(mail.text)),
         }
         .map_err(|error| Error::internal(format!("cannot build the mail: {error}")))?;
-        // Ghi lần dùng của kết nối SMTP (bước 51): người quản trị thấy lỗi cuối mà không đọc log.
+        // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log.
         let delivered = transport.deliver(message).await;
         let error = delivered.as_ref().err().map(|failed| failed.public.clone());
         autoxide_kernel::unstable::connections::ConnectionStatus
@@ -370,7 +370,7 @@ fn smtp_unreachable(reason: String) -> Error {
         .with_param("reason", reason)
 }
 
-/// Thử kết nối SMTP của khách (bước 51): mở kết nối và gửi NOOP, không gửi thư nào.
+/// Thử kết nối SMTP của khách: mở kết nối và gửi NOOP, không gửi thư nào.
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
     fn connection(&self) -> &'static str {

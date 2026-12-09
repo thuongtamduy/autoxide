@@ -1,4 +1,4 @@
-//! Luật `dependency` và `wrapped-libraries` cho module ở repo khác (`cargo autoxide check`, G20): trước đây lệnh không
+//! Luật `dependency` và `wrapped-libraries` cho module ở repo khác (`cargo autoxide check`): trước đây lệnh không
 //! đọc `Cargo.toml` của module ngoài, nên khai thẳng crate nội bộ của core (`autoxide-host`, test kit ở
 //! `[dependencies]`) hay driver database không bị báo.
 

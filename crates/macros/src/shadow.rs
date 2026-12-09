@@ -5,7 +5,7 @@
 // `const _` có `use ::autoxide_kernel::__private::utoipa;`, cho bản sao derive của utoipa, rồi cài trait của utoipa cho
 // kiểu thật bằng cách chuyển tiếp sang bản sao (cùng schema, cùng tên, cùng schema lồng). Bản sao chỉ mô tả, không
 // sinh mã chạy. `utoipa::__dev::ComposeSchema` là API ẩn của utoipa: nâng utoipa thì test OpenAPI giữ từng byte phát
-// hiện thay đổi (§4.2 của thiết kế G1).
+// hiện thay đổi.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};

@@ -28,7 +28,7 @@ pub fn new_module(root: &Path, module: &str, entity: &str) -> Result<Vec<PathBuf
     generate(&root.join(TEMPLATE), &target, module, entity)
 }
 
-/// Khuôn của `new-module --minimal` (bước 71 G6): module nhỏ nhất chạy được — một endpoint công khai, không bảng.
+/// Khuôn của `new-module --minimal`: module nhỏ nhất chạy được — một endpoint công khai, không bảng.
 /// Nằm trong workspace ví dụ `examples/external-module` để gate biên dịch, lint, test và `cargo autoxide check` nó mỗi lần
 /// (cùng lý do giữ `notes` làm khuôn: khuôn không cũ âm thầm).
 const MINIMAL_TEMPLATE: &str = "examples/external-module/hello";
@@ -260,7 +260,7 @@ mod tests {
         let lib = fs::read_to_string(target.join("src/lib.rs")).unwrap();
         assert!(lib.starts_with("//! Module `bookmarks`."), "{lib}");
         assert!(lib.contains("pub fn module() -> impl Module"));
-        // Module sinh ra theo khách ngay từ đầu (bước 33): bảng có `tenant_id`, có bài rò rỉ.
+        // Module sinh ra theo khách ngay từ đầu: bảng có `tenant_id`, có bài rò rỉ.
         let entity = fs::read_to_string(target.join("src/entity.rs")).unwrap();
         assert!(
             entity.contains("pub tenant_id: TenantKey") && entity.contains("scope = tenant"),

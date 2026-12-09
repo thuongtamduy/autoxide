@@ -197,7 +197,7 @@ async fn nguoi_dung_kem_quyen_trong_mot_cau_khop_principal() {
         let (_, principal) = roles.user_principal(&tenant, ada).await.unwrap().unwrap();
         // Role bắt buộc MFA mà chưa bật MFA: quyền của role đó bị giữ, như `principal`.
         assert_eq!(principal.permissions(), ["auth.roles.read", "notes.write"]);
-        // Quyền tiềm năng (`principal`, so bao trùm người bị tác động) tính cả role đang chờ MFA (bước 54).
+        // Quyền tiềm năng (`principal`, so bao trùm người bị tác động) tính cả role đang chờ MFA.
         assert_eq!(
             roles.principal(&tenant, ada).await.unwrap().permissions(),
             ["auth.roles.read", "auth.users.read", "notes.write"]
@@ -307,7 +307,7 @@ async fn gan_role_dong_thoi_khong_tron_lan() {
     .unwrap();
 }
 
-// Bước 54: deny thắng allow — role cấm một permission thì không role nào khác của người dùng,
+// deny thắng allow — role cấm một permission thì không role nào khác của người dùng,
 // kể cả role toàn quyền `admin`, cấp lại được; lỗi nêu rõ lý do `denied_by_role`.
 #[tokio::test]
 async fn deny_thang_allow() {

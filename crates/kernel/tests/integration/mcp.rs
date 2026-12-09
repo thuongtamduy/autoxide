@@ -538,7 +538,7 @@ fn permission_thay_the() {
     assert_eq!(tool.alternative().map(|permission| permission.name()), Some("notes.write_own"));
 }
 
-/// Tool cần duyệt (bước 51 P12): agent gọi thì bị từ chối `approval_required`, người thì chạy.
+/// Tool cần duyệt: agent gọi thì bị từ chối `approval_required`, người thì chạy.
 #[tokio::test]
 async fn tool_can_duyet_tu_choi_agent() {
     TestDatabase::run(async |test| {
@@ -758,7 +758,7 @@ async fn lop_http_kiem_phuong_thuc_accept_content_type_va_origin() {
     .unwrap();
 }
 
-/// Hợp đồng tool đủ cho agent (bước 71 G4): `title`, `outputSchema` sinh từ kiểu trả về (bọc như REST), đủ bốn gợi
+/// Hợp đồng tool đủ cho agent: `title`, `outputSchema` sinh từ kiểu trả về (bọc như REST), đủ bốn gợi
 /// ý; kết quả lỗi không có `structuredContent` (phải khớp `outputSchema`), thân lỗi là JSON trong khối văn bản.
 #[tokio::test]
 async fn tool_co_tieu_de_schema_ket_qua_va_goi_y() {

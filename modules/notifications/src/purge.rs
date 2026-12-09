@@ -15,7 +15,7 @@ use crate::service::{NotificationsService, now};
 
 pub(crate) const PURGE: &str = "notifications.purge";
 
-/// Số ngày giữ tin người nhận đã đánh dấu xong (đặc tả bước 52), tính từ lúc đánh dấu.
+/// Số ngày giữ tin người nhận đã đánh dấu xong, tính từ lúc đánh dấu.
 pub(crate) const DONE_RETENTION_DAYS: i64 = 90;
 
 /// Số dòng job đã đổi.
@@ -77,7 +77,7 @@ async fn purge(
     }
 }
 
-/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ; `DormantContext::retention_job`): cùng việc với
 /// lúc bật, chỉ cần cấu hình — địa chỉ nhận và hộp thư quá hạn lưu không được giữ chỉ vì module tắt.
 pub(crate) struct DormantPurgeJob(pub NotificationsConfig);
 

@@ -7,7 +7,9 @@
 Autoxide là dự án cộng đồng do một nhóm nhỏ duy trì. Các thời hạn dưới đây là mục tiêu, **không
 phải cam kết dịch vụ (SLA)**: không có hỗ trợ trả phí, không có thời gian phản hồi bảo đảm.
 
-**Từ 1.0** (hỗ trợ dài hạn cho mỗi bản major):
+**Khi phiên bản còn là `0.x`**, bản vá bảo mật chỉ đi vào bản mới nhất; các bản `0.x` cũ hơn không được vá.
+
+**Từ phiên bản chính ổn định đầu tiên (`1.x`)**, mỗi bản major có hỗ trợ dài hạn:
 
 - **Bản minor mới nhất** của bản major hiện tại (vd `1.5.x` khi `1.5` là bản mới nhất) nhận mọi bản
   sửa lỗi và vá bảo mật.
@@ -22,10 +24,7 @@ phải cam kết dịch vụ (SLA)**: không có hỗ trợ trả phí, không c
 | Bản minor `1.x` mới nhất                          | Có                                 |
 | Bản minor `1.x` trước đó                          | 3 tháng sau khi bản minor kế ra    |
 | Bản minor cuối của bản major trước (sau `2.0`)    | 6 tháng sau khi bản major mới ra   |
-| Các bản cũ hơn (và `0.x` khi đã có 1.0)           | Không                              |
-
-**Trước 1.0**, khi Autoxide còn ở loạt `0.x`, bản vá bảo mật chỉ đi vào bản minor mới nhất; các bản
-`0.x` cũ hơn không được vá.
+| Các bản cũ hơn (và `0.x` khi đã có `1.x`)         | Không                              |
 
 Bản vá ra dưới dạng bản patch (`1.5.2` → `1.5.3`), không đổi gì khác, nên cài ngay được
 ([`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md) ghi bản patch được chứa gì). Hãy cập nhật lên
@@ -35,7 +34,7 @@ bản mới nhất của dòng bạn dùng trước khi báo, và ghi trong báo
 
 ## Rà soát bảo mật
 
-Trước bản 1.0, nhóm duy trì đã rà soát bảo mật toàn bộ mã nguồn vào tháng 11/2026. Đây là **rà soát
+Nhóm duy trì đã rà soát bảo mật toàn bộ mã nguồn vào tháng 11/2026. Đây là **rà soát
 nội bộ có AI hỗ trợ, không phải kiểm toán của một bên thứ ba độc lập**. Các phát hiện đã được sửa
 trong code; báo cáo chi tiết không giữ trong repo. Loại vấn đề còn mở được liệt kê trong mô hình mối đe doạ bên dưới.
 

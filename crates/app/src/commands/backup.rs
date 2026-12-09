@@ -300,7 +300,7 @@ pub(crate) async fn migrations_behind(
 
 /// Chế độ `multi`: backup chỉ chép database chính (sổ khách và khách trên placement chung) và mọi
 /// file ở nơi lưu chung; database riêng của placement khác và nơi lưu file riêng của placement KHÔNG
-/// được chép (bước 39 làm đủ). Trả lời cảnh báo để in
+/// được chép. Trả lời cảnh báo để in
 /// (rỗng khi không có placement nào khác), và ghi log.
 async fn skipped_placements(
     registry: Option<&autoxide_kernel::unstable::tenancy::DatabaseRegistry>,

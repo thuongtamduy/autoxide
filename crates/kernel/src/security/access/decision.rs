@@ -1,4 +1,4 @@
-//! Permission decision on a record: ONE description of the rule for both uses (step 54 item 1).
+//! Permission decision on a record: ONE description of the rule for both uses.
 //!
 //! A list is filtered with an SQL condition ([`Principal::scope`]); one record is checked with
 //! [`Principal::check`] / [`Principal::require_at`]. These two paths used to write the rule twice, so they

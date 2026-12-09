@@ -1,4 +1,4 @@
-//! Scheduled backups (step 39, A1): the `kernel.backup` job of the `kernel` module creates a backup for
+//! Scheduled backups: the `kernel.backup` job of the `kernel` module creates a backup for
 //! EVERY database this server runs the job for (the main database and each placement's own database), through
 //! the same path as `autoxide backup` ([`write_backup_of`]), writes it to the shared file store under
 //! `kernel/backups/<database>/<id>/`, then keeps only the newest `AUTOXIDE_BACKUP_KEEP` good backups per

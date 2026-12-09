@@ -1,4 +1,4 @@
-//! Machine discovery beyond `/llms.txt` (step 71 G4):
+//! Machine discovery beyond `/llms.txt`:
 //!
 //! - `/llms-full.txt`: `/llms.txt` followed by every operation (method, path, summary, permission, whether an AI agent's
 //!   call waits for approval) and every MCP tool with its description — one file an agent can read to know the whole

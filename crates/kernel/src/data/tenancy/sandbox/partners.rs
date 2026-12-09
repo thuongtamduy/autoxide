@@ -1,7 +1,7 @@
-//! Partners forced onto fake implementations in a sandbox (step 38).
+//! Partners forced onto fake implementations in a sandbox.
 //!
 //! The kernel wraps EVERY implementation of a partner contract as soon as a module publishes it
-//! (`StartContext::provide` / `contribute`): SMS, push notifications and mail (step 61). A call for a sandbox
+//! (`StartContext::provide` / `contribute`): SMS, push notifications and mail. A call for a sandbox
 //! tenant does not reach the partner: the wrapper returns a deterministic fake result (receipt code
 //! `SANDBOX-…`) and records it in the fake mailbox ([`super::mailbox`]); a real tenant goes straight to the
 //! original implementation. Business modules do not branch.

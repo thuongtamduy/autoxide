@@ -1,4 +1,4 @@
-//! Quyền theo nút của `auth` (bước 34 mục 2): role cấp permission kèm độ sâu, membership gắn
+//! Quyền theo nút của `auth`: role cấp permission kèm độ sâu, membership gắn
 //! nút, API key gắn nút (hàng rào). Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::unstable::db::SqlQueries as _;

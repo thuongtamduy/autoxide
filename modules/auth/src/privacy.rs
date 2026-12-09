@@ -84,7 +84,7 @@ impl PersonalData for AuthPersonalData {
                 "created_at": passkey.created_at,
                 "last_used_at": passkey.last_used_at,
             })).collect::<Vec<_>>(),
-            // Danh tính ở nhà cung cấp ngoài (bước 40 P3): subject, email lúc đăng nhập gần nhất.
+            // Danh tính ở nhà cung cấp ngoài: subject, email lúc đăng nhập gần nhất.
             "identities": identities.iter().map(|identity| json!({
                 "id": identity.id,
                 "provider_id": identity.provider_id,
@@ -94,7 +94,7 @@ impl PersonalData for AuthPersonalData {
                 "created_at": identity.created_at,
                 "last_login_at": identity.last_login_at,
             })).collect::<Vec<_>>(),
-            // Liên kết với hệ thống danh tính của khách (SCIM, bước 66); `null`: không có.
+            // Liên kết với hệ thống danh tính của khách (SCIM); `null`: không có.
             "scim": scim.map(|link| json!({
                 "user_name": link.user_name,
                 "external_id": link.external_id,

@@ -29,7 +29,7 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Staff (has roles) or an end user of the tenant (no permissions) — step 34.
+    /// Staff (has roles) or an end user of the tenant (no permissions).
     pub realm: autoxide_kernel::access::Realm,
     /// Preferred language (`en`, `vi`) for mail and deferred notifications; `None`: follow the request.
     pub locale: Option<String>,
@@ -110,7 +110,7 @@ pub trait Users: Send + Sync {
 
 /// A tenant's administrator: an active user with a role carrying every permission (role `admin`).
 /// The `notifications` module uses it to send platform notifications (overdue subscription, nearing a limit…)
-/// to the administrators of every tenant (step 35).
+/// to the administrators of every tenant.
 #[autoxide_kernel::async_trait]
 pub trait TenantAdmins: Send + Sync {
     /// Active administrators of tenant `tenant`, ordered by ID.
@@ -160,7 +160,7 @@ pub trait Accounts: Send + Sync {
     async fn create(&self, tenant: &TenantContext, account: NewAccount) -> Result<User, Error>;
 }
 
-/// A new invitation for the `autoxide user invite` command and for tenant provisioning (step 35).
+/// A new invitation for the `autoxide user invite` command and for tenant provisioning.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct NewInvitation {

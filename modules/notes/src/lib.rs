@@ -59,7 +59,7 @@ impl Module for NotesModule {
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .limits([service::NOTES_LIMIT])
-        // Tách / gộp khách (bước 38): mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
+        // Tách / gộp khách: mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
         // chức tách thành khách riêng, hay một khách gộp vào khách khác. Không khai thì kernel tự đoán theo cột và
         // ghi cảnh báo `relocation_policy_inferred` vào kế hoạch — module mẫu khai rõ để người chép theo thấy cách làm.
         // - `notes_note`: ghi chú thuộc một nút (`org_id`): đi theo nhánh chứa nút đó; ghi chú ở nút ngoài nhánh ở lại.
@@ -70,7 +70,7 @@ impl Module for NotesModule {
         //   không có) — sau tách / gộp, thiết bị nên tải lại từ đầu.
         // - `notes_events` (outbox) không cần khai: kernel nhận ra hàng đợi qua cột, chờ nó giao hết trước khi chép.
         .relocation(Relocation::new().by_org(&["notes_note", "notes_changes"]))
-        // Ghi chú đồng bộ được với app ngoại tuyến (bước 69 P2): luồng thay đổi ở `GET /api/v1/notes/changes`, ghi
+        // Ghi chú đồng bộ được với app ngoại tuyến: luồng thay đổi ở `GET /api/v1/notes/changes`, ghi
         // qua lô `POST /api/v1/kernel/sync/batch`. Đồng bộ còn ở hạng thử nghiệm nên khai trong `unstable`.
         .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))
     }
@@ -89,14 +89,14 @@ impl Module for NotesModule {
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
         ))?;
-        // Ghi chú chia sẻ được (bước 54): `POST /api/v1/kernel/shares` với `object_kind = notes.note`.
+        // Ghi chú chia sẻ được: `POST /api/v1/kernel/shares` với `object_kind = notes.note`.
         context.shareable(permissions::NOTE_SHARES, service.clone())?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::Notes>(service)
     }
 
-    // Chế độ "nghỉ" (bước 70 P9): module có trong chương trình nhưng đang tắt
+    // Chế độ "nghỉ": module có trong chương trình nhưng đang tắt
     // vẫn xuất và xoá ghi chú của người dùng — mẫu cho module khác giữ dữ liệu cá nhân.
     fn dormant(
         &self,

@@ -1,8 +1,8 @@
 //! Lệnh `autoxide migrate`: xem, áp dụng và gỡ migration của các module.
 //!
-//! `--all` (bước 33): database điều khiển rồi từng placement theo tên (`Placements`). Không có
+//! `--all`: database điều khiển rồi từng placement theo tên (`Placements`). Không có
 //! `--all` thì chỉ database điều khiển; ở chế độ `multi`, `up` in thêm placement còn chờ.
-//! `up --all` làm tiếp qua placement hỏng (bước 71): phần đã xong in ra stdout, từng placement hỏng
+//! `up --all` làm tiếp qua placement hỏng: phần đã xong in ra stdout, từng placement hỏng
 //! in ra stderr, mã thoát 1 — script deploy biết phải dừng mà các khách khác vẫn được nâng.
 
 use std::process::ExitCode;
@@ -465,7 +465,7 @@ mod tests {
     #[tokio::test]
     async fn up_all_chay_database_dieu_khien_roi_tung_placement() {
         TestDatabase::run(async |test| {
-            // Chế độ `multi` chưa mở (bước 33 phần B); placement vẫn migrate được như nhau.
+            // Chế độ `multi` chưa mở; placement vẫn migrate được như nhau.
             let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
             let settings = crate::settings::read(&source).unwrap();
             let database = Database::connect(&settings.config.database).await.unwrap();

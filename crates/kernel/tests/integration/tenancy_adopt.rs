@@ -1,4 +1,4 @@
-//! Helper nâng bảng `tenancy::migration::adopt` (bước 33 A3) trên bảng mẫu, cả SQLite và
+//! Helper nâng bảng `tenancy::migration::adopt` trên bảng mẫu, cả SQLite và
 //! Postgres: giữ dữ liệu và gán khách mặc định, đổi khoá chính, giữ khoá ngoại (kể cả xoá dây
 //! chuyền), từ chối khi quên index cũ, `down` từ chối khi còn khách khác, up → down → up.
 

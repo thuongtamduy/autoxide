@@ -1,4 +1,4 @@
-//! Plan-based gating layer for a module's REST routes (step 35): wraps each module's router when
+//! Plan-based gating layer for a module's REST routes: wraps each module's router when
 //! mounted under `/api/v1/<module>`; counts requests for the `kernel.api_requests` quota in every module,
 //! and blocks only in modules that are not `always_enabled`.
 //!

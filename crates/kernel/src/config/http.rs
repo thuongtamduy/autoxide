@@ -288,7 +288,7 @@ const REFERRER_POLICIES: [&str; 8] = [
     "unsafe-url",
 ];
 
-/// Security headers attached to every response (step 40 P1).
+/// Security headers attached to every response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SecurityHeaders {
@@ -366,9 +366,9 @@ pub struct HttpConfig {
     pub metrics: bool,
     /// Dedicated port for `/metrics`; `None`: served on the API port.
     pub metrics_address: Option<SocketAddr>,
-    /// Compresses text responses (gzip, brotli) - step 39.
+    /// Compresses text responses (gzip, brotli).
     pub compression: bool,
-    /// `s-maxage` for public reads - step 39.
+    /// `s-maxage` for public reads.
     pub public_cache_seconds: u32,
     pub rate_limit: RateLimit,
     /// Number of trusted proxies in front of the API (reads the address that many positions from the end of
@@ -380,14 +380,14 @@ pub struct HttpConfig {
     pub api_key_rate_limit: RateLimit,
     /// Limit per tenant (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_*`); `per_minute` 0: off unless a plan sets a level.
     pub tenant_rate_limit: RateLimit,
-    /// Where per-API-key rate limit counts are kept (step 40 P6).
+    /// Where per-API-key rate limit counts are kept.
     pub rate_limit_store: RateLimitStore,
     /// Name of the header carrying the client address set by the reverse proxy, lowercase (`x-forwarded-for`);
     /// `None`: use the connection address.
     pub client_ip_header: Option<String>,
     /// Security headers for every response.
     pub security_headers: SecurityHeaders,
-    /// Number of days to keep the per-tenant request log (step 52); `0`: nothing is recorded.
+    /// Number of days to keep the per-tenant request log; `0`: nothing is recorded.
     pub request_log_days: u16,
     /// Which successful reads the request log keeps.
     pub request_log_reads: RequestLogReads,
@@ -603,7 +603,7 @@ mod tests {
         assert!(!config.metrics);
         assert_eq!(config.rate_limit, RateLimit { per_minute: 600, burst: 60 });
         assert_eq!(config.api_key_rate_limit, RateLimit { per_minute: 120, burst: 30 });
-        // Bước 40 P6: đếm trong bộ nhớ vẫn là mặc định (`memory_van_la_mac_dinh`).
+        // đếm trong bộ nhớ vẫn là mặc định (`memory_van_la_mac_dinh`).
         assert_eq!(config.rate_limit_store, RateLimitStore::Memory);
         let shared = read(&[("AUTOXIDE_HTTP_RATE_LIMIT_STORE", "database")]).unwrap();
         assert_eq!(shared.rate_limit_store, RateLimitStore::Database);

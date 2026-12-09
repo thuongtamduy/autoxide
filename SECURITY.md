@@ -7,7 +7,10 @@
 Autoxide is a community project maintained by a small team. The periods below are what we aim
 for, **not a service-level agreement**: there is no paid support and no guaranteed response time.
 
-**From 1.0** (long-term support of each major version):
+**While the version is `0.x`**, security fixes go into the latest release only; older `0.x` releases are not
+patched.
+
+**From the first stable major version (`1.x`)** on, each major version has long-term support:
 
 - The **latest minor release** of the current major version (for example `1.5.x` while `1.5` is the
   newest) gets every bug fix and security fix.
@@ -22,10 +25,7 @@ for, **not a service-level agreement**: there is no paid support and no guarante
 | Latest `1.x` minor                             | Yes                                     |
 | Previous `1.x` minor                           | For 3 months after the next minor       |
 | Last minor of the previous major (after `2.0`) | For 6 months after the new major        |
-| Older releases (and `0.x` once 1.0 is out)    | No                                      |
-
-**Before 1.0**, while Autoxide is in its `0.x` series, security fixes go into the latest minor
-release only; older `0.x` releases are not patched.
+| Older releases (and `0.x` once `1.x` is out)  | No                                      |
 
 Fixes ship as patch releases (`1.5.2` → `1.5.3`), which change nothing else, so they are safe to
 install right away ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) says what a patch release may
@@ -35,7 +35,7 @@ backport process) is described in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.m
 
 ## Security reviews
 
-Before 1.0, the maintainers reviewed the whole code base for security problems in November 2026.
+The maintainers reviewed the whole code base for security problems in November 2026.
 It was an **internal review carried out with AI assistance, not an audit by an independent third
 party**. The findings were fixed in the code; the detailed report is not kept in the repository.
 Classes of issue still open are listed in the threat model below.

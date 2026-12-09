@@ -1,4 +1,4 @@
-//! Endpoint rào quyền tối đa cho khách con (bước 54).
+//! Endpoint rào quyền tối đa cho khách con.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

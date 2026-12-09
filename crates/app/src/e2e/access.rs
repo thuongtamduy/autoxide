@@ -1,4 +1,4 @@
-//! Độ phủ phân quyền (đặc tả 54 P1), chạy trên chương trình có mọi module:
+//! Độ phủ phân quyền, chạy trên chương trình có mọi module:
 //!
 //! - mọi operation không `x-public`: gọi không token → 401;
 //! - operation có `x-permissions` khác rỗng: gọi bằng tài khoản không có permission nào → 403
@@ -338,8 +338,8 @@ async fn moi_endpoint_khong_cong_khai_tra_401_va_403() {
         // ít nhất một permission mức xem (`read` / `sensitive_data`). Ngoại lệ có lý do:
         // `files.list_files` — `files.upload` gồm cả xem file của chính mình, `files` không có
         // permission chỉ đọc; `kernel.list_domains` — tên miền riêng chỉ có một permission
-        // `kernel.domains.manage` (đặc tả 33), xem là một phần của quản lý; `auth.list_invitations` —
-        // lời mời chỉ có một permission `auth.invitations.manage` (đặc tả 34);
+        // `kernel.domains.manage`, xem là một phần của quản lý; `auth.list_invitations` —
+        // lời mời chỉ có một permission `auth.invitations.manage`;
         // `webhooks.list_deliveries` — lần giao chứa dữ liệu event gửi ra ngoài, chỉ người quản lý
         // webhook xem (`webhooks.manage`, như REST).
         const READ_ONLY_EXCEPTIONS: [&str; 4] = [

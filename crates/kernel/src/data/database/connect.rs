@@ -173,7 +173,7 @@ fn base_options(config: &DatabaseConfig, url: &DatabaseUrl) -> ConnectOptions {
         // rảnh. Mặc định của sqlx thử ở MỌI lần lấy kết nối: thêm một vòng hỏi-đáp với database cho mỗi câu
         // (đo: Postgres +13% request/s khi bỏ ping kết nối đang nóng).
         .test_before_acquire_if_idle_for(IDLE_BEFORE_PING)
-        // Log câu lệnh SQL do mục "Log, metrics, tracing" của lộ trình quyết định;
+        // Log câu lệnh SQL do cấu hình log quyết định (`AUTOXIDE_LOG_*`);
         // mặc định của thư viện là in mọi câu lệnh ở mức INFO.
         .sqlx_logging(false);
     options
@@ -207,7 +207,7 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
                         // Chờ lock của tiến trình khác (vd api và worker chạy riêng)
                         // thay vì báo lỗi ngay.
                         .busy_timeout(wait)
-                        // Thống kê cho bộ lập kế hoạch truy vấn (bước 39):
+                        // Thống kê cho bộ lập kế hoạch truy vấn:
                         // không có `sqlite_stat1` thì SQLite có thể chọn sai index — trên 1 triệu
                         // bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì
                         // 0,4 ms. Postgres tự `ANALYZE` (autovacuum); SQLite thì không. `optimize`

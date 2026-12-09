@@ -156,7 +156,7 @@ impl RoleService {
                 "every entry must be the id of an existing role",
             )]));
         }
-        // Đường cũ (trước bước 34): role ở nút gốc. Membership ở nút khác giữ nguyên.
+        // Đường không nêu nút: role ở nút gốc. Membership ở nút khác giữ nguyên.
         let root = root_of(tenant.id()).as_uuid();
         if let Some(authority) = authority {
             // Chỉ cấp, giữ hay gỡ cái mình cấp được (PT-9): so role thêm / gỡ ở nút gốc, đọc dưới khoá dòng
@@ -390,7 +390,7 @@ impl RoleService {
         self.set_conditional_memberships(tenant, actor, user_id, memberships).await
     }
 
-    /// Như [`Self::set_memberships`], mỗi nút kèm điều kiện theo ngữ cảnh (dải IP, khung giờ — bước 54 P5) cho
+    /// Như [`Self::set_memberships`], mỗi nút kèm điều kiện theo ngữ cảnh (dải IP, khung giờ) cho
     /// các role ở nút đó.
     pub(crate) async fn set_conditional_memberships(
         &self,
@@ -533,14 +533,14 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Không ai tự nới điều kiện của chính mình (bước 54 P5).
+        // Không ai tự nới điều kiện của chính mình.
         if actor.user_id() == user_id
             && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
             return Err(own_conditions());
         }
-        // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt) (bước 54 P6).
+        // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt).
         if actor.user_id() == user_id
             && self_activates(&held, &wanted, &eligible_of, root_of(tenant.id()).as_uuid())
         {

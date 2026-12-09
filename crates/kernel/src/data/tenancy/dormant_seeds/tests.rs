@@ -1,4 +1,4 @@
-// Gieo bù dữ liệu khởi đầu cho khách tạo lúc module tắt (bước 70 P9). Chạy trên cả SQLite và Postgres.
+// Gieo bù dữ liệu khởi đầu cho khách tạo lúc module tắt. Chạy trên cả SQLite và Postgres.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

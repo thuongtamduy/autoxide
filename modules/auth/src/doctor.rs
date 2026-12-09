@@ -7,7 +7,7 @@ use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::role::count_active_admins_unlocked;
 
-/// Kiểm quản trị viên của khách mặc định (khách nền tảng, bước 33): người vận hành bản cài quản
+/// Kiểm quản trị viên của khách mặc định (khách nền tảng): người vận hành bản cài quản
 /// lý nó; khách khác có role `admin` riêng, gieo khi tạo khách.
 pub(crate) struct Administrator {
     pub tenants: TenantDirectory,

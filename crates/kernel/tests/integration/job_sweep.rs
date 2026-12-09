@@ -1,4 +1,4 @@
-//! G20: job của cả database quét mọi khách bằng `JobContext::sweep_all_tenants`, chỉ với lý do chính module của job
+//! job của cả database quét mọi khách bằng `JobContext::sweep_all_tenants`, chỉ với lý do chính module của job
 //! khai trong `Manifest::cross_tenant`. Chạy qua worker thật (worker dựng sổ lý do từ manifest), trên SQLite và
 //! Postgres.
 

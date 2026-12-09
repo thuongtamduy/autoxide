@@ -1,5 +1,4 @@
-//! Per-API-key rate limit counting SHARED across all servers, through the `kernel_throttle` table (step 40
-//! P6).
+//! Per-API-key rate limit counting SHARED across all servers, through the `kernel_throttle` table.
 //!
 //! Enabled with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`. To avoid adding a write for every request,
 //! counting is **in batches**: each process takes a batch of `k = max(1, burst / 4)` units for a key with
@@ -114,7 +113,7 @@ impl SharedCounter {
             }
         }
         self.purge_now_and_then(now);
-        // Khoá đếm có khách (bước 33): khách A dùng hết lượt không chặn khách B.
+        // Khoá đếm có khách: khách A dùng hết lượt không chặn khách B.
         let name = format!("{}:{tenant}:{key}", self.prefix);
         let control = self.registry.default_tenant();
         match self.throttle.take(&control, &name, self.lot).await {

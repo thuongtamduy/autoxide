@@ -511,7 +511,7 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN);
             assert_eq!(nested["code"], "auth.api_key_cannot_create_keys");
 
-            // Key khai dải IP: kernel kiểm địa chỉ của request trước mọi handler (bước 54). Request
+            // Key khai dải IP: kernel kiểm địa chỉ của request trước mọi handler. Request
             // trong test không có địa chỉ client, nên bị từ chối.
             let fenced = json!({"name": "office", "permissions": ["auth.users.read"], "current_password": PASSWORD, "allowed_ips": ["203.0.113.0/24"]});
             let (status, _, made) = call(&app, "POST", "/api-keys", Some(&session), Some(fenced)).await;
@@ -543,7 +543,7 @@ mod tests {
         .unwrap();
     }
 
-    // Bước 54: khách bật duyệt key thì key của nhân viên chờ tới khi quản trị duyệt; key của người
+    // khách bật duyệt key thì key của nhân viên chờ tới khi quản trị duyệt; key của người
     // giữ quyền duyệt chạy ngay; duyệt hai lần thì 409.
     #[tokio::test]
     async fn key_cho_quan_tri_duyet() {

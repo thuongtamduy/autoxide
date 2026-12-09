@@ -1,4 +1,4 @@
-//! Yêu cầu duyệt của agent (bước 51 P12): yêu cầu chờ vào hộp việc của người quyết được, không vào
+//! Yêu cầu duyệt của agent: yêu cầu chờ vào hộp việc của người quyết được, không vào
 //! hộp của người khác; tool MCP liệt kê và quyết như REST.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

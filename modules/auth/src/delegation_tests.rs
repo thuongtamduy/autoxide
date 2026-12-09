@@ -1,4 +1,4 @@
-//! Uỷ quyền theo cây khách hàng (bước 34 mục 10), qua REST với module `auth` thật trên
+//! Uỷ quyền theo cây khách hàng, qua REST với module `auth` thật trên
 //! hai khách cha – con (cả SQLite và Postgres).
 
 use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -253,7 +253,7 @@ async fn uy_quyen_role_doi_mfa_can_mfa() {
     .unwrap();
 }
 
-/// Điều kiện trên membership ở khách nhà (bước 54 P5) cũng chặn đường vào khách con bằng uỷ quyền: ra ngoài dải IP
+/// Điều kiện trên membership ở khách nhà cũng chặn đường vào khách con bằng uỷ quyền: ra ngoài dải IP
 /// thì không vào được, không thì uỷ quyền là đường vòng qua điều kiện.
 #[tokio::test]
 async fn dieu_kien_membership_chan_ca_uy_quyen() {
@@ -285,7 +285,7 @@ async fn dieu_kien_membership_chan_ca_uy_quyen() {
     .unwrap();
 }
 
-/// Người có membership giới hạn (bước 54) không uỷ quyền role chính mình giữ xuống khách con (mở quyền ở khách khác
+/// Người có membership giới hạn không uỷ quyền role chính mình giữ xuống khách con (mở quyền ở khách khác
 /// còn mãi sau lần kích hoạt có hạn); role mình không giữ thì vẫn uỷ quyền được.
 #[tokio::test]
 async fn nguoi_co_gioi_han_khong_uy_quyen_role_minh_giu() {

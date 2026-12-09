@@ -1,4 +1,4 @@
-//! Tách / gộp khách (bước 38, `tenancy::relocate`) với một module mẫu khai chính sách cho từng bảng:
+//! Tách / gộp khách (`tenancy::relocate`) với một module mẫu khai chính sách cho từng bảng:
 //! tách nhánh `north` của khách `a` (database chính) thành khách riêng ở database `spare`, giữ khoá
 //! chính và đổi `tenant_id`; gộp ngược lại thì mọi dòng của `a` y như trước khi tách. Kế hoạch
 //! (dry-run) báo số dòng và xung đột; chạy lại được sau khi "chết" ở mỗi bước; REST chỉ cho nhân sự

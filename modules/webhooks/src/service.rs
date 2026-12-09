@@ -514,7 +514,7 @@ impl WebhookService {
             .await
     }
 
-    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật, bước 52), lọc theo trạng thái và
+    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật), lọc theo trạng thái và
     /// endpoint. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
     pub(crate) async fn all_deliveries(
         &self,

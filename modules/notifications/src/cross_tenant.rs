@@ -1,4 +1,4 @@
-//! Mọi lý do `notifications` chạm dữ liệu của khách khác khách nó được trao (G20), khai một chỗ trong
+//! Mọi lý do `notifications` chạm dữ liệu của khách khác khách nó được trao, khai một chỗ trong
 //! `Manifest::cross_tenant` để người kiểm thấy trọn bề mặt xuyên khách của module. Kernel từ chối lý do không có ở
 //! đây; mỗi khoá cũng nằm trong `xtask/cross-tenant-baseline.txt`.
 
@@ -18,7 +18,7 @@ pub(crate) const PLATFORM_NOTICE: CrossTenant = CrossTenant::new(
      active tenant, page by page.",
 );
 
-/// `Notifier::notify` của `api` nhận ID khách (G20 2b sẽ đổi sang ngữ cảnh khách): thường là khách người gọi đang
+/// `Notifier::notify` của `api` nhận ID khách: thường là khách người gọi đang
 /// làm, nhưng một module chạy ở ngữ cảnh nền tảng có thể báo quản trị viên của một khách khác.
 pub(crate) const NOTIFIER: CrossTenant = CrossTenant::new(
     "notifications.notifier",

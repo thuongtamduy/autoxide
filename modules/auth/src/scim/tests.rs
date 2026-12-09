@@ -1,4 +1,4 @@
-//! Đồng bộ nhân viên qua SCIM (bước 66) qua REST với module `auth` thật, cả SQLite và Postgres:
+//! Đồng bộ nhân viên qua SCIM qua REST với module `auth` thật, cả SQLite và Postgres:
 //! token SCIM, `Users` (lọc, tạo, thay, PATCH, xoá), khoá và thu hồi khi `active = false`.
 
 use autoxide_kernel::event::Actor;

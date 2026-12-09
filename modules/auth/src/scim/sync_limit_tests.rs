@@ -409,7 +409,7 @@ async fn nguoi_cho_thu_101_tro_di_khong_bi_doi() {
     .unwrap();
 }
 
-/// P16: hai lần đổi role THẬT cho cùng một người chạy đồng thời (một gỡ hết, một
+/// hai lần đổi role THẬT cho cùng một người chạy đồng thời (một gỡ hết, một
 /// gán) — sau cả hai, chỗ trong hạn mức khớp với việc người đó còn giữ role hay không. Trước đây lượt gỡ đọc
 /// "không còn role" trước khi lượt gán commit rồi trả chỗ, còn lượt gán thấy người đó vốn có role nên không giữ lại.
 #[tokio::test]

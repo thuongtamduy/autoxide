@@ -1,4 +1,4 @@
-//! Bật / tắt module bằng `AUTOXIDE_MODULES` (bước 70 P1 và P3), trên chương trình thật và cả hai
+//! Bật / tắt module bằng `AUTOXIDE_MODULES`, trên chương trình thật và cả hai
 //! database: tập tối thiểu chạy được; mỗi module khởi động được với đúng những module nó khai là
 //! cần; database còn bảng của module đang tắt vẫn khởi động và dữ liệu còn nguyên.
 //!
@@ -304,7 +304,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let (status, _, answer) =
             call(&old, "POST", "/api/v1/notes", &headers, note.into_bytes()).await;
         assert!(status.is_success(), "{status} {answer}");
-        // Hạng đọc được bằng máy (bước 70 P3): operation và tool của module thử nghiệm mang dấu,
+        // Hạng đọc được bằng máy: operation và tool của module thử nghiệm mang dấu,
         // của module chính thức thì không.
         let document = serde_json::to_value(&old.api.openapi).unwrap();
         let operation = |path: &str| document["paths"][path]["get"].clone();
@@ -444,7 +444,7 @@ async fn assert_notes_kept(url: &str) {
     database.close().await.unwrap();
 }
 
-/// Chế độ "nghỉ" (bước 70 P9): module nào góp phần vào bản xuất dữ liệu cá
+/// Chế độ "nghỉ": module nào góp phần vào bản xuất dữ liệu cá
 /// nhân hay xoá dữ liệu khi tài khoản bị xoá lúc đang BẬT thì cũng phải làm việc đó lúc đang TẮT
 /// (`Module::dormant`). Quên khai thì dữ liệu của module tắt bị bỏ sót khi người dùng đòi xuất / xoá —
 /// bài này đỏ ở đây chứ không ở máy người cài.
@@ -493,7 +493,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan_nhu_khi_bat() {
     .unwrap();
 }
 
-/// Ca nâng cấp của bước 71 G1: một module từng là module chính thức, bản mới đổi nó sang thử nghiệm nên không bật mặc
+/// Ca nâng cấp: một module từng là module chính thức, bản mới đổi nó sang thử nghiệm nên không bật mặc
 /// định (ở đây: `notes` — [`old_program`] rồi [`program`]). Database có ghi chú, người cài không đặt
 /// `AUTOXIDE_MODULES`: `serve` và `doctor` báo LỖI kèm đúng dòng cần thêm, không tắt trong im lặng; thêm đúng dòng đó
 /// thì ghi chú còn nguyên.

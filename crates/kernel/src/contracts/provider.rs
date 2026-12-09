@@ -1,4 +1,4 @@
-//! Shared foundation for connectors to real providers (step 70 P7): one way
+//! Shared foundation for connectors to real providers: one way
 //! to build every payment, shipping, SMS and e-invoice connector…
 //!
 //! - **A provider account belongs to each tenant.** A connector declares each account field as a

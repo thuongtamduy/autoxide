@@ -1,4 +1,4 @@
-//! Tài khoản khẩn cấp (break-glass, bước 54 P6): tài khoản giữ role `admin` dựng sẵn ở nút gốc, dành cho lúc mọi
+//! Tài khoản khẩn cấp (break-glass): tài khoản giữ role `admin` dựng sẵn ở nút gốc, dành cho lúc mọi
 //! đường khác hỏng (mất nhà cung cấp đăng nhập, khoá nhầm mọi quản trị viên). Đánh dấu / bỏ dấu chỉ người có mọi
 //! permission làm được, vừa xác nhận lại danh tính; MỖI lần tài khoản đó đăng nhập ghi event
 //! `auth.emergency_sign_in` (cùng transaction với phiên) để mọi quản trị viên được báo và kiểm.

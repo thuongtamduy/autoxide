@@ -1,7 +1,7 @@
 //! Worker: claims jobs from modules' `<module>_jobs` tables, runs them, records results; puts
 //! the periodic schedule's jobs into the queue; cleans up long-finished jobs.
 //!
-//! Multiple databases (step 33): each round goes through every assigned database
+//! Multiple databases: each round goes through every assigned database
 //! (`DatabaseRegistry::databases`, filtered by `AUTOXIDE_WORKER_PLACEMENTS`). Schedules run once per
 //! database, with [`NO_TENANT`]. **Fair round sharing**: within one database x module, tenants that have due
 //! jobs split the free slots evenly (at least one per tenant, the starting point rotating between rounds);
@@ -85,15 +85,15 @@ pub struct Worker {
     last_stranded: Mutex<Option<Instant>>,
     /// Jobs of tenants being moved that were put back, with how many times (the wait grows).
     bounces: Arc<super::execute::Bounces>,
-    /// Modules' sync change streams (step 69 P2): expired rows are cleaned up in the same pass as job cleanup.
+    /// Modules' sync change streams: expired rows are cleaned up in the same pass as job cleanup.
     sync: Vec<crate::sync::SyncLog>,
     /// Starting point that rotates between tenants; increments each slot-sharing round.
     turn: AtomicUsize,
-    /// Per-tenant entitlements (step 35): jobs of a module that the tenant's plan lacks are postponed.
+    /// Per-tenant entitlements: jobs of a module that the tenant's plan lacks are postponed.
     gate: Gate,
 }
 
-/// Condition for running jobs per the tenant's plan (step 35).
+/// Condition for running jobs per the tenant's plan.
 #[derive(Clone, Default)]
 pub(crate) struct Gate {
     pub entitlements: crate::entitlement::EntitlementsHandle,
@@ -150,7 +150,7 @@ impl Worker {
         }
     }
 
-    /// The sync change streams that need cleaning (step 69 P2).
+    /// The sync change streams that need cleaning.
     pub(crate) fn with_sync(mut self, sync: Vec<crate::sync::SyncLog>) -> Self {
         self.sync = sync;
         self
@@ -228,7 +228,7 @@ impl Worker {
         self
     }
 
-    /// Postpones jobs of modules that the tenant's plan lacks (step 35). Called by `Modules::worker`.
+    /// Postpones jobs of modules that the tenant's plan lacks. Called by `Modules::worker`.
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: crate::entitlement::EntitlementsHandle,

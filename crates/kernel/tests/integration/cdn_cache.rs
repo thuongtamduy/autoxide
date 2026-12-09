@@ -1,4 +1,4 @@
-//! `Cache-Control`, `ETag`, `Vary` cho CDN (bước 39 B5): đọc công khai
+//! `Cache-Control`, `ETag`, `Vary` cho CDN: đọc công khai
 //! được CDN giữ `s-maxage` giây, có ETag và `304`; request đăng nhập không bao giờ nhận `public`;
 //! file có phiên bản giữ `immutable`; bản xem trước giữ `no-store`. Không chạm database.
 

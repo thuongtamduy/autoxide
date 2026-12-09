@@ -1,4 +1,4 @@
-//! Đăng nhập qua nhà cung cấp danh tính (bước 40 P3) qua REST, với máy chủ OIDC giả chạy trong test
+//! Đăng nhập qua nhà cung cấp danh tính qua REST, với máy chủ OIDC giả chạy trong test
 //! (`FakeProviderServer` của testkit trên 127.0.0.1): discovery, JWKS, token endpoint, API kiểu GitHub. `id_token` ký ES256 bằng
 //! khoá sinh lúc chạy — không có khoá riêng nào trong repo. RS256 kiểm bằng ví dụ RFC 7515 ở `jwt`.
 

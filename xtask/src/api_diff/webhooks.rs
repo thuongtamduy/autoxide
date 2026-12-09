@@ -1,4 +1,4 @@
-//! So phần `webhooks` của `docs/openapi.json` (G13): request Autoxide GỬI ĐI tới máy của người nhận.
+//! So phần `webhooks` của `docs/openapi.json`: request Autoxide GỬI ĐI tới máy của người nhận.
 //!
 //! Chiều ngược với endpoint: bên nhận đọc thân và header ta gửi, nên thân so theo chiều *response* (bản mới chỉ
 //! được gửi thêm, không bớt / đổi kiểu trường đã hứa) và header bắt buộc không được mất. Tên trong từng

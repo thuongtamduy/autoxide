@@ -9,7 +9,7 @@
 //! Counting is in each process's memory: with several servers, each server counts separately. That is
 //! enough to stop one client from bursting; stopping password guessing is the job of login throttling
 //! (counted in the database, shared by all servers). The per-API-key limit can be counted jointly through
-//! the database when `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` (step 40 P6, `rate_limit_store`).
+//! the database when `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` (`rate_limit_store`).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};

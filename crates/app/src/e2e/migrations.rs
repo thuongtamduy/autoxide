@@ -1,5 +1,5 @@
 //! Migration thật của mọi module chạy được vòng up → down → up, trên database trống và trên database
-//! có dữ liệu, trên cả hai database (đặc tả 31 B2). Trước đây chỉ có test cơ chế bằng bảng mẫu
+//! có dữ liệu, trên cả hai database. Trước đây chỉ có test cơ chế bằng bảng mẫu
 //! (`crates/kernel/tests/integration/migration.rs`) và một vòng không so schema.
 
 use autoxide_kernel::database::Database;

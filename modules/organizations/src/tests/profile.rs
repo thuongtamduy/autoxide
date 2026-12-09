@@ -1,4 +1,4 @@
-//! Hồ sơ công khai của nút (bước 34 mục 7): địa chỉ kiểm bằng module `address`, giờ
+//! Hồ sơ công khai của nút: địa chỉ kiểm bằng module `address`, giờ
 //! mở cửa sai bị từ chối, nút không công khai không lộ qua `/public/stores`, hai khách cùng database
 //! không thấy cửa hàng của nhau. Cả SQLite và Postgres.
 
@@ -186,7 +186,7 @@ async fn website_cua_ten_mien_la_cua_hang_duoc_gan() {
     .unwrap();
 }
 
-/// `GET /public/stores` theo trang (bước 70 P9): theo vị trí, cùng vị trí theo ID nút; nút tạm khoá không vào
+/// `GET /public/stores` theo trang: theo vị trí, cùng vị trí theo ID nút; nút tạm khoá không vào
 /// (lọc trong cùng câu, trang không hụt); theo `next_cursor` tới hết không trùng không sót, hai chiều; mỗi trang
 /// một `ETag`.
 #[tokio::test]

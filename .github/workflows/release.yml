@@ -249,7 +249,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Binary macOS và Windows (G6): người không dùng Docker hay Rust tải về chạy. Dựng ở
+  # Binary macOS và Windows: người không dùng Docker hay Rust tải về chạy. Dựng ở
   # native-binaries.yml (dùng lại được; native-dry-run.yml gọi chính nó không cần tag), trên máy runner của từng hệ điều hành,
   # không giả lập, không có quyền ghi hay ký. Không chặn phát hành: một nền tảng hỏng thì bản phát hành vẫn ra với các file còn
   # lại (job `publish` chỉ cần `image` xanh, và đính kèm những gì đã có). Chưa ký bằng khoá của Apple hay Microsoft (cần
@@ -403,7 +403,7 @@ jobs:
             anchor="$(printf '%s' "$version" | tr -d '.')"
             released="$(grep -m1 "^## \\[$version\\]" CHANGELOG.md | sed 's/.* - //')"
             {
-              # Giữ dòng cảnh báo bản thử: bản `1.0.0-rc.1` có mục changelog dài hơn giới hạn, nên chắc chắn rơi vào nhánh này.
+              # Giữ dòng cảnh báo bản thử: bản thử đầu của một major có mục changelog dài hơn giới hạn, nên chắc chắn rơi vào nhánh này.
               if [ "$PRERELEASE" = true ]; then
                 echo "> **Release candidate** of ${version%%-*}, for testing before the final release: do not use it in"
                 echo "> production. Report problems as issues (security problems: SECURITY.md)."
@@ -534,7 +534,7 @@ jobs:
   # Bản thử (`-rc.N`) đăng là pre-release: npm dist-tag `next`, PyPI/crates.io tự coi là pre-release.
   npm:
     needs: [verify, publish]
-    # Công tắc đăng gói: lần đăng ĐẦU TIÊN phải là bản 1.0 (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
+    # Công tắc đăng gói: chỉ bật khi chủ dự án mở việc đăng gói (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
     # Biến repository PUBLISH_PACKAGES chưa đặt thành 'true' thì job bị bỏ qua (skipped, không đỏ).
     if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PACKAGES == 'true' }}
     runs-on: ubuntu-24.04
@@ -583,7 +583,7 @@ jobs:
 
   pypi:
     needs: [verify, publish]
-    # Công tắc đăng gói: lần đăng ĐẦU TIÊN phải là bản 1.0 (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
+    # Công tắc đăng gói: chỉ bật khi chủ dự án mở việc đăng gói (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
     # Biến repository PUBLISH_PACKAGES chưa đặt thành 'true' thì job bị bỏ qua (skipped, không đỏ).
     if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PACKAGES == 'true' }}
     runs-on: ubuntu-24.04
@@ -609,7 +609,7 @@ jobs:
 
   crates-io:
     needs: [verify, publish]
-    # Công tắc đăng gói: lần đăng ĐẦU TIÊN phải là bản 1.0 (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
+    # Công tắc đăng gói: chỉ bật khi chủ dự án mở việc đăng gói (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
     # Biến repository PUBLISH_PACKAGES chưa đặt thành 'true' thì job bị bỏ qua (skipped, không đỏ).
     if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PACKAGES == 'true' }}
     runs-on: ubuntu-24.04
@@ -687,7 +687,7 @@ jobs:
           echo "::error::Still rate limited after 40 attempts: run this job again later (published crates are skipped)."
           exit 1
 
-  # Bảng chỉ số của bản phát hành (71-G9, docs/RELEASING.md): đo sau khi bản đã đăng. Chỉ ghi vào trang tóm tắt và ghi
+  # Bảng chỉ số của bản phát hành (docs/RELEASING.md): đo sau khi bản đã đăng. Chỉ ghi vào trang tóm tắt và ghi
   # chú bản phát hành (cần `contents: write` đúng cho việc đó), không làm đỏ Release.
   metrics:
     needs: [verify, publish]

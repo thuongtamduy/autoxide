@@ -1,4 +1,4 @@
-//! Diễn tập restore (bước 39, A2): dựng dữ liệu qua REST trên database gate đang chọn (SQLite hay
+//! Diễn tập restore: dựng dữ liệu qua REST trên database gate đang chọn (SQLite hay
 //! Postgres), `autoxide backup`, `autoxide restore` vào một database SQLite trống khác (chép chéo
 //! khi gate chạy Postgres), rồi chương trình khởi động lại được: `/health/ready` 200, quản trị viên
 //! cũ đăng nhập được bằng mật khẩu cũ, webhook còn nguyên, file (dòng `files_file` và nội dung) khớp từng byte.

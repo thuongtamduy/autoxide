@@ -1,4 +1,4 @@
-//! `autoxide rollback --to` trên cả SQLite và Postgres (bước 71 G3).
+//! `autoxide rollback --to` trên cả SQLite và Postgres.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +17,7 @@ use sea_orm::sea_query::ExprTrait as _;
 /// mới (migration sau thêm vào không làm bài này đỏ).
 const NEWEST: &str = "kernel/m0043_migration_run_kind";
 
-/// Chuỗi audit có khoá (bước 71 G16) phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
+/// Chuỗi audit có khoá phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
 /// `v2` là trạng thái không có ở bản phát hành thật nào, nên bản giả cũng đặt chúng cùng một bản.
 /// Migration đầu tiên của phần đó; mọi migration `audit` sau nó cũng thuộc cùng bản.
 const RELEASED_WITH_KEYS: &str = "audit/m0008_keyed_chain";
@@ -129,7 +129,7 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
             dry.output
         );
         // `kind` chỉ có giá trị mặc định (`placements`), hai cột phiên bản toàn NULL, bảng mới của các migration
-        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng) — trừ đúng phần G16: chữ ký
+        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng) — trừ đúng phần khoá dữ liệu: chữ ký
         // đầu chuỗi audit và khoá chuỗi (`u0001` ký đầu chuỗi của khách mặc định lúc migrate). Mất chúng là mất khả năng
         // kiểm chuỗi, nên lùi thật đòi `--accept-data-loss`.
         let keyed_chain = [

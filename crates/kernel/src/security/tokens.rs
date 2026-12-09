@@ -10,7 +10,7 @@
 //!   databases.
 //! - Flood protection (using the API as a tool to spam other people's inboxes): the caller checks
 //!   [`OneTimeTokens::recent`] before issuing a new token.
-//! - Per tenant (step 33): a token carries its tenant; using a token in another tenant is like an unknown token.
+//! - Per tenant: a token carries its tenant; using a token in another tenant is like an unknown token.
 
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
@@ -426,7 +426,7 @@ impl crate::migration::Migration for TokensMigration {
     }
 }
 
-/// The table `<module>_tokens` after upgrading per tenant (step 33 A4): the token is unique within a tenant;
+/// The table `<module>_tokens` after upgrading per tenant: the token is unique within a tenant;
 /// the index for lookup by object starts with `tenant_id`; the cleanup index (all tenants)
 /// `…_expires_sweep_idx`. Add it to the module's migrations like
 /// [`event::tenant_table`](crate::event::tenant_table).

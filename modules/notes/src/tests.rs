@@ -25,7 +25,7 @@ const ADA: Uuid = Uuid::from_u128(0xada);
 const BOB: Uuid = Uuid::from_u128(0xb0b);
 
 /// Ghi chú cá nhân: `notes.*` với độ sâu `own` (ở nút gốc) — mỗi người chỉ thấy ghi chú của
-/// mình (bước 34).
+/// mình.
 fn own(user: Uuid) -> Principal {
     let root = root_of(DEFAULT_TENANT);
     Principal::with_grants(

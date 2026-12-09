@@ -1,4 +1,4 @@
-//! Shared helpers for the benchmark data generation commands (step 39 B1): `autoxide task <module>.bench_seed`.
+//! Shared helpers for the benchmark data generation commands: `autoxide task <module>.bench_seed`.
 //!
 //! Each module writes its own tables (architecture rule 1); this part keeps only what every command needs, so
 //! they accept the same parameters and refuse in the same way:

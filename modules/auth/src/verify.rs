@@ -150,7 +150,7 @@ impl EmailVerifications {
         if user.email_verified_at.is_some() {
             return Err(already_verified());
         }
-        // Tài khoản chỉ có số điện thoại (bước 47): chưa có email để xác minh.
+        // Tài khoản chỉ có số điện thoại: chưa có email để xác minh.
         if user.email.is_empty() {
             return Err(Error::validation(vec![FieldError::new(
                 "email",

@@ -1,4 +1,4 @@
-//! Module `organizations`: cây tổ chức trong mỗi khách (bước 34) — trụ sở → vùng → cửa
+//! Module `organizations`: cây tổ chức trong mỗi khách — trụ sở → vùng → cửa
 //! hàng / kho / người bán…, loại nút do khách tự đặt, vòng đời của nút (chờ duyệt, hoạt động, tạm
 //! khoá, lưu trữ: khoá một nút thì cả nhánh ngừng ghi), dời nút.
 //!
@@ -65,10 +65,10 @@ impl Module for OrganizationsModule {
             "The organization tree inside each tenant (head office, regions, stores, sellers…), its \
              unit types, life cycle and settings.",
         )
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         .navigation(navigation)
-        // Tách / gộp khách (bước 38).
+        // Tách / gộp khách.
         .relocation(
             Relocation::new()
                 .copy_on_split(&["organizations_unit_type"])

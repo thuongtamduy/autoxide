@@ -1,4 +1,4 @@
-//! Commands that need a second person (maker-checker, step 54 P7). A module declares the command
+//! Commands that need a second person (maker-checker). A module declares the command
 //! (`Manifest::dual_control`) and calls [`second_person`] where it runs: the first call records an approval request
 //! (`kind` `kernel.dual_control`) and the module answers that it waits; once another person holding the command's
 //! approver permission approves it, the same caller sends the command again naming the request, and it runs once.

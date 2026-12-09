@@ -1,4 +1,4 @@
-//! Per-tenant entitlements (step 35): modules declare **features** ([`Feature`]) and **limits**
+//! Per-tenant entitlements: modules declare **features** ([`Feature`]) and **limits**
 //! ([`Limit`]); one module (`plans`) publishes [`Entitlements`], the current entitlements of each tenant (plan,
 //! add-on plans, overrides); every module asks through [`EntitlementsHandle`].
 //!
@@ -303,8 +303,8 @@ pub trait Entitlements: Send + Sync {
     ) -> Result<(), Error>;
 
     /// Codes of the plans on sale that have `module` / `feature` / a level of limit `limit` greater than
-    /// `above` (`None`: unlimited), so the interface can show "which plan to upgrade to in order to unlock"
-    /// (step 51 P11). Default: no known plan.
+    /// `above` (`None`: unlimited), so the interface can show "which plan to upgrade to in order to unlock".
+    /// Default: no known plan.
     async fn plans_offering(&self, need: &PlanNeed) -> Result<Vec<String>, Error> {
         let _ = need;
         Ok(Vec::new())

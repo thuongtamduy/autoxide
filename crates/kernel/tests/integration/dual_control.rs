@@ -1,4 +1,4 @@
-//! Lệnh hai người và cặp quyền xung đột (bước 54 P7), trên cả SQLite và Postgres: module khai qua `Manifest`; dưới
+//! Lệnh hai người và cặp quyền xung đột, trên cả SQLite và Postgres: module khai qua `Manifest`; dưới
 //! ngưỡng (dữ liệu theo khách, có ngày hiệu lực) thì một người; trên ngưỡng thì yêu cầu duyệt, người xin không tự
 //! duyệt, duyệt chỉ cho đúng lần chạy đó một lần.
 

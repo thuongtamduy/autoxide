@@ -1,4 +1,4 @@
-//! `traceparent` đi từ request sang job và event (bước 71 G7): việc xếp job / ghi event trong một span đang theo
+//! `traceparent` đi từ request sang job và event: việc xếp job / ghi event trong một span đang theo
 //! dõi lưu trace của span đó; lần chạy job, lượt giao event nối span con vào cùng trace. Module chưa có cột
 //! `traceparent` vẫn chạy như cũ, chỉ không nối trace. Chạy trên database gate đang chọn (SQLite hay Postgres).
 

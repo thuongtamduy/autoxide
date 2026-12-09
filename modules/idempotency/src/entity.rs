@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) struct IdempotencyRecord {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách của request (bước 33): handle `tenant.db()` tự lọc theo cột này.
+    /// Khách của request: handle `tenant.db()` tự lọc theo cột này.
     pub tenant_id: TenantKey,
     pub scope: String,
     pub key: String,

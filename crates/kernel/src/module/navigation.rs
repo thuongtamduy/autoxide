@@ -1,4 +1,4 @@
-//! The navigation registry (step 51 P1): a module declares its sub-area groups and menu items; the
+//! The navigation registry: a module declares its sub-area groups and menu items; the
 //! kernel collects them, checks for conflicts at startup and filters by the caller's tenant, plan and
 //! permissions (`GET /api/v1/kernel/navigation`). The kernel has no hard-coded list of sub-areas: the
 //! `home` and `settings` groups are just groups the kernel declares itself like any module.
@@ -59,7 +59,7 @@ impl NavGroup {
     }
 }
 
-/// The place of an item on mobile (step 52): the UI draws the bottom bar from `Primary` items.
+/// The place of an item on mobile: the UI draws the bottom bar from `Primary` items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum MobilePlacement {
@@ -103,9 +103,9 @@ pub struct NavItem {
     /// The item shows if the caller has ONE of these permissions (at the selected node); empty: anyone
     /// signed in.
     pub permissions: Vec<Permission>,
-    /// The plan feature (step 35) the item needs: if missing, the item shows as locked, not hidden.
+    /// The plan feature the item needs: if missing, the item shows as locked, not hidden.
     pub feature: Option<&'static str>,
-    /// The source of the work inbox count (P2) to show next to the item name.
+    /// The source of the work inbox count to show next to the item name.
     pub counter: Option<&'static str>,
     pub order: u16,
     /// The mobile hint; if not declared, `Secondary` with the item's `order`.

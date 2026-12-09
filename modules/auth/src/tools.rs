@@ -884,7 +884,7 @@ pub(crate) struct ListInvitationsInput {
     count: Option<bool>,
 }
 
-/// Tool về nhà cung cấp đăng nhập (bước 40 P3): cùng service và permission với
+/// Tool về nhà cung cấp đăng nhập: cùng service và permission với
 /// `/api/v1/auth/oidc-providers` và `/api/v1/auth/me/identities`. Luồng đăng nhập không có tool:
 /// nó cần trình duyệt, còn MCP xác thực bằng API key.
 fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
@@ -1057,7 +1057,7 @@ fn invitations(state: &Arc<HttpState>) -> Vec<Tool> {
     ]
 }
 
-/// Tool về membership theo nút (bước 34): cùng service với `/api/v1/auth/memberships`.
+/// Tool về membership theo nút: cùng service với `/api/v1/auth/memberships`.
 fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
     let (list, set, count) = (state.clone(), state.clone(), state.clone());
     vec![

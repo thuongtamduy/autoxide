@@ -1,4 +1,4 @@
-//! Control-plane tables of the multi-tenant part (internal `kernel` module, spec 33 "Data tables"):
+//! Control-plane tables of the multi-tenant part (internal `kernel` module):
 //! `kernel_placements`, `kernel_tenants`, `kernel_tenant_domains`. There is no `tenant_id` (class C): they
 //! describe the tenants and belong to no tenant. Every database has the same schema, but only
 //! the control database has data.
@@ -55,7 +55,7 @@ impl Migration for CreateTenancy {
                 .column(schema::string_len("slug", 63))
                 .column(schema::string_len("name", 200))
                 .column(schema::string_len("status", 16))
-                // Khách cha (bước 38); không foreign key.
+                // Khách cha; không foreign key.
                 .column(schema::uuid_null("parent_id"))
                 .column(schema::uuid("placement_id"))
                 .column(schema::timestamp_with_time_zone("created_at"))
@@ -79,7 +79,7 @@ impl Migration for CreateTenancy {
             Table::new("kernel_tenant_domains")
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
-                // Nút trong cây tổ chức (bước 34).
+                // Nút trong cây tổ chức.
                 .column(schema::uuid_null("org_id"))
                 .column(schema::string_len("domain", 253))
                 .column(schema::string_len("status", 16))

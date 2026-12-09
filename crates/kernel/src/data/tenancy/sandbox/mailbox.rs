@@ -1,4 +1,4 @@
-//! The sandbox's fake mailbox (step 38): what the sandbox would have sent out but is held back: SMS, push
+//! The sandbox's fake mailbox: what the sandbox would have sent out but is held back: SMS, push
 //! notifications, mail to people other than staff, webhooks to URLs not allowed.
 //!
 //! - The `kernel_sandbox_messages` table, tenant-level, in the sandbox's database (the same placement as

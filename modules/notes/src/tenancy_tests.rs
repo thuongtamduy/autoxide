@@ -1,4 +1,4 @@
-//! Ghi chú theo khách (bước 33): không rò rỉ giữa khách (một khách trên database chung, một khách
+//! Ghi chú theo khách: không rò rỉ giữa khách (một khách trên database chung, một khách
 //! trên database riêng), trùng tên ở hai khách được phép, dữ liệu cũ thuộc khách mặc định, event
 //! ghi và giao đúng khách. Chạy trên cả SQLite và Postgres.
 
@@ -128,7 +128,7 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
     .unwrap();
 }
 
-/// Bản cài cũ (ghi chú trước bước 33) nâng cấp: ghi chú thuộc khách mặc định, đọc lại được.
+/// Bản cài cũ (ghi chú trước khi có đa khách) nâng cấp: ghi chú thuộc khách mặc định, đọc lại được.
 #[tokio::test]
 async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
     TestDatabase::run(async |test| {
@@ -139,7 +139,7 @@ async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
             .await
             .unwrap();
         let migrator: Migrator = app.modules().migrator().unwrap();
-        // Về schema trước bước 33 (bỏ `k0003_trace_context`, `k0002_sync_changes`, `k0001_event_access`,
+        // Về schema trước khi có đa khách (bỏ `k0003_trace_context`, `k0002_sync_changes`, `k0001_event_access`,
         // `m0006_org` và `m0005_tenancy`), ghi một ghi chú kiểu cũ, rồi nâng lại.
         migrator.down(app.database(), "notes", 5).await.unwrap();
         let database = app.database();
@@ -165,7 +165,7 @@ async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
         let answer = app.get(&format!("/api/v1/notes/{id}")).token("ada").send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(answer.json()["data"]["title"], "Old");
-        // Bước 34: ghi chú cũ thuộc nút gốc (= ID của khách).
+        // ghi chú cũ thuộc nút gốc (= ID của khách).
         assert_eq!(answer.json()["data"]["org_id"], DEFAULT_TENANT.as_uuid().to_string());
         let select = "SELECT tenant_id FROM notes_note";
         let owners: Vec<(Uuid,)> =

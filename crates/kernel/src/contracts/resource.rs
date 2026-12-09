@@ -684,7 +684,7 @@ mod tests {
     }
 }
 
-/// One history row of a record (step 51 P13): an event recorded about that record.
+/// One history row of a record: an event recorded about that record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HistoryLine {

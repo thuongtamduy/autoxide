@@ -1,4 +1,4 @@
-//! Indexes for the paged "mine" lists (step 70 P9 item 3): every list paged with a
+//! Indexes for the paged "mine" lists: every list paged with a
 //! keyset has an index on its filter columns + sort column + ID, so the database jumps straight to where a
 //! page starts. `GET /me/flags` needs none: it pages by key on the unique index `(tenant_id, user_id, key)`.
 //! No older index is a prefix of a new one, so none is dropped.

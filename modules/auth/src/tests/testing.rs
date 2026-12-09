@@ -105,7 +105,7 @@ pub async fn services(test: &TestDatabase) -> Services {
             "notes",
             vec![
                 autoxide_kernel::access::Permission::new("notes.write", "Write notes."),
-                // Permission theo nút (bước 34), cho test độ sâu của role.
+                // Permission theo nút, cho test độ sâu của role.
                 autoxide_kernel::access::Permission::new("notes.read", "Read notes.").scoped(),
             ],
         ),

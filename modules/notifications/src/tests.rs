@@ -502,7 +502,7 @@ async fn tool_mcp_dung_chung_service() {
     .unwrap();
 }
 
-/// Việc của kernel thành tin trong ứng dụng (bước 51): job người dùng yêu cầu đã xong → tin cho người
+/// Việc của kernel thành tin trong ứng dụng: job người dùng yêu cầu đã xong → tin cho người
 /// yêu cầu; ghi chú có nhắc @ → tin cho người được nhắc; event giao lại không tạo tin thứ hai.
 /// Job gửi chỉ gửi tin còn `queued`: tin đã huỷ (`canceled`, vd tài khoản bị xoá hay nhóm quảng cáo bị bỏ) hay đã
 /// gửi (`sent`) thì job chạy lại không gửi gì và không đổi trạng thái.

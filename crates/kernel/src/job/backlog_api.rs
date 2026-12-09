@@ -1,4 +1,4 @@
-//! Backlog over REST and MCP (step 39, A3): the same figures as the gauges at `/metrics`, for operators and
+//! Backlog over REST and MCP: the same figures as the gauges at `/metrics`, for operators and
 //! agents without Prometheus. Only platform tenant staff (`require_platform`), with permission
 //! `kernel.ops.read`: the figures cover the whole database, including every tenant on it.
 

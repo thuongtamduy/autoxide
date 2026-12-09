@@ -1,4 +1,4 @@
-//! Record shares (step 54 P3, P4): the table `kernel_shares`, the registry of shareable kinds and the service that
+//! Record shares: the table `kernel_shares`, the registry of shareable kinds and the service that
 //! grants and revokes shares. The access rule itself (what a share lets a caller reach) lives with the rest of the
 //! access decision in [`crate::access`] (`check_on` / `scope_on`).
 //!

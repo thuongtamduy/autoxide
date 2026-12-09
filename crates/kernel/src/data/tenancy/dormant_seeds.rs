@@ -1,4 +1,4 @@
-//! Initial data of a module for the tenants provisioned while the module was turned off (step 70 P9).
+//! Initial data of a module for the tenants provisioned while the module was turned off.
 //!
 //! A tenant gets every module's initial data when it is provisioned ([`TenantSeed`](super::TenantSeed)), but
 //! only from the modules that are turned on in the process that provisions it: a turned-off module never

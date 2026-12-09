@@ -1,4 +1,4 @@
-//! Contract of the `notifications` module for other modules (step 37). Other modules obtain
+//! Contract of the `notifications` module for other modules. Other modules obtain
 //! `context.require::<dyn Notifier>()` at startup (registered AFTER `notifications`), declare their
 //! notification kinds with [`Notifier::declare`] right in `Module::start`, then send with
 //! [`Notifier::notify`] from an event handler or job — NOT inside their own write transaction.

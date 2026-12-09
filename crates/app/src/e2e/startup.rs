@@ -117,7 +117,7 @@ async fn da_co_quan_tri_vien_thi_khong_tao_them() {
     .unwrap();
 }
 
-/// Task của module đang tắt (bước 70 P1) được bỏ qua kèm cảnh báo, không chặn khởi động — người
+/// Task của module đang tắt được bỏ qua kèm cảnh báo, không chặn khởi động — người
 /// chọn tập module nhỏ hơn không phải sửa thêm danh sách task; task còn lại vẫn chạy.
 #[tokio::test]
 async fn task_cua_module_dang_tat_duoc_bo_qua() {
@@ -156,7 +156,7 @@ async fn task_khong_co_thi_tu_choi_khoi_dong() {
     .unwrap();
 }
 
-/// `AUTOXIDE_MIGRATE_ON_START` nâng cả placement (database riêng của khách, bước 71) — chạy nền, không chặn mở
+/// `AUTOXIDE_MIGRATE_ON_START` nâng cả placement (database riêng của khách) — chạy nền, không chặn mở
 /// port: `serve` migrate `main` rồi xếp một lượt `kernel.migrate_placements`. Job chạy: placement tốt thành
 /// `ready`; placement hỏng (bảng chắn migration đầu của `auth`) thành `behind`, lỗi của nó không chặn
 /// placement đứng sau, lượt ghi `failed` nêu đúng placement hỏng.

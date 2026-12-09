@@ -358,7 +358,7 @@ pub(super) async fn postpone_counted(
     Ok(())
 }
 
-/// Unfinished retries (pending or dead-letter) of the events of `module`, for the backlog gauges (step 39 A3).
+/// Unfinished retries (pending or dead-letter) of the events of `module`, for the backlog gauges.
 pub(crate) fn open_condition(module: &str) -> Condition {
     Condition::all()
         .add(Expr::col(Alias::new("module")).eq(module))

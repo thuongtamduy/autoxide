@@ -1,4 +1,4 @@
-//! Nền đa khách (bước 33 A1): bảng mặt điều khiển gieo khách mặc định, sổ database ở chế độ
+//! Nền đa khách: bảng mặt điều khiển gieo khách mặc định, sổ database ở chế độ
 //! `single` (không truy vấn gì) và `multi` (tra theo ID / slug / tên miền đã xác minh, cache có
 //! TTL, mở placement lười, giới hạn số pool). Chạy trên cả SQLite và Postgres; placement riêng là
 //! file SQLite tạm.
@@ -246,7 +246,7 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
     .unwrap();
 }
 
-// --- Ngữ cảnh khách của request (bước 33 A2) -----------------------------------------------------
+// --- Ngữ cảnh khách của request -----------------------------------------------------
 
 mod request {
     use std::collections::HashMap;

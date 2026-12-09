@@ -1,4 +1,4 @@
-//! Dời khách trên chương trình có mọi module cùng module mẫu `notes` (bước 33 C2): khách `a` có ghi chú (`notes`,
+//! Dời khách trên chương trình có mọi module cùng module mẫu `notes`: khách `a` có ghi chú (`notes`,
 //! cùng luồng thay đổi `notes_changes`), tài khoản (`auth`), file (`files`, nội dung ở nơi lưu chung) và event chưa
 //! giao (`audit`, webhook…);
 //! dời sang database riêng rồi đọc lại mọi thứ qua REST, số dòng mỗi bảng đúng như kế hoạch,

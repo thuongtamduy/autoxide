@@ -332,7 +332,7 @@ fn api_key_tao_giu_nguyen_json() {
 }
 
 /// Mọi event của `auth` mà payload có trường `email` khai `personal(auth.read_personal)`: webhook chỉ chuyển payload đó
-/// ra ngoài cho người tự đọc được email không che (bước 54 P8). Event mới mang email mà quên khai thì bài này đỏ.
+/// ra ngoài cho người tự đọc được email không che. Event mới mang email mà quên khai thì bài này đỏ.
 #[test]
 fn event_mang_email_khai_personal() {
     let mut carrying = 0;

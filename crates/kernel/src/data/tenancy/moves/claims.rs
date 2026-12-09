@@ -1,5 +1,5 @@
 //! Waits for the jobs / events of a tenant held at the source database to finish; shared by moving a tenant
-//! between placements and by splitting / merging tenants (step 38).
+//! between placements and by splitting / merging tenants.
 
 use std::time::Duration;
 

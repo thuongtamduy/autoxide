@@ -1,4 +1,4 @@
-//! Export of a whole tenant's data (step 35 "design 2 review", A-b9).
+//! Export of a whole tenant's data.
 //!
 //! One export run is one `kernel_tenant_exports` row (control plane) and one `kernel.export_tenant` job of
 //! the control database: the job reads every row of the tenant in every tenant-level table (the same

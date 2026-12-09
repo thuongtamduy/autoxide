@@ -1,4 +1,4 @@
-//! Chế độ vào hỗ trợ của một khách (bước 54 P12): `disabled` / `per_request` (mặc định) / `standing`.
+//! Chế độ vào hỗ trợ của một khách: `disabled` / `per_request` (mặc định) / `standing`.
 //!
 //! Lưu ở bảng riêng `auth_support_policy` trong database của khách, không ở cài đặt theo khách của kernel: đường cài
 //! đặt chung (`PUT /kernel/settings/…`, cả `…/kernel/tenants/{id}/settings…` của nhân sự nền tảng) không đòi chủ
@@ -35,7 +35,7 @@ pub(crate) enum Mode {
     Disabled,
     /// Chỉ qua yêu cầu vào được khách duyệt.
     PerRequest,
-    /// Cấp thẳng có thời hạn như bước 34; yêu cầu vào vẫn dùng được.
+    /// Cấp thẳng có thời hạn; yêu cầu vào vẫn dùng được.
     Standing,
 }
 

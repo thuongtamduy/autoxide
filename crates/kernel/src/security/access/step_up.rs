@@ -1,4 +1,4 @@
-//! Re-confirming identity for sensitive actions (step 54 P5, "sudo mode" like GitHub; RFC 9470).
+//! Re-confirming identity for sensitive actions ("sudo mode" like GitHub; RFC 9470).
 //!
 //! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions), or one the tenant marked,
 //! can be used only when the session's most recent authentication (sign-in, or `POST /api/v1/auth/me/reauth`)
@@ -171,7 +171,7 @@ impl Principal {
 
     /// `Ok` unless the tenant marked the permission `name` as sensitive and the authentication is not recent (or
     /// strong) enough: the HTTP permission layer checks the tenant's marked permissions this way for every route,
-    /// also where the service later decides with `has` (step 54 P5).
+    /// also where the service later decides with `has`.
     pub(super) fn fresh_if_marked(&self, name: &str) -> Result<(), Error> {
         match &self.step_up {
             Some(step_up) if step_up.is_marked(name) => self.fresh_named(name),

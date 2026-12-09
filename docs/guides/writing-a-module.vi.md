@@ -8,7 +8,7 @@ Hướng dẫn này đi từ một thư mục trống tới một module chạy 
 
 ## Bạn cần gì
 
-- Rust 1.99 trở lên, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file `rust-toolchain.toml` của nó) hoặc mới hơn; `rustup update stable` là đủ. Cài lệnh `cargo autoxide` từ tag cần một bản phát hành đã chứa nó (`v0.21.0` chưa có): xem [Bắt đầu](../GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
+- Rust 1.99 trở lên, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file `rust-toolchain.toml` của nó) hoặc mới hơn; `rustup update stable` là đủ. Cài lệnh `cargo autoxide` từ tag cần một bản phát hành đã chứa nó: xem [Bắt đầu](../GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
 - Với SQLite thì không cần gì thêm. Để chạy test trên PostgreSQL: một máy chủ PostgreSQL 16 trở lên và một người dùng được phép `CREATE DATABASE` (ví dụ `docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine`).
 
 ## 1. Workspace
@@ -324,7 +324,7 @@ Hướng dẫn đầy đủ, kèm lỗi biên dịch hay gặp và cách sửa, 
 2. Đổi tag trong `Cargo.toml` của workspace (cả ba crate của core) rồi build: cargo cập nhật `Cargo.lock` cho các crate của core. Chạy test trên cả hai database.
 3. Trên từng máy chủ: `acme migrate up`, rồi khởi động binary mới — như với máy chủ chính thức ([`docs/DEPLOY.vi.md`](../DEPLOY.vi.md)).
 
-Điều core cam kết: khi phiên bản còn `0.x`, thay đổi phá vỡ hợp đồng module chỉ đến ở bản minor (`0.17` → `0.18`), không bao giờ ở bản patch; thứ sắp bỏ được đánh dấu `#[deprecated]` ít nhất một bản minor trước; hợp đồng module chỉ lớn thêm bằng hàm builder mới của `Manifest` và hàm đăng ký mới của `StartContext`. Từ `1.0` hợp đồng theo Semantic Versioning. Bản đầy đủ ở [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md), mục "Độ ổn định của hợp đồng module".
+Điều core cam kết: khi phiên bản còn `0.x`, hợp đồng module có thể phá vỡ ở bất kỳ bản nào, và mỗi chỗ phá vỡ đều ghi trong changelog; hợp đồng module lớn thêm bằng hàm builder mới của `Manifest` và hàm đăng ký mới của `StartContext`. Từ phiên bản chính ổn định đầu tiên (`1.x`) hợp đồng theo Semantic Versioning, và thứ sắp bỏ được đánh dấu `#[deprecated]` ít nhất một bản minor trước. Bản đầy đủ ở [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md), mục "Độ ổn định của hợp đồng module".
 
 Các crate của core chưa có trên crates.io; cho tới khi có, git tag là cách phụ thuộc vào chúng.
 

@@ -479,9 +479,9 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Breaking change: add a new endpoint and declare the old one in `Manifest::deprecations`.
   The gate (`cargo xtask api-diff`) compares `docs/openapi.json` with the last release and
-  names each breaking change and the way to do it right. Before 1.0 it only reports them (a
-  breaking change is allowed, described in a `changelog.d/<name>.upgrade.md` fragment); from
-  1.0 it refuses them — the switch follows the workspace version, nobody turns it on by hand.
+  names each breaking change and the way to do it right. While the version is `0.x` it only reports
+  them (a breaking change is allowed, listed in a `changelog.d` fragment); from the first stable major
+  version (`1.x`) it refuses them — the switch follows the workspace version, nobody turns it on by hand.
 - MCP tools are a contract too, kept in `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). For a breaking change add
   a new tool (e.g. `create_note_v2`) and declare the old one with
@@ -814,7 +814,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 ### 9a. What the module shows in interfaces
 
 Interfaces and agents learn from the kernel what a module offers; a module declares its part
-once, next to its code (step 51). Every one of these is optional (default: nothing).
+once, next to its code. Every one of these is optional (default: nothing).
 
 - **Menu**: `Manifest::navigation` — groups and items with permissions, plan features and a
   work counter. Labels are English, translated through the module's `text:` keys.
@@ -823,7 +823,7 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
   snooze and assign them.
 - **Search**: `context.contribute::<dyn FinderSource>(…)` (a `FinderSource`; `fields` and `scoped` when
   it understands `field:value` and `scope=`).
-- **Search index** (large tables, step 40 P7): `context.search_documents(kind, source)` declares a
+- **Search index** (large tables): `context.search_documents(kind, source)` declares a
   searchable kind (`SearchKind`: fields with weights, equality filters, read permission) and a
   `SearchSource` that loads documents from the module's own tables. In the transaction that changes
   a record, call `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (from
@@ -938,19 +938,17 @@ Two kinds of libraries:
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
-`crates/cli/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
+`crates/cli/wrapped-libraries.txt`. Some kernel items still show a wrapped library's type
 (the old `Database::read()`, `StartContext::routes`, the `http` types of the test kit…) while modules move
-onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
-gone from the stable API.
+onto the layers; each of them has a replacement or a plan (`xtask/stable-signatures-baseline.txt`, which only
+shrinks).
 
 Rules the core follows:
 
-- While the version is `0.x`, a breaking change to the contract comes only in a minor
-  release (`0.7` → `0.8`) and is listed under **Changed** or **Removed** in
-  `CHANGELOG.md`, with the Rust items under `### Breaking (Rust)`. A patch release (`0.8.0` →
-  `0.8.1`) never breaks the contract. A newer minimum Rust version is such a change; a new major
-  version of a wrapped library is not.
-- From `1.0` the contract follows Semantic Versioning: a breaking change comes only in a major
+- While the version is `0.x`, the contract may break in any release; every break is listed under
+  **Changed** or **Removed** in `CHANGELOG.md`, with the Rust items under `### Breaking (Rust)`. A
+  newer minimum Rust version is such a change; a new major version of a wrapped library is not.
+- From the first stable major version (`1.x`) the contract follows Semantic Versioning: a breaking change comes only in a major
   release, and `cargo semver-checks` stops a release that breaks it by accident. Only a new major
   version of a vocabulary library waits for a major release of Autoxide; a newer minimum Rust
   version comes only in a minor release, never in a patch release. The whole policy, for the HTTP

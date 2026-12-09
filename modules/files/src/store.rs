@@ -123,7 +123,7 @@ impl ObjectStorage {
     }
 }
 
-/// Mở nơi lưu file riêng của placement (bước 33) bằng đúng cài đặt của nơi lưu chung. Module công
+/// Mở nơi lưu file riêng của placement bằng đúng cài đặt của nơi lưu chung. Module công
 /// bố `dyn StorageOpener`; sổ database của kernel gọi khi khách nằm trên placement có nơi lưu riêng.
 pub(crate) struct Opener;
 

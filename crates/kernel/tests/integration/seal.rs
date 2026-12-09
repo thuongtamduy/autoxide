@@ -1,4 +1,4 @@
-//! Mã hoá secret khi lưu (bước 33 A6): xoay khoá, khoá gốc trong database vẫn mở được sau khi đặt
+//! Mã hoá secret khi lưu: xoay khoá, khoá gốc trong database vẫn mở được sau khi đặt
 //! `AUTOXIDE_SECRET_KEY`, upgrade dữ liệu chạy một lần và còn chờ thì chương trình không phục vụ.
 //! Chạy trên cả SQLite và Postgres.
 

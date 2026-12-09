@@ -1,4 +1,4 @@
-//! Yêu cầu vào của nhân sự nền tảng, khách duyệt từng lần (bước 54 P12).
+//! Yêu cầu vào của nhân sự nền tảng, khách duyệt từng lần.
 //!
 //! 1. `request`: dòng `auth_support_requests` (`pending`, hết hạn sau 24 giờ) + job `auth.open_support_approval`
 //!    trong một transaction ở database nền tảng.

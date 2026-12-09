@@ -1,4 +1,4 @@
-//! GraphQL (bước 71 G7): mỗi field chạy đúng handler REST — cùng permission, cùng khách, cùng idempotency, cùng
+//! GraphQL: mỗi field chạy đúng handler REST — cùng permission, cùng khách, cùng idempotency, cùng
 //! giới hạn; lỗi mang `code` của REST; giới hạn kích thước / độ sâu / số field gốc; quan hệ nạp theo lô.
 
 use std::sync::Arc;

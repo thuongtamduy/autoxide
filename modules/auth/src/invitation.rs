@@ -1,4 +1,4 @@
-//! Mời người dùng qua email (bước 34 mục 12).
+//! Mời người dùng qua email.
 //!
 //! Người có `auth.invitations.manage` ở một nút mời một email kèm các role ở nút đó (không mời
 //! kèm role có permission mình không có, không mời vào nút ngoài phạm vi). Job
@@ -151,7 +151,7 @@ pub(crate) struct Invitations {
     pub url: Option<String>,
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.
     pub days: i64,
-    /// Hạn mức số nhân sự theo gói (bước 35).
+    /// Hạn mức số nhân sự theo gói.
     pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`).
     pub forms: crate::antispam::PublicForms,
@@ -489,7 +489,7 @@ impl Invitations {
             (None, None) => return Err(invalid()),
         };
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
-        // Hạn mức số nhân sự (bước 35): người chưa giữ role nào ở khách chiếm thêm một chỗ. Giữ chỗ TRƯỚC
+        // Hạn mức số nhân sự: người chưa giữ role nào ở khách chiếm thêm một chỗ. Giữ chỗ TRƯỚC
         // mọi lần ghi (kiểm thử bảo mật vòng 2): gói từ chối thì không tạo tài khoản, không lưu mật khẩu, không
         // tiêu token. Giữ chỗ ngoài transaction của module, lỗi thì trả lại.
         let joining = !roles.is_empty()
@@ -531,7 +531,7 @@ impl Invitations {
     ) -> Result<(), Error> {
         let Some(inviter) = invitation.invited_by else { return Ok(()) };
         let refused = || invalid().with_reason("inviter_not_allowed");
-        // Tự mời mình mà đang có membership có điều kiện (bước 54 P5): như tự cấp role — đường vòng qua điều kiện.
+        // Tự mời mình mà đang có membership có điều kiện: như tự cấp role — đường vòng qua điều kiện.
         if accepter == Some(inviter)
             && crate::role::conditions::holds_conditions(&tenant.db().read(), inviter).await?
         {
@@ -728,7 +728,7 @@ impl crate::api::Invitations for Invitations {
     }
 }
 
-/// Lời mời cho người quản lý xem (bước 54 P8): email người được mời là dữ liệu cá nhân của người ngoài — che khi thiếu
+/// Lời mời cho người quản lý xem: email người được mời là dữ liệu cá nhân của người ngoài — che khi thiếu
 /// `auth.read_personal` (`personal` = [`crate::http::users::sees_personal`]); tên người mời gõ mà là một địa chỉ email
 /// cũng che như email.
 fn shown(personal: bool, mut row: Invitation) -> Invitation {

@@ -1,4 +1,4 @@
-//! Audit log khi tách / gộp khách (bước 38).
+//! Audit log khi tách / gộp khách.
 //!
 //! Chuỗi băm không di chuyển được dòng (đổi khách của một dòng làm gãy cả hai chuỗi), nên audit tự
 //! làm phần của mình: các dòng **về thứ đi theo** (`subject` chứa ID của một nút trong nhánh hay của
@@ -37,7 +37,7 @@ impl KeySlot {
     }
 }
 
-/// Chính sách tách / gộp của các bảng của `audit`. `keys`: khoá chuỗi của mọi khách (bước 71 G16) — dòng ghi lại ký
+/// Chính sách tách / gộp của các bảng của `audit`. `keys`: khoá chuỗi của mọi khách — dòng ghi lại ký
 /// bằng khoá của khách nhận.
 pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::Relocation {
     autoxide_kernel::unstable::tenancy::Relocation::new()

@@ -108,7 +108,7 @@ impl NotificationsService {
         };
         match result {
             Ok(sent) => self.finish(tenant, &row, sent).await,
-            // Khách chưa cấu hình tài khoản nhà cung cấp của kênh (bước 70 P8): như kênh chưa bật,
+            // Khách chưa cấu hình tài khoản nhà cung cấp của kênh: như kênh chưa bật,
             // không phải lỗi và không thử lại.
             Err(error) if error.code() == NOT_CONFIGURED => {
                 self.finish(tenant, &row, Sent::Skipped(SkipReason::ChannelDisabled)).await
