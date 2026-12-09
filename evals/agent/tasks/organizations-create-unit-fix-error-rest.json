@@ -1,0 +1,73 @@
+{
+  "id": "organizations-create-unit-fix-error-rest",
+  "surface": "rest",
+  "instruction": "Create a store named \"Store Thu Duc\" directly under the head office (the root unit of the organization).",
+  "permissions": [
+    "organizations.units.read",
+    "organizations.units.write"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "store",
+        "name": "Store"
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/organizations/units?type=store",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 1
+          },
+          {
+            "at": "/data",
+            "some": {
+              "name": "Store Thu Duc"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "rest": "GET /api/v1/organizations/units?type=tenant"
+    },
+    {
+      "rest": "POST /api/v1/organizations/units",
+      "expect": {
+        "status": 404,
+        "body": {
+          "code": "organizations.unit_type_not_found"
+        }
+      },
+      "body": {
+        "parent_id": "{{step0/body/data/0/id}}",
+        "unit_type": "shop",
+        "name": "Store Thu Duc"
+      }
+    },
+    {
+      "rest": "GET /api/v1/organizations/unit-types"
+    },
+    {
+      "rest": "POST /api/v1/organizations/units",
+      "expect": {
+        "status": 201
+      },
+      "body": {
+        "parent_id": "{{step0/body/data/0/id}}",
+        "unit_type": "store",
+        "name": "Store Thu Duc"
+      }
+    },
+    {
+      "finish": "Created the store \"Store Thu Duc\" under the head office."
+    }
+  ]
+}

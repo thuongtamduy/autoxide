@@ -1,18 +1,14 @@
-//! Vòng lặp agent: mỗi lượt hỏi mô hình MỘT hành động (gọi tool MCP, gửi request REST, đọc tài liệu một endpoint
+//! Vòng lặp agent: mỗi lượt hỏi bên lái MỘT hành động (gọi tool MCP, gửi request REST, đọc tài liệu một endpoint
 //! hay kết thúc), làm hành động đó trên app đang test, đưa kết quả vào lượt sau.
 //!
-//! Mô hình chỉ được gọi qua trait `TextModel` (luật AI của CLAUDE.md): bản thật là module `ai` cấu hình bằng
-//! `AUTOXIDE_AI_*`, bản giả trong CI phát lại `script` của việc mẫu ([`scripted`]). `TextModel` chỉ trả JSON đúng
-//! schema (không có "tool use" riêng của nhà cung cấp), nên mỗi hành động là một object JSON; tham số tool và
-//! thân request đi dưới dạng chuỗi JSON vì chế độ schema chặt của nhà cung cấp không nhận object tự do.
+//! Bên lái là kịch bản của việc mẫu ([`Scripted`]): phát lại `script` từng bước, đọc id từ kết quả các bước trước như
+//! agent thật. Core không còn hỗ trợ AI (không có trait mô hình), nên bộ khung không gọi mô hình nào; mỗi hành động
+//! vẫn là một object JSON đủ trường (`thought`, `action`, `tool`, `arguments_json`, `method`, `path`, `headers`,
+//! `body_json`, `answer`) như một agent bên ngoài sẽ gửi.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use autoxide_kernel::error::Error;
-use autoxide_kernel::unstable::ai::{Effort, Part, Prompt, TextModel, Usage};
 use autoxide_testkit::TestApp;
-use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::Method;
 use autoxide_testkit::mcp::McpClient;
 use serde_json::{Value, json};
@@ -22,16 +18,14 @@ use super::task::{Surface, Task, fill, matches};
 /// Token của agent trong app đang test.
 pub(crate) const AGENT: &str = "agent";
 
-/// Độ dài tối đa (ký tự) của một kết quả đưa lại cho mô hình.
+/// Độ dài tối đa (ký tự) của một kết quả đưa lại cho bên lái.
 const OBSERVATION_LIMIT: usize = 32_000;
 
-/// Kết quả của vòng lặp: câu trả lời cuối (nếu có), các bước, token đã dùng.
+/// Kết quả của vòng lặp: câu trả lời cuối (nếu có), các bước.
 pub(crate) struct Run {
     pub(crate) answer: Option<String>,
     pub(crate) steps: Vec<Value>,
-    pub(crate) usage: Usage,
-    pub(crate) model: Option<String>,
-    /// Lý do dừng sớm (lỗi mô hình, hết lượt).
+    /// Lý do dừng sớm (kịch bản hỏng, hết lượt).
     pub(crate) stopped: Option<String>,
 }
 
@@ -42,37 +36,17 @@ pub(crate) struct Tools<'a> {
     pub(crate) openapi: Value,
 }
 
-/// Làm một việc từ đầu tới khi agent kết thúc hay hết `max_steps` lượt.
-pub(crate) async fn run(model: &dyn TextModel, tools: &Tools<'_>, task: &Task) -> Run {
-    let instructions = instructions(tools, task).await;
-    let schema = action_schema(task.surface);
-    let mut run = Run {
-        answer: None,
-        steps: Vec::new(),
-        usage: Usage::default(),
-        model: None,
-        stopped: None,
-    };
+/// Làm một việc từ đầu tới khi bên lái kết thúc hay hết `max_steps` lượt.
+pub(crate) async fn run(driver: &Scripted, tools: &Tools<'_>, task: &Task) -> Run {
+    let mut run = Run { answer: None, steps: Vec::new(), stopped: None };
     for _ in 0..task.max_steps {
-        let input = json!({
-            "task": {"id": task.id, "instruction": task.instruction},
-            "steps": run.steps,
-        });
-        let prompt = Prompt::new("eval.agent_step", instructions.clone(), schema.clone())
-            .input(vec![Part::Text(input.to_string())])
-            .effort(Effort::Medium)
-            .max_output_tokens(4096);
-        let generation = match generate(model, tools, prompt).await {
-            Ok(generation) => generation,
-            Err(error) => {
-                run.stopped = Some(format!("model error `{}`: {}", error.code(), error.message()));
+        let action = match driver.next(task, &run.steps) {
+            Ok(action) => action,
+            Err(problem) => {
+                run.stopped = Some(format!("script step of `{}` is broken: {problem}", task.id));
                 return run;
             }
         };
-        run.usage.input_tokens += generation.usage.input_tokens;
-        run.usage.output_tokens += generation.usage.output_tokens;
-        run.model = Some(generation.model);
-        let action = generation.output;
         if action["action"] == "finish" {
             run.answer = Some(action["answer"].as_str().unwrap_or_default().to_owned());
             return run;
@@ -82,25 +56,6 @@ pub(crate) async fn run(model: &dyn TextModel, tools: &Tools<'_>, task: &Task) -
     }
     run.stopped = Some(format!("no `finish` after {} steps", task.max_steps));
     run
-}
-
-/// Một lượt của mô hình; nhà cung cấp bận (`ai.provider_unavailable`) thì thử lại hai lần, chờ 10 rồi 30 giây —
-/// lỗi tạm của nhà cung cấp không phải lỗi của agent hay của API đang chấm.
-async fn generate(
-    model: &dyn TextModel,
-    tools: &Tools<'_>,
-    prompt: Prompt,
-) -> Result<autoxide_kernel::unstable::ai::Generation, Error> {
-    let mut waits = [10, 30].into_iter();
-    loop {
-        match model.generate(&tools.app.default_tenant(), prompt.clone()).await {
-            Err(error) if error.code() == "ai.provider_unavailable" => match waits.next() {
-                Some(seconds) => tokio::time::sleep(std::time::Duration::from_secs(seconds)).await,
-                None => return Err(error),
-            },
-            other => return other,
-        }
-    }
 }
 
 /// Mã lỗi API cuối cùng agent gặp (để lý do fail nói được agent kẹt ở đâu).
@@ -244,154 +199,42 @@ fn truncate(observation: Value) -> Value {
     json!({"truncated": true, "text": head})
 }
 
-/// Schema của một hành động. Mọi trường đều có mặt (chế độ schema chặt đòi vậy); trường không dùng thì `null`.
-fn action_schema(surface: Surface) -> Value {
-    let actions = match surface {
-        Surface::Mcp => json!(["mcp", "finish"]),
-        Surface::Rest => json!(["rest", "describe", "finish"]),
-    };
-    let text = |description: &str| json!({"type": ["string", "null"], "description": description});
-    json!({
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["thought", "action", "tool", "arguments_json", "method", "path", "headers", "body_json", "answer"],
-        "properties": {
-            "thought": {"type": "string", "description": "One or two sentences: what you do next and why."},
-            "action": {"type": "string", "enum": actions},
-            "tool": text("`mcp`: the tool name."),
-            "arguments_json": text("`mcp`: the tool arguments as a JSON object, encoded as a string."),
-            "method": text("`rest` / `describe`: GET, POST, PUT, PATCH or DELETE."),
-            "path": text("`rest`: the path with its query string. `describe`: the path template as listed."),
-            "headers": {
-                "type": ["array", "null"],
-                "description": "`rest`: extra headers such as If-Match, Idempotency-Key, Autoxide-Approval.",
-                "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["name", "value"],
-                    "properties": {"name": {"type": "string"}, "value": {"type": "string"}}
-                }
-            },
-            "body_json": text("`rest`: the JSON body encoded as a string, or null for no body."),
-            "answer": text("`finish`: what you tell the user (the facts asked for, or why you stopped).")
-        }
-    })
+/// Bên lái cho CI: phát lại `script` của từng việc, bước thứ `n` khi đã có `n` bước. Chỗ giữ `{{stepN/…}}` đọc kết
+/// quả của bước `N` (như agent thật đọc id từ câu trả lời trước).
+pub(crate) struct Scripted {
+    scripts: HashMap<String, Vec<Value>>,
 }
 
-/// Luật cho mô hình và mô tả bề mặt được dùng (tool MCP hay danh sách endpoint REST).
-async fn instructions(tools: &Tools<'_>, task: &Task) -> String {
-    let mut text = String::from(
-        "You are an AI agent working on an Autoxide server (a business backend with a REST API and MCP \
-         tools) for its owner. Do the task in the input, one action per turn; `steps` holds your earlier \
-         actions and what the server answered. Never invent ids, versions or ETags: read them from earlier \
-         answers. When a call fails, read the error `code` and `message` (and `errors`) and fix the call. \
-         When the task is done, or it needs a person (for example an approval) or cannot be done, use the \
-         action `finish` with a short `answer`; for a question, put the facts asked for in `answer`. Fields \
-         that do not apply to your action are null.\n\n",
-    );
-    match task.surface {
-        Surface::Mcp => {
-            text.push_str(
-                "Action `mcp` calls one MCP tool: `tool` is its name, `arguments_json` its arguments as a JSON \
-                 object encoded in a string. The tools you may call:\n",
-            );
-            match tools.mcp.list_all_tools().await {
-                Ok(list) => {
-                    for tool in list {
-                        let line = json!({
-                            "name": tool.name,
-                            "description": tool.description,
-                            "input_schema": tool.input_schema,
-                        });
-                        text.push_str(&format!("{line}\n"));
-                    }
-                }
-                Err(error) => {
-                    text.push_str(&format!("(the tool list could not be read: {error})\n"))
-                }
-            }
-        }
-        Surface::Rest => {
-            text.push_str(
-                "Action `rest` sends one HTTP request (authentication is added for you): `method`, `path` \
-                 (starting with `/api/v1/`, with any query string), `headers` and `body_json`. Action \
-                 `describe` returns the OpenAPI description of one operation (parameters, request body, \
-                 responses): give its `method` and `path` template exactly as listed. Lists are paged: \
-                 follow `pagination.next_cursor` with `cursor`. The operations:\n",
-            );
-            text.push_str(&endpoints(&tools.openapi, &task.permissions));
-        }
+impl Scripted {
+    pub(crate) fn new(tasks: &[Task]) -> Self {
+        let scripts = tasks.iter().map(|task| (task.id.clone(), task.script.clone())).collect();
+        Scripted { scripts }
     }
-    text
-}
 
-/// `METHOD /path — summary` của các module mà permission của việc chạm tới, cùng các endpoint duyệt của kernel.
-fn endpoints(openapi: &Value, permissions: &[String]) -> String {
-    let mut prefixes: Vec<String> = permissions
-        .iter()
-        .filter_map(|permission| permission.split('.').next())
-        .map(|module| format!("/api/v1/{module}"))
-        .collect();
-    prefixes.push("/api/v1/kernel/approvals".to_owned());
-    prefixes.dedup();
-    let mut lines = String::new();
-    for (path, item) in openapi["paths"].as_object().into_iter().flatten() {
-        let wanted = prefixes.iter().any(|prefix| {
-            path == prefix
-                || path.strip_prefix(prefix.as_str()).is_some_and(|rest| rest.starts_with('/'))
-        });
-        if !wanted {
-            continue;
-        }
-        for (method, operation) in item.as_object().into_iter().flatten() {
-            if let Some(summary) = operation.get("summary").and_then(Value::as_str) {
-                lines.push_str(&format!("{} {path} — {summary}\n", method.to_ascii_uppercase()));
-            }
-        }
-    }
-    lines
-}
-
-/// Mô hình giả cho CI: phát lại `script` của từng việc, bước thứ `n` khi đã có `n` bước. Chỗ giữ `{{stepN/…}}`
-/// đọc kết quả của bước `N` (như agent thật đọc id từ câu trả lời trước).
-pub(crate) fn scripted(tasks: &[Task]) -> Arc<dyn TextModel> {
-    let scripts: HashMap<String, Vec<Value>> =
-        tasks.iter().map(|task| (task.id.clone(), task.script.clone())).collect();
-    Arc::new(FakeTextModel::new(move |prompt| {
-        let input = match prompt.input.first() {
-            Some(Part::Text(text)) => serde_json::from_str::<Value>(text).unwrap_or_default(),
-            _ => Value::Null,
-        };
-        let steps = input["steps"].as_array().cloned().unwrap_or_default();
-        let id = input["task"]["id"].as_str().unwrap_or_default();
-        let script = scripts.get(id).map(Vec::as_slice).unwrap_or_default();
+    /// Hành động kế tiếp của việc `task` khi đã làm `steps`.
+    fn next(&self, task: &Task, steps: &[Value]) -> Result<Value, String> {
+        let script = self.scripts.get(&task.id).map(Vec::as_slice).unwrap_or_default();
         let Some(step) = script.get(steps.len()) else {
             return Ok(action(json!({"action": "finish", "answer": "script ended"})));
         };
+        // `expect` của bước trước (vd `{"status": 422}`): kịch bản cố ý đi qua lỗi rồi sửa thì lỗi phải xảy ra thật.
+        if let Some(last) = steps.len().checked_sub(1)
+            && let (Some(planned), Some(done)) = (script.get(last), steps.get(last))
+            && let Some(expected) = planned.get("expect")
+            && !matches(expected, &done["observation"])
+        {
+            return Err(format!(
+                "step {last} answered {}, expected {expected}",
+                done["observation"]
+            ));
+        }
         let vars: HashMap<String, Value> = steps
             .iter()
             .enumerate()
             .map(|(index, step)| (format!("step{index}"), step["observation"].clone()))
             .collect();
-        // `expect` của bước trước (vd `{"status": 422}`): kịch bản cố ý đi qua lỗi rồi sửa thì lỗi phải xảy ra thật.
-        let previous =
-            steps.len().checked_sub(1).and_then(|last| Some((script.get(last)?, steps.get(last)?)));
-        let unmet = previous.and_then(|(planned, done)| {
-            let expected = planned.get("expect")?;
-            (!matches(expected, &done["observation"])).then(|| {
-                format!(
-                    "step {} answered {}, expected {expected}",
-                    steps.len() - 1,
-                    done["observation"]
-                )
-            })
-        });
-        unmet.map_or_else(|| scripted_action(step, &vars), Err).map_err(|problem| {
-            Error::unavailable("ai.output_invalid", "Script step of `{task}` is broken: {problem}")
-                .with_param("task", id.to_owned())
-                .with_param("problem", problem)
-        })
-    }))
+        scripted_action(step, &vars)
+    }
 }
 
 /// Bước của `script` (dạng gọn: `{"mcp": tool, "arguments": …}`, `{"rest": "METHOD /path", "headers": …,
@@ -428,7 +271,7 @@ fn scripted_action(step: &Value, vars: &HashMap<String, Value>) -> Result<Value,
     })))
 }
 
-/// Hành động đủ mọi trường của schema (trường thiếu là `null`).
+/// Hành động đủ mọi trường (trường thiếu là `null`).
 fn action(partial: Value) -> Value {
     let mut full = json!({
         "thought": "scripted", "action": "finish", "tool": null, "arguments_json": null, "method": null,

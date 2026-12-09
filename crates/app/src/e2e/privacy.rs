@@ -1,31 +1,22 @@
 //! Dữ liệu cá nhân (bước 37) trên chương trình thật, cả SQLite và Postgres:
 //!
-//! - xoá tài khoản (`auth`) thì `compliance` xoá số điện thoại đã xác thực; bản xuất dữ liệu cá nhân có
-//!   phần của `compliance`;
-//! - yêu cầu `access` của chủ thể qua kênh khác trả bản xuất của mọi module (`auth`, `compliance`…);
+//! - bản xuất dữ liệu cá nhân (`GET /api/v1/auth/me/export`) có phần của mọi module giữ dữ liệu của người đó; xoá tài
+//!   khoản (`auth`) thì module khác (`notes`, thêm cạnh mọi module của binary) xoá phần của người đó;
 //! - khách buộc lưu dữ liệu tại Việt Nam: dời sang placement ở nước khác bị chặn
 //!   (`tenant_residency_violation`);
-//! - sự cố quá mốc nhắc gửi mail tới chính sách `incident.alert_emails` qua module `mail` thật.
+//! - sổ thời hạn lưu của kernel có mục của các module giữ lại.
 
 use autoxide_auth::api::{Accounts, NewAccount};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Duration;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::privacy::{DataCategory, Keep};
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-const STAFF: [&str; 5] = [
-    "auth.users.manage",
-    "compliance.privacy.read",
-    "compliance.privacy.manage",
-    "compliance.incidents.manage",
-    "compliance.policies.manage",
-];
+use super::usable::kit::login;
 
 async fn app(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
     let mut builder = TestApp::builder(test)
@@ -33,11 +24,11 @@ async fn app(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .tenant("acme")
         .placement("abroad")
-        .user("staff", 1, &STAFF);
+        .principal("staff", Principal::with_all_permissions(Uuid::from_u128(1)));
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
-    builder.build().await.unwrap()
+    builder.module(autoxide_notes::module()).build().await.unwrap()
 }
 
 async fn call(
@@ -74,77 +65,48 @@ async fn settle(app: &TestApp) {
     }
 }
 
-async fn count(tenant: &TenantContext, sql: &str) -> i64 {
-    let connection = tenant.database().read();
-    let backend = connection.get_database_backend();
-    let row = connection
-        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
-        .await
-        .unwrap()
-        .unwrap();
-    row.try_get::<i64>("", "n").unwrap()
-}
-
 #[tokio::test]
-async fn xoa_tai_khoan_xoa_so_dien_thoai_va_ban_xuat_co_phan_compliance() {
+async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
     TestDatabase::run(async |test| {
         let dir = std::env::temp_dir().join(format!("autoxide-privacy-{}", Uuid::now_v7()));
         let app = app(test, &dir).await;
         let platform = app.default_tenant();
-        let account = NewAccount::new("leaving@example.com".to_owned(), "Leaving".to_owned());
-        let user = app.api::<dyn Accounts>().unwrap().create(&platform, account).await.unwrap().id;
-        // Số đã xác thực (đường mã SMS có bài riêng ở `posting_verification`).
-        let write = platform.database().write();
-        let backend = write.get_database_backend();
-        let now = Timestamp::now();
-        let insert = sea_orm::sea_query::Query::insert()
-            .into_table(sea_orm::sea_query::Alias::new("compliance_account_verifications"))
-            .columns(
-                ["tenant_id", "user_id", "phone", "phone_key", "phone_verified_at", "updated_at"]
-                    .map(sea_orm::sea_query::Alias::new),
-            )
-            .values_panic([
-                platform.id().as_uuid().into(),
-                user.into(),
-                "+84912345678".into(),
-                "k".into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        write.execute(&insert).await.unwrap();
+        let password = "a long enough password for leaving";
+        let account = NewAccount::new("leaving@example.com".to_owned(), "Leaving".to_owned())
+            .password(Some(password.to_owned()))
+            .admin(true);
+        let accounts = app.api::<dyn Accounts>().unwrap();
+        let user = accounts.create(&platform, account).await.unwrap().id;
+        // Người quản trị khác: xoá được người đang là quản trị (không phải quản trị cuối cùng).
+        let keeper =
+            NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
+        accounts.create(&platform, keeper).await.unwrap();
+        let token = login(&app, "leaving@example.com", password).await;
+        let body = json!({"title": "Diary", "body": "Private thoughts"});
+        let (status, created) = call(&app, Method::POST, "/notes", &token, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
 
+        // Bản xuất của chính người đó: phần `auth` và phần của mọi module giữ dữ liệu của họ.
+        let (status, export) = call(&app, Method::GET, "/auth/me/export", &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{export}");
+        assert_eq!(export["data"]["auth"]["profile"]["email"], "leaving@example.com", "{export}");
+        assert_eq!(export["data"]["notes"][0]["title"], "Diary", "{export}");
+        // Cùng sổ của kernel, gọi thẳng (như yêu cầu của chủ thể qua kênh khác).
         let data = app.modules().personal_data().export(&platform, user).await.unwrap();
-        assert_eq!(data["compliance"]["phone_verification"]["phone"], "+84912345678", "{data:?}");
+        assert_eq!(data["notes"][0]["body"], "Private thoughts", "{data:?}");
+        assert!(data["auth"].is_object(), "{data:?}");
 
-        // Yêu cầu xem dữ liệu qua thư: bản xuất của mọi module.
-        let input = json!({"kind": "access", "channel": "post", "subject": user.to_string()});
-        let (status, recorded) =
-            call(&app, Method::POST, "/compliance/subject-requests", "staff", Some(input)).await;
-        assert_eq!(status, StatusCode::CREATED, "{recorded}");
-        let id = recorded["data"]["id"].as_str().unwrap();
-        let uri = format!("/compliance/subject-requests/{id}/fulfil");
-        let (status, done) = call(&app, Method::POST, &uri, "staff", Some(json!({}))).await;
-        assert_eq!(status, StatusCode::OK, "{done}");
-        assert!(done["data"]["export"]["auth"].is_object(), "{done}");
-        assert!(done["data"]["export"]["compliance"]["phone_verification"].is_object(), "{done}");
-
+        let (_, notes) = call(&app, Method::GET, "/notes", "staff", None).await;
+        assert_eq!(notes["data"].as_array().map(Vec::len), Some(1), "{notes}");
         let (status, body) =
             call(&app, Method::DELETE, &format!("/auth/users/{user}"), "staff", None).await;
         assert!(status.is_success(), "{status} {body}");
         settle(&app).await;
-        let read = platform.database().read();
-        let sql = if backend == sea_orm::DbBackend::Postgres {
-            "SELECT COUNT(*) AS n FROM compliance_account_verifications WHERE user_id = $1"
-        } else {
-            "SELECT COUNT(*) AS n FROM compliance_account_verifications WHERE user_id = ?"
-        };
-        let row = read
-            .query_one_raw(autoxide_kernel::database::statement(backend, sql, [user.into()]))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(row.try_get::<i64>("", "n").unwrap(), 0);
+        // Tài khoản không còn (bản xuất của `auth` báo không có người này); ghi chú của họ cũng không còn.
+        let (status, notes) = call(&app, Method::GET, "/notes", "staff", None).await;
+        assert_eq!(status, StatusCode::OK, "{notes}");
+        assert_eq!(notes["data"], json!([]), "{notes}");
+        let _ = std::fs::remove_dir_all(&dir);
     })
     .await
     .unwrap();
@@ -159,96 +121,58 @@ async fn khach_luu_tai_viet_nam_khong_doi_sang_placement_nuoc_khac() {
         let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
         placements.set_country("main", Some("VN")).await.unwrap();
         placements.set_country("abroad", Some("SG")).await.unwrap();
-        let body = json!({"tenant_id": acme.id().as_uuid(), "data_residency": "VN"});
-        let (status, set) =
-            call(&app, Method::PUT, "/compliance/residency", "staff", Some(body)).await;
-        assert_eq!(status, StatusCode::OK, "{set}");
+        // Không còn REST đặt yêu cầu lưu trữ (module `compliance` đã gỡ): đặt thẳng qua sổ của kernel.
+        let set = app.registry().set_residency(acme.id(), Some("vn")).await.unwrap();
+        assert_eq!(set.required.as_deref(), Some("VN"));
+        assert!(set.compliant());
+        // Yêu cầu nước mà placement hiện tại không ở: từ chối, không ghi gì.
+        let error = app.registry().set_residency(acme.id(), Some("SG")).await.unwrap_err();
+        assert_eq!(error.code(), "tenant_residency_violation");
+        assert_eq!(
+            app.registry().residency(acme.id()).await.unwrap().required.as_deref(),
+            Some("VN")
+        );
 
         let moves = app.api::<TenantMoves>().unwrap();
         let error = moves.start(Actor::system(), "acme", "abroad", false, false).await.unwrap_err();
         assert_eq!(error.code(), "tenant_residency_violation");
-        // Bỏ yêu cầu thì dời được (lượt dời bắt đầu).
-        let body = json!({"tenant_id": acme.id().as_uuid(), "data_residency": null});
-        let (status, _) =
-            call(&app, Method::PUT, "/compliance/residency", "staff", Some(body)).await;
-        assert_eq!(status, StatusCode::OK);
+        // Bỏ yêu cầu thì dời được (lượt dời không còn bị chặn vì nơi lưu).
+        app.registry().set_residency(acme.id(), None).await.unwrap();
         let plan =
             moves.plan("acme", "abroad", false, autoxide_kernel::i18n::Language::En).await.unwrap();
         assert!(plan.blocking.iter().all(|blocker| blocker.code != "tenant_residency_violation"));
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn su_co_qua_moc_gui_mail_toi_nguoi_nhan_canh_bao() {
-    TestDatabase::run(async |test| {
-        let dir = std::env::temp_dir().join(format!("autoxide-incident-{}", Uuid::now_v7()));
-        let app = app(test, &dir).await;
-        let platform = app.default_tenant();
-        let policy = json!({"value": ["dpo@example.com"]});
-        let (status, body) = call(
-            &app,
-            Method::PUT,
-            "/compliance/policies/incident.alert_emails",
-            "staff",
-            Some(policy),
-        )
-        .await;
-        assert!(status.is_success(), "{status} {body}");
-        let input = json!({
-            "title": "Database copy exposed", "severity": "high",
-            "detected_at": (Timestamp::now() - Duration::from_hours(25)).to_rfc3339(),
-        });
-        let (status, opened) = call(&app, Method::POST, "/compliance/incidents", "staff", Some(input)).await;
-        assert_eq!(status, StatusCode::CREATED, "{opened}");
-        settle(&app).await;
-        let sql = "SELECT COUNT(*) AS n FROM compliance_events WHERE name = 'compliance.incident_deadline_near'";
-        assert_eq!(count(&platform, sql).await, 1);
-        let mails: Vec<String> = std::fs::read_dir(dir.join("mail"))
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .map(|entry| std::fs::read_to_string(entry.path()).unwrap_or_default())
-                    .collect()
-            })
-            .unwrap_or_default();
-        assert!(
-            mails.iter().any(|mail| mail.contains("dpo@example.com") && mail.contains("24")),
-            "{mails:?}"
-        );
         let _ = std::fs::remove_dir_all(&dir);
     })
     .await
     .unwrap();
 }
 
-/// Sổ thời hạn lưu trên chương trình thật có cả `audit`, `webhooks`, `newsletter`, và không mục nào vượt giới hạn mặc định của quy tắc.
+/// Sổ thời hạn lưu trên chương trình thật có mục của `audit`, `webhooks`, `mail`, `auth`, đọc từ cấu hình hiện tại.
 #[tokio::test]
-async fn so_thoi_han_luu_co_audit_webhooks_newsletter() {
+async fn so_thoi_han_luu_co_audit_webhooks_mail_auth() {
     TestDatabase::run(async |test| {
         let dir = std::env::temp_dir().join(format!("autoxide-privacy-{}", Uuid::now_v7()));
         let app = app(test, &dir).await;
-        let (status, body) =
-            call(&app, Method::GET, "/compliance/retention?limit=200", "staff", None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let items = body["data"].as_array().unwrap();
+        let catalog = app.modules().retention();
         let find = |name: &str| {
-            items.iter().find(|item| item["name"] == name).unwrap_or_else(|| panic!("{name} thiếu"))
+            catalog
+                .all()
+                .iter()
+                .find(|(_, policy)| policy.name == name)
+                .unwrap_or_else(|| panic!("{name} thiếu"))
         };
-        assert_eq!(find("audit.entries")["keep"], "until_deleted");
-        assert_eq!(find("webhooks.deliveries")["days"], 30);
-        assert_eq!(find("newsletter.subscribers")["keep"], "until_deleted");
-        let unconfirmed = find("newsletter.unconfirmed");
-        assert_eq!(unconfirmed["days"], 30);
-        assert_eq!(unconfirmed["setting"], "AUTOXIDE_NEWSLETTER_UNCONFIRMED_DAYS");
-        for name in [
-            "audit.entries",
-            "webhooks.deliveries",
-            "newsletter.subscribers",
-            "newsletter.unconfirmed",
-        ] {
-            assert_eq!(find(name)["status"], "ok", "{name}");
+        let (module, audit) = find("audit.entries");
+        assert_eq!((*module, audit.keep), ("audit", Keep::UntilDeleted));
+        assert_eq!(audit.category, DataCategory::Security);
+        assert_eq!(find("webhooks.deliveries").1.keep, Keep::Days(30));
+        assert_eq!(find("auth.accounts").1.keep, Keep::UntilDeleted);
+        let sessions = &find("auth.sessions").1;
+        assert!(matches!(sessions.keep, Keep::Days(days) if days >= 1), "{sessions:?}");
+        assert!(sessions.setting.is_some(), "{sessions:?}");
+        assert!(find("mail.bounces").1.setting.is_some());
+        // Mỗi mục thuộc đúng module khai nó (tên `<module>.<loại>`).
+        for (module, policy) in catalog.all() {
+            assert!(policy.name.starts_with(&format!("{module}.")), "{module}: {}", policy.name);
         }
         let _ = std::fs::remove_dir_all(&dir);
     })

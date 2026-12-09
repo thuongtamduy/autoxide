@@ -1,0 +1,67 @@
+{
+  "id": "auth-create-role-fix-error-rest",
+  "surface": "rest",
+  "instruction": "Create a role named `auditor` that can only read the audit log.",
+  "permissions": [
+    "auth.roles.read",
+    "auth.roles.manage",
+    "audit.read"
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/auth/roles",
+        "save": "role",
+        "select": {
+          "from": "/data",
+          "where": {
+            "name": "auditor"
+          }
+        }
+      },
+      {
+        "request": "GET /api/v1/auth/roles/{{role/id}}",
+        "assert": [
+          {
+            "at": "/data/permissions",
+            "equals": [
+              "audit.read"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "rest": "POST /api/v1/auth/roles",
+      "body": {
+        "name": "auditor",
+        "permissions": [
+          "audit.view"
+        ]
+      },
+      "expect": {
+        "status": 422
+      }
+    },
+    {
+      "rest": "GET /api/v1/auth/permissions?limit=200"
+    },
+    {
+      "rest": "POST /api/v1/auth/roles",
+      "body": {
+        "name": "auditor",
+        "permissions": [
+          "audit.read"
+        ]
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "finish": "Created the role `auditor` with `audit.read` only."
+    }
+  ]
+}

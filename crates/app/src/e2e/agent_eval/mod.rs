@@ -1,12 +1,10 @@
-//! Bộ eval bằng agent thật (lộ trình 71-G4): việc mẫu ở `evals/agent/tasks/`, mỗi việc giao cho một agent mới
-//! chỉ có endpoint MCP hay REST của app; việc chỉ tính là xong khi phần kiểm trạng thái máy chủ đúng. Kết quả
-//! ghi theo `docs/quality/agent-eval.schema.json` (`scripts/release-metrics.py --agent-eval` đọc).
+//! Bộ eval agent (lộ trình 71-G4): việc mẫu ở `evals/agent/tasks/`, mỗi việc giao cho một agent mới chỉ có
+//! endpoint MCP hay REST của app; việc chỉ tính là xong khi phần kiểm trạng thái máy chủ đúng. Kết quả ghi theo
+//! `docs/quality/agent-eval.schema.json`.
 //!
-//! Hai chế độ, cùng một bộ khung:
-//! - CI (mọi lần chạy test, cả SQLite và Postgres): mô hình giả phát lại `script` của từng việc — kiểm bộ khung
-//!   (đọc việc, gọi MCP / REST, kiểm, ghi file) và kiểm rằng mỗi việc làm được bằng bề mặt hiện có.
-//! - Mô hình thật (`#[ignore]`, workflow `agent-eval.yml` hằng đêm): mô hình là module `ai` cấu hình bằng
-//!   `AUTOXIDE_AI_*`. Cách chạy ở `docs/quality/README.md`.
+//! Bên lái phát lại `script` của từng việc (mọi lần chạy test, cả SQLite và Postgres): kiểm bộ khung (đọc việc,
+//! gọi MCP / REST, kiểm, ghi file) và kiểm rằng mỗi việc làm được bằng bề mặt hiện có. Core không còn hỗ trợ AI nên
+//! không còn chế độ mô hình thật: một agent bên ngoài chạy cùng việc mẫu thì ghi file kết quả cùng định dạng.
 
 mod agent;
 mod run;
@@ -15,11 +13,10 @@ mod task;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 
-use run::{Brain, Outcome, Pricing, Report, run_task};
+use run::{Brain, Outcome, Report, run_task};
 use task::{Surface, Task};
 
 /// Hợp permission của mọi việc: token quản trị dựng dữ liệu và kiểm được mọi thứ.
@@ -36,8 +33,6 @@ async fn run_all(tasks: &[Task], brain: &Brain<'_>) -> Vec<Outcome> {
         outcomes.push(outcome.unwrap_or_else(|error| run::Outcome {
             task: task.id.clone(),
             failure: Some(format!("harness: test database: {error}")),
-            usage: Default::default(),
-            model: None,
         }));
     }
     outcomes
@@ -149,22 +144,16 @@ fn viec_mau_hop_le_va_chi_dung_tool_endpoint_co_that() {
 async fn kich_ban_dung_lam_xong_moi_viec_va_ghi_file_ket_qua() {
     let tasks = task::load().unwrap();
     let admin = admin_permissions(&tasks);
-    let brain =
-        Brain { model: Some(agent::scripted(&tasks)), settings: &[], admin_permissions: &admin };
+    let brain = Brain { driver: agent::Scripted::new(&tasks), admin_permissions: &admin };
     let outcomes = run_all(&tasks, &brain).await;
-    let pricing = Pricing { input_per_mtok: 3.0, output_per_mtok: 15.0 };
-    let report = Report::new(outcomes, "unused", Some(pricing));
+    let report = Report::new(outcomes, "scripted");
     let reasons: Vec<String> = report
         .failed
         .iter()
         .map(|failure| format!("{}: {}", failure.task, failure.reason))
         .collect();
     assert!(reasons.is_empty(), "{}", reasons.join("\n"));
-    assert_eq!(
-        (report.tasks, report.passed, report.model.as_str()),
-        (tasks.len(), tasks.len(), "fake-model")
-    );
-    assert!(report.cost_usd.is_some_and(|cost| cost > 0.0), "{report:?}");
+    assert_eq!((report.tasks, report.passed), (tasks.len(), tasks.len()));
 
     let file =
         std::env::temp_dir().join(format!("autoxide-agent-eval-{}.json", uuid::Uuid::now_v7()));
@@ -172,23 +161,73 @@ async fn kich_ban_dung_lam_xong_moi_viec_va_ghi_file_ket_qua() {
     let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     std::fs::remove_file(&file).unwrap();
     let schema = read_json("docs/quality/agent-eval.schema.json");
-    let problems = autoxide_kernel::unstable::ai::schema::problems(&schema, &written);
+    let problems = shape_problems(&schema, &written);
     assert!(problems.is_empty(), "{problems:?}\n{written}");
 }
 
-/// Agent không làm gì: việc fail với lý do nêu phần kiểm hỏng; không có giá thì không ghi chi phí.
+/// Agent không làm gì: việc fail với lý do nêu phần kiểm hỏng.
 #[tokio::test]
 async fn agent_khong_lam_gi_thi_viec_fail_co_ly_do() {
     let mut tasks = task::load().unwrap();
-    tasks.retain(|task| task.id == "menus-create-mcp");
-    tasks[0].script = vec![json!({"finish": "Done."})];
+    // Token quản trị như ở bài đầy đủ (phần dựng sẵn cần quyền mà việc này không có).
     let admin = admin_permissions(&tasks);
-    let brain =
-        Brain { model: Some(agent::scripted(&tasks)), settings: &[], admin_permissions: &admin };
-    let report = Report::new(run_all(&tasks, &brain).await, "unused", None);
-    assert_eq!((report.tasks, report.passed, report.cost_usd), (1, 0, None));
-    assert_eq!(report.failed[0].task, "menus-create-mcp");
+    tasks.retain(|task| task.id == "organizations-create-unit-mcp");
+    tasks[0].script = vec![json!({"finish": "Done."})];
+    let brain = Brain { driver: agent::Scripted::new(&tasks), admin_permissions: &admin };
+    let report = Report::new(run_all(&tasks, &brain).await, "scripted");
+    assert_eq!((report.tasks, report.passed), (1, 0));
+    assert_eq!(report.failed[0].task, "organizations-create-unit-mcp");
     assert!(report.failed[0].reason.starts_with("check: "), "{}", report.failed[0].reason);
+}
+
+/// Kiểm `value` theo phần schema bộ eval dùng (object, `required`, `additionalProperties: false`, `type`, `items`) —
+/// đủ cho file kết quả; không phải bộ kiểm JSON Schema đầy đủ.
+fn shape_problems(schema: &Value, value: &Value) -> Vec<String> {
+    let mut problems = Vec::new();
+    shape(schema, value, "", &mut problems);
+    problems
+}
+
+fn shape(schema: &Value, value: &Value, at: &str, problems: &mut Vec<String>) {
+    let fits = match schema["type"].as_str() {
+        Some("object") => value.is_object(),
+        Some("array") => value.is_array(),
+        Some("string") => value.is_string(),
+        Some("integer") => value.is_u64() || value.is_i64(),
+        Some("number") => value.is_number(),
+        Some("boolean") => value.is_boolean(),
+        _ => true,
+    };
+    if !fits {
+        problems.push(format!("`{at}` is not of type {}", schema["type"]));
+        return;
+    }
+    if let Some(minimum) = schema["minimum"].as_f64()
+        && value.as_f64().is_some_and(|number| number < minimum)
+    {
+        problems.push(format!("`{at}` is below {minimum}"));
+    }
+    if let Some(object) = value.as_object() {
+        for key in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if !object.contains_key(key) {
+                problems.push(format!("`{at}/{key}` is missing"));
+            }
+        }
+        for (key, item) in object {
+            match schema["properties"].get(key) {
+                Some(property) => shape(property, item, &format!("{at}/{key}"), problems),
+                None if schema["additionalProperties"] == false => {
+                    problems.push(format!("`{at}/{key}` is not allowed"));
+                }
+                None => {}
+            }
+        }
+    }
+    if let Some(items) = value.as_array() {
+        for (index, item) in items.iter().enumerate() {
+            shape(&schema["items"], item, &format!("{at}/{index}"), problems);
+        }
+    }
 }
 
 fn write_report(report: &Report, file: &Path) {
@@ -196,52 +235,4 @@ fn write_report(report: &Report, file: &Path) {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::write(file, format!("{}\n", serde_json::to_string_pretty(report).unwrap())).unwrap();
-}
-
-/// Chế độ mô hình thật: `cargo test -p autoxide --lib e2e::agent_eval::mo_hinh_that -- --ignored`, với
-/// `AUTOXIDE_AI_PROVIDER` (và khoá, model) như khi bật AI cho máy chủ. Biến tuỳ chọn: `AGENT_EVAL_OUTPUT` (nơi
-/// ghi file), `AGENT_EVAL_TASKS` (mã việc, cách nhau dấu phẩy), `AGENT_EVAL_USD_PER_MTOK_INPUT` /
-/// `AGENT_EVAL_USD_PER_MTOK_OUTPUT` (giá để tính `cost_usd`). Không tự đỏ khi tỉ lệ thấp: workflow so ngưỡng.
-#[tokio::test]
-#[ignore = "calls a real AI provider; run by .github/workflows/agent-eval.yml"]
-async fn mo_hinh_that() {
-    // Đọc biến môi trường qua `ConfigSource` của kernel (luật `env-access`), như chính máy chủ.
-    let source = ConfigSource::load(Path::new(".env")).unwrap();
-    let provider = source.get("AUTOXIDE_AI_PROVIDER").unwrap_or("none");
-    assert_ne!(
-        provider, "none",
-        "set AUTOXIDE_AI_PROVIDER (and AUTOXIDE_AI_API_KEY, AUTOXIDE_AI_MODEL)"
-    );
-    let settings: Vec<(String, String)> = source
-        .names()
-        .filter(|name| name.starts_with("AUTOXIDE_AI_"))
-        .filter_map(|name| Some((name.to_owned(), source.get(name)?.to_owned())))
-        .collect();
-    let mut tasks = task::load().unwrap();
-    if let Some(only) = source.get("AGENT_EVAL_TASKS") {
-        let only: BTreeSet<&str> = only.split(',').map(str::trim).collect();
-        tasks.retain(|task| only.contains(task.id.as_str()));
-    }
-    let price = |name: &str| source.get(name).map(|value| value.parse::<f64>().unwrap());
-    let pricing =
-        match (price("AGENT_EVAL_USD_PER_MTOK_INPUT"), price("AGENT_EVAL_USD_PER_MTOK_OUTPUT")) {
-            (Some(input_per_mtok), Some(output_per_mtok)) => {
-                Some(Pricing { input_per_mtok, output_per_mtok })
-            }
-            _ => None,
-        };
-    let admin = admin_permissions(&tasks);
-    let brain = Brain { model: None, settings: &settings, admin_permissions: &admin };
-    let fallback = source.get("AUTOXIDE_AI_MODEL").unwrap_or(provider).to_owned();
-    let report = Report::new(run_all(&tasks, &brain).await, &fallback, pricing);
-    let file = source
-        .get("AGENT_EVAL_OUTPUT")
-        .map_or_else(|| repo_file("target/agent-eval/agent-eval.json"), PathBuf::from);
-    write_report(&report, &file);
-    tracing::info!(
-        file = %file.display(),
-        passed = report.passed,
-        tasks = report.tasks,
-        "agent eval finished"
-    );
 }
