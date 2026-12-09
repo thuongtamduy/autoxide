@@ -6,7 +6,6 @@
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod accounts;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod analytics;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod blocks;

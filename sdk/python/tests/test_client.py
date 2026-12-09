@@ -60,22 +60,22 @@ def new_bearer(request: HttpRequest, _: int) -> HttpResponse:
 
 class RequestTests(unittest.TestCase):
     def test_method_co_kieu_dung_path_query_header_va_bo_vo_data(self) -> None:
-        fake = Fake(lambda request, _: answer(200, {"data": {"id": "m1", "key": "main"}}))
+        fake = Fake(lambda request, _: answer(200, {"data": {"code": "79", "name": "Hồ Chí Minh"}}))
         api = Client("https://api.test/", token="axk_x", language="vi", transport=fake)
-        menu = api.menus_get_public_menu("main a/b", locale="vi")
-        self.assertEqual(menu, {"id": "m1", "key": "main"})
+        unit = api.address_get_administrative_unit("79 a/b", country="VN")
+        self.assertEqual(unit, {"code": "79", "name": "Hồ Chí Minh"})
         sent = fake.sent[0]
         self.assertEqual(sent.method, "GET")
-        self.assertEqual(sent.url, "https://api.test/api/v1/menus/public/main%20a%2Fb?locale=vi")
+        self.assertEqual(sent.url, "https://api.test/api/v1/address/units/79%20a%2Fb?country=VN")
         self.assertEqual(sent.headers["Authorization"], "Bearer axk_x")
         self.assertEqual(sent.headers["Accept-Language"], "vi")
         self.assertIsNone(sent.body)
 
     def test_than_json_idempotency_key_va_201(self) -> None:
-        fake = Fake(lambda request, _: answer(201, {"data": {"id": "m2"}}, {"Location": "/api/v1/menus/m2"}))
+        fake = Fake(lambda request, _: answer(201, {"data": {"id": "m2"}}, {"Location": "/api/v1/auth/roles/m2"}))
         api = Client("https://api.test", transport=fake)
-        created = api.menus_create_menu(
-            body={"key": "footer", "items": [{"label": "Liên hệ", "url": "mailto:a@example.com"}]},
+        created = api.auth_create_role(
+            body={"name": "biên-tập", "description": "Liên hệ", "permissions": ["auth.roles.read"]},
             idempotency_key="k1",
         )
         self.assertEqual(created["id"], "m2")
@@ -83,7 +83,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(sent.method, "POST")
         self.assertEqual(sent.headers["Content-Type"], "application/json")
         self.assertEqual(sent.headers["Idempotency-Key"], "k1")
-        self.assertEqual(json.loads(sent.body or b"")["items"][0]["label"], "Liên hệ")
+        self.assertEqual(json.loads(sent.body or b"")["description"], "Liên hệ")
 
     def test_204_tra_none_va_query_bool(self) -> None:
         fake = Fake(lambda request, _: answer(204))
@@ -128,7 +128,7 @@ class RequestTests(unittest.TestCase):
         fake = Fake(lambda request, _: answer(412, problem, {"X-Request-Id": "r9"}))
         api = Client("https://api.test", transport=fake)
         with self.assertRaises(AutoxideError) as caught:
-            api.menus_replace_menu_items("m1", body={"items": []}, if_match='"v1"')
+            api.auth_replace_role("m1", body={"name": "editor"}, if_match='"v1"')
         self.assertEqual(caught.exception.status, 412)
         self.assertEqual(caught.exception.code, "precondition_failed")
         self.assertEqual(caught.exception.request_id, "r9")
@@ -166,8 +166,8 @@ class RequestTests(unittest.TestCase):
 class PaginateTests(unittest.TestCase):
     def test_di_het_cac_trang_theo_next_cursor(self) -> None:
         pages = {
-            None: {"data": [{"key": "a"}, {"key": "b"}], "pagination": {"limit": 2, "next_cursor": "c2"}},
-            "c2": {"data": [{"key": "c"}], "pagination": {"limit": 2, "next_cursor": None}},
+            None: {"data": [{"name": "a"}, {"name": "b"}], "pagination": {"limit": 2, "next_cursor": "c2"}},
+            "c2": {"data": [{"name": "c"}], "pagination": {"limit": 2, "next_cursor": None}},
         }
 
         def reply(request: HttpRequest, _: int) -> HttpResponse:
@@ -176,8 +176,8 @@ class PaginateTests(unittest.TestCase):
 
         fake = Fake(reply)
         api = Client("https://api.test", transport=fake)
-        keys = [menu["key"] for menu in api.paginate(api.menus_list_menus, limit=2)]
-        self.assertEqual(keys, ["a", "b", "c"])
+        names = [role["name"] for role in api.paginate(api.auth_list_roles, limit=2)]
+        self.assertEqual(names, ["a", "b", "c"])
         self.assertEqual(len(fake.sent), 2)
         self.assertIn("limit=2", fake.sent[1].url)
         self.assertIn("cursor=c2", fake.sent[1].url)
@@ -206,13 +206,13 @@ class RefreshTests(unittest.TestCase):
 
         fake = Fake(new_bearer)
         api = Client("https://api.test", token=lambda: token[0], refresh=refresh, transport=fake)
-        api.request("post", "/api/v1/menus", body={"key": "main"})
+        api.request("post", "/api/v1/auth/roles", body={"key": "main"})
         first, retry = fake.sent
         self.assertRegex(first.headers["Idempotency-Key"], r"^[0-9a-f-]{36}$")
         self.assertEqual(retry.headers["Idempotency-Key"], first.headers["Idempotency-Key"])
-        api.request("post", "/api/v1/menus", body={"key": "other"})
+        api.request("post", "/api/v1/auth/roles", body={"key": "other"})
         self.assertNotEqual(fake.sent[2].headers["Idempotency-Key"], first.headers["Idempotency-Key"])
-        api.request("post", "/api/v1/menus", body={"key": "mine"}, idempotency_key="k1")
+        api.request("post", "/api/v1/auth/roles", body={"key": "mine"}, idempotency_key="k1")
         self.assertEqual(fake.sent[3].headers["Idempotency-Key"], "k1")
         api.request("get", "/api/v1/auth/me")
         self.assertNotIn("Idempotency-Key", fake.sent[4].headers)
@@ -220,7 +220,7 @@ class RefreshTests(unittest.TestCase):
     def test_key_nguoi_goi_dua_qua_headers_duoc_giu(self) -> None:
         fake = Fake(lambda request, _: answer(201, {"data": {"id": "m1"}}))
         api = Client("https://api.test", transport=fake)
-        api.request("post", "/api/v1/menus", body={"key": "a"}, headers={"idempotency-key": "mine"})
+        api.request("post", "/api/v1/auth/roles", body={"name": "a"}, headers={"idempotency-key": "mine"})
         self.assertEqual(fake.sent[0].headers.get("idempotency-key"), "mine")
         self.assertNotIn("Idempotency-Key", fake.sent[0].headers)
 

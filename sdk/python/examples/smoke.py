@@ -9,7 +9,7 @@ import os
 import uuid
 
 from autoxide_sdk import AutoxideError, Client
-from autoxide_sdk.schema import SiteMenu
+from autoxide_sdk.schema import RoleResponse
 
 api = Client(
     os.environ.get("AUTOXIDE_URL", "https://api.example.com"),
@@ -20,27 +20,27 @@ api = Client(
 
 def example() -> None:
     # A public read: path parameter and query typed from the operation.
-    menu = api.menus_get_public_menu("main", locale="vi")
-    labels: list[str] = [item["label"] for item in menu["items"]]
+    unit = api.address_get_administrative_unit("79", country="VN")
+    name: str = unit["name"]
 
     # A write with a typed body and a safe retry.
-    created = api.menus_create_menu(
-        body={"key": "footer", "items": [{"label": "Contact", "url": "mailto:hello@example.com"}]},
+    created = api.auth_create_role(
+        body={"name": "editor", "permissions": ["auth.roles.read"]},
         idempotency_key=str(uuid.uuid4()),
     )
-    menu_id: str = created["id"]
+    role_id: str = created["id"]
 
     # Every item of a list, page after page.
-    for summary in api.paginate(api.menus_list_menus, limit=50):
-        key: str = summary["key"]
-        print(key)
+    for role in api.paginate(api.auth_list_roles, limit=50):
+        role_name: str = role["name"]
+        print(role_name)
 
     try:
-        api.menus_delete_menu(menu_id)
+        api.auth_delete_role(role_id)
     except AutoxideError as error:
-        if error.code != "menus.menu_not_found":
+        if error.code != "auth.role_not_found":
             raise
-    print(labels)
+    print(name)
 
 
 # `request` gives the status and headers (`ETag`), and `refresh` renews the access token by itself.
@@ -56,19 +56,19 @@ def renew() -> None:
 refreshing = Client("https://api.example.com", token=lambda: tokens["access"], refresh=renew)
 
 
-def read_then_change(menu_id: str) -> None:
-    answer = refreshing.request("get", "/api/v1/menus/{id}", path_params={"id": menu_id})
-    menu: SiteMenu = answer.data
+def read_then_change(role_id: str) -> None:
+    answer = refreshing.request("get", "/api/v1/auth/roles/{id}", path_params={"id": role_id})
+    role: RoleResponse = answer.data
     request_id: str | None = answer.headers.get("X-Request-Id")
-    print(menu["key"], answer.status, request_id)
+    print(role["name"], answer.status, request_id)
     # Only if nobody changed it since: `If-Match`. Otherwise 412 `precondition_failed`.
-    refreshing.menus_replace_menu_items(menu_id, body={"items": []}, if_match=answer.etag or "*")
+    refreshing.auth_replace_role(role_id, body={"name": role["name"], "permissions": []}, if_match=answer.etag or "*")
 
-    again = refreshing.request("get", "/api/v1/menus/{id}", path_params={"id": menu_id}, if_none_match=answer.etag)
+    again = refreshing.request("get", "/api/v1/auth/roles/{id}", path_params={"id": role_id}, if_none_match=answer.etag)
     if again.status == 304:
         return
-    same: SiteMenu = again.data
-    print(same["key"])
+    same: RoleResponse = again.data
+    print(same["name"])
 
 
 if __name__ == "__main__":
