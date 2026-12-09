@@ -29,12 +29,14 @@ impl autoxide_kernel::migration::Migration for Migration {
             "UPDATE {MESSAGES} SET status = 'canceled' \
              WHERE category = 'marketing' AND status IN ('queued', 'deferred')"
         ));
+        // migration-safety: bỏ cố ý bảng tin mời quảng cáo (không còn tin quảng cáo), trước 1.0 không giữ tương thích.
         plan.drop_table(INVITATIONS);
         // SQLite không bỏ được cột còn nằm trong index: bỏ index trước.
         plan.drop_index(STATUS_INDEX, MESSAGES);
         plan.drop_index(UNSUBSCRIBE_INDEX, MESSAGES);
         // SQLite chỉ bỏ được một cột mỗi câu `ALTER TABLE`.
         for column in ["purpose", "not_before", "unsubscribe_token_hash"] {
+            // migration-safety: bỏ cố ý cột chỉ tin quảng cáo dùng, trước 1.0 không giữ tương thích.
             plan.alter_table(Alter::table(MESSAGES).drop_column(column));
         }
         plan.create_index(Index::new(STATUS_INDEX).on(MESSAGES, ["tenant_id", "status"]));

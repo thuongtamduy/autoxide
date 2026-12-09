@@ -392,7 +392,6 @@ async fn module_nhan_database_va_khai_route() {
                     "/events/stream".to_owned(),
                     "/events/ws".to_owned(),
                     "/exports".to_owned(),
-                    "/filters/parse".to_owned(),
                     "/find".to_owned(),
                     "/jobs".to_owned(),
                     "/jobs/{id}".to_owned(),

@@ -2,9 +2,9 @@
 
 English: [`direct-uploads.md`](direct-uploads.md). Ví dụ dùng `curl` với `API` là địa chỉ máy chủ của bạn (`export API=https://api.example.com`), và SDK TypeScript (`sdk/typescript`). Chúng chạy như test ở mỗi bản dựng, nên khớp với máy chủ của phiên bản này.
 
-Khi file được lưu trên S3 (hay dịch vụ tương thích S3), file lớn không cần đi qua máy chủ API: bạn xin một **link tải lên đã ký**, gửi file thẳng tới nơi lưu, rồi nhờ máy chủ **xác nhận** lượt tải. Máy chủ đọc lại file và kiểm trước khi tạo bản ghi. Cách này dùng được cho file thường (`/api/v1/files/uploads`) và cho thư viện media (`/api/v1/media/uploads`, kiểm thêm loại thật của nội dung, như khi tải qua máy chủ).
+Khi file được lưu trên S3 (hay dịch vụ tương thích S3), file lớn không cần đi qua máy chủ API: bạn xin một **link tải lên đã ký**, gửi file thẳng tới nơi lưu, rồi nhờ máy chủ **xác nhận** lượt tải. Máy chủ đọc lại file và kiểm trước khi tạo bản ghi. Cách này dùng cho file của module `files` (`/api/v1/files/uploads`).
 
-Khi file được lưu trên ổ đĩa của máy chủ thì không có link: máy chủ trả `409` (`files.direct_upload_unavailable`) và bạn tải qua `POST /api/v1/files` (hay `POST /api/v1/media`) như thường.
+Khi file được lưu trên ổ đĩa của máy chủ thì không có link: máy chủ trả `409` (`files.direct_upload_unavailable`) và bạn tải qua `POST /api/v1/files` như thường.
 
 <!-- example: sign-in -->
 ```bash
@@ -54,13 +54,10 @@ curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bea
 
 Lượt không bao giờ được xác nhận bị một job xoá một giờ sau khi hết hạn. File thường giữ chỗ cỡ đã khai trong hạn mức dung lượng của khách từ bước 1 tới khi xác nhận hay bị xoá.
 
-## Thư viện media
-
-`POST /api/v1/media/uploads` nhận cùng các trường, thêm `folder_id`, `tags` và `org_id`; `POST /api/v1/media/uploads/{id}/complete` tạo item. Xác nhận đọc lại cả item và kiểm như khi tải qua máy chủ: nội dung phải đúng là loại đã khai (`415 media.content_mismatch`), SVG không được có nội dung chạy được, ảnh được đọc chiều rộng và cao. Item tới `AUTOXIDE_MEDIA_DIRECT_MAX_BYTES` (mặc định 1 GiB) tải được theo cách này; với item lớn hãy tăng `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` để việc kiểm vừa một request.
 
 ## Cho AI agent (MCP)
 
-Các tool `files.create_upload` / `files.confirm_upload` và `media.create_upload` / `media.confirm_upload` làm cùng việc; agent tự gửi file tới link.
+Các tool `files.create_upload` / `files.confirm_upload` làm cùng việc; agent tự gửi file tới link.
 
 ## Cài đặt bucket
 

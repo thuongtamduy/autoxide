@@ -36,7 +36,6 @@ use autoxide_kernel::telemetry::propagate;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, ParseError as TimeParseError, Timestamp};
 use autoxide_kernel::tls::install_crypto_provider;
-use autoxide_kernel::unstable::ai::TextModel;
 use autoxide_kernel::unstable::analytics::AnalyticsCatalog;
 use autoxide_kernel::unstable::antispam::AntispamConfig;
 use autoxide_kernel::unstable::automation::AutomationDirectory;

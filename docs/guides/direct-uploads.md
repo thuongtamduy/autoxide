@@ -2,9 +2,9 @@
 
 Vietnamese: [`direct-uploads.vi.md`](direct-uploads.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
-When files are stored on S3 (or an S3-compatible service), a large file does not have to pass through the API server: you ask for a **signed upload link**, send the file straight to the storage, then ask the server to **complete** the upload. The server reads the file back and checks it before creating the record. It works for plain files (`/api/v1/files/uploads`) and for the media library (`/api/v1/media/uploads`, which also checks the real type of the content, as an upload through the server does).
+When files are stored on S3 (or an S3-compatible service), a large file does not have to pass through the API server: you ask for a **signed upload link**, send the file straight to the storage, then ask the server to **complete** the upload. The server reads the file back and checks it before creating the record. It works for files of the `files` module (`/api/v1/files/uploads`).
 
-When files are stored on the server's disk there is no link: the server answers `409` (`files.direct_upload_unavailable`) and you upload through `POST /api/v1/files` (or `POST /api/v1/media`) as usual.
+When files are stored on the server's disk there is no link: the server answers `409` (`files.direct_upload_unavailable`) and you upload through `POST /api/v1/files` as usual.
 
 <!-- example: sign-in -->
 ```bash
@@ -54,13 +54,10 @@ curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bea
 
 Uploads that are never completed are removed by a job an hour after they expire. Plain files reserve their declared size in the tenant's storage quota from step 1 until they are completed or removed.
 
-## Media library
-
-`POST /api/v1/media/uploads` takes the same fields plus `folder_id`, `tags` and `org_id`, and `POST /api/v1/media/uploads/{id}/complete` creates the item. Completing reads the whole item back and checks it like an upload through the server: the content must really be of the declared type (`415 media.content_mismatch`), an SVG must not contain active content, images get their width and height. Media items up to `AUTOXIDE_MEDIA_DIRECT_MAX_BYTES` (1 GiB by default) can be uploaded this way; for large items raise `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` so the check fits in one request.
 
 ## For AI agents (MCP)
 
-The tools `files.create_upload` / `files.confirm_upload` and `media.create_upload` / `media.confirm_upload` do the same; the agent sends the file to the link itself.
+The tools `files.create_upload` / `files.confirm_upload` do the same; the agent sends the file to the link itself.
 
 ## Set up the bucket
 

@@ -7,8 +7,10 @@ Vietnamese** (translate it with any tool; item titles are plain technical text).
 
 ## Where we are
 
-The latest release is in the 0.x series. **Feature freeze until 1.0**: no new business modules; the work is the stable
-contract, upgrades, AI-agent standards, onboarding and community standards. It is tracked as "step 71" of the roadmap, in
+The latest release is in the 0.x series. Since December 2026 the repository holds **only the core and its foundation
+modules** (accounts, organizations, files, mail, notifications, webhooks, audit, idempotency, addresses); the business
+modules built before were removed (the Git history keeps them). **Feature freeze until 1.0**: no business module; the
+work is the stable contract, upgrades, AI-agent standards, onboarding and community standards. It is tracked as "step 71" of the roadmap, in
 groups G1 to G14.
 
 ## What 1.0 means
@@ -23,12 +25,12 @@ The first release with a stability promise ([`docs/COMPATIBILITY.md`](COMPATIBIL
 - Standard sign-in for AI agents (MCP with OAuth 2.1), extension without writing Rust, and the community and supply-chain
   standards of an open-source project.
 - Exit criteria: every roadmap item of step 71 done, the full gate green on both databases, an external security test
-  with no high-severity finding, legal review of personal data, e-invoicing and tax, and measured quality goals.
+  with no high-severity finding, legal review of personal data, and measured quality goals.
 
 ## After 1.0
 
-Business modules wait until after 1.0. New modules are best written **outside this repository** against the stable
-contract: see [`docs/MODULE_ECOSYSTEM.md`](MODULE_ECOSYSTEM.md).
+The core does not take business modules back: they are written **outside this repository** against the stable
+contract, by you or by the community: see [`docs/MODULE_ECOSYSTEM.md`](MODULE_ECOSYSTEM.md).
 
 ## Rules every change follows
 

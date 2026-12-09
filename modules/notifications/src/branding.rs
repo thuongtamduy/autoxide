@@ -1,6 +1,5 @@
 //! Thương hiệu của mail HTML theo khách: tên, logo, màu chủ đạo, màu nền, chân thư.
-//! Chân thư thêm tên và địa chỉ chủ sở hữu từ hồ sơ pháp lý của `compliance` khi có (thông tin vốn
-//! phải công khai). Chưa đặt gì thì dùng khung mặc định.
+//! Chưa đặt gì thì dùng khung mặc định.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};

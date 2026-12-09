@@ -28,7 +28,7 @@ module. Mọi thứ khác có thể đổi ở bản minor.
 | Hạng | Gồm | Cam kết |
 | ---- | --- | ------- |
 | **Ổn định** | Của core và module official: REST API `/api/v1` và `docs/openapi.json` (kèm phần mở rộng và SDK sinh từ nó), mã lỗi, tool MCP, event và webhook, dòng lệnh (`docs/cli.json`), file sao lưu và file xuất, migration không phá bản đang chạy, [biến cấu hình ổn định](#cấu-hình), và [Rust API ổn định cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major |
-| **Thử nghiệm** | Module thử nghiệm (các module nghiệp vụ như catalog, orders, tax, bookings, và năm bộ nối nhà cung cấp; xem [`docs/MODULES.vi.md`](MODULES.vi.md)), operation / tool / event gắn experimental, GraphQL | Đổi được ở bản minor; mọi thay đổi có trong changelog |
+| **Thử nghiệm** | Module thử nghiệm (hiện không module nào đi kèm core; xem [`docs/MODULES.vi.md`](MODULES.vi.md)), operation / tool / event gắn experimental, GraphQL | Đổi được ở bản minor; mọi thay đổi có trong changelog |
 | **Không ổn định** | Phần còn lại của kernel và testkit (`autoxide_kernel::unstable::…`), `api` Rust của mọi module, biến cấu hình nâng cao | Đổi được ở bản minor; thay đổi người dùng thấy có trong changelog |
 | **Nội bộ** | Crate `autoxide-host`, bảng database, dòng log, chữ cho người đọc | Không cam kết |
 
@@ -69,7 +69,7 @@ Trường `code` của lỗi (`notes.title_taken`, `validation_failed`…) là h
 ### Cấu hình
 
 Các **biến cấu hình ổn định** dưới đây: tên, nghĩa và giá trị mặc định. Đó là những gì một bản cài cần
-(database, secret, HTTP sau proxy, mail, file, sao lưu, log và trace, đa khách, đăng nhập, AI), và là những
+(database, secret, HTTP sau proxy, mail, file, sao lưu, log và trace, đa khách, đăng nhập), và là những
 biến [hướng dẫn triển khai](DEPLOY.vi.md) mô tả.
 
 | Nhóm | Biến ổn định |
@@ -85,7 +85,6 @@ biến [hướng dẫn triển khai](DEPLOY.vi.md) mô tả.
 | Sao lưu | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
 | Đa khách | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
 | Đăng nhập | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
-| AI | `AUTOXIDE_AI_PROVIDER`, `AUTOXIDE_AI_API_KEY` |
 
 Mọi biến khác trong `.env.example` là biến **nâng cao**: tinh chỉnh giới hạn và thời gian, tính năng tuỳ
 chọn, cấu hình của từng module. Biến nâng cao có thể đổi tên, bị bỏ hay đổi mặc định ở bản minor; mọi
@@ -285,14 +284,14 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 Hạng không ổn định gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
 năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, các công cụ vận hành như
 `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…) và
-(mọi phần đa khách ngoài danh sách ổn định — `unstable::tenancy`: quản trị khách và trạng thái khách, `DEFAULT_TENANT`, placement, `DatabaseRegistry`, tách / gộp khách (`Relocation`), thiết lập theo cây tổ chức, `SiteLinks`, sandbox, phân phối, dời khách, tên miền, site, link token; `TenantDirectory` — cửa sang khách khác, xem [Cách ly khách](#cách-ly-khách-trong-rust-api); của hợp đồng module — `unstable::module`: sổ `Modules`, phần cấu hình client, `navigation`; của cấu hình — `unstable::config`: `Config` của kernel, `ConfigSource`, lỗi cấu hình và kiểu giá trị như `IpRange`) và các dịch vụ dùng chung chưa chốt hình dạng: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `numbering`, `reference`, `task`, `doctor` và các giá trị dùng chung `template`, `decimal`, `csv`, `email`, `slug`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`; bản giả của `ai` là `autoxide_testkit::ai`, sau feature `unstable` của testkit). Của `http`, `access` và `mcp` chỉ phần ở bảng trên là ổn định: `unstable::http` giữ phần dựng app (`build`, `Extras`, `AppRouter`, `lint`), header cache và tải xuống, upload, thân thô và webhook; `unstable::access` giữ danh mục permission, dual control, `Authenticator` mà module đăng nhập công bố, truy cập OAuth, step-up, chia sẻ và `PostingVerifier`; `unstable::mcp` giữ tool chạy nền và tool cũ. Phần phục vụ app (`serve`, route health) là nội bộ (`autoxide_host::http`). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Danh sách đủ ở
+(mọi phần đa khách ngoài danh sách ổn định — `unstable::tenancy`: quản trị khách và trạng thái khách, `DEFAULT_TENANT`, placement, `DatabaseRegistry`, tách / gộp khách (`Relocation`), thiết lập theo cây tổ chức, `SiteLinks`, sandbox, phân phối, dời khách, tên miền, site, link token; `TenantDirectory` — cửa sang khách khác, xem [Cách ly khách](#cách-ly-khách-trong-rust-api); của hợp đồng module — `unstable::module`: sổ `Modules`, phần cấu hình client, `navigation`; của cấu hình — `unstable::config`: `Config` của kernel, `ConfigSource`, lỗi cấu hình và kiểu giá trị như `IpRange`) và các dịch vụ dùng chung chưa chốt hình dạng: `accounts`, `identity`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `numbering`, `reference`, `task`, `doctor` và các giá trị dùng chung `template`, `decimal`, `csv`, `email`, `slug`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`). Của `http`, `access` và `mcp` chỉ phần ở bảng trên là ổn định: `unstable::http` giữ phần dựng app (`build`, `Extras`, `AppRouter`, `lint`), header cache và tải xuống, upload, thân thô và webhook; `unstable::access` giữ danh mục permission, dual control, `Authenticator` mà module đăng nhập công bố, truy cập OAuth, step-up, chia sẻ và `PostingVerifier`; `unstable::mcp` giữ tool chạy nền và tool cũ. Phần phục vụ app (`serve`, route health) là nội bộ (`autoxide_host::http`). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Danh sách đủ ở
 [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có) (§2.1); trước 1.0 mọi mục khác ngoài danh sách ổn định cũng chuyển vào đây (kiểm kê ở
 [`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md)). Đưa một mục lên hạng ổn định là một quyết
 định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
 thử nghiệm khai qua `Manifest::unstable`.
 
 Dùng hạng không ổn định: bật feature cho kernel (và cho testkit nếu dùng bản giả của hợp đồng thử nghiệm như
-`FakeSmsSender`, `FakePaymentGateway` hay `FakeTextModel`), rồi viết đường `unstable::`:
+`FakeSmsSender` hay `FakePaymentGateway`), rồi viết đường `unstable::`:
 
 ```toml
 [dependencies]
@@ -453,11 +452,10 @@ Bản build mặc định có đủ mọi feature mà một máy chủ productio
 
 | Crate                | Feature            | Làm gì                                                              | Trong bản phát hành | Hợp đồng |
 | -------------------- | ------------------ | ------------------------------------------------------------------- | ------------------- | -------- |
-| `autoxide`           | `avif`             | Ảnh thu nhỏ AVIF (`AUTOXIDE_MEDIA_AVIF`); kéo bộ mã hoá `rav1e`      | Tắt                 | Ổn định  |
 | `autoxide`           | `bench-seed`       | `task <module>.bench_seed` sinh dữ liệu mẫu để đo                    | Tắt                 | Không    |
 | `autoxide-kernel`    | `permission-audit` | Chỉ cho test: dựng route không có lớp permission để rà soát          | Tắt                 | Không    |
 | các crate module     | `testing`          | Đồ phụ trợ test module dùng chung với `autoxide-testkit`             | Tắt                 | Không    |
-| các crate module     | `bench-seed`, `avif` | Chuyển tiếp từ các feature của `autoxide` ở trên                   | Tắt                 | Như trên |
+| các crate module     | `bench-seed`       | Chuyển tiếp từ feature của `autoxide` ở trên                         | Tắt                 | Như trên |
 
 "Không" nghĩa là nằm ngoài cam kết tương thích: không bao giờ bật trong ứng dụng. Feature chỉ cộng thêm; feature mới
 không bao giờ đổi bản build mặc định.

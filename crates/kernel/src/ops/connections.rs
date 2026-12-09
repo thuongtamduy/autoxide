@@ -1,4 +1,4 @@
-//! Settings that connect to external services (step 51, A-c10, A-c11): a tenant's own mail server, AI provider,
+//! Settings that connect to external services (step 51, A-c10, A-c11): a tenant's own mail server, SMS provider,
 //! payment gateway, ... - the `connection` settings group, named `<module>.connection.<kind>.<field>`.
 //!
 //! - A module reports each use of a connection with [`ConnectionStatus::record`] (last use, last error);
@@ -514,7 +514,7 @@ mod tests {
     #[test]
     fn ket_noi_cua_cai_dat() {
         assert_eq!(connection_of("mail.connection.smtp.url"), Some("mail.connection.smtp"));
-        assert_eq!(connection_of("ai.connection.text.api_key"), Some("ai.connection.text"));
+        assert_eq!(connection_of("mail.connection.smtp.api_key"), Some("mail.connection.smtp"));
         assert_eq!(connection_of("kernel.public_url"), None);
         assert_eq!(connection_of("mail.connection.smtp"), None);
     }

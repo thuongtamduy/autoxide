@@ -295,18 +295,12 @@ When your module calls a trait another module publishes, test it against that mo
 
 ```toml
 [dev-dependencies]
-autoxide-ledger = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z", features = ["testing"] }
+autoxide-notifications = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z", features = ["testing"] }
 ```
 
-`autoxide_ledger::api::testing::FakeLedger` keeps entries, payments and refunds in memory with the same replay rules as the real ledger. Register `ledger.module()` before your module, read what your module did (`entries()`, `payments()`, `refunds()`, `balance`), and report a payment as collected with `ledger.succeed(&tenant, &payment)` — it writes `ledger.payment_succeeded` to the outbox like the real ledger, so your listener runs once you drain the dispatcher.
-
-The same pattern exists for the other traits modules most often call: `autoxide_notifications::api::testing::FakeNotifier` (keeps what your module sent — `sent()` with the real `dedupe_key` rule, `calls()` with every call, `kinds()` declared) and `autoxide_compliance::api::testing::FakeConsentLedger` (consents in memory with the real "broader key" rule; set them up with `allow` / `deny`, read them back with `state_of` / `records`, make the ledger fail with `set_failing`).
+`autoxide_notifications::api::testing::FakeNotifier` keeps what your module sent — `sent()` with the real `dedupe_key` rule, `calls()` with every call, `kinds()` declared — so you can check a notification without a mail server.
 
 `autoxide_testkit::FakeMailer` keeps the mails your module sends (`sent()`, `to(address)`, `calls()`) with the real `dedupe_key` rule, and `autoxide_address::api::testing::FakeAdministrativeUnits` holds a few provinces and communes (`sample()`, or your own with `province` / `commune` / `expired_commune`) so addresses validate like the real `address` module.
-
-`autoxide_media::api::testing::FakeMedia` is a media library in memory: `add(public)` / `add_with` / `insert` items, `upload(user)` for an item someone uploaded, `set_alt(id, locale, alt)`, `set_ai_image`, `remove`; IDs it does not hold are not returned, like the real `media` module.
-
-`autoxide_catalog::api::testing::FakeCatalog` holds variants (build one with `variant(id, org)` and change what your tests need, then `insert_variant`), a price history per variant (`set_price`, `push_price`, `set_price_history`; current and reference prices follow it like the real catalog), price floors, bundles and display prices, and it needs no registration for sale prices or listing gates (publish `SalePriceSource` / `ListingGate` yourself).
 
 ## 6. The rules of the core, checked on your crate
 
@@ -344,7 +338,7 @@ The core crates are not on crates.io yet; until they are, the git tag is the way
 - [ ] MCP tools for what agents should be able to do
 - [ ] Error codes prefixed with the module name and translated
 - [ ] Data about a user deleted on `USER_DELETED`
-- [ ] Holding personal data? Implement `Module::dormant` too: register the same export part (`context.personal_data`) and `USER_DELETED` handler (`context.on_user_deleted`), built without your service, so a turned-off module still exports and deletes a person's data (see `modules/notes/src/lib.rs`); keep your retention clean-up running with `context.retention_job` (see `modules/forms/src/lib.rs`), and delete what you keep outside the tenant's database before a tenant is erased with `BeforeTenantErased` (`context.before_tenant_erased`; see `modules/conversations/src/lib.rs`)
+- [ ] Holding personal data? Implement `Module::dormant` too: register the same export part (`context.personal_data`) and `USER_DELETED` handler (`context.on_user_deleted`), built without your service, so a turned-off module still exports and deletes a person's data (see `modules/notes/src/lib.rs`); keep your retention clean-up running with `context.retention_job` (see `modules/notifications/src/lib.rs`), and delete what you keep outside the tenant's database before a tenant is erased with `BeforeTenantErased` (`context.before_tenant_erased`)
 - [ ] Settings with a prefix of your own, declared with `Setting`
 - [ ] Tests on SQLite and PostgreSQL, including concurrent writes, tenant isolation and the table rules
 - [ ] `cargo autoxide check` reports no violations

@@ -1,10 +1,10 @@
 # Bất biến tiền, thuế, quyền — cái nào đã có property test
 
-Rà ngày 26/11/2026 (71-G9). Mọi property test (`proptest!`) nằm cạnh hàm được thử và chạy
+Rà ngày 26/11/2026 (71-G9); 09/12/2026 bỏ các dòng của module nghiệp vụ đã gỡ (`ledger`, `promotions`, `orders`, `tax`, `invoices`). Mọi property test (`proptest!`) nằm cạnh hàm được thử và chạy
 hai nơi: trong gate (256 ca mỗi test) và hằng đêm ở `.github/workflows/property.yml` (`cargo test --workspace --lib`,
 20 000 ca). Test mới thuộc `--lib` nên tự vào lượt chạy đêm, không cần khai thêm.
 
-Phần chạm database (ghi bút toán thật, số dư, cô lập khách) là test tích hợp trên cả hai database, không phải property test.
+Phần chạm database (cô lập khách) là test tích hợp trên cả hai database, không phải property test.
 
 ## Tiền
 
@@ -15,16 +15,6 @@ Phần chạm database (ghi bút toán thật, số dư, cô lập khách) là t
 | Cộng / trừ / nhân tràn thì báo lỗi, không panic; cộng rồi trừ trả lại số cũ; cấm cộng khác loại tiền | `money.rs` |
 | Đọc số tiền không panic; đọc lại đúng số đã ghi (chuỗi và JSON) | `money.rs` |
 | Số thập phân: làm tròn, đọc / ghi | `crates/kernel/src/values/decimal.rs` |
-| Cửa kiểm bút toán (phần thuần, không database): nợ và có chia độc lập thành số dòng khác nhau, trộn thứ tự, vẫn qua; lệch một đơn vị là `ledger.unbalanced`; một dòng khác loại tiền là `ledger.currency_mixed`; dòng 0 hay âm bị chặn (`validation_failed`) dù bút toán vẫn cân; số cực lớn không panic, tràn thì báo `money.overflow`. Chưa phủ: kiểm khoá tài khoản, ngày, kỳ đóng, đảo bút toán (cần database) | `modules/ledger/src/posting_properties.rs` (mới) |
-| Khuyến mãi không làm giá âm, không giảm quá số gốc | `modules/promotions/src/engine/tests.rs` |
-| Vòng đời đơn hàng chỉ đi theo các cạnh hợp lệ | `modules/orders/src/lifecycle.rs` |
-
-## Thuế
-
-| Bất biến | Nơi giữ |
-| -------- | ------- |
-| Tổng dòng khớp tổng chứng từ; gross = net + thuế; không có thuế âm, net âm; 0% và không chịu thuế ra 0; tổng theo loại thuế khớp | `modules/tax/src/engine/properties.rs` |
-| Số lượng quá lớn là lỗi đầu vào, không panic; không nhân phần dư làm tròn | `properties.rs` |
 
 ## Quyền
 
@@ -44,6 +34,3 @@ Phần chạm database (ghi bút toán thật, số dư, cô lập khách) là t
   "quyền ở nút `n` không bao giờ cho đọc nút ngoài cây của `n`".
 - **Cô lập khách (`tenant_id`)**: do gate `tenant-scope` chặn ở mức mã nguồn và test tích hợp hai khách; chưa có
   property test sinh ngẫu nhiên chuỗi thao tác hai khách trên database (tốn: cần database, nên để workflow riêng).
-- **Hoá đơn (`invoices`) và đơn hàng (`orders`)**: tổng chứng từ lấy từ engine thuế nên đã được phủ gián tiếp; chưa có
-  property test cho làm tròn theo tờ hoá đơn có chiết khấu dòng.
-- **Quy đổi ngoại tệ của sổ cái (`fx.rs`)**: bất biến "bút toán ngoại tệ quy đổi vẫn cân ở tiền sổ" chưa có property test.

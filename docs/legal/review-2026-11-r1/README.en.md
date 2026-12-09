@@ -2,6 +2,12 @@
 
 [Tiếng Việt (full report)](README.md)
 
+> **Note, 2026-12-09:** this report was written while the repository still had the business modules (`compliance`, `tax`,
+> `ledger`, `invoices`, `orders`, `content`, `ai`…). They were removed (their code stays in the Git history and on the
+> branch `claude/archive-modules-2026-12-09`); the files `docs/COMPLIANCE.md`, `docs/TAX.md`, `docs/AI.md`… named below no
+> longer exist. The report is kept as the record of the review; what still applies to the core is personal data of
+> accounts, notifications and data residency.
+
 > **This review was done by an AI, not by a lawyer. It is not legal advice.** An AI session played an independent
 > two-person team — a technology lawyer (personal data, e-commerce, cybersecurity) and a Vietnamese tax and e-invoice
 > specialist. Legal sources were found by web search; most are law-firm newsletters and press, not the official texts.

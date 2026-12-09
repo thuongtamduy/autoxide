@@ -1,5 +1,10 @@
 # G22 mục 4–5: dữ liệu cá nhân của trẻ em, chuyển dữ liệu cá nhân ra nước ngoài
 
+> **Ghi chú 09/12/2026:** báo cáo này viết khi repo còn các module nghiệp vụ (`compliance`, `tax`, `ledger`, `invoices`,
+> `orders`, `content`, `ai`…). Chúng đã được gỡ khỏi repo (code còn trong lịch sử Git và ở nhánh
+> `claude/archive-modules-2026-12-09`); các file `docs/COMPLIANCE.md`, `docs/TAX.md`, `docs/AI.md`… nhắc dưới đây không còn.
+> Báo cáo giữ nguyên như bản ghi của lần rà; phần còn áp cho core là dữ liệu cá nhân của tài khoản, thông báo và nơi lưu dữ liệu.
+
 > **Do AI rà 08/12/2026, không phải ý kiến pháp lý.** Theo luật số hai của `CLAUDE.md`, agent tự quyết và ghi nguồn đã
 > đọc. Mỗi căn cứ ghi rõ đã đọc **bản ký / Công báo** (văn bản gốc), **bản chép toàn văn** (trang chép lại văn bản, có
 > chú thích sửa đổi) hay chỉ **nguồn thứ cấp** (báo chí, công ty luật). Đây là giai đoạn 1 (tra luật, thiết kế); code là

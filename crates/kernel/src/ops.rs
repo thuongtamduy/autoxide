@@ -17,7 +17,6 @@ pub mod connections;
 pub mod custom_fields;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod doctor;
-pub(crate) mod filter_parse;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod find;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

@@ -12,9 +12,9 @@ có cả một file `api.ts` để chép vào ứng dụng.
 - [4. Chỉ hiện việc người dùng được làm](#4-chỉ-hiện-việc-người-dùng-được-làm)
 - [5. Sửa bản ghi mà không ghi đè người khác (ETag)](#5-sửa-bản-ghi-mà-không-ghi-đè-người-khác-etag)
 - [6. Lỗi và gọi lại](#6-lỗi-và-gọi-lại)
-- [7. Tải ảnh lên và hiện ảnh](#7-tải-ảnh-lên-và-hiện-ảnh)
-- [8. Viết bài: định dạng thân bài](#8-viết-bài-định-dạng-thân-bài)
-- [9. Trang công khai: ngôn ngữ và website](#9-trang-công-khai-ngôn-ngữ-và-website)
+- [7. Tải file lên và hiện file](#7-tải-file-lên-và-hiện-file)
+- [8. Cập nhật tức thời](#8-cập-nhật-tức-thời)
+- [9. Endpoint công khai: ngôn ngữ và website](#9-endpoint-công-khai-ngôn-ngữ-và-website)
 - [10. Việc nào gọi endpoint nào](#10-việc-nào-gọi-endpoint-nào)
 - [11. Cả file `api.ts`](#11-cả-file-apits)
 
@@ -47,8 +47,8 @@ import { createClient } from "@autoxide/sdk";
 // Public endpoints need no token.
 const api = createClient({ baseUrl: "https://api.example.com", language: "vi" });
 
-const posts = await api.get("/api/v1/content/public/posts", { query: { locale: "vi", limit: 10 } });
-console.log(posts.data.map((post) => post.title));
+const provinces = await api.get("/api/v1/address/provinces", { query: { limit: 10 } });
+console.log(provinces.data.map((province) => province.name));
 ```
 
 `language` chọn ngôn ngữ của thông báo lỗi (`detail`): `en` (mặc định) hoặc `vi`. Câu trả lời `{"data": …}` trả
@@ -121,7 +121,7 @@ ngay. Quên cả hai token kể cả khi lệnh gọi lỗi (mất mạng): phi�
 
 ## 4. Chỉ hiện việc người dùng được làm
 
-`GET /api/v1/auth/me` liệt kê `permissions` của người dùng (tên như `content.write`;
+`GET /api/v1/auth/me` liệt kê `permissions` của người dùng (tên như `auth.users.manage`;
 [tài liệu OpenAPI](../openapi.json) và hướng dẫn của từng module nêu permission mỗi endpoint cần). Khi
 `all_permissions` là `true` (role `admin`), `permissions` **rỗng** và người dùng được làm mọi việc: kiểm
 `all_permissions` trước.
@@ -133,8 +133,8 @@ const api = createClient({ baseUrl: "https://api.example.com", token: () => sess
 const me = await api.get("/api/v1/auth/me");
 const can = (permission: string) => me.all_permissions || me.permissions.includes(permission);
 
-const publishButton = document.querySelector<HTMLButtonElement>("#publish");
-if (publishButton) publishButton.hidden = !can("content.publish");
+const inviteButton = document.querySelector<HTMLButtonElement>("#invite");
+if (inviteButton) inviteButton.hidden = !can("auth.users.manage");
 if (me.mfa_required) {
   // A role of this user needs two-step sign-in: until it is on, that role's permissions are left out.
 }
@@ -146,9 +146,8 @@ if (me.mfa_required) {
   (`PUT /api/v1/auth/users/{id}/roles`, permission `auth.roles.manage`). Với người dùng đó, hiện màn hình "đang
   chờ cấp quyền" thay vì trang quản trị trống.
 - Đọc lại `/auth/me` sau khi đổi role; không cần access token mới.
-- Một số permission có bản `_own` chỉ áp cho bản ghi của chính người dùng: `content.write_own` và
-  `content.publish_own` cho làm đúng việc của `content.write` và `content.publish`, nhưng chỉ với bài do người đó
-  tạo. Hiện nút khi người dùng có một trong hai, và để `403` của máy chủ quyết với bài của người khác.
+- Permission có thể chỉ được cấp ở một số đơn vị tổ chức (role ở một chi nhánh): khi đó `can` vẫn trả đúng, và
+  `403` của máy chủ (`org_out_of_scope`) quyết với bản ghi của đơn vị khác.
 - `POST /api/v1/auth/registrations` luôn trả `202` với cùng một thân cho request hợp lệ, dù email đã có tài khoản
   hay chưa (chủ email nhận thư báo thay vào đó), nên không bao giờ lộ ai đã đăng ký. Bảo người dùng xem thư, rồi
   đăng nhập.
@@ -163,11 +162,11 @@ import { AutoxideError, createClient } from "@autoxide/sdk";
 
 const api = createClient({ baseUrl: "https://api.example.com", token: () => sessionStorage.getItem("access") ?? undefined });
 
-async function rename(id: string, title: string) {
-  const { data: entry, etag } = await api.requestWithHeaders("get", "/api/v1/content/entries/{id}", { path: { id } });
-  console.log("was", entry.title);
+async function rename(id: string, name: string) {
+  const { data: unit, etag } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", { path: { id } });
+  console.log("was", unit.name);
   try {
-    return await api.patch("/api/v1/content/entries/{id}", { path: { id }, ifMatch: etag, body: { title } });
+    return await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name } });
   } catch (error) {
     if (error instanceof AutoxideError && error.code === "precondition_failed") {
       // Someone saved first: read again, show their version, let the user apply the change again.
@@ -219,106 +218,89 @@ async function withRetry<T>(send: () => Promise<T>, tries = 3): Promise<T> {
 
 const key = crypto.randomUUID(); // one key for this one action, reused by every retry
 const created = await withRetry(() =>
-  api.post("/api/v1/content/entries", { body: { kind: "post", title: "Hello" }, idempotencyKey: key }),
+  api.post("/api/v1/kernel/tags", { body: { name: "Hello" }, idempotencyKey: key }),
 );
 console.log(created.id);
 ```
 
-## 7. Tải ảnh lên và hiện ảnh
+## 7. Tải file lên và hiện file
 
-Gửi chính file làm thân của `POST /api/v1/media?name=…` (không phải form multipart); trình duyệt tự đặt
-`Content-Type` theo `File`. Mục mới là `private`: đổi `visibility` thành `public` trước khi dùng trên trang công
-khai hay trong bài sẽ đăng. `url` của mục là đường dẫn **tương đối** (`/api/v1/media/…/content?v=…`): ghép địa
-chỉ máy chủ vào trước.
+Gửi chính file làm thân của `POST /api/v1/files?name=…` (không phải form multipart, bị từ chối với `415`);
+trình duyệt tự đặt `Content-Type` theo `File`. File là riêng tư: chỉ người tải lên (và người có
+`files.manage`) đọc được, và tải về cần header `Authorization`, nên `<img src>` không trỏ thẳng tới được. Tải
+về bằng `fetch` rồi hiện từ một blob URL:
+
 ```ts
 import { createClient } from "@autoxide/sdk";
 
 const API_URL = "https://api.example.com";
 const api = createClient({ baseUrl: API_URL, token: () => sessionStorage.getItem("access") ?? undefined });
 
-async function uploadPicture(file: File, alt: string) {
-  const uploaded = await api.post("/api/v1/media", {
+async function uploadFile(file: File) {
+  return await api.post("/api/v1/files", {
     query: { name: file.name },
     body: file,
     idempotencyKey: crypto.randomUUID(),
   });
-  const { etag } = await api.requestWithHeaders("get", "/api/v1/media/{id}", { path: { id: uploaded.id } });
-  const media = await api.patch("/api/v1/media/{id}", {
-    path: { id: uploaded.id },
-    ifMatch: etag,
-    body: { visibility: "public", alt },
+}
+
+/** A URL an `<img>` or a download link can use; call `URL.revokeObjectURL` when done. */
+async function fileUrl(id: string) {
+  const answer = await fetch(`${API_URL}/api/v1/files/${id}/content`, {
+    headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
   });
-  return { id: media.id, src: new URL(media.url, API_URL).href };
+  if (!answer.ok) throw new Error(`download failed: ${answer.status}`);
+  return URL.createObjectURL(await answer.blob());
 }
 
 const input = document.querySelector<HTMLInputElement>("input[type=file]");
 const file = input?.files?.[0];
-if (file) console.log((await uploadPicture(file, "A lake at dawn")).src);
+if (file) {
+  const saved = await uploadFile(file);
+  console.log(saved.id, saved.size, saved.sha256, await fileUrl(saved.id));
+}
 ```
 
-`url` của mục riêng tư cần header `Authorization` (thiếu thì trả `404`), nên `<img>` không hiện được; hiện bản
-xem trước từ `File` (`URL.createObjectURL(file)`) cho tới khi nó công khai. Bản nhỏ hơn (`variants`, kèm WebP)
-có sau khi tải lên một lúc — xem [Hiện bài viết và ảnh trên website](website.vi.md). File lớn hơn giới hạn tải
-lên của máy chủ thì [tải thẳng lên nơi lưu](direct-uploads.vi.md).
+File lớn hơn giới hạn tải lên của máy chủ thì [tải thẳng lên nơi lưu](direct-uploads.vi.md). File ai cũng
+xem được trên trang công khai thuộc về một module của bạn, module đó quyết ai được đọc.
 
-## 8. Viết bài: định dạng thân bài
+## 8. Cập nhật tức thời
 
-`body` của bài viết hay trang là một **tài liệu JSON của ProseMirror** — dạng mà [Tiptap](https://tiptap.dev)
-và các editor ProseMirror sinh bằng `editor.getJSON()`, với tên node của StarterKit của Tiptap (`paragraph`,
-`heading`, `bulletList`, `orderedList`, `listItem`, `blockquote`, `codeBlock`, `horizontalRule`, `hardBreak`,
-`text`) và bảng (`table`, `tableRow`, `tableHeader`, `tableCell`).
-```json
-{"type": "doc", "content": [
-  {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Hello"}]},
-  {"type": "paragraph", "content": [
-    {"type": "text", "text": "Read the "},
-    {"type": "text", "text": "guide", "marks": [{"type": "link", "attrs": {"href": "https://example.com"}}]}
-  ]},
-  {"type": "image", "attrs": {"mediaId": "0193a0c4-7d1e-7c2a-9b1e-3f2d5c6b7a81", "alt": "A lake", "caption": ""}}
-]}
+Màn hình cần làm mới ngay khi có việc xảy ra thì đọc luồng event (`GET /api/v1/kernel/events/stream`,
+Server-Sent Events) bằng `fetch`, vì `EventSource` của trình duyệt không gửi được header `Authorization`.
+Máy chủ phải đặt `AUTOXIDE_EVENTS_STREAM=true`, và chỉ event mà module khai là stream được mới được gửi (ví dụ
+nêu event của module mẫu `notes`). Nối lại không mất event, giới hạn và bản WebSocket:
+[Nhận event theo thời gian thực](realtime-events.vi.md).
+
+```ts
+const API_URL = "https://api.example.com";
+
+const answer = await fetch(`${API_URL}/api/v1/kernel/events/stream?names=notes.*`, {
+  headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
+});
+const reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+for (;;) {
+  const { value, done } = await reader.read();
+  if (done) break; // closed by the server: reconnect with the last `id` in `Last-Event-ID`
+  console.log(value); // frames of `id:`, `event:` and `data:` lines, separated by a blank line
+}
 ```
 
-Máy chủ chỉ nhận một danh sách cho phép, còn lại từ chối với `422` và nêu vị trí (`body.content[2].attrs.href`):
+## 9. Endpoint công khai: ngôn ngữ và website
 
-- tiêu đề chỉ cấp **2 tới 4** (tiêu đề của trang là cấp 1);
-- mark: `bold`, `italic`, `underline`, `strike`, `code`, `link` (chỉ `attrs.href`; không nhận `javascript:`);
-- `image` nhận `attrs.mediaId` (một mục của thư viện media), `alt` và `caption` — **không** nhận `src`; extension
-  ảnh của Tiptap cần một node tự viết hoặc chuyển đổi trước khi lưu;
-- `embed` (`attrs.url` ở host máy chủ cho phép, hoặc `attrs.kind` + `attrs.id` của bản ghi module khác) là node
-  riêng của Autoxide;
-- thuộc tính lạ bị từ chối: tắt các phần thêm của editor sinh thuộc tính (căn lề, màu, `type` của
-  `orderedList`) hoặc bỏ chúng trước khi lưu.
+Endpoint công khai không cần đăng nhập: trong các module nền là đơn vị hành chính (`/api/v1/address/…`),
+hồ sơ website và cửa hàng (`/api/v1/organizations/public/…`) và câu chữ của khách
+(`GET /api/v1/kernel/public/texts`).
 
-Danh sách đầy đủ là schema `BodyNode` trong [tài liệu OpenAPI](../openapi.json) (cũng có ở `/api/docs` khi máy
-chủ bật), còn [`CONTENT.vi.md`](../CONTENT.vi.md) giải thích bản nháp, đăng bài và địa chỉ. Máy chủ không lưu
-HTML: tự render JSON (`generateHTML` của Tiptap, hay component của bạn), và lấy URL ảnh từ `featured_media` /
-`body_media` của câu trả lời công khai.
-
-## 9. Trang công khai: ngôn ngữ và website
-
-Endpoint công khai (`/api/v1/content/public/…`, `/api/v1/catalog/public/…`, `/api/v1/menus/public/…`) không cần
-đăng nhập và chỉ trả nội dung đã đăng.
-
-- `locale` **bắt buộc** ở phần lớn endpoint đọc công khai — danh sách nội dung, `resolve`, chuyên mục và feed
-  (`/content/public/posts`, `/content/public/resolve`…), và sản phẩm, danh mục, bộ sưu tập, tìm kiếm của catalog
-  (`/catalog/public/products`…): gọi thiếu thì trả `422` (`validation_failed`, trường `locale`). Tài liệu
-  OpenAPI ghi rõ bắt buộc ở từng endpoint; các endpoint khác, như sitemap, `/content/public/site` và
-  `/menus/public/{key}`, không cần hoặc dùng ngôn ngữ mặc định khi thiếu.
-- Mỗi module có danh sách ngôn ngữ riêng: `AUTOXIDE_CONTENT_LOCALES`, `AUTOXIDE_CATALOG_LOCALES`,
-  `AUTOXIDE_MENUS_LOCALES` (mặc định `en,vi`; `AUTOXIDE_CONTENT_DEFAULT_LOCALE` và
-  `AUTOXIDE_MENUS_DEFAULT_LOCALE` nêu ngôn ngữ mặc định). Hiện **chưa có endpoint liệt kê** các ngôn ngữ này: ghi
-  danh sách vào cấu hình của ứng dụng, cạnh địa chỉ API. Ngôn ngữ chưa cấu hình trả `422`: content trả
-  `validation_failed` với một mục trong `errors[]` có `code` là `locale_not_supported` và `detail` nêu các ngôn ngữ
-  được nhận; catalog trả mã `catalog.unsupported_locale`.
-- `site` chọn website (một đơn vị tổ chức) khi trang không chạy trên tên miền riêng của website đó; trên tên miền
-  đã gắn với một đơn vị thì tên miền tự chọn. `GET /api/v1/organizations/public/site` cho biết tên miền là
-  website nào (`unit_id` của nó là giá trị cho `site`).
-- Câu trả lời công khai có thể cũ tới một phút: xem
-  [Cache, và xem bài vừa đăng](website.vi.md#cache-và-xem-bài-vừa-đăng).
+- Thông báo theo `Accept-Language` (`language` khi tạo client): mặc định `en`, hoặc `vi`.
+- `site` chọn website (một đơn vị tổ chức) khi trang của bạn không chạy trên tên miền riêng của website đó;
+  trên tên miền đã gắn với một đơn vị thì tên miền chọn. `GET /api/v1/organizations/public/site` cho biết một
+  tên miền là website nào (`unit_id` của nó là giá trị cho `site`).
+- Khi không đăng nhập, khách được xác định theo tên miền hay header `Autoxide-Tenant`.
 
 ## 10. Việc nào gọi endpoint nào
 
-API có hơn một nghìn endpoint, chia theo module (mỗi module một tag trong `/api/docs`). Những endpoint ứng dụng
+API có vài trăm endpoint, chia theo module (mỗi module một tag trong `/api/docs`). Những endpoint ứng dụng
 web cần nhiều nhất:
 
 | Việc | Endpoint | Permission |
@@ -331,31 +313,26 @@ web cần nhiều nhất:
 | Các thiết bị đang đăng nhập | `GET /api/v1/auth/me/sessions` | đã đăng nhập |
 | Người dùng và role của họ | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{id}/roles` | `auth.users.read`, `auth.roles.manage` |
 | Role | `GET`/`POST /api/v1/auth/roles` | `auth.roles.read`, `auth.roles.manage` |
-| Tải lên, liệt kê, công khai ảnh | `POST`/`GET /api/v1/media`, `PATCH /api/v1/media/{id}` | `media.write`, `media.read` |
-| Liệt kê, tạo, sửa bài viết và trang | `GET`/`POST /api/v1/content/entries`, `PATCH /api/v1/content/entries/{id}` | `content.read`, `content.write` (hoặc `content.write_own`: chỉ bài của mình) |
-| Đăng, gỡ bài | `POST /api/v1/content/entries/{id}/publish`, `/unpublish` | `content.publish` (hoặc `content.publish_own`) |
-| Chuyên mục và thẻ | `GET`/`POST /api/v1/content/terms` | `content.read`, `content.manage` |
-| Menu của website | `GET`/`POST /api/v1/menus`, `PUT /api/v1/menus/{id}`; công khai `GET /api/v1/menus/public/{key}` | `menus.read`, `menus.manage` |
-| Website: danh sách, trang theo địa chỉ, khung trang | `GET /api/v1/content/public/posts`, `/public/resolve`, `/public/site` | — |
-| Sản phẩm của cửa hàng | `GET /api/v1/catalog/public/products` | — |
-| Form liên hệ | `POST /api/v1/forms/public/{key}/submissions` | — |
+| Đơn vị tổ chức (chi nhánh, cửa hàng) | `GET`/`POST /api/v1/organizations/units`, `PATCH /api/v1/organizations/units/{id}` | `organizations.units.read`, `organizations.units.write` |
+| Tải lên, liệt kê, tải về file | `POST`/`GET /api/v1/files`, `GET /api/v1/files/{id}/content` | `files.upload` |
+| Thông báo của tôi | `GET /api/v1/notifications/me/inbox`, `/me/inbox/unread-count`, `/me/preferences` | đã đăng nhập |
+| Audit log | `GET /api/v1/audit` | `audit.read` |
+| Webhook tới hệ thống khác | `GET`/`POST /api/v1/webhooks` | `webhooks.manage` |
+| Tỉnh và xã (công khai) | `GET /api/v1/address/provinces`, `/address/provinces/{code}/communes` | — |
 | Cập nhật trực tiếp | `GET /api/v1/kernel/events/stream` ([Server-Sent Events](realtime-events.vi.md)) | đã đăng nhập |
 
-Cửa hàng có hướng dẫn riêng: [Mở một cửa hàng](shop.vi.md) và [Dựng trang chủ của cửa hàng](storefront.vi.md).
 Việc khác thì tìm danh từ bạn cần trong `docs/openapi.json` (hay `/api/docs`); mỗi module có một hướng dẫn trong
 [`docs/`](../MODULES.vi.md).
 
 ## 11. Cả file `api.ts`
 
 Một file cho ứng dụng: client, đăng nhập (kèm bước hai), refresh an toàn giữa các tab, đăng xuất, permission,
-lưu với `If-Match`, gọi lại, tải ảnh và trang công khai. Đổi `API_URL` và `LOCALES`.
+lưu với `If-Match`, gọi lại và file. Đổi `API_URL`.
 ```ts
 // api.ts — the Autoxide API for a web app.
 import { AutoxideError, createClient } from "@autoxide/sdk";
 
 export const API_URL = "https://api.example.com";
-/** The server's AUTOXIDE_CONTENT_LOCALES: no endpoint lists them. */
-export const LOCALES = ["en", "vi"] as const;
 const REFRESH_KEY = "autoxide.refresh_token";
 
 let access: string | undefined;
@@ -453,7 +430,7 @@ export async function signOut() {
   }
 }
 
-/** `can("content.publish")`: for showing or hiding buttons. The server still checks every request. */
+/** `can("auth.users.manage")`: for showing or hiding buttons. The server still checks every request. */
 export async function permissions() {
   const me = await api.get("/api/v1/auth/me");
   return {
@@ -486,11 +463,11 @@ export function fieldErrors(error: unknown): Record<string, string> {
   return out;
 }
 
-/** Changes a post's title with the version just read; `false` when someone saved first (412). */
-export async function renameEntry(id: string, title: string): Promise<boolean> {
-  const { etag } = await api.requestWithHeaders("get", "/api/v1/content/entries/{id}", { path: { id } });
+/** Renames an organization unit with the version just read; `false` when someone saved first (412). */
+export async function renameUnit(id: string, name: string): Promise<boolean> {
+  const { etag } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", { path: { id } });
   try {
-    await api.patch("/api/v1/content/entries/{id}", { path: { id }, ifMatch: etag, body: { title } });
+    await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name } });
     return true;
   } catch (error) {
     if (error instanceof AutoxideError && error.code === "precondition_failed") return false;
@@ -498,34 +475,20 @@ export async function renameEntry(id: string, title: string): Promise<boolean> {
   }
 }
 
-/** Uploads a picture, makes it public and returns its full URL. */
-export async function uploadPicture(file: File, alt: string) {
+/** Uploads a file (retried safely with one idempotency key). */
+export async function uploadFile(file: File) {
   const key = crypto.randomUUID();
-  const uploaded = await withRetry(() =>
-    api.post("/api/v1/media", { query: { name: file.name }, body: file, idempotencyKey: key }),
+  return await withRetry(() =>
+    api.post("/api/v1/files", { query: { name: file.name }, body: file, idempotencyKey: key }),
   );
-  const { etag } = await api.requestWithHeaders("get", "/api/v1/media/{id}", { path: { id: uploaded.id } });
-  const media = await api.patch("/api/v1/media/{id}", {
-    path: { id: uploaded.id },
-    ifMatch: etag,
-    body: { visibility: "public", alt },
-  });
-  return { id: media.id, src: mediaUrl(media.url) };
 }
 
-/** Media URLs are relative to the server. */
-export const mediaUrl = (url: string) => new URL(url, API_URL).href;
-
-/** What to show at an address of the website. */
-export async function page(path: string, locale: (typeof LOCALES)[number]) {
-  const answer = await publicApi.get("/api/v1/content/public/resolve", { query: { locale, path } });
-  switch (answer.type) {
-    case "entry":
-      return { kind: "entry" as const, entry: answer.entry };
-    case "redirect":
-      return { kind: "redirect" as const, to: answer.location, status: answer.status };
-    default:
-      return { kind: "gone" as const };
-  }
+/** A blob URL of a file, for an `<img>` or a download link; revoke it with `URL.revokeObjectURL`. */
+export async function fileUrl(id: string) {
+  const answer = await fetch(`${API_URL}/api/v1/files/${id}/content`, {
+    headers: access ? { Authorization: `Bearer ${access}` } : {},
+  });
+  if (!answer.ok) throw new Error(`download failed: ${answer.status}`);
+  return URL.createObjectURL(await answer.blob());
 }
 ```

@@ -91,7 +91,7 @@ muốn tự chọn mật khẩu thì đưa nó vào standard input và thêm `--
 cargo run -p autoxide -- user create --email you@example.com --name "Your Name" --admin
 ```
 
-Nhập dữ liệu tham chiếu đi kèm máy chủ. Các bước này không đổi dữ liệu của bạn, và chạy
+Nhập dữ liệu tham chiếu đi kèm máy chủ. Bước này không đổi dữ liệu của bạn, và chạy
 lại thì không đổi gì:
 
 ```bash
@@ -99,14 +99,6 @@ lại thì không đổi gì:
 # Không có gì tự nhập thay bạn: chạy một lần cho mỗi bản cài, và chạy lại khi bản cập nhật
 # mang danh mục mới hơn (`doctor` sẽ nhắc). Xem docs/ADDRESS.vi.md.
 cargo run -p autoxide -- task address.import
-
-# Gói dữ liệu thuế (thuế suất, quy tắc khấu trừ). Máy chủ đang chạy tự nhập trong vòng
-# một giờ; chạy lệnh này để có ngay. Xem docs/TAX.vi.md.
-cargo run -p autoxide -- task tax.import_pack
-
-# Giới hạn pháp lý về khuyến mãi (Việt Nam). Thiếu nó thì không bật được khuyến mãi
-# (`doctor` sẽ cảnh báo). Xem docs/PROMOTIONS.vi.md.
-cargo run -p autoxide -- task promotions.load_legal_data
 ```
 
 Kiểm bản cài đặt. `doctor` đi qua cấu hình, database, migration, khoá ký, nơi lưu file,

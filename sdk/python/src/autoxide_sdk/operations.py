@@ -4687,24 +4687,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/tenants/{id}/move', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def kernel_parse_list_filters(
-        self,
-        *,
-        body: ParseRequest,
-        idempotency_key: str | None = None,
-    ) -> ParsedFilters:
-        """`POST /api/v1/kernel/filters/parse`: Turn a sentence into the filters of a list.
-
-        Any signed-in user. An AI model proposes query parameters for the list `resource`; each one is
-        checked against the list's filter schema (`x-autoxide-filters`), and what is not valid is
-        returned in `ignored`. Nothing is run: call the list endpoint with `params`, where your
-        permissions apply as usual. Needs the `ai` module; its daily token limit applies.
-        """
-        return cast(
-            'ParsedFilters',
-            self._call('post', '/api/v1/kernel/filters/parse', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_promote_sandbox(
         self,
         id: str,
