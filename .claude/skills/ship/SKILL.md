@@ -15,7 +15,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   - `off`: gate chạy fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
-- Tới 1.0: trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
+- Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
   `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres` (máy cloud có sẵn, xem `docs/CLOUD-SESSIONS.md`).
 - Đổi cấu hình hay API: `cargo xtask regen` sinh lại `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`, SDK.
 - Lệnh cargo gõ tay: `export CARGO_INCREMENTAL=0` (như gate; cache incremental tốn thêm ~11 GB).

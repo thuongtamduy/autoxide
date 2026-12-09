@@ -4,7 +4,7 @@ Do not edit `CHANGELOG.md` in a pull request. Add a file here instead, so that p
 written in parallel never conflict on the same lines.
 
 - **Name:** `<name>.<section>.md`. `<name>` is lowercase letters, digits and `-` (the branch or
-  the task, e.g. `step45-checkout`); `<section>` is one of `added`, `changed`, `deprecated`,
+  the task, e.g. `notes-sharing`); `<section>` is one of `added`, `changed`, `deprecated`,
   `removed`, `fixed`, `security` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)), or `upgrade`
   ("Upgrade notes", printed first): what an operator must do when upgrading to the release — a manual step
   `autoxide upgrade` asks to confirm with `--confirm <id>`, a contract migration that `rollback --to` cannot revert,
@@ -13,8 +13,8 @@ written in parallel never conflict on the same lines.
   A continuation line is indented by two spaces. No headings: the file name picks the section.
 
 ```markdown
-- Module `orders`: checkout reserves stock, promotions and the payment in one saga; an expired
-  order releases all three.
+- Module `notes`: a note can be shared with another user as `viewer` or `editor`; sharing a note
+  needs `notes.share`.
 ```
 
 `cargo xtask check` (part of `./gate.sh`) rejects a bad name or content. At release time

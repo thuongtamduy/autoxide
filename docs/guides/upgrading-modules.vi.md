@@ -11,9 +11,9 @@ English: [`upgrading-modules.md`](upgrading-modules.md).
 Module của bạn biên dịch theo **hợp đồng module**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide` và
 `api` của các module core và official ([`docs/COMPATIBILITY.vi.md`](../COMPATIBILITY.vi.md)).
 
-- **Trước 1.0**, thay đổi phá vỡ chỉ đến trong bản minor (`0.1` → `0.2`), không bao giờ trong bản patch. Mỗi
-  thay đổi đều có trong changelog.
-- **Từ 1.0**, chỉ đến trong bản major, và item sắp bỏ được đánh `#[deprecated]` ít nhất một bản minor trước — cảnh
+- **Khi phiên bản còn `0.x`**, hợp đồng có thể phá vỡ ở bất kỳ bản nào ([`docs/COMPATIBILITY.vi.md`](../COMPATIBILITY.vi.md#phiên-bản-0x)).
+  Mỗi chỗ phá vỡ đều có trong changelog.
+- **Từ phiên bản chính ổn định đầu tiên (`1.x`)**, phá vỡ chỉ đến trong bản major, và item sắp bỏ được đánh `#[deprecated]` ít nhất một bản minor trước — cảnh
   báo của trình biên dịch nêu thứ thay thế.
 - **Tầng thử nghiệm** (`autoxide_kernel::unstable::…`, Cargo feature `unstable`) có thể đổi ở bất kỳ bản minor
   nào. Module của bạn bật feature đó thì đọc cả các dòng changelog về nó.
@@ -83,6 +83,6 @@ tương thích:
 - **Thêm method bắt buộc cho trait**: cho nó thân mặc định.
 - **Kiểu sẽ còn lớn thêm**: đánh `#[non_exhaustive]` ngay khi tạo.
 
-Trước 1.0 thay đổi phá vỡ vẫn được ra trong bản minor; ghi nó vào một mục `changelog.d` để bước 1 của hướng dẫn này
+Khi phiên bản còn `0.x`, thay đổi phá vỡ được ra ở bất kỳ bản nào; ghi nó vào một mục `changelog.d` để bước 1 của hướng dẫn này
 có dòng mà đọc. Chạy phép kiểm trên máy: `cargo xtask semver --changed origin/main` (cần `cargo-semver-checks`, lệnh
 in cách cài khi thiếu; nó build cả bản cũ nên mất một lúc).

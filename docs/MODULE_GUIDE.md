@@ -479,9 +479,9 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Breaking change: add a new endpoint and declare the old one in `Manifest::deprecations`.
   The gate (`cargo xtask api-diff`) compares `docs/openapi.json` with the last release and
-  names each breaking change and the way to do it right. Before 1.0 it only reports them (a
-  breaking change is allowed, described in a `changelog.d/<name>.upgrade.md` fragment); from
-  1.0 it refuses them — the switch follows the workspace version, nobody turns it on by hand.
+  names each breaking change and the way to do it right. While the version is `0.x` it only reports
+  them (a breaking change is allowed, listed in a `changelog.d` fragment); from the first stable major
+  version (`1.x`) it refuses them — the switch follows the workspace version, nobody turns it on by hand.
 - MCP tools are a contract too, kept in `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). For a breaking change add
   a new tool (e.g. `create_note_v2`) and declare the old one with
@@ -938,19 +938,17 @@ Two kinds of libraries:
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
-`crates/cli/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
+`crates/cli/wrapped-libraries.txt`. Some kernel items still show a wrapped library's type
 (the old `Database::read()`, `StartContext::routes`, the `http` types of the test kit…) while modules move
-onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
-gone from the stable API.
+onto the layers; each of them has a replacement or a plan (`xtask/stable-signatures-baseline.txt`, which only
+shrinks).
 
 Rules the core follows:
 
-- While the version is `0.x`, a breaking change to the contract comes only in a minor
-  release (`0.7` → `0.8`) and is listed under **Changed** or **Removed** in
-  `CHANGELOG.md`, with the Rust items under `### Breaking (Rust)`. A patch release (`0.8.0` →
-  `0.8.1`) never breaks the contract. A newer minimum Rust version is such a change; a new major
-  version of a wrapped library is not.
-- From `1.0` the contract follows Semantic Versioning: a breaking change comes only in a major
+- While the version is `0.x`, the contract may break in any release; every break is listed under
+  **Changed** or **Removed** in `CHANGELOG.md`, with the Rust items under `### Breaking (Rust)`. A
+  newer minimum Rust version is such a change; a new major version of a wrapped library is not.
+- From the first stable major version (`1.x`) the contract follows Semantic Versioning: a breaking change comes only in a major
   release, and `cargo semver-checks` stops a release that breaks it by accident. Only a new major
   version of a vocabulary library waits for a major release of Autoxide; a newer minimum Rust
   version comes only in a minor release, never in a patch release. The whole policy, for the HTTP

@@ -11,8 +11,8 @@ File này ghi **dùng cái gì và vì sao**. Lý do đầy đủ của từng l
 
 Một lõi backend bằng Rust **tiêu chuẩn, đầy đủ, nhanh, tối ưu, dễ phát triển, hiện
 đại, phù hợp với AI và AI agent**; dễ nâng cấp, dễ bảo trì; chạy được trên **cả
-SQLite và Postgres**; có REST + OpenAPI và MCP endpoint. Core xong (1.0) khi core và 10
-module nền xong việc còn lại, xanh trên cả hai database.
+SQLite và Postgres**; có REST + OpenAPI và MCP endpoint. Core xong khi core và 10
+module nền hoàn chỉnh từ cơ bản đến nâng cao, xanh trên cả hai database.
 
 Autoxide là nền cho một **sản phẩm mới**, **mã nguồn mở**, ai cũng dùng được, không
 gắn với một công ty hay một ngành. Repo chỉ giữ core và module nền (`auth`, `organizations`,

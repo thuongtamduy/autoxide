@@ -29,7 +29,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 ## Rules that decide most reviews
 
 1. **Both databases.** Anything that touches the database (migration, query, test) must work on SQLite and
-   PostgreSQL. Never skip a test for one of them. Until 1.0, run the tests you touch on SQLite locally and let
+   PostgreSQL. Never skip a test for one of them. Locally, run the tests you touch on SQLite and let
    CI of the `develop` → `main` pull request run them on PostgreSQL; nothing
    reaches `main` before CI is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service
@@ -42,9 +42,10 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
    `read()` may be a lagging replica: data a write depends on (`If-Match`, a state change, a job deciding it is done) is
    read with `read_latest()` or inside the write transaction (test with `TestDatabase::freeze_reads`);
    a released migration is never edited (add a new one, with `down`); new migrations implement
-   `autoxide_kernel::migration::Migration` and record steps in a `Plan` (not `MigrationTrait` / `SchemaManager`). Before 1.0 nothing is kept compatible (API,
+   `autoxide_kernel::migration::Migration` and record steps in a `Plan` (not `MigrationTrait` / `SchemaManager`). In `0.x` nothing is kept compatible (API,
    Rust contracts, unreleased migrations, setting names): `api-diff`, `semver` and `migration-safety` only warn. From
-   1.0 they block (a migration then expands now and contracts in a later release).
+   the first stable major version (`1.x`) they block (a migration then expands now and contracts in a later release).
+   The policy is in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 6. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests: return an error. One error type
    (`autoxide_kernel::error::Error`); the error `code` is stable and is also the i18n key.
 7. **Responses** have three shapes only: `Data<T>`, `Page<T>` (every list, keyset pagination) and `Problem`
@@ -53,7 +54,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
    secrets, tokens, passwords or request bodies.
 9. **Tests** for every change, in `tests/integration/` with a `mod` line in `main.rs` (no stray `tests/<name>.rs`).
    Database tests get their database from `TestDatabase::run`, apps from `TestApp::builder`.
-10. **Scope: the core and the ten foundation modules** (no planned "1.0" milestone; "before / from 1.0" in these rules is about the version number). No business modules or provider connectors in this
+10. **Scope: the core and the ten foundation modules.** No business modules or provider connectors in this
     repository; the list of modules is closed and only the maintainers add one. Work is assigned by the maintainers; the
     internal task list is not kept on `main`. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in

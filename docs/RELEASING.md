@@ -1,10 +1,10 @@
 # Phát hành một phiên bản
 
-Quy trình cho agent và chủ dự án. **Phát hành gom nhiều bước thành một bản lớn**
-: xong một bước thì chỉ merge vào `main` (gate nhanh xanh, PR merge kiểu
+Quy trình cho agent và chủ dự án. **Phát hành gom nhiều việc thành một bản lớn**
+: xong một việc thì chỉ merge vào `main` (gate nhanh xanh, PR merge kiểu
 rebase), không phát hành. Gate đầy đủ (SQLite và Postgres) chỉ bắt buộc ở bước phát hành bên dưới
 : đỏ thì sửa trên nhánh làm việc, merge bản sửa, rồi mới phát hành. Chỉ phát hành khi chủ dự án giao (qua phiên điều phối).
-Chỉ phát hành trên GitHub (chủ dự án, 09/12/2026): trang Release, file đính kèm và image `ghcr.io`. Không phát hành giữa bước, không phát hành khi mục `[Unreleased]` của `CHANGELOG.md`
+Chỉ phát hành trên GitHub (chủ dự án, 09/12/2026): trang Release, file đính kèm và image `ghcr.io`. Không phát hành giữa việc, không phát hành khi mục `[Unreleased]` của `CHANGELOG.md`
 trống sau khi gộp mảnh (bước 4).
 
 Cần quyền đẩy lên GitHub: `gh` đã đăng nhập, hoặc biến môi trường `GH_TOKEN` (token
@@ -19,14 +19,14 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
 
 - **Đánh số bắt đầu lại từ `0.0.1`** (chủ dự án, 09/12/2026): bản đầu tiên là `0.0.1`. Các bản `0.1.0`–`0.21.0` trước
   đó (tag, Release, image, gh-pages) đã bị gỡ; không có đường nâng cấp được hỗ trợ từ chúng.
-- `0.x.y` cho tới khi chủ dự án tuyên bố API ổn định (`1.0.0`).
+- `0.x.y` cho tới khi chủ dự án tuyên bố API ổn định (phiên bản chính ổn định đầu tiên, `1.x`).
 - Bản thử trước một bản major: `X.0.0-rc.N` (N từ 1), xem "Bản thử trước bản major" bên dưới. Không dùng dạng
   pre-release khác (`-beta`, `-alpha.1`…): workflow `Release` từ chối.
 - Sửa lỗi, không đổi hành vi: tăng `y` (`0.1.0` → `0.1.1`).
 - Thêm tính năng, hoặc (khi còn `0.x`) thay đổi phá vỡ ở cấu hình, CLI hay hợp đồng
   module: tăng `x` (`0.1.1` → `0.2.0`) và ghi rõ ở mục **Changed** / **Removed**.
-- API HTTP `/api/v1` không bao giờ phá vỡ: endpoint thay thế đi qua deprecation.
-- **Từ `1.0.0`** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`):
+- Khi còn `0.x`, mọi hợp đồng (kể cả HTTP API) được đổi không báo trước: [`docs/COMPATIBILITY.md`](COMPATIBILITY.md#versions-0x).
+- **Từ phiên bản chính ổn định đầu tiên (`1.x`)** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`):
   patch chỉ sửa lỗi; minor thêm, không phá vỡ; phá vỡ hợp đồng (REST, mã lỗi, cấu hình, migration, tool MCP,
   event, CLI, các đường Rust trong `xtask/stable-surface.txt` của kernel / testkit / `autoxide`) chỉ ở
   bản major. Bản minor chạm hợp đồng thì kiểm theo bảng của trang đó trước khi merge.
@@ -35,8 +35,8 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
 
 Cùng công tắc với `cargo-semver-checks` bên dưới: còn `0.x` thì api-diff chỉ in danh sách
 phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtask/api-breaking-allow.json` không bắt buộc. **Từ
-`1.0.0` gate tự chặn lại**, không cần sửa gì: phá vỡ cố ý cần dòng trong file đó kèm quyết định. Bản phát hành `1.0.0`
-(so với tag `v0.x`) và bản tăng major chỉ báo.
+phiên bản chính `1` trở lên gate tự chặn**, không cần sửa gì: phá vỡ cố ý cần dòng trong file đó kèm quyết định. Bản tăng
+major (kể cả bản `1.x` đầu tiên so với tag `v0.x`) chỉ báo.
 
 **Chưa có tag phát hành nào** (trước bản `0.0.1`): `cargo xtask api-diff`, `cargo xtask semver` in "no release tag
 found; nothing to compare" và xanh; `cargo xtask upgrade-test` (cả `--from previous` lẫn `--from oldest`) in
@@ -62,9 +62,9 @@ stable-signatures` chặn mục `pub` mới ngoài danh sách). Baseline là tag
 Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần sửa workflow:
 
 - **Còn `0.x`**: chỉ cảnh báo (dòng `::warning` và tóm tắt của job), job vẫn xanh; so như bản patch để mọi phá vỡ đều hiện.
-- **Từ `1.0.0`**: có phá vỡ thì `cargo xtask semver` thoát 1, job đỏ; so như bản minor (thêm mới và
+- **Từ phiên bản chính `1` trở lên**: có phá vỡ thì `cargo xtask semver` thoát 1, job đỏ; so như bản minor (thêm mới và
   `#[deprecated]` là hợp lệ). Ngoại lệ duy nhất: PR phát hành tăng major (`2.0.0` so với tag `v1.x`) chỉ báo cáo.
-- Khi phát hành `1.0.0`, chủ dự án thêm check **"Rust API compatibility (cargo-semver-checks)"** vào danh sách
+- Khi phát hành phiên bản chính ổn định đầu tiên, chủ dự án thêm check **"Rust API compatibility (cargo-semver-checks)"** vào danh sách
   check bắt buộc của nhánh `main` (Settings → Branches → branch protection; agent không có quyền đổi). Thiếu bước
   này thì job đỏ vẫn hiện trên PR nhưng không ngăn được merge.
 - Chạy tay trên máy: `cargo xtask semver` (so với tag trước), `--changed origin/main` (chỉ crate bị chạm),
@@ -76,8 +76,8 @@ Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần 
 
 Ghi cho người ngoài ở [`SECURITY.md`](../SECURITY.md#supported-versions) (+ `.vi.md`); dự án cộng đồng, không SLA.
 
-- Trước `1.0`: chỉ bản minor mới nhất được vá.
-- Từ `1.0`: bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi minor mới
+- Khi còn `0.x`: chỉ bản mới nhất được vá.
+- Từ `1.x`: bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi minor mới
   ra; khi có major mới, bản minor cuối của major trước nhận vá bảo mật **6 tháng**.
 - Vá cho dòng cũ: nhánh `release/X.Y` cắt từ tag `vX.Y.Z` mới nhất của dòng đó, cherry-pick bản sửa đã vào
   `main`, đổi `version` thành `X.Y.Z+1`, gom mảnh changelog của bản sửa vào mục `## [X.Y.Z+1]`, chạy gate đầy đủ,
@@ -136,7 +136,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    khoảng 1 giờ trên máy 4 nhân và ~5 GB đĩa — `rm -rf target/semver-checks` sau đó): nó in mục `### Breaking (Rust)`
    gồm thay đổi phá vỡ của mọi crate hợp đồng (xem "Kiểm hợp đồng Rust") so với tag trước — job `semver`
    của PR phát hành in sẵn mục này ở tóm tắt; chép vào mục `## [X.Y.Z]`. Không in gì thì không thêm mục. Còn
-   `0.x` thì chỉ báo cáo, không chặn; từ `1.0` có phá vỡ ở bản không tăng major thì không
+   `0.x` thì chỉ báo cáo, không chặn; từ `1.x` có phá vỡ ở bản không tăng major thì không
    phát hành.
 5. Commit `release: vX.Y.Z`, chạy gate (`./gate.sh`, cả SQLite lẫn Postgres) trên bản này. `cargo xtask publish-check`
    (các crate vẫn đóng gói và build được như trên crates.io, xem "Đăng gói") không cần chạy tay: job
@@ -200,13 +200,13 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
 9. `cargo clean`: mỗi lần đổi phiên bản, cargo build lại cả workspace thành một bộ file mới
    mà không xoá bộ cũ, `target/` phình thêm hàng chục GB.
 
-## Chỉ số của mỗi bản phát hành (ngưỡng cho 1.0)
+## Chỉ số của mỗi bản phát hành
 
 Mỗi bản phát hành có một bảng năm chỉ số, do workflow `Release metrics` (`.github/workflows/release-metrics.yml`, `release.yml` gọi như một job sau khi đăng bản; chạy tay cho tag đã có bằng `workflow_dispatch`) dựng, ghi vào trang tóm tắt của lần chạy và vào ghi chú bản phát hành (`scripts/release-metrics.py`). Chỉ số
-**đã đo mà không đạt** ghi "KHÔNG ĐẠT" trong bảng và báo cảnh báo (không làm đỏ workflow `Release`: bản đã đăng, đỏ cũng không rút lại được); **chưa đo** thì ghi "chưa đo" / "chờ …", không bịa số. Bản 1.0 chỉ phát hành khi
+**đã đo mà không đạt** ghi "KHÔNG ĐẠT" trong bảng và báo cảnh báo (không làm đỏ workflow `Release`: bản đã đăng, đỏ cũng không rút lại được); **chưa đo** thì ghi "chưa đo" / "chờ …", không bịa số. Bản major chỉ phát hành khi
 cả năm đều đã đo và đạt (chủ dự án duyệt lúc chốt).
 
-| Chỉ số | Ngưỡng 1.0 | Đo bằng gì | Tự động? |
+| Chỉ số | Ngưỡng | Đo bằng gì | Tự động? |
 | ------ | ---------- | ---------- | -------- |
 | Tải về → request đầu tiên | dưới 5 phút | `scripts/release-time-to-first-request.sh`: máy sạch làm đúng Quickstart của README (tải `compose.quickstart.yml` của tag, tạo `.env`, `docker compose up`, đọc mật khẩu admin, đăng nhập, `GET /auth/me`), tính giây | Có. Chỉ là **phần máy** (tải image, khởi động, một request): thời gian người đọc tài liệu không nằm ở đây |
 | Người mới xong module đầu tiên | dưới 30 phút | Hai số **riêng, không gộp** (bên dưới): người thật có bấm giờ; agent context sạch | Một phần: bảng đọc `docs/quality/first-module-timing.json`; việc đo thì làm tay mỗi bản |
@@ -236,15 +236,15 @@ Thêm một dòng vào `runs` của `docs/quality/first-module-timing.json` mỗ
 ## Bản thử trước bản major (release candidate)
 
 Bản major là cam kết dài hạn ([`docs/COMPATIBILITY.md`](COMPATIBILITY.md)), nên ra qua một hay nhiều bản thử
-`X.0.0-rc.N` trước — lần đầu là `1.0.0-rc.1`. Mở `rc.1` và lên bản chính thức đều do **chủ
-dự án quyết** (`1.0` là lúc chủ dự án tuyên bố API ổn định); agent kiểm tiêu chí bên dưới và báo khi đạt.
+`X.0.0-rc.N` trước. Mở `rc.1` và lên bản chính thức đều do **chủ
+dự án quyết** (bản major đầu tiên là lúc chủ dự án tuyên bố API ổn định); agent kiểm tiêu chí bên dưới và báo khi đạt.
 
 **Thời gian và kênh phản hồi**: giai đoạn bản thử kéo dài **2–4 tuần** (tối thiểu 14
 ngày kể từ bản thử cuối, tiêu chí 1 bên dưới; quá 4 tuần mà còn lỗi nghiêm trọng mở thì chủ dự án quyết kéo dài hay
 lùi). Người ngoài báo phản hồi ở GitHub Discussions (mục "Release candidate") hay mở issue gắn nhãn `rc-feedback`; lỗi
 nghiêm trọng gắn thêm `release-blocker`. Khi ra `rc.1`, ghi trong trang Release và README hai việc: bản thử dành cho ai
 (người muốn thử nâng cấp, người viết module ngoài repo) và phản hồi gửi đi đâu. Agent đọc mọi phản hồi mới mỗi lần
-kiểm tiêu chí; phản hồi không phải lỗi (đề xuất tính năng) ghi lại cho sau 1.0, không làm chậm bản chính thức.
+kiểm tiêu chí; phản hồi không phải lỗi (đề xuất tính năng) ghi lại cho sau bản chính thức, không làm chậm bản chính thức.
 
 **Phát hành một bản thử** — đúng các bước 1–9 ở trên, với phiên bản `X.0.0-rc.N`:
 
@@ -284,7 +284,7 @@ hay nâng cấp hỏng trên SQLite hoặc PostgreSQL; máy chủ không khởi 
 
 **Phát hành bản chính thức**: bước 1–9 với `X.0.0`. Mục `## [X.0.0]` của `CHANGELOG.md` gồm thay đổi sau bản thử cuối,
 kèm dòng đầu `Includes every change of X.0.0-rc.1 to X.0.0-rc.N, listed below.`; các mục bản thử giữ nguyên bên dưới.
-Khi ra `1.0.0`, chủ dự án thêm check **"Rust API compatibility (cargo-semver-checks)"** vào danh sách check bắt buộc
+Khi ra bản major ổn định đầu tiên, chủ dự án thêm check **"Rust API compatibility (cargo-semver-checks)"** vào danh sách check bắt buộc
 (mục "Kiểm hợp đồng Rust").
 
 ## Đăng gói (npm, PyPI, crates.io)
@@ -295,9 +295,9 @@ hành thật. Ba job độc lập, chạy song song:
 **Hiện không dùng**: chủ dự án chốt chỉ phát hành trên GitHub (09/12/2026); giữ `PUBLISH_PACKAGES` tắt. Phần dưới
 chỉ áp dụng nếu chủ dự án mở lại việc đăng gói.
 
-**Công tắc `PUBLISH_PACKAGES`**: lần đăng gói đầu tiên là bản 1.0, nên cả ba job chỉ chạy khi biến repository
+**Công tắc `PUBLISH_PACKAGES`**: đăng gói là việc chủ dự án mở, nên cả ba job chỉ chạy khi biến repository
 `PUBLISH_PACKAGES` bằng `true`. Mặc định **tắt** (chưa đặt): ba job bị bỏ qua (skipped, không đỏ), các bản 0.x và rc
-phát hành bình thường nhưng không đăng gói. Bật trước khi đẩy tag 1.0: Settings → Secrets and variables → Actions →
+phát hành bình thường nhưng không đăng gói. Bật trước khi đẩy tag đầu tiên muốn đăng: Settings → Secrets and variables → Actions →
 Variables → New repository variable `PUBLISH_PACKAGES` = `true`. Sau đó mọi tag `v*` đều đăng.
 
 | Job         | Gói                                                 | GitHub environment | Cách đăng nhập                                                    |

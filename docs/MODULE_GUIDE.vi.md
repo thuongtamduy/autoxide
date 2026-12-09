@@ -467,8 +467,8 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Thay đổi phá vỡ: thêm endpoint mới và khai endpoint cũ trong `Manifest::deprecations`.
   Gate (`cargo xtask api-diff`) so `docs/openapi.json` với bản phát hành gần nhất và nêu từng
-  thay đổi phá vỡ cùng cách làm đúng. Trước 1.0 chỉ báo (được phá vỡ, mô tả trong một file mảnh
-  `changelog.d/<tên>.upgrade.md`); từ 1.0 từ chối — công tắc theo phiên bản của workspace, không
+  thay đổi phá vỡ cùng cách làm đúng. Khi phiên bản còn `0.x` chỉ báo (được phá vỡ, ghi trong một
+  file mảnh `changelog.d`); từ phiên bản chính ổn định đầu tiên (`1.x`) từ chối — công tắc theo phiên bản của workspace, không
   ai phải bật tay.
 - Tool MCP cũng là hợp đồng, nằm ở `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). Thay đổi phá vỡ thì thêm
@@ -912,18 +912,16 @@ Hai loại thư viện:
 
 Thư viện khác (`reqwest`, `image`, `argon2`…) là việc riêng của module: module tự khai, tự nâng, và
 không để kiểu của chúng lọt ra `api`. Danh sách thư viện đã bọc nằm ở một file,
-`crates/cli/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
+`crates/cli/wrapped-libraries.txt`. Vài thứ của kernel còn lộ kiểu của thư viện đã bọc
 (`Database::read()` cũ, `StartContext::routes`, kiểu `http` của testkit…) trong lúc các module chuyển sang
-lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch, và 1.0 chỉ phát hành khi chúng đã ra khỏi phần
-công khai hạng ổn định.
+lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch (`xtask/stable-signatures-baseline.txt`, chỉ giảm).
 
 Luật core tự giữ:
 
-- Khi phiên bản còn `0.x`, thay đổi phá vỡ hợp đồng chỉ đến ở bản minor (`0.7` → `0.8`)
-  và được ghi ở mục **Changed** hoặc **Removed** của `CHANGELOG.md`, phần Rust ở mục
-  `### Breaking (Rust)`. Bản patch (`0.8.0` → `0.8.1`) không bao giờ phá vỡ hợp đồng. Phiên bản
+- Khi phiên bản còn `0.x`, hợp đồng có thể phá vỡ ở bất kỳ bản nào; mỗi chỗ phá vỡ được ghi ở mục
+  **Changed** hoặc **Removed** của `CHANGELOG.md`, phần Rust ở mục `### Breaking (Rust)`. Phiên bản
   Rust tối thiểu mới hơn là một thay đổi như vậy; thư viện đã bọc lên phiên bản lớn mới thì không.
-- Từ `1.0` hợp đồng theo Semantic Versioning: thay đổi phá vỡ chỉ đến ở bản major, và
+- Từ phiên bản chính ổn định đầu tiên (`1.x`) hợp đồng theo Semantic Versioning: thay đổi phá vỡ chỉ đến ở bản major, và
   `cargo semver-checks` chặn bản phát hành lỡ phá vỡ nó. Chỉ thư viện từ vựng lên phiên bản lớn
   mới mới phải chờ bản major của Autoxide; phiên bản Rust tối thiểu mới hơn chỉ đến ở bản minor,
   không bao giờ ở bản patch. Toàn bộ chính sách, cả cho HTTP API, ở

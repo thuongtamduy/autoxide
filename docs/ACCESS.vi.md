@@ -326,7 +326,7 @@ bằng grant thay vì `scope_on` tự đóng (rào nút của key thì module v�
 ## 6. Chưa làm (đừng dựa vào)
 
 - Mô phỏng role, "ai có quyền trên bản ghi này", báo cáo quyền không dùng, rà soát quyền định kỳ, endpoint OpenID
-  AuthZEN, `on_behalf_of` cho agent, cache quyết định quyền và số đo `access_denied_total` (đều sau 1.0).
+  AuthZEN, `on_behalf_of` cho agent, cache quyết định quyền và số đo `access_denied_total` (chưa có kế hoạch).
   `POST /api/v1/me/can` có nhưng chỉ giải thích `missing_permission`, module tắt, gói và hạn mức.
 - Header `Autoxide-View-As`, bỏ trường `secret` trong phiên xem như, thông báo cho người bị xem hay quản trị khách khi có
   yêu cầu vào hỗ trợ hoặc đăng nhập khẩn cấp (event đã có; chưa có bên nghe).
