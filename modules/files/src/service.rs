@@ -64,6 +64,8 @@ pub(crate) struct FileService {
     /// Tải thẳng lên S3 (bước 40 P4): giới hạn và bảng `files_uploads`.
     pub(crate) direct: crate::config::Direct,
     pub(crate) uploads: autoxide_kernel::unstable::upload::DirectUploads,
+    /// Upload chia phần nối lại được (`sessions.rs`).
+    pub(crate) sessions: crate::config::Sessions,
 }
 
 /// Hạn mức dung lượng lưu file của một khách (bước 35), theo byte.
@@ -88,6 +90,7 @@ impl FileService {
             entitlements: Default::default(),
             direct: crate::config::Direct::default(),
             uploads: autoxide_kernel::unstable::upload::DirectUploads::new("files"),
+            sessions: crate::config::Sessions::default(),
         }
     }
 
@@ -234,6 +237,38 @@ impl FileService {
         }
         tracing::info!(file_id = %id, "file deleted");
         Ok(())
+    }
+
+    /// Loại nội dung khai trong thân JSON (tải thẳng, upload session): chuẩn hoá và kiểm có được nhận không; sai
+    /// thì thêm lỗi của trường `content_type` vào `problems` (gom mọi lỗi báo một lần).
+    pub(crate) fn declared_type(
+        &self,
+        raw: &str,
+        problems: &mut Vec<FieldError>,
+    ) -> Option<String> {
+        match normalize_type(raw) {
+            None => {
+                problems.push(FieldError::new(
+                    "content_type",
+                    "invalid",
+                    "must be a media type like `application/pdf`",
+                ));
+                None
+            }
+            Some(kind) if !self.limits.allows(&kind) => {
+                let allowed = self.limits.allowed_types.clone().unwrap_or_default().join(", ");
+                problems.push(
+                    FieldError::new(
+                        "content_type",
+                        "not_allowed",
+                        "files of this type cannot be uploaded here; allowed types: {allowed}",
+                    )
+                    .with_param("allowed", allowed),
+                );
+                None
+            }
+            Some(kind) => Some(kind),
+        }
     }
 
     fn check_type(&self, content_type: Option<&str>) -> Result<String, Error> {

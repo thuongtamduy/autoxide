@@ -35,3 +35,55 @@ impl FileRow {
 pub(crate) fn storage_key(id: Uuid) -> String {
     format!("files/{id}")
 }
+
+/// Một upload session: file sẽ thành khi hoàn tất (`sessions.rs`). Khoá chính (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_upload_sessions", scope = tenant)]
+pub(crate) struct SessionRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub name: String,
+    pub content_type: String,
+    pub size: i64,
+    pub part_size: i64,
+    pub part_count: i64,
+    /// SHA-256 (hex) của cả file nếu client khai lúc bắt đầu.
+    pub sha256: Option<String>,
+    /// [`SESSION_PENDING`] hay [`SESSION_COMPLETED`].
+    pub status: String,
+    /// File đã tạo khi hoàn tất.
+    pub file_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub completed_at: Option<Timestamp>,
+}
+
+pub(crate) const SESSION_PENDING: &str = "pending";
+pub(crate) const SESSION_COMPLETED: &str = "completed";
+
+/// Một phần đã nhận của upload session. Nội dung ở khoá [`part_key`]`(session_id, id)`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_upload_parts", scope = tenant)]
+pub(crate) struct PartRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub session_id: Uuid,
+    /// Số thứ tự, từ 1.
+    pub number: i64,
+    pub size: i64,
+    pub sha256: String,
+    pub created_at: Timestamp,
+}
+
+/// Thư mục chứa các phần của phiên `session`. Ngoài `files/`: job dọn mồ côi (đối chiếu `files/<id>` với
+/// `files_file`) không đụng tới; phần của phiên do job dọn phiên xoá.
+pub(crate) fn parts_prefix(session: Uuid) -> String {
+    format!("files-parts/{session}/")
+}
+
+/// Khoá nội dung của phần `part` thuộc phiên `session`: mỗi lần gửi một khoá mới, nên gửi lại một phần không bao
+/// giờ ghi đè nội dung mà phần đã nhận (hay lệnh hoàn tất đang đọc) đang dùng.
+pub(crate) fn part_key(session: Uuid, part: Uuid) -> String {
+    format!("{}{part}", parts_prefix(session))
+}
