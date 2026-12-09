@@ -344,23 +344,23 @@ async fn lenh_khong_permission_do_chinh_chu_duyet() {
 // Lệnh xoá của kernel mang `x-approval`: agent gọi thì chưa có gì chạy, nhận 202
 // và yêu cầu duyệt; người gọi cùng lệnh thì chạy thẳng tới handler.
 #[tokio::test]
-async fn agent_xoa_tag_phai_cho_duyet() {
+async fn agent_xoa_ten_mien_phai_cho_duyet() {
     TestDatabase::run(async |test| {
-        let robot = Principal::new(Uuid::from_u128(1), ["kernel.tags.manage".to_owned()])
+        let robot = Principal::new(Uuid::from_u128(1), ["kernel.domains.manage".to_owned()])
             .via_api_key(Uuid::from_u128(10))
             .with_actor_kind(ActorKind::Agent);
         let app = TestApp::builder(test)
-            .user("owner", 1, &["kernel.tags.manage"])
+            .user("owner", 1, &["kernel.domains.manage"])
             .principal("robot", robot)
             .build()
             .await
             .unwrap();
-        let path = format!("/api/v1/kernel/tags/{}", Uuid::now_v7());
+        let path = format!("/api/v1/kernel/domains/{}", Uuid::now_v7());
         let agent = app.delete(&path).token("robot").send().await.unwrap();
         assert_eq!(agent.status_code(), StatusCode::ACCEPTED);
         let body = agent.json();
         assert_eq!(body["data"]["status"], "pending", "{body}");
-        assert_eq!(body["data"]["permissions"], json!(["kernel.tags.manage"]));
+        assert_eq!(body["data"]["permissions"], json!(["kernel.domains.manage"]));
         let person = app.delete(&path).token("owner").send().await.unwrap();
         assert_ne!(person.status_code(), StatusCode::ACCEPTED);
         // Yêu cầu giữ phạm vi của agent lúc xin (để kiểm người duyệt).
@@ -375,7 +375,7 @@ async fn agent_xoa_tag_phai_cho_duyet() {
         let row = app.database().read().query_one(&select).await.unwrap().unwrap();
         let requester: Option<String> = row.try_get("", "requester").unwrap();
         let snapshot: serde_json::Value = serde_json::from_str(&requester.unwrap()).unwrap();
-        assert!(snapshot.to_string().contains("kernel.tags.manage"), "{snapshot}");
+        assert!(snapshot.to_string().contains("kernel.domains.manage"), "{snapshot}");
     })
     .await
     .unwrap();
@@ -387,18 +387,18 @@ async fn agent_xoa_tag_phai_cho_duyet() {
 async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
     TestDatabase::run(async |test| {
         let agent = |key: u128| {
-            Principal::new(Uuid::from_u128(1), ["kernel.tags.manage".to_owned()])
+            Principal::new(Uuid::from_u128(1), ["kernel.domains.manage".to_owned()])
                 .via_api_key(Uuid::from_u128(key))
                 .with_actor_kind(ActorKind::Agent)
         };
         let app = TestApp::builder(test)
-            .user("owner", 1, &["kernel.tags.manage"])
+            .user("owner", 1, &["kernel.domains.manage"])
             .principal("robot", agent(10))
             .principal("other_key", agent(11))
             .build()
             .await
             .unwrap();
-        let path = format!("/api/v1/kernel/tags/{}", Uuid::now_v7());
+        let path = format!("/api/v1/kernel/domains/{}", Uuid::now_v7());
         let asked = app.delete(&path).token("robot").send().await.unwrap();
         assert_eq!(asked.status_code(), StatusCode::ACCEPTED);
         let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();

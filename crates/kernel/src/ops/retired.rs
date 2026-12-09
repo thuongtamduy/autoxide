@@ -210,12 +210,18 @@ const CUSTOM_FIELD_INDEXES: [(&str, &[&str]); 2] = [
 ];
 
 /// Drops the tables and columns of the removed kernel features (tenant level, every data database). `down`
-/// recreates them empty, as the migrations that created them left them.
+/// recreates them empty, as the migrations that created them left them — so it is irreversible: an earlier
+/// release rolled back onto it would start the gap-free sequences over and number twice.
 pub(crate) struct DropRetiredTables;
 
 impl Migration for DropRetiredTables {
     fn name(&self) -> &'static str {
-        "k0003_drop_retired_tables"
+        "k0013_drop_retired_tables"
+    }
+
+    // `autoxide rollback` không đi qua: dữ liệu đã xoá không về; phải khôi phục bản sao lưu trước lần nâng cấp.
+    fn irreversible(&self) -> bool {
+        true
     }
 
     fn up(&self, plan: &mut Plan) {

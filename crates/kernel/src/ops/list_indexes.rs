@@ -40,8 +40,8 @@ impl crate::migration::Migration for AddListIndexes {
 
 /// Indexes for the kernel lists paged in cluster 3: `GET /jobs` without a filter or by
 /// `kind` (by `requested_by` and by `status` already have theirs), and `GET /custom-fields` by `position` with
-/// or without `target`, and `GET /approvals?status=…`. No older index is a prefix of a new one, so none is
-/// dropped.
+/// or without `target` (custom fields were removed since; `DropRetiredTables` drops their table), and
+/// `GET /approvals?status=…`. No older index is a prefix of a new one, so none is dropped.
 pub(crate) struct AddListIndexesKernel;
 
 /// `(table, index name, columns)` added.

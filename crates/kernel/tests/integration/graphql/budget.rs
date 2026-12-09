@@ -186,6 +186,7 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
         let app = TestApp::builder(test)
             .user("ann", 1, &[])
             .setting("AUTOXIDE_GRAPHQL_MAX_BODY_BYTES", "262144")
+            .module(super::labels::Labels::new())
             .build()
             .await
             .unwrap();
@@ -275,7 +276,7 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
         let answer = graphql(
             &app,
             "ann",
-            &format!("mutation {{ kernel_create_tag(input: {{name: \"{text}\"}}) {{ id }} }}"),
+            &format!("mutation {{ label_create_label(input: {{name: \"{text}\"}}) {{ id }} }}"),
             json!({}),
         )
         .await;

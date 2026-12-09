@@ -35,13 +35,13 @@ async fn migrate_placement_bang_api() {
             .build()
             .await
             .unwrap();
-        // Làm placement của `solo` chậm một migration: xoá bảng và dòng lịch sử của nó.
+        // Làm placement của `solo` chậm một migration: xoá index và dòng lịch sử của nó.
         let solo = app.tenant("solo").await.unwrap();
         let write = solo.database().write();
         let backend = write.get_database_backend();
         for sql in [
-            "DROP TABLE kernel_sequences",
-            "DELETE FROM kernel_migrations WHERE version = 'm0016_create_sequences'",
+            "DROP INDEX kernel_job_runs_finished_sweep_idx",
+            "DELETE FROM kernel_migrations WHERE version = 'k0012_job_run_finished_index'",
         ] {
             write
                 .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
@@ -61,7 +61,7 @@ async fn migrate_placement_bang_api() {
         assert_eq!(status, StatusCode::OK, "{dry}");
         let pending = dry["data"]["pending"].as_array().unwrap();
         assert_eq!(pending.len(), 1, "{dry}");
-        assert_eq!(pending[0]["migrations"], json!(["kernel/m0016_create_sequences"]));
+        assert_eq!(pending[0]["migrations"], json!(["kernel/k0012_job_run_finished_index"]));
         let (_, again) =
             call(&app, Method::POST, "/placements/migrations", "ops", Some(body)).await;
         assert_eq!(again["data"]["pending"], dry["data"]["pending"], "chạy thử không đổi gì");
@@ -112,11 +112,11 @@ async fn migrate_placement_bang_api() {
         assert_eq!(done["data"]["status"], "done", "{done}");
         assert_eq!(
             done["data"]["applied"][0]["migrations"],
-            json!(["kernel/m0016_create_sequences"])
+            json!(["kernel/k0012_job_run_finished_index"])
         );
         let (_, listed) = call(&app, Method::GET, "/placements/migrations", "ops", None).await;
         assert_eq!(listed["data"][0]["id"], id);
-        // Bảng đã có lại; chạy thử không còn gì chờ.
+        // Index đã có lại; chạy thử không còn gì chờ.
         let (_, dry) = call(
             &app,
             Method::POST,
@@ -157,13 +157,14 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
             .build()
             .await
             .unwrap();
-        // alpha: chỉ xoá dòng lịch sử — chạy lại migration thì bảng đã có, hỏng. beta: thiếu thật.
+        // alpha: chỉ xoá dòng lịch sử — chạy lại migration thì index đã có, hỏng. beta: thiếu thật.
         let alpha = app.tenant("alpha").await.unwrap();
         let beta = app.tenant("beta").await.unwrap();
-        let forget = "DELETE FROM kernel_migrations WHERE version = 'm0016_create_sequences'";
-        for (tenant, sqls) in
-            [(&alpha, vec![forget]), (&beta, vec!["DROP TABLE kernel_sequences", forget])]
-        {
+        let forget = "DELETE FROM kernel_migrations WHERE version = 'k0012_job_run_finished_index'";
+        for (tenant, sqls) in [
+            (&alpha, vec![forget]),
+            (&beta, vec!["DROP INDEX kernel_job_runs_finished_sweep_idx", forget]),
+        ] {
             let write = tenant.database().write();
             let backend = write.get_database_backend();
             for sql in sqls {
@@ -190,7 +191,7 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
         assert_eq!(done["data"]["status"], "failed", "{done}");
         let applied = done["data"]["applied"].as_array().unwrap();
         assert_eq!(applied.len(), 1, "{done}");
-        assert_eq!(applied[0]["migrations"], json!(["kernel/m0016_create_sequences"]));
+        assert_eq!(applied[0]["migrations"], json!(["kernel/k0012_job_run_finished_index"]));
         let error = done["data"]["error"].as_str().unwrap();
         assert!(error.contains("placement `alpha"), "{error}");
         assert!(!error.contains(applied[0]["placement"].as_str().unwrap()), "{error}");
@@ -212,8 +213,8 @@ async fn job_api_va_lenh_cung_luc_va_luot_bo_do() {
             .await
             .unwrap();
         let forget = [
-            "DROP TABLE kernel_sequences",
-            "DELETE FROM kernel_migrations WHERE version = 'm0016_create_sequences'",
+            "DROP INDEX kernel_job_runs_finished_sweep_idx",
+            "DELETE FROM kernel_migrations WHERE version = 'k0012_job_run_finished_index'",
         ];
         for slug in ["alpha", "beta"] {
             let tenant = app.tenant(slug).await.unwrap();

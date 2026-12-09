@@ -101,51 +101,8 @@ pub async fn track<C: crate::db::Executor>(
     Ok(())
 }
 
-/// The progress of job `id` (called by the module's job while it runs): `done` out of `total`.
-pub async fn progress<C: crate::db::Executor>(
-    connection: &C,
-    id: Uuid,
-    done: u64,
-    total: u64,
-) -> Result<(), Error> {
-    let connection = &crate::db::Via::of(connection);
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(
-            Alias::new("progress_done"),
-            <i64 as TryFrom<u64>>::try_from(done).unwrap_or(i64::MAX),
-        )
-        .value(
-            Alias::new("progress_total"),
-            <i64 as TryFrom<u64>>::try_from(total).unwrap_or(i64::MAX),
-        )
-        .value(Alias::new("status"), "running")
-        .value(Alias::new("updated_at"), crate::job::queue::now())
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
-}
-
-/// The result of job `id` (JSON, e.g. row count, per-record results), called by the module's job.
-pub async fn set_result<C: crate::db::Executor>(
-    connection: &C,
-    id: Uuid,
-    result: &Value,
-) -> Result<(), Error> {
-    let connection = &crate::db::Via::of(connection);
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("result"), serde_json::to_string(result).map_err(Error::internal)?)
-        .value(Alias::new("updated_at"), crate::job::queue::now())
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
-}
-
 /// Event: a user-tracked job finished or failed permanently (step 51 P15/P16) - the notifications module
-/// notifies the requester ("the export is done").
+/// notifies the requester ("the import is done").
 pub(crate) const JOB_FINISHED: EventInfo =
     EventInfo::of::<JobFinished>("A background job someone asked for finished or failed for good.");
 
@@ -154,7 +111,7 @@ pub(crate) const JOB_FINISHED: EventInfo =
 struct JobFinished {
     job_id: Uuid,
     kind: String,
-    /// The English sentence of the job, e.g. "CSV export of content-entries".
+    /// The English sentence of the job, e.g. "Import of the contacts file".
     label: String,
     /// `succeeded` or `failed`.
     status: String,
@@ -316,7 +273,7 @@ pub(crate) fn routes(state: JobsState) -> OpenApiRouter {
 
 /// List background jobs.
 ///
-/// Any signed-in user sees the jobs they started (exports, bulk changes…); with
+/// Any signed-in user sees the jobs they started (imports, rebuilds…); with
 /// `kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged
 /// with `limit` / `cursor`.
 #[utoipa::path(

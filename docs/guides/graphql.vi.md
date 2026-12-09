@@ -19,7 +19,7 @@ Toàn bộ schema ở [`docs/schema.graphql`](../schema.graphql); client GraphQL
 
 ```bash
 curl -sS "$API/api/v1/graphql" -H "Authorization: Bearer $TOKEN" \
-  --json '{"query":"{ kernel_list_tags(first: 20) { nodes { id name } pageInfo { hasNextPage endCursor } } }"}'
+  --json '{"query":"{ organizations_list_unit_groups(first: 20) { nodes { id name } pageInfo { hasNextPage endCursor } } }"}'
 ```
 
 Gửi cùng thông tin đăng nhập như REST (`Authorization: Bearer …`, header `autoxide-tenant` nếu bạn dùng). Endpoint tự nó không đòi đăng nhập; mỗi field kiểm đúng những gì endpoint REST của nó kiểm.
@@ -28,7 +28,7 @@ Gửi cùng thông tin đăng nhập như REST (`Authorization: Bearer …`, hea
 
 ```bash
 curl -sS "$API/api/v1/graphql" -H "Authorization: Bearer $TOKEN" \
-  --json '{"query":"mutation($key: String) { kernel_create_tag(input: {name: \"Urgent\"}, idempotency_key: $key) { id name } }","variables":{"key":"'"$(uuidgen)"'"}}'
+  --json '{"query":"mutation($key: String) { organizations_create_unit_group(input: {name: \"North\"}, idempotency_key: $key) { id name } }","variables":{"key":"'"$(uuidgen)"'"}}'
 ```
 
 Mỗi mutation một `idempotency_key` riêng và giữ lại: gửi lại cùng mutation với cùng key thì nhận đúng kết quả lần đầu, không làm hai lần ([Gọi lại an toàn](retries.vi.md)). Các field mutation chạy lần lượt theo thứ tự bạn viết.
@@ -39,11 +39,11 @@ Field lỗi thành `null` và có một mục trong `errors`. `extensions.code` 
 
 ```json
 {
-  "data": { "kernel_create_tag": null },
+  "data": { "organizations_create_unit_group": null },
   "errors": [
     {
-      "message": "You do not have permission `kernel.tags.manage`.",
-      "path": ["kernel_create_tag"],
+      "message": "You do not have permission `organizations.groups.manage`.",
+      "path": ["organizations_create_unit_group"],
       "extensions": { "code": "permission_denied", "status": 403 }
     }
   ]

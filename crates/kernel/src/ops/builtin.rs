@@ -81,10 +81,8 @@ pub(crate) struct KernelModule {
     migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
     /// `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS`.
     export_days: i64,
-    /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find, summary, setup, resolve).
+    /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find).
     source_timeout: std::time::Duration,
-    /// The kernel's job queue (list export); available after `start`.
-    jobs: Option<crate::job::JobQueue>,
     /// Event stream settings (step 40 P5); filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
     /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
@@ -144,7 +142,6 @@ impl KernelModule {
             migration_runs: None,
             export_days: 30,
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
-            jobs: None,
             stream_config: Default::default(),
             graphql: Default::default(),
             stream: None,
@@ -386,7 +383,6 @@ impl Module for KernelModule {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        self.jobs = Some(context.jobs());
         self.resources = Some((context.resources(), context.permissions().clone()));
         self.database = Some(context.database().clone());
         self.translations = context.translations().clone();

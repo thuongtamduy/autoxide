@@ -91,6 +91,7 @@ mod rate_limit_shared;
 mod records_scope;
 mod relocation;
 mod request_log;
+mod sandbox_partners;
 mod sandbox_role;
 mod seal;
 mod search_index;

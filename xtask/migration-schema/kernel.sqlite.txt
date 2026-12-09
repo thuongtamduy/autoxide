@@ -1197,7 +1197,7 @@
     index kernel_job_runs_requester_idx (tenant_id, requested_by, id)
     index kernel_job_runs_status_idx (tenant_id, status, id)
 
-## k0003_drop_retired_tables
+## k0013_drop_retired_tables
 ~ table kernel_job_runs
     column id uuid_text NOT NULL
     column tenant_id uuid_text NOT NULL

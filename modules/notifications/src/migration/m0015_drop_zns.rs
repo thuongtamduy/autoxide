@@ -6,7 +6,8 @@
 //! - Xoá tuỳ chọn nhận và mẫu khách tự soạn (nháp, bản đã xuất bản, bản đang dùng) của kênh `zns`.
 //! - Bỏ cột `zns_template_id` của bản nháp và bản đã xuất bản.
 //!
-//! `down` thêm lại cột (rỗng); dữ liệu đã bỏ thì không quay lại.
+//! `down` thêm lại cột (rỗng); dữ liệu đã bỏ thì không quay lại, nên migration đánh dấu không lùi được
+//! (`irreversible`).
 
 use autoxide_kernel::migration::{Alter, Plan, schema};
 
@@ -21,6 +22,11 @@ const LIVE: &str = "notifications_template_live";
 impl autoxide_kernel::migration::Migration for Migration {
     fn name(&self) -> &'static str {
         "m0015_drop_zns"
+    }
+
+    // `autoxide rollback` không đi qua: tuỳ chọn và mẫu ZNS đã xoá không về; phải khôi phục bản sao lưu.
+    fn irreversible(&self) -> bool {
+        true
     }
 
     fn up(&self, plan: &mut Plan) {
