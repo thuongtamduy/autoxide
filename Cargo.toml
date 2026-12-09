@@ -67,7 +67,7 @@ axum = { version = "0.8", features = ["ws"] }
 # Bộ khớp route của axum, cùng bản lớn với bản axum dùng (cargo gộp về một bản): kernel hỏi nó trước khi ghép router
 # để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
 # Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.
-matchit = "0.8"
+matchit = "0.9"
 # Hằng `O_NONBLOCK` đúng cho từng hệ điều hành (restore mở file backup không chặn, để FIFO bị tráo vào không treo).
 libc = "0.2"
 # Bộ cấp phát bộ nhớ của binary `autoxide` (không của kernel hay module): jemalloc ít tranh lock giữa các thread
