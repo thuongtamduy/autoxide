@@ -122,7 +122,6 @@ pub(crate) struct DraftResponse {
     body_text: String,
     body_html: Option<String>,
     short: String,
-    zns_template_id: Option<String>,
     updated_at: Timestamp,
 }
 
@@ -136,7 +135,6 @@ impl From<TemplateDraft> for DraftResponse {
             body_text: row.body_text,
             body_html: row.body_html,
             short: row.short,
-            zns_template_id: row.zns_template_id,
             updated_at: row.updated_at,
         }
     }
@@ -159,11 +157,9 @@ pub(crate) struct DraftRequest {
     /// HTML of the email body (`email` only), placed in the branded mail layout; omitted → made
     /// from `body_text`.
     pub body_html: Option<String>,
-    /// Short text for SMS, ZNS and push. Required on `sms`, `zns`, `web_push`, `mobile_push`.
+    /// Short text for SMS and push. Required on `sms`, `web_push`, `mobile_push`.
     #[serde(default)]
     pub short: String,
-    /// Approved Zalo ZNS template id (channel `zns`).
-    pub zns_template_id: Option<String>,
 }
 
 impl From<DraftRequest> for Content {
@@ -173,7 +169,6 @@ impl From<DraftRequest> for Content {
             body_text: input.body_text,
             body_html: input.body_html,
             short: input.short,
-            zns_template_id: input.zns_template_id,
         }
     }
 }
@@ -293,7 +288,6 @@ pub(crate) struct VersionResponse {
     body_text: String,
     body_html: Option<String>,
     short: String,
-    zns_template_id: Option<String>,
     published_at: Timestamp,
 }
 
@@ -308,7 +302,6 @@ pub(crate) fn describe_version(row: TemplateVersion, live: Option<i32>) -> Versi
         body_text: row.body_text,
         body_html: row.body_html,
         short: row.short,
-        zns_template_id: row.zns_template_id,
         published_at: row.published_at,
     }
 }

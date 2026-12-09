@@ -25,8 +25,6 @@ pub(crate) mod config;
 mod current;
 pub(crate) mod directory;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-pub(crate) mod distribution;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod domains;
 pub(crate) mod dormant_seeds;
 pub(crate) mod erasure;

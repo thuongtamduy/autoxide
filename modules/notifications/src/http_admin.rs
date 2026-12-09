@@ -150,13 +150,14 @@ pub(crate) struct MessageResponse {
     locale: String,
     /// `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
     /// sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
-    /// stopped sending advertising).
+    /// stopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).
     status: String,
-    /// Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.
+    /// Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and
+    /// `channel_removed`); empty otherwise.
     skip_reason: String,
     attempts: i32,
     provider_reference: Option<String>,
-    /// Why it failed (error code of the provider, `zns_template_missing`…).
+    /// Why it failed (error code of the provider…).
     error_code: Option<String>,
     dedupe_key: String,
     created_at: Timestamp,

@@ -9,7 +9,7 @@
   "field:must be 1 to 64 characters": "phải dài 1 đến 64 ký tự",
   "field:must be 1 to {max} characters": "phải dài 1 đến {max} ký tự",
   "field:must be `draft`, `published` or `version` (with `version`)": "phải là `draft`, `published` hoặc `version` (kèm `version`)",
-  "field:must be `email`, `sms`, `zns`, `web_push`, `in_app` or `mobile_push`": "phải là `email`, `sms`, `zns`, `web_push`, `in_app` hoặc `mobile_push`",
+  "field:must be `email`, `sms`, `web_push`, `in_app` or `mobile_push`": "phải là `email`, `sms`, `web_push`, `in_app` hoặc `mobile_push`",
   "field:must be `en` or `vi`": "phải là `en` hay `vi`",
   "field:must be `inbox`, `done`, `saved` or `all`": "phải là `inbox`, `done`, `saved` hoặc `all`",
   "field:must be `ios` or `android`": "phải là `ios` hoặc `android`",

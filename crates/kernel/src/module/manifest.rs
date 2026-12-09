@@ -72,8 +72,6 @@ pub struct Manifest {
     pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) navigation: Navigation,
-    pub(crate) reason_lists: Vec<crate::ops::reasons::ReasonList>,
-    pub(crate) overridable_texts: Vec<crate::ops::texts::OverridableText>,
     pub(crate) relocation: crate::tenancy::Relocation,
     pub(crate) unstable: UnstableManifest,
 }
@@ -113,8 +111,6 @@ impl Manifest {
             graphql: Vec::new(),
             translations: Vec::new(),
             navigation: Navigation::default(),
-            reason_lists: Vec::new(),
-            overridable_texts: Vec::new(),
             relocation: crate::tenancy::Relocation::inferred(),
             unstable: UnstableManifest::default(),
         }
@@ -182,12 +178,6 @@ impl Manifest {
     /// The declared translations: `(language, JSON content)`.
     pub fn declared_translations(&self) -> &[(&'static str, &'static str)] {
         &self.translations
-    }
-
-    /// The declared report fact sources (experimental tier).
-    #[cfg(feature = "unstable")]
-    pub fn declared_facts(&self) -> &[crate::report::FactSource] {
-        &self.unstable.facts
     }
 
     /// The module's tier (step 70 P3): `Official` (default) runs when the installer chooses nothing;
@@ -438,27 +428,6 @@ impl Manifest {
         self
     }
 
-    /// Reason lists (step 51 P18), named `<module>.<action>`. Experimental: needs the feature `unstable`.
-    #[cfg(feature = "unstable")]
-    pub fn reason_lists(
-        mut self,
-        lists: impl IntoIterator<Item = crate::ops::reasons::ReasonList>,
-    ) -> Self {
-        self.reason_lists.extend(lists);
-        self
-    }
-
-    /// Tenant-customizable texts (step 51 P21), keyed `<module>.<…>`. Experimental: needs the feature
-    /// `unstable`.
-    #[cfg(feature = "unstable")]
-    pub fn overridable_texts(
-        mut self,
-        texts: impl IntoIterator<Item = crate::ops::texts::OverridableText>,
-    ) -> Self {
-        self.overridable_texts.extend(texts);
-        self
-    }
-
     /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
     /// Without it the policy is inferred from the columns.
     #[autoxide_macros::unstable_pub]
@@ -489,67 +458,12 @@ impl std::fmt::Debug for Manifest {
 /// The experimental part of a [`Manifest`]: concepts whose shape may still change in a minor release.
 #[derive(Clone, Default)]
 pub struct UnstableManifest {
-    pub(crate) custom_field_targets: Vec<crate::ops::custom_fields::CustomFieldTarget>,
-    pub(crate) facts: Vec<crate::report::FactSource>,
-    pub(crate) analytics_events: Vec<crate::analytics::AnalyticsEvent>,
-    pub(crate) funnels: Vec<crate::analytics::Funnel>,
-    pub(crate) automation_templates: Vec<crate::automation::AutomationTemplate>,
-    pub(crate) promotable: Vec<crate::tenancy::sandbox::Promotable>,
     pub(crate) sync_resources: Vec<crate::sync::SyncResource>,
-    pub(crate) blocks: Vec<crate::blocks::BlockType>,
 }
 
 // Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
 #[cfg(feature = "unstable")]
 impl UnstableManifest {
-    /// Record kinds that accept custom fields (step 51 P19).
-    pub fn custom_field_targets(
-        mut self,
-        targets: impl IntoIterator<Item = crate::ops::custom_fields::CustomFieldTarget>,
-    ) -> Self {
-        self.custom_field_targets.extend(targets);
-        self
-    }
-
-    /// Report figures the module's own events produce (step 38).
-    pub fn facts(mut self, facts: impl IntoIterator<Item = crate::report::FactSource>) -> Self {
-        self.facts.extend(facts);
-        self
-    }
-
-    /// Web analytics event kinds (step 57).
-    pub fn analytics_events(
-        mut self,
-        events: impl IntoIterator<Item = crate::analytics::AnalyticsEvent>,
-    ) -> Self {
-        self.analytics_events.extend(events);
-        self
-    }
-
-    /// Funnels whose steps are declared analytics event kinds (step 57).
-    pub fn funnels(mut self, funnels: impl IntoIterator<Item = crate::analytics::Funnel>) -> Self {
-        self.funnels.extend(funnels);
-        self
-    }
-
-    /// Built-in automation rule templates, id `<module>.<name>` (step 58).
-    pub fn automation_templates(
-        mut self,
-        templates: impl IntoIterator<Item = crate::automation::AutomationTemplate>,
-    ) -> Self {
-        self.automation_templates.extend(templates);
-        self
-    }
-
-    /// Record kinds that can be pushed from a sandbox to the real tenant as drafts (step 38).
-    pub fn promotable(
-        mut self,
-        kinds: impl IntoIterator<Item = crate::tenancy::sandbox::Promotable>,
-    ) -> Self {
-        self.promotable.extend(kinds);
-        self
-    }
-
     /// Record kinds an offline app can sync (step 69 P2): the module adds `sync::changes_migration` to its
     /// migrations and records changes with the `SyncLog` in the write transaction.
     pub fn sync_resources(
@@ -557,12 +471,6 @@ impl UnstableManifest {
         resources: impl IntoIterator<Item = crate::sync::SyncResource>,
     ) -> Self {
         self.sync_resources.extend(resources);
-        self
-    }
-
-    /// Blocks for block-built pages (step 67); a block with data attaches it at start.
-    pub fn blocks(mut self, blocks: impl IntoIterator<Item = crate::blocks::BlockType>) -> Self {
-        self.blocks.extend(blocks);
         self
     }
 }

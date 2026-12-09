@@ -63,38 +63,14 @@ pub(crate) struct ModuleCatalog {
     finders: crate::ops::find::FinderSources,
     /// Registry of search-suggestion sources for the website.
     suggestions: crate::ops::suggest::SuggestSources,
-    /// Registry of summary metrics (step 51 P4).
-    metrics: crate::ops::summary::SummaryMetrics,
-    /// Registry of exportable lists (step 51 P16).
-    exports: crate::ops::list_exports::ExportSources,
-    /// Registry of bulk actions (step 51 P8).
-    bulk: crate::ops::bulk::BulkActions,
-    /// Registry of code recognizers (step 51 P9).
-    resolvers: crate::ops::resolve::CodeResolvers,
-    /// Registry of setup steps (step 51 P10).
-    setup: crate::ops::setup::SetupSteps,
-    /// List of reasons (step 51 P18).
-    reasons: crate::ops::reasons::ReasonCodes,
-    /// Registry of blocks for block-built pages (step 67).
-    blocks: crate::blocks::Blocks,
     /// How to test outgoing connections (step 51).
     probes: crate::ops::connections::ConnectionProbes,
-    /// Record kinds that can be labeled (step 51 P20).
-    taggables: crate::ops::tags::Taggables,
     /// Record kinds that can be shared (step 54 P3).
     shareables: crate::ops::shares::Shareables,
-    /// Phrases a tenant can change and phrases a tenant has changed (step 51 P21).
-    texts: crate::ops::texts::TextOverrides,
-    /// Custom fields (step 51 P19).
-    custom_fields: crate::ops::custom_fields::CustomFields,
-    /// Source for "where is this used" (step 51).
-    references: crate::ops::usages::ReferenceSources,
     /// Per-record history (step 51 P13), published by the audit-log module; filled after every module has started.
     history: crate::ops::records::HistorySlot,
     /// WebSocket signal topics that modules contribute (step 69 P3), filled after every module has started.
     signal_topics: crate::event::signals::SignalTopicsSlot,
-    /// Filter schema of every list (P7), filled when routes are built.
-    lists: crate::ops::list_exports::ListsHandle,
     /// The gathered navigation registry (step 51 P1).
     navigation: Arc<OnceLock<crate::module::navigation::NavigationCatalog>>,
 }
@@ -157,26 +133,6 @@ impl ModuleCatalog {
         self.suggestions.clone()
     }
 
-    pub(crate) fn summary_metrics(&self) -> crate::ops::summary::SummaryMetrics {
-        self.metrics.clone()
-    }
-
-    pub(crate) fn export_sources(&self) -> crate::ops::list_exports::ExportSources {
-        self.exports.clone()
-    }
-
-    pub(crate) fn bulk_actions(&self) -> crate::ops::bulk::BulkActions {
-        self.bulk.clone()
-    }
-
-    pub(crate) fn code_resolvers(&self) -> crate::ops::resolve::CodeResolvers {
-        self.resolvers.clone()
-    }
-
-    pub(crate) fn setup_steps(&self) -> crate::ops::setup::SetupSteps {
-        self.setup.clone()
-    }
-
     pub(crate) fn signal_topics(&self) -> crate::event::signals::SignalTopicsSlot {
         self.signal_topics.clone()
     }
@@ -185,40 +141,12 @@ impl ModuleCatalog {
         self.history.clone()
     }
 
-    pub(crate) fn reason_codes(&self) -> crate::ops::reasons::ReasonCodes {
-        self.reasons.clone()
-    }
-
-    pub(crate) fn blocks(&self) -> crate::blocks::Blocks {
-        self.blocks.clone()
-    }
-
     pub(crate) fn connection_probes(&self) -> crate::ops::connections::ConnectionProbes {
         self.probes.clone()
     }
 
-    pub(crate) fn taggables(&self) -> crate::ops::tags::Taggables {
-        self.taggables.clone()
-    }
-
     pub(crate) fn shareables(&self) -> crate::ops::shares::Shareables {
         self.shareables.clone()
-    }
-
-    pub(crate) fn text_overrides(&self) -> crate::ops::texts::TextOverrides {
-        self.texts.clone()
-    }
-
-    pub(crate) fn references(&self) -> crate::ops::usages::ReferenceSources {
-        self.references.clone()
-    }
-
-    pub(crate) fn custom_fields(&self) -> crate::ops::custom_fields::CustomFields {
-        self.custom_fields.clone()
-    }
-
-    pub(crate) fn lists(&self) -> crate::ops::list_exports::ListsHandle {
-        self.lists.clone()
     }
 
     pub(crate) fn fill_navigation(&self, navigation: crate::module::navigation::NavigationCatalog) {

@@ -67,8 +67,6 @@ pub struct Modules {
     resources: crate::resource::ResourceDirectory,
     /// Lifecycle events modules declare (`Manifest::resource_events`), already checked.
     resource_events: Vec<crate::resource::ResourceEvent>,
-    /// The verified-account checker (one module registers it at startup).
-    verification: crate::access::PostingVerification,
     /// The registry of installed modules (served by the `kernel` module); filled in at the end of
     /// [`start`](Self::start).
     catalog: crate::module_catalog::ModuleCatalog,
@@ -98,14 +96,7 @@ pub struct Modules {
     backlog: crate::job::backlog::BacklogModules,
     /// The database registry (step 33); available after [`start`](Self::start).
     tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// The report fact sources of every module (step 38), already checked.
-    facts: crate::report::FactCatalog,
-    /// The analytics event kinds and funnels of every module (step 57), already checked.
-    analytics: crate::analytics::AnalyticsCatalog,
-    /// The registry of tools and rule templates for automations (step 58); filled in after every module has
-    /// started.
-    automations: crate::automation::AutomationDirectory,
-    /// The sandbox copy / push registry (step 38).
+    /// The sandbox copy registry (step 38).
     sandbox: crate::tenancy::sandbox::SandboxCatalog,
     /// The retention period of the sync change stream (`AUTOXIDE_SYNC_RETENTION_DAYS`, step 69 P2).
     sync_keep: SignedDuration,
@@ -146,29 +137,6 @@ impl Modules {
             }
         }
         let catalog = crate::module_catalog::ModuleCatalog::default();
-        // Danh sách lý do (bước 51 P18): kiểm khai báo, giữ trong sổ cho kernel và module đọc.
-        let mut reason_lists = Vec::new();
-        for module in &modules {
-            let lists = module.manifest().reason_lists;
-            crate::ops::reasons::check(module.name(), &lists, &mut problems);
-            reason_lists.extend(lists);
-        }
-        catalog.reason_codes().fill(reason_lists);
-        // Câu khách đổi được (bước 51 P21).
-        let mut texts = Vec::new();
-        for module in &modules {
-            let declared = module.manifest().overridable_texts;
-            crate::ops::texts::check(module.name(), &declared, &mut problems);
-            texts.extend(declared);
-        }
-        catalog.text_overrides().fill(texts);
-        // Loại bản ghi nhận trường tự định nghĩa (bước 51 P19).
-        catalog.custom_fields().fill(
-            modules
-                .iter()
-                .flat_map(|module| module.manifest().unstable.custom_field_targets)
-                .collect(),
-        );
         let client_configs = crate::ops::client_config::ClientConfigs::default();
         let user_flags = crate::user_flags::Handle::default();
         let keys = crate::secret::KeyConfig::default();
@@ -238,32 +206,6 @@ impl Modules {
         }
         let resource_events =
             resource_events::checked_resource_events(&modules, &events, &mut problems);
-        // Nguồn số liệu báo cáo (bước 38): chỉ event của chính module, đã khai.
-        let declared = modules
-            .iter()
-            .map(|module| (module.name(), module.manifest().unstable.facts))
-            .collect();
-        let facts = crate::report::FactCatalog::new(declared, &events).unwrap_or_else(|errors| {
-            problems.extend(errors);
-            crate::report::FactCatalog::default()
-        });
-        // Loại sự kiện phân tích và phễu (bước 57): sự kiện phía máy chủ chỉ nghe event của chính
-        // module.
-        let declared = modules
-            .iter()
-            .map(|module| {
-                (
-                    module.name(),
-                    module.manifest().unstable.analytics_events,
-                    module.manifest().unstable.funnels,
-                )
-            })
-            .collect();
-        let analytics =
-            crate::analytics::AnalyticsCatalog::new(declared, &events).unwrap_or_else(|errors| {
-                problems.extend(errors);
-                crate::analytics::AnalyticsCatalog::default()
-            });
         let mut seen = Vec::new();
         let mut declared_settings = Vec::new();
         for module in &modules {
@@ -318,17 +260,6 @@ impl Modules {
             crate::entitlement::EntitlementCatalog::build(declared);
         problems.extend(entitlement_problems);
         let entitlements = crate::entitlement::EntitlementsHandle::new(entitlement_catalog);
-        // Sổ khối (bước 67): tên, schema props, tính năng của chính module.
-        catalog.blocks().fill(
-            modules
-                .iter()
-                .map(|module| {
-                    (module.name(), module.manifest().features, module.manifest().unstable.blocks)
-                })
-                .collect(),
-            entitlements.clone(),
-            &mut problems,
-        );
         for module in &modules {
             for deprecation in module.manifest().deprecations {
                 problems.extend(deprecation.problems(module.name()));
@@ -340,7 +271,6 @@ impl Modules {
             problems.extend(errors);
             Translations::default()
         });
-        let automations = crate::automation::AutomationDirectory::new(entitlements.clone());
         problems.extend(crate::sync::module_problems(&modules, &permissions));
         // Bảng control-plane chỉ là bảng của chính module: không khai bảng của module khác để mở đường đọc
         // không lọc theo khách (chốt `global` của `db`). Bảng có `tenant_id` vẫn được là control-plane
@@ -375,7 +305,6 @@ impl Modules {
                 retention: crate::privacy::RetentionCatalog::default(),
                 resources: crate::resource::ResourceDirectory::default(),
                 resource_events,
-                verification: crate::access::PostingVerification::default(),
                 apis: Apis::default(),
                 catalog,
                 client_configs,
@@ -389,9 +318,6 @@ impl Modules {
                 moves,
                 backlog,
                 tenancy: None,
-                facts,
-                analytics,
-                automations,
                 sandbox: Default::default(),
                 sync_keep: SignedDuration::from_hours(24 * 30),
                 inactive: Vec::new(),
@@ -539,13 +465,6 @@ impl Modules {
         self.personal_data.clone()
     }
 
-    /// The block registry of every module (step 67): tests and tools read block data the way `content`
-    /// does.
-    #[cfg(feature = "unstable")]
-    pub fn blocks(&self) -> crate::blocks::Blocks {
-        self.catalog.blocks()
-    }
-
     /// The object registry the modules registered (call after [`start`](Self::start)).
     pub fn resources(&self) -> crate::resource::ResourceDirectory {
         self.resources.clone()
@@ -559,7 +478,7 @@ impl Modules {
 
 // Bỏ sổ module thì giải phóng mọi service của module, và cùng chúng sổ database cùng mọi pool placement.
 //
-// Các "sổ chung" của kernel (khối, …) được trao cho module lúc `start` và module cũng góp service của mình vào đó:
+// Các "sổ chung" của kernel (gợi ý, tài nguyên, …) được trao cho module lúc `start` và module cũng góp service của mình vào đó:
 // service giữ sổ, sổ giữ service — một vòng `Arc` không bao giờ về 0. Sổ module là chủ thật của mọi service, nên khi
 // nó bị bỏ thì dọn phần module góp vào các sổ chung, cắt vòng. Ô trỏ tới trait module công bố (`provide`) thì giữ
 // `Weak` (`WeakSlot`), không cần dọn: `apis` ở đây giữ bản mạnh.
@@ -567,14 +486,10 @@ impl Modules {
 // `Drop`: Rust gọi `drop` khi giá trị ra khỏi scope (như `finally`), trước khi giải phóng từng trường.
 impl Drop for Modules {
     fn drop(&mut self) {
-        self.catalog.blocks().release();
         self.catalog.suggest_sources().release();
-        self.catalog.summary_metrics().release();
         self.resources.release();
-        self.automations.release();
         self.personal_data.release();
         self.processors.release();
-        self.verification.release();
     }
 }
 

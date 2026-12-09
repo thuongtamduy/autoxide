@@ -129,10 +129,6 @@ pub use input::{Body, Path, Query, State, Validate};
 pub(crate) use llms::LLMS_PATH;
 pub(crate) use log::RequestSpan;
 pub(crate) use mcp::MCP_PATH;
-pub(crate) use mcp::{
-    call_tool as call_mcp_tool, module_allowed as mcp_module_allowed,
-    tool_allowed as mcp_tool_allowed,
-};
 pub(crate) use oauth::Resources as OAuthResources;
 pub(crate) use oauth::admit_audience;
 pub use openapi::OpenApiDocument;

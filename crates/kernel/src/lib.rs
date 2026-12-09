@@ -23,15 +23,12 @@ mod values;
 
 pub use contracts::privacy;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use contracts::{
-    accounts, analytics, blocks, einvoice, identity, mail, moderation, payment, provider, push,
-    report, resource, sms, storage, voice, zns,
-};
+pub(crate) use contracts::{accounts, mail, provider, push, resource, sms, storage};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use data::search;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, tenancy, version};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use data::{numbering, reference, search};
 // Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
 // bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.
@@ -43,17 +40,17 @@ pub(crate) use data::{backup, transfer};
 pub use data::rows;
 #[cfg(not(feature = "testing"))]
 pub(crate) use data::rows;
+pub use ops::telemetry;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use ops::{automation, find, work};
+pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
-pub use ops::{setup, telemetry};
 pub use security::{access, secret, tls};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use values::{csv, email, public_url, template};
+pub(crate) use values::{email, public_url, template};
 pub use values::{money, time};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì

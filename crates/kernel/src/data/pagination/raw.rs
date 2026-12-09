@@ -2,13 +2,11 @@
 //! cursor, ordering and `count` as `Find::page` / `Find::page_by` of the `db` layer,
 //! in the database. Crate-internal: modules page with their entities.
 
-use sea_orm::sea_query::{
-    Alias, Condition, Expr, ExprTrait, IntoColumnRef, Query, SelectStatement,
-};
+use sea_orm::sea_query::{Alias, Expr, ExprTrait, IntoColumnRef, Query, SelectStatement};
 use sea_orm::{ConnectionTrait, QueryResult};
 use uuid::Uuid;
 
-use super::{KeyCursor, Order, Page, PageRequest, Pagination, Position, SortValue, wrong_cursor};
+use super::{Order, Page, PageRequest, Pagination, Position, wrong_cursor};
 use crate::error::Error;
 
 /// One page of `select` (filters only: no ordering, no row limit), ordered by the UUIDv7 column `id_column`.
@@ -39,59 +37,6 @@ where
     let (rows, has_more) = rows_of(select, request, connection).await?;
     let next_cursor = match (has_more, rows.last()) {
         (true, Some(row)) => Some(id_of(row)?.to_string()),
-        _ => None,
-    };
-    Ok(Page { data: rows, pagination: Pagination { limit: request.limit, next_cursor, total } })
-}
-
-/// Like [`fetch_statement_page`], ordered by `sort_column` (NOT NULL) first, then by ID. `sort_name` names
-/// the ordering in the cursor (a cursor of another ordering is a 422); `fits` tells whether a cursor's value
-/// has the column's type (a tampered cursor must not reach the database: Postgres fails comparing text with a
-/// number, SQLite does not); `sort_of` reads the column's value from a row. Needs an index on the
-/// filter columns + `(sort_column, id)`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn fetch_statement_page_by<S, K, C>(
-    mut select: SelectStatement,
-    sort_column: S,
-    sort_name: &str,
-    fits: impl Fn(&SortValue) -> bool,
-    sort_of: impl Fn(&QueryResult) -> Result<SortValue, Error>,
-    id_column: K,
-    id_of: impl Fn(&QueryResult) -> Result<Uuid, Error>,
-    request: &PageRequest,
-    connection: &C,
-) -> Result<Page<QueryResult>, Error>
-where
-    S: IntoColumnRef + Clone,
-    K: IntoColumnRef + Clone,
-    C: ConnectionTrait,
-{
-    let total = total_of_statement(&select, request, connection).await?;
-    match &request.position {
-        None => {}
-        Some(Position::Key(cursor)) if cursor.column == sort_name && fits(&cursor.value) => {
-            let value = sea_orm::Value::from(cursor.value.clone());
-            let sort = Expr::col(sort_column.clone());
-            let id = Expr::col(id_column.clone());
-            // `col >= v AND (col > v OR id > id0)`, như `Find::page_by`: cận trước cho database nhảy thẳng tới
-            // điểm trong index.
-            let (bound, after, tie) = match request.order {
-                Order::Asc => (sort.clone().gte(value.clone()), sort.gt(value), id.gt(cursor.id)),
-                Order::Desc => (sort.clone().lte(value.clone()), sort.lt(value), id.lt(cursor.id)),
-            };
-            select.and_where(bound).cond_where(Condition::any().add(after).add(tie));
-        }
-        Some(_) => return Err(wrong_cursor()),
-    }
-    select
-        .order_by(sort_column, sql_order(request.order))
-        .order_by(id_column, sql_order(request.order));
-    let (rows, has_more) = rows_of(select, request, connection).await?;
-    let next_cursor = match (has_more, rows.last()) {
-        (true, Some(row)) => Some(
-            KeyCursor { column: sort_name.to_owned(), value: sort_of(row)?, id: id_of(row)? }
-                .encode(),
-        ),
         _ => None,
     };
     Ok(Page { data: rows, pagination: Pagination { limit: request.limit, next_cursor, total } })
@@ -164,20 +109,11 @@ pub(crate) fn with_filter_problems(
     }
 }
 
-/// The sort column of [`fetch_statement_page_filtered`] (as in [`fetch_statement_page_by`]).
-pub(crate) struct RawSort<'a> {
-    pub column: sea_orm::sea_query::ColumnRef,
-    /// Name of the ordering in the cursor.
-    pub name: &'a str,
-    pub fits: fn(&SortValue) -> bool,
-    pub value_of: fn(&QueryResult) -> Result<SortValue, Error>,
-}
-
 /// At most this many batches of [`MAX_LIMIT`](super::MAX_LIMIT) rows are read for one page of a filtered list
 /// ([`fetch_statement_page_filtered`]), and again at most this many to count it.
 pub(crate) const SCAN_BATCHES: usize = 10;
 
-/// Like [`fetch_statement_page`] (`sort: None`) or [`fetch_statement_page_by`], keeping only the rows `keep`
+/// Like [`fetch_statement_page`], keeping only the rows `keep`
 /// accepts — for a rule SQL cannot test (who may see a row depends on its permissions; push as much of the rule
 /// as possible into `select` first). The rows are read in batches of [`MAX_LIMIT`](super::MAX_LIMIT) from the
 /// cursor on, keyset in the database, at most [`SCAN_BATCHES`] batches per request:
@@ -188,38 +124,27 @@ pub(crate) const SCAN_BATCHES: usize = 10;
 ///   row, so the next request goes on from there. A page shorter than `limit`, even empty, with a `next_cursor`
 ///   is therefore normal for these lists: keep following the cursor until it is `null`.
 ///
-/// The cursor is readable (base64 of JSON), so the last scanned row's sort value and id reach the caller even
-/// when `keep` refused that row. Callers must therefore put the whole visibility rule into `select` and use
-/// `keep` only to refine rows the caller may already know of (approvals: the same rule in SQL; custom fields:
-/// the readable kinds in SQL, `keep` only rejects a malformed sub-kind of a readable kind). Never pass a `select`
-/// that lets through rows the caller must not learn about.
+/// The cursor is readable (the row's id), so the last scanned row's id reaches the caller even when `keep`
+/// refused that row. Callers must therefore put the whole visibility rule into `select` and use `keep` only to
+/// refine rows the caller may already know of (approvals: the same rule in SQL). Never pass a `select` that lets
+/// through rows the caller must not learn about.
 ///
 /// With `count=true` the first page also counts the kept rows while walking from the start, within the same
 /// budget; `pagination.total` is left out when the list is longer than the budget.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn fetch_statement_page_filtered<C: ConnectionTrait>(
     select: SelectStatement,
-    sort: Option<&RawSort<'_>>,
     id_column: sea_orm::sea_query::ColumnRef,
     id_of: fn(&QueryResult) -> Result<Uuid, Error>,
     keep: impl Fn(&QueryResult) -> Result<bool, Error>,
     request: &PageRequest,
     connection: &C,
 ) -> Result<Page<QueryResult>, Error> {
-    let walker = Walker {
-        select: &select,
-        sort,
-        id_column: &id_column,
-        id_of,
-        keep: &keep,
-        order: request.order,
-    };
+    let walker =
+        Walker { select: &select, id_column: &id_column, id_of, keep: &keep, order: request.order };
     let (found, resume, _) =
         walker.walk(request.position.clone(), Some(request.limit as usize), connection).await?;
-    let next_cursor = resume.map(|position| match position {
-        Position::Id(id) => id.to_string(),
-        Position::Key(cursor) => cursor.encode(),
-    });
+    let next_cursor = resume.map(|id| id.to_string());
     let total = if request.wants_total() {
         let (_, resume, kept) = walker.walk(None, None, connection).await?;
         // Danh sách dài hơn ngân sách quét: không biết tổng, bỏ `total` thay vì báo sai.
@@ -233,7 +158,6 @@ pub(crate) async fn fetch_statement_page_filtered<C: ConnectionTrait>(
 /// What one walk over a filtered list needs.
 struct Walker<'a, K> {
     select: &'a SelectStatement,
-    sort: Option<&'a RawSort<'a>>,
     id_column: &'a sea_orm::sea_query::ColumnRef,
     id_of: fn(&QueryResult) -> Result<Uuid, Error>,
     keep: &'a K,
@@ -241,18 +165,6 @@ struct Walker<'a, K> {
 }
 
 impl<K: Fn(&QueryResult) -> Result<bool, Error>> Walker<'_, K> {
-    /// The position right after `row` (its cursor).
-    fn position_of(&self, row: &QueryResult) -> Result<Position, Error> {
-        Ok(match self.sort {
-            None => Position::Id((self.id_of)(row)?),
-            Some(sort) => Position::Key(KeyCursor {
-                column: sort.name.to_owned(),
-                value: (sort.value_of)(row)?,
-                id: (self.id_of)(row)?,
-            }),
-        })
-    }
-
     /// Reads batches from `start` on, at most [`SCAN_BATCHES`]. `wanted`: keep at most that many rows (`None`:
     /// keep none, only count). Returns the kept rows, where the next page starts (`None`: the list is over) and
     /// how many rows were kept in all (with `wanted: None`, the count).
@@ -261,7 +173,7 @@ impl<K: Fn(&QueryResult) -> Result<bool, Error>> Walker<'_, K> {
         start: Option<Position>,
         wanted: Option<usize>,
         connection: &C,
-    ) -> Result<(Vec<QueryResult>, Option<Position>, usize), Error> {
+    ) -> Result<(Vec<QueryResult>, Option<Uuid>, usize), Error> {
         let mut found: Vec<QueryResult> = Vec::new();
         let mut kept = 0usize;
         let mut batch = PageRequest {
@@ -271,35 +183,17 @@ impl<K: Fn(&QueryResult) -> Result<bool, Error>> Walker<'_, K> {
             count: false,
         };
         for _ in 0..SCAN_BATCHES {
-            let rows = match self.sort {
-                None => {
-                    fetch_statement_page(
-                        self.select.clone(),
-                        self.id_column.clone(),
-                        self.id_of,
-                        &batch,
-                        connection,
-                    )
-                    .await?
-                }
-                Some(sort) => {
-                    fetch_statement_page_by(
-                        self.select.clone(),
-                        sort.column.clone(),
-                        sort.name,
-                        sort.fits,
-                        sort.value_of,
-                        self.id_column.clone(),
-                        self.id_of,
-                        &batch,
-                        connection,
-                    )
-                    .await?
-                }
-            };
+            let rows = fetch_statement_page(
+                self.select.clone(),
+                self.id_column.clone(),
+                self.id_of,
+                &batch,
+                connection,
+            )
+            .await?;
             let more = rows.pagination.next_cursor.is_some();
             let last = match rows.data.last() {
-                Some(last) => Some(self.position_of(last)?),
+                Some(last) => Some((self.id_of)(last)?),
                 None => None,
             };
             for row in rows.data {
@@ -311,7 +205,7 @@ impl<K: Fn(&QueryResult) -> Result<bool, Error>> Walker<'_, K> {
                     if found.len() == wanted {
                         // Trang đã đủ và còn một dòng được xem nữa: trang sau bắt đầu sau dòng cuối của trang.
                         let resume = match found.last() {
-                            Some(row) => Some(self.position_of(row)?),
+                            Some(row) => Some((self.id_of)(row)?),
                             None => None,
                         };
                         return Ok((found, resume, kept));
@@ -320,13 +214,17 @@ impl<K: Fn(&QueryResult) -> Result<bool, Error>> Walker<'_, K> {
                 }
             }
             match last {
-                Some(position) if more => batch.position = Some(position),
+                Some(id) if more => batch.position = Some(Position::Id(id)),
                 _ => return Ok((found, None, kept)),
             }
         }
         // Hết ngân sách quét: trang sau đi tiếp từ dòng cuối đã quét (có thể trả trang ngắn, kể cả rỗng). Dòng đó
         // đã qua bộ lọc quyền trong SQL của bên gọi, nên con trỏ không nêu dòng người gọi không được biết.
-        Ok((found, batch.position, kept))
+        let resume = match batch.position {
+            Some(Position::Id(id)) => Some(id),
+            _ => None,
+        };
+        Ok((found, resume, kept))
     }
 }
 

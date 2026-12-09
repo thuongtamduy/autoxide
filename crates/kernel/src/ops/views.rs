@@ -84,11 +84,6 @@ impl ListSchemas {
     fn get(&self, resource: &str) -> Option<&Vec<ListParameter>> {
         self.0.get(resource)
     }
-
-    /// Parameters of list `resource` (including `order`, `sort`).
-    pub(crate) fn parameters(&self, resource: &str) -> Option<&[ListParameter]> {
-        self.0.get(resource).map(Vec::as_slice)
-    }
 }
 
 /// Tags every list endpoint of `module` with `x-autoxide-list` / `x-autoxide-filters` and returns

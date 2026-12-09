@@ -1,7 +1,6 @@
-//! Phần của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): module, tag,
-//! trường tuỳ biến, ghi chú trên bản ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ
-//! liệu, migration của placement, nhật ký request, sandbox. Loại bản ghi cho trường tuỳ biến, ghi chú
-//! và sandbox là của module thử [`trial`](super::trial).
+//! Phần của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): module, ghi chú trên bản
+//! ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ liệu, migration của placement, nhật ký request,
+//! sandbox. Loại bản ghi cho ghi chú và sandbox là của module thử [`trial`](super::trial).
 
 use std::sync::Arc;
 
@@ -14,9 +13,9 @@ use super::kit::{ADMIN_PASSWORD, call_tool, drain, expect, id, owner_of, real_ap
 use super::trial;
 
 #[tokio::test]
-async fn tag_truong_tuy_bien_ghi_chu_va_duyet_lenh_agent() {
+async fn module_ghi_chu_va_duyet_lenh_agent() {
     TestDatabase::run(async |test| {
-        // Trường tuỳ biến và ghi chú trên bản ghi cần một loại bản ghi khai với kernel: module thử `trial`.
+        // Ghi chú trên bản ghi cần một loại bản ghi khai với kernel: module thử `trial`.
         let store = Arc::new(trial::Store::default());
         let module = trial::module(store.clone());
         let real = real_app_with(test, &[], |builder| builder.multi_tenant().module(module)).await;
@@ -26,19 +25,6 @@ async fn tag_truong_tuy_bien_ghi_chu_va_duyet_lenh_agent() {
         assert!(modules["data"].as_array().unwrap().iter().any(|module| module["name"] == "notifications"));
         call_tool(app, admin, "kernel.list_modules", json!({})).await;
         call_tool(app, admin, "kernel.get_module", json!({"name": "notifications"})).await;
-
-        let tag = expect(app, "POST", "/api/v1/kernel/tags", admin, Some(json!({"name": "VIP"})), 201).await;
-        let tag = format!("/api/v1/kernel/tags/{}", id(&tag));
-        let changed = expect(app, "PATCH", &tag, admin, Some(json!({"color": "red"})), 200).await;
-        assert_eq!(changed["data"]["color"], "red");
-        expect(app, "DELETE", &tag, admin, None, 204).await;
-
-        let field = json!({"target": trial::ITEM, "key": "mood", "data_type": "text", "labels": {"en": "Mood"}});
-        let field = expect(app, "POST", "/api/v1/kernel/custom-fields", admin, Some(field), 201).await;
-        let field = format!("/api/v1/kernel/custom-fields/{}", id(&field));
-        expect(app, "GET", &field, admin, None, 200).await;
-        let changed = expect(app, "PATCH", &field, admin, Some(json!({"labels": {"en": "Feeling"}})), 200).await;
-        assert_eq!(changed["data"]["labels"]["en"], "Feeling");
 
         let item = store.add(app.default_tenant().id(), "Hello");
         let notes = format!("/api/v1/kernel/records/{}/{item}/notes", trial::ITEM);
@@ -112,7 +98,7 @@ async fn khach_moi_xuat_du_lieu_migration_va_nhat_ky_request() {
 }
 
 #[tokio::test]
-async fn sandbox_tao_gia_han_va_dua_ban_ghi_ve_khach_that_bang_tool() {
+async fn sandbox_tao_gia_han_bang_tool() {
     TestDatabase::run(async |test| {
         let store = Arc::new(trial::Store::default());
         let module = trial::module(store.clone());
@@ -125,32 +111,9 @@ async fn sandbox_tao_gia_han_va_dua_ban_ghi_ve_khach_that_bang_tool() {
         let sandbox_id = sandbox["id"].as_str().unwrap_or_else(|| panic!("{sandbox}")).to_owned();
         call_tool(app, admin, "kernel.list_sandboxes", json!({})).await;
         call_tool(app, admin, "kernel.extend_sandbox", json!({"id": sandbox_id})).await;
-        let kinds = call_tool(app, admin, "kernel.list_promotable", json!({})).await;
-        assert!(kinds.to_string().contains(trial::ITEM), "{kinds}");
 
         // Job sao cấu hình và mở quyền vào sandbox chạy xong thì chủ khách mới vào được.
         drain(app).await;
-        // Một bản ghi tạo trong sandbox, rồi đưa về khách thật thành bản nháp.
-        let sandbox_tenant =
-            autoxide_kernel::tenancy::TenantId::from_uuid(sandbox_id.parse().unwrap());
-        let tried = store.add(sandbox_tenant, "Tried item");
-        let item = format!("{}:{tried}", trial::ITEM);
-        let promoted = call_tool(
-            app,
-            admin,
-            "kernel.promote_sandbox",
-            json!({"id": sandbox_id, "items": [item]}),
-        )
-        .await;
-        assert!(promoted.to_string().contains("created_draft"), "{promoted}");
-        let shop = app.tenant("shop").await.unwrap().id();
-        assert!(
-            store
-                .items(shop)
-                .iter()
-                .any(|row| !row.live && row.draft.as_deref() == Some("Tried item"))
-        );
-
         // Trong sandbox: tin nhắn giữ lại thay vì gửi đi. Client MCP vào sandbox bằng header
         // `Autoxide-Tenant` như REST.
         let sandbox_header = axum::http::HeaderValue::from_str(&sandbox_id).unwrap();

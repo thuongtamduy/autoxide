@@ -20,7 +20,6 @@ use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantDirectory};
 use autoxide_kernel::unstable::throttle::Throttle;
-use autoxide_kernel::unstable::zns::ZnsSender;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -66,7 +65,6 @@ pub(crate) struct NotificationsService {
     pub tenants: Option<Arc<TenantAdmin>>,
     pub mailer: Option<Arc<dyn Mailer>>,
     pub sms: Option<Arc<dyn SmsSender>>,
-    pub zns: Option<Arc<dyn ZnsSender>>,
     pub web_push: Option<Arc<dyn WebPushSender>>,
     pub mobile_push: Option<Arc<dyn MobilePushSender>>,
     /// Bộ dựng mẫu của kernel (mẫu khách tự soạn).
@@ -325,7 +323,6 @@ impl NotificationsService {
         match channel {
             Channel::Email => self.mailer.is_some(),
             Channel::Sms => self.sms.is_some(),
-            Channel::Zns => self.zns.is_some(),
             Channel::WebPush => self.web_push.is_some(),
             Channel::MobilePush => self.mobile_push.is_some(),
             Channel::InApp => true,
@@ -385,11 +382,11 @@ impl NotificationsService {
         for channel in kind.channels.iter().copied() {
             let address = match channel {
                 Channel::Email => who.email.clone(),
-                Channel::Sms | Channel::Zns => who.phone.clone(),
+                Channel::Sms => who.phone.clone(),
                 _ => None,
             };
             let reachable = match channel {
-                Channel::Email | Channel::Sms | Channel::Zns => address.is_some(),
+                Channel::Email | Channel::Sms => address.is_some(),
                 Channel::InApp => who.user_id.is_some(),
                 Channel::WebPush | Channel::MobilePush => match who.user_id {
                     Some(user) => self.has_push(tenant, user, channel).await?,

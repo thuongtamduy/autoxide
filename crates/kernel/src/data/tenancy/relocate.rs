@@ -448,7 +448,6 @@ pub struct RelocationContext {
     target: Database,
     org: OrgId,
     moved: Arc<HashSet<Uuid>>,
-    tables: crate::transfer::TenantTables,
 }
 
 impl RelocationContext {
@@ -462,7 +461,6 @@ impl RelocationContext {
         target: Database,
         org: OrgId,
         moved: HashSet<Uuid>,
-        tables: crate::transfer::TenantTables,
     ) -> Self {
         RelocationContext {
             id,
@@ -473,13 +471,7 @@ impl RelocationContext {
             target,
             org,
             moved: Arc::new(moved),
-            tables,
         }
-    }
-
-    /// Tenant-level tables of the two databases (read / write rows by column type).
-    pub(crate) fn tables(&self) -> &crate::transfer::TenantTables {
-        &self.tables
     }
 
     /// ID of the split / merge run.

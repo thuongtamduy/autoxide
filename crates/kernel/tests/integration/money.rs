@@ -1,6 +1,6 @@
 //! Nền cho nghiệp vụ tiền (bước 29) trên database thật — gate chạy file này trên cả SQLite và
 //! Postgres: `Money` lưu thành hai cột, trừ số dư có điều kiện khi nhiều request chạy cùng lúc,
-//! khoá dòng, và mã tham chiếu chống trùng lệnh.
+//! khoá dòng.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 // Clippy chỉ tự miễn cho hàm `#[test]`, không miễn cho hàm phụ, nên khai ở đây.
@@ -12,13 +12,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::rows::{self, Bounds};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
-use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use autoxide_testkit::TestDatabase;
-use sea_orm::sea_query::{ColumnDef, Index, Table};
+use sea_orm::sea_query::{ColumnDef, Table};
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
@@ -36,8 +34,6 @@ mod wallet {
         pub owner: Uuid,
         pub balance_minor: i64,
         pub balance_currency: String,
-        pub reference: Option<String>,
-        pub reference_fingerprint: Option<String>,
     }
 
     impl ActiveModelBehavior for ActiveModel {}
@@ -54,18 +50,8 @@ async fn connect(database: &TestDatabase) -> Database {
         .col(ColumnDef::new("owner").uuid().not_null())
         .col(ColumnDef::new("balance_minor").big_integer().not_null())
         .col(ColumnDef::new("balance_currency").string_len(3).not_null())
-        .col(ColumnDef::new("reference").string_len(100).null())
-        .col(ColumnDef::new("reference_fingerprint").string_len(64).null())
         .to_owned();
     db.write().execute(&create).await.unwrap();
-    let unique = Index::create()
-        .name("wallet_reference_idx")
-        .table("wallet")
-        .col("owner")
-        .col("reference")
-        .unique()
-        .to_owned();
-    db.write().execute(&unique).await.unwrap();
     db
 }
 
@@ -76,8 +62,6 @@ async fn open_wallet(db: &Database, balance: Money) -> Uuid {
         owner: Set(Uuid::now_v7()),
         balance_minor: Set(balance.minor()),
         balance_currency: Set(balance.currency().code().to_owned()),
-        reference: Set(None),
-        reference_fingerprint: Set(None),
     }
     .insert(db.write())
     .await
@@ -238,76 +222,6 @@ async fn khoa_mot_dong_co_dieu_kien() {
         let rich = wallet::Entity::find_by_id(id).filter(wallet::Column::BalanceMinor.gte(10));
         assert!(rows::lock_one(&transaction, rich).await.unwrap().is_none());
         transaction.commit().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Mở ví bằng lệnh mang `reference`: gửi lại cùng nội dung trả ví cũ, nội dung khác bị từ chối,
-/// 16 request đồng thời chỉ tạo một ví.
-#[tokio::test(flavor = "multi_thread")]
-async fn ma_tham_chieu_chi_tao_mot_lan() {
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        let owner = Uuid::now_v7();
-        // Mở ví theo cách service sẽ viết: tìm theo (chủ ví, reference), so dấu vân tay, chưa có
-        // thì tạo — mọi thứ trong một transaction ghi.
-        let open =
-            async move |db: &Database, raw: &str, amount: i64| -> Result<Submitted<Uuid>, Error> {
-                let mut problems = Vec::new();
-                let reference = Reference::checked(raw, "reference", &mut problems).unwrap();
-                let money = Money::new(amount, Currency::USD);
-                let fingerprint = reference::fingerprint(&money).unwrap();
-                let (reference, fingerprint) = (&reference, &fingerprint);
-                reference::submit_once(db, move || async move {
-                    let transaction = db.begin_write().await?;
-                    let stored = wallet::Entity::find()
-                        .filter(wallet::Column::Owner.eq(owner))
-                        .filter(wallet::Column::Reference.eq(reference.as_str()))
-                        .one(&transaction)
-                        .await?
-                        .map(|row| (row.id, row.reference_fingerprint.unwrap_or_default()));
-                    if let Some(id) = reference::replayed(stored, reference, fingerprint)? {
-                        return Ok(Submitted::Replayed(id));
-                    }
-                    let id = Uuid::now_v7();
-                    wallet::ActiveModel {
-                        id: Set(id),
-                        owner: Set(owner),
-                        balance_minor: Set(money.minor()),
-                        balance_currency: Set(money.currency().code().to_owned()),
-                        reference: Set(Some(reference.as_str().to_owned())),
-                        reference_fingerprint: Set(Some(fingerprint.clone())),
-                    }
-                    .insert(&transaction)
-                    .await?;
-                    transaction.commit().await?;
-                    Ok(Submitted::Created(id))
-                })
-                .await
-            };
-
-        let first = open(&db, "INV-1", 100).await.unwrap();
-        let Submitted::Created(id) = first else { panic!("{first:?}") };
-        assert_eq!(open(&db, "INV-1", 100).await.unwrap(), Submitted::Replayed(id));
-        let reused = open(&db, "INV-1", 999).await.unwrap_err();
-        assert_eq!(reused.code(), "reference_reused");
-
-        let created = Arc::new(AtomicUsize::new(0));
-        let mut tasks = tokio::task::JoinSet::new();
-        for _ in 0..16 {
-            let (db, created) = (db.clone(), created.clone());
-            tasks.spawn(async move {
-                match open(&db, "INV-2", 50).await.unwrap() {
-                    Submitted::Created(_) => created.fetch_add(1, Ordering::SeqCst),
-                    Submitted::Replayed(_) => 0,
-                };
-            });
-        }
-        tasks.join_all().await;
-        assert_eq!(created.load(Ordering::SeqCst), 1);
-        let rows = wallet::Entity::find().filter(wallet::Column::Owner.eq(owner)).all(db.read());
-        assert_eq!(rows.await.unwrap().len(), 2);
     })
     .await
     .unwrap();

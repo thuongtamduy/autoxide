@@ -24,19 +24,8 @@ impl Modules {
         let work = self.catalog.work_sources();
         let finders = self.catalog.finder_sources();
         let suggestions = self.catalog.suggest_sources();
-        let metrics = self.catalog.summary_metrics();
-        let exports = self.catalog.export_sources();
-        let bulk = self.catalog.bulk_actions();
-        let resolvers = self.catalog.code_resolvers();
-        let setup = self.catalog.setup_steps();
-        let reasons = self.catalog.reason_codes();
-        let blocks = self.catalog.blocks();
         let probes = self.catalog.connection_probes();
-        let taggables = self.catalog.taggables();
         let shareables = self.catalog.shareables();
-        let texts = self.catalog.text_overrides();
-        let custom_fields = self.catalog.custom_fields();
-        let references = self.catalog.references();
         let mut apis = Apis::default();
         let partners = crate::tenancy::sandbox::PartnerGuard::new(registry.clone());
         let mut counters = std::collections::BTreeMap::new();
@@ -81,29 +70,14 @@ impl Modules {
                 work: &work,
                 finders: &finders,
                 suggestions: &suggestions,
-                metrics: &metrics,
-                exports: &exports,
-                bulk: &bulk,
-                resolvers: &resolvers,
-                setup: &setup,
-                reasons: &reasons,
                 probes: &probes,
-                taggables: &taggables,
                 shareables: &shareables,
-                texts: &texts,
-                custom_fields: &custom_fields,
-                references: &references,
                 resource_events: &self.resource_events,
-                verification: &self.verification,
                 tenancy: registry,
                 cross_tenant: module.manifest().cross_tenant,
                 org_settings: &self.org_settings,
                 entitlements: &self.entitlements,
                 counters: &mut counters,
-                facts: &self.facts,
-                analytics: &self.analytics,
-                blocks: &blocks,
-                automations: &self.automations,
                 sync_keep: self.sync_keep,
                 partners: &partners,
                 sandbox: &self.sandbox,
@@ -116,13 +90,6 @@ impl Modules {
             let later = std::mem::take(&mut context.later);
             drop(context);
             module.started(registered, later);
-        }
-        let missing = blocks.missing_sources();
-        if !missing.is_empty() {
-            return Err(ModuleError(format!(
-                "blocks {missing:?} are declared `with_data` but their module never registers \
-                 block data (`StartContext::block_data`)"
-            )));
         }
         apis.fill_later();
         // Module đang tắt (chế độ "nghỉ", bước 70 P9): chỉ phần dữ liệu cá nhân, sau khi mọi module bật
@@ -189,26 +156,6 @@ impl Modules {
         self.catalog.fill(&self.modules, self.entitlements.catalog());
         // Tool khai sai thì chương trình dừng khi dựng endpoint MCP (cùng `tools()`); ở đây chỉ để
         // sổ rỗng.
-        let mut templates = Vec::new();
-        for module in &self.modules {
-            for template in module.manifest().unstable.automation_templates {
-                if !template.id.starts_with(&format!("{}.", module.name()))
-                    || templates.iter().any(|known: &crate::automation::AutomationTemplate| {
-                        known.id == template.id
-                    })
-                {
-                    return Err(ModuleError(format!(
-                        "automation template `{}` of module `{}` must be named `{}.<name>` and \
-                         be declared once",
-                        template.id,
-                        module.name(),
-                        module.name()
-                    )));
-                }
-                templates.push(template);
-            }
-        }
-        self.automations.fill(self.tools().unwrap_or_default(), templates);
         self.fill_sandbox()?;
         let seeds = self.per_module::<dyn crate::tenancy::TenantSeed>()?;
         // Phần cấp khách chạy mọi thứ dưới dạng `TenantSeed`: đóng góp `dyn SampleData` được bọc.

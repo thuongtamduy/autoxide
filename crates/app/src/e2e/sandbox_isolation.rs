@@ -1,4 +1,4 @@
-//! Sandbox cách ly (bước 38): đối tác luôn là bộ giả
+//! Sandbox cách ly (bước 38): đối tác (SMS, đẩy) luôn là bộ giả
 //! (không tới bộ nối thật, ghi hộp thư giả), mail chỉ tới nhân viên vào được sandbox, hộp thư giả
 //! đọc được qua REST (tool MCP `kernel.list_sandbox_messages` gọi cùng hàm); khách thật không bị ảnh hưởng. Chạy với khách gốc ở database chung và
 //! database riêng, trên cả SQLite và Postgres.
@@ -9,15 +9,13 @@ use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
-use autoxide_kernel::unstable::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent};
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_testkit::http::{Method, StatusCode};
-use autoxide_testkit::{FakePaymentGateway, FakeSmsSender, TestApp, TestDatabase};
+use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
@@ -26,17 +24,11 @@ const PASSWORD: &str = "correct horse battery staple";
 
 struct Fakes {
     sms: Arc<FakeSmsSender>,
-    gateway: Arc<FakePaymentGateway>,
-    voice: Arc<autoxide_testkit::FakeVoiceProvider>,
 }
 
 async fn app(test: &TestDatabase, dedicated: bool) -> (TestApp, Fakes) {
     let dir = std::env::temp_dir().join(format!("autoxide-sandbox-iso-{}", uuid::Uuid::now_v7()));
-    let fakes = Fakes {
-        sms: Arc::new(FakeSmsSender::new()),
-        gateway: Arc::new(FakePaymentGateway::new()),
-        voice: Arc::new(autoxide_testkit::FakeVoiceProvider::default()),
-    };
+    let fakes = Fakes { sms: Arc::new(FakeSmsSender::new()) };
     let builder = TestApp::builder(test)
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string());
     let builder = if dedicated { builder.tenant_dedicated("shop") } else { builder.tenant("shop") };
@@ -44,8 +36,6 @@ async fn app(test: &TestDatabase, dedicated: bool) -> (TestApp, Fakes) {
         .module(autoxide_mail::module())
         .module(autoxide_auth::module())
         .provide::<dyn SmsSender>(fakes.sms.clone())
-        .contribute::<dyn PaymentGateway>(fakes.gateway.clone())
-        .contribute::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(fakes.voice.clone())
         .build()
         .await
         .unwrap();
@@ -138,21 +128,6 @@ async fn isolation(dedicated: bool) {
         sender.send(sms(shop.id())).await.unwrap();
         assert_eq!(fakes.sms.sent.lock().unwrap().len(), 1);
 
-        // Thanh toán: thành công giả, không tạo lượt thu ở cổng.
-        let gateways = app.modules().contributions::<dyn PaymentGateway>();
-        assert_eq!(gateways.len(), 1);
-        let amount = Money::from_columns(250_000, "VND").unwrap();
-        let expires = Timestamp::now() + autoxide_kernel::time::Duration::from_mins(15);
-        let intent =
-            PaymentIntent::new(uuid::Uuid::now_v7(), amount, "card", "Sandbox order", expires);
-        let payment = gateways[0].create_payment(sandbox.id(), &intent).await.unwrap();
-        assert!(payment.provider_ref.starts_with("SANDBOX-"));
-        assert!(fakes.gateway.payments.lock().unwrap().is_empty(), "không gọi cổng thật");
-        let state = gateways[0].payment_status(sandbox.id(), &payment.provider_ref).await.unwrap();
-        assert_eq!(state, GatewayPaymentStatus::Succeeded { amount });
-        gateways[0].create_payment(shop.id(), &intent).await.unwrap();
-        assert_eq!(fakes.gateway.payments.lock().unwrap().len(), 1, "khách thật gọi cổng thật");
-
         // mail_sandbox_chi_toi_nhan_vien: chủ khách (vào được sandbox) nhận thật; người ngoài bị
         // giữ lại. Một mail tới người ngoài không chặn mail khác.
         let mailer = app.api::<dyn Mailer>().unwrap();
@@ -161,20 +136,19 @@ async fn isolation(dedicated: bool) {
         let staff = Mail::new("owner@shop.example", "Sandbox ready", "Hello");
         mailer.send(&sandbox, staff).await.unwrap();
 
-        // Hộp thư giả qua REST: ba thứ bị giữ, mới nhất trước; lọc theo kênh.
+        // Hộp thư giả qua REST: hai thứ bị giữ, mới nhất trước; lọc theo kênh.
         let (status, held) =
             call(&app, Method::GET, "/kernel/sandbox/messages", &token, &id, None).await;
         assert_eq!(status, StatusCode::OK, "{held}");
         let items = held["data"].as_array().unwrap();
         let channels: Vec<&str> =
             items.iter().map(|item| item["channel"].as_str().unwrap()).collect();
-        assert_eq!(channels, ["mail", "partner", "sms"], "{held}");
+        assert_eq!(channels, ["mail", "sms"], "{held}");
         assert_eq!(items[0]["reason"], "recipient_not_allowed");
         assert_eq!(items[0]["recipient"], "Buyer <buyer@example.com>");
         assert_eq!(items[1]["provider"], "fake");
-        assert_eq!(items[1]["subject"], "payment.create");
-        assert_eq!(items[1]["body"]["amount"]["minor"], 250_000);
-        assert_eq!(items[2]["recipient"], "+84901234567");
+        assert_eq!(items[1]["reason"], "simulated");
+        assert_eq!(items[1]["recipient"], "+84901234567");
         let (_, only) =
             call(&app, Method::GET, "/kernel/sandbox/messages?channel=sms", &token, &id, None)
                 .await;
@@ -266,44 +240,6 @@ async fn sandbox_theo_han_muc_cua_goi_khach_goc() {
             app.post(&path).token("owner").json(json!({"name": "One more"})).send().await.unwrap();
         assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(refused.json()["code"], "limit_exceeded", "{}", refused.text());
-    })
-    .await
-    .unwrap();
-}
-
-/// Gọi điện (bước 61): sandbox không gọi nhà cung cấp thoại thật; khách thật vẫn gọi.
-#[tokio::test]
-async fn thoai_trong_sandbox_la_gia() {
-    use autoxide_kernel::unstable::voice::{OutboundCall, VoiceProvider};
-    TestDatabase::run(async |test| {
-        let (app, fakes) = app(test, false).await;
-        let shop = app.tenant("shop").await.unwrap();
-        let token = owner(&app, &shop).await;
-        let path = format!("/kernel/tenants/{}/sandboxes", shop.id());
-        let (status, created) =
-            call(&app, Method::POST, &path, &token, "shop", Some(json!({"name": "Try"}))).await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-        let id = created["data"]["id"].as_str().unwrap().to_owned();
-        settle(&app).await;
-        let sandbox =
-            app.registry().tenant(TenantId::from_uuid(id.parse().unwrap())).await.unwrap();
-        let providers = app.modules().contributions::<dyn VoiceProvider>();
-        assert_eq!(providers.len(), 1);
-        let outbound = OutboundCall::new(
-            uuid::Uuid::now_v7(),
-            PhoneNumber::parse("02838221234", "84").unwrap(),
-            PhoneNumber::parse("+84901234567", "84").unwrap(),
-            "agent",
-        );
-        let placed = providers[0].place_call(sandbox.id(), &outbound).await.unwrap();
-        assert!(placed.provider_call_id.starts_with("SANDBOX-"), "{placed:?}");
-        assert!(fakes.voice.calls().is_empty(), "không gọi nhà cung cấp thật");
-        let (_, held) =
-            call(&app, Method::GET, "/kernel/sandbox/messages", &token, &id, None).await;
-        let text = held.to_string();
-        assert!(text.contains("voice.call") && !text.contains("901234567"), "{text}");
-        providers[0].place_call(shop.id(), &outbound).await.unwrap();
-        assert_eq!(fakes.voice.calls().len(), 1, "khách thật gọi nhà cung cấp thật");
     })
     .await
     .unwrap();

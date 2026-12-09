@@ -34,15 +34,12 @@ pub(crate) mod decision;
 mod limits;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod oauth;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
-pub(crate) mod posting;
 #[cfg(test)]
 mod properties;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod share;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod step_up;
-mod stopped;
 mod types;
 
 // Phần ngoài tập ổn định (G18 cụm E): trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
@@ -58,8 +55,6 @@ pub use decision::Decision;
 pub(crate) use limits::read_only_access;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use posting::{PostingVerification, PostingVerifier};
 pub(crate) use share::SelfShare;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};

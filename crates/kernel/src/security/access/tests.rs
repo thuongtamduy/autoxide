@@ -24,35 +24,6 @@ fn ban_chup_nguoi_goi_dung_lai_dung_quyen() {
 
 const READ: Permission = Permission::new("notes.read", "Read notes.");
 
-struct OnlyOne(Uuid);
-
-#[async_trait::async_trait]
-impl PostingVerifier for OnlyOne {
-    async fn is_verified(
-        &self,
-        _tenant: &crate::tenancy::TenantContext,
-        user_id: Uuid,
-    ) -> Result<bool, Error> {
-        Ok(user_id == self.0)
-    }
-}
-
-#[tokio::test]
-async fn xac_thuc_tai_khoan_mac_dinh_cho_qua_khi_chua_ai_dang_ky() {
-    let slot = PostingVerification::default();
-    let early = slot.clone();
-    let (verified, other) = (Uuid::now_v7(), Uuid::now_v7());
-    assert!(!slot.is_registered());
-    assert!(
-        slot.is_verified(&crate::tenancy::test_tenant(), other).await.unwrap(),
-        "no verifier registered: every posting counts as verified"
-    );
-    slot.register("auth", Arc::new(OnlyOne(verified))).unwrap();
-    assert!(slot.register("compliance", Arc::new(OnlyOne(verified))).is_err(), "one only");
-    assert!(early.is_registered(), "clones see a later registration");
-    assert!(early.is_verified(&crate::tenancy::test_tenant(), verified).await.unwrap());
-    assert!(!early.is_verified(&crate::tenancy::test_tenant(), other).await.unwrap());
-}
 const WRITE: Permission = Permission::new("notes.write", "Write notes.");
 
 #[test]

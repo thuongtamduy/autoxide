@@ -174,65 +174,6 @@ impl TenantTables {
         Ok(found)
     }
 
-    /// Reads through `connection` every row of `table` that satisfies `condition`, with all the source's
-    /// columns.
-    pub(crate) async fn rows<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        table: &str,
-        condition: Condition,
-    ) -> Result<Vec<Row>, TransferError> {
-        let plan = self.plan_of(table)?;
-        let mut select = Query::select();
-        select.from(Alias::new(table)).cond_where(condition);
-        for column in &plan.from {
-            select.column(Alias::new(&column.name));
-        }
-        let backend = connection.get_database_backend();
-        let rows = connection.query_all_raw(backend.build(&select)).await?;
-        let mut found = Vec::with_capacity(rows.len());
-        for row in rows {
-            let mut values = Vec::with_capacity(plan.from.len());
-            for column in &plan.from {
-                values.push((column.name.clone(), read(&row, column)?));
-            }
-            found.push(Row(values));
-        }
-        Ok(found)
-    }
-
-    /// Writes `rows` (read with [`rows`](Self::rows) from the same table) into `table` through `target`;
-    /// `skip_existing`: a row whose key already exists at the target is skipped. Returns the number of rows
-    /// written.
-    pub(crate) async fn insert_rows<C: ConnectionTrait>(
-        &self,
-        target: &C,
-        table: &str,
-        rows: Vec<Row>,
-        skip_existing: bool,
-    ) -> Result<u64, TransferError> {
-        let plan = self.plan_of(table)?;
-        let mut written = 0;
-        let mut batch = Vec::with_capacity(BATCH_ROWS);
-        for row in rows {
-            batch.push(target_values(plan, row, table)?);
-            if batch.len() == BATCH_ROWS {
-                written += insert_batch(
-                    target,
-                    table,
-                    &plan.from,
-                    std::mem::take(&mut batch),
-                    skip_existing,
-                )
-                .await?;
-            }
-        }
-        if !batch.is_empty() {
-            written += insert_batch(target, table, &plan.from, batch, skip_existing).await?;
-        }
-        Ok(written)
-    }
-
     /// Copies the rows of `table` that satisfy `condition` from `source` into `target` (the caller's
     /// transaction on the target database), each row going through `rewrite` before being written.
     /// `skip_existing`: a row whose key (primary or unique) already exists at the target is skipped,

@@ -18,7 +18,6 @@ mod http;
 pub(crate) mod mailbox;
 mod migration;
 mod partners;
-mod promote;
 mod service;
 mod tools;
 
@@ -30,33 +29,14 @@ use crate::entitlement::Limit;
 use crate::error::{Error, ErrorKind};
 use crate::event::EventInfo;
 
-pub use copy::{
-    CopyContext, Promotable, PromoteApply, PromoteRequest, Promoted, SandboxCopy, SandboxOptions,
-    copied, link_copy, promoted_target,
-};
+pub use copy::{CopyContext, SandboxCopy, SandboxOptions, copied, link_copy};
 pub(crate) use copy::{LinkRow, SandboxCatalog};
 
-/// Test-only door to the kernel's own push bookkeeping (`record_promotion`), for the concurrency test.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub async fn record_promotion_for_tests(
-    sandbox: &crate::tenancy::TenantContext,
-    kind: &str,
-    record_id: uuid::Uuid,
-    promoted_id: uuid::Uuid,
-    fingerprint: Option<String>,
-) -> Result<(), Error> {
-    copy::record_promotion(sandbox, kind, record_id, promoted_id, fingerprint).await
-}
 pub(crate) use mailbox::CreateSandboxMessages;
 pub use mailbox::{HeldChannel, HeldMessage, HeldReason, SandboxMessage, hold_back, sandbox_only};
 pub(crate) use migration::AddSandbox;
 pub(crate) use partners::PartnerGuard;
 pub use partners::{SANDBOX_PREFIX, SandboxRecipients};
-pub use promote::{
-    MAX_PROMOTE_ITEMS, PromotableKind, PromoteInput, PromoteItem, PromoteOutcome, PromoteResult,
-    promote_record_not_found,
-};
 pub(crate) use service::Wiring;
 pub use service::{NewSandbox, Sandbox, SandboxCreated, TenantSandboxes};
 
@@ -91,15 +71,15 @@ impl TenantKind {
 /// View a tenant's sandboxes (and the fake mailbox when inside a sandbox).
 pub const SANDBOXES_READ: Permission = Permission::new(
     "kernel.sandboxes.read",
-    "See the sandboxes (test copies) of your tenant, the kinds of records you can promote from \
-     them and, inside a sandbox, the messages it held back.",
+    "See the sandboxes (test copies) of your tenant and, inside a sandbox, the messages it held \
+     back.",
 );
 
-/// Create, extend and delete sandboxes, and push what was tried to the real tenant.
+/// Create, extend and delete sandboxes.
 pub const SANDBOXES_MANAGE: Permission = Permission::new(
     "kernel.sandboxes.manage",
     "Create, extend and delete sandboxes of your tenant (test copies with its configuration, no \
-     personal data), and promote what was tried there to your tenant as drafts.",
+     personal data).",
 )
 .with_risk(crate::access::Risk::Destructive);
 
@@ -118,11 +98,6 @@ pub(crate) const SANDBOX_EXTENDED: EventInfo = EventInfo::of::<service::SandboxE
 );
 pub(crate) const SANDBOX_DELETED: EventInfo = EventInfo::of::<service::SandboxDeleted>(
     "A sandbox of the tenant was deleted, by hand or because it expired (`sandbox_id`).",
-);
-
-pub(crate) const SANDBOX_PROMOTED: EventInfo = EventInfo::of::<promote::SandboxPromoted>(
-    "Records tried in a sandbox were promoted to the tenant as drafts (`sandbox_id` and how many \
-     were `created_draft`, `updated_draft`, `unchanged`, `conflict`).",
 );
 
 /// Number of days a sandbox lives if not extended.

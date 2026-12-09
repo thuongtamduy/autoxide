@@ -359,7 +359,6 @@ impl TenantRelocations {
             target.clone(),
             prepared.org,
             moved,
-            tables.clone(),
         ))
     }
 

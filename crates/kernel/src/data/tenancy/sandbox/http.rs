@@ -10,12 +10,11 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::mailbox::SandboxMessage;
-use super::promote::{PromotableKind, PromoteInput, PromoteResult};
 use super::service::{NewSandbox, Sandbox, SandboxCreated, TenantSandboxes};
 use crate::access::Principal;
 use crate::error::Error;
 use crate::http::ValidJson;
-use crate::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
+use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
 
@@ -25,8 +24,6 @@ pub(crate) fn routes(service: Arc<TenantSandboxes>) -> OpenApiRouter {
         .routes(routes!(extend_sandbox))
         .routes(routes!(delete_sandbox))
         .routes(routes!(list_sandbox_messages))
-        .routes(routes!(list_promotable))
-        .routes(routes!(promote_sandbox))
         .with_state(service)
 }
 
@@ -130,7 +127,7 @@ async fn extend_sandbox(
 /// Delete a sandbox.
 ///
 /// Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. Everything tried in it is
-/// deleted now and cannot be recovered; promote what you want to keep first.
+/// deleted now and cannot be recovered.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
@@ -161,16 +158,15 @@ async fn delete_sandbox(
 #[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MessageFilter {
-    /// Only this channel: `partner`, `sms`, `zns`, `push`, `mail` or `webhook`.
+    /// Only this channel: `sms`, `push`, `mail` or `webhook`.
     channel: Option<String>,
 }
 
 /// List what this sandbox kept instead of sending out.
 ///
 /// Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: <sandbox id>`).
-/// Partners are always simulated in a sandbox: payments succeed, e-invoices get numbers starting
-/// with `SANDBOX-`, identity checks pass, and every such call is listed here with SMS, Zalo
-/// messages and push notifications. Mail to anyone but staff who may enter the sandbox, and
+/// Partners are always simulated in a sandbox: SMS and push notifications get receipts starting
+/// with `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and
 /// webhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed
 /// here too instead of being sent. Newest first unless `order=asc`.
 #[utoipa::path(
@@ -197,80 +193,4 @@ async fn list_sandbox_messages(
     principal.require(&super::SANDBOXES_READ)?;
     let page = PageRequest::try_from(page)?;
     super::mailbox::list(&tenant, &principal, filter.channel.as_deref(), &page).await
-}
-
-/// List the kinds of records that can be promoted from a sandbox.
-///
-/// Requires `kernel.sandboxes.read`. Each module declares its own kinds (pages, mail templates…).
-/// By kind (`order=desc` reverses it); paged with `limit` / `cursor`.
-#[utoipa::path(
-    get,
-    path = "/sandboxes/promotable",
-    extensions(("x-permissions" = json!(["kernel.sandboxes.read"]))),
-    operation_id = "list_sandbox_promotable",
-    security(("bearer" = [])),
-    params(NaturalOrderPageQuery),
-    responses(
-        (status = 200, description = "One page of kinds that can be promoted, by kind.", body = Page<PromotableKind>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.sandboxes.read`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn list_promotable(
-    State(service): State<Arc<TenantSandboxes>>,
-    principal: Principal,
-    Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Page<PromotableKind>, Error> {
-    principal.require(&super::SANDBOXES_READ)?;
-    let page = PageRequest::try_from(page)?;
-    promotable_page(&service, &principal, &page)
-}
-
-/// One page of the promotable kinds, by kind. The kinds are declared in code by the modules (a fixed set per
-/// build), so the page is cut in memory.
-pub(super) fn promotable_page(
-    service: &TenantSandboxes,
-    principal: &Principal,
-    page: &PageRequest,
-) -> Result<Page<PromotableKind>, Error> {
-    page_of(service.promotable(principal)?, |kind| kind.kind.clone(), page)
-}
-
-/// Promote records tried in a sandbox to the real tenant, as drafts.
-///
-/// Requires `kernel.sandboxes.manage`, called in the real tenant of the sandbox, plus the
-/// permission each module needs to write the record (e.g. `content.write` for a page): you cannot
-/// promote what you could not write by hand. Up to 100 records. Each one becomes a **draft** in the
-/// real tenant — nothing is published or enabled, and what is live is never overwritten. A record
-/// copied from the real tenant updates the draft of its original; a record made in the sandbox
-/// becomes a new draft. Promoting again with the same content gives `unchanged`. A name, path or
-/// code already taken in the real tenant gives `conflict` for that record while the others go on.
-/// Send an `Idempotency-Key` to retry safely.
-///
-/// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
-    post,
-    path = "/sandboxes/{id}/promote",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["kernel.sandboxes.manage"]))),
-    operation_id = "promote_sandbox",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Id of the sandbox.")),
-    request_body = PromoteInput,
-    responses(
-        (status = 200, description = "One outcome per record, in the order sent.", body = Data<PromoteResult>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.sandboxes.manage` or the permission of a module (`permission_denied`), or called outside the real tenant of the sandbox (`tenancy.sandbox_forbidden`).", body = Problem),
-        (status = 404, description = "No such sandbox of your tenant (`tenancy.sandbox_not_found`), or no such record in it (`tenancy.promote_record_not_found`).", body = Problem),
-        (status = 422, description = "No records, more than 100, or a kind that cannot be promoted (`validation_failed`, see `errors`: `tenancy.promote_kind_unknown`).", body = Problem),
-    )
-)]
-async fn promote_sandbox(
-    State(service): State<Arc<TenantSandboxes>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path(id): Path<Uuid>,
-    ValidJson(input): ValidJson<PromoteInput>,
-) -> Result<Data<PromoteResult>, Error> {
-    Ok(Data { data: service.promote(&tenant, &principal, id, input).await? })
 }
