@@ -262,13 +262,17 @@ impl Banner {
             ),
         }
         if self.external_services {
-            text.push_str("WARNING: --keep-external-services is on: mail, file storage and telemetry\n");
+            text.push_str(
+                "WARNING: --keep-external-services is on: mail, file storage and telemetry\n",
+            );
             text.push_str("from your configuration are ACTIVE. Invitations and uploads reach the real services.\n\n");
         } else {
             text.push_str("Mail is written to files (data/mail) and uploads stay in data/files: no real email is sent,\n");
             text.push_str("no bucket is touched, nothing is exported (pass --keep-external-services to change that).\n\n");
         }
-        text.push_str("The reference data (administrative units) and the sample data of the modules\n");
+        text.push_str(
+            "The reference data (administrative units) and the sample data of the modules\n",
+        );
         text.push_str("are loaded on start.\n");
         text.push_str(
             "Stop with Ctrl+C. Run the command again to continue with the same data.\n\n",

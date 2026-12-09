@@ -51,7 +51,8 @@ impl autoxide_kernel::migration::Migration for Migration {
             Alter::table(MESSAGES).add_column(schema::timestamp_with_time_zone_null("not_before")),
         );
         plan.alter_table(
-            Alter::table(MESSAGES).add_column(schema::string_len_null("unsubscribe_token_hash", 64)),
+            Alter::table(MESSAGES)
+                .add_column(schema::string_len_null("unsubscribe_token_hash", 64)),
         );
         plan.create_index(
             Index::new(STATUS_INDEX).on(MESSAGES, ["tenant_id", "status", "not_before"]),

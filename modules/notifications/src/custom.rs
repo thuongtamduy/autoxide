@@ -768,9 +768,8 @@ impl NotificationsService {
         if !self.test_throttle.hit(tenant, &format!("test:{user}")).await?.is_allowed() {
             return Err(test_send_throttled());
         }
-        let rendered = self
-            .render_content(tenant, channel, locale, &content, &sample_of(&kind))
-            .await?;
+        let rendered =
+            self.render_content(tenant, channel, locale, &content, &sample_of(&kind)).await?;
         let subject = format!("[Test] {}", rendered.subject);
         match email {
             Some((mailer, address)) => {

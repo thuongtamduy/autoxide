@@ -210,13 +210,7 @@ impl NotificationKind {
         channels: &'static [Channel],
         template: NotificationTemplate,
     ) -> Self {
-        NotificationKind {
-            category,
-            channels,
-            template,
-            variables: &[],
-            sample: None,
-        }
+        NotificationKind { category, channels, template, variables: &[], sample: None }
     }
 
     /// Declares the variable schema for tenant-authored templates, e.g. `Variable::required("link", "…")`.

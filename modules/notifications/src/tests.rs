@@ -314,14 +314,9 @@ async fn mau_cua_tin_bao_mat_khong_luu_duoc() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
         let body = json!({"subject": "Hi", "body_text": "Hi"});
-        let (status, problem) = call(
-            &fx.app,
-            "PUT",
-            "/templates/shop.new_sign_in/email/en/draft",
-            "admin",
-            Some(body),
-        )
-        .await;
+        let (status, problem) =
+            call(&fx.app, "PUT", "/templates/shop.new_sign_in/email/en/draft", "admin", Some(body))
+                .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["code"], "notifications.template_locked", "{problem}");
     })

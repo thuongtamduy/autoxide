@@ -438,7 +438,6 @@ impl NotificationsService {
         transaction.commit().await?;
         Ok(Sent::Done(None))
     }
-
 }
 
 /// Bộ chạy job `notifications.deliver`.

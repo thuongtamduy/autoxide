@@ -168,11 +168,9 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             runtime.modules.api::<TenantAdmin>().zip(runtime.modules.api::<TenantMoves>());
         let relocations = runtime.modules.api::<TenantRelocations>();
         let outcome = match services {
-            Some((admin, moves)) => {
-                execute(&admin, &moves, relocations.as_deref(), action)
-                    .await
-                    .map_err(|error| super::describe_error(&error))
-            }
+            Some((admin, moves)) => execute(&admin, &moves, relocations.as_deref(), action)
+                .await
+                .map_err(|error| super::describe_error(&error)),
             None => Err("the kernel did not start its tenant services".to_owned()),
         };
         runtime.close_after(Ok(outcome)).await

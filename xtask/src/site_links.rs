@@ -125,7 +125,7 @@ mod tests {
         );
         assert!(check_crate(&files(&linked)).is_empty());
 
-        let partner = "const A: Setting = Setting::new(\"AUTOXIDE_GHN_API_URL\", \"x\");\n";
+        let partner = "const A: Setting = Setting::new(\"AUTOXIDE_MAIL_SMTP_URL\", \"x\");\n";
         assert!(check_crate(&files(partner)).is_empty());
         let other = "const A: Setting = Setting::new(\"AUTOXIDE_X_LIMIT\", \"x\");\n";
         assert!(check_crate(&files(other)).is_empty());
