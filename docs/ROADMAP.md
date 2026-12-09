@@ -904,10 +904,11 @@ module. `xtask/cross-tenant-baseline.txt` do một phiên giữ mỗi lúc.
 - [ ] G20 C phải thống nhất: lượt quét gặp lỗi `open_other_tenant` ở một khách thì B2 / B5a dừng cả lượt, B4a / B4b / B5c
       bỏ qua kèm cảnh báo — chọn một cách (log rồi đi tiếp như `every_tenant`) cho mọi module
 - [x] B5c (content; 5 lý do xuyên khách) — xong 08/12 (kiểm độc lập đạt)
-- [ ] Sau B5c: thiếu test `finish_turn` bỏ qua lượt đã kết thúc vì xoá tài khoản; đột biến thứ tự khoá cũ của `still_queued`
-      vẫn xanh (test chỉ chạy khô); job hỏng giữ `created_by`; thư nháp tạo qua tool `newsletter.create_campaign` — xoá tài
-      khoản có bỏ ID người dùng khỏi nháp do AI tạo không; nits: thông báo `step_up` của `holds()`, `lock_for_links` kiểm lại
-      trả 403 thay 404 (thấp) — đang làm ở `claude/g21-content-ai-followups`
+- [x] Sau B5c: test `finish_turn` bỏ qua lượt đã kết thúc vì xoá tài khoản; xoá lần hai và kết thúc bộ nháp cùng thứ tự
+      khoá (test đua đỏ với thứ tự cũ trên Postgres); lượt xoá lần hai 30 phút sau (`forget_again`) cho dòng ghi muộn;
+      job AI có hạn chạy; `cancel_schedules_by` và hồ sơ tác giả đọc bản vừa commit — xong 09/12 (kiểm độc lập 2 vòng đạt)
+- [ ] Còn sau B5c (nit): comment `forget_order.rs` (bộ nháp đã failed không bị khoá); test worker cho
+      `newsletter.forget_again` như content; ngắt dòng doc `newsletter/src/privacy.rs:80`
 - [x] B3a (plans, reporting, audit; 21 lý do xuyên khách; `DataKeysOn` gắn với một khách qua `DataKeys::for_tenant`, gỡ
       `DataKeys::on`) — xong 08/12 (kiểm độc lập 2 vòng đạt)
 - [x] Sau B3a: tách `plans.operator` thành bốn lý do hẹp; rehome chạy lại dùng một dòng nhật ký; nhắc thanh toán giành mốc
@@ -1024,6 +1025,14 @@ Kernel và vận hành:
 - [ ] Storage: hàm liệt kê theo trang; job dọn file mồ côi của media không nạp mọi key
 - [ ] TLS: đã quyết đích `aws-lc-rs` (`docs/DECISIONS.md`); còn chuyển: sqlx / lettre / reqwest, license `OpenSSL` trong
       `deny.toml`, NASM cho Windows, kiểm musl / arm64; đang ghim rustls 0.23.46
+- [ ] Kernel: module bị tắt không chạy được job một lần theo khách (chỉ job theo lịch) — dòng ghi muộn mang ID người đã
+      xoá tài khoản nằm chờ tới khi module bật lại. Đóng hẳn: kernel tự giao lại `USER_DELETED` sau một khoảng (phủ cả
+      bên nghe của module tắt), rồi gỡ `forget_again` riêng của content / newsletter
+- [ ] Kernel: `Throttle::refund` (`throttle.rs`) hoàn lượt không xét cửa sổ — lượt hoàn sau khi cửa sổ đã sang có thể
+      cộng vào cửa sổ mới (thấp)
+- [ ] CI: `cargo deny` quét cả `fuzz/Cargo.lock` (lỗ hổng `serde_json` ở đó chỉ Dependabot thấy)
+- [ ] Gate: `gate.sh --quick` không bắt file chụp `xtask/migration-schema/*.txt` đã cũ khi đổi migration — chỉ CI
+      (`e2e::migration_schema`) bắt; thêm bước kiểm rẻ (vd so danh sách migration với mục trong file chụp)
 
 ### G22 — Mang lên trước 1.0 (chủ dự án 08/12/2026)
 

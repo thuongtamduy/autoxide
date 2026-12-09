@@ -26,6 +26,9 @@ use crate::events;
 use crate::permissions;
 use crate::service::{ContentService, invalid, now};
 
+#[cfg(test)]
+mod finish_tests;
+
 pub(crate) const AI_PAGE: &str = "content.ai_page";
 /// Số lần gọi lại mô hình khi kết quả chưa qua bộ kiểm (đặc tả: tối đa 2).
 pub(crate) const MAX_RETRIES: i32 = 2;

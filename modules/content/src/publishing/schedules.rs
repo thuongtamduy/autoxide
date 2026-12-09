@@ -660,9 +660,10 @@ pub(crate) async fn cancel_schedules_by(
     outbox: Option<&Outbox>,
     user_id: Uuid,
 ) -> Result<u64, Error> {
+    // Bản vừa commit: danh sách quyết lịch nào bị huỷ (bản sao đọc trễ thì sót lịch vừa đặt).
     let pending = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<Schedule>()
         .filter(Schedule::CREATED_BY.eq(Some(user_id)))
         .filter(Schedule::STATUS.eq("scheduled".to_owned()))

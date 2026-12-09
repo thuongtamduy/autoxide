@@ -224,6 +224,11 @@ impl Module for NewsletterModule {
             consents::BACKFILL,
             Arc::new(consents::Backfill(service.clone())),
         ))?;
+        // Lượt xoá lần hai sau khi xoá tài khoản (`privacy.rs`).
+        context.job(JobRegistration::new(
+            privacy::FORGET_AGAIN,
+            Arc::new(privacy::ForgetAgainRunner),
+        ))?;
         context.job(JobRegistration::new(
             retention::CLEANUP,
             Arc::new(retention::Cleanup { service: service.clone() }),

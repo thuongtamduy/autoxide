@@ -352,21 +352,29 @@ impl Module for ContentModule {
             JobRegistration::new(
                 translate::TRANSLATE,
                 Arc::new(translate::Translator(service.clone())),
-            ),
+            )
+            .timeout(privacy::AI_JOB_LIMIT),
             JobRegistration::new(
                 crate::ai::pages::AI_PAGE,
                 Arc::new(crate::ai::pages::AiPages(service.clone())),
-            ),
+            )
+            .timeout(privacy::AI_JOB_LIMIT),
             JobRegistration::new(
                 crate::ai::campaign::CAMPAIGN_DRAFTS,
                 Arc::new(crate::ai::campaign::CampaignDrafts(service.clone())),
-            ),
+            )
+            .timeout(privacy::AI_JOB_LIMIT),
             JobRegistration::new(
                 not_found::SITE_HEALTH_DAILY,
                 Arc::new(not_found::DailyHealth(service.clone())),
             ),
             JobRegistration::new(semantic::INDEX, Arc::new(semantic::Indexer(service.clone()))),
             JobRegistration::new(semantic::CATCH_UP, Arc::new(semantic::CatchUp(service.clone()))),
+            // Lượt xoá lần hai sau khi xoá tài khoản (`privacy.rs`).
+            JobRegistration::new(
+                privacy::FORGET_AGAIN,
+                Arc::new(privacy::ForgetAgainRunner(service.clone())),
+            ),
         ];
         for job in jobs {
             context.job(job)?;
