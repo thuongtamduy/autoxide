@@ -69,7 +69,7 @@ pub struct WebhookEndpoint {
 
 impl WebhookEndpoint {
     /// Webhook of connection `connection` (`<module>.connection.<kind>`) to `path` — the full path
-    /// of the receiving route, WITHOUT the trailing identifier (e.g. `/api/v1/ledger/bank-feeds/sepay`);
+    /// of the receiving route, WITHOUT the trailing identifier (e.g. `/api/v1/payments/bank-feeds/acme`);
     /// `description` (English) tells the tenant where to paste the URL at the provider.
     pub const fn new(
         connection: &'static str,
@@ -641,7 +641,7 @@ pub(crate) struct ConnectionWebhook {
     /// Where to paste the address at the partner.
     description: String,
     /// Path of the address; its last part identifies this tenant and cannot be guessed.
-    #[schema(example = "/api/v1/ledger/bank-feeds/sepay/Zk3v…")]
+    #[schema(example = "/api/v1/payments/bank-feeds/acme/Zk3v…")]
     path: String,
     /// Full address, when the server has `AUTOXIDE_HTTP_PUBLIC_URL`; otherwise put the server's
     /// public address in front of `path`.

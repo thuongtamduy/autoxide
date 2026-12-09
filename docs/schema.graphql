@@ -605,7 +605,7 @@ type ApprovalRequest {
 	"""
 	status: String
 	"""
-	The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
+	The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
 	"""
 	summary: String
 	"""
@@ -986,7 +986,7 @@ type BrandResponse {
 	"""
 	icon_media_id: ID
 	"""
-	Logo: a public media item; load it from `/api/v1/media/{id}/content`.
+	Logo: the id of a public image kept by the module that stores pictures.
 	"""
 	logo_media_id: ID
 	"""
@@ -2767,7 +2767,7 @@ type LoggedRequest {
 	"""
 	method: String
 	"""
-	The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or
+	The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
 	`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
 	"""
 	path: String
@@ -5209,10 +5209,10 @@ type Mutation {
 	"""
 	Send a sign-in code to a phone number.
 	
-	Public, for buyers. The answer is the same whether the number already has an account or not. The
-	number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-	limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
-	with the other endpoints that text a code.
+	Public, for buyers. The answer is the same whether the number already has an account or not. Which
+	numbers are accepted and how many codes may be sent are decided by the code sender a module plugs in
+	(`PhoneCodes`), which also gives the error codes of the 403, 422 and 429 answers; with none plugged in
+	this answers 503 `auth.phone_sign_in_unavailable`.
 	
 	REST: `POST /api/v1/auth/phone/codes`.
 	"""
@@ -7235,9 +7235,8 @@ type Mutation {
 	"""
 	Create a unit group.
 	
-	Requires `organizations.groups.manage` (granted for the whole tenant only). A group only filters
-	and groups reports (`group_ids`, `group_by=group` of `GET /api/v1/reporting/summary`); it grants
-	no access.
+	Requires `organizations.groups.manage` (granted for the whole tenant only). A group only lets other
+	modules filter and group by units (for example in reports); it grants no access.
 	
 	REST: `POST /api/v1/organizations/groups`. Permission: `organizations.groups.manage`.
 	"""
@@ -8136,12 +8135,13 @@ type NotificationMessage {
 	reason: String
 	sent_at: String
 	"""
-	Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.
+	Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.
 	"""
 	skip_reason: String
 	"""
 	`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
-	sending).
+	sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
+	stopped sending advertising).
 	"""
 	status: String
 	user_id: ID
@@ -12904,9 +12904,7 @@ type Query {
 	inherited down the organization tree: a chain sets it, a store overrides what it wants (manage
 	it with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other
 	`organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The
-	location is the unit's public profile. For the legal footer of a Vietnamese shop, add the
-	owner information and the Ministry of Industry and Trade badge from
-	`GET /api/v1/compliance/public/owner` and `GET /api/v1/compliance/public/badge`.
+	location is the unit's public profile.
 	
 	REST: `GET /api/v1/organizations/public/storefront`.
 	"""
@@ -15598,16 +15596,14 @@ Related records of a tenant, asked for with `expand`. All three fields are alway
 type TenantExpanded {
 	placement: Placement
 	"""
-	The tenant's subscription (`expand=subscription`), shaped like `GET
-	/api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code
-	and name, without add-ons). `null` when not asked for, when the tenant has no subscription,
-	or without the plans module.
+	The tenant's subscription (`expand=subscription`), as the module that sells plans describes it
+	(with the plan's code and name). `null` when not asked for, when the tenant has no subscription,
+	or when no such module runs.
 	"""
 	subscription: JSON
 	"""
-	The tenant's use of every limit (`expand=usage`), shaped like `GET
-	/api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for
-	or without the plans module.
+	The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a
+	list of limit uses). `null` when not asked for, or when no such module runs.
 	"""
 	usage: [JSON]
 }

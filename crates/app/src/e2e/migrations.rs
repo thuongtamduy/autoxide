@@ -193,3 +193,64 @@ async fn down_het_roi_up_khi_co_du_lieu() {
     .await
     .unwrap();
 }
+
+/// Một dòng `notifications_messages` đúng hình dạng trước `m0014_drop_marketing` (còn `purpose`, `not_before`,
+/// `unsubscribe_token_hash`). Chỉ dùng chữ trong câu SQL (không tham số) nên chạy như nhau trên SQLite và Postgres.
+fn old_message(key: &str, category: &str, status: &str) -> String {
+    format!(
+        "INSERT INTO notifications_messages (id, tenant_id, kind, category, reason, channel, user_id, address, \
+         purpose, locale, params, link, status, skip_reason, not_before, attempts, provider_reference, error_code, \
+         unsubscribe_token_hash, dedupe_key, created_at, sent_at) VALUES ('{id}', '{tenant}', 'e2e.kind', \
+         '{category}', 'activity', 'email', NULL, 'a@example.com', '', 'en', '{{}}', NULL, '{status}', '', NULL, 0, \
+         NULL, NULL, NULL, '{key}', '2026-01-01T00:00:00Z', NULL)",
+        id = uuid::Uuid::now_v7(),
+        tenant = DEFAULT_TENANT.as_uuid(),
+    )
+}
+
+/// (trạng thái, lý do) của tin mang khoá chống trùng `key`.
+async fn message_state(database: &Database, key: &str) -> (String, String) {
+    let backend = database.read().get_database_backend();
+    let sql = format!(
+        "SELECT status, skip_reason FROM notifications_messages WHERE dedupe_key = '{key}'"
+    );
+    let statement = autoxide_kernel::database::statement(backend, sql.as_str(), []);
+    let row = database.read().query_one_raw(statement).await.unwrap().unwrap();
+    (row.try_get("", "status").unwrap(), row.try_get("", "skip_reason").unwrap())
+}
+
+/// Bước dữ liệu của `m0014_drop_marketing`: tin quảng cáo còn chờ (`queued`, `deferred`) thành `canceled` với lý do
+/// `category_removed`; tin quảng cáo đã gửi và tin giao dịch / bảo mật còn chờ giữ nguyên.
+#[tokio::test]
+async fn bo_nhom_quang_cao_huy_tin_quang_cao_dang_cho() {
+    TestDatabase::run(async |test| {
+        let modules = modules();
+        let migrator = modules.migrator().unwrap();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        migrator.down(&database, "notifications", 1).await.unwrap();
+        let backend = database.write().get_database_backend();
+        for (key, category, status) in [
+            ("ad-queued", "marketing", "queued"),
+            ("ad-deferred", "marketing", "deferred"),
+            ("ad-sent", "marketing", "sent"),
+            ("order-queued", "transactional", "queued"),
+            ("sign-in-queued", "security", "queued"),
+        ] {
+            let sql = old_message(key, category, status);
+            let statement = autoxide_kernel::database::statement(backend, sql.as_str(), []);
+            database.write().execute_raw(statement).await.unwrap();
+        }
+        migrator.up(&database).await.unwrap();
+        let canceled = ("canceled".to_owned(), "category_removed".to_owned());
+        assert_eq!(message_state(&database, "ad-queued").await, canceled);
+        assert_eq!(message_state(&database, "ad-deferred").await, canceled);
+        assert_eq!(message_state(&database, "ad-sent").await, ("sent".to_owned(), String::new()));
+        for key in ["order-queued", "sign-in-queued"] {
+            assert_eq!(message_state(&database, key).await, ("queued".to_owned(), String::new()));
+        }
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

@@ -632,7 +632,7 @@ impl BankBatch {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait BankFeed: Send + Sync {
-    /// Stable name, appears in the webhook path `/api/v1/ledger/bank-feeds/{provider}/{hook}`.
+    /// Stable name, appears in the webhook path of the module that receives the feed (`…/{provider}/{hook}`).
     fn provider(&self) -> &'static str;
 
     /// Push style: verifies the signature over the **raw body** and only then reads it. Failure →

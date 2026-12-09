@@ -239,7 +239,7 @@ async fn list_public_stores(
 pub(crate) struct BrandResponse {
     /// Brand name (setting `organizations.brand_name`, else the unit's display name).
     name: String,
-    /// Logo: a public media item; load it from `/api/v1/media/{id}/content`.
+    /// Logo: the id of a public image kept by the module that stores pictures.
     logo_media_id: Option<Uuid>,
     /// Site icon (favicon): a public media item.
     icon_media_id: Option<Uuid>,
@@ -269,9 +269,7 @@ pub(crate) struct StorefrontResponse {
 /// inherited down the organization tree: a chain sets it, a store overrides what it wants (manage
 /// it with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other
 /// `organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The
-/// location is the unit's public profile. For the legal footer of a Vietnamese shop, add the
-/// owner information and the Ministry of Industry and Trade badge from
-/// `GET /api/v1/compliance/public/owner` and `GET /api/v1/compliance/public/badge`.
+/// location is the unit's public profile.
 #[endpoint(
     get,
     path = "/public/storefront",

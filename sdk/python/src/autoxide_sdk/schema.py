@@ -444,7 +444,7 @@ class ApprovalRequest(TypedDict):
     #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
     status: str
 
-    #: The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
+    #: The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
     summary: str
 
     #: Where to look at it and decide.
@@ -690,7 +690,7 @@ class BrandResponse(TypedDict):
     #: Site icon (favicon): a public media item.
     icon_media_id: NotRequired[str | None]
 
-    #: Logo: a public media item; load it from `/api/v1/media/{id}/content`.
+    #: Logo: the id of a public image kept by the module that stores pictures.
     logo_media_id: NotRequired[str | None]
 
     #: Brand name (setting `organizations.brand_name`, else the unit's display name).
@@ -3016,7 +3016,7 @@ class LoggedRequest(TypedDict):
     #: HTTP method, or `MCP` for a tool call.
     method: str
 
-    #: The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or
+    #: The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
     #: `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
     path: str
 
@@ -4118,11 +4118,12 @@ class NotificationMessage(TypedDict):
 
     sent_at: NotRequired[str | None]
 
-    #: Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.
+    #: Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.
     skip_reason: str
 
     #: `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
-    #: sending).
+    #: sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
+    #: stopped sending advertising).
     status: str
 
     user_id: NotRequired[str | None]
@@ -7102,15 +7103,13 @@ class TenantExpanded(TypedDict):
 
     placement: Placement | None
 
-    #: The tenant's subscription (`expand=subscription`), shaped like `GET
-    #: /api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code
-    #: and name, without add-ons). `null` when not asked for, when the tenant has no subscription,
-    #: or without the plans module.
+    #: The tenant's subscription (`expand=subscription`), as the module that sells plans describes it
+    #: (with the plan's code and name). `null` when not asked for, when the tenant has no subscription,
+    #: or when no such module runs.
     subscription: dict[str, Any] | None
 
-    #: The tenant's use of every limit (`expand=usage`), shaped like `GET
-    #: /api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for
-    #: or without the plans module.
+    #: The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a
+    #: list of limit uses). `null` when not asked for, or when no such module runs.
     usage: list[dict[str, Any]] | None
 
 

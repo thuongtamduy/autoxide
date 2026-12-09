@@ -195,7 +195,7 @@ pub enum Keep {
 pub struct RetentionPolicy {
     /// `<module>.<kind>`, e.g. `auth.sessions`.
     pub name: &'static str,
-    /// English description for API readers (`GET /api/v1/compliance/retention`).
+    /// English description for API readers (of a retention register).
     pub description: &'static str,
     pub category: DataCategory,
     pub keep: Keep,

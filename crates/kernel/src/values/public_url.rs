@@ -34,7 +34,7 @@ impl PublicUrl {
         })
     }
 
-    /// Absolute link to `path` (starting with `/`, e.g. `/api/v1/newsletter/unsubscribe`).
+    /// Absolute link to `path` (starting with `/`, e.g. `/api/v1/auth/invitations/accept`).
     pub fn link(&self, path: &str) -> Result<String, Error> {
         Ok(format!("{}{path}", self.base()?))
     }

@@ -20,7 +20,7 @@ use autoxide_kernel::unstable::payment::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// Name of the fake gateway (webhook path `/api/v1/ledger/webhooks/fake`).
+/// Name of the fake gateway (webhook path `…/webhooks/fake` of the module that receives payments).
 pub const FAKE_PROVIDER: &str = "fake";
 const SECRET: &str = "fake-gateway-secret";
 const SIGNATURE: &str = "x-fake-signature";

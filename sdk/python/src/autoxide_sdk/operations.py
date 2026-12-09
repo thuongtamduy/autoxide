@@ -2757,10 +2757,10 @@ class Operations:
     ) -> PhoneCodeResponse:
         """`POST /api/v1/auth/phone/codes`: Send a sign-in code to a phone number.
 
-        Public, for buyers. The answer is the same whether the number already has an account or not. The
-        number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-        limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
-        with the other endpoints that text a code.
+        Public, for buyers. The answer is the same whether the number already has an account or not. Which
+        numbers are accepted and how many codes may be sent are decided by the code sender a module plugs in
+        (`PhoneCodes`), which also gives the error codes of the 403, 422 and 429 answers; with none plugged in
+        this answers 503 `auth.phone_sign_in_unavailable`.
         """
         return cast(
             'PhoneCodeResponse',
@@ -6196,9 +6196,8 @@ class Operations:
     ) -> GroupResponse:
         """`POST /api/v1/organizations/groups`: Create a unit group.
 
-        Requires `organizations.groups.manage` (granted for the whole tenant only). A group only filters
-        and groups reports (`group_ids`, `group_by=group` of `GET /api/v1/reporting/summary`); it grants
-        no access.
+        Requires `organizations.groups.manage` (granted for the whole tenant only). A group only lets other
+        modules filter and group by units (for example in reports); it grants no access.
         """
         return cast(
             'GroupResponse',
@@ -6266,9 +6265,7 @@ class Operations:
         inherited down the organization tree: a chain sets it, a store overrides what it wants (manage
         it with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other
         `organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The
-        location is the unit's public profile. For the legal footer of a Vietnamese shop, add the
-        owner information and the Ministry of Industry and Trade badge from
-        `GET /api/v1/compliance/public/owner` and `GET /api/v1/compliance/public/badge`.
+        location is the unit's public profile.
         """
         return cast(
             'StorefrontResponse',

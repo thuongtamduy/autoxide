@@ -7473,14 +7473,14 @@
                 ]
               },
               "subscription": {
-                "description": "The tenant's subscription (`expand=subscription`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code\nand name, without add-ons). `null` when not asked for, when the tenant has no subscription,\nor without the plans module.",
+                "description": "The tenant's subscription (`expand=subscription`), as the module that sells plans describes it\n(with the plan's code and name). `null` when not asked for, when the tenant has no subscription,\nor when no such module runs.",
                 "type": [
                   "object",
                   "null"
                 ]
               },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for\nor without the plans module.",
+                "description": "The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a\nlist of limit uses). `null` when not asked for, or when no such module runs.",
                 "items": {
                   "type": "object"
                 },
@@ -7942,14 +7942,14 @@
                 ]
               },
               "subscription": {
-                "description": "The tenant's subscription (`expand=subscription`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code\nand name, without add-ons). `null` when not asked for, when the tenant has no subscription,\nor without the plans module.",
+                "description": "The tenant's subscription (`expand=subscription`), as the module that sells plans describes it\n(with the plan's code and name). `null` when not asked for, when the tenant has no subscription,\nor when no such module runs.",
                 "type": [
                   "object",
                   "null"
                 ]
               },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for\nor without the plans module.",
+                "description": "The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a\nlist of limit uses). `null` when not asked for, or when no such module runs.",
                 "items": {
                   "type": "object"
                 },

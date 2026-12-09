@@ -504,6 +504,38 @@ async fn tool_mcp_dung_chung_service() {
 
 /// Việc của kernel thành tin trong ứng dụng (bước 51): job người dùng yêu cầu đã xong → tin cho người
 /// yêu cầu; ghi chú có nhắc @ → tin cho người được nhắc; event giao lại không tạo tin thứ hai.
+/// Job gửi chỉ gửi tin còn `queued`: tin đã huỷ (`canceled`, vd tài khoản bị xoá hay nhóm quảng cáo bị bỏ) hay đã
+/// gửi (`sent`) thì job chạy lại không gửi gì và không đổi trạng thái.
+#[tokio::test]
+async fn job_bo_qua_tin_khong_con_cho_gui() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "late-1")).await.unwrap();
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "late-2")).await.unwrap();
+        // Trước khi job chạy: tin email của `late-1` bị huỷ, của `late-2` đã gửi (vd bởi một lần chạy khác).
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        for (key, status) in [("late-1", "canceled"), ("late-2", "sent")] {
+            transaction
+                .update::<crate::entity::Message>()
+                .set(crate::entity::Message::STATUS, status.to_owned())
+                .filter(crate::entity::Message::DEDUPE_KEY.eq(key.to_owned()))
+                .filter(crate::entity::Message::CHANNEL.eq("email".to_owned()))
+                .exec()
+                .await
+                .unwrap();
+        }
+        transaction.commit().await.unwrap();
+        run_jobs(&fx.app).await;
+        assert!(fx.mails.sent().is_empty(), "{:?}", fx.mails.sent());
+        assert_eq!(statuses(&fx.app, "late-1").await["email"].0, "canceled");
+        assert_eq!(statuses(&fx.app, "late-2").await["email"].0, "sent");
+        // Kênh trong ứng dụng của cùng thông báo vẫn đi bình thường.
+        assert_eq!(statuses(&fx.app, "late-1").await["in_app"].0, "sent");
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
     #[derive(serde::Serialize)]

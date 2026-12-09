@@ -1163,7 +1163,7 @@
     },
     {
       "default": null,
-      "description": "Maintenance tasks `autoxide serve` runs on start, after the migrations and the first administrator: comma-separated `<module>.<task>` names, run without arguments (see `autoxide task`). Each must be safe to run again: e.g. `address.import,tax.import_pack,promotions.load_legal_data` loads the reference data shipped with the server and changes nothing the second time. Empty: none.",
+      "description": "Maintenance tasks `autoxide serve` runs on start, after the migrations and the first administrator: comma-separated `<module>.<task>` names, run without arguments (see `autoxide task`). Each must be safe to run again: e.g. `address.import` loads the reference data shipped with the server and changes nothing the second time. Empty: none.",
       "name": "AUTOXIDE_STARTUP_TASKS",
       "old_names": [],
       "required": false,

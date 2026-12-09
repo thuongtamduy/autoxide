@@ -7425,7 +7425,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -8619,14 +8619,14 @@
                 ]
               },
               "subscription": {
-                "description": "The tenant's subscription (`expand=subscription`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code\nand name, without add-ons). `null` when not asked for, when the tenant has no subscription,\nor without the plans module.",
+                "description": "The tenant's subscription (`expand=subscription`), as the module that sells plans describes it\n(with the plan's code and name). `null` when not asked for, when the tenant has no subscription,\nor when no such module runs.",
                 "type": [
                   "object",
                   "null"
                 ]
               },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for\nor without the plans module.",
+                "description": "The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a\nlist of limit uses). `null` when not asked for, or when no such module runs.",
                 "items": {
                   "type": "object"
                 },
@@ -9156,7 +9156,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -9299,7 +9299,7 @@
               },
               "path": {
                 "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-                "example": "/api/v1/ledger/bank-feeds/sepay/Zk3v…",
+                "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
                 "type": "string"
               },
               "url": {
@@ -11416,14 +11416,14 @@
                 ]
               },
               "subscription": {
-                "description": "The tenant's subscription (`expand=subscription`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code\nand name, without add-ons). `null` when not asked for, when the tenant has no subscription,\nor without the plans module.",
+                "description": "The tenant's subscription (`expand=subscription`), as the module that sells plans describes it\n(with the plan's code and name). `null` when not asked for, when the tenant has no subscription,\nor when no such module runs.",
                 "type": [
                   "object",
                   "null"
                 ]
               },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for\nor without the plans module.",
+                "description": "The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a\nlist of limit uses). `null` when not asked for, or when no such module runs.",
                 "items": {
                   "type": "object"
                 },
@@ -12564,8 +12564,8 @@
                 "type": "string"
               },
               "path": {
-                "description": "The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
-                "example": "/api/v1/content/entries/{id}",
+                "description": "The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
+                "example": "/api/v1/auth/users/{id}",
                 "type": "string"
               },
               "request_id": {
@@ -13546,11 +13546,11 @@
                 ]
               },
               "skip_reason": {
-                "description": "Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.",
+                "description": "Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.",
                 "type": "string"
               },
               "status": {
-                "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending).",
+                "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending, or `skip_reason` `category_removed`: an advertising message still waiting when the server\nstopped sending advertising).",
                 "type": "string"
               },
               "user_id": {

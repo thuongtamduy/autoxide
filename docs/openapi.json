@@ -1017,7 +1017,7 @@
             "x-autoxide-untrusted": true
           },
           "summary": {
-            "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
+            "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -1525,7 +1525,7 @@
             ]
           },
           "logo_media_id": {
-            "description": "Logo: a public media item; load it from `/api/v1/media/{id}/content`.",
+            "description": "Logo: the id of a public image kept by the module that stores pictures.",
             "format": "uuid",
             "type": [
               "string",
@@ -2168,7 +2168,7 @@
           },
           "path": {
             "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-            "example": "/api/v1/ledger/bank-feeds/sepay/Zk3v…",
+            "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -3553,7 +3553,7 @@
                 "x-autoxide-untrusted": true
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -6222,12 +6222,12 @@
                 ]
               },
               "skip_reason": {
-                "description": "Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.",
+                "description": "Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
               "status": {
-                "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending).",
+                "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending, or `skip_reason` `category_removed`: an advertising message still waiting when the server\nstopped sending advertising).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -12061,8 +12061,8 @@
             "x-autoxide-untrusted": true
           },
           "path": {
-            "description": "The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
-            "example": "/api/v1/content/entries/{id}",
+            "description": "The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
+            "example": "/api/v1/auth/users/{id}",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -14417,12 +14417,12 @@
             ]
           },
           "skip_reason": {
-            "description": "Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.",
+            "description": "Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "status": {
-            "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending).",
+            "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending, or `skip_reason` `category_removed`: an advertising message still waiting when the server\nstopped sending advertising).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -16213,7 +16213,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "summary": {
-                  "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
+                  "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -16621,7 +16621,7 @@
                 },
                 "path": {
                   "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-                  "example": "/api/v1/ledger/bank-feeds/sepay/Zk3v…",
+                  "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -17880,8 +17880,8 @@
                   "x-autoxide-untrusted": true
                 },
                 "path": {
-                  "description": "The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
-                  "example": "/api/v1/content/entries/{id}",
+                  "description": "The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
+                  "example": "/api/v1/auth/users/{id}",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -18875,12 +18875,12 @@
                   ]
                 },
                 "skip_reason": {
-                  "description": "Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.",
+                  "description": "Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
                 "status": {
-                  "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending).",
+                  "description": "`queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before\nsending, or `skip_reason` `category_removed`: an advertising message still waiting when the server\nstopped sending advertising).",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -26861,14 +26861,14 @@
             ]
           },
           "subscription": {
-            "description": "The tenant's subscription (`expand=subscription`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code\nand name, without add-ons). `null` when not asked for, when the tenant has no subscription,\nor without the plans module.",
+            "description": "The tenant's subscription (`expand=subscription`), as the module that sells plans describes it\n(with the plan's code and name). `null` when not asked for, when the tenant has no subscription,\nor when no such module runs.",
             "type": [
               "object",
               "null"
             ]
           },
           "usage": {
-            "description": "The tenant's use of every limit (`expand=usage`), shaped like `GET\n/api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for\nor without the plans module.",
+            "description": "The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a\nlist of limit uses). `null` when not asked for, or when no such module runs.",
             "items": {
               "type": "object"
             },
@@ -36681,7 +36681,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or, with `phone_code`, sign-in codes of the number are locked after too many wrong codes in a row (`compliance.otp_locked`)."
+            "description": "Called with an API key (`auth.session_required`), or, with `phone_code`, sign-in codes of the number are locked after too many wrong codes in a row (error code from the phone code sender)."
           },
           "422": {
             "content": {
@@ -36691,7 +36691,7 @@
                 }
               }
             },
-            "description": "A field the method needs is missing, or the code or passkey answer is wrong; see `errors`. With `phone_code`: `compliance.otp_invalid`, `compliance.otp_attempts_exceeded`."
+            "description": "A field the method needs is missing, or the code or passkey answer is wrong; see `errors`. With `phone_code`, the error code comes from the phone code sender."
           },
           "429": {
             "content": {
@@ -36701,7 +36701,7 @@
                 }
               }
             },
-            "description": "Too many wrong attempts for this email (`auth.login_throttled`), or, with `phone_code`, too many wrong codes for this number today (`compliance.otp_daily_limit`).",
+            "description": "Too many wrong attempts for this email (`auth.login_throttled`), or, with `phone_code`, too many wrong codes for this number today (error code from the phone code sender).",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -40348,7 +40348,7 @@
     },
     "/api/v1/auth/phone/codes": {
       "post": {
-        "description": "Public, for buyers. The answer is the same whether the number already has an account or not. The\nnumber must be a mobile number the shop accepts. Codes per number, per address and per hour are\nlimited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together\nwith the other endpoints that text a code.",
+        "description": "Public, for buyers. The answer is the same whether the number already has an account or not. Which\nnumbers are accepted and how many codes may be sent are decided by the code sender a module plugs in\n(`PhoneCodes`), which also gives the error codes of the 403, 422 and 429 answers; with none plugged in\nthis answers 503 `auth.phone_sign_in_unavailable`.",
         "operationId": "auth_send_phone_sign_in_code",
         "parameters": [
           {
@@ -40393,7 +40393,7 @@
                 }
               }
             },
-            "description": "Too many wrong codes in a row for this number; sign-in codes are locked until the owner verifies the number again from a signed-in account or the shop unlocks it (`compliance.otp_locked`)."
+            "description": "Sign-in codes of this number are locked after too many wrong codes in a row; the code sender gives the error code."
           },
           "422": {
             "content": {
@@ -40403,7 +40403,7 @@
                 }
               }
             },
-            "description": "Not a mobile number the shop accepts (`compliance.phone_not_allowed`), or a value is invalid."
+            "description": "The code sender does not accept the number, or a value is invalid."
           },
           "429": {
             "content": {
@@ -40413,7 +40413,7 @@
                 }
               }
             },
-            "description": "Too many codes (`compliance.otp_throttled`), or too many wrong codes for this number today (`compliance.otp_daily_limit`); see `Retry-After`.",
+            "description": "Too many codes, or too many wrong codes for this number today (error code from the code sender); see `Retry-After`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -40434,7 +40434,7 @@
                 }
               }
             },
-            "description": "This server cannot send SMS (`auth.phone_sign_in_unavailable`, `compliance.sms_disabled`) or the provider did not answer."
+            "description": "No code sender is plugged in (`auth.phone_sign_in_unavailable`), or it cannot send SMS right now."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -40522,7 +40522,7 @@
                 }
               }
             },
-            "description": "The account is disabled (`auth.user_disabled`), the shop does not let buyers create accounts (`auth.customer_registration_closed`), or sign-in codes of the number are locked after too many wrong codes in a row (`compliance.otp_locked`)."
+            "description": "The account is disabled (`auth.user_disabled`), the shop does not let buyers create accounts (`auth.customer_registration_closed`), or sign-in codes of the number are locked after too many wrong codes in a row (error code from the code sender)."
           },
           "404": {
             "content": {
@@ -40532,7 +40532,7 @@
                 }
               }
             },
-            "description": "No such code; code `compliance.challenge_not_found`."
+            "description": "No such code (error code from the code sender)."
           },
           "422": {
             "content": {
@@ -40542,7 +40542,7 @@
                 }
               }
             },
-            "description": "Wrong or expired code (`compliance.otp_invalid`), too many wrong tries (`compliance.otp_attempts_exceeded`), or a value is invalid."
+            "description": "Wrong or expired code, too many wrong tries (error codes from the code sender), or a value is invalid."
           },
           "429": {
             "content": {
@@ -40552,7 +40552,7 @@
                 }
               }
             },
-            "description": "Too many wrong codes for this number today; code `compliance.otp_daily_limit`, see `Retry-After`.",
+            "description": "Too many wrong codes for this number today (error code from the code sender); see `Retry-After`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -68801,7 +68801,7 @@
         ]
       },
       "post": {
-        "description": "Requires `organizations.groups.manage` (granted for the whole tenant only). A group only filters\nand groups reports (`group_ids`, `group_by=group` of `GET /api/v1/reporting/summary`); it grants\nno access.",
+        "description": "Requires `organizations.groups.manage` (granted for the whole tenant only). A group only lets other\nmodules filter and group by units (for example in reports); it grants no access.",
         "operationId": "organizations_create_unit_group",
         "parameters": [
           {
@@ -69782,7 +69782,7 @@
     },
     "/api/v1/organizations/public/storefront": {
       "get": {
-        "description": "No sign-in needed. The brand (name, logo, site icon, phone, email, social profiles) is\ninherited down the organization tree: a chain sets it, a store overrides what it wants (manage\nit with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other\n`organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The\nlocation is the unit's public profile. For the legal footer of a Vietnamese shop, add the\nowner information and the Ministry of Industry and Trade badge from\n`GET /api/v1/compliance/public/owner` and `GET /api/v1/compliance/public/badge`.",
+        "description": "No sign-in needed. The brand (name, logo, site icon, phone, email, social profiles) is\ninherited down the organization tree: a chain sets it, a store overrides what it wants (manage\nit with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other\n`organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The\nlocation is the unit's public profile.",
         "operationId": "organizations_get_public_storefront",
         "parameters": [
           {

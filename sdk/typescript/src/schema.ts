@@ -325,7 +325,7 @@ export type ApprovalRequest = {
   requested_by: string;
   /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
   status: string;
-  /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
+  /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
   summary: string;
   /** Where to look at it and decide. */
   url: string;
@@ -524,7 +524,7 @@ export type BrandResponse = {
   email?: string | null;
   /** Site icon (favicon): a public media item. */
   icon_media_id?: string | null;
-  /** Logo: a public media item; load it from `/api/v1/media/{id}/content`. */
+  /** Logo: the id of a public image kept by the module that stores pictures. */
   logo_media_id?: string | null;
   /** Brand name (setting `organizations.brand_name`, else the unit's display name). */
   name: string;
@@ -1295,7 +1295,7 @@ export type Data_ApprovalRequest = {
     requested_by: string;
     /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
+    /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -2227,11 +2227,12 @@ export type Data_NotificationMessage = {
     /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
     reason: string;
     sent_at?: string | null;
-    /** Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise. */
+    /** Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise. */
     skip_reason: string;
     /**
      * `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
-     * sending).
+     * sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
+     * stopped sending advertising).
      */
     status: string;
     user_id?: string | null;
@@ -4200,7 +4201,7 @@ export type LoggedRequest = {
   /** HTTP method, or `MCP` for a tool call. */
   method: string;
   /**
-   * The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or
+   * The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
    * `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
    */
   path: string;
@@ -5028,11 +5029,12 @@ export type NotificationMessage = {
   /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
   reason: string;
   sent_at?: string | null;
-  /** Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise. */
+  /** Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise. */
   skip_reason: string;
   /**
    * `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
-   * sending).
+   * sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
+   * stopped sending advertising).
    */
   status: string;
   user_id?: string | null;
@@ -5619,7 +5621,7 @@ export type Page_ApprovalRequest = {
     requested_by: string;
     /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
+    /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -6134,7 +6136,7 @@ export type Page_LoggedRequest = {
     /** HTTP method, or `MCP` for a tool call. */
     method: string;
     /**
-     * The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or
+     * The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
      * `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
      */
     path: string;
@@ -6433,11 +6435,12 @@ export type Page_NotificationMessage = {
     /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
     reason: string;
     sent_at?: string | null;
-    /** Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise. */
+    /** Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise. */
     skip_reason: string;
     /**
      * `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
-     * sending).
+     * sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
+     * stopped sending advertising).
      */
     status: string;
     user_id?: string | null;
@@ -9222,16 +9225,14 @@ export type TenantErasure = {
 export type TenantExpanded = {
   placement: Placement | null;
   /**
-   * The tenant's subscription (`expand=subscription`), shaped like `GET
-   * /api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code
-   * and name, without add-ons). `null` when not asked for, when the tenant has no subscription,
-   * or without the plans module.
+   * The tenant's subscription (`expand=subscription`), as the module that sells plans describes it
+   * (with the plan's code and name). `null` when not asked for, when the tenant has no subscription,
+   * or when no such module runs.
    */
   subscription: Record<string, unknown> | null;
   /**
-   * The tenant's use of every limit (`expand=usage`), shaped like `GET
-   * /api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for
-   * or without the plans module.
+   * The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a
+   * list of limit uses). `null` when not asked for, or when no such module runs.
    */
   usage: Record<string, unknown>[] | null;
 };

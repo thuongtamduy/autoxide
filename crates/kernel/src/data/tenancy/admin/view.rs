@@ -42,15 +42,13 @@ pub struct TenantExpanded {
     /// The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for.
     #[schema(required = true)]
     pub placement: Option<Placement>,
-    /// The tenant's subscription (`expand=subscription`), shaped like `GET
-    /// /api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code
-    /// and name, without add-ons). `null` when not asked for, when the tenant has no subscription,
-    /// or without the plans module.
+    /// The tenant's subscription (`expand=subscription`), as the module that sells plans describes it
+    /// (with the plan's code and name). `null` when not asked for, when the tenant has no subscription,
+    /// or when no such module runs.
     #[schema(value_type = Option<Object>, required = true)]
     pub subscription: Option<serde_json::Value>,
-    /// The tenant's use of every limit (`expand=usage`), shaped like `GET
-    /// /api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for
-    /// or without the plans module.
+    /// The tenant's use of every limit (`expand=usage`), as the module that sells plans counts it (a
+    /// list of limit uses). `null` when not asked for, or when no such module runs.
     #[schema(value_type = Option<Vec<Object>>, required = true)]
     pub usage: Option<serde_json::Value>,
 }
