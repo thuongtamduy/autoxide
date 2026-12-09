@@ -28,8 +28,9 @@ trì, khó cắm module hơn không; có chạy trên cả SQLite và Postgres k
 chủ dự án.
 
 Autoxide làm nền cho một **sản phẩm mới**, ai cũng dùng được (không gắn một công ty hay một ngành), **mã nguồn mở, công
-khai toàn bộ**; giao diện là repo riêng. Phục vụ mọi mô hình kinh doanh bằng cấu hình theo từng khách (khách độc lập, nhiều
-cửa hàng, SaaS theo tính năng, chuỗi cha-con, sàn). Hệ quả:
+khai toàn bộ**; giao diện là repo riêng. Repo chỉ giữ **core và module nền** (người dùng, tổ chức, địa chỉ, audit,
+idempotency, webhook, file, mail, thông báo, module mẫu `notes`); module nghiệp vụ do người dùng tự viết (repo riêng hay
+`modules/`), không định hướng module theo một sản phẩm. Hệ quả:
 
 - Core **trung lập với nghiệp vụ**: khái niệm của một ngành (đơn hàng, kho, bài viết, bệnh nhân…) thuộc module.
 - Người lạ tự cài và dùng được: mặc định hợp lý, lỗi rõ, tài liệu cài đặt đủ.
@@ -37,9 +38,10 @@ cửa hàng, SaaS theo tính năng, chuỗi cha-con, sàn). Hệ quả:
   không bao giờ vào git.**
 - **Phạm vi:** làm theo thứ tự `docs/ROADMAP.md`; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
   (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
-- **Đường tới 1.0** (chủ dự án): đóng băng tính năng nghiệp vụ mới, làm bước 71 của lộ trình theo hướng dài hạn. Không
-  dựng module mới trước 1.0, kể cả bộ nối nhà cung cấp mới (năm bộ nối đã có giữ hạng thử nghiệm). Module
-  nghiệp vụ hiện có là danh sách đóng (xem `crates/app/src/modules.rs`); thêm module cần chủ dự án giao.
+- **Đường tới 1.0** (chủ dự án, 09/12/2026): 1.0 = core + 10 module nền (`auth`, `organizations`, `address`, `audit`,
+  `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `notes`). Không dựng module nghiệp vụ hay bộ nối nhà
+  cung cấp trong repo này; danh sách module là danh sách đóng (xem `crates/app/src/modules.rs`), thêm module cần chủ dự
+  án giao. Module nghiệp vụ cũ lưu ở nhánh `claude/archive-modules-2026-12-09`.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
   khác đọc code và hợp đồng, không đọc kết luận của người viết); còn lại dựa CI xanh.
 - **Trước 1.0 không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không cần

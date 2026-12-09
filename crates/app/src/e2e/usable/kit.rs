@@ -290,11 +290,3 @@ pub(crate) fn mail_param(mail: &str, name: &str) -> String {
         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
         .collect()
 }
-
-/// Khung thời gian của một chương trình khuyến mại đang chạy, trong giới hạn số ngày của luật:
-/// từ một giờ trước tới 30 ngày sau (RFC 3339).
-pub(crate) fn promotion_window() -> (String, String) {
-    let now = autoxide_kernel::time::Timestamp::now();
-    let hour = Duration::from_hours(1);
-    ((now - hour).to_rfc3339(), (now + Duration::from_days(30)).to_rfc3339())
-}

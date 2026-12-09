@@ -21,7 +21,7 @@ pub(crate) mod module_selection;
 pub(crate) mod notifications;
 pub(crate) mod privacy;
 pub(crate) mod records;
-pub(crate) mod relocation;
+// TẠM: chờ chuyển sổ cái sang notes — pub(crate) mod relocation;
 pub(crate) mod restore_drill;
 pub(crate) mod restore_drill_tenants;
 pub(crate) mod revoked_key;

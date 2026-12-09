@@ -6,9 +6,10 @@ repository. Short on purpose: the full rules for the project's own agents are in
 
 ## What this is
 
-Autoxide is a Rust backend core: REST + OpenAPI, an MCP endpoint for AI agents, business modules plugged in
-on top. It runs on **SQLite and PostgreSQL** (both, always). The core stays neutral: no business concept of
-one industry (orders, stock, patients) goes into it; that belongs in a module.
+Autoxide is a Rust backend core: REST + OpenAPI, an MCP endpoint for AI agents, and ten foundation modules
+(`auth`, `organizations`, `address`, `audit`, `idempotency`, `webhooks`, `files`, `mail`, `notifications` and the
+sample module `notes`). It runs on **SQLite and PostgreSQL** (both, always). The core stays neutral: no business
+concept of one industry (orders, stock, patients) goes into it; you write that as a module of your own.
 
 ## First steps
 
@@ -51,8 +52,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
    secrets, tokens, passwords or request bodies.
 9. **Tests** for every change, in `tests/integration/` with a `mod` line in `main.rs` (no stray `tests/<name>.rs`).
    Database tests get their database from `TestDatabase::run`, apps from `TestApp::builder`.
-10. **Feature freeze until 1.0.** No new business modules or features: bug fixes, debt and the items of step 71 of
-    `docs/ROADMAP.md` only. A module of your own lives in your own repository (see the last section).
+10. **Scope until 1.0: the core and the ten foundation modules.** No business modules or provider connectors in this
+    repository; the list of modules is closed and only the maintainers add one. Bug fixes, debt and the items of step
+    71 of `docs/ROADMAP.md` only. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in
     force; rules that change (rates, deadlines, document lists) are data with an effective date, never hard-coded; write the
     legal basis in `docs/DECISIONS.md`. Agents decide without waiting for a lawyer: research the latest version from
