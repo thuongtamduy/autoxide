@@ -61,24 +61,21 @@ pub(crate) struct UserCreated {
 #[derive(Debug, Serialize, Schema)]
 #[serde(untagged)]
 pub(crate) enum CreatedUser {
-    /// Created by an administrator, by sign-up, from the command line, or a customer who signs in with a phone number.
+    /// Created by an administrator, by sign-up, by accepting an invitation or from the command line.
     Account(CreatedAccount),
     /// Provisioned by the organization's identity provider (SCIM).
     Scim(ScimCreatedAccount),
 }
 
-/// A user account created by an administrator, by sign-up, from the command line or by phone sign-in.
+/// A user account created by an administrator, by sign-up, by accepting an invitation or from the command line.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct CreatedAccount {
-    /// The sign-in email; empty for a phone-only customer account.
+    /// The sign-in email.
     pub email: String,
     /// The display name.
     pub name: String,
     /// Whether the account got the built-in `admin` role.
     pub admin: bool,
-    /// How a phone-only customer account signs in; absent for other accounts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sign_in: Option<String>,
 }
 
 /// A user account provisioned through SCIM.

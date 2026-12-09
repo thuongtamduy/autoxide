@@ -127,7 +127,7 @@ A tool declares its permission (`.requires(…)`), `tools/list` shows only tools
 
 A permission whose risk is `destructive` or `money`, or one the tenant marks, needs a **recent**
 authentication: sign-in or `POST /api/v1/auth/me/reauth` (`method`: `password`, `totp`, `passkey`,
-`email_link`, `phone_code`) within `AUTOXIDE_AUTH_STEP_UP_MINUTES` (default 15, 1–120). Otherwise 401
+`email_link`) within `AUTOXIDE_AUTH_STEP_UP_MINUTES` (default 15, 1–120). Otherwise 401
 `step_up_required` with `WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=<s>`
 (RFC 9470); retry with the access token `reauth` returns.
 

@@ -75,7 +75,6 @@ impl UserService {
             locale: None,
             time_zone: None,
             realm: entity::realm_str(realm).to_owned(),
-            phone_key: None,
         };
         Ok(PreparedUser { row })
     }
@@ -103,7 +102,6 @@ impl UserService {
             email: row.email.clone(),
             name: row.name.clone(),
             admin,
-            sign_in: None,
         });
         let event = events::UserCreated { after };
         self.outbox

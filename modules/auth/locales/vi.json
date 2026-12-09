@@ -276,10 +276,7 @@
   "text:This tenant set or changed the most permissions a tenant below it can use (`after`: tenant, permissions).": "Khách này đặt hay đổi số permission tối đa của một khách ở dưới nó (`after`: khách, permission).",
   "text:Two-step sign-in was turned off, by the user or by an administrator.": "Đăng nhập hai bước bị tắt, bởi người dùng hay quản trị viên.",
   "text:Write notes.": "Viết ghi chú.",
-  "auth.phone_sign_in_unavailable": "Máy chủ này không gửi được mã đăng nhập qua SMS.",
   "field:this account has no email yet; add one first": "tài khoản này chưa có email; hãy thêm email trước",
-  "field:this account has no email; use `phone_code`": "tài khoản này không có email; hãy dùng `phone_code`",
-  "field:was not sent to the number this account signs in with": "không được gửi tới số mà tài khoản này dùng để đăng nhập",
   "auth.scim_token_not_found": "Không có token SCIM `{id}`.",
   "auth.scim_token_limit": "Khách đã có {limit} token SCIM. Hãy thu hồi token không còn dùng trước.",
   "text:Create and revoke the SCIM tokens the company's identity provider (Entra ID, Okta, Google Workspace) uses to create, change and disable staff accounts, and map its groups to roles. Whoever holds this lets an outside system manage who works here.": "Tạo và thu hồi token SCIM mà hệ thống danh tính của doanh nghiệp (Entra ID, Okta, Google Workspace) dùng để tạo, sửa, khoá tài khoản nhân viên, và ánh xạ nhóm của nó sang role. Ai giữ quyền này cho một hệ thống bên ngoài quyết định ai làm việc ở đây.",
@@ -299,10 +296,6 @@
   "text:A rule now gives the members of a SCIM group a role at a unit (`after`: rule id, group, unit, role).": "Một luật cho thành viên của nhóm SCIM giữ một role ở một nút (`after`: id luật, nhóm, nút, role).",
   "text:A rule from a SCIM group to a role at a unit was removed (`before`: rule id, group, unit, role).": "Một luật từ nhóm SCIM sang role ở nút bị gỡ (`before`: id luật, nhóm, nút, role).",
   "text:Map the SCIM group {group} to roles; its members get no roles from it yet": "Hãy ánh xạ nhóm SCIM {group} sang role; thành viên của nó chưa nhận role nào từ nhóm",
-  "auth.phone_signup_unavailable": "Máy chủ này không có module cấp token xác thực số điện thoại (như tra đơn hàng).",
-  "auth.phone_taken": "Số điện thoại này đã có tài khoản. Hãy đăng nhập bằng mã gửi tới số đó.",
-  "auth.phone_signup_throttled": "Đã tạo quá nhiều tài khoản từ địa chỉ này. Thử lại sau {retry_after} giây.",
-  "field:is not valid or has expired; look the order up again": "không hợp lệ hoặc đã hết hạn; hãy tra lại đơn hàng",
   "field:must be the `next_cursor` value of a previous page, unchanged": "phải là giá trị `next_cursor` nguyên vẹn của một trang trước",
   "auth.oauth_disabled": "Máy chủ này chưa bật đăng nhập OAuth cho client MCP: hãy đặt AUTOXIDE_HTTP_PUBLIC_URL và AUTOXIDE_AUTH_OAUTH_CONSENT_URL, hoặc kết nối bằng API key.",
   "auth.oauth_grant_not_found": "Không có lần cho phép client nào mang id `{id}`.",
@@ -346,5 +339,6 @@
   "text:An emergency (break-glass) account signed in: every administrator should be told and check why.": "Một tài khoản khẩn cấp (break-glass) vừa đăng nhập: mọi quản trị viên cần được báo và kiểm tra lý do.",
   "text:See other users' email addresses unmasked, and search users by text (which matches emails).": "Xem email của người dùng khác không bị che, và tìm người dùng theo chữ (chữ tìm khớp cả email).",
   "text:Create suppliers for buying.": "Tạo nhà cung cấp cho mua hàng.",
-  "text:Approve payments to suppliers for buying.": "Duyệt thanh toán cho nhà cung cấp."
+  "text:Approve payments to suppliers for buying.": "Duyệt thanh toán cho nhà cung cấp.",
+  "field:this account has no email; use another method": "tài khoản này không có email; hãy dùng cách khác"
 }

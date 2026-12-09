@@ -700,7 +700,6 @@ mod tests {
             }),
             guardrails,
             personal_data: services.personal_data.clone(),
-            phone: services.phone.clone(),
             self_registration: false,
             country_header: None,
         })

@@ -115,7 +115,7 @@ gọi. Tool `read_only` chỉ đòi permission rủi ro `read` (`crates/app/src/
 ### Step-up (xác nhận lại trước việc nhạy cảm)
 
 Permission có rủi ro `destructive` hoặc `money`, hay do khách đánh dấu, đòi xác thực **gần đây**: đăng nhập hoặc
-`POST /api/v1/auth/me/reauth` (`method`: `password`, `totp`, `passkey`, `email_link`, `phone_code`) trong vòng
+`POST /api/v1/auth/me/reauth` (`method`: `password`, `totp`, `passkey`, `email_link`) trong vòng
 `AUTOXIDE_AUTH_STEP_UP_MINUTES` (mặc định 15, 1–120). Thiếu → 401 `step_up_required` kèm
 `WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=<giây>` (RFC 9470); gọi lại bằng access
 token mà `reauth` trả.

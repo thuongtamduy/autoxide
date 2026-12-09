@@ -59,5 +59,4 @@ pub(crate) struct UserRow {
     pub locale: Option<String>,
     pub time_zone: Option<String>,
     pub realm: String,
-    pub phone_key: Option<String>,
 }

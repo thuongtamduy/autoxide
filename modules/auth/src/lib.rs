@@ -67,9 +67,6 @@ mod password_change_tests;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
-mod phone;
-#[cfg(test)]
-mod phone_tests;
 mod policy;
 mod privacy;
 mod reauth;
@@ -405,21 +402,10 @@ impl Module for AuthModule {
                 mfa: mfa.clone(),
             },
         ))?;
-        // Đăng nhập bằng số: module cung cấp bộ mã (đăng ký sau) cắm qua `AuthExtensions`.
-        let phone = Arc::new(phone::PhoneSignIn::new(
-            sessions.clone(),
-            secrets.as_ref().clone(),
-            outbox.clone(),
-            context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            // Tạo tài khoản từ token xem đơn: `orders` đăng ký sau nên nối muộn.
-            context.later::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>(),
-        ));
-        context.provide::<dyn api::AuthExtensions>(phone.clone())?;
         let reauth = Arc::new(reauth::Reauthentication {
             sessions: sessions.clone(),
             mfa: mfa.clone(),
             passkeys: passkeys.clone(),
-            phone: phone.clone(),
             mailer: mailer.clone(),
             translations: context.translations().clone(),
             ttl: autoxide_kernel::time::Duration::from_std(config.reauth_ttl),
@@ -485,7 +471,6 @@ impl Module for AuthModule {
             view_as,
             oauth,
             scim,
-            phone,
             oidc,
             support,
             invitations: invitations.clone(),

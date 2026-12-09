@@ -63,7 +63,6 @@ pub struct Services {
     pub verifications: Arc<crate::verify::EmailVerifications>,
     pub passkeys: Arc<crate::passkey::PasskeyService>,
     pub reauth: Arc<crate::reauth::Reauthentication>,
-    pub phone: Arc<crate::phone::PhoneSignIn>,
     pub mails: Arc<FakeMailer>,
     pub database: Database,
     /// Khách mặc định trên database của test.
@@ -176,25 +175,16 @@ pub async fn services(test: &TestDatabase) -> Services {
             }),
         )
         .unwrap();
-    let phone = Arc::new(crate::phone::PhoneSignIn::new(
-        sessions.clone(),
-        autoxide_kernel::secret::SecretKey::new(database.clone(), None),
-        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        None,
-        autoxide_kernel::module::Later::ready(None),
-    ));
     let reauth = Arc::new(crate::reauth::Reauthentication {
         sessions: sessions.clone(),
         mfa: mfa.clone(),
         passkeys: passkeys.clone(),
-        phone: phone.clone(),
         mailer: mails.clone(),
         translations: translations.clone(),
         ttl: Duration::from_mins(10),
     });
     Services {
         reauth,
-        phone,
         personal_data,
         passkeys,
         users,
