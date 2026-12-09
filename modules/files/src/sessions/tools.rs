@@ -16,7 +16,7 @@ use futures_util::StreamExt as _;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::http::{PartResponse, SessionResponse, StartSessionRequest};
+use super::http::{StartUploadSessionRequest, UploadPartResponse, UploadSessionResponse};
 use crate::http::FileResponse;
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
 use crate::service::FileService;
@@ -25,7 +25,7 @@ use crate::uploads::Completed;
 /// An upload session to act on.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SessionId {
+pub(crate) struct UploadSessionId {
     /// Id of the upload session, from `files.start_upload_session`.
     id: Uuid,
 }
@@ -33,7 +33,7 @@ pub(crate) struct SessionId {
 /// The parts of an upload session to list.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct PartsInput {
+pub(crate) struct UploadPartsInput {
     /// Id of the upload session.
     id: Uuid,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
@@ -49,7 +49,7 @@ pub(crate) struct PartsInput {
 /// One part to send.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct PartInput {
+pub(crate) struct UploadPartInput {
     /// Id of the upload session.
     id: Uuid,
     /// Number of the part, from 1 to `part_count`.
@@ -71,11 +71,11 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
              name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts \
              travel as base64) and the SHA-256 of the whole file. Then send every part with \
              `files.upload_part` and finish with `files.complete_upload_session`.",
-            move |tenant: TenantContext, principal: Principal, input: StartSessionRequest| {
+            move |tenant: TenantContext, principal: Principal, input: StartUploadSessionRequest| {
                 let service = start.clone();
                 async move {
                     let state = service.start_session(&tenant, &principal, input.into()).await?;
-                    Ok::<_, Error>(SessionResponse::from(state))
+                    Ok::<_, Error>(UploadSessionResponse::from(state))
                 }
             },
         )
@@ -85,11 +85,11 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "See how far an upload session got: `received_parts` of `part_count`, `received_bytes`, \
              `status` and `expires_at`. Your own sessions need `files.upload`; anyone's need \
              `files.manage`.",
-            move |tenant: TenantContext, principal: Principal, input: SessionId| {
+            move |tenant: TenantContext, principal: Principal, input: UploadSessionId| {
                 let service = get.clone();
                 async move {
                     let state = service.session(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(SessionResponse::from(state))
+                    Ok::<_, Error>(UploadSessionResponse::from(state))
                 }
             },
         )
@@ -101,7 +101,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "List the parts an upload session received, in part order; a number missing from the list \
              still has to be sent. Follow `pagination.next_cursor` for more. Same access as \
              `files.get_upload_session`.",
-            move |tenant: TenantContext, principal: Principal, input: PartsInput| {
+            move |tenant: TenantContext, principal: Principal, input: UploadPartsInput| {
                 let service = parts.clone();
                 async move {
                     // Cùng kiểu tham số trang với REST (`NaturalOrderPageQuery`, mặc định `asc`), nên kiểm và lỗi
@@ -115,7 +115,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                         .with_count(input.count.unwrap_or(false)),
                     )?;
                     let page = service.parts(&tenant, &principal, input.id, &page).await?;
-                    Ok::<Page<PartResponse>, Error>(page.map(PartResponse::from))
+                    Ok::<Page<UploadPartResponse>, Error>(page.map(UploadPartResponse::from))
                 }
             },
         )
@@ -127,7 +127,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "Send one part of an upload session, base64-encoded, with the SHA-256 of its bytes. Every part \
              but the last is exactly `part_size` bytes. Sending a part again replaces it. Same access \
              as `files.get_upload_session`.",
-            move |tenant: TenantContext, principal: Principal, input: PartInput| {
+            move |tenant: TenantContext, principal: Principal, input: UploadPartInput| {
                 let service = put.clone();
                 async move {
                     let content = STANDARD.decode(input.content_base64.trim()).map_err(|_| {
@@ -140,7 +140,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                     let part = service
                         .put_part(&tenant, &principal, input.id, input.number, &input.sha256, stream)
                         .await?;
-                    Ok::<_, Error>(PartResponse::from(part))
+                    Ok::<_, Error>(UploadPartResponse::from(part))
                 }
             },
         )
@@ -152,7 +152,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "Complete an upload session once every part arrived: the parts become one file (the size \
              and type limits and the storage quota apply). Calling it again returns the same file. \
              Same access as `files.get_upload_session`.",
-            move |tenant: TenantContext, principal: Principal, input: SessionId| {
+            move |tenant: TenantContext, principal: Principal, input: UploadSessionId| {
                 let service = complete.clone();
                 async move {
                     let file = match service.complete_session(&tenant, &principal, input.id).await? {
@@ -169,7 +169,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "cancel_upload_session",
             "Cancel an upload session that is not completed; the parts received are removed. Same \
              access as `files.get_upload_session`.",
-            move |tenant: TenantContext, principal: Principal, input: SessionId| {
+            move |tenant: TenantContext, principal: Principal, input: UploadSessionId| {
                 let service = cancel.clone();
                 async move {
                     service.cancel_session(&tenant, &principal, input.id).await?;

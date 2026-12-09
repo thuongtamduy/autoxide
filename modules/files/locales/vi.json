@@ -11,6 +11,7 @@
   "files.invalid_base64": "`content_base64` không phải base64 hợp lệ.",
   "files.invalid_content_type": "Header `Content-Type` phải là một loại nội dung như `application/pdf`.",
   "files.part_mismatch": "Phần {number} không khớp: {detail}. Phần này không được giữ; hãy gửi lại.",
+  "files.part_too_large": "Phần này lớn hơn {max} byte, mức lớn nhất máy chủ này nhận cho một phần.",
   "files.too_large": "File lớn hơn {max} byte, mức lớn nhất máy chủ này nhận.",
   "files.too_large_for_tool": "File này lớn hơn {max} byte, mức lớn nhất tool trả được. Hãy tải nó qua `GET /api/v1/files/{id}/content`.",
   "files.type_not_allowed": "Không tải lên được file loại `{type}` ở đây. Các loại được nhận: {allowed}.",

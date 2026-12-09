@@ -29,7 +29,7 @@ pub(crate) const PART_PATH: &str = "/upload-sessions/{id}/parts/{number}";
 /// A file to upload in parts.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StartSessionRequest {
+pub(crate) struct StartUploadSessionRequest {
     /// File name, 1 to 255 characters, without `/` or `\`.
     #[schema(example = "video.mp4")]
     pub(crate) name: String,
@@ -47,8 +47,8 @@ pub(crate) struct StartSessionRequest {
     pub(crate) sha256: Option<String>,
 }
 
-impl From<StartSessionRequest> for NewSession {
-    fn from(request: StartSessionRequest) -> Self {
+impl From<StartUploadSessionRequest> for NewSession {
+    fn from(request: StartUploadSessionRequest) -> Self {
         NewSession {
             name: request.name,
             content_type: request.content_type,
@@ -61,7 +61,7 @@ impl From<StartSessionRequest> for NewSession {
 
 /// An upload session: where an upload in parts stands.
 #[derive(Debug, Serialize, Deserialize, Schema)]
-pub(crate) struct SessionResponse {
+pub(crate) struct UploadSessionResponse {
     /// Id of the session.
     id: Uuid,
     /// Name of the file it becomes.
@@ -97,11 +97,11 @@ pub(crate) struct SessionResponse {
     expires_at: Timestamp,
 }
 
-impl From<SessionState> for SessionResponse {
+impl From<SessionState> for UploadSessionResponse {
     fn from(state: SessionState) -> Self {
         let session = state.session;
         let unsigned = |value: i64| u64::try_from(value).unwrap_or_default();
-        SessionResponse {
+        UploadSessionResponse {
             id: session.id,
             name: session.name,
             content_type: session.content_type,
@@ -121,7 +121,7 @@ impl From<SessionState> for SessionResponse {
 
 /// A part received.
 #[derive(Debug, Serialize, Deserialize, Schema)]
-pub(crate) struct PartResponse {
+pub(crate) struct UploadPartResponse {
     /// Number of the part, from 1.
     #[schema(example = 1)]
     number: u64,
@@ -134,9 +134,9 @@ pub(crate) struct PartResponse {
     received_at: Timestamp,
 }
 
-impl From<PartRow> for PartResponse {
+impl From<PartRow> for UploadPartResponse {
     fn from(part: PartRow) -> Self {
-        PartResponse {
+        UploadPartResponse {
             number: u64::try_from(part.number).unwrap_or_default(),
             size: u64::try_from(part.size).unwrap_or_default(),
             sha256: part.sha256,
@@ -148,7 +148,7 @@ impl From<PartRow> for PartResponse {
 /// Checksum of a part.
 #[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct PartQuery {
+pub(crate) struct UploadPartQuery {
     /// SHA-256 of this part's content, as 64 hex digits.
     #[param(example = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")]
     sha256: String,
@@ -166,9 +166,9 @@ pub(crate) struct PartQuery {
     path = "/upload-sessions",
     permission = "files.upload",
     operation_id = "start_upload_session",
-    request_body = StartSessionRequest,
+    request_body = StartUploadSessionRequest,
     responses(
-        (status = 201, description = "The session. `Location` is its address.", body = Data<SessionResponse>),
+        (status = 201, description = "The session. `Location` is its address.", body = Data<UploadSessionResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload` (code `permission_denied`), or the tenant's storage quota has no room for the file (code `limit_exceeded`).", body = Problem),
         (status = 422, description = "The name, type, size, part size or SHA-256 is invalid; see `errors` (all problems at once).", body = Problem),
@@ -178,8 +178,8 @@ async fn start_upload_session(
     State(service): State<Arc<FileService>>,
     tenant: TenantContext,
     principal: Principal,
-    ValidJson(request): ValidJson<StartSessionRequest>,
-) -> Result<Created<SessionResponse>, Error> {
+    ValidJson(request): ValidJson<StartUploadSessionRequest>,
+) -> Result<Created<UploadSessionResponse>, Error> {
     let state = service.start_session(&tenant, &principal, request.into()).await?;
     let id = state.session.id;
     Ok(Created::new(format!("/files/upload-sessions/{id}"), state.into()))
@@ -196,7 +196,7 @@ async fn start_upload_session(
     operation_id = "get_upload_session",
     params(("id" = Uuid, Path, description = "Id of the upload session.")),
     responses(
-        (status = 200, description = "The session.", body = Data<SessionResponse>),
+        (status = 200, description = "The session.", body = Data<UploadSessionResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload session of yours has this id (it may have expired and been removed); code `files.upload_session_not_found`.", body = Problem),
@@ -207,7 +207,7 @@ async fn get_upload_session(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<SessionResponse>, Error> {
+) -> Result<Data<UploadSessionResponse>, Error> {
     Ok(Data { data: service.session(&tenant, &principal, id).await?.into() })
 }
 
@@ -221,7 +221,7 @@ async fn get_upload_session(
     operation_id = "list_upload_parts",
     params(("id" = Uuid, Path, description = "Id of the upload session."), NaturalOrderPageQuery),
     responses(
-        (status = 200, description = "One page of the parts received.", body = Page<PartResponse>),
+        (status = 200, description = "One page of the parts received.", body = Page<UploadPartResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload session of yours has this id; code `files.upload_session_not_found`.", body = Problem),
@@ -234,12 +234,12 @@ async fn list_upload_parts(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<NaturalOrderPageQuery>,
-) -> Result<Page<PartResponse>, Error> {
+) -> Result<Page<UploadPartResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
     principal
         .require_any(&[&crate::permissions::FILES_UPLOAD, &crate::permissions::FILES_MANAGE])?;
     let page = service.parts(&tenant, &principal, id, &PageRequest::try_from(query)?).await?;
-    Ok(page.map(PartResponse::from))
+    Ok(page.map(UploadPartResponse::from))
 }
 
 /// Send one part of an upload session.
@@ -256,7 +256,7 @@ async fn list_upload_parts(
     params(
         ("id" = Uuid, Path, description = "Id of the upload session."),
         ("number" = u64, Path, description = "Number of the part, from 1 to `part_count`."),
-        PartQuery,
+        UploadPartQuery,
     ),
     request_body(
         content = Vec<u8>,
@@ -264,13 +264,13 @@ async fn list_upload_parts(
         description = "The bytes of the part.",
     ),
     responses(
-        (status = 200, description = "Received.", body = Data<PartResponse>),
+        (status = 200, description = "Received.", body = Data<UploadPartResponse>),
         (status = 400, description = "The body was cut off before the whole part arrived; code `files.upload_interrupted`. Send the part again.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload session of yours has this id; code `files.upload_session_not_found`.", body = Problem),
         (status = 409, description = "The session is completed (code `files.upload_session_completed`) or expired (code `files.upload_session_expired`).", body = Problem),
-        (status = 413, description = "The body is larger than the largest part this server takes; code `payload_too_large`.", body = Problem),
+        (status = 413, description = "The body is larger than the largest part this server takes; code `files.part_too_large` (or `payload_too_large` when `Content-Length` already says so).", body = Problem),
         (status = 422, description = "The number or SHA-256 is invalid (see `errors`), or the bytes do not have this part's size or SHA-256 (code `files.part_mismatch`; the part was not kept).", body = Problem),
     )
 )]
@@ -279,15 +279,17 @@ async fn put_upload_part(
     tenant: TenantContext,
     principal: Principal,
     Path((id, number)): Path<(Uuid, u64)>,
-    Query(query): Query<PartQuery>,
+    Query(query): Query<UploadPartQuery>,
     upload: Upload,
-) -> Result<Data<PartResponse>, Error> {
-    let content: ByteStream = upload.into_stream(|failure| match failure {
+) -> Result<Data<UploadPartResponse>, Error> {
+    let max = service.sessions.part_max_bytes;
+    let content: ByteStream = upload.into_stream(move |failure| match failure {
         UploadFailure::TooLarge => Error::new(
             autoxide_kernel::error::ErrorKind::PayloadTooLarge,
-            "payload_too_large",
-            "The request body is too large.",
-        ),
+            "files.part_too_large",
+            "The part is larger than {max} bytes, the largest part this server accepts.",
+        )
+        .with_param("max", max),
         _ => Error::bad_request(
             "files.upload_interrupted",
             "The upload was cut off before the whole file arrived. Send it again.",

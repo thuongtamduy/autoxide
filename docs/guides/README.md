@@ -22,6 +22,7 @@ older curl, replace `--json '…'` with `-H 'Content-Type: application/json' -H 
 - [Querying the API with GraphQL](graphql.md): one request for several reads, connections, errors with the REST `code`, limits
 - [Receiving events in real time](realtime-events.md): Server-Sent Events, `Last-Event-ID`, limits
 - [Uploading large files straight to storage](direct-uploads.md): signed links to S3, completing, checks
+- [Uploading large files in parts (resumable)](resumable-uploads.md): upload sessions on disk or S3, resuming after a cut, completing
 - [Trying changes in a sandbox](sandbox.md): a test copy of your tenant, simulated partners, bringing drafts back
 - [Building a mobile or desktop app](mobile.md): SDKs, tokens and PKCE, push, offline sync, WebSocket
 - [Adding blocks for pages built from blocks](page-blocks.md): declaring a block, its props, data at read time, what the AI sees (for developers)

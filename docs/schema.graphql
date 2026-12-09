@@ -5491,6 +5491,23 @@ type Mutation {
 		idempotency_key: String,		input: UpdateUserRequestInput!
 	): UserResponse
 	"""
+	Cancel an upload session.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.
+	
+	REST: `DELETE /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_cancel_upload_session(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Complete an upload straight to storage.
 	
 	Requires `files.upload` (your own uploads; `files.manage` for anyone's). The server reads the
@@ -5503,6 +5520,25 @@ type Mutation {
 	files_complete_file_upload(
 		"""
 		Id of the upload.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): FileResponse
+	"""
+	Complete an upload session: put the parts together into the file.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
+	file is created like `POST /api/v1/files` (same checks, storage quota, event). Calling it again after it
+	succeeded returns the same file with `200`.
+	
+	REST: `POST /api/v1/files/upload-sessions/{id}/complete`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_complete_upload_session(
+		"""
+		Id of the upload session.
 		"""
 		id: ID!,
 		"""
@@ -5545,6 +5581,23 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartUploadRequestInput!
 	): UploadLink
+	"""
+	Start an upload in parts.
+	
+	Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
+	send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
+	you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
+	`POST /api/v1/files/upload-sessions/{id}/complete`. The tenant's storage quota is checked now and again on
+	completion. Retry safely with an `Idempotency-Key` header.
+	
+	REST: `POST /api/v1/files/upload-sessions`. Permission: `files.upload`.
+	"""
+	files_start_upload_session(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: StartUploadSessionRequestInput!
+	): UploadSessionResponse
 	"""
 	Add a domain to this tenant.
 	
@@ -11046,6 +11099,20 @@ type Query {
 		id: ID!
 	): FileResponse
 	"""
+	Get an upload session: how much has arrived.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare
+	`received_parts` with `part_count`, and list the parts to see which numbers are missing.
+	
+	REST: `GET /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_get_upload_session(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!
+	): UploadSessionResponse
+	"""
 	List your files.
 	
 	Requires `files.upload`. Newest first unless `order=asc`.
@@ -11070,6 +11137,35 @@ type Query {
 		"""
 		count: Boolean
 	): FileResponseConnection
+	"""
+	List the parts received by an upload session.
+	
+	Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.
+	
+	REST: `GET /api/v1/files/upload-sessions/{id}/parts`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_upload_parts(
+		"""
+		Id of the upload session.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): UploadPartResponseConnection
 	"""
 	Tell whether a domain may get a TLS certificate.
 	
@@ -14970,6 +15066,33 @@ input StartUploadRequestInput {
 }
 
 """
+A file to upload in parts.
+"""
+input StartUploadSessionRequestInput {
+	"""
+	Media type of the file.
+	"""
+	content_type: String!
+	"""
+	File name, 1 to 255 characters, without `/` or `\`.
+	"""
+	name: String!
+	"""
+	Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
+	when the file would have over 10000 parts).
+	"""
+	part_size: Int64
+	"""
+	SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+	"""
+	sha256: String
+	"""
+	Exact size of the whole file in bytes.
+	"""
+	size: Int64!
+}
+
+"""
 What a website shows about its store: the brand and the location.
 """
 type StorefrontResponse {
@@ -16320,6 +16443,107 @@ type UploadLink {
 	Signed URL of the storage to send the file to (not this server).
 	"""
 	url: String
+}
+
+"""
+A part received.
+"""
+type UploadPartResponse {
+	"""
+	Number of the part, from 1.
+	"""
+	number: Int64
+	"""
+	When it was received.
+	"""
+	received_at: String
+	"""
+	SHA-256 of the part, as 64 hex digits.
+	"""
+	sha256: String
+	"""
+	Size in bytes.
+	"""
+	size: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type UploadPartResponseConnection {
+	edges: [UploadPartResponseEdge!]!
+	nodes: [UploadPartResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type UploadPartResponseEdge {
+	node: UploadPartResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+An upload session: where an upload in parts stands.
+"""
+type UploadSessionResponse {
+	"""
+	Media type of the file it becomes.
+	"""
+	content_type: String
+	created_at: String
+	"""
+	The session and its parts are removed if no part arrives before this time (every part moves it later).
+	"""
+	expires_at: String
+	"""
+	The file the session became once completed.
+	"""
+	file_id: ID
+	"""
+	Id of the session.
+	"""
+	id: ID
+	"""
+	Name of the file it becomes.
+	"""
+	name: String
+	"""
+	Number of parts, numbered from 1.
+	"""
+	part_count: Int64
+	"""
+	Size of each part in bytes; the last part holds the rest.
+	"""
+	part_size: Int64
+	"""
+	Bytes received so far.
+	"""
+	received_bytes: Int64
+	"""
+	Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
+	"""
+	received_parts: Int64
+	"""
+	SHA-256 of the whole file declared at the start, if any.
+	"""
+	sha256: String
+	"""
+	Size of the whole file in bytes.
+	"""
+	size: Int64
+	"""
+	`pending` (takes parts) or `completed` (the file exists: `file_id`).
+	"""
+	status: String
 }
 
 """

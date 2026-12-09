@@ -2242,6 +2242,20 @@ class Data_UploadLink(TypedDict):
     data: UploadLink
 
 
+class Data_UploadPartResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A part received.
+    data: UploadPartResponse
+
+
+class Data_UploadSessionResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: An upload session: where an upload in parts stands.
+    data: UploadSessionResponse
+
+
 class Data_UserFlag(TypedDict):
     """Envelope of a single result."""
 
@@ -4981,6 +4995,10 @@ Page_UnitTypeResponse: TypeAlias = 'Page[UnitTypeResponse]'
 
 
 # One page of a list.
+Page_UploadPartResponse: TypeAlias = 'Page[UploadPartResponse]'
+
+
+# One page of a list.
 Page_UserFlag: TypeAlias = 'Page[UserFlag]'
 
 
@@ -6698,6 +6716,26 @@ class StartUploadRequest(TypedDict):
     size: int
 
 
+class StartUploadSessionRequest(TypedDict):
+    """A file to upload in parts."""
+
+    #: Media type of the file.
+    content_type: str
+
+    #: File name, 1 to 255 characters, without `/` or `\`.
+    name: str
+
+    #: Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
+    #: when the file would have over 10000 parts).
+    part_size: NotRequired[int | None]
+
+    #: SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+    sha256: NotRequired[str | None]
+
+    #: Exact size of the whole file in bytes.
+    size: int
+
+
 class StorefrontResponse(TypedDict):
     """What a website shows about its store: the brand and the location."""
 
@@ -7581,6 +7619,64 @@ class UploadLink(TypedDict):
 
     #: Signed URL of the storage to send the file to (not this server).
     url: str
+
+
+class UploadPartResponse(TypedDict):
+    """A part received."""
+
+    #: Number of the part, from 1.
+    number: int
+
+    #: When it was received.
+    received_at: str
+
+    #: SHA-256 of the part, as 64 hex digits.
+    sha256: str
+
+    #: Size in bytes.
+    size: int
+
+
+class UploadSessionResponse(TypedDict):
+    """An upload session: where an upload in parts stands."""
+
+    #: Media type of the file it becomes.
+    content_type: str
+
+    created_at: str
+
+    #: The session and its parts are removed if no part arrives before this time (every part moves it later).
+    expires_at: str
+
+    #: The file the session became once completed.
+    file_id: NotRequired[str | None]
+
+    #: Id of the session.
+    id: str
+
+    #: Name of the file it becomes.
+    name: str
+
+    #: Number of parts, numbered from 1.
+    part_count: int
+
+    #: Size of each part in bytes; the last part holds the rest.
+    part_size: int
+
+    #: Bytes received so far.
+    received_bytes: int
+
+    #: Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
+    received_parts: int
+
+    #: SHA-256 of the whole file declared at the start, if any.
+    sha256: NotRequired[str | None]
+
+    #: Size of the whole file in bytes.
+    size: int
+
+    #: `pending` (takes parts) or `completed` (the file exists: `file_id`).
+    status: str
 
 
 class UserFlag(TypedDict):

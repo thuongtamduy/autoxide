@@ -17,8 +17,11 @@ use bytes::Bytes;
 use sha2::Sha256;
 use uuid::Uuid;
 
+use futures_util::TryStreamExt as _;
+
 use super::*;
 use crate::testing::{no_limits, service, service_on};
+use crate::uploads::Completed;
 
 const CONTENT: &[u8] = b"hello world";
 

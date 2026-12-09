@@ -6055,6 +6055,155 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Cancel an upload session that is not completed; the parts received are removed. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload session to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.cancel_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Cancel upload session"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Complete an upload session once every part arrived: the parts become one file (the size and type limits and the storage quota apply). Calling it again returns the same file. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload session to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.complete_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "properties": {
+              "content_type": {
+                "description": "Media type given at upload.",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "sha256",
+              "owner_id",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Complete upload session"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": false,
         "open_world": false,
@@ -6412,6 +6561,147 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "See how far an upload session got: `received_parts` of `part_count`, `received_bytes`, `status` and `expires_at`. Your own sessions need `files.upload`; anyone's need `files.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload session to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.get_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An upload session: where an upload in parts stands.",
+            "properties": {
+              "content_type": {
+                "description": "Media type of the file it becomes.",
+                "example": "video/mp4",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The file the session became once completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the session.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "video.mp4",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1.",
+                "example": 88,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes; the last part holds the rest.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_bytes": {
+                "description": "Bytes received so far.",
+                "example": 335544320,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_parts": {
+                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
+                "example": 40,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the whole file in bytes.",
+                "example": 734003200,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes parts) or `completed` (the file exists: `file_id`).",
+                "example": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "received_parts",
+              "received_bytes",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Get upload session"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -6573,6 +6863,161 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the parts an upload session received, in part order; a number missing from the list still has to be sent. Follow `pagination.next_cursor` for more. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The parts of an upload session to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of parts received) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the upload session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (part order, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_upload_parts",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "UploadPartResponse": {
+            "description": "A part received.",
+            "properties": {
+              "number": {
+                "description": "Number of the part, from 1.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_at": {
+                "description": "When it was received.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "SHA-256 of the part, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "number",
+              "size",
+              "sha256",
+              "received_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/UploadPartResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List upload parts"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
@@ -6687,6 +7132,177 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Start uploading a file in parts (works whether files are stored on disk or on S3): give its name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts travel as base64) and the SHA-256 of the whole file. Then send every part with `files.upload_part` and finish with `files.complete_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file to upload in parts.",
+        "properties": {
+          "content_type": {
+            "description": "Media type of the file.",
+            "example": "video/mp4",
+            "type": "string"
+          },
+          "name": {
+            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
+            "example": "video.mp4",
+            "type": "string"
+          },
+          "part_size": {
+            "description": "Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more\nwhen the file would have over 10000 parts).",
+            "example": 8388608,
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sha256": {
+            "description": "SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "Exact size of the whole file in bytes.",
+            "example": 734003200,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "content_type",
+          "size"
+        ],
+        "type": "object"
+      },
+      "name": "files.start_upload_session",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An upload session: where an upload in parts stands.",
+            "properties": {
+              "content_type": {
+                "description": "Media type of the file it becomes.",
+                "example": "video/mp4",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The file the session became once completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the session.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "video.mp4",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1.",
+                "example": 88,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes; the last part holds the rest.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_bytes": {
+                "description": "Bytes received so far.",
+                "example": 335544320,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_parts": {
+                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
+                "example": 40,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the whole file in bytes.",
+                "example": 734003200,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes parts) or `completed` (the file exists: `file_id`).",
+                "example": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "received_parts",
+              "received_bytes",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload"
+      ],
+      "stability": "official",
+      "title": "Start upload session"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Upload a small file, its content base64-encoded (the size and type limits of the server apply). Upload large files with `POST /api/v1/files`.",
       "input_schema": {
         "additionalProperties": false,
@@ -6777,6 +7393,101 @@
       ],
       "stability": "official",
       "title": "Upload file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Send one part of an upload session, base64-encoded, with the SHA-256 of its bytes. Every part but the last is exactly `part_size` bytes. Sending a part again replaces it. Same access as `files.get_upload_session`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One part to send.",
+        "properties": {
+          "content_base64": {
+            "description": "The bytes of the part, base64-encoded (standard alphabet, with padding).",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the upload session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "description": "Number of the part, from 1 to `part_count`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "SHA-256 of the part's bytes, as 64 hex digits.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "sha256",
+          "content_base64"
+        ],
+        "type": "object"
+      },
+      "name": "files.upload_part",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A part received.",
+            "properties": {
+              "number": {
+                "description": "Number of the part, from 1.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "received_at": {
+                "description": "When it was received.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "SHA-256 of the part, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "number",
+              "size",
+              "sha256",
+              "received_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Upload part"
     },
     {
       "annotations": {
