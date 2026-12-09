@@ -289,10 +289,13 @@ async fn write_loop(
     mut receiver: mpsc::Receiver<Entry>,
     keep: SignedDuration,
 ) {
-    // Dọn theo nhịp riêng, không theo lần ghi: database không còn dòng mới (khách ngừng dùng) vẫn được dọn. Lần đầu
-    // `tick` trả ngay: dọn lúc khởi động. Một câu xoá mỗi database dọn mọi khách trên đó (dọn theo khách thì số câu
-    // tăng theo số khách).
-    let mut prune_tick = tokio::time::interval(PRUNE_EVERY);
+    // Dọn theo nhịp riêng, không theo lần ghi: database không còn dòng mới (khách ngừng dùng) vẫn được dọn. Dọn lúc
+    // khởi động làm thẳng ở đây, không dựa vào lần `tick` đầu của `interval`: lần đó có thể chưa sẵn sàng ở lần poll
+    // đầu (bộ hẹn giờ làm tròn theo mili giây), và nếu kênh đã đóng thì vòng lặp thoát trước khi nó tới — bỏ sót lần
+    // dọn khởi động. Một câu xoá mỗi database dọn mọi khách trên đó (dọn theo khách thì số câu tăng theo số khách).
+    prune_all(&registry, Some(Timestamp::now())).await;
+    let mut prune_tick =
+        tokio::time::interval_at(tokio::time::Instant::now() + PRUNE_EVERY, PRUNE_EVERY);
     prune_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut batch = Vec::with_capacity(BATCH);
     loop {
