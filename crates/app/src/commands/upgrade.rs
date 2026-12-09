@@ -459,9 +459,14 @@ async fn locked(
             .filter(|entry| entry.pending > 0 || entry.error.is_some())
             .map(|entry| entry.name.clone())
             .collect();
-        if let Err(error) =
-            super::backup::run_backup_of(reload()?, directory.clone(), context.multi, Some(&behind))
-                .await
+        if let Err(error) = super::backup::run_backup_of(
+            reload()?,
+            directory.clone(),
+            context.multi,
+            Some(&behind),
+            autoxide_host::backup::UnownedTables::Refuse,
+        )
+        .await
         {
             return Ok(Report {
                 outcome: Outcome::Refused,

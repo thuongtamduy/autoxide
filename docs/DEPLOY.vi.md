@@ -435,6 +435,13 @@ migration, nên `restore` không biết nó có dữ liệu của module mà b�
 chúng bằng bản build có đủ mọi module của nguồn. Đừng thêm file vào thư mục backup (`restore` đếm file
 trong `files/`, một file `.DS_Store` cũng làm nó từ chối). Bản backup chứa các
 module đang bật: module đang tắt mà còn dữ liệu thì lệnh dừng và nói cấu hình nào bật nó.
+Bảng có dữ liệu mà không thuộc module nào của bản build này (module đã gỡ khỏi bản build, bảng tự tạo)
+cũng làm lệnh dừng, kèm tên từng bảng: cài bản build có module của chúng, xoá bảng nếu không cần dữ liệu,
+hoặc chạy `autoxide backup --leave-out-unowned` để backup phần còn lại (`backup.json` khi đó liệt kê
+chúng ở `left_out`, và `restore` nhắc lại). Backup theo lịch bỏ qua các bảng đó và ghi cảnh báo vào log.
+Cài đặt khách của module đã gỡ vẫn nằm trong database (cả secret); liệt kê bằng
+`autoxide tenant settings prune --dry-run` (`autoxide doctor` cũng cảnh báo) rồi xoá bằng lệnh đó không
+có `--dry-run`.
 Cất
 `AUTOXIDE_SECRET_KEY` ở nơi an toàn, tách khỏi bản
 backup: thiếu nó thì secret đã mã hoá trong bản backup không đọc được.

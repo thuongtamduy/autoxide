@@ -131,6 +131,7 @@ mod tenant_logs;
 mod tenant_move;
 mod tenant_rate_limit;
 mod tenant_settings;
+mod tenant_settings_stale;
 mod texts;
 mod throttle;
 mod throttle_keys;

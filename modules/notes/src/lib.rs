@@ -33,6 +33,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::service::NoteService;
 
@@ -58,6 +59,15 @@ impl Module for NotesModule {
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .limits([service::NOTES_LIMIT])
+        // Tách / gộp khách (bước 38): mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
+        // chức tách thành khách riêng, hay một khách gộp vào khách khác. Không khai thì kernel tự đoán theo cột và
+        // ghi cảnh báo `relocation_policy_inferred` vào kế hoạch — module mẫu khai rõ để người chép theo thấy cách làm.
+        // - `notes_note`: ghi chú thuộc một nút (`org_id`): đi theo nhánh chứa nút đó; ghi chú ở nút ngoài nhánh ở lại.
+        // - `notes_changes` (luồng thay đổi cho app ngoại tuyến): mỗi dòng mang `org_id` của ghi chú lúc đổi, nên đi
+        //   cùng ghi chú: thiết bị của khách mới đọc được lịch sử ghi chú của mình. Thiết bị của khách nguồn không
+        //   nhận dấu xoá cho ghi chú đã rời đi; muốn sạch thì tải lại từ đầu.
+        // - `notes_events` (outbox) không cần khai: kernel nhận ra hàng đợi qua cột, chờ nó giao hết trước khi chép.
+        .relocation(Relocation::new().by_org(&["notes_note", "notes_changes"]))
         // Ghi chú đồng bộ được với app ngoại tuyến (bước 69 P2): luồng thay đổi ở `GET /api/v1/notes/changes`, ghi
         // qua lô `POST /api/v1/kernel/sync/batch`. Đồng bộ còn ở hạng thử nghiệm nên khai trong `unstable`.
         .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))

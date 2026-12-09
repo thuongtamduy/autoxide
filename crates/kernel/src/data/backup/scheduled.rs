@@ -1,6 +1,6 @@
 //! Scheduled backups (step 39, A1): the `kernel.backup` job of the `kernel` module creates a backup for
 //! EVERY database this server runs the job for (the main database and each placement's own database), through
-//! the same path as `autoxide backup` ([`write_backup`]), writes it to the shared file store under
+//! the same path as `autoxide backup` ([`write_backup_of`]), writes it to the shared file store under
 //! `kernel/backups/<database>/<id>/`, then keeps only the newest `AUTOXIDE_BACKUP_KEEP` good backups per
 //! database.
 //!
@@ -22,7 +22,7 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use sea_orm::{ConnectionTrait, SqlErr};
 use uuid::Uuid;
 
-use super::{BACKUP_PREFIX, BackupSink, StorageSink, write_backup};
+use super::{BACKUP_PREFIX, BackupOf, BackupSink, StorageSink, UnownedTables, write_backup_of};
 use crate::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use crate::database::Database;
 use crate::error::Error;
@@ -241,7 +241,11 @@ impl ScheduledBackups {
         // (0700) và từ chối nếu đã có sẵn.
         let scratch = std::env::temp_dir().join(format!("autoxide-backup-{}", Uuid::now_v7()));
         let files = self.config.include_files.then(|| storage.clone());
-        let work = write_backup(database, migrator, modules, files, &sink, &scratch);
+        // Bảng không thuộc module nào: job theo lịch không có người để hỏi, và dừng thì mất cả bản backup của mọi
+        // dữ liệu khác. Nên vẫn backup phần còn lại, ghi bảng bị bỏ vào `backup.json` và log cảnh báo (lệnh
+        // `autoxide backup` thì mặc định từ chối).
+        let of = BackupOf::default().with_unowned(UnownedTables::LeaveOut);
+        let work = write_backup_of(database, migrator, modules, files, &sink, &scratch, of);
         // Nhịp `heartbeat_at` chạy song song: lượt còn sống thì không bị coi là chết.
         let result = tokio::select! {
             result = work => result,

@@ -462,6 +462,13 @@ impl Module for KernelModule {
         ));
         self.registry = Some(context.tenancy().clone());
         self.settings = Some(settings.clone());
+        // Cài đặt khách không module nào còn khai (module đã gỡ): lệnh `autoxide tenant settings prune` tìm và xoá.
+        context.provide::<crate::tenancy::settings::StaleTenantSettings>(Arc::new(
+            crate::tenancy::settings::StaleTenantSettings::new(
+                settings.clone(),
+                context.tenancy().clone(),
+            ),
+        ))?;
         let accounts = crate::provider::ProviderAccounts::new(
             settings.clone(),
             context.tenancy().clone(),

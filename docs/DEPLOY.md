@@ -447,6 +447,13 @@ migrations, so `restore` cannot tell whether it holds data of a module this buil
 those with a build that has every module the source had. Do not add files to a backup directory
 (`restore` counts the files under `files/`, so even a `.DS_Store` makes it refuse). The backup holds the modules that are turned on: if
 a module that is turned off still has data, the command stops and says which setting turns it on.
+Tables that hold rows but belong to no module of this build (a module removed from it, a table made by
+hand) stop it too, listed by name: install the build that has their module, drop the tables if their
+data is not needed, or run `autoxide backup --leave-out-unowned` to back up without them (`backup.json`
+then lists them under `left_out`, and `restore` reminds you). Scheduled backups leave such tables out
+and log a warning. Tenant settings of a removed module stay in the database (secrets included); list
+them with `autoxide tenant settings prune --dry-run` (`autoxide doctor` warns about them too) and
+remove them without `--dry-run`.
 Keep
 `AUTOXIDE_SECRET_KEY` in a safe place apart from the backups: without it, the encrypted secrets in
 a backup cannot be read.
