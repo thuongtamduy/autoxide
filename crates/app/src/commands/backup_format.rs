@@ -56,9 +56,10 @@ mod tests {
     /// KHÔNG bao giờ sửa: đổi định dạng thì thêm thư mục mới, giữ thư mục cũ — mọi bản sau vẫn phải restore được
     /// chúng (bản 1.x đọc được bản backup của mọi 1.y trước nó).
     ///
-    /// `backup-v1` làm bằng binary 0.21: `AUTOXIDE_MODULES=core`, `autoxide migrate up`, `autoxide user create
-    /// --email owner@example.com --name Owner --admin` (mật khẩu `fixture-password-1234`), một file
-    /// `fixture/hello.txt`, rồi `autoxide backup`. Trước 1.0 (migration chưa phát hành còn được đổi tên) mà test này đỏ
+    /// `backup-v1` làm bằng binary 0.0.1 (sau khi gộp migration), mọi module mặc định: `autoxide migrate up`,
+    /// `autoxide user create --email owner@example.com --name Owner --admin` (mật khẩu `fixture-password-1234`), một
+    /// file `fixture/hello.txt`, rồi `autoxide backup`. (Chỉ các module `core` thì không được: restore thêm bảng của
+    /// module vắng mặt vào bản sao, upgrade dữ liệu của `audit` ghi khoá vào `kernel_secrets`, lệch số dòng đã ghi.) Trước 1.0 (migration chưa phát hành còn được đổi tên) mà test này đỏ
     /// vì "migration(s) this Autoxide does not know" thì làm lại thư mục đúng các bước trên.
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name)
@@ -114,7 +115,6 @@ mod tests {
                 crate::settings::read(&source).unwrap()
             };
             let report = run_restore(settings(test.url()), fixture("backup-v1")).await.unwrap();
-            // Số dòng lớn hơn 6 của bản backup: migration của module mà bản mẫu chưa có thêm dòng mặc định của chúng.
             assert!(report.starts_with("Restored "), "{report}");
             assert!(report.contains(" and 1 files "), "{report}");
 

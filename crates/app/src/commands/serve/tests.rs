@@ -182,7 +182,7 @@ async fn con_migration_chua_ap_dung_thi_tu_choi_chay() {
 
         assert!(error.contains("migration(s) have not been applied"), "{error}");
         assert!(error.contains("first: kernel/m0001_create_kernel"), "{error}");
-        assert!(error.contains("and ") && error.contains(" more"), "{error}");
+        assert!(error.contains("notes/m0001_create_note"), "{error}");
         assert!(error.contains("`autoxide migrate up`"), "{error}");
         assert!(error.len() < 400, "thông báo phải ngắn: {} byte", error.len());
     })

@@ -241,7 +241,8 @@ async fn rollback_locked(
 
     let current = env!("CARGO_PKG_VERSION");
     // Sổ lượt (`kernel_migration_runs`) có ở mọi bản phát hành: lượt lùi luôn được ghi.
-    let run = context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?;
+    let run =
+        context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?;
     let finish = async |error: Option<String>| -> Result<(), String> {
         context.placements.finish_run(run, error).await.map_err(describe)
     };

@@ -12,7 +12,7 @@ pub(crate) struct Migration;
 
 impl autoxide_kernel::migration::Migration for Migration {
     fn name(&self) -> &'static str {
-        "m0001_create_notes"
+        "m0001_create_note"
     }
 
     fn up(&self, plan: &mut Plan) {

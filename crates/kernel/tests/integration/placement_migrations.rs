@@ -153,10 +153,7 @@ async fn migrate_placement_bang_api() {
             call(&app, Method::GET, &format!("/placements/migrations/{id}"), "ops", None).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         assert_eq!(done["data"]["status"], "done", "{done}");
-        assert_eq!(
-            done["data"]["applied"][0]["migrations"],
-            json!([LAGGING])
-        );
+        assert_eq!(done["data"]["applied"][0]["migrations"], json!([LAGGING]));
         let (_, listed) = call(&app, Method::GET, "/placements/migrations", "ops", None).await;
         assert_eq!(listed["data"][0]["id"], id);
         // Index đã có lại; chạy thử không còn gì chờ.
@@ -205,10 +202,9 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
         let alpha = app.tenant("alpha").await.unwrap();
         let beta = app.tenant("beta").await.unwrap();
         let forget = "DELETE FROM lag_migrations WHERE version = 'm0002_add_index'";
-        for (tenant, sqls) in [
-            (&alpha, vec![forget]),
-            (&beta, vec!["DROP INDEX lag_items_name_idx", forget]),
-        ] {
+        for (tenant, sqls) in
+            [(&alpha, vec![forget]), (&beta, vec!["DROP INDEX lag_items_name_idx", forget])]
+        {
             let write = tenant.database().write();
             let backend = write.get_database_backend();
             for sql in sqls {

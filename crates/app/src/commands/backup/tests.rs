@@ -279,7 +279,7 @@ async fn multi_backup_all_roi_restore_placement() {
     .unwrap();
 }
 
-/// Database đang ở bản cũ (thiếu migration mới nhất của `auth`): backup không đòi migrate trước, giữ đúng
+/// Database đang ở bản cũ (thiếu bước mới nhất của `audit`, upgrade dữ liệu `u0001`): backup không đòi migrate trước, giữ đúng
 /// schema nguồn (`backup.json` ghi đúng danh sách đã áp), và restore bằng chương trình này vẫn được.
 #[tokio::test]
 async fn backup_database_chua_migrate_giu_schema_nguon() {
@@ -290,8 +290,8 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         let migrator = settings(test.url(), &files_a).modules.migrator().unwrap();
         let database =
             Database::connect(&settings(test.url(), &files_a).config.database).await.unwrap();
-        let reverted = migrator.down(&database, "auth", 1).await.unwrap();
-        let missing = format!("auth/{}", reverted[0].name);
+        let reverted = migrator.down(&database, "audit", 1).await.unwrap();
+        let missing = format!("audit/{}", reverted[0].name);
         database.close().await.unwrap();
 
         let backup = scratch.0.join("backup");

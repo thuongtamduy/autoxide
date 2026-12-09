@@ -100,7 +100,12 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
         let mut main_lock = setup.placements.lock_main(LOCK_WAIT).await.unwrap();
 
         let dry = execute(&arguments(true, false, false), &context, &mut main_lock).await.unwrap();
-        assert_eq!(dry.output.matches(&format!("Revert {}\n", NEWER[0])).count(), 2, "{}", dry.output);
+        assert_eq!(
+            dry.output.matches(&format!("Revert {}\n", NEWER[0])).count(),
+            2,
+            "{}",
+            dry.output
+        );
         assert!(
             dry.output.contains("== p1 ==") && dry.output.contains("Dry run"),
             "{}",
@@ -479,4 +484,3 @@ async fn buoc_khong_do_duoc_doi_accept_data_loss() {
     .await
     .unwrap();
 }
-
