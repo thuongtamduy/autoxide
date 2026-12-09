@@ -5,7 +5,7 @@
 use std::io::BufRead;
 use std::process::ExitCode;
 
-use autoxide_host::transfer::copy_modules;
+use autoxide_host::transfer::{copy_modules, unowned_tables};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
@@ -83,6 +83,18 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
             return Err(format!("source database: {error}"));
         }
     };
+    // Bảng có dữ liệu mà không module nào của chương trình này sở hữu: đích không có schema cho nó (không có
+    // migration), nên không chép được. Nguồn vẫn còn nguyên, nên không chặn — nhưng nói rõ bảng nào ở lại. Đọc TRƯỚC
+    // khi đích được migrate: lỗi ở đây không để lại đích đã migrate dở.
+    let mut owners = settings.modules.names();
+    owners.extend(dormant.iter().copied());
+    let unowned = match unowned_tables(&source, &owners).await {
+        Ok(unowned) => unowned,
+        Err(error) => {
+            let _ = source.close().await;
+            return Err(format!("source database: {error}"));
+        }
+    };
     let target = match Database::connect(&target).await {
         Ok(target) => target,
         Err(error) => {
@@ -102,9 +114,7 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
         let with_dormant =
             settings.modules.migrator_with(&dormant).map_err(|error| error.to_string())?;
         with_dormant.up(&target).await.map_err(|error| error.to_string())?;
-        let mut names = settings.modules.names();
-        names.extend(dormant.iter().copied());
-        match copy_modules(&source, &target, &names).await {
+        match copy_modules(&source, &target, &owners).await {
             Ok(copied) => Ok(copied),
             // Lỗi sau khi đích đã migrate: đưa đích về trống (gỡ mọi migration), để chạy lại lệnh là đủ — không kẹt
             // ở "already has Autoxide tables".
@@ -131,6 +141,15 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
         report.push_str(&format!("{:>10}  {}\n", table.rows, table.table));
     }
     report.push_str(&format!("Copied {total} rows in {} tables.\n", copied.len()));
+    if !unowned.is_empty() {
+        let listed: Vec<String> =
+            unowned.iter().map(|table| format!("{} ({} rows)", table.table, table.rows)).collect();
+        report.push_str(&format!(
+            "WARNING: these tables belong to no module of this program and were NOT copied (they stay in the \
+             source): {}.\n",
+            listed.join(", ")
+        ));
+    }
     Ok(report)
 }
 

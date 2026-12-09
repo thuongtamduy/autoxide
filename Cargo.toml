@@ -144,7 +144,6 @@ bytes = "1.12"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 # Slug (kernel): chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
-slug = "0.1"
 # Bỏ dấu khi tìm theo chữ ("da lat" ra "Đà Lạt"): tách chữ và dấu (NFD) rồi bỏ dấu
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
 unicode-normalization = "0.1"

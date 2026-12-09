@@ -202,7 +202,9 @@ pub mod tenancy {
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
-    pub use crate::data::tenancy::settings::{BUSINESS_MODEL, CONNECTION_GROUP};
+    pub use crate::data::tenancy::settings::{
+        BUSINESS_MODEL, CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
+    };
     pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,

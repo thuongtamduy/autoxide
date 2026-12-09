@@ -29,7 +29,7 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::migration::Migrator;
 use crate::storage::{ByteStream, Storage};
-use crate::transfer::copy_modules;
+use crate::transfer::{copy_modules, unowned_tables};
 
 /// Name of the description file.
 pub const MANIFEST: &str = "backup.json";
@@ -69,6 +69,23 @@ pub struct BackupManifest {
     /// `placements/<name>/`), written BEFORE this manifest, so a manifest that lists them means they are there.
     #[serde(default)]
     pub placements: Vec<String>,
+    /// Tables of the source that hold rows but belong to no module this program knows (a module removed from the
+    /// binary, a table made by hand), so the backup does NOT hold them. Written only when the backup was asked to
+    /// leave them out ([`UnownedTables::LeaveOut`]); otherwise such tables stop the backup.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<BackupTable>,
+}
+
+/// What a backup does with tables that hold rows but belong to no module it copies: their schema is not in any
+/// migration of this program, so the backup cannot hold them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnownedTables {
+    /// Stop with an error that lists them: nothing is written (the default, so no data is lost unnoticed).
+    #[default]
+    Refuse,
+    /// Back up everything else, list them in [`BackupManifest::left_out`] and log a warning.
+    LeaveOut,
 }
 
 /// The placement a backup belongs to.
@@ -93,17 +110,29 @@ pub struct BackupOf {
     pub placement: Option<BackupPlacement>,
     /// Main database with `--all`: the placements already backed up beside it.
     pub placements: Vec<String>,
+    /// What to do with tables no module owns.
+    pub unowned: UnownedTables,
 }
 
 impl BackupOf {
     /// The main database.
     pub fn main(placements: Vec<String>) -> Self {
-        BackupOf { placement: None, placements }
+        BackupOf { placement: None, placements, unowned: UnownedTables::default() }
     }
 
     /// A placement.
     pub fn placement(placement: BackupPlacement) -> Self {
-        BackupOf { placement: Some(placement), placements: Vec::new() }
+        BackupOf {
+            placement: Some(placement),
+            placements: Vec::new(),
+            unowned: UnownedTables::default(),
+        }
+    }
+
+    /// The same, with `unowned` deciding what happens to tables no module owns.
+    pub fn with_unowned(mut self, unowned: UnownedTables) -> Self {
+        self.unowned = unowned;
+        self
     }
 }
 
@@ -196,7 +225,8 @@ impl BackupSink for StorageSink {
 }
 
 /// Creates a backup of `database` in `sink`: the tables of `modules` and every file of `files` (if any) except
-/// [`BACKUP_PREFIX`]. The copy gets exactly the migrations applied to `database` (not the newer ones of
+/// [`BACKUP_PREFIX`]. Tables that hold rows but belong to none of `modules` stop the backup
+/// ([`UnownedTables::Refuse`]; [`write_backup_of`] can leave them out instead). The copy gets exactly the migrations applied to `database` (not the newer ones of
 /// `migrator`), so a database that is behind is backed up as it is, and its own program can restore it. `scratch` is a temporary directory used to
 /// build the SQLite file before pushing it to `sink` (needs free space about the size of the database): it must
 /// NOT exist yet — the function creates it itself, private ([`new_private_dir`]), refuses a path that already
@@ -222,6 +252,31 @@ pub async fn write_backup_of(
     scratch: &Path,
     of: BackupOf,
 ) -> Result<BackupManifest, Error> {
+    // Bảng có dữ liệu mà không module nào của bản backup sở hữu: bản backup không dựng được schema của nó (không có
+    // migration), nên mặc định dừng trước khi ghi gì — báo rõ bảng nào, thay vì "thành công" mà thiếu dữ liệu.
+    let unowned = unowned_tables(database, modules)
+        .await
+        .map_err(|error| Error::internal(error.to_string()))?;
+    if !unowned.is_empty() {
+        let listed = unowned
+            .iter()
+            .map(|table| format!("{} ({} rows)", table.table, table.rows))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match of.unowned {
+            UnownedTables::Refuse => {
+                return Err(Error::internal(format!(
+                    "these tables hold rows but belong to no module of this program, so a backup cannot hold \
+                     them: {listed}. Install the program that has their module (a turned-off module is backed up \
+                     too), drop the tables if their data is not needed, or back up without them \
+                     (`--leave-out-unowned` of `autoxide backup` or `autoxide upgrade`)"
+                )));
+            }
+            UnownedTables::LeaveOut => {
+                tracing::warn!(tables = %listed, "backup leaves out tables that belong to no module");
+            }
+        }
+    }
     // Tạo mới, không nhận thư mục (hay symlink) có sẵn: ở thư mục tạm dùng chung, người khác trên cùng máy có thể
     // tạo trước đường dẫn này để đọc bản sao database hay tráo file. Lỗi ở đây thì KHÔNG dọn: thư mục không phải
     // của mình.
@@ -277,6 +332,10 @@ pub async fn write_backup_of(
             migrations,
             placement: of.placement,
             placements: of.placements,
+            left_out: unowned
+                .into_iter()
+                .map(|table| BackupTable { table: table.table, rows: table.rows })
+                .collect(),
         };
         let text = serde_json::to_vec_pretty(&manifest).map_err(Error::internal)?;
         let stream = futures_util::stream::once(async move { Ok(bytes::Bytes::from(text)) });

@@ -8,6 +8,7 @@ use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde_json::Value;
 
 mod files;
+mod unowned;
 
 /// `AUTOXIDE_MODULES` tắt một module (`webhooks`) có bảng: thử chế độ "nghỉ" — bảng của module tắt vẫn vào bản backup
 /// và được restore. Mọi module của binary đều chính thức, nên tắt bằng `-tên`.

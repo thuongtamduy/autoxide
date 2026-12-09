@@ -55,6 +55,11 @@ enum Action {
     Writable { tenant: String },
     /// Prepare again a tenant whose creation stopped half-way (safe to run again).
     Provision { tenant: String },
+    /// Tenant settings stored in the database.
+    Settings {
+        #[command(subcommand)]
+        action: super::tenant_settings::SettingsAction,
+    },
     /// Move a tenant's data to another placement (database). The tenant answers 503 during the
     /// move. Try `--dry-run` first; run again to resume a move that stopped half-way.
     Move {
@@ -164,6 +169,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let action = arguments.action.clone();
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
+        if let Action::Settings { action } = action {
+            let outcome = super::tenant_settings::run(&runtime.modules, action)
+                .await
+                .map_err(|error| super::describe_error(&error));
+            return runtime.close_after(Ok(outcome)).await;
+        }
         let services =
             runtime.modules.api::<TenantAdmin>().zip(runtime.modules.api::<TenantMoves>());
         let relocations = runtime.modules.api::<TenantRelocations>();
@@ -318,6 +329,10 @@ async fn execute(
         Action::ReadOnly { tenant } => set_read_only(admin, &tenant, true).await,
         Action::Writable { tenant } => set_read_only(admin, &tenant, false).await,
         Action::Provision { tenant } => Ok(line(&admin.provision(Actor::system(), &tenant).await?)),
+        // Chạy ở `run`, trước khi cần dịch vụ khách.
+        Action::Settings { .. } => Err(autoxide_kernel::error::Error::internal(
+            "tenant settings run before tenant services",
+        )),
     }
 }
 

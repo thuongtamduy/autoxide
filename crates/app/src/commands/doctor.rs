@@ -190,12 +190,33 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
             let name = format!("{module}.{}", check.name);
             lines.push(line(&name, Some(check.run().await)));
         }
+        if let Some(finding) = probe_stale_settings(&modules).await {
+            lines.push(line("tenant_settings", Some(finding)));
+        }
     } else {
         lines.extend(skipped(["secret_key"]));
     }
     // Sau khi (thử) khởi động module: lúc đó xem được cả database của từng placement.
     if usable && let Some(finding) = probe_dormant(&modules, &database).await {
         lines.push(line("modules_turned_off", Some(finding)));
+    }
+    // Bảng có dữ liệu mà không module nào sở hữu (module đã gỡ khỏi chương trình): backup dừng vì chúng.
+    if migrated {
+        match super::backup::unowned_problem(&modules, &database).await {
+            Ok(None) => {}
+            Ok(Some(problem)) => lines.push(line(
+                "unowned_tables",
+                Some(Finding::warning(problem).with_hint(
+                    "`autoxide backup` and `autoxide upgrade` stop on them. Install the program that has their \
+                     module, drop the tables if their data is not needed, or pass `--leave-out-unowned` to back up \
+                     without them.",
+                )),
+            )),
+            Err(error) => lines.push(line(
+                "unowned_tables",
+                Some(Finding::warning(format!("cannot look for tables of no module: {error}"))),
+            )),
+        }
     }
     // Như `Runtime::close`: `upgrade` gọi `doctor` trong cùng tiến trình, nên pool placement phải đóng thật.
     if let Some(registry) = modules.tenancy() {
@@ -295,6 +316,42 @@ pub(crate) async fn probe_dormant(modules: &Modules, database: &Database) -> Opt
             "cannot check for data of modules that are turned off: {error}"
         ))),
     }
+}
+
+/// Cài đặt khách đã lưu mà không module nào còn khai (module đã gỡ khỏi chương trình): không đọc, sửa hay xoá được qua
+/// API, secret vẫn nằm đó. Chỉ là cảnh báo; không có thì không có bước này.
+async fn probe_stale_settings(modules: &Modules) -> Option<Finding> {
+    let stale = modules.api::<autoxide_kernel::unstable::tenancy::StaleTenantSettings>()?;
+    let found = match stale.find(&super::tenant_settings::turned_off(modules)).await {
+        Ok(report) if report.settings.is_empty() => return None,
+        Ok(report) => report.settings,
+        Err(error) => {
+            return Some(Finding::warning(format!(
+                "cannot look for left-over tenant settings: {error}"
+            )));
+        }
+    };
+    // Hàng nghìn khách có thể cùng một cài đặt thừa: nêu vài cái đầu là đủ biết chuyện gì.
+    const SHOWN: usize = 5;
+    let mut listed: Vec<String> = found
+        .iter()
+        .take(SHOWN)
+        .map(|setting| format!("{} ({})", setting.name, setting.tenant))
+        .collect();
+    if found.len() > SHOWN {
+        listed.push(format!("and {} more", found.len() - SHOWN));
+    }
+    Some(
+        Finding::warning(format!(
+            "{} stored tenant setting(s) are declared by no module of this program (a removed module?): {}",
+            found.len(),
+            listed.join(", ")
+        ))
+        .with_hint(
+            "Run `autoxide tenant settings prune --dry-run` to list them all, then without `--dry-run` to remove \
+             them.",
+        ),
+    )
 }
 
 /// Biến đặt bằng tên cũ (`Setting::renamed_from`): vẫn chạy tới bản major sau, nên chỉ cảnh báo.

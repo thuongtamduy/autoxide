@@ -14,6 +14,12 @@
           "takes_value": false
         },
         {
+          "multiple": false,
+          "name": "--leave-out-unowned",
+          "required": false,
+          "takes_value": false
+        },
+        {
           "index": 1,
           "multiple": false,
           "name": "<directory>",
@@ -695,6 +701,22 @@
       "path": "tenant resume"
     },
     {
+      "arguments": [],
+      "path": "tenant settings",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--dry-run",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "tenant settings prune"
+    },
+    {
       "arguments": [
         {
           "index": 1,
@@ -853,6 +875,12 @@
         {
           "multiple": false,
           "name": "--json",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--leave-out-unowned",
           "required": false,
           "takes_value": false
         },

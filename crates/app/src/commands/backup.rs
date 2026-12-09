@@ -39,6 +39,11 @@ pub struct BackupArguments {
     /// `placements/<name>/` of the directory (multi-tenant mode).
     #[arg(long)]
     all: bool,
+    /// Back up even when the database has tables that hold rows but belong to no module of this program (a
+    /// module removed from the binary, a table made by hand): they are left out of the backup and listed in
+    /// `backup.json`. Without it such tables stop the backup.
+    #[arg(long)]
+    leave_out_unowned: bool,
 }
 
 #[derive(Debug, Clone, clap::Args)]
@@ -59,9 +64,15 @@ pub fn backup(arguments: &BackupArguments) -> ExitCode {
         Err(errors) => return report_invalid_configuration(&errors),
     };
     let config = settings.config.clone();
+    let unowned = if arguments.leave_out_unowned {
+        backup::UnownedTables::LeaveOut
+    } else {
+        backup::UnownedTables::Refuse
+    };
+    let settings = super::command_pools(settings);
     finish(run_with_observability(
         &config,
-        run_backup(settings, arguments.directory.clone(), arguments.all),
+        run_backup_of(settings, arguments.directory.clone(), arguments.all, None, unowned),
     ))
 }
 
@@ -92,22 +103,33 @@ fn finish(outcome: Result<String, String>) -> ExitCode {
 }
 
 /// Tạo bản backup trong `directory`; trả nội dung in ra. Lõi nằm ở `autoxide_host::backup`, dùng
-/// chung với job backup theo lịch.
+/// chung với job backup theo lịch. Bảng có dữ liệu mà không thuộc module nào thì dừng (như lệnh không có
+/// `--leave-out-unowned`). Chỉ test dùng: lệnh gọi [`run_backup_of`] với lựa chọn của người chạy.
+#[cfg(test)]
 pub(crate) async fn run_backup(
     settings: Settings,
     directory: PathBuf,
     all: bool,
 ) -> Result<String, String> {
-    run_backup_of(super::command_pools(settings), directory, all, None).await
+    run_backup_of(
+        super::command_pools(settings),
+        directory,
+        all,
+        None,
+        backup::UnownedTables::Refuse,
+    )
+    .await
 }
 
 /// Như [`run_backup`]; `only` (với `all`): chỉ sao lưu các placement có tên trong đó — `autoxide upgrade` bỏ qua
-/// placement không còn migration chờ. Database chính luôn được sao lưu.
+/// placement không còn migration chờ. Database chính luôn được sao lưu. `unowned`: làm gì với bảng có dữ liệu mà
+/// không module nào của chương trình này sở hữu.
 pub(crate) async fn run_backup_of(
     settings: Settings,
     directory: PathBuf,
     all: bool,
     only: Option<&std::collections::BTreeSet<String>>,
+    unowned: backup::UnownedTables,
 ) -> Result<String, String> {
     // Đường dẫn tuyệt đối: người chạy trong container phải thấy bản backup nằm ở ĐÂU.
     let directory = absolute(&directory);
@@ -128,7 +150,7 @@ pub(crate) async fn run_backup_of(
         // `--all`: các placement trước, manifest của database chính SAU CÙNG kèm danh sách placement — manifest chính
         // có mặt nghĩa là mọi placement nó nêu đã xong.
         let (mut placements_text, placements) = if all {
-            super::backup_placements::write_all(&runtime, &names, &directory, only).await.map_err(|error| {
+            super::backup_placements::write_all(&runtime, &names, &directory, only, unowned).await.map_err(|error| {
                 // Manifest chính chưa ghi: thư mục không phải bản backup trọn, restore sẽ từ chối nó.
                 format!(
                     "{error}. The backup is incomplete ({} has no {MANIFEST}): remove the directory and run \
@@ -150,7 +172,7 @@ pub(crate) async fn run_backup_of(
             file_store(&runtime),
             &backup::DirectorySink::new(&directory),
             &scratch,
-            backup::BackupOf::main(placements),
+            backup::BackupOf::main(placements).with_unowned(unowned),
         )
         .await
         .map_err(describe)?;
@@ -161,6 +183,7 @@ pub(crate) async fn run_backup_of(
             manifest.files,
             directory.display()
         );
+        text.push_str(&left_out_warning(&manifest, "the database"));
         if behind > 0 {
             text.push_str(&format!(
                 "Note: the database is {behind} migration(s) behind this program, and the backup keeps it that \
@@ -173,6 +196,60 @@ pub(crate) async fn run_backup_of(
     .await;
     let _ = runtime.close().await;
     result
+}
+
+/// Cảnh báo in ra khi bản backup của `what` bỏ lại bảng không thuộc module nào (`--leave-out-unowned`); rỗng khi
+/// không bỏ bảng nào.
+pub(crate) fn left_out_warning(manifest: &backup::BackupManifest, what: &str) -> String {
+    if manifest.left_out.is_empty() {
+        return String::new();
+    }
+    let listed: Vec<String> = manifest
+        .left_out
+        .iter()
+        .map(|table| format!("{} ({} rows)", table.table, table.rows))
+        .collect();
+    format!(
+        "WARNING: {what} has tables that belong to no module of this program; they are NOT in the backup: {}.\n",
+        listed.join(", ")
+    )
+}
+
+/// Bảng có dữ liệu ở `database` mà không module nào của chương trình sở hữu (cả module đang tắt mà database có bảng):
+/// một câu kể tên chúng, `None` khi không có. Bản backup của database đó sẽ dừng vì chúng (trừ khi
+/// `--leave-out-unowned`); `doctor` và `upgrade --dry-run` báo trước.
+pub(crate) async fn unowned_problem(
+    modules: &autoxide_kernel::unstable::module::Modules,
+    database: &Database,
+) -> Result<Option<String>, String> {
+    let names = modules.names();
+    let (_, owners) = with_dormant(modules, database, &names).await?;
+    let unowned = autoxide_host::transfer::unowned_tables(database, &owners)
+        .await
+        .map_err(|error| error.to_string())?;
+    if unowned.is_empty() {
+        return Ok(None);
+    }
+    let listed: Vec<String> =
+        unowned.iter().map(|table| format!("{} ({} rows)", table.table, table.rows)).collect();
+    Ok(Some(format!(
+        "the database has tables that hold rows but belong to no module of this program, so a backup cannot \
+         hold them: {}",
+        listed.join(", ")
+    )))
+}
+
+/// Nhắc khi restore một bản backup đã bỏ lại bảng không thuộc module nào (`backup.json` có `left_out`): dữ liệu đó
+/// không có trong database vừa restore.
+pub(crate) fn left_out_note(manifest: &serde_json::Value) -> String {
+    let Some(left_out) = manifest["left_out"].as_array().filter(|tables| !tables.is_empty()) else {
+        return String::new();
+    };
+    let listed: Vec<&str> = left_out.iter().filter_map(|table| table["table"].as_str()).collect();
+    format!(
+        "Note: this backup was made with `--leave-out-unowned` and does not hold these tables: {}.\n",
+        listed.join(", ")
+    )
 }
 
 /// Nơi lưu file chung: của `files` đang bật, hay của `files` "nghỉ" tự mở từ cấu hình (chế độ "nghỉ") — bảng của
@@ -300,6 +377,7 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
         let (tables, files) = restored?;
         let mut text = summary("Restored", &tables, files, &directory);
         text.push_str(&placements_to_restore(&manifest));
+        text.push_str(&left_out_note(&manifest));
         Ok(text)
     }
     .await;

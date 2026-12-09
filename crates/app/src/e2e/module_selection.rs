@@ -78,7 +78,7 @@ fn installed_with(
 }
 
 /// Như [`installed_with`], với chương trình `program`.
-fn installed_in(
+pub(super) fn installed_in(
     program: Vec<Box<dyn Module>>,
     url: &str,
     modules: Option<&str>,
@@ -191,8 +191,7 @@ fn go_sai_ten_hay_tat_thieu_phu_thuoc_bao_loi_ro() {
     assert!(error.contains("notes"), "{error}");
 
     // `auth` (module core) cần `mail`: tắt `mail` thì nói rõ vì sao không được. (Ca "tắt module mà một module đang
-    // bật cần" chỉ còn ở module giả trong test của `selection.rs` của kernel: không module nào của binary cần một
-    // module tắt được.)
+    // bật cần" ở `module_dependency.rs`, với hai module thử: không module nào của binary cần một module tắt được.)
     let error = installed(url, Some("all,-mail")).err().unwrap();
     assert!(
         error.contains(
