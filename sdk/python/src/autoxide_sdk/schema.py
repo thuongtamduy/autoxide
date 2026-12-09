@@ -1922,13 +1922,6 @@ class Data_OpsBacklog(TypedDict):
     data: OpsBacklog
 
 
-class Data_ParsedFilters(TypedDict):
-    """Envelope of a single result."""
-
-    #: Filters understood from the sentence.
-    data: ParsedFilters
-
-
 class Data_PasskeyResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -5007,30 +5000,6 @@ class Pagination(TypedDict):
     #: Number of items matching the filters, over all pages. Only on the first page of a request
     #: with `count=true`; left out otherwise.
     total: NotRequired[int | None]
-
-
-class ParseRequest(TypedDict):
-    """A sentence to turn into the filters of a list."""
-
-    #: The list, as `x-autoxide-list` in the API document, e.g. `content.list_content_entries`.
-    resource: str
-
-    #: What the person typed, 1 to 500 characters, in any language.
-    text: str
-
-
-class ParsedFilters(TypedDict):
-    """Filters understood from the sentence."""
-
-    #: What could not be turned into a valid filter: parts of the sentence, or parameters the
-    #: model proposed that the list does not accept.
-    ignored: list[str]
-
-    #: Query parameters of the list, each checked against the list's filter schema; send them
-    #: to the list endpoint as they are.
-    params: dict[str, Any]
-
-    resource: str
 
 
 class PasskeyLoginRequest(TypedDict):

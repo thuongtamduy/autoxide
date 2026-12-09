@@ -6083,22 +6083,6 @@ type Mutation {
 		approval: ID,		input: TenantMoveRequestInput!
 	): TenantMovePlan
 	"""
-	Turn a sentence into the filters of a list.
-	
-	Any signed-in user. An AI model proposes query parameters for the list `resource`; each one is
-	checked against the list's filter schema (`x-autoxide-filters`), and what is not valid is
-	returned in `ignored`. Nothing is run: call the list endpoint with `params`, where your
-	permissions apply as usual. Needs the `ai` module; its daily token limit applies.
-	
-	REST: `POST /api/v1/kernel/filters/parse`.
-	"""
-	kernel_parse_list_filters(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: ParseRequestInput!
-	): ParsedFilters
-	"""
 	Promote records tried in a sandbox to the real tenant, as drafts.
 	
 	Requires `kernel.sandboxes.manage`, called in the real tenant of the sandbox, plus the
@@ -8793,37 +8777,6 @@ type PageInfo {
 	Pass it as `after` to get the next page; `null` on the last page.
 	"""
 	endCursor: String
-}
-
-"""
-A sentence to turn into the filters of a list.
-"""
-input ParseRequestInput {
-	"""
-	The list, as `x-autoxide-list` in the API document, e.g. `content.list_content_entries`.
-	"""
-	resource: String!
-	"""
-	What the person typed, 1 to 500 characters, in any language.
-	"""
-	text: String!
-}
-
-"""
-Filters understood from the sentence.
-"""
-type ParsedFilters {
-	"""
-	What could not be turned into a valid filter: parts of the sentence, or parameters the
-	model proposed that the list does not accept.
-	"""
-	ignored: [String]
-	"""
-	Query parameters of the list, each checked against the list's filter schema; send them
-	to the list endpoint as they are.
-	"""
-	params: JSON
-	resource: String
 }
 
 """

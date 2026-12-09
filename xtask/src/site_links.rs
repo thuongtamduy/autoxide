@@ -22,26 +22,6 @@ const NOT_SITE_LINKS: &[(&str, &str)] = &[
         "trang consent của máy chủ uỷ quyền OAuth: một issuer cho cả nền tảng, không gửi qua mail",
     ),
     ("AUTOXIDE_MAIL_SMTP_URL", "máy chủ gửi thư; khách thay bằng `mail.connection.smtp.url`"),
-    ("AUTOXIDE_AI_BASE_URL", "API đối tác"),
-    ("AUTOXIDE_EMBEDDING_BASE_URL", "API đối tác"),
-    ("AUTOXIDE_SEPAY_API_URL", "API đối tác"),
-    ("AUTOXIDE_MOMO_API_URL", "API đối tác"),
-    ("AUTOXIDE_MOMO_SANDBOX_API_URL", "API đối tác"),
-    ("AUTOXIDE_GHN_API_URL", "API đối tác"),
-    ("AUTOXIDE_GHN_SANDBOX_API_URL", "API đối tác"),
-    ("AUTOXIDE_ESMS_API_URL", "API đối tác"),
-    ("AUTOXIDE_EINVOICE_SEPAY_API_URL", "API đối tác"),
-    ("AUTOXIDE_EINVOICE_SEPAY_SANDBOX_API_URL", "API đối tác"),
-    ("AUTOXIDE_PLANS_SIGNUP_URL", "trang đăng ký của nền tảng, không của khách nào"),
-    ("AUTOXIDE_PLANS_SIGNUP_RETURN_URL", "trang của nền tảng, không của khách nào"),
-    (
-        "AUTOXIDE_COMMENTS_SITE_URL",
-        "gốc website, đổi host theo `kernel.public_url` (SiteLinks::rewrite)",
-    ),
-    (
-        "AUTOXIDE_NEWSLETTER_SITE_URL",
-        "gốc website, đổi host theo `kernel.public_url` (SiteLinks::rewrite)",
-    ),
 ];
 
 pub fn check(root: &Path) -> Result<Vec<Violation>, String> {

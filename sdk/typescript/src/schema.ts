@@ -2430,24 +2430,6 @@ export type Data_OpsBacklog = {
 };
 
 /** Envelope of a single result. */
-export type Data_ParsedFilters = {
-  /** Filters understood from the sentence. */
-  data: {
-    /**
-     * What could not be turned into a valid filter: parts of the sentence, or parameters the
-     * model proposed that the list does not accept.
-     */
-    ignored: string[];
-    /**
-     * Query parameters of the list, each checked against the list's filter schema; send them
-     * to the list endpoint as they are.
-     */
-    params: Record<string, unknown>;
-    resource: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_PasskeyResponse = {
   /** A passkey of the signed-in user. Holds no secret. */
   data: {
@@ -7491,29 +7473,6 @@ export type Pagination = {
    * with `count=true`; left out otherwise.
    */
   total?: number | null;
-};
-
-/** A sentence to turn into the filters of a list. */
-export type ParseRequest = {
-  /** The list, as `x-autoxide-list` in the API document, e.g. `content.list_content_entries`. */
-  resource: string;
-  /** What the person typed, 1 to 500 characters, in any language. */
-  text: string;
-};
-
-/** Filters understood from the sentence. */
-export type ParsedFilters = {
-  /**
-   * What could not be turned into a valid filter: parts of the sentence, or parameters the
-   * model proposed that the list does not accept.
-   */
-  ignored: string[];
-  /**
-   * Query parameters of the list, each checked against the list's filter schema; send them
-   * to the list endpoint as they are.
-   */
-  params: Record<string, unknown>;
-  resource: string;
 };
 
 /** The authenticator's answer to a sign-in ceremony. */
@@ -12898,21 +12857,6 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/filters/parse": {
-    /** Turn a sentence into the filters of a list. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: ParseRequest;
-      responses: {
-        200: Data_ParsedFilters;
-        401: Problem;
-        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
