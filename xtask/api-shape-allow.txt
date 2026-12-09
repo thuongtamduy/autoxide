@@ -1,24 +1,11 @@
 # Ngoại lệ có chủ đích của luật hình dạng API (`cargo xtask check`, xtask/src/api_shape.rs). Mỗi dòng: `<luật> <METHOD> <đường dẫn> # lý do`. Endpoint mới không thêm
 # dòng ở đây trừ khi có lý do thật; dòng không còn khớp vi phạm nào thì gate nhắc xoá.
 
-api-closed-body PATCH /api/v1/content/entries/{id} # thân ghép bằng `#[serde(flatten)]`
-api-closed-body PATCH /api/v1/promotions/promotions/{id} # JSON Merge Patch lên `PromotionsPromotionInput` (thân là object tự do); bản sau khi ghép được đọc bằng kiểu đóng
-api-closed-body POST /api/v1/content/entries # thân ghép bằng `#[serde(flatten)]` (EntryFieldsInput đã đóng), serde không đóng được thân flatten
-api-closed-body POST /api/v1/content/entries/{id}/translations # thân ghép bằng `#[serde(flatten)]`
-api-closed-body POST /api/v1/content/placements # thân ghép bằng `#[serde(flatten)]`
-api-closed-body POST /api/v1/content/terms # thân ghép bằng `#[serde(flatten)]` (TermFields đã đóng)
 api-closed-body POST /api/v1/kernel/custom-fields # thân ghép bằng `#[serde(flatten)]` (FieldSettings đã đóng)
-api-closed-body PUT /api/v1/orders/carts/{id}/lines/{variant_id} # đặc tả 45: giá / tổng client gửi kèm bị bỏ qua, không làm lỗi
-api-closed-body PUT /api/v1/support/policies/{org_id} # thân ghép bằng `#[serde(flatten)]`; `SupportPolicy` cũng đọc lại từ database, đóng nó thì bản đã lưu có thể không đọc được
-api-page-params GET /api/v1/content/public/search # kết quả xếp theo độ khớp, chỉ một trang tốt nhất (`limit`), không có trang sau
-api-page-params GET /api/v1/content/search # kết quả xếp theo độ khớp, chỉ một trang tốt nhất (`limit`), không có trang sau
 
 # api-unpaged-list: mọi danh sách là `Page<T>` (đã xong). Chỉ còn
 # ba tra cứu theo khoá client gửi (không phải danh sách lớn dần), là ngoại lệ được cho phép
 # (kèm điều kiện xem lại); không thêm dòng mới.
-api-unpaged-list GET /api/v1/catalog/variants # tra cứu theo mã client gửi (`code`): tối đa một biến thể theo SKU và một theo mã vạch, không phải danh sách lớn dần — ngoại lệ được cho phép
-api-unpaged-list GET /api/v1/comments/public/counts # tra cứu theo id client gửi (tối đa 100), giữ thứ tự hỏi — ngoại lệ được cho phép
-api-unpaged-list GET /api/v1/inventory/public/availability # tra cứu theo biến thể client gửi (tối đa 100) — ngoại lệ được cho phép
 api-closed-body POST /api/v1/auth/oauth/register # RFC 7591 §3.1: máy chủ phải bỏ qua trường lạ của client
 api-problem POST /api/v1/auth/oauth/register # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}
 api-problem POST /api/v1/auth/oauth/revoke # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}

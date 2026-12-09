@@ -71,7 +71,7 @@ pub(crate) struct ListPage {
 pub(crate) struct MessagesInput {
     /// Only messages of this kind (the template kind).
     kind: Option<String>,
-    /// `queued`, `deferred`, `sent`, `failed`, `skipped` or `canceled`.
+    /// `queued`, `sent`, `failed`, `skipped` or `canceled`.
     status: Option<String>,
     /// e.g. `email`.
     channel: Option<String>,
@@ -215,7 +215,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "list_kinds",
             "List the notification kinds declared by modules: key, category (`security`, \
-             `transactional`, `marketing`) and channels, by key. Follow `pagination.next_cursor` for more.",
+             `transactional`) and channels, by key. Follow `pagination.next_cursor` for more.",
             move |_tenant: TenantContext, _principal: Principal, input: ListPage| {
                 let service = kinds.clone();
                 async move {
@@ -236,8 +236,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "send_notification",
             "Send a notification of a declared kind to one recipient (user, email, phone or every \
-             admin). Advertising needs `notifications.send_marketing` and is only sent to people who \
-             consented. Always pass a `dedupe_key`: retrying with it sends nothing new.",
+             admin). Always pass a `dedupe_key`: retrying with it sends nothing new.",
             move |tenant: TenantContext, principal: Principal, input: SendInput| {
                 let service = send.clone();
                 async move {

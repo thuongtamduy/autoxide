@@ -202,7 +202,13 @@ impl MeResponse {
         // Đang vào khách khác (uỷ quyền, hỗ trợ): tài khoản nằm ở khách gốc; permission là của
         // khách đang vào (principal đã mang sẵn).
         let home = match principal.operator_from() {
-            Some(home) => state.support.databases.tenant(home).await?,
+            Some(home) => {
+                state
+                    .support
+                    .tenants
+                    .open_other_tenant(home, &crate::cross_tenant::HOME_TENANT)
+                    .await?
+            }
             None => tenant.clone(),
         };
         let account = state

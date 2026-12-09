@@ -1,1 +1,0 @@
-- Startup now fails when an organization setting is `guarded_by` a permission that no module declares (such a setting could never be changed); the error names the setting, the permission and how to fix it.

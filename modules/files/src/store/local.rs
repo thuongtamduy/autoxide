@@ -136,6 +136,56 @@ impl LocalStore {
         Ok(keys)
     }
 
+    /// Tối đa `limit` khoá bắt đầu bằng `prefix`, lớn hơn `after`, theo thứ tự tên; và `true` nếu còn khoá nữa.
+    ///
+    /// Duyệt cây thư mục từng mục một nhưng chỉ giữ `limit + 1` khoá nhỏ nhất đã gặp (đống tối đa `BinaryHeap`):
+    /// bộ nhớ không phụ thuộc số file. Đổi lại mỗi trang duyệt lại cây — đĩa không có chỉ mục để nhảy tới `after`.
+    pub(super) async fn list_page(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<String>, bool), Error> {
+        // Thư mục chứa `prefix` (`media/ab` → `media`): chỉ duyệt từ đó.
+        let directory = prefix.rsplit_once('/').map_or("", |(directory, _)| directory);
+        let start = if directory.is_empty() { self.root.clone() } else { self.path(directory) };
+        let mut smallest: std::collections::BinaryHeap<String> =
+            std::collections::BinaryHeap::new();
+        let mut pending = vec![(start, directory.to_owned())];
+        while let Some((dir, key_prefix)) = pending.pop() {
+            let mut entries = match tokio::fs::read_dir(&dir).await {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(io_error("list", error)),
+            };
+            while let Some(entry) =
+                entries.next_entry().await.map_err(|error| io_error("list", error))?
+            {
+                let Ok(name) = entry.file_name().into_string() else { continue };
+                if name.contains(STAGING_MARK) {
+                    continue;
+                }
+                let key = if key_prefix.is_empty() { name } else { format!("{key_prefix}/{name}") };
+                let kind = entry.file_type().await.map_err(|error| io_error("list", error))?;
+                if kind.is_dir() {
+                    pending.push((entry.path(), key));
+                } else if kind.is_file()
+                    && key.starts_with(prefix)
+                    && after.is_none_or(|after| key.as_str() > after)
+                {
+                    smallest.push(key);
+                    if smallest.len() > limit + 1 {
+                        smallest.pop();
+                    }
+                }
+            }
+        }
+        let mut keys = smallest.into_sorted_vec();
+        let more = keys.len() > limit;
+        keys.truncate(limit);
+        Ok((keys, more))
+    }
+
     async fn open(&self, key: &str) -> Result<Option<(tokio::fs::File, u64)>, Error> {
         let file = match tokio::fs::File::open(self.path(key)).await {
             Ok(file) => file,

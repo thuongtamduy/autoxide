@@ -53,7 +53,7 @@ impl Measure {
     }
 }
 
-/// A kind of fact a module declares (`GET /api/v1/reporting/kinds`).
+/// A kind of fact a module declares (listed by a reporting module).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FactKind {

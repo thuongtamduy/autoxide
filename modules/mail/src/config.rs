@@ -17,6 +17,14 @@ pub(crate) const SMTP_URL: Setting = Setting::new(
 .secret()
 .with_example("smtps://user:password@smtp.example.com:465");
 
+pub(crate) const SMTP_COUNTRY: Setting = Setting::new(
+    "AUTOXIDE_MAIL_SMTP_COUNTRY",
+    "Country (ISO 3166-1 alpha-2) of the company that runs AUTOXIDE_MAIL_SMTP_URL, or of its servers when they are \
+     in another country, for the register of data processors and transfers abroad. Unset: not known; tenants \
+     sending mail through it are asked to declare it.",
+)
+.with_example("VN");
+
 pub(crate) const FROM: Setting = Setting::new(
     "AUTOXIDE_MAIL_FROM",
     "Sender of every mail, as `Name <address>` or `address`. Use an address your SMTP server \
@@ -65,6 +73,8 @@ pub(crate) const BOUNCE_RETENTION_DAYS: Setting = Setting::new(
 pub(crate) struct MailConfig {
     /// `None`: ghi mail ra file.
     pub smtp_url: Option<String>,
+    /// `AUTOXIDE_MAIL_SMTP_COUNTRY`: nước của máy chủ SMTP chung (sổ bên xử lý).
+    pub smtp_country: Option<String>,
     pub from: Mailbox,
     pub file_dir: PathBuf,
     /// `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS`.
@@ -91,6 +101,11 @@ impl MailConfig {
             raw.parse::<Mailbox>()
                 .map_err(|_| "must be a mail address, like `Name <noreply@example.com>`".to_owned())
         });
+        let smtp_country = reader.optional_with(&SMTP_COUNTRY, |raw| {
+            autoxide_kernel::unstable::tenancy::parse_country(raw, "country").map_err(|_| {
+                "must be a two-letter country code (ISO 3166-1 alpha-2), like `VN`".to_owned()
+            })
+        });
         let file_dir = reader.get_with(&FILE_DIR, |raw| Ok(PathBuf::from(raw)));
         let allow_private_networks = reader.get::<bool>(&ALLOW_PRIVATE_NETWORKS);
         let hard_bounce_limit = reader.get_with(&HARD_BOUNCE_LIMIT, |raw| {
@@ -101,6 +116,7 @@ impl MailConfig {
         });
         Ok(MailConfig {
             smtp_url: smtp_url?,
+            smtp_country: smtp_country?,
             from: from?,
             file_dir: file_dir?,
             allow_private_networks: allow_private_networks?,

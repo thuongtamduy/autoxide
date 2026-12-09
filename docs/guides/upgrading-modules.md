@@ -7,15 +7,12 @@ to adapt. Running the new server (backups, migrations, Docker Compose, Kubernete
 
 Vietnamese: [`upgrading-modules.vi.md`](upgrading-modules.vi.md).
 
-Coming from **0.21**? The contract was reshaped once before 1.0: follow
-[`docs/UPGRADING-1.0.md`](../UPGRADING-1.0.md) and let `cargo autoxide upgrade` make the mechanical changes.
-
 ## What can change
 
 Your module compiles against the **module contract**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide`
 and the `api` of core and official modules ([`docs/COMPATIBILITY.md`](../COMPATIBILITY.md#rust-api-for-modules)).
 
-- **Before 1.0**, a breaking change to it comes only in a minor release (`0.21` → `0.22`), never in a patch
+- **Before 1.0**, a breaking change to it comes only in a minor release (`0.1` → `0.2`), never in a patch
   release. Each one is listed in the changelog.
 - **From 1.0**, it comes only in a major release, and an item that goes away is `#[deprecated]` for at least one
   minor release first — the compiler warning names its replacement.

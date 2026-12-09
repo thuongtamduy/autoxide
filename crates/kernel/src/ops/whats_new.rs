@@ -238,8 +238,17 @@ mod tests {
 
     #[test]
     fn changelog_that_doc_duoc() {
+        // Dự án đánh số lại từ 0.0.1: trước bản đầu tiên CHANGELOG chỉ có `[Unreleased]` (mảnh nằm ở `changelog.d/`),
+        // nên không đòi số phiên bản tối thiểu; chỉ đòi mọi phiên bản đọc ra đúng dạng.
+        assert!(
+            CHANGELOG.contains("## [Unreleased]"),
+            "CHANGELOG của repo phải có `## [Unreleased]`"
+        );
         let releases = parse(CHANGELOG);
-        assert!(releases.len() > 3, "CHANGELOG của repo phải đọc ra nhiều phiên bản");
         assert!(releases.iter().all(|release| !release.sections.is_empty()));
+        assert!(
+            releases.iter().all(|release| release.version == "unreleased"
+                || version_key(&release.version).is_some())
+        );
     }
 }

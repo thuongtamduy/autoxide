@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener, StoredFile,
-    UploadConstraints,
+    ByteStream, KeyPage, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener,
+    StoragePlace, StoredFile, UploadConstraints,
 };
 
 use self::local::LocalStore;
@@ -20,6 +20,32 @@ pub(crate) struct ObjectStorage {
     backend: Place,
     /// Thêm vào đầu mọi khoá trong bucket (thư mục con), chỉ với S3.
     prefix: Option<String>,
+    /// Nơi lưu cho sổ bên xử lý (không có khoá).
+    place: StoragePlace,
+}
+
+/// Nơi lưu của `backend` cho sổ bên xử lý: ổ đĩa của máy chủ, hay dịch vụ (Amazon S3 / tên máy của dịch vụ
+/// S3-compatible, vùng, nước). Tên máy lấy bằng trình phân tích URL — không bao giờ mang `user:pass@`.
+pub(crate) fn place_of(backend: &Backend) -> StoragePlace {
+    match backend {
+        Backend::Local { .. } => StoragePlace::Disk,
+        Backend::S3(s3) => StoragePlace::Service {
+            name: match &s3.endpoint {
+                None => "Amazon S3".to_owned(),
+                // Chỉ nhận tên có dấu chấm, IP hay `localhost`: khoá dán nhầm vào chỗ tên máy
+                // (`https://sk-abc/def@s3.example.com`) không lọt vào sổ.
+                Some(endpoint) => url::Url::parse(endpoint)
+                    .ok()
+                    .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+                    .filter(|host| {
+                        host.contains('.') || host.starts_with('[') || host == "localhost"
+                    })
+                    .unwrap_or_else(|| "S3-compatible storage".to_owned()),
+            },
+            region: Some(s3.region.clone()).filter(|region| !region.is_empty()),
+            country: s3.country.clone(),
+        },
+    }
 }
 
 enum Place {
@@ -36,11 +62,16 @@ impl ObjectStorage {
                 let absolute = std::path::absolute(dir).map_err(|error| {
                     Error::internal(format!("file directory {}: {error}", dir.display()))
                 })?;
-                Ok(ObjectStorage { backend: Place::Local(LocalStore::new(absolute)), prefix: None })
+                Ok(ObjectStorage {
+                    backend: Place::Local(LocalStore::new(absolute)),
+                    prefix: None,
+                    place: place_of(backend),
+                })
             }
             Backend::S3(s3) => Ok(ObjectStorage {
                 backend: Place::S3(S3Store::open(s3)?),
                 prefix: s3.prefix.clone().filter(|prefix| !prefix.is_empty()),
+                place: place_of(backend),
             }),
         }
     }
@@ -107,6 +138,12 @@ impl StorageOpener for Opener {
                 endpoint: s3.endpoint.clone(),
                 access_key_id: s3.access_key_id.clone(),
                 secret_access_key: s3.secret_access_key.clone(),
+                // Nước người vận hành khai cho kho (`--s3-country`); không khai: Amazon S3 là công ty Mỹ, dịch vụ
+                // khác chưa biết.
+                country: s3
+                    .country
+                    .clone()
+                    .or_else(|| s3.endpoint.is_none().then(|| "US".to_owned())),
             }),
             // `StorageLocation` is `#[non_exhaustive]`: a kind this build does not know cannot be opened.
             _ => return Err(Error::internal("unsupported storage location")),
@@ -117,6 +154,10 @@ impl StorageOpener for Opener {
 
 #[autoxide_kernel::async_trait]
 impl Storage for ObjectStorage {
+    fn place(&self) -> Option<StoragePlace> {
+        Some(self.place.clone())
+    }
+
     async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
         let object = self.object(key)?;
         match &self.backend {
@@ -155,6 +196,34 @@ impl Storage for ObjectStorage {
         let mut keys = self.list_under(directory).await?;
         keys.retain(|key| key.starts_with(prefix));
         Ok(keys)
+    }
+
+    async fn list_keys(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, Error> {
+        let limit = limit.max(1);
+        let (keys, more) = match &self.backend {
+            Place::Local(local) => local.list_page(prefix, after, limit).await?,
+            Place::S3(s3) => {
+                // Tên đối tượng trong bucket có thêm tiền tố của nơi lưu; khoá trả về thì bỏ tiền tố đó.
+                let lead = self.prefix.as_ref().map_or_else(String::new, |own| format!("{own}/"));
+                let object_after = after.map(|after| format!("{lead}{after}"));
+                let (objects, more) = s3
+                    .list_page(&format!("{lead}{prefix}"), object_after.as_deref(), limit)
+                    .await?;
+                let keys = objects
+                    .into_iter()
+                    .filter_map(|object| object.strip_prefix(&lead).map(str::to_owned))
+                    .filter(|key| !key.is_empty())
+                    .collect();
+                (keys, more)
+            }
+        };
+        let next = if more { keys.last().cloned() } else { None };
+        Ok(KeyPage::new(keys, next))
     }
 
     async fn delete(&self, key: &str) -> Result<(), Error> {

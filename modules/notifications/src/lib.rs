@@ -2,8 +2,9 @@
 //! web push, đẩy di động và hộp thư trong ứng dụng.
 //!
 //! - Module khác khai loại thông báo ([`api::NotificationKind`]) và gửi qua [`api::Notifier`].
-//! - Mỗi loại thuộc một nhóm: bảo mật (không tắt được), giao dịch, quảng cáo (cần đồng ý trong sổ của
-//!   `compliance`, khung giờ và nhãn quảng cáo theo quy tắc có ngày hiệu lực, link huỷ nhận).
+//! - Mỗi loại thuộc một nhóm: bảo mật (không tắt được) hay giao dịch (theo tuỳ chọn của người nhận). Không có
+//!   nhóm quảng cáo: tin quảng cáo cần sổ đồng ý, khung giờ, nhãn và link huỷ nhận (NĐ 91/2020) mà core không
+//!   giữ; module nào gửi quảng cáo thì tự lo kênh đó.
 //! - Bên gửi của từng kênh là trait của kernel (`Mailer`, `SmsSender`, `ZnsSender`, `WebPushSender`,
 //!   `MobilePushSender`) do module khác cung cấp; thiếu bên nào thì kênh đó bị bỏ qua
 //!   (`channel_disabled`).
@@ -12,6 +13,7 @@
 pub mod api;
 mod branding;
 mod config;
+mod cross_tenant;
 mod custom;
 mod delivery;
 mod entity;
@@ -26,7 +28,6 @@ mod layout;
 mod me;
 mod messages;
 mod migration;
-mod opt_out;
 mod permissions;
 mod platform;
 mod privacy;
@@ -91,11 +92,11 @@ impl Module for NotificationsModule {
         .relocation(relocation())
         .migrations(migration::all)
         .records(entity::all())
-        .tenant_settings([config::UNSUBSCRIBE_LINK, config::SMS_OPT_OUT_TEXT])
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
         .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
+        .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -111,7 +112,6 @@ impl Module for NotificationsModule {
         kinds.declare(registry::PLATFORM_SECURITY_NOTICE)?;
         kinds.declare(registry::JOB_FINISHED)?;
         kinds.declare(registry::MENTIONED)?;
-        kinds.declare(registry::OPT_OUT_CONFIRMED)?;
         kinds.declare(registry::EMERGENCY_SIGN_IN)?;
         let throttle = Throttle::new(
             "notifications",
@@ -120,7 +120,7 @@ impl Module for NotificationsModule {
         )?;
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(NotificationsService {
-            databases: context.kernel()?,
+            directory: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             kinds,
@@ -134,12 +134,6 @@ impl Module for NotificationsModule {
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
             tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
-            settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
-            consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
-            rules: context.require::<dyn autoxide_compliance::api::ComplianceRules>().ok(),
-            marketing_limits: context
-                .require::<dyn autoxide_compliance::api::MarketingLimits>()
-                .ok(),
             mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             zns: context.require::<dyn autoxide_kernel::unstable::zns::ZnsSender>().ok(),
@@ -151,16 +145,11 @@ impl Module for NotificationsModule {
                 .require::<autoxide_kernel::unstable::template::TemplateEngine>()
                 .map(|engine| (*engine).clone())
                 .unwrap_or_default(),
-            legal: context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok(),
             test_throttle: Throttle::new(
                 "notifications",
                 TEST_SENDS_PER_HOUR,
                 Duration::from_secs(3_600),
             )?,
-            links: context
-                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
-                .map(|links| (*links).clone())
-                .unwrap_or_default(),
         });
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::NotificationsPersonalData,
@@ -186,15 +175,6 @@ impl Module for NotificationsModule {
             platform::PlatformNoticeJob::KIND,
             Arc::new(platform::PlatformNoticeRunner(service.clone())),
         ))?;
-        // Người nhận rút đồng ý quảng cáo (module `compliance`, khi có sổ đồng ý): huỷ tin quảng cáo đang chờ của họ.
-        if service.consents.is_some()
-            && context.events().contains(autoxide_compliance::api::CONSENT_WITHDRAWN)
-        {
-            context.subscribe(Subscription::new(
-                autoxide_compliance::api::CONSENT_WITHDRAWN,
-                Arc::new(delivery::ConsentWithdrawnListener(service.clone())),
-            ))?;
-        }
         // Kernel có event job xong / ghi chú (bước 51): báo người yêu cầu, người được nhắc.
         if context.events().contains(kernel_events::JOB_FINISHED) {
             let listener = Arc::new(kernel_events::KernelListener(service.clone()));
@@ -281,7 +261,7 @@ fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
             "notifications_push_subscriptions",
             "notifications_device_tokens",
         ])
-        .ephemeral(&["notifications_invitations", "notifications_throttle"])
+        .ephemeral(&["notifications_throttle"])
         .sealed("notifications_push_subscriptions", "auth_secret", "notifications.push_auth", "id")
         .sealed("notifications_device_tokens", "token", "notifications.device_token", "id")
 }

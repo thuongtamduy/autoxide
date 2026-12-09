@@ -8,8 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent};
 use autoxide_kernel::unstable::phone::PhoneNumber;
@@ -199,64 +201,71 @@ async fn sandbox_cach_ly_database_rieng() {
     isolation(true).await;
 }
 
-/// Sandbox dùng quyền dùng của khách gốc (không thuê bao riêng), huy hiệu pháp lý là "bản thử" (không
-/// bao giờ logo Bộ Công Thương), chủ website ghi `sandbox: true`. Mọi module thật.
+/// Gói giả: bật mọi module, khách nào cũng giữ được tối đa [`SANDBOX_LIMIT`] sandbox cùng lúc; mọi suất
+/// khác giữ được ngay (`reserve` luôn được).
+struct TwoSandboxes;
+
+const SANDBOX_LIMIT: i64 = 2;
+
+#[async_trait::async_trait]
+impl Entitlements for TwoSandboxes {
+    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
+        let mut plan =
+            TenantEntitlements::default().set_limit("kernel.sandboxes", Some(SANDBOX_LIMIT));
+        for module in crate::modules::all() {
+            plan = plan.enable_module(module.manifest().name());
+        }
+        Ok(Arc::new(plan))
+    }
+
+    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Số sandbox một khách giữ cùng lúc theo hạn mức `kernel.sandboxes` của gói khách gốc (khi có bên cung cấp
+/// quyền dùng); quá hạn mức → `limit_exceeded`. Mọi module thật.
 #[tokio::test]
-async fn sandbox_dung_quyen_cua_khach_goc_va_huy_hieu_ban_thu() {
+async fn sandbox_theo_han_muc_cua_goi_khach_goc() {
     TestDatabase::run(async |test| {
         let dir =
             std::env::temp_dir().join(format!("autoxide-sandbox-all-{}", uuid::Uuid::now_v7()));
+        let plan: Arc<dyn Entitlements> = Arc::new(TwoSandboxes);
         let mut builder = TestApp::builder(test)
             .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
             .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
-            .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
             .tenant("shop")
-            .user("ops", 1, &["plans.plans.manage", "plans.subscriptions.manage"])
-            .user_in("shop", "owner", 2, &["kernel.sandboxes.manage", "kernel.sandboxes.read"]);
+            .user_in("shop", "owner", 2, &["kernel.sandboxes.manage", "kernel.sandboxes.read"])
+            .provide::<dyn Entitlements>(plan);
         for module in crate::modules::all() {
             builder = builder.boxed_module(module);
         }
         let app = builder.build().await.unwrap();
         let shop = app.tenant("shop").await.unwrap();
 
-        // Khách gốc trên gói chỉ bật `forms`, hạn mức sandbox 1.
-        let body = json!({"code": "small", "name": "Small", "status": "active",
-            "modules": ["forms"], "limits": {"kernel.sandboxes": 1}});
-        let plan = app.post("/api/v1/plans/plans").token("ops").json(body).send().await.unwrap();
-        assert_eq!(plan.status_code(), StatusCode::CREATED);
-        let body = json!({"plan_id": plan.json()["data"]["id"], "trial": false});
-        let uri = format!("/api/v1/plans/tenants/{}/subscription", shop.id());
-        let subscribed = app.put(&uri).token("ops").json(body).send().await.unwrap();
-        assert_eq!(subscribed.status_code(), StatusCode::OK);
-
         let path = format!("/api/v1/kernel/tenants/{}/sandboxes", shop.id());
-        let created =
-            app.post(&path).token("owner").json(json!({"name": "Try"})).send().await.unwrap();
-        assert_eq!(created.status_code(), StatusCode::CREATED);
-        let id: uuid::Uuid = created.json()["data"]["id"].as_str().unwrap().parse().unwrap();
+        for n in 0..SANDBOX_LIMIT {
+            let body = json!({"name": format!("Try {n}")});
+            let created = app.post(&path).token("owner").json(body).send().await.unwrap();
+            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.text());
+        }
         settle(&app).await;
-        let sandbox = TenantId::from_uuid(id);
-
-        let entitlements = app.modules().entitlements();
-        let origin = entitlements.snapshot(shop.id()).await.unwrap();
-        let copy = entitlements.snapshot(sandbox).await.unwrap();
-        assert!(!copy.unrestricted, "sandbox không có thuê bao nhưng không thành không giới hạn");
-        assert_eq!(copy.modules, origin.modules);
-        assert_eq!(copy.limits, origin.limits);
-
-        // Huy hiệu công khai của sandbox: nhãn "bản thử", không link / ảnh của Bộ.
-        let badge = app
-            .get("/api/v1/compliance/public/badge?locale=en")
-            .header("autoxide-tenant", &id.to_string())
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(badge.status_code(), StatusCode::OK);
-        let badge: Value = badge.json();
-        assert_eq!(badge["data"]["kind"], "sandbox", "{badge}");
-        assert_eq!(badge["data"]["link_url"], "");
-        assert_eq!(badge["data"]["image_url"], "");
-        assert!(badge["data"]["alt"].as_str().unwrap().contains("Test copy"));
+        let refused =
+            app.post(&path).token("owner").json(json!({"name": "One more"})).send().await.unwrap();
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.json()["code"], "limit_exceeded", "{}", refused.text());
     })
     .await
     .unwrap();

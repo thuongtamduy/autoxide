@@ -72,17 +72,17 @@ curl -sS "$API/api/v1/notifications/me/device-tokens" -H "Authorization: Bearer 
 
 ## 5. Tải ảnh thẳng lên nơi lưu
 
-Đừng gửi ảnh lớn qua máy chủ API. Xin link tải lên đã ký, gửi dữ liệu từ điện thoại thẳng lên S3, rồi hoàn tất — xem [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md). Tính `size` và `sha256` của đúng dữ liệu sẽ gửi (sau khi thu nhỏ trên điện thoại). Máy chủ này lưu file trên đĩa của nó nên trả `409 media.direct_upload_unavailable`: khi đó app tải lên qua `POST /api/v1/media?name=…`, với chính file làm thân request và loại của nó trong `Content-Type` (không phải form multipart — bị từ chối với `415`).
+Đừng gửi ảnh lớn qua máy chủ API. Xin link tải lên đã ký, gửi dữ liệu từ điện thoại thẳng lên S3, rồi hoàn tất — xem [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md). Tính `size` và `sha256` của đúng dữ liệu sẽ gửi (sau khi thu nhỏ trên điện thoại). Máy chủ này lưu file trên đĩa của nó nên trả `409 files.direct_upload_unavailable`: khi đó app tải lên qua `POST /api/v1/files?name=…`, với chính file làm thân request và loại của nó trong `Content-Type` (không phải form multipart — bị từ chối với `415`).
 
 <!-- example: start-upload -->
 ```bash
-curl -sS "$API/api/v1/media/uploads" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
   --json '{"name":"shelf.jpg","content_type":"image/jpeg","size":482113,"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}'
 # expect: 409
 ```
 
-Trên S3 câu trả lời là `201` kèm `url`, `method` và `headers`: tải lên với đúng các giá trị đó (tác vụ tải nền trên iOS, `WorkManager` trên Android, để không đứt khi app chạy nền), rồi gọi `POST /api/v1/media/uploads/{id}/complete`.
+Trên S3 câu trả lời là `201` kèm `url`, `method` và `headers`: tải lên với đúng các giá trị đó (tác vụ tải nền trên iOS, `WorkManager` trên Android, để không đứt khi app chạy nền), rồi gọi `POST /api/v1/files/uploads/{id}/complete`.
 
 ## 6. Làm việc khi mất mạng
 
@@ -122,25 +122,25 @@ Mỗi lệnh chạy đúng như endpoint REST của nó — cùng permission, c�
 Màn hình cần tự làm mới khi có thay đổi thì đăng ký nhận event. Máy chủ phải đặt `AUTOXIDE_EVENTS_STREAM=true` (máy chủ này không đặt, nên cả hai endpoint trả `404 kernel.stream_disabled`).
 
 - **Server-Sent Events** — `GET /api/v1/kernel/events/stream`: một chiều, HTTP thường, cách đơn giản nhất. Xem [Nhận event thời gian thực](realtime-events.vi.md).
-- **WebSocket** — `GET /api/v1/kernel/events/ws`: cùng event, cùng quyền, cùng cách nối lại, thêm tín hiệu tức thời app gửi lên ("đang gõ", "online") trong một chủ đề như một cuộc trò chuyện. Dùng cho chat hay màn hình vị trí người giao hàng.
+- **WebSocket** — `GET /api/v1/kernel/events/ws`: cùng event, cùng quyền, cùng cách nối lại, thêm tín hiệu tức thời app gửi lên ("đang gõ", "online") trong một chủ đề do module mở, như một bản ghi nhiều người cùng sửa. Dùng cho chat hay màn hình vị trí tức thời.
 
 <!-- example: websocket -->
 ```bash
-curl -sS "$API/api/v1/kernel/events/ws?names=content.*" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/kernel/events/ws?names=notes.*" -H "Authorization: Bearer $TOKEN"
 # expect: 404
 ```
 
 Mở socket với header `Authorization` (client WebSocket gốc — `URLSessionWebSocketTask`, OkHttp, `web_socket_channel` — đặt được), `names` trong query và, khi nối lại, `last_event_id`. Mỗi thông điệp là một khung chữ JSON:
 
 ```text
-→ {"type":"subscribe","names":"comments.*"}
-← {"type":"subscribed","names":["comments.*","content.*"]}
-← {"type":"event","event":{"id":"0193f1c2-…","name":"content.entry_published","occurred_at":"2026-11-18T09:30:00Z","subject":"content.entry:0193…","actor_kind":"user","payload":{…}}}
+→ {"type":"subscribe","names":"notes.note_created"}
+← {"type":"subscribed","names":["notes.note_created"]}
+← {"type":"event","event":{"id":"0193f1c2-…","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{…}}}
 → {"type":"ack","id":"0193f1c2-…"}
-→ {"type":"join","topic":"conversation:0193f1d0-…"}
-← {"type":"joined","topic":"conversation:0193f1d0-…","online":["0193e0aa-…"]}
-→ {"type":"typing","topic":"conversation:0193f1d0-…"}
-← {"type":"signal","topic":"conversation:0193f1d0-…","user_id":"0193e0aa-…","signal":"typing"}
+→ {"type":"join","topic":"notes.note:0193f1d0-…"}
+← {"type":"joined","topic":"notes.note:0193f1d0-…","online":["0193e0aa-…"]}
+→ {"type":"typing","topic":"notes.note:0193f1d0-…"}
+← {"type":"signal","topic":"notes.note:0193f1d0-…","user_id":"0193e0aa-…","signal":"typing"}
 ```
 
 - Socket chỉ nhận lệnh điều khiển: `subscribe`, `unsubscribe`, `ack`, `join`, `leave`, `typing`, `ping`. **Ghi dữ liệu qua REST** (hoặc lô đồng bộ); thứ khác trả `{"type":"error","code":"kernel.ws_unknown_command"}`.
@@ -148,23 +148,6 @@ Mở socket với header `Authorization` (client WebSocket gốc — `URLSession
 - Mã đóng: `4401` — thông tin đăng nhập không còn hiệu lực (access token hết hạn): làm mới token rồi nối lại; `4403` — người dùng không còn được nhận event nào đã đăng ký; `1012` — máy chủ khởi động lại: nối lại với `last_event_id`. Nối lại với thời gian chờ tăng dần (1 giây, 2 giây, 4 giây… tới một phút).
 - Tín hiệu tức thời không được lưu. Chủ đề `<loại>:<id>` chỉ có khi một module mở nó (nếu không trả `kernel.ws_unknown_topic`), và chỉ vào được khi đọc được bản ghi đó.
 - Trên điện thoại, đóng socket khi app chạy nền và dựa vào thông báo đẩy (mục 4); mở lại với `last_event_id` khi app quay lại.
-
-## 8. Mua trong ứng dụng
-
-Khi app bán thuê bao của khách qua App Store hay Google Play, cửa hàng thu và giữ tiền; máy chủ kiểm từng giao dịch với cửa hàng và đưa khách vào gói đã nối. Quản trị viên nối sản phẩm của cửa hàng với gói (`PUT /api/v1/plans/store/products/{store}/{product_id}`), và máy chủ cần thông tin truy cập của cửa hàng.
-
-1. Mua sản phẩm bằng StoreKit 2 hay Google Play Billing.
-2. Gửi nguyên thứ cửa hàng trả về — giao dịch đã ký (StoreKit 2) hay `purchaseToken` (Google Play) — với permission `plans.billing.manage`:
-
-<!-- example: claim-purchase -->
-```bash
-curl -sS "$API/api/v1/plans/store/purchases" -H "Authorization: Bearer $TOKEN" \
-  -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-000000000002' \
-  --json '{"store":"app_store","proof":"signed-transaction-from-storekit"}'
-# expect: 422
-```
-
-Ở đây bạn đăng nhập vào khách nền tảng, không gói nào giới hạn, nên trả `422 plans.platform_exempt`; khách thường trên máy chủ chưa cài cửa hàng nhận `503 plans.store_unavailable`. Trên máy chủ đã cài, câu trả lời là thuê bao của khách. Gửi lại cùng giao dịch không đổi gì, nên gửi ở mỗi lần mở app cho tới khi máy chủ xác nhận (rồi mới kết thúc giao dịch trong StoreKit / xác nhận trong Google Play). Gia hạn, hết hạn và hoàn tiền do chính cửa hàng báo về máy chủ (thông báo máy chủ); app không phải báo. Người dùng đổi hay huỷ thuê bao trong cửa hàng, không qua API.
 
 ## Danh sách kiểm
 
@@ -174,4 +157,3 @@ curl -sS "$API/api/v1/plans/store/purchases" -H "Authorization: Bearer $TOKEN" \
 - File lớn tải thẳng lên nơi lưu.
 - Mất mạng: luồng thay đổi với con trỏ đã giữ, lệnh ghi xếp hàng kèm `if_match`, app tự xử lý `412`.
 - WebSocket hay SSE chỉ khi app đang mở; nối lại với `last_event_id`.
-- Gửi giao dịch mua lên máy chủ cho tới khi được xác nhận.

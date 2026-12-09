@@ -507,9 +507,8 @@ async fn load_files(
     let mut files = 0;
     for (relative, expected) in inventory {
         let path = directory.join(relative);
-        let file = tokio::fs::File::open(&path)
-            .await
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        // Mở không chặn và loại file không thường ngay lúc mở (FIFO bị tráo vào sau lúc kiểm không làm treo restore).
+        let file = tokio::fs::File::from_std(super::backup_checks::open_regular(&path)?);
         // `fstat` trên chính file đã mở, so với lúc kiểm: không đọc theo đường dẫn lần nữa.
         let metadata =
             file.metadata().await.map_err(|error| format!("{}: {error}", path.display()))?;

@@ -320,6 +320,11 @@ impl Tool {
         self
     }
 
+    /// Whether the tool is only for password sessions (see [`not_for_api_keys`](Self::not_for_api_keys)).
+    pub fn is_not_for_api_keys(&self) -> bool {
+        self.not_for_api_keys
+    }
+
     /// Xem [`for_any_signed_in`](Self::for_any_signed_in).
     pub fn is_for_any_signed_in(&self) -> bool {
         self.any_signed_in
@@ -346,8 +351,8 @@ impl Tool {
         self
     }
 
-    /// The tool reaches people or systems outside this server: sends an email or a message, calls a payment,
-    /// shipping or AI provider, fetches a URL (a hint for MCP clients). Without it the tool only works on
+    /// The tool reaches people or systems outside this server: sends an email or a message, calls a payment or
+    /// shipping provider, fetches a URL (a hint for MCP clients). Without it the tool only works on
     /// this server's own data.
     pub fn open_world(mut self) -> Self {
         self.open_world = true;

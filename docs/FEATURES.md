@@ -2,11 +2,12 @@
 
 English · [Tiếng Việt](FEATURES.vi.md)
 
-The core is complete: **every step of the roadmap is done** — project skeleton,
+The core contains the project skeleton,
 foundation, login with roles and permissions, two-step sign-in, events and audit log,
 job queue, i18n and idempotency, email, file storage, MCP endpoint, sample module,
 tooling and deployment, passkeys, session management, account deletion and data
-export, webhooks. Business modules come next. The core has the Cargo workspace, the quality gate, configuration,
+export, webhooks. Business modules are not part of it: you write the ones your product needs
+([`MODULE_GUIDE.md`](MODULE_GUIDE.md)). The core has the Cargo workspace, the quality gate, configuration,
 database access, per-module migrations, the module contract, the HTTP server
 under `/api/v1` with OpenAPI, health checks, logs, metrics, tracing and the CLI.
 The `auth` module stores
@@ -37,10 +38,10 @@ result holding a one-time secret, such as a new API key, which is never stored: 
 gets `409 idempotency_result_not_kept`). Mail
 goes out through SMTP from the job queue (password reset, email verification). Files
 are stored on local disk or in S3. AI agents call the system as tools over MCP at
-`/mcp`, read its resources (module guides, JSON Schemas) and prompts, and find their way from
+`/mcp`, read its resources (the module list, the OpenAPI document) and prompts, and find their way from
 `/llms.txt`, a page generated from the code.
 
-What the core contains, in build order (see [`docs/ROADMAP.md`](ROADMAP.md)):
+What the core contains, in build order:
 
 1. Foundation: configuration, database access, migrations per module, the module
    contract, one error type, HTTP under `/api/v1`, OpenAPI, health checks, logs,
@@ -57,28 +58,19 @@ What the core contains, in build order (see [`docs/ROADMAP.md`](ROADMAP.md)):
 11. Tooling and deployment: data copy between SQLite and PostgreSQL, benchmarks,
     Docker, backup and restore, a one-command check (`./gate.sh`)
 12. Passkeys; 13–14. account management, webhooks, a hardened API contract
-15. A media library: images, video, audio and documents in nested folders, served
-    publicly or privately ([`docs/MEDIA.md`](MEDIA.md))
-16. Content: posts and pages in several languages, drafts and history, scheduling,
-    categories, tags, authors, menus, redirects, and public endpoints for the website
-    ([`docs/CONTENT.md`](CONTENT.md))
-17. AI features, off by default, with the provider you choose (Claude, OpenAI, Gemini,
-    Ollama…): SEO and alt text suggestions, translation into drafts, search by meaning,
-    and permissions that keep AI agents to their own work ([`docs/AI.md`](AI.md))
-18. Forms: contact and sign-up forms defined through the API, answers checked on the
-    server, spam held back, an inbox with CSV export ([`docs/FORMS.md`](FORMS.md))
-19. Newsletters: lists, double opt-in, one-click unsubscribe, campaigns sent in batches
-    with pause and resume, bounces, mail for new posts ([`docs/NEWSLETTER.md`](NEWSLETTER.md))
-20. Comments: two-level comments on any target for signed-in users or guests, a fixed
-    moderation pipeline, reports, bans, reply mails ([`docs/COMMENTS.md`](COMMENTS.md))
-21. Website menus: main bar, mega menus and footer whose items link to addresses or to objects of
-    any module, with automatic sub-items, dated badges and a cached public endpoint
-    ([`docs/MENUS.md`](MENUS.md))
-22. Organizations and identity: an organization tree in each tenant (head office, regions,
+15. Organizations and identity: an organization tree in each tenant (head office, regions,
     stores…) with permissions scoped to a unit or a branch, settings inherited down the tree,
     a website per unit, public store profiles; customer accounts apart from staff, invitations,
     sign-in links, delegation down chains of tenants, time-limited support access; the official
     list of Vietnamese administrative units for addresses ([`docs/ADDRESS.md`](ADDRESS.md))
+16. Notifications: security and transactional messages by email, SMS, Zalo ZNS, web and mobile
+    push and an in-app inbox, with templates, branding and per-user preferences
+    ([`docs/NOTIFICATIONS.md`](NOTIFICATIONS.md))
+
+The business modules that were built on this core before 1.0 (catalog, orders, content, media,
+plans…) are no longer shipped: the core keeps the contracts they used (payments, e-invoices, SMS,
+blocks of pages) for your own modules. The core calls no AI provider: AI agents work with it as API and MCP
+clients.
 
 ## Accounts, files, mail and webhooks in detail
 

@@ -10,7 +10,7 @@ impl SessionService {
         request: Option<&TenantContext>,
         refresh_token: &str,
     ) -> Result<Tokens, Error> {
-        let Some((tenant, raw)) = token::resolve(&self.databases, request, refresh_token).await?
+        let Some((tenant, raw)) = token::resolve(&self.tenants, request, refresh_token).await?
         else {
             return Err(invalid_refresh_token());
         };

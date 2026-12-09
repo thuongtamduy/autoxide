@@ -81,7 +81,7 @@ pub(crate) struct InboxQuery {
     unread: bool,
     /// Only this kind, e.g. `orders.order_shipped`.
     kind: Option<String>,
-    /// Only this category: `security`, `transactional` or `marketing`.
+    /// Only this category: `security` or `transactional`.
     #[param(value_type = Option<Category>, inline)]
     category: Option<String>,
     /// Only this reason: `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or `manual`.

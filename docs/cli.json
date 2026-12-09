@@ -6,15 +6,6 @@
       "subcommand_required": true
     },
     {
-      "arguments": [],
-      "path": "ai",
-      "subcommand_required": true
-    },
-    {
-      "arguments": [],
-      "path": "ai check"
-    },
-    {
       "arguments": [
         {
           "multiple": false,
@@ -377,6 +368,12 @@
         },
         {
           "multiple": false,
+          "name": "--s3-country",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
           "name": "--s3-endpoint",
           "required": false,
           "takes_value": true
@@ -524,27 +521,9 @@
       "arguments": [
         {
           "multiple": false,
-          "name": "--admin-email",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--admin-name",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
           "name": "--name",
           "required": true,
           "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--no-trial",
-          "required": false,
-          "takes_value": false
         },
         {
           "multiple": false,
@@ -557,24 +536,6 @@
           "name": "--placement",
           "required": false,
           "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--plan",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--price",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--sample-data",
-          "required": false,
-          "takes_value": false
         },
         {
           "multiple": false,

@@ -75,6 +75,7 @@ impl Modules {
                 wake: &self.wake,
                 apis: &mut apis,
                 personal_data: &self.personal_data,
+                processors: &self.processors,
                 retention: &self.retention,
                 resources: &self.resources,
                 work: &work,
@@ -141,7 +142,6 @@ impl Modules {
         partners.fill(apis.get::<dyn crate::tenancy::sandbox::SandboxRecipients>());
         self.orgs.fill(apis.get::<dyn crate::tenancy::OrgNodes>());
         self.catalog.history().fill(apis.get::<dyn crate::resource::RecordHistory>());
-        self.catalog.text_model().fill(apis.get::<dyn crate::ai::TextModel>());
         self.catalog.signal_topics().fill(apis.contributions::<dyn crate::event::SignalTopics>());
         self.entitlements.fill(apis.get::<dyn crate::entitlement::Entitlements>());
         self.entitlements.catalog().fill(apis.required(), counters);

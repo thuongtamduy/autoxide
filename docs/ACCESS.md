@@ -8,7 +8,7 @@ matches the code on `develop`; a short list of things that are *not built yet* i
 
 ## 1. The model in one page
 
-- A **permission** is a name, `<module>.<action>` (`notes.read`, `orders.refund`). Modules declare them; the
+- A **permission** is a name, `<module>.<action>` (`notes.read`, `auth.users.manage`). Modules declare them; the
   kernel checks the names at start-up.
 - A **role** is a named set of permissions, created by the tenant through the API. The only built-in role is
   `admin` (every permission, including ones added later; it cannot be edited or deleted, and it can only be
@@ -156,9 +156,8 @@ of such a role, deletes or takes away a role that bans such a permission, or set
 mappings and tokens, OIDC providers, delegations, platform support grants and guardrails need a `destructive`
 permission, so they always ask; SCIM syncs and OIDC sign-ins then follow the saved rules (no person to ask). A SCIM group mapping gives its role for good, so whoever sets one must be able to give the role with their lasting permissions, not through an activated eligible role (403 `auth.role_beyond_you`).
 Sharing a record with a relation that carries such a permission asks too. Per-unit settings that loosen a
-two-person control (`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) need
-step-up to change, and so does moving a unit while such settings exist (it changes inherited values). An automation-rule step calling a tool whose permission is `destructive`, `money` or
-tenant-marked waits for a person's approval on every run.
+two-person control (settings a module declares as such) need step-up to change, and so does moving a unit while
+such settings exist (it changes inherited values).
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root):
 `auth.step_up` = `true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false`;
@@ -174,11 +173,11 @@ their session would pass step-up (as for approving); otherwise it waits for appr
 Response fields are classified in OpenAPI with `x-data-class` (`personal`, `sensitive`, `financial`). Without
 `<module>.read_personal` the **service** returns them masked (`a•••@example.com`, `090•••567`, `•••`), so REST,
 MCP and GraphQL agree; you always see your own data unmasked. Filtering or sorting on a classified field needs
-the same permission. Today `read_personal` exists in `auth`, `comments`, `forms` and `newsletter`; in `forms` it is
-granted per unit and unmasks only submissions of forms at the units it reaches. If you hold it but the tenant asks for
+the same permission. Among the foundation modules, `read_personal` exists in `auth`; a module of yours can declare one, also per unit
+(it then unmasks only records at the units it reaches). If you hold it but the tenant asks for
 a recent sign-in to use it and your session is too old, you get `401 step_up_required`, never a silently masked
-answer. A masked body carries its own `ETag` (`"…-masked"`); `If-Match` accepts it. Reading `sensitive` fields of form
-submissions writes the event `kernel.sensitive_data_read` (module, kind, ids, fields). Events whose payload carries
+answer. A masked body carries its own `ETag` (`"…-masked"`); `If-Match` accepts it. Reading `sensitive` fields writes the
+event `kernel.sensitive_data_read` (module, kind, ids, fields). Events whose payload carries
 personal data list a `personal_permission` in `GET /api/v1/kernel/modules`: a webhook endpoint subscribes to them only
 when its creator holds it, and they are never streamed.
 

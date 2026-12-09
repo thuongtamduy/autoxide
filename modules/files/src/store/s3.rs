@@ -182,6 +182,45 @@ impl S3Store {
         Ok(keys)
     }
 
+    /// Tối đa `limit` khoá bắt đầu bằng `prefix` (tên đối tượng đầy đủ), lớn hơn `after`, theo thứ tự byte của
+    /// khoá, và `true` nếu còn khoá nữa. S3 trả tối đa 1000 khoá mỗi lần; muốn nhiều hơn thì đi tiếp bằng
+    /// continuation token. Hỏi thừa một khoá để biết còn trang sau hay không.
+    pub(super) async fn list_page(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<String>, bool), Error> {
+        let want = limit + 1;
+        let mut keys: Vec<String> = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let credentials = self.inner.credentials.get(&self.inner.http).await?;
+            let mut action = ListObjectsV2::new(&self.inner.bucket, Some(&credentials));
+            if !prefix.is_empty() {
+                action.with_prefix(prefix);
+            }
+            action.with_max_keys(want - keys.len());
+            match (&token, after) {
+                (Some(token), _) => action.with_continuation_token(token.as_str()),
+                (None, Some(after)) => action.with_start_after(after),
+                (None, None) => {}
+            }
+            let url = action.sign(SIGN_FOR);
+            let response = self.inner.send(Method::GET, url, &[], None).await?;
+            let body = check(response, "LIST").await?.text().await.map_err(storage_error)?;
+            let page = ListObjectsV2::parse_response(&body).map_err(storage_error)?;
+            keys.extend(page.contents.into_iter().map(|object| object.key));
+            match page.next_continuation_token {
+                Some(next) if keys.len() < want => token = Some(next),
+                _ => break,
+            }
+        }
+        let more = keys.len() > limit;
+        keys.truncate(limit);
+        Ok((keys, more))
+    }
+
     /// Link `PUT` ký SigV4 (bước 40 P4), ký kèm `content-type` và `x-amz-checksum-sha256`: S3 từ chối request
     /// thiếu hay sai một trong hai, và từ chối nội dung khác hash — tức khác cả cỡ. `content-length` không ký
     /// (như trước); nó vẫn được trả để client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh xác

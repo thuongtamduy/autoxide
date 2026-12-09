@@ -1,18 +1,16 @@
 //! Gửi thông báo qua REST / MCP (cùng permission) và xem nhật ký gửi.
 
-use autoxide_compliance::api::ConsentKey;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::resolve_link_token;
 use uuid::Uuid;
 
-use crate::api::{Category, Channel, Notification, Outcome, Reason};
+use crate::api::{Channel, Notification, Outcome, Reason};
 use crate::entity::Message;
-use crate::permissions::{MESSAGES_READ, SEND, SEND_MARKETING};
-use crate::service::{NotificationsService, consent_subject, kind_unknown, link_invalid, now};
+use crate::permissions::{MESSAGES_READ, SEND};
+use crate::service::{NotificationsService, kind_unknown};
 
 /// Bộ lọc nhật ký gửi.
 #[derive(Debug, Clone, Default)]
@@ -23,11 +21,10 @@ pub(crate) struct MessageFilter {
     pub user_id: Option<Uuid>,
 }
 
-const STATUSES: [&str; 6] = ["queued", "deferred", "sent", "failed", "skipped", "canceled"];
+const STATUSES: [&str; 5] = ["queued", "sent", "failed", "skipped", "canceled"];
 
 impl NotificationsService {
-    /// Gửi theo yêu cầu của người gọi: `notifications.send`; tin quảng cáo cần thêm
-    /// `notifications.send_marketing`. Permission được kiểm TRƯỚC khi tra loại.
+    /// Gửi theo yêu cầu của người gọi: `notifications.send`. Permission được kiểm TRƯỚC khi tra loại.
     pub(crate) async fn send_manual(
         &self,
         tenant: &TenantContext,
@@ -36,10 +33,8 @@ impl NotificationsService {
     ) -> Result<Outcome, Error> {
         principal.require(&SEND)?;
         notification.reason = Some(Reason::Manual);
-        let kind =
-            self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
-        if kind.category == Category::Marketing {
-            principal.require(&SEND_MARKETING)?;
+        if self.kinds.get(&notification.kind).is_none() {
+            return Err(kind_unknown(&notification.kind));
         }
         self.notify(tenant, notification).await
     }
@@ -102,50 +97,5 @@ impl NotificationsService {
             .one()
             .await?
             .ok_or_else(crate::service::message_not_found)
-    }
-
-    /// Rút đồng ý quảng cáo bằng link trong email (`List-Unsubscribe`): token mang khách; đồng ý của
-    /// đúng (mục đích, kênh) của tin bị rút, tin quảng cáo đang chờ bị huỷ (qua event của
-    /// `compliance`). Gọi lại vô hại. Token lạ, hay tin đã quá hạn lưu địa chỉ →
-    /// `notifications.link_invalid`.
-    pub(crate) async fn unsubscribe(
-        &self,
-        request: Option<&TenantContext>,
-        token: &str,
-    ) -> Result<(), Error> {
-        let Some((tenant, raw)) = resolve_link_token(&self.databases, request, token).await? else {
-            return Err(link_invalid());
-        };
-        let row = tenant
-            .db()
-            .read()
-            .find::<Message>()
-            .filter(Message::UNSUBSCRIBE_TOKEN_HASH.eq(Some(autoxide_kernel::secret::sha256(raw))))
-            .one()
-            .await?
-            .ok_or_else(link_invalid)?;
-        let channel = Channel::parse(&row.channel).ok_or_else(link_invalid)?;
-        let subject = consent_subject(row.user_id, channel, row.address.as_deref())
-            .ok_or_else(link_invalid)?;
-        let ledger = self.consents.as_ref().ok_or_else(link_invalid)?;
-        let key = ConsentKey::new(row.purpose.clone(), "", channel.consent_channel());
-        // Đã rút rồi (bấm lại, bộ quét thư mở lại link): không ghi thêm bản ghi hay event nào. Còn đồng ý (kể cả đồng
-        // ý lại sau lần rút trước) thì rút — mỗi lần một bản ghi riêng.
-        if !ledger.is_granted(tenant.id(), &subject, &key).await? {
-            return Ok(());
-        }
-        ledger
-            .withdraw(
-                tenant.id(),
-                subject,
-                key,
-                "unsubscribe_link",
-                // Mỗi lần bấm một bản ghi (kèm thời điểm): sổ coi cùng `source_ref` là gọi lại và không đổi gì, nên
-                // đồng ý lại rồi bấm lại đúng link cũ sẽ không rút được nữa.
-                &format!("notifications.unsubscribe:{}:{}", row.id, now().as_unix_micros()),
-            )
-            .await?;
-        tracing::info!(message_id = %row.id, "advertising consent withdrawn with an unsubscribe link");
-        Ok(())
     }
 }

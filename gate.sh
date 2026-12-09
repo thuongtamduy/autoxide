@@ -55,13 +55,11 @@
 # Cả hai chạy ở mức ưu tiên CPU thấp (`renice`) để máy vẫn dùng được trong lúc build.
 #
 # Theo thứ tự (dừng ở bước đỏ đầu tiên). Số là nhóm; thứ tự chạy thật: các kiểm rẻ 1, 3 (ranh giới) và SDK của 4 chạy ĐẦU
-# TIÊN (fail nhanh), rồi AVIF / ví dụ module khi cần, rồi clippy, kiểm file sinh (`cargo xtask regen --check`), api-diff, 5, 6, 7, 8.
+# TIÊN (fail nhanh), rồi ví dụ module khi cần, rồi clippy, kiểm file sinh (`cargo xtask regen --check`), api-diff, 5, 6, 7, 8.
 #   1. định dạng            cargo fmt --check
 #   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust);
 #                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel), và
 #                           (gate đầy đủ) `cargo check --lib` mọi module một mình (không `testing`, không `host`)
-#      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
-#                           định); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
 #                           `autoxide` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện bọc, và không có mục
@@ -128,7 +126,7 @@ ONLY=""
 SHARD=()
 ARCHIVE=""
 usage() {
-  echo "usage: ./gate.sh [--quick | --pr] [--only lint|avif|example|build|sqlite|postgres] [--archive DIR] [--shard k/n]" >&2
+  echo "usage: ./gate.sh [--quick | --pr] [--only lint|example|build|sqlite|postgres] [--archive DIR] [--shard k/n]" >&2
   exit 2
 }
 while [ $# -gt 0 ]; do
@@ -157,7 +155,7 @@ while [ $# -gt 0 ]; do
 done
 [ "$QUICK" = 1 ] && [ "$PR" = 1 ] && usage
 case "$ONLY" in
-  "" | lint | avif | example | build | sqlite | postgres) ;;
+  "" | lint | example | build | sqlite | postgres) ;;
   *) usage ;;
 esac
 # Archive chỉ để chạy test của một database; `build` thì không chia phần.
@@ -261,7 +259,7 @@ fi
 
 # --- Kiểm rẻ chạy ĐẦU TIÊN (fail nhanh) ---------------------------------
 # Định dạng, ranh giới workspace và SDK chỉ mất vài giây: lỗi ở đây phải lộ ra ngay, không sau ~10 phút
-# clippy / AVIF / ví dụ module. Thuộc nhóm `lint`; số thứ tự ở chú thích đầu file là nhóm, không phải thứ tự chạy.
+# clippy / ví dụ module. Thuộc nhóm `lint`; số thứ tự ở chú thích đầu file là nhóm, không phải thứ tự chạy.
 # `--pr` / `--quick`: thay đổi không chạm Rust (mọi file nằm trong scripts/rust-free-paths.txt) thì clippy và kiểm file
 # sinh cho đúng kết quả như ở base — bỏ, vì trên máy mới nó là cả một lần biên dịch workspace.
 tsc_needed() {
@@ -353,29 +351,6 @@ if runs lint; then
       step "Python SDK type-check and tests: skipped, uv is not installed (CI runs it)"
     fi
   fi
-fi
-
-# --- AVIF: phần riêng (`--only avif`), không nằm trong lint ------------------------------------------
-# Feature `avif` của `media` không bật mặc định nên clippy và test thường không
-# biên dịch phần AVIF: lint và chạy riêng test của `media` với feature đó (SQLite), để nó không mục. Tách
-# khỏi lint vì biên dịch bộ mã hoá AV1 (rav1e) làm lint từ ~5 lên ~14 phút trên CI; CI chạy phần này ở job
-# riêng song song. Gate nhanh chỉ chạy khi `media` hay danh sách thư viện đổi so với origin/main.
-avif_needed() {
-  [ "$LIGHT" = 0 ] || return 1
-  [ "$QUICK" = 1 ] || return 0
-  git rev-parse --verify --quiet "${GATE_BASE:-origin/main}" >/dev/null || return 0
-  git diff --name-only "$(git merge-base "${GATE_BASE:-origin/main}" HEAD)" -- \
-    modules/media Cargo.lock Cargo.toml gate.sh | grep -q .
-}
-if runs avif && avif_needed; then
-  step "AVIF feature of media (cargo clippy + cargo test --features avif)"
-  cargo clippy -p autoxide-media --all-targets --locked --features avif -- -D warnings
-  env -u TEST_DATABASE_URL cargo test -p autoxide-media --locked --features avif --lib -- avif
-fi
-if [ "$ONLY" = avif ]; then
-  tree_unchanged
-  printf '\n\033[32mgate --only avif: green — AVIF feature of media\033[0m\n'
-  exit 0
 fi
 
 # --- Module ở repo riêng: phần riêng (`--only example`) -----------------------------------------------

@@ -14,57 +14,20 @@ publish.workspace = true
 [features]
 # Lệnh `autoxide task <module>.bench_seed` sinh dữ liệu đo cỡ thật (bước 39 B1, `scripts/bench-seed.sh`).
 # Bản phát hành không bật: dữ liệu giả không bao giờ được ghi vào database thật.
-bench-seed = [
-  "autoxide-auth/bench-seed",
-  "autoxide-media/bench-seed",
-  "autoxide-content/bench-seed",
-  "autoxide-comments/bench-seed",
-]
-# Bản AVIF của ảnh thu nhỏ (`AUTOXIDE_MEDIA_AVIF`): `cargo build --release --features avif`. Không bật mặc định:
-# bộ mã hoá `rav1e` kéo proc-macro `paste` đã ngừng bảo trì.
-avif = ["autoxide-media/avif"]
+bench-seed = ["autoxide-auth/bench-seed"]
 
 [dependencies]
 autoxide-audit.workspace = true
 autoxide-auth.workspace = true
 autoxide-idempotency.workspace = true
-autoxide-esms.workspace = true
 autoxide-mail.workspace = true
-autoxide-ai.workspace = true
 autoxide-files.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-host.workspace = true
 autoxide-webhooks.workspace = true
-autoxide-media.workspace = true
-autoxide-content.workspace = true
-autoxide-forms.workspace = true
-autoxide-newsletter.workspace = true
-autoxide-comments.workspace = true
-autoxide-menus.workspace = true
 autoxide-address.workspace = true
 autoxide-organizations.workspace = true
-autoxide-plans.workspace = true
-autoxide-tax.workspace = true
-autoxide-ledger.workspace = true
-autoxide-sepay.workspace = true
-autoxide-einvoice-sepay.workspace = true
-autoxide-momo.workspace = true
-autoxide-invoices.workspace = true
-autoxide-analytics.workspace = true
-autoxide-compliance.workspace = true
 autoxide-notifications.workspace = true
-autoxide-catalog.workspace = true
-autoxide-inventory.workspace = true
-autoxide-shipping.workspace = true
-autoxide-ghn.workspace = true
-autoxide-promotions.workspace = true
-autoxide-orders.workspace = true
-autoxide-customers.workspace = true
-autoxide-support.workspace = true
-autoxide-bookings.workspace = true
-autoxide-conversations.workspace = true
-autoxide-reporting.workspace = true
-autoxide-automations.workspace = true
 axum.workspace = true
 base64.workspace = true
 bytes.workspace = true
@@ -79,6 +42,9 @@ uuid.workspace = true
 
 
 # jemalloc chỉ ở binary chính thức (`main.rs`); không có bản cho Windows MSVC.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 tikv-jemallocator.workspace = true
 
@@ -87,8 +53,6 @@ tikv-jemallocator.workspace = true
 autoxide-address = { workspace = true, features = ["testing"] }
 async-trait.workspace = true
 autoxide-testkit = { workspace = true, features = ["unstable"] }
-# Sổ cái giả (`autoxide_ledger::api::testing`): cho lỗi tạm của sổ cái khi test đường chạy lại.
-autoxide-ledger = { workspace = true, features = ["testing"] }
 # Module mẫu, không đăng ký trong binary: test migration chạy cả migration của nó.
 autoxide-notes.workspace = true
 # Client HTTP thật cho test nâng cấp (gọi máy chủ chạy trong container).

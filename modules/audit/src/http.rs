@@ -483,7 +483,12 @@ mod tests {
                     "each tenant counts from 1"
                 );
             }
-            let probe = crate::chain::tests::probe(app.registry().clone());
+            let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
+            let probe = crate::chain::tests::probe_through(
+                app.tenant_directory(&crate::chain::tests::manifest()),
+                (*keys).clone(),
+                None,
+            );
             let finding = probe.probe().await;
             assert_eq!(finding.status, Status::Ok, "{finding:?}");
             assert!(finding.message.contains("3 entries"), "{finding:?}");

@@ -12,33 +12,33 @@ curl -sS "$API/api/v1/auth/login" \
 # save: REFRESH=.data.refresh_token
 ```
 
-<!-- example: first-post -->
+<!-- example: first-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"kind":"post","title":"One"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"name":"one"}'
 # expect: 201
 ```
 
-<!-- example: second-post -->
+<!-- example: second-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"kind":"post","title":"Two"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"name":"two"}'
 # expect: 201
 ```
 
-<!-- example: third-post -->
+<!-- example: third-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"kind":"post","title":"Three"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"name":"three"}'
 # expect: 201
 ```
 
 <!-- example: first-page -->
 ```bash
-curl -sS "$API/api/v1/content/entries?limit=2&order=asc" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/roles?limit=2&order=asc" -H "Authorization: Bearer $TOKEN"
 # save: CURSOR=.pagination.next_cursor
 ```
 
 <!-- example: next-page -->
 ```bash
-curl -sS "$API/api/v1/content/entries?limit=2&order=asc&cursor=$CURSOR" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/roles?limit=2&order=asc&cursor=$CURSOR" -H "Authorization: Bearer $TOKEN"
 ```
 
 Giữ nguyên các tham số khác (`limit`, `order`, bộ lọc) giữa các trang; con trỏ của danh sách khác trả `422`.
@@ -53,9 +53,9 @@ import { createClient } from "@autoxide/sdk";
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */ });
 
 let count = 0;
-for await (const entry of api.paginate("/api/v1/content/entries", { query: { limit: 100, order: "asc" } })) {
+for await (const role of api.paginate("/api/v1/auth/roles", { query: { limit: 100, order: "asc" } })) {
   count += 1;
-  console.log(entry.id, entry.title);
+  console.log(role.id, role.name);
 }
-console.log(`${count} entries`);
+console.log(`${count} roles`);
 ```

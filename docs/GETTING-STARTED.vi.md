@@ -7,9 +7,8 @@ OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị.
 
 `autoxide demo` là máy chủ dùng xong bỏ để xem thử, không cần cấu hình gì. Lần đầu nó tạo thư mục
 `autoxide-demo` (đổi bằng `--dir`) với database SQLite, secret ngẫu nhiên, quản trị viên
-`admin@example.com`, dữ liệu tham chiếu (địa chỉ, thuế, giới hạn khuyến mãi) và dữ liệu mẫu (menu website
-`main`, ở `GET /api/v1/menus`), rồi in mật khẩu ra màn
-hình. Chạy lại thì tiếp tục với dữ liệu cũ. Dừng bằng Ctrl+C.
+`admin@example.com` và dữ liệu tham chiếu (đơn vị hành chính Việt Nam, ở `GET /api/v1/address/provinces`),
+rồi in mật khẩu ra màn hình. Chạy lại thì tiếp tục với dữ liệu cũ. Dừng bằng Ctrl+C.
 
 Bằng Docker:
 
@@ -39,25 +38,26 @@ Rồi mở `http://127.0.0.1:8080/api/docs` xem tài liệu API và đăng nhậ
 
 ### Các request đầu tiên
 
-Đăng nhập, giữ token, tạo một bài viết rồi liệt kê lại (`jq` chỉ để lấy token ra; `--json` cần curl 7.82 trở lên; `uuidgen` sinh id ngẫu nhiên, Linux tối giản không có thì `cat /proc/sys/kernel/random/uuid` làm cùng việc).
+Đăng nhập, giữ token, tạo một role rồi liệt kê các role (`jq` chỉ để lấy token ra; `--json` cần curl 7.82 trở lên; `uuidgen` sinh id ngẫu nhiên, Linux tối giản không có thì `cat /proc/sys/kernel/random/uuid` làm cùng việc).
 Dùng mật khẩu demo đã in:
 
 ```bash
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
 
-curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
-  "kind": "post",
-  "title": "Hello from Autoxide",
-  "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}
+curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
+  "name": "uploader",
+  "description": "Uploads files",
+  "permissions": ["files.upload"]
 }'
 
-curl -sS "$API/api/v1/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 ```
 
-Bài mới là bản nháp (`status: draft`) và hiện trong danh sách. Mọi endpoint, kèm trường và permission cần có, nằm ở
-trang tra cứu API `/api/docs`. Module mẫu `notes` (ví dụ dạy cho người viết module) không có trong file phát hành hay
-image Docker: module cho website ở đây là `content`.
+Role mới hiện trong danh sách, cạnh các role có sẵn; gán nó cho người dùng bằng `PUT /api/v1/auth/users/{id}/roles`.
+Mọi endpoint, kèm trường và permission cần có, nằm ở trang tra cứu API `/api/docs`. Máy chủ không có module nghiệp vụ
+nào: module của sản phẩm bạn do bạn viết (mục 3). Module mẫu `notes` (ví dụ dạy cho người viết module) không có trong
+file phát hành hay image Docker.
 
 ### Khi cổng đang bận
 
@@ -67,7 +67,7 @@ publish cổng khác của máy chủ: `-p 127.0.0.1:8081:8080`.
 
 Demo luôn dùng file SQLite riêng trong thư mục demo: nó bỏ qua `DATABASE_URL` trong môi trường và `.env`, nên không thể chạm vào database thật. `--database-url <url>` trỏ nó tới database khác khi bạn chủ ý.
 
-Demo cũng tắt các dịch vụ bên ngoài lấy từ môi trường (mail SMTP, kho file S3, OpenTelemetry, nhà cung cấp AI, module bộ nối): thư được ghi ra file và file tải lên nằm trong thư mục demo. `--keep-external-services` giữ chúng khi bạn chủ ý.
+Demo cũng tắt các dịch vụ bên ngoài lấy từ môi trường (mail SMTP, kho file S3, OpenTelemetry): thư được ghi ra file và file tải lên nằm trong thư mục demo. `--keep-external-services` giữ chúng khi bạn chủ ý.
 
 Không dùng cho production: secret nằm trong một file thường ở thư mục demo, và trang tài liệu API nạp
 script xem từ một CDN công cộng.
@@ -94,7 +94,7 @@ ghcr.io/thuongtamduy/autoxide:latest demo`. `*` cho phép mọi origin; chỉ d�
   `credentials: "include"`.
 
 Tiếp theo: [Dựng ứng dụng web với Autoxide](guides/web-app.vi.md) — client TypeScript, đăng nhập và giữ phiên,
-`ETag`, lỗi, tải ảnh và trang công khai, kèm cả file `api.ts` để chép.
+`ETag`, lỗi, file và cập nhật tức thời, kèm cả file `api.ts` để chép.
 
 ## 2. Quickstart (bản cài một máy chủ thật)
 
@@ -103,11 +103,10 @@ Docker Compose, volume cho dữ liệu, secret của riêng bạn: xem mục Ch�
 
 ## 3. Module của riêng bạn (`cargo autoxide new`)
 
-Tính năng của bạn nằm trong một module, ở repo của bạn — không cần bản sao Autoxide. Cài lệnh `cargo autoxide` một lần
+Tính năng nghiệp vụ của sản phẩm bạn (đơn hàng, đặt lịch, bài viết…) nằm trong module của bạn, ở repo của bạn —
+không cần bản sao Autoxide. Cài lệnh `cargo autoxide` một lần
 (Rust từ [rustup.rs](https://rustup.rs); `vX.Y.Z` là bản bạn dựa vào, xem trang phát hành), rồi tạo và test module. Lệnh cần Rust 1.99 trở lên (`rustup update stable`; `cargo` cũ hơn dừng với
-"requires rustc 1.99 or newer"). Bản phát hành chỉ có lệnh này nếu tag của nó chứa `crates/cli` (`v0.21.0` chưa có): tới
-bản kế tiếp, cài từ nhánh main (`--branch main` thay cho `--tag vX.Y.Z`) và đưa cho `cargo autoxide new` đường dẫn một
-bản checkout Autoxide bằng `--core-path <checkout>`.
+"requires rustc 1.99 or newer").
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli

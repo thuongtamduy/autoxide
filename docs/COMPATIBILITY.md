@@ -28,7 +28,7 @@ small Rust API for writing modules. Everything else may change in a minor releas
 | Tier | What | Promise |
 | ---- | ---- | ------- |
 | **Stable** | Of the core and the official modules: the REST API `/api/v1` and `docs/openapi.json` (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (`docs/cli.json`), backup and export files, migrations that never break a running installation, the [stable settings](#configuration), and the [stable Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release |
-| **Experimental** | Experimental modules (the business modules such as catalog, orders, tax or bookings, and the five provider connectors; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
+| **Experimental** | Experimental modules (none ships with the core today; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
 | **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; changes that users can see are in the changelog |
 | **Internal** | The `autoxide-host` crate, database tables, log lines, text for people | No promise |
 
@@ -73,8 +73,8 @@ The `code` field of an error (`notes.title_taken`, `validation_failed`…) is a 
 ### Configuration
 
 The **stable settings** below: their names, meaning and default values. They are what an installation
-needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in,
-AI), and they are the ones the [deployment guide](DEPLOY.md) describes.
+needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in),
+and they are the ones the [deployment guide](DEPLOY.md) describes.
 
 | Group | Stable settings |
 | ----- | --------------- |
@@ -89,7 +89,6 @@ AI), and they are the ones the [deployment guide](DEPLOY.md) describes.
 | Backups | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
 | Tenancy | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
 | Sign-in | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
-| AI | `AUTOXIDE_AI_PROVIDER`, `AUTOXIDE_AI_API_KEY` |
 
 Every other variable in `.env.example` is an **advanced** setting: tuning limits and timeouts, optional
 features, the settings of each module. Advanced settings may be renamed, removed or get another default
@@ -247,7 +246,7 @@ more:
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (upgrading a table to per-tenant keys) |
-| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
+| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
 | `autoxide` | `Autoxide` |
 
@@ -284,8 +283,7 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
 - Until 1.0, modules are being moved onto those layers and the old paths still exist; `cargo xtask
   check` (and `cargo autoxide check` for a module in its own repository) stops a module from depending
   directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
-  released only once every module has moved. A module of your own written against 0.21 follows
-  [`UPGRADING-1.0.md`](UPGRADING-1.0.md); `cargo autoxide upgrade` makes the mechanical part of the move.
+  released only once every module has moved.
 - The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it
   happens only in a minor release, never in a patch release, and is listed in the changelog.
 
@@ -303,11 +301,10 @@ The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`,
 `payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
 `custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
 everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, distribution, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
-and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
+and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `accounts`, `identity`, `mail`, `storage`, `provider`,
 `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
 `numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,
-`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`; the testkit fakes
-of `ai` are `autoxide_testkit::ai` behind the testkit feature `unstable`). Of `http`, `access` and `mcp` only the
+`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`). Of `http`, `access` and `mcp` only the
 parts above are stable: `unstable::http` holds assembling the app (`build`, `Extras`, `AppRouter`, `lint`), cache and
 download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, dual control, the
 `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing and `PostingVerifier`; `unstable::mcp`
@@ -317,14 +314,13 @@ place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives eve
 `FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), the event catalog,
 dispatcher and stream hub (`unstable::event`), and the job worker, `JobRecord`, `runs` and `backlog`
 (`unstable::job`); the test-only handles are `autoxide_testkit::{all_tenants, control_plane}`. The
-full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có)
-(§2.1); before 1.0 every other item outside the stable list moves there too (the inventory is in
-[`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md), in Vietnamese). Moving an item to
+stable list itself is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); before 1.0 every other public item
+outside it moves to the unstable tier too. Moving an item to
 the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
 the experimental concepts are declared through `Manifest::unstable`.
 
 Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-`FakeSmsSender`, `FakePaymentGateway` or `FakeTextModel`, for the testkit too), then write the `unstable::` path:
+`FakeSmsSender` or `FakePaymentGateway`, for the testkit too), then write the `unstable::` path:
 
 ```toml
 [dependencies]
@@ -365,8 +361,8 @@ through `ControlPlane`. Anything wider goes through a door with its own name:
   whole database runs on: `JobContext::sweep_all_tenants` (refused for a job of one tenant). Both take a `CrossTenant`
   reason the module declares (see below; for a job, the module of the job kind), each counted in
   `kernel_all_tenant_queries{module}`;
-- a data upgrade (`UpgradeContext::all_tenants`) rewrites the rows of every tenant by design, like a migration, and
-  takes a reason in a few words without declaring it;
+- a data upgrade rewrites the rows of every tenant by design, like a migration: `UpgradeContext::sweep_all_tenants`,
+  with a `CrossTenant` reason the upgrade's module declares (a test loads it with `UpgradeContext::declared_by`);
 - opening another tenant, the platform tenant, every tenant, every database or every file store:
   `unstable::tenancy::TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
   `shared_file_store`, `every_file_store`), from `context.kernel::<TenantDirectory>()` or `DormantContext::tenants()`.
@@ -374,9 +370,10 @@ through `ControlPlane`. Anything wider goes through a door with its own name:
   sentence) that the module declares in `Manifest::cross_tenant`; a reason the module did not declare is refused when
   the call runs, and every use is counted in `kernel_cross_tenant_access_total{module, kind}`.
 
-Building or changing a `TenantContext`, and building a `JobContext` (`for_tenant`, `for_database`; they accept no
-reason until `declared_by(&manifest)` loads the job's own module manifest), is open only to the test kit (feature
-`testing`). Opening a database (`Database::connect`), its raw
+Building or changing a `TenantContext`, building a `JobContext` (`for_tenant`, `for_database`; they accept no
+reason until `declared_by(&manifest)` loads the job's own module manifest), and building a `TenantDirectory` by hand
+(`autoxide_testkit::tenant_directory`, `TestApp::tenant_directory`: it accepts only the reasons of the manifest given) is
+open only to the test kit (feature `testing`). Opening a database (`Database::connect`), its raw
 connections (`read`, `write`, `begin_write`, `begin_snapshot`, `database::statement`) and the database configuration
 (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::load` / `get`, `unstable::config::Config::read`) are open
 only to the binary and the test kit (feature `host`), even when a module turns `unstable` on. A module that declares a
@@ -386,8 +383,11 @@ feature on for its tests.
 
 Still open before 1.0 (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
 and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
-`JobContext::database` still reach a raw database, and `ControlPlane::all_tenants` and `JobContext::all_tenants` still
-take a free-form reason rather than a declared `CrossTenant` (the `sweep_all_tenants` of both already do). New code
+`JobContext::database` still reach a raw database (and `unstable::throttle::Throttle::purge` still accepts one),
+`ControlPlane::all_tenants`, `JobContext::all_tenants` and `UpgradeContext::all_tenants` still take a free-form reason
+rather than a declared `CrossTenant` (the `sweep_all_tenants` of each already do), and
+`unstable::tenancy::resolve_link_token` still takes the whole registry (`TenantDirectory::resolve_link_token` takes a
+declared reason). New code
 uses `TenantDirectory`; the rest leaves the module-facing API before 1.0.
 
 **What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a
@@ -490,11 +490,10 @@ The default build has every feature a production server needs. These optional fe
 
 | Crate                | Feature            | What it does                                                        | In releases | Contract |
 | -------------------- | ------------------ | ------------------------------------------------------------------- | ----------- | -------- |
-| `autoxide`           | `avif`             | AVIF thumbnails (`AUTOXIDE_MEDIA_AVIF`); pulls the `rav1e` encoder   | Off         | Stable   |
 | `autoxide`           | `bench-seed`       | `task <module>.bench_seed` generates sample data for measurements    | Off         | None     |
 | `autoxide-kernel`    | `permission-audit` | Test-only: builds routes without the permission layer for audits     | Off         | None     |
 | module crates        | `testing`          | Test helpers a module shares with `autoxide-testkit`                 | Off         | None     |
-| module crates        | `bench-seed`, `avif` | Forwarded from the `autoxide` features above                       | Off         | As above |
+| module crates        | `bench-seed`       | Forwarded from the `autoxide` feature above                         | Off         | As above |
 
 "None" means not part of the compatibility promise: never enable these in an application. Features are additive; a
 new feature never changes the default build.

@@ -12,7 +12,7 @@ resolver = "3"
 members = ["crates/*", "modules/*", "xtask"]
 
 [workspace.package]
-version = "0.21.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -45,50 +45,21 @@ dbg_macro = "deny"
 # `version` ghim đúng phiên bản của workspace: cả bộ phát hành cùng nhau, và crates.io đòi phụ thuộc có
 # phiên bản. Đổi `version` của workspace thì đổi cả các dòng này —
 # `cargo xtask check` (luật `publish-ready`) chặn chỗ lệch. Module mẫu `notes` không đăng nên không có.
-autoxide-kernel = { path = "crates/kernel", version = "=0.21.0" }
-autoxide-macros = { path = "crates/macros", version = "=0.21.0" }
-autoxide-host = { path = "crates/host", version = "=0.21.0" }
-autoxide-testkit = { path = "crates/testkit", version = "=0.21.0" }
-autoxide-cli = { path = "crates/cli", version = "=0.21.0" }
-autoxide-audit = { path = "modules/audit", version = "=0.21.0" }
-autoxide-auth = { path = "modules/auth", version = "=0.21.0" }
-autoxide-idempotency = { path = "modules/idempotency", version = "=0.21.0" }
-autoxide-esms = { path = "modules/esms", version = "=0.21.0" }
-autoxide-mail = { path = "modules/mail", version = "=0.21.0" }
-autoxide-ai = { path = "modules/ai", version = "=0.21.0" }
-autoxide-files = { path = "modules/files", version = "=0.21.0" }
+autoxide-kernel = { path = "crates/kernel", version = "=0.0.1" }
+autoxide-macros = { path = "crates/macros", version = "=0.0.1" }
+autoxide-host = { path = "crates/host", version = "=0.0.1" }
+autoxide-testkit = { path = "crates/testkit", version = "=0.0.1" }
+autoxide-cli = { path = "crates/cli", version = "=0.0.1" }
+autoxide-audit = { path = "modules/audit", version = "=0.0.1" }
+autoxide-auth = { path = "modules/auth", version = "=0.0.1" }
+autoxide-idempotency = { path = "modules/idempotency", version = "=0.0.1" }
+autoxide-mail = { path = "modules/mail", version = "=0.0.1" }
+autoxide-files = { path = "modules/files", version = "=0.0.1" }
 autoxide-notes = { path = "modules/notes" }
-autoxide-webhooks = { path = "modules/webhooks", version = "=0.21.0" }
-autoxide-media = { path = "modules/media", version = "=0.21.0" }
-autoxide-content = { path = "modules/content", version = "=0.21.0" }
-autoxide-forms = { path = "modules/forms", version = "=0.21.0" }
-autoxide-newsletter = { path = "modules/newsletter", version = "=0.21.0" }
-autoxide-comments = { path = "modules/comments", version = "=0.21.0" }
-autoxide-menus = { path = "modules/menus", version = "=0.21.0" }
-autoxide-reporting = { path = "modules/reporting", version = "=0.21.0" }
-autoxide-automations = { path = "modules/automations", version = "=0.21.0" }
-autoxide-address = { path = "modules/address", version = "=0.21.0" }
-autoxide-organizations = { path = "modules/organizations", version = "=0.21.0" }
-autoxide-plans = { path = "modules/plans", version = "=0.21.0" }
-autoxide-tax = { path = "modules/tax", version = "=0.21.0" }
-autoxide-ledger = { path = "modules/ledger", version = "=0.21.0" }
-autoxide-sepay = { path = "modules/sepay", version = "=0.21.0" }
-autoxide-einvoice-sepay = { path = "modules/einvoice_sepay", version = "=0.21.0" }
-autoxide-momo = { path = "modules/momo", version = "=0.21.0" }
-autoxide-invoices = { path = "modules/invoices", version = "=0.21.0" }
-autoxide-compliance = { path = "modules/compliance", version = "=0.21.0" }
-autoxide-notifications = { path = "modules/notifications", version = "=0.21.0" }
-autoxide-analytics = { path = "modules/analytics", version = "=0.21.0" }
-autoxide-catalog = { path = "modules/catalog", version = "=0.21.0" }
-autoxide-inventory = { path = "modules/inventory", version = "=0.21.0" }
-autoxide-shipping = { path = "modules/shipping", version = "=0.21.0" }
-autoxide-ghn = { path = "modules/ghn", version = "=0.21.0" }
-autoxide-support = { path = "modules/support", version = "=0.21.0" }
-autoxide-bookings = { path = "modules/bookings", version = "=0.21.0" }
-autoxide-conversations = { path = "modules/conversations", version = "=0.21.0" }
-autoxide-promotions = { path = "modules/promotions", version = "=0.21.0" }
-autoxide-orders = { path = "modules/orders", version = "=0.21.0" }
-autoxide-customers = { path = "modules/customers", version = "=0.21.0" }
+autoxide-webhooks = { path = "modules/webhooks", version = "=0.0.1" }
+autoxide-address = { path = "modules/address", version = "=0.0.1" }
+autoxide-organizations = { path = "modules/organizations", version = "=0.0.1" }
+autoxide-notifications = { path = "modules/notifications", version = "=0.0.1" }
 
 # --- Thư viện nền (STACK.md, bảng "Nền") ---
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
@@ -97,6 +68,8 @@ axum = { version = "0.8", features = ["ws"] }
 # để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
 # Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.
 matchit = "0.8"
+# Hằng `O_NONBLOCK` đúng cho từng hệ điều hành (restore mở file backup không chặn, để FIFO bị tráo vào không treo).
+libc = "0.2"
 # Bộ cấp phát bộ nhớ của binary `autoxide` (không của kernel hay module): jemalloc ít tranh lock giữa các thread
 # hơn bộ cấp phát của glibc khi tải cao. Không có cho Windows MSVC — binary đó dùng bộ cấp phát của hệ điều hành.
 # `background_threads`: một luồng nền trả trang nhớ đã giải phóng về hệ điều hành; không có thì máy chủ rảnh giữ mãi
@@ -158,14 +131,6 @@ minijinja = { version = "3.1.0", default-features = false, features = ["builtins
 # Outlook, Gmail, điện thoại. Chỉ `parse` + `render`: không loader (không `mj-include` đọc file hay mạng),
 # không `json` / `print`.
 mrml = { version = "7.0.0", default-features = false, features = ["parse", "render"] }
-# PDF của mẫu in chứng từ: thuần Rust, nhúng (tập con) font TrueType có dấu tiếng Việt. Không bật
-# feature nào: không ảnh raster, không `simple-text` (kéo `rustybuzz` / `ttf-parser` đã ngừng bảo trì) —
-# glyph dựng bằng `skrifa`.
-krilla = { version = "0.8.2", default-features = false }
-# Tra glyph và đo bề rộng chữ cho PDF (cùng phiên bản krilla đã kéo vào).
-skrifa = "0.50"
-# File Excel (.xlsx) của bản xuất kế toán. Không bật feature nào (không serde, không polars).
-rust_xlsxwriter = { version = "0.105.0", default-features = false }
 # Thời gian thay `chrono` / `chrono-tz` (đã ngừng bảo trì, đã gỡ): lớp `autoxide_kernel::time`
 # dựng trên `jiff`. Bỏ `tz-system` / `tzdb-zoneinfo` (đọc `/usr/share/zoneinfo` của máy): cơ sở dữ liệu múi giờ
 # luôn nhúng vào binary (`tzdb-bundle-always`) như `chrono-tz`, để mọi máy (kể cả image không có zoneinfo) tính
@@ -180,29 +145,11 @@ async-trait = "0.1"
 bytes = "1.12"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
-# Tạo ảnh thu nhỏ trong module `media`: giải mã JPEG / PNG / GIF / WebP, đổi cỡ,
-# mã hoá JPEG / PNG. Thuần Rust, chỉ bật đúng các định dạng cần, không `rayon`.
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
-# Mã hoá WebP có mất dữ liệu (kèm alpha) cho ảnh thu nhỏ của `media`: `image`
-# chỉ mã hoá WebP không mất dữ liệu. Bọc `libwebp` (C, BSD-3-Clause, biên dịch kèm như SQLite).
-webp = { version = "0.3", default-features = false }
-# Mã hoá AVIF cho ảnh thu nhỏ của `media` (bước 39 B8): job nền, tắt mặc định.
-# Rust thuần (`rav1e`, BSD-2-Clause): không bật `asm` (cần `nasm` lúc build) hay `threading` (`rayon`).
-ravif = { version = "0.13", default-features = false }
-# Slug của module `content`: chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
+# Slug (kernel): chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
 slug = "0.1"
 # Bỏ dấu khi tìm theo chữ ("da lat" ra "Đà Lạt"): tách chữ và dấu (NFD) rồi bỏ dấu
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
 unicode-normalization = "0.1"
-# Chiều rộng / cao của ảnh (JPEG, PNG, GIF, WebP, AVIF) từ header, không giải mã ảnh
-# (module `media`). Chỉ bật đúng các định dạng cần.
-imagesize = { version = "0.15", default-features = false, features = [
-  "jpeg",
-  "png",
-  "gif",
-  "webp",
-  "heif",
-] }
 # S3 / dịch vụ tương thích S3 của module `files`: chỉ dựng và ký request (AWS SigV4),
 # gửi bằng `reqwest` sẵn có. `rustcrypto`: ký bằng `hmac` / `sha2` đã có (không kéo aws-lc-rs); `full`: đọc
 # XML trả về (danh sách, multipart) và credential của IAM role (IMDS).
@@ -283,10 +230,6 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = [
 tracing-opentelemetry = { version = "0.34", default-features = false }
 # Cầu nối chính thức: mỗi sự kiện `tracing` thành một bản ghi log OTLP, kèm trace id của span đang chạy.
 opentelemetry-appender-tracing = { version = "0.33", default-features = false }
-
-# Markdown giới hạn của bình luận: chỉ bộ phân tích (pull parser); HTML do `comments` tự
-# dựng theo danh sách thẻ cho phép, nên tắt feature `html` và `getopts` (công cụ dòng lệnh).
-pulldown-cmark = { version = "0.13", default-features = false }
 
 # --- Chỉ dùng trong test ---
 # `ServiceExt::oneshot`: gửi một request thẳng vào router, không cần mở port — trong test, và ở lô

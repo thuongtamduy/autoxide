@@ -13,7 +13,7 @@ pub(crate) struct Message {
     pub id: Uuid,
     pub tenant_id: TenantKey,
     pub kind: String,
-    /// `security`, `transactional` hay `marketing`.
+    /// `security` hay `transactional` (dòng cũ có thể còn `marketing`).
     pub category: String,
     /// Lý do nhận (`api::Reason`), chép sang hộp thư khi giao in-app.
     pub reason: String,
@@ -21,21 +21,16 @@ pub(crate) struct Message {
     pub user_id: Option<Uuid>,
     /// Email / số E.164 (xoá sau hạn lưu); push và in-app: `None` (gửi theo `user_id`).
     pub address: Option<String>,
-    /// Mục đích đồng ý (tin quảng cáo), rỗng với tin khác.
-    pub purpose: String,
     pub locale: String,
     /// JSON (xoá thành `{}` sau hạn lưu).
     pub params: String,
     pub link: Option<String>,
-    /// `queued`, `deferred`, `sent`, `failed`, `skipped` hay `canceled`.
+    /// `queued`, `sent`, `failed`, `skipped` hay `canceled` (tin quảng cáo cũ huỷ khi bỏ nhóm quảng cáo).
     pub status: String,
     pub skip_reason: String,
-    pub not_before: Option<Timestamp>,
     pub attempts: i32,
     pub provider_reference: Option<String>,
     pub error_code: Option<String>,
-    /// SHA-256 của phần thô token huỷ nhận (email quảng cáo).
-    pub unsubscribe_token_hash: Option<String>,
     pub dedupe_key: String,
     pub created_at: Timestamp,
     pub sent_at: Option<Timestamp>,
@@ -123,18 +118,6 @@ pub(crate) struct DeviceToken {
     pub last_used_at: Option<Timestamp>,
 }
 
-/// Tin mời đăng ký nhận quảng cáo đã gửi: mỗi (kênh, địa chỉ) một lần. Khoá chính (`tenant_id`, `channel`,
-/// `subject_key`).
-#[derive(Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "notifications_invitations", scope = tenant)]
-pub(crate) struct Invitation {
-    pub tenant_id: TenantKey,
-    pub channel: String,
-    /// SHA-256 của địa chỉ (hay ID người dùng).
-    pub subject_key: String,
-    pub sent_at: Timestamp,
-}
-
 /// Bản nháp mẫu khách tự soạn: mỗi (loại, kênh, ngôn ngữ) một bản.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "notifications_template_drafts", scope = tenant)]
@@ -202,7 +185,7 @@ pub(crate) struct Branding {
 }
 
 /// Mọi record của module, cho `Manifest::records`.
-pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 10] {
+pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 9] {
     use autoxide_kernel::db::RecordInfo;
     [
         RecordInfo::of::<Message>(),
@@ -210,7 +193,6 @@ pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 10] {
         RecordInfo::of::<Preference>(),
         RecordInfo::of::<PushSubscription>(),
         RecordInfo::of::<DeviceToken>(),
-        RecordInfo::of::<Invitation>(),
         RecordInfo::of::<TemplateDraft>(),
         RecordInfo::of::<TemplateVersion>(),
         RecordInfo::of::<TemplateLive>(),

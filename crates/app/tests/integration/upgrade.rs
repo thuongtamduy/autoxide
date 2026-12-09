@@ -2,8 +2,12 @@
 //!
 //! Bản cũ chạy bằng image Docker của nó (`TEST_UPGRADE_IMAGE`), ghi dữ liệu mẫu qua API thật, dừng
 //! êm; rồi bản hiện tại (binary vừa build) chạy trên **cùng database và cùng thư mục dữ liệu**:
-//! `migrate up`, `doctor`, `serve`, đọc lại mọi bản ghi, dùng lại token cũ, ghi thêm vài thứ, chạy
-//! `task media.refresh_variants`.
+//! `backup`, `upgrade`, `doctor`, `serve`, đọc lại mọi bản ghi, dùng lại token cũ, ghi thêm vài thứ, chạy
+//! một `task`, rồi `rollback --to <bản cũ>` và bản cũ chạy lại.
+//!
+//! Dữ liệu mẫu chỉ nằm ở module bản hiện tại còn có (`auth`, `files`, `webhooks`, `organizations`). Bản cũ có thể có
+//! module mà bản này đã bỏ (từ 09/12/2026 core chỉ giữ module nền): bảng của chúng còn trong database, và bản này phải
+//! nâng, phục vụ, lùi mà không chạm vào chúng (`leftover_tables`).
 //!
 //! Chưa đặt `TEST_UPGRADE_IMAGE` thì test in "skipped" và qua (giống test S3 với
 //! `TEST_S3_ENDPOINT`): nó cần Docker và một image đã build, nên không chạy trong `./gate.sh`.
@@ -22,15 +26,20 @@ use autoxide_testkit::TestDatabase;
 
 // Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
 mod matrix;
+// Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
+mod modules;
 use autoxide_kernel::config::DatabaseBackend;
+use modules::{
+    RETIRED, assert_leftovers_untouched, assert_unselected_module_blocks, current_modules, execute,
+    leftover_tables, with_modules,
+};
 use serde_json::{Value, json};
 
 const IMAGE_VARIABLE: &str = "TEST_UPGRADE_IMAGE";
 const EMAIL: &str = "admin@example.com";
 const PASSWORD: &str = "correct horse battery staple";
-/// Ảnh PNG thật (48 × 32) dùng chung với hướng dẫn.
-const PHOTO: &[u8] = include_bytes!("../../../../docs/guides/files/photo.png");
-
+/// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
+const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
 /// Token để so dữ liệu sau nâng cấp: dùng lại `old` nếu bản mới còn nhận; nếu bản mới từ chối đúng
 /// `401 auth.invalid_token` (token cũ thiếu `sid` / `tid`, cố ý không còn được chấp nhận) thì đăng nhập
 /// lại bằng tài khoản cũ và đòi token mới dùng được. Mọi trả lời khác là lỗi.
@@ -90,13 +99,12 @@ impl Drop for Server {
 }
 
 /// Cấu hình chung của hai bản: cùng database, cùng khoá ký access token (token cũ phải còn
-/// dùng được), cùng chiều rộng ảnh nhỏ (ảnh mẫu 48 px thì có một bản 24 px).
+/// dùng được). Không đặt `AUTOXIDE_MODULES`: module mẫu đều thuộc `official` ở cả hai bản.
 fn environment(database_url: &str, port: u16) -> Vec<(String, String)> {
     [
         ("DATABASE_URL", database_url.to_owned()),
         // Không phải secret thật: chỉ sống trong lần chạy test này.
         ("AUTOXIDE_AUTH_TOKEN_SECRET", "upgrade-test-".repeat(4)),
-        ("AUTOXIDE_MEDIA_IMAGE_WIDTHS", "24".to_owned()),
         ("AUTOXIDE_HTTP_ADDRESS", format!("127.0.0.1:{port}")),
         ("AUTOXIDE_LOG_FORMAT", "json".to_owned()),
     ]
@@ -308,40 +316,32 @@ impl Api {
         )
     }
 
-    /// Tải ảnh mẫu lên, cho công khai, rồi chờ job làm xong ảnh nhỏ. Trả ID.
-    async fn upload_photo(&self, token: &str, name: &str) -> String {
+    /// Tải `content` lên module `files` (thân là nội dung thô, không phải multipart). Trả ID.
+    async fn upload_file(&self, token: &str, name: &str, content: &[u8]) -> String {
         let created = self
             .call(
                 "POST",
-                &format!("/api/v1/media?name={name}"),
+                &format!("/api/v1/files?name={name}"),
                 Some(token),
                 &[],
-                Some(Body::Bytes("image/png", PHOTO.to_vec())),
+                Some(Body::Bytes("application/octet-stream", content.to_vec())),
             )
             .await;
-        assert_eq!(created.status, 201, "{}", created.body);
-        let id = created.body["data"]["id"].as_str().unwrap().to_owned();
-        // Bài đã đăng chỉ được dùng ảnh công khai.
-        let public = self
-            .call(
-                "PATCH",
-                &format!("/api/v1/media/{id}"),
-                Some(token),
-                &[("if-match", "*")],
-                Some(Body::Json(json!({"visibility": "public"}))),
-            )
-            .await;
-        assert_eq!(public.status, 200, "make public: {}", public.body);
-        let started = Instant::now();
-        loop {
-            let item = self.get(&format!("/api/v1/media/{id}"), token).await;
-            if item.body["data"]["variants"].as_array().is_some_and(|variants| !variants.is_empty())
-            {
-                return id;
-            }
-            assert!(started.elapsed() < Duration::from_secs(30), "no variants: {}", item.body);
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+        assert_eq!(created.status, 201, "upload {name}: {}", created.body);
+        created.body["data"]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Nội dung một file (`GET /api/v1/files/{id}/content`): trạng thái và các byte, không đọc thành JSON.
+    async fn download(&self, id: &str, token: &str) -> (u16, Vec<u8>) {
+        let response = self
+            .http
+            .get(format!("{}/api/v1/files/{id}/content", self.base))
+            .header("authorization", format!("Bearer {token}"))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        (status, response.bytes().await.unwrap().to_vec())
     }
 }
 
@@ -424,8 +424,15 @@ async fn assert_paused_for_review(api: &Api, access: &str, path: &str) {
     assert!(!answer.body["data"]["disabled_at"].is_null(), "{path}: {}", answer.body);
 }
 
-/// Ghi dữ liệu mẫu qua API của bản cũ. Trả các đường dẫn để đọc lại và ID của bài đã đăng.
-async fn write_sample(api: &Api, token: &str, version: (u64, u64, u64)) -> (Vec<String>, String) {
+/// Dữ liệu mẫu bản cũ ghi: đường dẫn để đọc lại, role sẽ sửa sau khi nâng, file có nội dung để so.
+struct Sample {
+    paths: Vec<String>,
+    role: String,
+    file: String,
+}
+
+/// Ghi dữ liệu mẫu qua API của bản cũ, chỉ ở module bản hiện tại còn có.
+async fn write_sample(api: &Api, token: &str, version: (u64, u64, u64)) -> Sample {
     let mut paths = Vec::new();
     let created = |answer: Answer, what: &str| -> String {
         assert_eq!(answer.status, 201, "{what}: {}", answer.body);
@@ -436,86 +443,65 @@ async fn write_sample(api: &Api, token: &str, version: (u64, u64, u64)) -> (Vec<
         .post(
             "/api/v1/auth/roles",
             Some(token),
-            json!({"name": "editor", "permissions": ["content.read"]}),
+            json!({"name": "editor", "description": "Reads the user list.", "permissions": ["auth.users.read"]}),
         )
         .await;
-    paths.push(format!("/api/v1/auth/roles/{}", created(role, "role")));
+    let role = format!("/api/v1/auth/roles/{}", created(role, "role"));
+    paths.push(role.clone());
 
-    let photo = api.upload_photo(token, "photo.png").await;
-    paths.push(format!("/api/v1/media/{photo}"));
+    let file = api.upload_file(token, "sample.bin", CONTENT).await;
+    paths.push(format!("/api/v1/files/{file}"));
 
-    let draft = api
-        .post("/api/v1/content/entries", Some(token), json!({"kind": "post", "title": "A draft"}))
-        .await;
-    paths.push(format!("/api/v1/content/entries/{}", created(draft, "draft")));
-
-    let body = json!({"type": "doc", "content": [
-        {"type": "paragraph", "content": [{"type": "text", "text": "Before the upgrade."}]},
-        {"type": "image", "attrs": {"mediaId": photo, "alt": "A photo"}},
-    ]});
-    let post = api
-        .post(
-            "/api/v1/content/entries",
-            Some(token),
-            json!({"kind": "post", "title": "Published", "body": body, "featured_media_id": photo,
-                   "featured_media_alt": "A photo"}),
-        )
-        .await;
-    let post = created(post, "post");
-    let published = api
-        .call(
-            "POST",
-            &format!("/api/v1/content/entries/{post}/publish"),
-            Some(token),
-            &[("if-match", "*")],
-            Some(Body::Json(json!({}))),
-        )
-        .await;
-    assert_eq!(published.status, 200, "publish: {}", published.body);
-    paths.push(format!("/api/v1/content/entries/{post}"));
-
-    let form = api
-        .post(
-            "/api/v1/forms",
-            Some(token),
-            json!({"key": "contact", "name": "Contact", "fields": [
-                {"key": "email", "type": "email", "label": {"en": "Email"}, "required": true},
-                {"key": "message", "type": "textarea", "label": {"en": "Message", "vi": "Lời nhắn"}},
-            ]}),
-        )
-        .await;
-    paths.push(format!("/api/v1/forms/{}", created(form, "form")));
-
-    let list = api
-        .post(
-            "/api/v1/newsletter/lists",
-            Some(token),
-            json!({"key": "news", "name": {"en": "News"}}),
-        )
-        .await;
-    paths.push(format!("/api/v1/newsletter/lists/{}", created(list, "newsletter list")));
-
+    // Event có ở mọi bản mà test không bao giờ gây ra: endpoint không nhận lần gửi nào trong lúc test.
     let webhook = api
         .post(
             "/api/v1/webhooks",
             Some(token),
-            json!({"url": "https://example.com/hook", "events": ["content.entry_published"]}),
+            json!({"url": "https://example.com/hook", "events": ["auth.user_deleted"]}),
         )
         .await;
     paths.push(format!("/api/v1/webhooks/{}", created(webhook, "webhook")));
 
-    // Module `menus` có từ 0.13.0.
-    if version >= (0, 13, 0) {
-        let menu = api
+    // Module `organizations` có từ 0.15.0: một loại nút và một nút dưới nút gốc của khách.
+    if version >= (0, 15, 0) {
+        let kind = api
             .post(
-                "/api/v1/menus",
+                "/api/v1/organizations/unit-types",
                 Some(token),
-                json!({"key": "main", "items": [{"label": "Home", "url": "/"}]}),
+                json!({"code": "store", "name": "Store"}),
             )
             .await;
-        paths.push(format!("/api/v1/menus/{}", created(menu, "menu")));
+        assert_eq!(kind.status, 201, "unit type: {}", kind.body);
+        let units = api.get("/api/v1/organizations/units", token).await;
+        assert_eq!(units.status, 200, "units: {}", units.body);
+        let root = units.body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|unit| unit["unit_type"] == "tenant")
+            .unwrap_or_else(|| panic!("the tenant's root unit: {}", units.body))["id"]
+            .clone();
+        let unit = api
+            .post(
+                "/api/v1/organizations/units",
+                Some(token),
+                json!({"parent_id": root, "unit_type": "store", "name": "Store 1", "code": "s1"}),
+            )
+            .await;
+        paths.push(format!("/api/v1/organizations/units/{}", created(unit, "unit")));
     }
-    (paths, post)
+    Sample { paths, role, file }
+}
+
+/// Đường dẫn database trên máy (SQLite: file trong `directory`, đọc ghi, không tạo mới).
+fn on_host(directory: &Path, url: &str) -> String {
+    match url.strip_prefix("sqlite://") {
+        Some(path) => format!(
+            "sqlite://{}?mode=rw",
+            directory.join(path.split('?').next().unwrap()).display()
+        ),
+        None => url.to_owned(),
+    }
 }
 
 #[tokio::test]
@@ -533,6 +519,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             DatabaseBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
             DatabaseBackend::Postgres => test.url().to_owned(),
         };
+        let host_url = on_host(directory.path(), &database_url);
         let port = free_port();
         let environment = environment(&database_url, port);
         let api = Api::new(port);
@@ -541,13 +528,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let version = docker(&image, directory.path(), &environment, &["--version"], None, None);
         assert!(version.status.success(), "{}", text(&version));
         let old_version = parse_version(String::from_utf8_lossy(&version.stdout).trim());
-        // Từ 0.18 module hạng thử nghiệm phải được bật bằng `AUTOXIDE_MODULES` ngay ở bản cũ,
-        // nếu không bản cũ không phục vụ `newsletter` để ghi dữ liệu
-        // mẫu. Bản mới bên dưới vẫn chạy thiếu dòng này trước, để kiểm `doctor` chỉ đúng dòng cần thêm.
-        let mut old_environment = environment.clone();
-        if old_version >= (0, 18, 0) {
-            old_environment.push(("AUTOXIDE_MODULES".to_owned(), "official,newsletter".to_owned()));
-        }
+        let old_environment = environment.clone();
         let migrated =
             docker(&image, directory.path(), &old_environment, &["migrate", "up"], None, None);
         assert!(migrated.status.success(), "old `migrate up`: {}", text(&migrated));
@@ -573,14 +554,15 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             .post(
                 "/api/v1/auth/api-keys",
                 Some(&access),
-                json!({"name": "agent", "permissions": ["content.read"], "current_password": PASSWORD}),
+                json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": PASSWORD}),
             )
             .await;
         assert_eq!(key.status, 201, "api key: {}", key.body);
         let api_key = key.body["data"]["key"].as_str().unwrap().to_owned();
-        let (paths, post) = write_sample(&api, &access, old_version).await;
+        let sample = write_sample(&api, &access, old_version).await;
+        let paths = &sample.paths;
         let mut before = Vec::new();
-        for path in &paths {
+        for path in paths {
             let answer = api.get(path, &access).await;
             assert_eq!(answer.status, 200, "old GET {path}: {}", answer.body);
             before.push(answer.body);
@@ -596,20 +578,35 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert_eq!(String::from_utf8_lossy(&stopped.stdout).trim(), "0", "{}", logs());
         drop(container);
 
+        // --- bảng của module binary hiện tại không có ---
+        // Bản cũ có thể còn module bản này đã bỏ (bảng của chúng nằm lại trong database); thêm một module "đã bỏ" tự
+        // tạo để kịch bản luôn có dữ liệu. Binary hiện tại không biết chúng: để nguyên từ `upgrade` tới `rollback`.
+        execute(
+            &host_url,
+            &[
+                "CREATE TABLE retired_items (id VARCHAR(36) PRIMARY KEY, name VARCHAR(100) NOT NULL)",
+                "INSERT INTO retired_items (id, name) VALUES ('01890000-0000-7000-8000-000000000001', 'kept')",
+                "CREATE TABLE retired_migrations (name VARCHAR(100) PRIMARY KEY)",
+                "INSERT INTO retired_migrations (name) VALUES ('m0001_create_items')",
+            ],
+        )
+        .await;
+        let modules = current_modules(directory.path(), &environment);
+        let known: Vec<String> =
+            modules.iter().map(|module| module["name"].as_str().unwrap().to_owned()).collect();
+        let leftovers = leftover_tables(&host_url, &known).await;
+        eprintln!("{} table(s) of modules the current binary does not have", leftovers.len());
+        for table in RETIRED {
+            assert!(
+                leftovers.iter().any(|(name, count)| name == table && *count == Some(1)),
+                "{table} is a leftover table with one row: {leftovers:?}"
+            );
+        }
+
         // --- backup trước khi nâng ---
         // Binary mới backup database còn ở bản cũ: không đòi migrate trước, giữ đúng schema nguồn. Bản cũ phải
         // restore được bản backup đó vào một database trống — đường quay về khi nâng cấp hỏng.
-        // Cùng bộ module như bản cũ chạy (bản mới tắt `newsletter` mặc định và từ chối backup khi module tắt còn dữ
-        // liệu). Từ bước 71 G1 thuế, sổ, chứng từ và module thương mại là thử nghiệm:
-        // `official` của bản mới không còn gồm chúng, nên nêu tên.
-        let mut new_like_old: Vec<(String, String)> =
-            environment.iter().filter(|(key, _)| key != "AUTOXIDE_MODULES").cloned().collect();
-        new_like_old.push((
-            "AUTOXIDE_MODULES".to_owned(),
-            "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,newsletter"
-                .to_owned(),
-        ));
-        let backup = current(directory.path(), &new_like_old, &["backup", "data/before-upgrade"]);
+        let backup = current(directory.path(), &environment, &["backup", "data/before-upgrade"]);
         assert!(backup.status.success(), "new `backup` before migrating: {}", text(&backup));
         let restored_url = match test.backend() {
             DatabaseBackend::Sqlite => "sqlite://data/restored.sqlite?mode=rwc".to_owned(),
@@ -631,68 +628,30 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             None,
         );
         assert!(restored.status.success(), "old `restore` of the new binary's backup: {}", text(&restored));
-        // Dữ liệu thật có mặt sau restore, không chỉ mã thoát: cùng số dòng ở vài bảng của module đang bật.
-        let on_host = |url: &str| match url.strip_prefix("sqlite://") {
-            Some(path) => format!("sqlite://{}?mode=rw", directory.path().join(path.split('?').next().unwrap()).display()),
-            None => url.to_owned(),
-        };
-        for (table, written) in [("auth_user", true), ("content_entries", true), ("newsletter_lists", false)] {
-            let source = rows(&on_host(&database_url), table).await;
-            let copy = rows(&on_host(&restored_url), table).await;
+        // Dữ liệu thật có mặt sau restore, không chỉ mã thoát: cùng số dòng ở các bảng của dữ liệu mẫu.
+        for table in ["auth_user", "auth_role", "files_file", "webhooks_endpoint"] {
+            let source = rows(&host_url, table).await;
+            let copy = rows(&on_host(directory.path(), &restored_url), table).await;
             assert_eq!(copy, source, "`{table}` after the old release restored the backup");
-            if written {
-                assert!(source.is_some_and(|count| count > 0), "`{table}` has no rows to compare");
-            }
+            assert!(source.is_some_and(|count| count > 0), "`{table}` has no rows to compare");
         }
 
         // --- bản hiện tại, cùng database ---
-        // Không đặt `AUTOXIDE_MODULES` thì module hạng thử nghiệm không chạy nữa.
-        // Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
-        // người nâng cấp không được mất chức năng trong im lặng — `doctor` THẤT BẠI ở `modules_turned_off`
-        // (`serve` cũng từ chối khởi động), nêu tên module và đúng dòng cấu hình cần
-        // thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp, `doctor` xanh.
-        // Nâng bằng `autoxide upgrade` (bước 71 G3). `--no-backup`: bản sao lưu đã làm ở trên, và với module đang tắt
-        // còn dữ liệu (`newsletter`) bước sao lưu của lệnh từ chối — đúng trường hợp DEPLOY ghi.
-        let upgraded = current(directory.path(), &environment, &["upgrade", "--no-backup", "--json"]);
+        // Nâng bằng `autoxide upgrade` (bước 71 G3) với một lựa chọn module bỏ sót `webhooks`. `--no-backup`: bản sao
+        // lưu đã làm ở trên.
+        let selected: Vec<&str> = modules
+            .iter()
+            .filter(|module| module["enabled"] == true && module["name"] != "webhooks")
+            .map(|module| module["name"].as_str().unwrap())
+            .collect();
+        let left_out = with_modules(&environment, &selected.join(","));
+        let upgraded = current(directory.path(), &left_out, &["upgrade", "--no-backup", "--json"]);
         assert!(upgraded.status.success(), "new `upgrade`: {}", text(&upgraded));
         let upgraded: Value = serde_json::from_slice(&upgraded.stdout).unwrap();
         assert!(matches!(upgraded["outcome"].as_str(), Some("done" | "up_to_date")), "{upgraded}");
-        let doctor = current(directory.path(), &environment, &["doctor", "--json"]);
-        assert!(!doctor.status.success(), "new `doctor` must fail: {}", text(&doctor));
-        let checks: Value = serde_json::from_slice(&doctor.stdout).unwrap();
-        let turned_off = checks["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|check| check["name"] == "modules_turned_off")
-            .cloned()
-            .unwrap_or_else(|| panic!("doctor must report the modules: {checks}"));
-        assert_eq!(turned_off["status"], "failed", "{turned_off}");
-        // `doctor` là bước duy nhất hỏng (`autoxide upgrade` liệt kê nó sau khi nâng).
-        let failed: Vec<&Value> = checks["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|check| check["status"] == "failed")
-            .collect();
-        assert_eq!(failed.len(), 1, "{checks}");
-        let report = text(&current(directory.path(), &environment, &["doctor"]));
-        assert!(report.contains("modules_turned_off"), "doctor must report the modules: {report}");
-        let setting = report
-            .split("AUTOXIDE_MODULES=")
-            .nth(1)
-            .map(|rest| {
-                rest.chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '-'))
-                    .collect::<String>()
-            })
-            .unwrap_or_else(|| panic!("doctor must give the AUTOXIDE_MODULES line to add: {report}"));
-        assert!(
-            setting.split(',').any(|name| name == "newsletter"),
-            "the line must turn `newsletter` back on: AUTOXIDE_MODULES={setting}"
-        );
-        let mut environment = environment.clone();
-        environment.push(("AUTOXIDE_MODULES".to_owned(), setting));
+        let setting = assert_unselected_module_blocks(directory.path(), &environment, &left_out);
+        // Như người nâng cấp: thêm đúng dòng `doctor` đưa rồi chạy tiếp, `doctor` xanh.
+        let environment = with_modules(&environment, &setting);
         for arguments in [&["migrate", "up"][..], &["doctor"]] {
             let output = current(directory.path(), &environment, arguments);
             assert!(output.status.success(), "new `{}`: {}", arguments.join(" "), text(&output));
@@ -726,18 +685,16 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             }
         }
         assert!(problems.is_empty(), "{} difference(s):\n{}", problems.len(), problems.join("\n"));
+        // Nội dung file bản cũ lưu (thư mục dữ liệu chung) tải về được, đúng từng byte.
+        assert_eq!(api.download(&sample.file, &access).await, (200, CONTENT.to_vec()), "the old file");
+        // Mọi role đọc được, kể cả `admin` dựng sẵn của bản cũ.
+        let roles = api.get("/api/v1/auth/roles", &access).await;
+        assert_eq!(roles.status, 200, "roles after the upgrade: {}", roles.body);
 
         // Webhook mẫu đang bật ở bản cũ phải nằm ở trạng thái tạm dừng chờ rà sau nâng cấp
         // (hành vi có chủ đích của migration `m0009_endpoint_scope`), không phải bị tắt vì lý do khác.
         let webhook_path = paths.iter().find(|path| path.starts_with("/api/v1/webhooks/")).unwrap();
-        let webhook = api.get(webhook_path, &access).await;
-        assert_eq!(webhook.status, 200, "webhook after the upgrade: {}", webhook.body);
-        assert_eq!(
-            webhook.body["data"]["paused_reason"], "review_after_upgrade",
-            "the sample webhook must wait for review: {}",
-            webhook.body
-        );
-        assert!(!webhook.body["data"]["disabled_at"].is_null(), "paused webhook has disabled_at: {}", webhook.body);
+        assert_paused_for_review(&api, &access, webhook_path).await;
 
         // Token cũ còn dùng được: access token, refresh token, API key, mật khẩu.
         // Access token cũ: còn dùng được, hoặc bị từ chối đúng một cách (`auth.invalid_token`) — ngoại lệ hẹp.
@@ -749,34 +706,37 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         );
         let refreshed = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
         assert_eq!(refreshed.status, 200, "old refresh token: {}", refreshed.body);
-        let listed = api.get("/api/v1/content/entries", &api_key).await;
+        let listed = api.get("/api/v1/auth/users", &api_key).await;
         assert_eq!(listed.status, 200, "old API key: {}", listed.body);
         let (access, _) = api.login().await;
 
         // Vài lệnh ghi trên dữ liệu cũ và mới.
-        let entry = format!("/api/v1/content/entries/{post}");
-        let read = api.get(&entry, &access).await;
+        let read = api.get(&sample.role, &access).await;
         let etag = read.etag.unwrap();
         let edited = api
             .call(
-                "PATCH",
-                &entry,
+                "PUT",
+                &sample.role,
                 Some(&access),
                 &[("if-match", &etag)],
-                Some(Body::Json(json!({"title": "Published, then upgraded"}))),
+                Some(Body::Json(json!({"name": "editor", "description": "Changed after the upgrade.",
+                                       "permissions": ["auth.users.read"]}))),
             )
             .await;
         assert_eq!(edited.status, 200, "edit: {}", edited.body);
-        assert_eq!(edited.body["data"]["title"], "Published, then upgraded");
-        api.upload_photo(&access, "after.png").await;
+        assert_eq!(edited.body["data"]["description"], "Changed after the upgrade.");
+        api.upload_file(&access, "after.bin", CONTENT).await;
         let role = api
-            .post("/api/v1/auth/roles", Some(&access), json!({"name": "reviewer", "permissions": ["content.read"]}))
+            .post("/api/v1/auth/roles", Some(&access), json!({"name": "reviewer", "permissions": ["auth.users.read"]}))
             .await;
         assert_eq!(role.status, 201, "role: {}", role.body);
         drop(server);
 
-        let task = current(directory.path(), &environment, &["task", "media.refresh_variants"]);
-        assert!(task.status.success(), "new `task media.refresh_variants`: {}", text(&task));
+        // Lệnh `task` khởi động mọi module trên database đã nâng rồi chạy lệnh bảo trì của một module (không đổi gì;
+        // chưa cấu hình nơi lưu checkpoint thì nó chỉ báo vậy).
+        let task = current(directory.path(), &environment, &["task", "audit.verify_anchors"]);
+        assert!(task.status.success(), "new `task audit.verify_anchors`: {}", text(&task));
+        assert_leftovers_untouched(&host_url, &known, &leftovers, "after the upgrade").await;
 
         // --- lùi về bản cũ (bước 71 G3) ---
         // Binary mới gỡ migration mà bản cũ không có; bản cũ phải khởi động lại trên đúng database đó và đọc lại dữ
@@ -788,6 +748,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             &["rollback", "--to", &old, "--yes", "--accept-data-loss"],
         );
         assert!(rollback.status.success(), "new `rollback --to {old}`: {}", text(&rollback));
+        assert_leftovers_untouched(&host_url, &known, &leftovers, "after the rollback").await;
         let name = format!("autoxide-rollback-{}", uuid::Uuid::now_v7());
         let started =
             docker(&image, directory.path(), &old_environment, &["serve"], None, Some(&name));
@@ -796,18 +757,19 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         api.wait_ready(logs).await;
         let (access, _) = api.login().await;
-        // Cùng nội dung như trước khi nâng; trừ bài viết bản mới đã sửa (lùi bản không lùi dữ liệu): nó mang tiêu đề mới.
+        // Cùng nội dung như trước khi nâng; trừ role bản mới đã sửa (lùi bản không lùi dữ liệu): nó mang mô tả mới.
         let mut problems = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = api.get(path, &access).await;
             assert_eq!(answer.status, 200, "old GET {path} after the rollback: {}", answer.body);
-            if *path == entry {
-                assert_eq!(answer.body["data"]["title"], "Published, then upgraded", "{path}");
+            if *path == sample.role {
+                assert_eq!(answer.body["data"]["description"], "Changed after the upgrade.", "{path}");
             } else {
                 contained(old, &answer.body, path, &mut problems);
             }
         }
         assert!(problems.is_empty(), "{} difference(s) after the rollback:\n{}", problems.len(), problems.join("\n"));
+        assert_eq!(api.download(&sample.file, &access).await, (200, CONTENT.to_vec()), "the file after the rollback");
         drop(container);
     })
     .await

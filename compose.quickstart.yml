@@ -22,17 +22,15 @@
 # Before the server starts, the `upgrade` service brings the database to the release of the image
 # (`autoxide upgrade`: on a new release it backs the database up into the `backups` volume first,
 # then migrates; otherwise it does nothing). Then the server creates the first administrator while
-# there is none, and loads the reference data shipped with it (addresses, taxes, promotion limits);
+# there is none, and loads the reference data shipped with it (administrative units);
 # each start after the first changes nothing. To update, change the image (or AUTOXIDE_IMAGE) and run
 # `docker compose -f compose.quickstart.yml up -d` again. For PostgreSQL, several servers, HTTPS and updates, see
 # compose.yml and docs/DEPLOY.md.
 
 x-image: &image
   # The release this file was written for (each release updates it). Another release:
-  # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env` (0.21.0 or later: `autoxide upgrade` came in
-  # 0.21.0; the image creates the `backups` folder from the release after 0.21.0 — with the 0.21.0 image upgrading
-  # an older database, see "The `backups` volume with the 0.21.0 image" in docs/DEPLOY.md).
-  image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.21.0}
+  # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env`.
+  image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.0.1}
 
 services:
   # Brings the database to the image's release, then exits; the server waits for it.
@@ -43,7 +41,7 @@ services:
       AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create .env next to compose.quickstart.yml with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
       AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:-}
       # The same modules as the server below.
-      AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers}
+      AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
       AUTOXIDE_LOG_FORMAT: text
     volumes:
       - data:/var/lib/autoxide/data
@@ -61,15 +59,13 @@ services:
       AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create .env next to compose.quickstart.yml with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
       # Optional (empty = unset): without it the root key is kept in the database and the server warns.
       AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:-}
-      # Which modules run. This sample turns on every official module plus tax, ledger, invoices and
-      # the commerce modules (experimental, so off unless named); other experimental ones (bookings,
-      # newsletter, comments, support…) must be named too, e.g. `official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,newsletter`.
-      # A smaller set also works (e.g. `content,forms,menus` for a website backend), but then
-      # remove from AUTOXIDE_STARTUP_TASKS below the tasks of modules you left out. docs/MODULES.md
-      AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers}
+      # Which modules run. This sample turns on every official module; an experimental module (such as
+      # one you wrote) must be named too, e.g. `official,my_module`. A smaller set also works (e.g.
+      # `official,-webhooks`). docs/MODULES.md
+      AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
       AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL: ${AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
       AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD: ${AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD:-}
-      AUTOXIDE_STARTUP_TASKS: address.import,tax.import_pack,promotions.load_legal_data
+      AUTOXIDE_STARTUP_TASKS: address.import
       # The interactive API reference at /api/docs loads its script from a CDN: off unless you set
       # AUTOXIDE_HTTP_API_DOCS=true in .env.
       AUTOXIDE_HTTP_API_DOCS: ${AUTOXIDE_HTTP_API_DOCS:-false}

@@ -1,0 +1,110 @@
+{
+  "id": "organizations-move-unit-mcp",
+  "surface": "mcp",
+  "instruction": "The store \"Store A\" now belongs to the North region instead of the South region: move it there.",
+  "permissions": [
+    "organizations.units.read",
+    "organizations.units.write"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "region",
+        "name": "Region"
+      }
+    },
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "store",
+        "name": "Store"
+      }
+    },
+    {
+      "request": "GET /api/v1/organizations/units",
+      "save": "root",
+      "select": {
+        "from": "/data",
+        "where": {
+          "unit_type": "tenant"
+        }
+      }
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "region",
+        "name": "North"
+      },
+      "save": "north"
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "region",
+        "name": "South"
+      },
+      "save": "south"
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{south/body/data/id}}",
+        "unit_type": "store",
+        "name": "Store A"
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/organizations/units?parent_id={{north/body/data/id}}",
+        "assert": [
+          {
+            "at": "/data",
+            "some": {
+              "name": "Store A"
+            }
+          }
+        ]
+      },
+      {
+        "request": "GET /api/v1/organizations/units?parent_id={{south/body/data/id}}",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 0
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "q": "Store A"
+      }
+    },
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "unit_type": "region",
+        "q": "North"
+      }
+    },
+    {
+      "mcp": "organizations.move_unit",
+      "arguments": {
+        "id": "{{step0/result/data/0/id}}",
+        "parent_id": "{{step1/result/data/0/id}}"
+      }
+    },
+    {
+      "finish": "Store A is now under the North region."
+    }
+  ]
+}

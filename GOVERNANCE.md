@@ -37,15 +37,17 @@ is identified by GitHub login, which is also what exempts their pull requests fr
 An RFC (request for comments) is a short design document that you discuss before building.
 
 1. Discuss the idea first in an issue or a GitHub Discussion, to avoid writing an RFC for something already planned.
-2. Copy [`docs/rfcs/0000-template.md`](docs/rfcs/0000-template.md) to `docs/rfcs/NNNN-short-name.md` (use the next free
-   number) and fill it in. RFCs are written in English.
-3. Open a pull request titled `rfc: <short name>`. The pull request is the discussion.
-4. Maintainers and the community comment. The author updates the text. After the seven-day window with no
-   unresolved objection, a maintainer merges it with status `accepted`, or closes it with status `rejected` and the reason.
-5. Accepted RFCs are implemented in later pull requests that link the RFC. An RFC that changes a lasting rule also
+2. Open an issue titled `rfc: <short name>`, in English, covering: the problem, the proposal, the alternatives
+   considered, how it works on both SQLite and PostgreSQL, and what it breaks for existing users.
+3. Maintainers and the community comment on the issue. The author updates the text. After the seven-day window with no
+   unresolved objection, a maintainer labels it `accepted`, or closes it as `rejected` with the reason.
+4. Accepted RFCs are implemented in later pull requests that link the RFC issue. An RFC that changes a lasting rule also
    updates [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
-See [`docs/rfcs/README.md`](docs/rfcs/README.md) for what needs an RFC and what does not.
+Write an RFC for a new capability of the core or a change of the public contract (kernel, testkit, a module's `api`,
+REST/MCP, settings); a convention change or swapping a library; a change that is expensive to undo (data model,
+migrations, wire format); or a change in how modules plug in. Bug fixes, documentation and a module that stays inside
+the current contract need none. If unsure, open an issue and ask.
 
 ## Issue and pull request labels
 

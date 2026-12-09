@@ -315,7 +315,7 @@ impl ViewAsService {
         // đúng quyền vào bằng lần cấp như mọi request vào khách (role, cấm, MFA, chế độ của khách).
         let viewer = match session.support_grant_id {
             Some(grant) => {
-                let home_tenant = self.support.platform_tenant();
+                let home_tenant = self.support.platform_tenant()?;
                 match self
                     .roles
                     .session_principal(&home_tenant, claim.actor, session.actor_session_id, facts)

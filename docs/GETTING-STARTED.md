@@ -7,9 +7,8 @@ the OpenAPI document, the MCP endpoint for AI agents, and an administrator accou
 
 `autoxide demo` is a throw-away server for looking around. It needs no settings. On first start it
 creates the folder `autoxide-demo` (change it with `--dir`) with a SQLite database, random secrets, an
-administrator `admin@example.com`, the reference data (addresses, taxes, promotion limits) and sample data
-(a website menu `main`, at `GET /api/v1/menus`). It prints
-the password on screen. Run it again and it continues with the same data. Stop it with Ctrl+C.
+administrator `admin@example.com` and the reference data (the Vietnamese administrative units, at
+`GET /api/v1/address/provinces`). It prints the password on screen. Run it again and it continues with the same data. Stop it with Ctrl+C.
 
 With Docker:
 
@@ -40,25 +39,27 @@ administrator account (`POST /api/v1/auth/login`).
 
 ### Your first requests
 
-Sign in, keep the token, create a post and list the posts again (`jq` is only used to pick the token out; `--json`
+Sign in, keep the token, create a role and list the roles (`jq` is only used to pick the token out; `--json`
 needs curl 7.82 or newer; `uuidgen` makes a random id, and on a minimal Linux without it `cat /proc/sys/kernel/random/uuid` does the same). Use the password the demo printed:
 
 ```bash
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.access_token)
 
-curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
-  "kind": "post",
-  "title": "Hello from Autoxide",
-  "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}
+curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
+  "name": "uploader",
+  "description": "Uploads files",
+  "permissions": ["files.upload"]
 }'
 
-curl -sS "$API/api/v1/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 ```
 
-The new post is a draft (`status: draft`) and shows up in the list. Every endpoint, with its fields and the permission it
-needs, is in the API reference at `/api/docs`. The sample module `notes` (a teaching example for module authors) is
-not part of the release files or the Docker image: the website module here is `content`.
+The new role shows up in the list, next to the built-in ones; give it to a user with
+`PUT /api/v1/auth/users/{id}/roles`. Every endpoint, with its fields and the permission it needs, is in the API
+reference at `/api/docs`. The server holds no business module: the modules of your product are yours to write
+(section 3). The sample module `notes` (a teaching example for module authors) is not part of the release files or
+the Docker image.
 
 ### If the port is busy
 
@@ -68,7 +69,7 @@ fix: `AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 ./autoxide demo` (the variable name i
 
 The demo always uses its own SQLite file in the demo folder: it ignores `DATABASE_URL` from your environment and `.env`, so it cannot touch a real database. `--database-url <url>` points it at another database on purpose.
 
-The demo also turns off outside services from your environment (SMTP mail, S3 file storage, OpenTelemetry, AI providers, provider modules): mail is written to files and uploads stay in the demo folder. `--keep-external-services` keeps them on purpose.
+The demo also turns off outside services from your environment (SMTP mail, S3 file storage, OpenTelemetry): mail is written to files and uploads stay in the demo folder. `--keep-external-services` keeps them on purpose.
 
 Not for production: the secrets sit in a plain file in the demo folder, and the API reference page
 loads its viewer script from a public CDN.
@@ -95,7 +96,7 @@ ghcr.io/thuongtamduy/autoxide:latest demo`. `*` allows any origin; keep it for t
   `credentials: "include"`.
 
 Next: [Building a web app with Autoxide](guides/web-app.md) — the TypeScript client, signing in and
-staying signed in, `ETag`, errors, uploads and public pages, with a whole `api.ts` to copy.
+staying signed in, `ETag`, errors, files and live updates, with a whole `api.ts` to copy.
 
 ## 2. The quickstart (a real single-server install)
 
@@ -104,12 +105,11 @@ Docker Compose, a volume for the data, secrets of your own: see the Quickstart i
 
 ## 3. Your own module (`cargo autoxide new`)
 
-A feature of your own lives in a module, in a repository of your own — no copy of Autoxide needed. Install the
+The business features of your product (orders, bookings, posts…) live in modules of your own, in a repository of
+your own — no copy of Autoxide needed. Install the
 `cargo autoxide` command once (Rust from [rustup.rs](https://rustup.rs); `vX.Y.Z` is the release you build on, see the
 release page), then create and test the module. The command needs Rust 1.99 or newer (`rustup update stable`; an older
-`cargo` stops with "requires rustc 1.99 or newer"). A release only has the command if its tag contains `crates/cli`
-(`v0.21.0` does not): until the next release, install from the main branch (`--branch main` in place of `--tag vX.Y.Z`) and
-give `cargo autoxide new` the path of a checkout of Autoxide with `--core-path <checkout>`.
+`cargo` stops with "requires rustc 1.99 or newer").
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli

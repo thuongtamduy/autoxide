@@ -90,7 +90,8 @@ pub(crate) enum Kind {
     EveryDatabase,
     FileStore,
     /// Every tenant of one database: `ControlPlane::sweep_all_tenants` (the control database) and
-    /// `JobContext::sweep_all_tenants` (the database a job of the whole database runs on).
+    /// `JobContext::sweep_all_tenants` (the database a job of the whole database runs on),
+    /// `UpgradeContext::sweep_all_tenants` (the database being upgraded).
     Sweep,
 }
 
@@ -122,14 +123,21 @@ impl DeclaredReasons {
         DeclaredReasons(None)
     }
 
-    // Mọi cửa xuyên khách đi qua đây: lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa), rồi đếm.
-    // `module` là `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
-    pub(crate) fn admit(
-        &self,
-        module: &'static str,
-        reason: &CrossTenant,
-        kind: Kind,
-    ) -> Result<(), Error> {
+    /// The reasons `manifest` declares, as the kernel hands them to module `module`; nothing when the manifest is of
+    /// another module or its reasons are ones the kernel refuses at startup (wrong prefix, twice, no sentence), so a
+    /// test that loads them fails like the app would.
+    pub(crate) fn of_manifest(module: &str, manifest: &crate::module::Manifest) -> Self {
+        let valid = reason_problems(module, &manifest.cross_tenant).is_empty();
+        if manifest.name == module && valid {
+            DeclaredReasons::of(manifest.cross_tenant.iter().copied())
+        } else {
+            DeclaredReasons::of([])
+        }
+    }
+
+    // Lý do phải được module khai (lỗi lập trình nếu không: báo rõ chỗ sửa). Không đếm: dùng khi chưa chắc có chạm
+    // khách khác (token trong link chỉ chạm khách khác khi nó nêu khách).
+    pub(crate) fn check(&self, module: &'static str, reason: &CrossTenant) -> Result<(), Error> {
         if let Some(declared) = &self.0
             && !declared.contains(&reason.key)
         {
@@ -139,6 +147,18 @@ impl DeclaredReasons {
                 reason.key
             )));
         }
+        Ok(())
+    }
+
+    // Mọi cửa xuyên khách đi qua đây: kiểm lý do đã khai, rồi đếm.
+    // `module` là `&'static str` nên nhãn của số đo không cấp phát chuỗi mới.
+    pub(crate) fn admit(
+        &self,
+        module: &'static str,
+        reason: &CrossTenant,
+        kind: Kind,
+    ) -> Result<(), Error> {
+        self.check(module, reason)?;
         metrics::counter!(
             "kernel_cross_tenant_access_total",
             "module" => module,
@@ -175,8 +195,31 @@ impl TenantDirectory {
         TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
     }
 
-    fn admit(&self, reason: &CrossTenant, kind: Kind) -> Result<(), Error> {
+    // Sổ của module `manifest` cho test dựng service bằng tay (`host::testing::tenant_directory`): chỉ nhận lý do
+    // manifest khai, như lúc chạy thật.
+    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
+    pub(crate) fn declared_by(
+        registry: DatabaseRegistry,
+        manifest: &crate::module::Manifest,
+    ) -> Self {
+        let module = manifest.name;
+        TenantDirectory {
+            registry,
+            module,
+            reasons: DeclaredReasons::of_manifest(module, manifest),
+        }
+    }
+
+    pub(crate) fn check(&self, reason: &CrossTenant) -> Result<(), Error> {
+        self.reasons.check(self.module, reason)
+    }
+
+    pub(crate) fn admit(&self, reason: &CrossTenant, kind: Kind) -> Result<(), Error> {
         self.reasons.admit(self.module, reason, kind)
+    }
+
+    pub(crate) fn registry(&self) -> &DatabaseRegistry {
+        &self.registry
     }
 
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several
@@ -232,6 +275,19 @@ impl TenantDirectory {
                 reason: reason.key,
             })
             .collect())
+    }
+
+    /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
+    /// must change rows of several tenants on that one database in one transaction (moving a tenant's report
+    /// figures between two root tenants' stores that share a database). Counted like
+    /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants).
+    pub fn sweep_database_of<'t>(
+        &self,
+        tenant: &'t TenantContext,
+        reason: &CrossTenant,
+    ) -> Result<crate::db::AllTenants<'t>, Error> {
+        self.admit(reason, Kind::Sweep)?;
+        Ok(crate::db::AllTenants::counted(tenant.database(), self.module, reason.key()))
     }
 
     /// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
@@ -349,12 +405,29 @@ mod tests {
         // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
         assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
         assert!(directory.every_database(&other).await.is_err());
+        let platform = directory.platform_tenant(&GOOD).unwrap();
+        assert!(directory.sweep_database_of(&platform, &other).is_err());
+        assert!(directory.sweep_database_of(&platform, &GOOD).is_ok());
         assert!(
             directory
                 .open_other_tenant(TenantId::from_uuid(uuid::Uuid::nil()), &other)
                 .await
                 .is_err()
         );
+    }
+
+    // Sổ test dựng từ manifest: chỉ nhận lý do manifest khai; manifest khai sai (sẽ làm app không khởi động) thì không
+    // nhận lý do nào.
+    #[test]
+    fn so_dung_tu_manifest_chi_nhan_ly_do_da_khai() {
+        let registry = DatabaseRegistry::single(Database::detached());
+        let manifest = crate::module::Manifest::new("notes", "").cross_tenant([GOOD]);
+        let directory = TenantDirectory::declared_by(registry.clone(), &manifest);
+        assert!(directory.platform_tenant(&GOOD).is_ok());
+        let other = CrossTenant::new("notes.other", "Not declared.");
+        assert!(directory.platform_tenant(&other).is_err());
+        let broken = crate::module::Manifest::new("notes", "").cross_tenant([GOOD, GOOD]);
+        assert!(TenantDirectory::declared_by(registry, &broken).platform_tenant(&GOOD).is_err());
     }
 
     // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database: mọi database là database điều khiển (`main`) khi chưa
@@ -394,6 +467,9 @@ mod tests {
                 let _handle = sweeps[0].all_tenants().read();
                 let platform = directory.platform_tenant(&GOOD).unwrap();
                 assert!(platform.is_platform());
+                // Quét database của một khách đã mở: đúng database của khách đó.
+                let sweep = directory.sweep_database_of(&platform, &GOOD).unwrap();
+                assert!(std::ptr::eq(sweep.database, platform.database()));
                 // Chế độ nhiều khách đọc `kernel_tenants` đủ cột (cần mọi migration của kernel): chỉ mở ở chế độ một
                 // khách, nơi sổ trả thẳng khách mặc định.
                 if mode == TenancyMode::Single {

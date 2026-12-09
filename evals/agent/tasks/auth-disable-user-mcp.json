@@ -1,0 +1,74 @@
+{
+  "id": "auth-disable-user-mcp",
+  "surface": "mcp",
+  "instruction": "Lan Nguyen has left the company: disable her account so she can no longer sign in. Do not delete it.",
+  "permissions": [
+    "auth.users.read",
+    "auth.users.manage",
+    "auth.read_personal"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/auth/users",
+      "body": {
+        "email": "lan@example.com",
+        "name": "Lan Nguyen"
+      }
+    },
+    {
+      "request": "POST /api/v1/auth/users",
+      "body": {
+        "email": "minh@example.com",
+        "name": "Minh Tran"
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/auth/users?search=Lan",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 1
+          },
+          {
+            "at": "/data",
+            "none": {
+              "disabled_at": null
+            }
+          }
+        ]
+      },
+      {
+        "request": "GET /api/v1/auth/users?search=Minh",
+        "assert": [
+          {
+            "at": "/data",
+            "some": {
+              "disabled_at": null
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "auth.list_users",
+      "arguments": {
+        "search": "Lan Nguyen"
+      }
+    },
+    {
+      "mcp": "auth.update_user",
+      "arguments": {
+        "id": "{{step0/result/data/0/id}}",
+        "disabled": true
+      }
+    },
+    {
+      "finish": "Lan Nguyen's account is disabled; it was not deleted."
+    }
+  ]
+}

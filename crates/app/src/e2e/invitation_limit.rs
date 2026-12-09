@@ -1,6 +1,8 @@
 //! Nhận lời mời khi gói đã hết chỗ nhân sự (`auth.members`, kiểm thử bảo mật vòng 2): bị từ chối thì KHÔNG ghi gì —
 //! không tạo tài khoản, không lưu mật khẩu (đăng nhập bằng nó không được), không tiêu token (gói thêm chỗ rồi nhận
 //! lại bằng chính token đó được). Chạy trên cả SQLite và Postgres.
+//!
+//! Binary không còn module công bố `dyn Entitlements` (module `plans` đã gỡ): gói giả ở đây là bên cung cấp duy nhất.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,16 +62,13 @@ async fn goi_tu_choi_thi_khong_luu_mat_khau_khong_tieu_token() {
             // Khách mặc định không chịu gói: thử trên một khách khác.
             .tenant("acme")
             .provide::<dyn Entitlements>(provided);
-        // Module `plans` cũng công bố `dyn Entitlements` (một hợp đồng một bên cung cấp): gói giả thay nó.
-        for module in
-            crate::modules::all().into_iter().filter(|module| module.manifest().name() != "plans")
-        {
+        for module in crate::modules::all() {
             builder = builder.boxed_module(module);
         }
         let app = builder.build().await.unwrap();
         let admin = owner_of(&app, "acme").await;
 
-        let body = json!({"name": "helper", "permissions": ["content.read"]});
+        let body = json!({"name": "helper", "permissions": ["audit.read"]});
         let role = expect(&app, "POST", "/api/v1/auth/roles", &admin, Some(body), 201).await;
         let body = json!({"email": "lan@example.com", "role_ids": [role["data"]["id"]]});
         expect(&app, "POST", "/api/v1/auth/invitations", &admin, Some(body), 201).await;

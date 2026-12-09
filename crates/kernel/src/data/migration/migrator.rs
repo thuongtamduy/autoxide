@@ -281,7 +281,7 @@ impl Migrator {
             })?;
             for entry in pending {
                 entry
-                    .run(set.module, &table, database, &context, Direction::Up)
+                    .run(set, &table, database, &context, Direction::Up)
                     .await
                     .map_err(|error| failure(set.module, "cannot apply migrations", &error))?;
                 done.push(MigrationState {
@@ -322,7 +322,7 @@ impl Migrator {
         let mut reverted = Vec::new();
         for entry in reverting {
             entry
-                .run(set.module, &table, database, &context, Direction::Down)
+                .run(set, &table, database, &context, Direction::Down)
                 .await
                 .map_err(|error| failure(set.module, "cannot revert migrations", &error))?;
             reverted.push(MigrationState {
@@ -394,7 +394,7 @@ impl Entry {
     /// transaction (it opens its own), recording the history after it finishes.
     pub(super) async fn run(
         &self,
-        module: &'static str,
+        set: &ModuleMigrations,
         table: &str,
         database: &Database,
         context: &UpgradeContext,
@@ -419,9 +419,11 @@ impl Entry {
                 Ok(transaction.commit().await?)
             }
             Entry::Upgrade(upgrade) => {
+                let module = set.module;
+                let context = context.of_module(module, set.cross_tenant.clone());
                 let outcome = match direction {
-                    Direction::Up => upgrade.up(&context.of_module(module)).await,
-                    Direction::Down => upgrade.down(&context.of_module(module)).await,
+                    Direction::Up => upgrade.up(&context).await,
+                    Direction::Down => upgrade.down(&context).await,
                 };
                 outcome.map_err(|error| {
                     Error::internal(format!(

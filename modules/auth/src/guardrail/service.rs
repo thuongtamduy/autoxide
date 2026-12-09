@@ -12,7 +12,7 @@ use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscriptio
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::PermissionCatalog;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, TenancyMode};
+use autoxide_kernel::unstable::tenancy::{TenancyMode, TenantDirectory};
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;
@@ -51,7 +51,7 @@ fn names(stored: &str) -> Vec<String> {
 type Allowed = Option<Arc<BTreeSet<String>>>;
 
 pub(crate) struct GuardrailService {
-    databases: DatabaseRegistry,
+    tenants: TenantDirectory,
     // Rào nằm ở database nền tảng, mỗi dòng mang khách BỊ rào (`tenant_id`), không phải khách đọc: đọc chuỗi tổ
     // tiên, rào bên gọi đã đặt cho khách con, xoá rào của khách đã xoá đều quét nhiều khách — handle "mọi khách".
     control: ControlPlane,
@@ -63,17 +63,17 @@ pub(crate) struct GuardrailService {
 
 impl GuardrailService {
     pub(crate) fn new(
-        databases: DatabaseRegistry,
+        tenants: TenantDirectory,
         control: ControlPlane,
         catalog: PermissionCatalog,
         outbox: Outbox,
     ) -> Self {
-        GuardrailService { databases, control, catalog, outbox, cache: Mutex::default() }
+        GuardrailService { tenants, control, catalog, outbox, cache: Mutex::default() }
     }
 
     /// Handle quét rào của mọi khách (database nền tảng, nơi lưu rào).
-    fn rails(&self) -> autoxide_kernel::db::AllTenants<'_> {
-        self.control.all_tenants("guardrails are kept for child tenants")
+    fn rails(&self) -> Result<autoxide_kernel::db::AllTenants<'_>, Error> {
+        self.control.sweep_all_tenants(&crate::cross_tenant::GUARDRAILS)
     }
 
     /// Thu `principal` về trong rào của khách nó đang làm việc.
@@ -85,7 +85,7 @@ impl GuardrailService {
     /// Permission tối đa của khách `tenant` (giao mọi rào trên đường từ gốc); `None`: không rào.
     pub(crate) async fn allowed(&self, tenant: TenantId) -> Result<Allowed, Error> {
         // Một khách thì không có khách con: không truy vấn gì.
-        if self.databases.mode() == TenancyMode::Single {
+        if self.tenants.tenancy_mode() == TenancyMode::Single {
             return Ok(None);
         }
         let ttl = Duration::from_secs(CACHE_SECONDS);
@@ -106,7 +106,7 @@ impl GuardrailService {
 
     /// Mọi rào áp cho khách `tenant`: đặt cho chính nó hay cho một khách cấp trên của nó.
     async fn rails_over(&self, tenant: TenantId) -> Result<Vec<GuardrailRow>, Error> {
-        let read = self.rails().read();
+        let read = self.rails()?.read();
         self.rails_over_in(&read, tenant).await
     }
 
@@ -122,7 +122,7 @@ impl GuardrailService {
     {
         let mut chain = vec![TenantKey::new(tenant)];
         chain.extend(
-            self.databases.tenant_ancestors(tenant).await?.iter().map(|t| TenantKey::new(*t)),
+            self.tenants.tenant_ancestors(tenant).await?.iter().map(|t| TenantKey::new(*t)),
         );
         handle
             .find::<GuardrailRow>()
@@ -136,7 +136,7 @@ impl GuardrailService {
     /// cho tổ tiên của nó), giữ nguyên khách đặt rào. Không có bước này, khách mới tách ra làm
     /// khách gốc sẽ thoát mọi rào. Chạy lại được: cặp đã có thì giữ nguyên.
     pub(crate) async fn carry_on_split(&self, source: Uuid, target: Uuid) -> Result<(), Error> {
-        let transaction = self.rails().begin_write().await?;
+        let transaction = self.rails()?.begin_write().await?;
         self.carry_on_split_in(&transaction, source, target).await?;
         transaction.commit().await
     }
@@ -178,14 +178,14 @@ impl GuardrailService {
         {
             return Err(not_a_child(child));
         }
-        let ancestors = self.databases.tenant_ancestors(TenantId::from_uuid(child)).await?;
+        let ancestors = self.tenants.tenant_ancestors(TenantId::from_uuid(child)).await?;
         if ancestors.contains(&caller.tenant_id()) {
             return Ok(());
         }
         // Khách đã đặt rào luôn sửa / gỡ được rào của mình, kể cả khi khách bị rào đã tách ra khỏi
         // nhánh của nó (rào được chép theo khi tách, xem `carry_on_split`).
         let own = self
-            .rails()
+            .rails()?
             .read()
             .find::<GuardrailRow>()
             .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
@@ -230,7 +230,7 @@ impl GuardrailService {
             updated_at: now,
         };
         // Đặt lại cùng cặp (khách con, khách đặt) thì thay, không thêm dòng.
-        let transaction = self.rails().begin_write().await?;
+        let transaction = self.rails()?.begin_write().await?;
         transaction
             .insert(row)
             .on_conflict_update(
@@ -269,7 +269,7 @@ impl GuardrailService {
         child: Uuid,
     ) -> Result<(), Error> {
         self.require_parent_of(caller, child).await?;
-        let transaction = self.rails().begin_write().await?;
+        let transaction = self.rails()?.begin_write().await?;
         let deleted = transaction
             .delete::<GuardrailRow>()
             .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
@@ -298,7 +298,7 @@ impl GuardrailService {
     ) -> Result<Page<GuardrailView>, Error> {
         caller.require(&GUARDRAILS_MANAGE)?;
         let page = self
-            .rails()
+            .rails()?
             .read()
             .find::<GuardrailRow>()
             .filter(GuardrailRow::SET_BY_TENANT_ID.eq(caller.tenant_id().as_uuid()))
@@ -438,7 +438,7 @@ impl EventHandler for ForgetDeletedTenant {
         let Some(service) = &self.0 else {
             return Err(Error::internal("guardrails are not started yet"));
         };
-        let transaction = service.rails().begin_write().await?;
+        let transaction = service.rails()?.begin_write().await?;
         transaction
             .delete::<GuardrailRow>()
             .filter(

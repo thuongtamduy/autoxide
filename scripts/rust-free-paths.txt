@@ -20,11 +20,6 @@ sdk/python/*
 changelog.d/*
 docs/DECISIONS.md
 
-# Lộ trình, đặc tả bước, nghiên cứu: tài liệu nội bộ, không crate nào đọc.
-docs/ROADMAP.md
-docs/steps/*
-docs/research/*
-
 # Tài liệu ở gốc repo. CHANGELOG.md KHÔNG có ở đây: kernel nhúng nó (`include_str!`, "what's new").
 # Cặp tiếng Anh / tiếng Việt và file bắt buộc do `cargo xtask check` (lint) kiểm.
 README.md
@@ -63,7 +58,7 @@ docs/*.md
 .github/dependabot.yml
 # Danh sách người duy trì: GitHub và scripts/check-dco.sh đọc.
 .github/CODEOWNERS
-# Image gitleaks ghim theo digest: gate bước 6 (vẫn chạy) đọc, không phải Rust.
+# Image gitleaks ghim theo digest: gate (bước secret scan, vẫn chạy) đọc, không phải Rust.
 .github/gitleaks/Dockerfile
 
 # Cấu hình devcontainer / Codespaces: máy đọc, không phải Rust.

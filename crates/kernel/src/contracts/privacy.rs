@@ -9,9 +9,13 @@
 //!   receiver must tolerate receiving it again.
 
 mod fields;
+mod processors;
 
 pub(crate) use fields::SENSITIVE_DATA_READ;
 pub use fields::{MASK, SensitiveReads, mask_email, mask_phone, mask_text, mask_url};
+pub use processors::{
+    DataProcessorRegistry, DataProcessors, Processor, ProcessorService, data_kind,
+};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
@@ -191,7 +195,7 @@ pub enum Keep {
 pub struct RetentionPolicy {
     /// `<module>.<kind>`, e.g. `auth.sessions`.
     pub name: &'static str,
-    /// English description for API readers (`GET /api/v1/compliance/retention`).
+    /// English description for API readers (of a retention register).
     pub description: &'static str,
     pub category: DataCategory,
     pub keep: Keep,

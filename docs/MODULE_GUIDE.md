@@ -130,7 +130,7 @@ The crate's `Cargo.toml` lists dependencies as `<library>.workspace = true`, wit
 implementation), `api.rs` (the contract for other modules), `config.rs`, `permissions.rs`,
 `events.rs`, `entity.rs`, `migration/`, `service.rs`, `http.rs`, `tools.rs` and `tests.rs`.
 When the module passes about 5,000 lines, group the service code by feature instead, one
-folder per feature (`session/`, `user/` in `auth`; `entries/`, `publishing/` in `content`),
+folder per feature (`session/`, `user/`, `oauth/`, `scim/` in `auth`),
 and keep `lib.rs`, `api.rs`, `config.rs`, `permissions.rs`, `events.rs`, `entity/`,
 `migration/`, `http/` and `tools.rs` at the top, so every module reads the same way. Tests
 longer than about 1,000 lines go in a `tests/` folder, one file per feature.
@@ -284,7 +284,7 @@ let leaks = autoxide_testkit::leak_check(&app, "admin-b", marker, &[("id", id)])
 assert_eq!(leaks, Vec::<String>::new());
 ```
 
-`cursor_leak_check` does the same with pagination cursors. See `modules/comments/src/http/tests.rs`.
+`cursor_leak_check` does the same with pagination cursors. See `modules/notes/src/tenancy_tests.rs`.
 
 ### Data of organization units
 
@@ -387,8 +387,7 @@ contributes (`PaymentGateway`, `PayoutGateway`, `BankFeed`, `SmsSender`, `ZnsSen
 `WebPushSender`, `MobilePushSender`, `EInvoiceProvider`, `IdentityVerifier`, `Mailer`). A call for a
 sandbox never reaches the partner: it gets a fixed simulated result (references start with
 `SANDBOX-`, eKYC sessions with `sandbox:`; the wrapper decides by the tenant, never by the reference) and is listed in the sandbox message box. Do not branch on `TenantContext::is_sandbox()`
-in business code; a partner contract that your module defines itself (like the carriers of
-`shipping`) must swap in its simulated implementation for a sandbox in one place.
+in business code; a partner contract that your module defines itself (a carrier contract, for example) must swap in its simulated implementation for a sandbox in one place.
 
 **Copy your configuration** with a `SandboxCopy` contributed in `start`. The kernel calls it once, in
 registration order, while the sandbox is created and before anyone can enter it:
@@ -481,8 +480,8 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `autoxide_kernel::unstable::search` on a lower-cased column. A `GET` that returns an `ETag`
   answers `304` to a matching `If-None-Match` without extra code.
 - Stored content is read with `Storage::get_range` for byte ranges, and a module lists
-  only its own keys with `Storage::keys_with_prefix("<name>/")`. The `media` module is
-  the full example of these (`modules/media`).
+  only its own keys with `Storage::keys_with_prefix("<name>/")`. The `files` module is
+  the example of these (`modules/files`).
 - Document every handler: a `///` line (the summary), the required permission, and a
   `description` for every response with the error `code`s. Doc comments on handlers and
   schema types are English, written for API callers.
@@ -569,7 +568,7 @@ REST — the payload goes to everyone with that permission in the tenant. Events
 streamed unless declared.
 
 **Report figures.** An event that carries a business figure (an amount sold, a count of documents) can feed the
-reports of the whole customer tree (`/api/v1/reporting`, also from tenants on other databases): return a
+reports of a whole customer tree (built by a reporting module of yours, also from tenants on other databases): return a
 `FactSource` from `UnstableManifest::facts` — the event (one of your own), the kinds it produces
 (`FactKind::new("notes.created_count", "…", Measure::Quantity, &[])`) and a pure function that turns the event
 into `Fact`s (helpers `org_field`, `money_field`). Facts never hold personal data: no names, emails or user ids.
@@ -601,7 +600,7 @@ Tool::new("create_note", "Create a note.", move |principal: Principal, input: Cr
 Mark tools that only read with `.read_only()` and tools that destroy data with
 `.destructive()`. Mark `.idempotent()` a write that changes nothing more when called again with the same
 arguments (setting a value, deleting a record), and `.open_world()` a tool that reaches people or systems
-outside the server (sends a mail or message, calls a payment, shipping or AI provider). The title shown by
+outside the server (sends a mail or message, calls a payment, shipping or other provider). The title shown by
 clients comes from the name (`create_note` → `Create note`); set another with `.titled("…")`. Use
 `PageInput` for list tools.
 
@@ -656,7 +655,7 @@ services work the same way: `dyn Mailer` (send mail; module `mail`) and `dyn Sto
 
 ### Records other modules attach things to
 
-Modules such as `comments` attach data to records of other modules without depending on them
+A module (a comments module, for example) attaches data to records of other modules without depending on them
 (`autoxide_kernel::unstable::resource`):
 
 - `context.resource_type("shop.item", resolver)` in `Module::start` lets others ask whether an
@@ -686,8 +685,8 @@ A module that keeps data about users takes part in data export and account delet
   rows when it arrives (`privacy::deleted_user(event)` gives the id). It may arrive twice;
 - declare how long each kind of personal data is kept in `Manifest::retention` (a list of
   `privacy::RetentionPolicy` — name `<module>.<kind>`, `DataCategory`, `Keep::Days(n)` /
-  `UntilDeleted` / `Forever`, and the setting that sets it), read from the module's settings. The
-  `compliance` module lists them at `GET /api/v1/compliance/retention` against the legal limits.
+  `UntilDeleted` / `Forever`, and the setting that sets it), read from the module's settings. Check each period against the legal
+  limits that apply to that data.
 
 ### Money and balances
 
@@ -743,32 +742,26 @@ databases.
 - **Never update or delete a transaction.** Correct a mistake with a new, reversing
   transaction (`amount.checked_neg()`) that points to the one it reverses; balances are
   then always explained by the history.
-- **Accounting goes through the ledger, not your own balance table.** What a sale, a fee or a
-  payout means in the books (receivable, revenue, VAT, what is owed to a seller) is posted with
-  `dyn autoxide_ledger::api::Ledger::post` (or `settle` for money flows), with a stable
-  `reference`. An entry in a foreign currency is converted with the rate of its day; pass the
-  rate you showed the customer with `NewEntry::exchange_rate`. Read rates with
-  `Ledger::exchange_rate` — never keep your own rate table. Your own balance table is only for
-  things that are not accounting (stock, points, quotas). See [MONEY.md](MONEY.md).
+- **Accounting is append-only.** What a sale, a fee or a payout means in the books (receivable, revenue, VAT,
+  what is owed to a seller) is posted as entries that are never changed, each with a stable `reference`; an entry in
+  a foreign currency keeps the rate of its day. The core ships no ledger: a module of yours keeps the books, and
+  money itself always goes through licensed partners.
 - **Numbers without gaps** (invoice, order or receipt numbers) come from
   `autoxide_kernel::unstable::numbering::next(&transaction, tenant, scope)` inside the transaction that
   writes the record: a rollback does not use up the number.
-- **Printed documents** (delivery notes, goods receipts, receipts) are documents of the
-  `invoices` module: create them with `dyn Invoices::create_document` and print them with
-  `Invoices::render` (HTML from the tenant's template, or PDF). Templates a tenant writes for
-  anything else (mails, notifications) go through `autoxide_kernel::unstable::template::TemplateEngine`
+- **Templates a tenant writes** (printed documents, mails, notifications) go through `autoxide_kernel::unstable::template::TemplateEngine`
   (`context.require::<TemplateEngine>()`): declare a `TemplateSchema`, call `validate` on save
   and `render` to print — never another template language.
 
 ### Features and limits (plans)
 
-A tenant's plan (module `plans`, see `docs/PLANS.md`) decides which modules it may use, which
+A tenant's plan (from a plans module of yours: the core ships none) decides which modules it may use, which
 features are on and how much it may use. The kernel enforces the module part by itself: when the
 plan does not include your module, its endpoints answer `403 module_not_enabled`, its MCP tools are
 hidden, its jobs wait and its event handlers are skipped; a suspended or canceled subscription
 makes writes answer `403 tenant_read_only`. A module that must never be turned off by a plan (a
 foundation such as sign-in or files) returns `true` from `Manifest::always_enabled`. With no plan
-(or no `plans` module) nothing changes.
+(or no plans module) nothing changes.
 
 Features and limits are yours to declare and check, through the handle every module receives:
 
@@ -864,7 +857,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 - Work an operator runs by hand now and then (rebuild derived data after a setting
   changed, a one-off clean-up) is a task in `StartContext::task`: a `Task` with its
   `TaskArgument`s and a `TaskRun`, run with `autoxide task <module>.<task> name=value`. It
-  calls the service, like REST does. See `modules/media/src/images/refresh.rs`.
+  calls the service, like REST does. See `modules/address/src/import.rs`.
 
 ### 9a. What the module shows in interfaces
 
@@ -998,9 +991,6 @@ route through `routes!`, no database access in handlers and tools, translated er
 prefix, no foreign key to another module, `tenant_id` first in every index — is checked by tests
 of the test kit (`schema_ownership_violations`, `schema_tenancy_violations`, `leak_check`): keep
 them, and run your tests on both databases.
-
-A module written against 0.21 moves to the 1.0 contract with `cargo autoxide upgrade [<dir>]`, which makes the
-mechanical changes and lists the rest; [`docs/UPGRADING-1.0.md`](UPGRADING-1.0.md) explains every step.
 
 ## Stability of the module contract
 

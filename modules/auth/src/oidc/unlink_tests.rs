@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -28,7 +27,10 @@ fn service(services: &Services) -> OidcService {
         sessions: services.sessions.clone(),
         outbox: Outbox::standalone("auth", crate::events::all()),
         secrets,
-        databases: DatabaseRegistry::single(services.database.clone()),
+        tenants: autoxide_testkit::tenant_directory(
+            &services.database,
+            &crate::testing::manifest(),
+        ),
         orgs: None,
         entitlements: Default::default(),
         self_registration: false,

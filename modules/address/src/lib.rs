@@ -4,6 +4,7 @@
 //! kiểm địa chỉ cho module khác qua [`api::AdministrativeUnits`].
 
 pub mod api;
+mod cross_tenant;
 mod entity;
 mod events;
 mod http;
@@ -44,13 +45,14 @@ impl Module for AddressModule {
         .control_plane_tables(["address_dataset", "address_unit"])
         .records([RecordInfo::of::<entity::Dataset>(), RecordInfo::of::<entity::Unit>()])
         .events(events::all())
+        .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let service = Arc::new(AddressService {
             control: context.kernel()?,
-            databases: context.kernel()?,
+            tenants: context.kernel()?,
             outbox: context.kernel()?,
         });
         context.routes(http::routes(service.clone()))?;

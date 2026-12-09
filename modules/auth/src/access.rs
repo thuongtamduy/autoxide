@@ -18,7 +18,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::Authenticator;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, TenantHint, ensure_serving};
+use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantHint, ensure_serving};
 
 use crate::api_key::{self, ApiKeyService};
 use crate::role::RoleService;
@@ -45,7 +45,7 @@ pub(crate) struct RequestAuthenticator {
     pub roles: Arc<RoleService>,
     pub api_keys: Arc<ApiKeyService>,
     /// Sổ database: tìm khách của credential.
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
     /// Uỷ quyền theo cây khách hàng: vào khách con.
     pub delegations: Arc<crate::delegation::DelegationService>,
     /// Quyền vào hỗ trợ của nhân sự nền tảng.
@@ -208,11 +208,13 @@ impl RequestAuthenticator {
     /// nào tồn tại). Tạm khoá / bảo trì → `tenant_suspended` / `tenant_maintenance` như mọi
     /// request tới khách đó: client giữ credential và thử lại, thay vì tưởng credential hỏng.
     async fn tenant(&self, id: TenantId, invalid: fn() -> Error) -> Result<TenantContext, Error> {
-        let tenant = match self.databases.tenant(id).await {
-            Ok(tenant) => tenant,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Err(invalid()),
-            Err(error) => return Err(error),
-        };
+        let tenant =
+            match self.tenants.open_other_tenant(id, &crate::cross_tenant::CREDENTIAL_TENANT).await
+            {
+                Ok(tenant) => tenant,
+                Err(error) if error.kind() == ErrorKind::NotFound => return Err(invalid()),
+                Err(error) => return Err(error),
+            };
         ensure_serving(&tenant)?;
         Ok(tenant)
     }
@@ -227,10 +229,8 @@ impl RequestAuthenticator {
         user_id: uuid::Uuid,
         facts: Option<&RequestFacts>,
     ) -> Result<Option<Principal>, Error> {
-        let found = match facts {
-            Some(facts) => self.roles.user_principal_at(tenant, user_id, facts).await?,
-            None => self.roles.user_principal(tenant, user_id).await?,
-        };
+        // Bản vừa commit: tài khoản bị khoá hay hạ quyền ngay trước lần chạy phải có hiệu lực ở chính lần chạy đó.
+        let found = self.roles.latest_user_principal(tenant, user_id, facts).await?;
         let principal = found.and_then(|(user, principal)| {
             (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
                 .then_some(principal)

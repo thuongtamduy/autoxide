@@ -82,12 +82,11 @@ pub const STARTUP_TASKS: Setting = Setting::new(
     "AUTOXIDE_STARTUP_TASKS",
     "Maintenance tasks `autoxide serve` runs on start, after the migrations and the first \
      administrator: comma-separated `<module>.<task>` names, run without arguments (see \
-     `autoxide task`). Each must be safe to run again: e.g. \
-     `address.import,tax.import_pack,promotions.load_legal_data` loads the reference data shipped \
-     with the server and changes nothing the second time. Empty: none.",
+     `autoxide task`). Each must be safe to run again: e.g. `address.import` loads the reference \
+     data shipped with the server and changes nothing the second time. Empty: none.",
 )
 .stable()
-.with_example("address.import,tax.import_pack,promotions.load_legal_data");
+.with_example("address.import");
 
 pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
     "AUTOXIDE_UNCHECKED_PLACEMENTS",
@@ -549,7 +548,7 @@ mod tests {
         let config = read(&[
             ("AUTOXIDE_MIGRATE_ON_START", "true"),
             ("AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL", " admin@example.com "),
-            ("AUTOXIDE_STARTUP_TASKS", "address.import, tax.import_pack,,"),
+            ("AUTOXIDE_STARTUP_TASKS", "address.import, audit.verify_anchors,,"),
         ])
         .unwrap();
 
@@ -557,7 +556,7 @@ mod tests {
         let admin = config.admin.unwrap();
         assert_eq!(admin.email, "admin@example.com");
         assert!(matches!(admin.password, PasswordSource::Generate));
-        assert_eq!(config.tasks, ["address.import", "tax.import_pack"]);
+        assert_eq!(config.tasks, ["address.import", "audit.verify_anchors"]);
     }
 
     #[test]

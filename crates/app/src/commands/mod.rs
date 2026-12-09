@@ -1,6 +1,5 @@
 //! Mỗi lệnh của CLI một file. Hàm `run` của lệnh trả mã thoát của tiến trình.
 
-pub mod ai;
 pub mod backup;
 mod backup_checks;
 mod backup_format;

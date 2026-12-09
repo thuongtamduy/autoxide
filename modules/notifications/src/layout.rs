@@ -13,8 +13,6 @@ use autoxide_kernel::error::Error;
 
 /// Chỗ giữ chỗ nội dung trong khung (chỉ chữ và số: MJML giữ nguyên).
 const BODY_SLOT: &str = "AUTOXIDEBODYSLOT7F3A";
-/// Chỗ giữ chỗ chân thư huỷ nhận (tin quảng cáo).
-const FOOTER_SLOT: &str = "AUTOXIDEFOOTERSLOT7F3A";
 
 /// Thương hiệu đã kiểm, dùng cho khung.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +21,7 @@ pub(crate) struct Brand {
     pub logo_url: Option<String>,
     pub primary_color: String,
     pub background_color: String,
-    /// Dòng chân thư: chữ của khách, rồi tên và địa chỉ chủ sở hữu (hồ sơ pháp lý của `compliance`).
+    /// Dòng chân thư của khách.
     pub footer_lines: Vec<String>,
 }
 
@@ -73,14 +71,8 @@ pub(crate) fn text_to_html(text: &str) -> String {
         .join("\n")
 }
 
-/// Mail HTML hoàn chỉnh: khung MJML có thương hiệu, nội dung `body_html`, chân thư huỷ nhận
-/// `footer_html` (tin quảng cáo; khung tự chèn, mẫu không gỡ được).
-pub(crate) fn mail_html(
-    brand: &Brand,
-    subject: &str,
-    body_html: &str,
-    footer_html: Option<&str>,
-) -> Result<String, Error> {
+/// Mail HTML hoàn chỉnh: khung MJML có thương hiệu, nội dung `body_html`.
+pub(crate) fn mail_html(brand: &Brand, subject: &str, body_html: &str) -> Result<String, Error> {
     let primary = if valid_color(&brand.primary_color) {
         brand.primary_color.as_str()
     } else {
@@ -105,7 +97,6 @@ pub(crate) fn mail_html(
     };
     let footer_lines: String =
         brand.footer_lines.iter().map(|line| format!("<p>{}</p>", escape(line))).collect();
-    let footer_slot = if footer_html.is_some() { FOOTER_SLOT } else { "" };
     let source = format!(
         r##"<mjml lang="en">
   <mj-head>
@@ -126,7 +117,7 @@ pub(crate) fn mail_html(
     </mj-section>
     <mj-section padding="8px 16px 24px">
       <mj-column>
-        <mj-text font-size="12px" color="#57606a">{footer_lines}{footer_slot}</mj-text>
+        <mj-text font-size="12px" color="#57606a">{footer_lines}</mj-text>
       </mj-column>
     </mj-section>
   </mj-body>
@@ -145,11 +136,7 @@ pub(crate) fn mail_html(
         .element
         .render(&options)
         .map_err(|error| Error::internal(format!("the mail layout does not render: {error:?}")))?;
-    let html = html.replacen(BODY_SLOT, body_html, 1);
-    Ok(match footer_html {
-        Some(footer) => html.replacen(FOOTER_SLOT, footer, 1),
-        None => html,
-    })
+    Ok(html.replacen(BODY_SLOT, body_html, 1))
 }
 
 #[cfg(test)]
@@ -165,16 +152,13 @@ mod tests {
             background_color: "bad".to_owned(),
             footer_lines: vec!["Shop A Co., 1 Street".to_owned()],
         };
-        let html =
-            mail_html(&brand, "Hi", "<p>Body &amp; more</p>", Some("<a href=\"u\">Stop</a>"))
-                .unwrap();
+        let html = mail_html(&brand, "Hi", "<p>Body &amp; more</p>").unwrap();
         assert!(html.contains("<p>Body &amp; more</p>"), "{html}");
-        assert!(html.contains("<a href=\"u\">Stop</a>"));
         assert!(html.contains("#ff0000"));
         assert!(html.contains(DEFAULT_BACKGROUND));
         assert!(html.contains("logo.png?a=1&amp;b=2"));
         assert!(html.contains("Shop A Co., 1 Street"));
-        assert!(!html.contains(BODY_SLOT) && !html.contains(FOOTER_SLOT));
+        assert!(!html.contains(BODY_SLOT));
         assert!(!html.contains("fonts.googleapis"));
         // Bản HTML từ chữ thuần thoát mọi thẻ.
         assert_eq!(text_to_html("a <b>\nc\n\nd"), "<p>a &lt;b&gt;<br>c</p>\n<p>d</p>");

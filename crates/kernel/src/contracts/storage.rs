@@ -92,6 +92,39 @@ impl ObjectInfo {
     }
 }
 
+/// One page of keys from [`Storage::list_keys`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KeyPage {
+    /// Keys of the page, in name order.
+    pub keys: Vec<String>,
+    /// Pass it as `after` to get the next page; `None`: this was the last page.
+    pub next: Option<String>,
+}
+
+impl KeyPage {
+    pub fn new(keys: Vec<String>, next: Option<String>) -> Self {
+        KeyPage { keys, next }
+    }
+}
+
+/// Where a storage keeps the files, without any secret: what the register of data processors shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StoragePlace {
+    /// The server's own disk: no party outside the installation receives the files.
+    Disk,
+    /// A storage service outside the installation.
+    Service {
+        /// Who keeps the files: `Amazon S3`, or the host name of an S3-compatible service.
+        name: String,
+        /// Region of the bucket, if any.
+        region: Option<String>,
+        /// Country of the service (ISO 3166-1 alpha-2); `None`: not known.
+        country: Option<String>,
+    },
+}
+
 /// The program's file storage. The key (`key`) is a relative path made of letters, digits,
 /// `-`, `_`, `.` and `/` (e.g. `notes/0193…`); a module should put its own module name at the start.
 #[async_trait::async_trait]
@@ -108,6 +141,12 @@ pub trait Storage: Send + Sync {
 
     /// Keys of all stored files, in name order (used for backup).
     async fn keys(&self) -> Result<Vec<String>, Error>;
+
+    /// Where the files are kept (the server's disk, or a service with its region and country), without secrets;
+    /// `None` (the default): not known.
+    fn place(&self) -> Option<StoragePlace> {
+        None
+    }
 
     /// The byte range `range` (`start..end`, `end` excluded) of the file at `key`, or `None` if
     /// there is no file. The `size` of the result is the number of bytes of the range. The caller guarantees
@@ -132,6 +171,33 @@ pub trait Storage: Send + Sync {
         let mut keys = self.keys().await?;
         keys.retain(|key| key.starts_with(prefix));
         Ok(keys)
+    }
+
+    /// One page of the keys starting with `prefix`, in name order, strictly after the key `after` (`None`: from
+    /// the start), at most `limit` keys (at least 1) — like S3 `ListObjectsV2` with a continuation token. Walk a
+    /// large store with it instead of [`keys`](Self::keys) / [`keys_with_prefix`](Self::keys_with_prefix), which
+    /// hold every key in memory: keep calling with `after` set to [`KeyPage::next`] until it is `None`.
+    ///
+    /// A page may hold fewer than `limit` keys, even none, while `next` is still `Some` (a wrapper dropped some
+    /// keys of the page): stop only when `next` is `None`.
+    ///
+    /// The default implementation lists every key with `keys_with_prefix` and cuts the page out of it — correct
+    /// but not bounded in memory; storages that can list in pages (disk, S3) should override it.
+    async fn list_keys(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, Error> {
+        let limit = limit.max(1);
+        let mut keys = self.keys_with_prefix(prefix).await?;
+        if let Some(after) = after {
+            keys.retain(|key| key.as_str() > after);
+        }
+        let more = keys.len() > limit;
+        keys.truncate(limit);
+        let next = if more { keys.last().cloned() } else { None };
+        Ok(KeyPage::new(keys, next))
     }
 
     /// Link for the client to upload a file directly to `key` (step 40 P4), expiring after `ttl`, signed with
@@ -265,6 +331,23 @@ impl Storage for TenantStorage {
         Ok(self.strip(keys))
     }
 
+    async fn list_keys(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, Error> {
+        let after = after.map(|after| format!("{}{after}", self.prefix));
+        let page = self
+            .inner
+            .list_keys(&format!("{}{prefix}", self.prefix), after.as_deref(), limit)
+            .await?;
+        // `next` là khoá cuối của trang gốc (kể cả khoá `strip` bỏ đi): đi tiếp từ đó, không dừng sớm.
+        let next =
+            page.next.map(|next| next.strip_prefix(&self.prefix).unwrap_or(&next).to_owned());
+        Ok(KeyPage::new(self.strip(page.keys), next))
+    }
+
     async fn presign_upload(
         &self,
         key: &str,
@@ -305,6 +388,10 @@ pub struct S3Location {
     pub endpoint: Option<String>,
     pub access_key_id: Option<String>,
     pub secret_access_key: Option<String>,
+    /// Country of the service (ISO 3166-1 alpha-2), for the register of data processors; `None`: Amazon S3 counts
+    /// as `US` (a US company), another service as not known.
+    #[serde(default)]
+    pub country: Option<String>,
 }
 
 impl S3Location {
@@ -317,7 +404,15 @@ impl S3Location {
             endpoint: None,
             access_key_id: None,
             secret_access_key: None,
+            country: None,
         }
+    }
+
+    /// Sets [`country`](Self::country).
+    #[must_use]
+    pub fn country(mut self, country: Option<String>) -> Self {
+        self.country = country;
+        self
     }
 
     /// Sets [`prefix`](Self::prefix).
@@ -359,6 +454,7 @@ impl std::fmt::Debug for S3Location {
             .field("endpoint", &self.endpoint)
             .field("access_key_id", &self.access_key_id.as_ref().map(|_| "***"))
             .field("secret_access_key", &self.secret_access_key.as_ref().map(|_| "***"))
+            .field("country", &self.country)
             .finish()
     }
 }
@@ -437,6 +533,16 @@ impl StorageLocation {
                         "give both the access key and its secret, or neither",
                     ));
                 }
+                let country = text(s3.country).map(|code| code.to_ascii_uppercase());
+                if country.as_deref().is_some_and(|code| {
+                    code.len() != 2 || !code.bytes().all(|b| b.is_ascii_uppercase())
+                }) {
+                    problems.push(FieldError::new(
+                        "s3_country",
+                        "invalid",
+                        "must be a two-letter ISO 3166-1 country code, e.g. `VN`",
+                    ));
+                }
                 StorageLocation::S3(S3Location {
                     bucket,
                     prefix: prefix.filter(|prefix| !prefix.is_empty()),
@@ -444,6 +550,7 @@ impl StorageLocation {
                     endpoint,
                     access_key_id,
                     secret_access_key,
+                    country,
                 })
             }
         };
@@ -519,6 +626,7 @@ mod tests {
                 endpoint: Some("http://127.0.0.1:9000/".to_owned()),
                 access_key_id: key.map(str::to_owned),
                 secret_access_key: secret.map(str::to_owned),
+                country: Some(" vn ".to_owned()),
             })
         };
         let StorageLocation::S3(ok) =
@@ -528,6 +636,7 @@ mod tests {
         };
         assert_eq!(ok.bucket, "files");
         assert_eq!(ok.prefix.as_deref(), Some("tenants-eu"));
+        assert_eq!(ok.country.as_deref(), Some("VN"));
         assert_eq!(ok.endpoint.as_deref(), Some("http://127.0.0.1:9000"));
         assert!(!format!("{ok:?}").contains("TOPSECRET"), "{ok:?}");
 

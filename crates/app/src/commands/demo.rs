@@ -30,7 +30,7 @@ const DEMO_DATABASE_URL: &str = "sqlite://data/autoxide.sqlite";
 const ADMIN_EMAIL: &str = "admin@example.com";
 
 /// Dữ liệu tham chiếu nạp lúc khởi động (cùng danh sách với `compose.quickstart.yml`).
-const SAMPLE_DATA_TASKS: &str = "address.import,tax.import_pack,promotions.load_legal_data";
+const SAMPLE_DATA_TASKS: &str = "address.import";
 
 #[derive(Debug, clap::Args)]
 #[command(after_help = "\
@@ -209,10 +209,6 @@ const EXTERNAL_SERVICE_SETTINGS: &[&str] = &[
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "AUTOXIDE_OTEL_METRICS",
     "AUTOXIDE_OTEL_LOGS",
-    "AUTOXIDE_AI_API_KEY",
-    "AUTOXIDE_AI_BASE_URL",
-    "AUTOXIDE_EMBEDDING_API_KEY",
-    "AUTOXIDE_EMBEDDING_BASE_URL",
 ];
 
 struct Banner {
@@ -266,16 +262,18 @@ impl Banner {
             ),
         }
         if self.external_services {
-            text.push_str("WARNING: --keep-external-services is on: mail, file storage, telemetry and AI providers\n");
+            text.push_str(
+                "WARNING: --keep-external-services is on: mail, file storage and telemetry\n",
+            );
             text.push_str("from your configuration are ACTIVE. Invitations and uploads reach the real services.\n\n");
         } else {
             text.push_str("Mail is written to files (data/mail) and uploads stay in data/files: no real email is sent,\n");
             text.push_str("no bucket is touched, nothing is exported (pass --keep-external-services to change that).\n\n");
         }
         text.push_str(
-            "The reference data (addresses, taxes, promotion limits) and the sample data\n",
+            "The reference data (administrative units) and the sample data of the modules\n",
         );
-        text.push_str("(a website menu `main`: GET /api/v1/menus) are loaded on start.\n");
+        text.push_str("are loaded on start.\n");
         text.push_str(
             "Stop with Ctrl+C. Run the command again to continue with the same data.\n\n",
         );
@@ -492,8 +490,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Cấu hình mẫu bật cùng một bộ module với demo: người mới không mất tính năng
-    /// vì thuế, sổ, chứng từ và module thương mại là module thử nghiệm.
+    /// Cấu hình mẫu bật cùng một bộ module với demo.
     #[test]
     fn cau_hinh_mau_bat_cung_bo_module_voi_demo() {
         let expected = format!("${{AUTOXIDE_MODULES:-{}}}", crate::modules::SAMPLE_MODULES);
@@ -516,8 +513,7 @@ mod tests {
             ("AUTOXIDE_FILES_S3_BUCKET", "real-bucket"),
             ("AWS_ACCESS_KEY_ID", "key"),
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector"),
-            ("AUTOXIDE_AI_API_KEY", "ai"),
-            ("AUTOXIDE_MODULES", "official,momo"),
+            ("AUTOXIDE_MODULES", "official,-webhooks"),
         ]);
         let off = demo_source(user.clone(), &state(), None, false);
         for name in EXTERNAL_SERVICE_SETTINGS {
@@ -526,7 +522,7 @@ mod tests {
         assert_eq!(off.get("AUTOXIDE_MODULES"), Some(crate::modules::SAMPLE_MODULES));
         let kept = demo_source(user, &state(), None, true);
         assert_eq!(kept.get("AUTOXIDE_MAIL_SMTP_URL"), Some("smtp://real"));
-        assert_eq!(kept.get("AUTOXIDE_MODULES"), Some("official,momo"));
+        assert_eq!(kept.get("AUTOXIDE_MODULES"), Some("official,-webhooks"));
     }
 
     #[test]

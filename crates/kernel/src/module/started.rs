@@ -181,6 +181,7 @@ kernel_handles! {
     crate::tenancy::OrgSettingCatalog => |context| Ok(context.org_settings());
     crate::entitlement::EntitlementsHandle => |context| Ok(context.entitlements());
     crate::privacy::PersonalDataExport => |context| Ok(context.personal_data_export());
+    crate::privacy::DataProcessorRegistry => |context| Ok(context.data_processors());
     crate::privacy::RetentionCatalog => |context| Ok(context.retention_catalog());
     crate::resource::ResourceDirectory => |context| Ok(context.resources());
     crate::access::PostingVerification => |context| Ok(context.posting_verification());

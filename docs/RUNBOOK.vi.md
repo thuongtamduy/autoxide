@@ -155,11 +155,9 @@ hoàn tác được. Chọn theo cách tenant được lưu.
 
   Ở đó đọc dữ liệu của tenant (qua API, hoặc `POST /api/v1/kernel/tenants/{id}/exports`, permission `kernel.data.export`, rồi
   `GET …/exports/{export_id}/content`), và đưa thứ đã mất trở lại qua API đang chạy: từng bản ghi (`POST`/`PATCH` của module),
-  một revision (`POST /api/v1/content/entries/{id}/revisions/{revision_id}/restore`), một mục trong thùng rác
-  (`POST /api/v1/media/{id}/restore`), nhập CSV nơi module có (ví dụ `POST /api/v1/catalog/imports`). Mất lớn thì chuyển tenant
+  một revision hay một mục trong thùng rác nơi module của bạn giữ chúng, nhập CSV nơi module có. Mất lớn thì chuyển tenant
   sang placement riêng (`autoxide tenant move … --dry-run` trước) để lần sau khôi phục được riêng một database.
-- Sau đó chạy các kiểm tra riêng của module nơi có (`autoxide task inventory.verify_levels`,
-  `autoxide task catalog.rebuild_storefront tenant=<slug>`) và báo tenant đã khôi phục gì và mất gì (mọi thay đổi sau backup).
+- Sau đó chạy các kiểm tra riêng của module nơi có (`autoxide task <module>.<task>`) và báo tenant đã khôi phục gì và mất gì (mọi thay đổi sau backup).
 
 ## Nâng cấp hỏng hay chạy sai
 
@@ -189,9 +187,8 @@ nó đã làm. Với `--json`, trường `outcome` cho biết đang ở trườn
    `actor_user_id`, `actor_kind` (một người, một API key hay một AI agent). Request log của tenant
    (`GET /api/v1/kernel/devtools/requests`, permission `kernel.devtools.read`) cho thấy các lời gọi đã đăng nhập gần đây trong
    `AUTOXIDE_REQUEST_LOG_DAYS` ngày (mặc định 14). Tìm trong log server bằng `request_id` và `tenant_id` (xem "Theo dõi").
-3. **Do người hợp lệ xoá hay sửa:** phần lớn việc xoá hoàn tác được từ module — một revision nội dung
-   (`POST /api/v1/content/entries/{id}/revisions/{revision_id}/restore`), một media trong thùng rác
-   (`POST /api/v1/media/{id}/restore`). Không thì lấy giá trị cũ từ mục audit và ghi lại qua API.
+3. **Do người hợp lệ xoá hay sửa:** việc xoá hoàn tác được từ module khi module giữ
+   revision hay thùng rác. Không thì lấy giá trị cũ từ mục audit và ghi lại qua API.
 4. **Do một thông tin xác thực không được phép thao tác:** coi là bị chiếm: thu hồi
    ([thu hồi hàng loạt](#thu-hồi-hàng-loạt-api-key-và-phiên)), rồi khôi phục như trên.
 5. **Không có dấu vết thay đổi mà dữ liệu biến mất:** nghi ngờ nền tảng: kiểm `autoxide doctor`, lịch sử migration
@@ -218,8 +215,6 @@ thiết kế; tra một tenant trong log và trace). Collector là nơi duy nh�
 | `http_rate_limited_total`, `http_api_key_rate_limited_total`, `http_tenant_rate_limited_total` | gần 0 | `AutoxideRateLimitedClients` trên 1/s trong 15 phút | "Thu hồi hàng loạt" |
 | `webhooks_failed_total` so với `webhooks_delivered_total`  | dưới 5% lỗi                      | `AutoxideWebhooksFailing` trên 20% trong 30 phút  | chủ của các bên nhận         |
 | `mail_bounces_total{kind="hard"}`                         | ít                               | `AutoxideMailHardBounces` trên 20 mỗi giờ         | `DEPLOY.vi.md` "Thư bị dội" |
-| `inventory_delivery_unissued_total`, `inventory_order_event_unapplied_total`, `inventory_delivery_after_manual_release_total` | 0 | `AutoxideStockNotIssued` | `INVENTORY.vi.md` "Hàng đã giao mà tồn không giảm" |
-| `orders_payment_currency_mismatch_total`                  | 0                                | `AutoxidePaymentCurrencyMismatch`                 | `MONEY.vi.md` "Khoản thanh toán khác tiền tệ" |
 
 Các series khác đáng có một panel (mặc định không cảnh báo): `database_write_retries_total` (tranh chấp ghi),
 `kernel_request_log_dropped_total` (request log quá tải), `entitlement_denials_total` (chạm giới hạn gói),

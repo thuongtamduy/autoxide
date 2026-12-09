@@ -343,7 +343,11 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
             .collect();
         assert_eq!(
             listed,
-            [("mail.connection.smtp.from", false, true), ("mail.connection.smtp.url", true, true)]
+            [
+                ("mail.connection.smtp.country", false, false),
+                ("mail.connection.smtp.from", false, true),
+                ("mail.connection.smtp.url", true, true)
+            ]
         );
         let mailer = app.modules().api::<dyn Mailer>().unwrap();
         let shop = app.tenant("shop").await.unwrap();

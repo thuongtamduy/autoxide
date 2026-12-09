@@ -124,7 +124,9 @@ async fn check_my_permissions(
     }
     let read = tenant.database().read();
     let snapshot = state.entitlements.snapshot(tenant.id()).await?;
-    let mut answers = Vec::with_capacity(input.checks.len());
+    // Cấp theo hằng chứ không theo số người gọi gửi: số câu đã chặn ≤ `MAX_CHECKS` ở trên, nhưng bộ quét mã không
+    // thấy đoạn chặn đó và báo "kích thước cấp phát do người dùng điều khiển".
+    let mut answers = Vec::with_capacity(MAX_CHECKS);
     let mut counted: std::collections::HashMap<String, Option<i64>> =
         std::collections::HashMap::new();
     for check in input.checks {

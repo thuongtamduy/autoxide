@@ -1,6 +1,6 @@
 //! Search suggestions for the website: when a shopper types in the search box, the website asks one
-//! endpoint and gets suggestions collected from several modules — products, categories (`catalog`), articles
-//! (`content`), stores (`organizations`). A module contributes a [`SuggestSource`] with
+//! endpoint and gets suggestions collected from several modules — for example the public stores of
+//! `organizations`. A module contributes a [`SuggestSource`] with
 //! `context.contribute::<dyn SuggestSource>(…)`; the module that serves the
 //! endpoint holds the [`SuggestSources`] obtained with
 //! `context.kernel::<SuggestSources>()`.

@@ -31,6 +31,7 @@ use super::deliveries::{self, Missed};
 use super::{Actor, Delivered, Subscription, table_name};
 use crate::database::Database;
 use crate::error::Error;
+use crate::job::backoff::retry_delay;
 use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId, TenantStatus};
 
 /// The maximum number of delivery attempts of an event to ONE subscribing module; beyond it that module's
@@ -569,7 +570,7 @@ async fn postpone(database: &Database, table: &Alias, id: Uuid) -> Result<(), Er
     Ok(())
 }
 
-/// The tenant of event `id` cannot be read now: retry after [`backoff`] of `attempts` (the new count, stored), with
+/// The tenant of event `id` cannot be read now: retry after [`retry_delay`] of `attempts` (the new count, stored), with
 /// the reason, without ever giving up (the event is not lost over an error that can be fixed).
 async fn postpone_counted(
     database: &Database,
@@ -583,7 +584,7 @@ async fn postpone_counted(
     update
         .table(table.clone())
         .value(Alias::new("attempts"), attempts)
-        .value(Alias::new("next_attempt_at"), now + backoff(attempts))
+        .value(Alias::new("next_attempt_at"), now + retry_delay(attempts))
         .value(Alias::new("last_error"), truncate(error))
         .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
     database.write().execute(&update).await?;
@@ -622,12 +623,6 @@ pub(super) fn pending(now: Timestamp) -> Condition {
                 .add(Expr::col(Alias::new("claimed_until")).is_null())
                 .add(Expr::col(Alias::new("claimed_until")).lt(now)),
         )
-}
-
-/// The wait before attempt number `attempts + 1`: 2, 4, 8... seconds, at most one hour.
-pub(super) fn backoff(attempts: i32) -> SignedDuration {
-    let exponent = u32::try_from(attempts.clamp(1, 12)).unwrap_or(12);
-    SignedDuration::from_secs(std::cmp::min(i64::from(2u32.pow(exponent)), 3600))
 }
 
 /// An error with its root cause (an internal error carries only a generic message; the cause is what helps
@@ -761,12 +756,5 @@ mod tests {
         })
         .await
         .unwrap();
-    }
-
-    #[test]
-    fn backoff_tang_dan_va_co_tran() {
-        assert_eq!(backoff(1), SignedDuration::from_secs(2));
-        assert_eq!(backoff(3), SignedDuration::from_secs(8));
-        assert_eq!(backoff(30), SignedDuration::from_secs(3600));
     }
 }

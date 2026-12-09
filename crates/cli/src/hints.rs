@@ -253,7 +253,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "wrapped-libraries",
-        "Remove the dependency from the module's Cargo.toml and use the kernel layer instead (`autoxide_kernel::db` with `#[derive(Record)]` for queries; see docs/research/kernel-contract-1-0.md); a module not yet converted stays in xtask/library-baseline.txt until its cluster is converted.",
+        "Remove the dependency from the module's Cargo.toml and use the kernel layer instead (`autoxide_kernel::db` with `#[derive(Record)]` for queries; see docs/MODULE_GUIDE.md); a module not yet converted stays in xtask/library-baseline.txt until its cluster is converted.",
     ),
     (
         "wrapped-paths",

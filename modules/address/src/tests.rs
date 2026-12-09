@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::module::Module as _;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -44,7 +45,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Arc<AddressService>) {
     let databases = app.modules().tenancy().unwrap();
     let service = Arc::new(AddressService {
         control: autoxide_testkit::control_plane(databases.control(), "address"),
-        databases,
+        tenants: app.tenant_directory(&crate::module().manifest()),
         outbox: autoxide_kernel::event::Outbox::standalone("address", crate::events::all()),
     });
     (app, service)

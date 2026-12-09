@@ -5,8 +5,11 @@ use autoxide_kernel::event::{Event, EventInfo};
 use serde::Serialize;
 use serde_json::Value;
 
+// Câu "hoạt động gần đây" (`GET /api/v1/audit/activity`): chỉ người đọc được ghi chú (cùng phạm vi `notes.read`) thấy.
 pub(crate) const NOTE_CREATED: EventInfo =
-    EventInfo::new("notes.note_created", "A note was created.").about_unit();
+    EventInfo::new("notes.note_created", "A note was created.")
+        .about_unit()
+        .activity("{actor} created the note “{title}”", crate::permissions::NOTES_READ);
 pub(crate) const NOTE_UPDATED: EventInfo =
     EventInfo::new("notes.note_updated", "A note's title or body changed.").about_unit();
 pub(crate) const NOTE_DELETED: EventInfo =

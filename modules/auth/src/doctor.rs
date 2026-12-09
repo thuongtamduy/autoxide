@@ -3,20 +3,25 @@
 //! và đã đặt khoá ký access token (`AUTOXIDE_AUTH_TOKEN_SECRET`) chưa.
 
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::role::count_active_admins_unlocked;
 
 /// Kiểm quản trị viên của khách mặc định (khách nền tảng, bước 33): người vận hành bản cài quản
 /// lý nó; khách khác có role `admin` riêng, gieo khi tạo khách.
 pub(crate) struct Administrator {
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl Probe for Administrator {
     async fn probe(&self) -> Finding {
-        let tenant = self.databases.default_tenant();
+        let tenant = match self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM) {
+            Ok(tenant) => tenant,
+            Err(error) => {
+                return Finding::failed(format!("cannot open the platform tenant: {error}"));
+            }
+        };
         match count_active_admins_unlocked(&tenant.db().read()).await {
             Ok(0) => Finding::warning("No active account has the `admin` role, so nobody can sign in to manage this server.")
                 .with_hint("Run `autoxide user create --email <email> --name <name> --admin`."),
@@ -86,10 +91,9 @@ mod tests {
         TestDatabase::run(async |test| {
             let services = crate::testing::services(test).await;
             let tenant = services.tenant.clone();
-            let databases = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
-                services.database.clone(),
-            );
-            let probe = Administrator { databases };
+            let tenants =
+                autoxide_testkit::tenant_directory(&services.database, &crate::testing::manifest());
+            let probe = Administrator { tenants };
 
             let finding = probe.probe().await;
             assert_eq!(finding.status, Status::Warning, "{finding:?}");

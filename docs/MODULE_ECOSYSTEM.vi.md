@@ -2,8 +2,8 @@
 
 [English](MODULE_ECOSYSTEM.md) · **Tiếng Việt**
 
-Core của Autoxide nhỏ và trung lập; tính năng nghiệp vụ nằm trong module. Module có thể ở repo này (module chính thức)
-hoặc ở **repo riêng của bạn**, build dựa trên hợp đồng ổn định ([`docs/COMPATIBILITY.vi.md`](COMPATIBILITY.vi.md)). Trang này
+Core của Autoxide nhỏ và trung lập; tính năng nghiệp vụ nằm trong module. Repo này chỉ giữ core và các module nền
+(tài khoản, tổ chức, file, mail, thông báo, webhook, audit, idempotency, địa chỉ): mọi module nghiệp vụ nằm ở **repo riêng**, build dựa trên hợp đồng ổn định ([`docs/COMPATIBILITY.vi.md`](COMPATIBILITY.vi.md)). Trang này
 nói cách đặt tên, mô tả, đăng và liệt kê một module để người khác tìm được và biết nó chạy được. Cách viết một module:
 [`docs/MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md) và [`docs/guides/writing-a-module.vi.md`](guides/writing-a-module.vi.md).
 
@@ -42,7 +42,7 @@ repository = "https://github.com/example/autoxide-bookmarks"
 tier = "community"                      # official | community  (stable/experimental là hạng hợp đồng của core)
 
 [compatibility]
-autoxide = ">=0.19, <0.21"              # các bản core bản phát hành này đã được thử (khoảng SemVer)
+autoxide = ">=0.1, <0.3"                # các bản core bản phát hành này đã được thử (khoảng SemVer)
 rust-version = "1.99"                   # phiên bản Rust tối thiểu
 databases = ["sqlite", "postgres"]      # cần cả hai để vào danh sách bên dưới
 
@@ -95,6 +95,7 @@ kiểm năm điểm trên, không kiểm chất lượng mã, và có thể xoá
 
 ## Module chính thức và module cộng đồng
 
-Module chính thức nằm ở `modules/` của repo này, do người duy trì Autoxide bảo trì, qua đủ gate và gắn nhãn hạng hợp đồng
-(ổn định hay thử nghiệm). Module cộng đồng do tác giả của chúng bảo trì và không mang cam kết nào của dự án Autoxide. Module
-cộng đồng được dùng rộng rãi có thể được đề xuất nhận thành module chính thức bằng một [RFC](rfcs/README.md).
+Module chính thức là các module nền trong `modules/` của repo này, do người duy trì Autoxide bảo trì, qua đủ gate và gắn
+nhãn hạng hợp đồng (ổn định hay thử nghiệm). Module nghiệp vụ là module cộng đồng: tác giả tự bảo trì ở repo riêng, không
+mang cam kết nào của dự án Autoxide. Một phần nền mà nhiều module nghiệp vụ cần có thể được đề xuất đưa vào core bằng một
+[RFC](../GOVERNANCE.vi.md#đề-xuất-một-thay-đổi-quy-trình-rfc).

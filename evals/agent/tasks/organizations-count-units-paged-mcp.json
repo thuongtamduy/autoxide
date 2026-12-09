@@ -1,0 +1,61 @@
+{
+  "id": "organizations-count-units-paged-mcp",
+  "surface": "mcp",
+  "instruction": "How many stores (units of type `store`) are there in total? Answer with the number.",
+  "permissions": [
+    "organizations.units.read"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "store",
+        "name": "Store"
+      }
+    },
+    {
+      "request": "GET /api/v1/organizations/units",
+      "save": "root",
+      "select": {
+        "from": "/data",
+        "where": {
+          "unit_type": "tenant"
+        }
+      }
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "store",
+        "name": "Store {{i}}"
+      },
+      "repeat": 57
+    }
+  ],
+  "check": {
+    "answer_contains": [
+      "57"
+    ]
+  },
+  "script": [
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "unit_type": "store",
+        "limit": 50
+      }
+    },
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "unit_type": "store",
+        "limit": 50,
+        "cursor": "{{step0/result/pagination/next_cursor}}"
+      }
+    },
+    {
+      "finish": "There are 57 stores."
+    }
+  ]
+}

@@ -12,9 +12,9 @@ làm theo. Luật dưới đây là cùng luật đó, chỉ ngắn hơn. Mọi 
 - **Lỗi**: mở issue kèm phiên bản, database (SQLite hay PostgreSQL) và các bước tái hiện.
 - **Vấn đề bảo mật**: đừng mở issue; làm theo [`SECURITY.vi.md`](SECURITY.vi.md).
 - **Tính năng mới**: mở issue trước và mô tả vấn đề bạn muốn giải. Core giữ trung lập với
-  nghiệp vụ (không có đơn hàng, kho hay bệnh nhân trong core — những thứ đó thuộc về module),
-  và thứ tự công việc theo [`docs/ROADMAP.md`](docs/ROADMAP.md), nên trao đổi ngắn trước
-  giúp bạn khỏi viết code không merge được.
+  nghiệp vụ (không có đơn hàng, kho hay bệnh nhân trong core — những thứ đó thuộc về module, và repo này không nhận
+  module nghiệp vụ: viết module của bạn ở repo riêng, xem [`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md)),
+  và thứ tự công việc do người duy trì quyết, nên trao đổi ngắn trước giúp bạn khỏi viết code không merge được.
 
 ## Chuẩn bị máy
 
@@ -121,7 +121,7 @@ bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không c
 - **Không secret trong Git.** Chỉ commit `.env.example`, không bao giờ `.env`.
 - **Tài liệu hai ngôn ngữ.** Tài liệu cho người dùng (`README`, hướng dẫn trong `docs/`, file
   này) có bản tiếng Anh và bản tiếng Việt (`*.vi.md`) cùng nội dung: sửa cả hai trong cùng
-  một commit. Tài liệu nội bộ (`CLAUDE.md`, `STACK.md`, `docs/ROADMAP.md`,
+  một commit. Tài liệu nội bộ (`CLAUDE.md`, `STACK.md`,
   `docs/DECISIONS.md`) và comment trong code được viết tiếng Việt.
 
 Danh sách luật đầy đủ ở [`CLAUDE.md`](CLAUDE.md); các quyết định đang áp dụng, theo chủ đề, ở
@@ -151,7 +151,7 @@ Signed-off-by: Tên Của Bạn <ban@example.com>
 ```
 
 - `type` là một trong `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
-  `scope` không bắt buộc: tên module hay crate (`orders`, `kernel`).
+  `scope` không bắt buộc: tên module hay crate (`auth`, `kernel`).
 - Thay đổi phá vỡ đánh dấu bằng `!` sau scope (`feat(kernel)!: …`) và giải thích trong thân. Thay đổi phá vỡ của hạng hợp
   đồng ổn định theo [`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md).
 - Viết bằng tiếng Anh hoặc tiếng Việt. Giải thích *vì sao* trong thân khi không hiển nhiên.

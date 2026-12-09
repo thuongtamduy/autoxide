@@ -111,8 +111,8 @@ fn tenant_of(token: &str, prefix: &str) -> Option<TenantId> {
 impl OAuthService {
     pub(super) async fn tenant(&self, id: TenantId) -> Result<TenantContext, OAuthError> {
         let tenant = self
-            .databases
-            .tenant(id)
+            .tenants
+            .open_other_tenant(id, &crate::cross_tenant::CREDENTIAL_TENANT)
             .await
             .map_err(|_| OAuthError::invalid_grant("The code or token is not valid."))?;
         autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)
@@ -356,7 +356,11 @@ impl OAuthService {
     ) -> Result<Principal, Error> {
         let invalid = crate::token::invalid_token;
         let tenant_id = tenant_of(token, ACCESS_PREFIX).ok_or_else(invalid)?;
-        let tenant = self.databases.tenant(tenant_id).await.map_err(|_| invalid())?;
+        let tenant = self
+            .tenants
+            .open_other_tenant(tenant_id, &crate::cross_tenant::CREDENTIAL_TENANT)
+            .await
+            .map_err(|_| invalid())?;
         autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)?;
         let now = Timestamp::now();
         let read = tenant.db().read();
@@ -414,7 +418,13 @@ impl OAuthService {
         let tenant_id =
             tenant_of(token, ACCESS_PREFIX).or_else(|| tenant_of(token, REFRESH_PREFIX));
         let Some(tenant_id) = tenant_id else { return Ok(()) };
-        let Ok(tenant) = self.databases.tenant(tenant_id).await else { return Ok(()) };
+        let Ok(tenant) = self
+            .tenants
+            .open_other_tenant(tenant_id, &crate::cross_tenant::CREDENTIAL_TENANT)
+            .await
+        else {
+            return Ok(());
+        };
         let read = tenant.db().read();
         let row = read
             .find::<TokenRow>()

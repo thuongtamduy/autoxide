@@ -2,7 +2,7 @@
 //!
 //! - **Nguồn chắc chắn:** máy chủ nhận từ chối hẳn ĐỊA CHỈ người nhận lúc gửi (SMTP 5xx mã mở rộng 5.1.x / 5.2.x — xem
 //!   `transport.rs`). Job gửi ghi một lần "dội cứng" cho (khách, địa chỉ) trong CÙNG transaction với event
-//!   `mail.delivery_failed`. DSN gửi về sau và webhook của nhà cung cấp chưa nhận (ROADMAP `[ ]`).
+//!   `mail.delivery_failed`. DSN gửi về sau và webhook của nhà cung cấp chưa nhận.
 //! - **Chặn:** đủ `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` lần dội cứng → địa chỉ bị chặn ở khách đó (không xuyên khách).
 //!   `Mailer::send` tới địa chỉ đang chặn không xếp hàng thư, trả `Ok` như thường (không để lộ địa chỉ nào bị chặn
 //!   qua API quên mật khẩu), và ghi dấu vết trên dòng: số thư bị bỏ, lần cuối, nguồn (phần đầu `dedupe_key` của bên
@@ -491,13 +491,21 @@ async fn cleanup(retention_days: u32, sweep: AllTenants<'_>, at: Timestamp) -> R
 /// Loại job dọn hằng ngày.
 pub(crate) const CLEANUP: &str = "mail.bounces_cleanup";
 
+/// Thời hạn giữ là một cấu hình cho cả máy chủ và lịch dọn chạy theo database (không có khách): xoá dòng quá hạn của
+/// mọi khách trên database đó, lúc module bật cũng như lúc tắt.
+pub(crate) const SWEEP_RETENTION: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "mail.bounces_retention",
+        "Delete the bounce records (email addresses) of every tenant past the retention period.",
+    );
+
 /// Job dọn sổ dội theo thời hạn giữ.
 pub(crate) struct Cleanup(pub Arc<Bounces>);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("mail bounce records past retention, every tenant");
+        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         let deleted = self.0.cleanup(sweep, now()).await?;
         tracing::info!(deleted, "mail bounce records past their retention deleted");
         Ok(())
@@ -511,7 +519,7 @@ pub(crate) struct DormantCleanup(pub u32);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DormantCleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("mail bounce records past retention (module turned off)");
+        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         let deleted = cleanup(self.0, sweep, now()).await?;
         tracing::info!(
             deleted,

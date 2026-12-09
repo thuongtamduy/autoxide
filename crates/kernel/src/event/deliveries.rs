@@ -68,7 +68,7 @@ pub(super) async fn finish_fan_out(
                     error = %error,
                     "event delivery failed for one subscriber; it alone will retry"
                 );
-                (1, now + super::dispatcher::backoff(1), error.clone())
+                (1, now + crate::job::backoff::retry_delay(1), error.clone())
             }
             Missed::NotReached => (
                 0,
@@ -195,7 +195,7 @@ pub(super) async fn mark_failed(
     update
         .table(table())
         .value(Alias::new("attempts"), attempts)
-        .value(Alias::new("next_attempt_at"), now + super::dispatcher::backoff(attempts))
+        .value(Alias::new("next_attempt_at"), now + crate::job::backoff::retry_delay(attempts))
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .value(Alias::new("last_error"), message.clone())
         .and_where(Expr::col(Alias::new("id")).eq(retry.id));
@@ -349,7 +349,7 @@ pub(super) async fn postpone_counted(
         .value(Alias::new("attempts"), attempts)
         .value(
             Alias::new("next_attempt_at"),
-            Timestamp::now() + super::dispatcher::backoff(attempts),
+            Timestamp::now() + crate::job::backoff::retry_delay(attempts),
         )
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .value(Alias::new("last_error"), super::dispatcher::truncate(error))

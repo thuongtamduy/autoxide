@@ -2,10 +2,10 @@
 
 [English](FEATURES.md) · Tiếng Việt
 
-Core đã hoàn chỉnh: **mọi bước của lộ trình đã xong** — khung dự án, nền, đăng nhập
+Core gồm khung dự án, nền, đăng nhập
 cùng role và permission, đăng nhập hai bước, event và audit log, job queue, i18n và
-idempotency, email, lưu file, MCP endpoint, module mẫu, công cụ và deploy, passkey, quản lý phiên, xoá tài khoản và xuất dữ liệu, webhook. Kế tiếp là
-các module nghiệp vụ. Core có workspace Cargo, gate chất lượng, cấu hình, truy cập database, migration theo
+idempotency, email, lưu file, MCP endpoint, module mẫu, công cụ và deploy, passkey, quản lý phiên, xoá tài khoản và xuất dữ liệu, webhook. Module
+nghiệp vụ không nằm trong đó: bạn tự viết module sản phẩm của bạn cần ([`MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md)). Core có workspace Cargo, gate chất lượng, cấu hình, truy cập database, migration theo
 module, hợp đồng module, máy chủ HTTP dưới `/api/v1` kèm OpenAPI, health check, log,
 metrics, tracing và CLI. Module `auth` lưu người dùng
 với mật khẩu hash bằng Argon2id và cho đăng nhập bằng access token sống ngắn cùng
@@ -32,10 +32,10 @@ tiếng Việt, chọn bằng header `Accept-Language`. Lệnh ghi gửi kèm he
 secret chỉ trả một lần, như API key mới, vốn không bao giờ được lưu: lần gửi lại nhận
 `409 idempotency_result_not_kept`). Mail gửi qua
 SMTP từ job queue (đặt lại mật khẩu, xác minh email). File lưu trên ổ đĩa hoặc S3. AI
-agent gọi hệ thống như công cụ qua MCP ở `/mcp`, đọc resource (hướng dẫn của module, JSON
-Schema) và prompt của nó, và tự tìm đường từ `/llms.txt`, trang sinh từ code.
+agent gọi hệ thống như công cụ qua MCP ở `/mcp`, đọc resource (danh sách module, tài liệu
+OpenAPI) và prompt của nó, và tự tìm đường từ `/llms.txt`, trang sinh từ code.
 
-Core gồm những gì, theo thứ tự dựng (xem [`docs/ROADMAP.md`](ROADMAP.md)):
+Core gồm những gì, theo thứ tự dựng:
 
 1. Nền: cấu hình, truy cập database, migration theo module, hợp đồng module, một
    kiểu lỗi chung, HTTP dưới `/api/v1`, OpenAPI, health check, log, metrics,
@@ -52,28 +52,18 @@ Core gồm những gì, theo thứ tự dựng (xem [`docs/ROADMAP.md`](ROADMAP.
 11. Công cụ và deploy: chép dữ liệu giữa SQLite và PostgreSQL, đo hiệu năng, Docker,
     backup và restore, một lệnh kiểm tra (`./gate.sh`)
 12. Passkey; 13–14. quản lý tài khoản, webhook, hợp đồng API chặt hơn
-15. Thư viện media: ảnh, video, âm thanh, tài liệu trong thư mục lồng nhau, phục vụ
-    công khai hay riêng tư ([`docs/MEDIA.vi.md`](MEDIA.vi.md))
-16. Nội dung: bài viết và trang nhiều ngôn ngữ, bản nháp và lịch sử, hẹn giờ, danh mục,
-    thẻ, tác giả, menu, chuyển hướng, và endpoint công khai cho website
-    ([`docs/CONTENT.vi.md`](CONTENT.vi.md))
-17. Tính năng AI, mặc định tắt, với nhà cung cấp bạn chọn (Claude, OpenAI, Gemini,
-    Ollama…): gợi ý SEO và alt text, dịch bài vào bản nháp, tìm theo ý nghĩa, và permission
-    giữ AI agent trong phần việc của nó ([`docs/AI.vi.md`](AI.vi.md))
-18. Biểu mẫu: form liên hệ, form đăng ký định nghĩa qua API, máy chủ kiểm câu trả lời,
-    giữ lại spam, hộp thư có xuất CSV ([`docs/FORMS.vi.md`](FORMS.vi.md))
-19. Bản tin email: danh sách, xác nhận hai bước, huỷ một chạm, chiến dịch gửi theo lô có
-    tạm dừng và tiếp tục, bounce, mail cho bài mới ([`docs/NEWSLETTER.vi.md`](NEWSLETTER.vi.md))
-20. Bình luận: bình luận hai cấp gắn vào đích bất kỳ, cho người dùng đăng nhập hoặc khách,
-    kiểm duyệt theo pipeline cố định, báo cáo, cấm, mail báo trả lời ([`docs/COMMENTS.vi.md`](COMMENTS.vi.md))
-21. Menu của website: thanh menu chính, bảng xổ lớn, chân trang; mục trỏ tới địa chỉ hay tới đối
-    tượng của module bất kỳ, tự lấy mục con, nhãn có hạn, endpoint công khai có cache
-    ([`docs/MENUS.vi.md`](MENUS.vi.md))
-22. Tổ chức và danh tính: cây tổ chức trong mỗi khách (trụ sở, vùng, cửa hàng…) với quyền theo một
+15. Tổ chức và danh tính: cây tổ chức trong mỗi khách (trụ sở, vùng, cửa hàng…) với quyền theo một
     nút hay một nhánh, cài đặt kế thừa theo cây, website riêng của từng nút, hồ sơ công khai của cửa
     hàng; tài khoản người mua tách khỏi nhân sự, lời mời, đăng nhập bằng link, uỷ quyền theo chuỗi
     khách, quyền vào hỗ trợ có thời hạn; danh mục đơn vị hành chính Việt Nam cho địa chỉ
     ([`docs/ADDRESS.vi.md`](ADDRESS.vi.md))
+16. Thông báo: tin bảo mật và giao dịch qua email, SMS, Zalo ZNS, push web và di động và hộp thư trong
+    ứng dụng, có mẫu, thương hiệu và tuỳ chọn nhận của từng người
+    ([`docs/NOTIFICATIONS.vi.md`](NOTIFICATIONS.vi.md))
+
+Các module nghiệp vụ từng dựng trên core này trước 1.0 (catalog, orders, content, media, plans…) không
+còn đi kèm: core giữ các hợp đồng chúng dùng (thanh toán, hoá đơn điện tử, SMS, khối của trang)
+cho module của bạn. Core không gọi nhà cung cấp AI nào: AI agent làm việc với nó như client API và MCP.
 
 ## Chi tiết về tài khoản, file, mail và webhook
 

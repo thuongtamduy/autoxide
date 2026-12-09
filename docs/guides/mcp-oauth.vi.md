@@ -69,10 +69,10 @@ Autoxide không có trang web riêng: trang consent nằm trong giao diện củ
        "redirect_host": "client.example.com",
        "localhost_redirect": false,
        "resource": "https://api.example.com/mcp",
-       "requested_scope": ["content.*"],
+       "requested_scope": ["organizations.*"],
        "permissions": [
-         {"name": "content.read", "description": "…", "risk": "read", "requested": true},
-         {"name": "content.write_own", "description": "…", "risk": "write", "requested": true}
+         {"name": "organizations.units.read", "description": "…", "risk": "read", "requested": true},
+         {"name": "organizations.units.write", "description": "…", "risk": "write", "requested": true}
        ],
        "current_permissions": null,
        "expires_at": "2026-11-27T10:10:00Z"
@@ -83,12 +83,12 @@ Autoxide không có trang web riêng: trang consent nằm trong giao diện củ
    - Hiện rõ `client_host` và `redirect_host`. `client_name` do client tự đặt, chưa được kiểm: hiện cạnh host, không bao giờ hiện một mình.
    - `registration` là `cimd` (tài liệu metadata: host đó thật sự công bố nó) hay `dynamic` (tự đăng ký: ai cũng chọn được tên đó).
    - `localhost_redirect` là `true` thì cảnh báo: mã quay về một chương trình trên chính thiết bị này, và chương trình nào ở đó cũng giả làm client này được.
-   - `permissions` là các permission người dùng đang có, thu hẹp theo thứ client xin. Chọn sẵn những cái `requested: true`; cho người dùng bỏ chọn tuỳ ý. Mẫu như `content.*` chỉ là lời xin: lần duyệt lưu đúng danh sách tên đã chọn, nên permission thêm vào máy chủ sau này không tự lọt vào lần duyệt cũ.
+   - `permissions` là các permission người dùng đang có, thu hẹp theo thứ client xin. Chọn sẵn những cái `requested: true`; cho người dùng bỏ chọn tuỳ ý. Mẫu như `organizations.*` chỉ là lời xin: lần duyệt lưu đúng danh sách tên đã chọn, nên permission thêm vào máy chủ sau này không tự lọt vào lần duyệt cũ.
    - `current_permissions` là lần duyệt hiện có của người dùng cho client này với resource này, nếu có.
 3. **Duyệt**: `POST /api/v1/auth/oauth/requests/{token}/approve` với
 
    ```json
-   {"permissions": ["content.read", "content.write_own"], "days": 30}
+   {"permissions": ["organizations.units.read", "organizations.units.write"], "days": 30}
    ```
 
    `days` không bắt buộc (mặc định và tối đa: `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS`). Permission có `risk` là `destructive`, `sensitive_data` hay `money` cần thêm `"reauth_token"` từ `POST /api/v1/auth/me/reauth` (người dùng xác nhận bằng mật khẩu, passkey hay mã); thiếu thì trả `422` và yêu cầu vẫn chờ.
@@ -126,7 +126,7 @@ curl -sS https://api.example.com/api/v1/auth/oauth/token \
   -d subject_token=axo1_… \
   -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
   -d client_id="$CLIENT_ID" \
-  -d scope="content.read" \
+  -d scope="organizations.units.read" \
   -d actor_name="Research helper"
 ```
 

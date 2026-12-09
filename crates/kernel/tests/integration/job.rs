@@ -548,6 +548,32 @@ async fn job_bi_cat_moi_lan_vao_dead_letter_queue() {
     .unwrap();
 }
 
+/// Job bị cắt đúng lần thử cuối trong lúc một worker khác vẫn chạy (lượt dọn mỗi giờ của nó đã qua): không nằm tới
+/// lượt dọn kế (một giờ) — worker kia đưa nó vào dead-letter queue sau một phần năm lease, móc `gave_up` chạy.
+#[tokio::test]
+async fn job_bi_cat_o_lan_cuoi_vao_dead_letter_khong_cho_mot_gio() {
+    TestDatabase::run(async |test| {
+        let (database, modules, recorder) = setup(test, Vec::new()).await;
+        let live = modules.worker(1).unwrap().lease(Duration::from_secs(1));
+        assert_eq!(live.run_once().await.unwrap(), 0, "first round: cleanup done");
+        let options = EnqueueOptions::default().max_attempts(1);
+        let id = enqueue(&database, "slow", options).await.unwrap();
+
+        run_then_cut_off(&modules, async || pending_attempts(&modules).await == [(id, 1)]).await;
+
+        // Một phần năm lease (200 ms) sau lượt trước, lượt kế của worker đang chạy dọn job hết lượt.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(live.run_once().await.unwrap(), 0);
+        assert!(recorder.runs.lock().unwrap().is_empty());
+        let failed = live.list("reports", JobStatus::Failed, 10).await.unwrap();
+        assert_eq!(failed.iter().map(|job| (job.id, job.attempts)).collect::<Vec<_>>(), [(id, 1)]);
+        let gave_up = recorder.gave_up.lock().unwrap();
+        assert_eq!(gave_up.iter().map(|(job, _)| *job).collect::<Vec<_>>(), [id]);
+    })
+    .await
+    .unwrap();
+}
+
 /// Cắt lúc job đã bị worker khác nhận lại (giữ hết hạn của worker này, worker khác đang giữ): không đụng giữ của
 /// worker kia — job không chạy chồng.
 #[tokio::test]
@@ -630,14 +656,14 @@ async fn panic_va_tien_trinh_chet_vao_dead_letter_queue() {
             assert_eq!(hooks[0].1, "the job handler panicked");
         }
 
-        // Chạy hết lượt mà tiến trình chết: còn giữ, hết hạn giữ, chưa ghi kết quả.
+        // Chạy hết lượt mà tiến trình chết: còn giữ, hết hạn giữ từ lâu (quá ân hạn một phần năm lease), chưa ghi kết quả.
         let stuck = enqueue(&database, "ada", once()).await.unwrap();
         use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
         let crashed = Query::update()
             .table(Alias::new("reports_jobs"))
             .value(Alias::new("attempts"), 1)
             .value(Alias::new("claimed_by"), "dead")
-            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_mins(1))
+            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_mins(10))
             .and_where(Expr::col(Alias::new("id")).eq(stuck))
             .to_owned();
         assert_eq!(database.write().execute(&crashed).await.unwrap().rows_affected(), 1);

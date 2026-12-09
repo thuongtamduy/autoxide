@@ -9,7 +9,7 @@ use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
 use crate::commands::serve::serve;
-use crate::e2e::media::call;
+use crate::e2e::serve::call;
 use crate::runtime::{self, Migrations};
 use crate::settings::Settings;
 
@@ -122,18 +122,19 @@ async fn da_co_quan_tri_vien_thi_khong_tao_them() {
 #[tokio::test]
 async fn task_cua_module_dang_tat_duoc_bo_qua() {
     TestDatabase::run(async |test| {
+        // `audit.verify_anchors`: task thật của module tắt; `webhooks.anything`: module tắt, tên task không cần có.
         let extra = [
-            ("AUTOXIDE_MODULES", "official,-tax,-invoices"),
+            ("AUTOXIDE_MODULES", "official,-audit,-webhooks"),
             ("AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD", PASSWORD),
-            ("AUTOXIDE_STARTUP_TASKS", "tax.import_pack,newsletter.anything,address.import"),
+            ("AUTOXIDE_STARTUP_TASKS", "audit.verify_anchors,webhooks.anything,address.import"),
         ];
 
         start_and_stop(settings(test.url(), &extra)).await.unwrap();
 
         // Tên sai của một module ĐANG BẬT vẫn là lỗi.
         let extra = [
-            ("AUTOXIDE_MODULES", "official,-tax,-invoices"),
-            ("AUTOXIDE_STARTUP_TASKS", "tax.import_pack,address.no_such_task"),
+            ("AUTOXIDE_MODULES", "official,-audit,-webhooks"),
+            ("AUTOXIDE_STARTUP_TASKS", "audit.verify_anchors,address.no_such_task"),
         ];
         let error = start_and_stop(settings(test.url(), &extra)).await.unwrap_err();
         assert!(error.contains("there is no task `address.no_such_task`"), "{error}");

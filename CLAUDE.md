@@ -9,14 +9,15 @@ ngoài cần biết thì chép tóm tắt sang `AGENTS.md`).
 Autoxide: lõi backend Rust, core trước, module cắm vào sau.
 
 - **Dùng gì, vì sao** → [`STACK.md`](STACK.md)
-- **Làm gì tiếp** → [`docs/ROADMAP.md`](docs/ROADMAP.md); đặc tả từng bước → [`docs/steps/`](docs/steps/README.md)
+- **Làm gì tiếp** → việc do chủ dự án giao (qua phiên điều phối). Danh sách việc còn lại nằm ở nhánh `claude/lo-trinh`
+  (`TODO.md`), không bao giờ gộp vào `main`: lộ trình và tài liệu làm việc nội bộ không nằm trên repo công khai.
 - **Đã chốt gì** → [`docs/DECISIONS.md`](docs/DECISIONS.md): chỉ quyết định đang áp dụng, theo chủ đề. Đổi thì sửa thẳng
   tại chỗ (skill `record-decision`); không có mã số quyết định, không ghi lịch sử — git giữ lịch sử.
 
 ## Mục tiêu
 
 Dựng một lõi backend Rust **tiêu chuẩn, đầy đủ, nhanh, tối ưu, dễ phát triển, hiện đại, phù hợp AI agent**; dễ nâng cấp, dễ
-bảo trì; chạy trên **cả SQLite và Postgres**; có REST + OpenAPI và MCP. Core xong khi mọi bước của lộ trình xanh trên cả
+bảo trì; chạy trên **cả SQLite và Postgres**; có REST + OpenAPI và MCP. Core xong khi mọi việc chủ dự án giao xanh trên cả
 hai database.
 
 Nghĩa cụ thể: theo chuẩn ngành (REST, OpenAPI, JWT, TOTP, Argon2id, UUIDv7, OTLP); mỗi tính năng có test, tài liệu, xử
@@ -24,22 +25,24 @@ lý lỗi; đường nóng không query thừa, list có index và pagination; �
 việc một cách làm; bản ổn định mới nhất của thư viện, không API deprecated.
 
 Trước khi làm và trước khi báo xong, tự hỏi: việc này có đưa core tới gần "xong" không; có làm core khó nâng cấp, khó bảo
-trì, khó cắm module hơn không; có chạy trên cả SQLite và Postgres không. Thấy lạc thì dừng, quay về lộ trình, nói rõ với
+trì, khó cắm module hơn không; có chạy trên cả SQLite và Postgres không. Thấy lạc thì dừng, quay về việc được giao, nói rõ với
 chủ dự án.
 
 Autoxide làm nền cho một **sản phẩm mới**, ai cũng dùng được (không gắn một công ty hay một ngành), **mã nguồn mở, công
-khai toàn bộ**; giao diện là repo riêng. Phục vụ mọi mô hình kinh doanh bằng cấu hình theo từng khách (khách độc lập, nhiều
-cửa hàng, SaaS theo tính năng, chuỗi cha-con, sàn). Hệ quả:
+khai toàn bộ**; giao diện là repo riêng. Repo chỉ giữ **core và module nền** (người dùng, tổ chức, địa chỉ, audit,
+idempotency, webhook, file, mail, thông báo, module mẫu `notes`); module nghiệp vụ do người dùng tự viết (repo riêng hay
+`modules/`), không định hướng module theo một sản phẩm. Hệ quả:
 
 - Core **trung lập với nghiệp vụ**: khái niệm của một ngành (đơn hàng, kho, bài viết, bệnh nhân…) thuộc module.
 - Người lạ tự cài và dùng được: mặc định hợp lý, lỗi rõ, tài liệu cài đặt đủ.
 - Repo công khai: viết mọi thứ như người lạ sẽ đọc; không tên máy chủ, IP, đường dẫn riêng, thông tin cá nhân. **Secret
   không bao giờ vào git.**
-- **Phạm vi:** làm theo thứ tự `docs/ROADMAP.md`; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
+- **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
   (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
-- **Đường tới 1.0** (chủ dự án): đóng băng tính năng nghiệp vụ mới, làm bước 71 của lộ trình theo hướng dài hạn. Không
-  dựng module mới trước 1.0, kể cả bộ nối nhà cung cấp mới (năm bộ nối đã có giữ hạng thử nghiệm). Module
-  nghiệp vụ hiện có là danh sách đóng (xem `crates/app/src/modules.rs`); thêm module cần chủ dự án giao.
+- **Đường tới 1.0** (chủ dự án, 09/12/2026): 1.0 = core + 10 module nền (`auth`, `organizations`, `address`, `audit`,
+  `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `notes`). Không dựng module nghiệp vụ hay bộ nối nhà
+  cung cấp trong repo này; danh sách module là danh sách đóng (xem `crates/app/src/modules.rs`), thêm module cần chủ dự
+  án giao. Module nghiệp vụ cũ lưu ở nhánh `claude/archive-modules-2026-12-09`.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
   khác đọc code và hợp đồng, không đọc kết luận của người viết); còn lại dựa CI xanh.
 - **Trước 1.0 không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không cần
@@ -79,7 +82,7 @@ dung, thuế, thanh toán, sở hữu trí tuệ.
 
 ## Thân thiện với AI
 
-- **Agent phát triển được repo:** luật ở đây, việc ở lộ trình, quyết định ở `docs/DECISIONS.md`, quy trình ở skill, đúng sai
+- **Agent phát triển được repo:** luật ở đây, việc do điều phối giao, quyết định ở `docs/DECISIONS.md`, quy trình ở skill, đúng sai
   do gate phán; tên rõ, file ngắn, mỗi việc một cách làm.
 - **Agent dùng được sản phẩm:** OpenAPI đầy đủ và khớp code (`docs/openapi.json`, phục vụ ở `/api/v1/openapi.json`; mỗi
   handler một dòng `///` làm summary và `description` cho từng response); lỗi có `code` ổn định và `message` nói rõ phải
@@ -197,18 +200,16 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   (`DATABASE_URL`), còn lại tiền tố `AUTOXIDE_`. Chỉ có `.env.example`, không có `.env`.
 - Không thêm thư viện khi vài chục dòng tự viết là đủ; thêm thì ghi `STACK.md`.
 - **Kernel sạch nhất có thể** (chủ dự án): đổi cách làm thì gỡ cách cũ trong cùng đợt — không để hai đường song song,
-  code chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm mục lộ trình. Đụng file trên 800
+  code chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm lý do ghi ngay tại dòng baseline hay comment. Đụng file trên 800
   dòng thì tách theo trách nhiệm.
-- AI: chỉ qua trait `TextModel` / `Embedder` (`autoxide_kernel::unstable::ai`), không gọi nhà cung cấp trực tiếp, không gọi trong
-  transaction ghi. Luật cho mô hình ở `instructions`, dữ liệu người dùng ở `input`; kết quả theo JSON Schema, chỉ thành gợi
-  ý hay bản nháp — không tự đăng. Test dùng `FakeTextModel` / `FakeEmbedder`.
+- Core không gọi nhà cung cấp AI (chủ dự án, 09/12/2026); thân thiện với AI nghĩa là MCP + OpenAPI cho agent gọi vào.
 - Không viết mã quyết định (`D-…`) trong code hay tài liệu: lý do viết thẳng ra.
 
 ## Ngôn ngữ tài liệu
 
 - **Cho người ngoài** (README, hướng dẫn, mô tả OpenAPI / MCP, doc comment công khai): **tiếng Anh**; README và hướng dẫn
   có bản **tiếng Việt song song** (`*.vi.md`), sửa bản này thì sửa bản kia trong cùng commit.
-- **Nội bộ** (file này, `STACK.md`, `docs/ROADMAP.md`, `docs/DECISIONS.md`, skill, comment `//`, báo cáo): **tiếng Việt**.
+- **Nội bộ** (file này, `STACK.md`, `docs/DECISIONS.md`, skill, comment `//`, báo cáo): **tiếng Việt**.
 - Trong tiếng Việt, thuật ngữ kỹ thuật giữ tiếng Anh, không dịch (gate, port, key, lock, thread, transaction, migration,
   index, event, job queue, retry, role, permission, token, trait, handler, endpoint, secret, deprecated…), cùng mọi tên thư
   viện, lệnh, kiểu dữ liệu. Thuật ngữ khó lần đầu xuất hiện trong tài liệu cho chủ dự án thì giải thích ngắn trong ngoặc.

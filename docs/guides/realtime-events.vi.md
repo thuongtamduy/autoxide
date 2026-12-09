@@ -2,7 +2,7 @@
 
 English: [`realtime-events.md`](realtime-events.md). Ví dụ dùng `curl` với `API` là địa chỉ máy chủ của bạn (`export API=https://api.example.com`), và SDK TypeScript (`sdk/typescript`). Chúng chạy như test ở mỗi bản dựng, nên khớp với máy chủ của phiên bản này.
 
-`GET /api/v1/kernel/events/stream` giữ một kết nối mở và đẩy event tới bạn ngay khi xảy ra, theo chuẩn [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): màn hình quản trị làm mới khi một bài được đăng, hàng chờ kiểm duyệt khi có bình luận mới. Chỉ event mà module **khai là stream được** mới được gửi, với cùng permission như đọc bản ghi qua REST — stream không bao giờ đẩy thay đổi thô của bảng. Hệ thống không được bỏ sót gì khi ngừng hoạt động lâu hơn một tuần thì dùng webhook.
+`GET /api/v1/kernel/events/stream` giữ một kết nối mở và đẩy event tới bạn ngay khi xảy ra, theo chuẩn [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): màn hình quản trị làm mới khi một bản ghi đổi, hàng chờ việc khi có mục mới. Chỉ event mà module **khai là stream được** mới được gửi, với cùng permission như đọc bản ghi qua REST — stream không bao giờ đẩy thay đổi thô của bảng. Hệ thống không được bỏ sót gì khi ngừng hoạt động lâu hơn một tuần thì dùng webhook.
 
 Máy chủ phải đặt `AUTOXIDE_EVENTS_STREAM=true`; nếu không, endpoint trả `404 kernel.stream_disabled`.
 
@@ -15,11 +15,11 @@ curl -sS "$API/api/v1/auth/login" \
 
 ## Event nào stream được
 
-Sổ module ghi `stream_permission` của từng event; event không có trường này không được stream. Hiện có: `content.entry_published` (`content.read`), `comments.comment_created` (`comments.moderate`), `media.item_uploaded` (`media.read`).
+Sổ module ghi `stream_permission` của từng event; event không có trường này không được stream. Module làm một event stream được khi khai nó, bằng `EventInfo::new(…).streamable(<permission>)`. Các module nền đi kèm core không khai event nào như vậy: event bạn stream là event của module của chính bạn (ví dụ dưới đây dùng `notes.note_created`, một event của module mẫu `notes`).
 
 <!-- example: streamable-events -->
 ```bash
-curl -sS "$API/api/v1/kernel/modules/content" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/kernel/modules/auth" -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Mở stream
@@ -28,7 +28,7 @@ Nêu tên event trong `names`, cách nhau bằng dấu phẩy: `module.event`, h
 
 <!-- example: open-stream -->
 ```bash
-curl -sS "$API/api/v1/kernel/events/stream?names=content.entry_published,comments.*" \
+curl -sS "$API/api/v1/kernel/events/stream?names=notes.note_created,notes.*" \
   -H "Authorization: Bearer $TOKEN"
 # expect: 404
 ```
@@ -37,8 +37,8 @@ Mỗi event là một khung:
 
 ```text
 id: 0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11
-event: content.entry_published
-data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"content.entry_published","occurred_at":"2026-11-18T09:30:00Z","subject":"content.entry:0193…","actor_kind":"user","payload":{"after":{…}}}
+event: notes.note_created
+data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{"after":{…}}}
 ```
 
 Cứ 15 giây có một dòng chú thích `: ping` để proxy giữ kết nối.
@@ -76,7 +76,7 @@ declare function handle(event: unknown): void; // your code
 
 // Call it again when it returns: it resumes after lastId.
 export async function listen(): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/kernel/events/stream?names=content.entry_published`, {
+  const response = await fetch(`${baseUrl}/api/v1/kernel/events/stream?names=notes.note_created`, {
     headers: { Authorization: `Bearer ${token}`, ...(lastId ? { "Last-Event-ID": lastId } : {}) },
   });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();

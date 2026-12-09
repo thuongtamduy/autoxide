@@ -1,6 +1,7 @@
 //! Running one claimed job and recording its result: success, retry with backoff, the dead-letter queue (with the
 //! runner's [`JobHandler::gave_up`] hook), a job put back for later (tenant being moved, plan-blocked), a left-over
-//! copy at an old placement; and the hourly cleanup of one job table.
+//! copy at an old placement; the hourly cleanup of one job table and the frequent pass that moves jobs whose last
+//! attempt never recorded a result to the dead-letter queue.
 
 use crate::time::Timestamp;
 use futures_util::FutureExt as _;
@@ -10,7 +11,7 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::queue::now;
@@ -39,25 +40,21 @@ pub(super) struct Ending<'a> {
 /// The runner's [`JobHandler::gave_up`] has this long; past it, it is dropped (and logged).
 const GAVE_UP_LIMIT: Duration = Duration::from_secs(60);
 
-/// At most this many jobs go to the dead-letter queue per cleanup of one table (the rest wait for the next hour): the
-/// cleanup runs on the worker's claiming loop.
+/// At most this many jobs go to the dead-letter queue per pass over one table (the rest wait for the next pass): the
+/// pass runs on the worker's claiming loop.
 const DEAD_PER_CLEANUP: u64 = 100;
 
 /// What the dead-letter queue records for a job whose worker stopped during the last attempt.
 const STOPPED_MID_RUN: &str = "the worker stopped during the last attempt (crash or restart)";
 
 /// Cleans up the job table of `module` on `database`: deletes jobs completed more than [`KEEP_COMPLETED`] ago and
-/// jobs in the dead-letter queue for more than [`KEEP_FAILED`]; jobs that ran the full number of times without having
-/// a result recorded go to the dead-letter queue, ending like a last attempt that failed (tracking row, requester
-/// told, the runner's [`JobHandler::gave_up`]). `long_schedules`: the module's schedules (name, period) whose
-/// period is longer than [`KEEP_COMPLETED`] - their job of the current period is kept until the period ends, its
-/// `unique_key` being what stops another worker from queueing the period again.
+/// jobs in the dead-letter queue for more than [`KEEP_FAILED`]. `long_schedules`: the module's schedules (name,
+/// period) whose period is longer than [`KEEP_COMPLETED`] - their job of the current period is kept until the period
+/// ends, its `unique_key` being what stops another worker from queueing the period again.
 pub(super) async fn cleanup_table(
-    placement: PlacementId,
     database: &Database,
     module: &str,
     long_schedules: &[(&'static str, SignedDuration)],
-    ending: Ending<'_>,
 ) -> Result<(), Error> {
     let now = now();
     let mut expired =
@@ -84,15 +81,44 @@ pub(super) async fn cleanup_table(
         // Dead-letter quá hạn bị xoá cùng job đã xong: ghi lại để còn dấu vết trong log.
         tracing::info!(module, deleted, "finished and long-failed jobs deleted");
     }
-    // Job đã chạy đủ số lần mà lần cuối không ghi được kết quả (tiến trình chết giữa
-    // chừng) và đã hết hạn giữ: vào dead-letter queue. `RETURNING`: lấy luôn các job vừa chuyển (một câu,
-    // cả SQLite và Postgres) để kết thúc chúng như lượt thử cuối bị lỗi.
-    let table = table_name(module);
-    let stranded = Condition::all()
+    Ok(())
+}
+
+/// The jobs that ran the full number of times without having a result recorded, whose run is surely over: cut off at
+/// shutdown (the worker gave the hold up: no `claimed_by`) and the hold ended before `now`, or still held by a worker
+/// (whose process stopped) whose hold ended before `held_before`. The extra wait of the second kind is a grace for a
+/// worker that finished the job right before its hold ended and is still writing the result.
+pub(super) fn stranded(now: Timestamp, held_before: Timestamp) -> Condition {
+    Condition::all()
         .add(Expr::col(Alias::new("completed_at")).is_null())
         .add(Expr::col(Alias::new("failed_at")).is_null())
         .add(Expr::col(Alias::new("attempts")).gte(Expr::col(Alias::new("max_attempts"))))
-        .add(Expr::col(Alias::new("claimed_until")).lt(now));
+        .add(
+            Condition::any()
+                .add(
+                    Condition::all()
+                        .add(Expr::col(Alias::new("claimed_by")).is_null())
+                        .add(Expr::col(Alias::new("claimed_until")).lt(now)),
+                )
+                .add(Expr::col(Alias::new("claimed_until")).lt(held_before)),
+        )
+}
+
+/// Moves the [`stranded`] jobs of `module` on `database` to the dead-letter queue (at most [`DEAD_PER_CLEANUP`] per
+/// call), ending each like a last attempt that failed: tracking row, requester told, the runner's
+/// [`JobHandler::gave_up`].
+pub(super) async fn dead_letter_stranded(
+    placement: PlacementId,
+    database: &Database,
+    module: &str,
+    grace: SignedDuration,
+    ending: Ending<'_>,
+) -> Result<(), Error> {
+    let now = now();
+    // `RETURNING`: lấy luôn các job vừa chuyển (một câu, cả SQLite và Postgres) để kết thúc chúng như lượt thử cuối
+    // bị lỗi.
+    let table = table_name(module);
+    let stranded = stranded(now, now - grace);
     // Theo lô (`id IN (SELECT … LIMIT n)`, chạy được trên cả hai database): lượt dọn nằm trên vòng nhận job.
     let batch = Query::select()
         .column(Alias::new("id"))
@@ -210,6 +236,9 @@ pub(super) struct JobEnv<'a> {
     pub(super) timeouts: &'a HashMap<&'static str, Duration>,
     pub(super) gate: &'a Gate,
     pub(super) lease: Duration,
+    /// When the job was claimed: taken before the claim computed `claimed_until`, so the hold lasts at least `lease`
+    /// from it.
+    pub(super) claimed_at: Instant,
 }
 
 pub(super) async fn run_job(
@@ -220,7 +249,7 @@ pub(super) async fn run_job(
     worker: &str,
     job: ClaimedJob,
 ) -> Result<(), Error> {
-    let JobEnv { registry, handlers, sweeps, timeouts, gate, lease, bounces } = env;
+    let JobEnv { registry, handlers, sweeps, timeouts, gate, lease, bounces, claimed_at } = env;
     // Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
     let tenant = if job.tenant == NO_TENANT {
         Ok(None)
@@ -266,9 +295,18 @@ pub(super) async fn run_job(
                 );
                 // Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
                 // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
-                // chạy (bước 39).
-                let short =
-                    std::cmp::max(lease.saturating_sub(Duration::from_secs(30)), *lease / 2);
+                // chạy (bước 39). Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách / gói chậm (database
+                // bận) đã ăn bớt phần của nó.
+                let held = (*claimed_at + *lease).saturating_duration_since(Instant::now());
+                if held <= hold_margin(*lease) {
+                    // Hạn giữ (gần) hết trước khi kịp chạy (tra khách / gói chậm): không chạy — worker khác có thể sắp
+                    // nhận. Trả lại hàng đợi, không tính lượt này (job chưa chạy bước nào); worker khác đã nhận thì
+                    // điều kiện `claimed_by` không cho đụng.
+                    tracing::warn!(job_id = %job.id, kind = %job.kind, "job not run: its hold ended before it started");
+                    return put_back_after(database, table, worker, &job, SignedDuration::ZERO)
+                        .await;
+                }
+                let short = std::cmp::max(held.saturating_sub(Duration::from_secs(30)), held / 2);
                 let limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
                 // Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
                 // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
@@ -298,9 +336,10 @@ pub(super) async fn run_job(
                 let outcome = if limit > short {
                     // `select!` chạy hai việc cùng lúc và lấy việc xong trước: job xong thì bỏ
                     // vòng gia hạn; mất quyền giữ thì bỏ (drop) future của job — job bị dừng.
+                    // `biased`: xét vòng gia hạn trước — hạn giữ đã qua thì nó trả ngay, handler không chạy bước nào.
                     tokio::select! {
-                        outcome = timed => Some(outcome),
-                        lost = keep_claim(database, table, worker, job.id, *lease) => {
+                        biased;
+                        lost = keep_claim(database, table, worker, job.id, *lease, *claimed_at) => {
                             tracing::warn!(
                                 job_id = %job.id,
                                 kind = %job.kind,
@@ -309,6 +348,7 @@ pub(super) async fn run_job(
                             );
                             None
                         }
+                        outcome = timed => Some(outcome),
                     }
                 } else {
                     Some(timed.await)
@@ -364,7 +404,7 @@ pub(super) async fn run_job(
                 );
                 metrics::counter!("jobs_failed_total").increment(1);
             } else {
-                update.value(Alias::new("run_at"), now + backoff(job.attempts));
+                update.value(Alias::new("run_at"), now + super::backoff::retry_delay(job.attempts));
                 tracing::warn!(
                     job_id = %job.id,
                     kind = %job.kind,
@@ -391,22 +431,45 @@ pub(super) async fn run_job(
     Ok(())
 }
 
-/// Renews the hold on job `id` every third of `lease`, until the hold is lost (no row has `claimed_by` as
-/// this worker) or consecutive database errors occur - then it returns the reason. It returns only when the
-/// job must be stopped; if the job finishes first this future is dropped.
+/// Renews the hold on job `id` every third of `lease`, until the hold is lost - then it returns the reason. It returns
+/// only when the job must be stopped; if the job finishes first this future is dropped.
+///
+/// The hold is lost when no row has `claimed_by` as this worker any more (a command or another worker took the job),
+/// or when renewals keep failing (the database cannot be reached): the job is stopped shortly before the last
+/// successful renewal - or the claim, `claimed_at` - is a full `lease` old. Past that point another worker may claim
+/// the job and run it too. A failed renewal is tried again sooner than the usual third of the lease, and each one is
+/// cut off where the hold ends.
 async fn keep_claim(
     database: &Database,
     table: &str,
     worker: &str,
     id: Uuid,
     lease: Duration,
+    claimed_at: Instant,
 ) -> String {
     let every = std::cmp::max(lease / 3, Duration::from_millis(200));
     let Ok(length) = SignedDuration::try_from(lease) else {
         return "the lease is too long".to_owned();
     };
+    // Dừng sớm hơn lúc hết giữ một chút: bỏ future của job cần thời gian, và đồng hồ của worker khác có thể nhanh hơn.
+    let margin = hold_margin(lease);
+    // Hạn thật (`claimed_until`) tính theo đồng hồ hệ thống, worker khác so với đồng hồ của nó: giả định đồng hồ các
+    // máy lệch nhau (và bị chỉnh giờ giữa hai lần gia hạn) ít hơn `margin`, như mọi chỗ dùng hạn giữ của hàng đợi.
+    // Đồng hồ đơn điệu (`Instant`): đo "đã bao lâu" không bị chỉnh giờ hệ thống làm lệch. `claimed_at` lấy trước lúc
+    // tính `claimed_until` của lần nhận, mỗi lần gia hạn lấy trước lúc tính hạn mới: hạn thật không sớm hơn ước tính.
+    let mut held_until = claimed_at + lease;
+    let mut next = claimed_at + every;
     loop {
-        tokio::time::sleep(every).await;
+        let stop_at = held_until.checked_sub(margin).unwrap_or(held_until);
+        tokio::time::sleep_until(std::cmp::min(next, stop_at).into()).await;
+        let sent = Instant::now();
+        if sent >= stop_at {
+            return format!(
+                "the lease could not be renewed for {} ms; another worker may take the job",
+                sent.saturating_duration_since(held_until.checked_sub(lease).unwrap_or(claimed_at))
+                    .as_millis()
+            );
+        }
         let mut update = Query::update();
         update
             .table(Alias::new(table))
@@ -415,17 +478,41 @@ async fn keep_claim(
             .and_where(Expr::col(Alias::new("claimed_by")).eq(worker))
             .and_where(Expr::col(Alias::new("completed_at")).is_null())
             .and_where(Expr::col(Alias::new("failed_at")).is_null());
-        match database.write().execute(&update).await {
-            Ok(result) if result.rows_affected() == 0 => {
+        // Lần gia hạn treo (database không trả lời) không được kéo quá lúc phải dừng, cũng không quá một nhịp: bỏ nó
+        // để thử lần mới (có thể trên kết nối khác). Lần bị bỏ vẫn có thể commit sau phía server: job chỉ bị giữ lâu
+        // hơn (tới hạn mới đó), không chạy chồng.
+        let wait = std::cmp::min(stop_at - sent, every);
+        let renewed = tokio::time::timeout(wait, database.write().execute(&update)).await;
+        match renewed {
+            Ok(Ok(result)) if result.rows_affected() == 0 => {
                 return "another worker or a command took the job back".to_owned();
             }
-            Ok(_) => {}
-            // Một lần lỗi database: thử lại lần sau; hạn giữ còn hai phần ba.
-            Err(error) => {
-                tracing::warn!(job_id = %id, error = %error, "cannot extend a job's lease")
+            Ok(Ok(_)) => {
+                held_until = sent + lease;
+                next = sent + every;
+            }
+            // Lỗi: thử lại sớm hơn nhịp thường, tới khi gia hạn được hay tới lúc phải dừng.
+            Ok(Err(error)) => {
+                tracing::warn!(job_id = %id, error = %error, "cannot extend a job's lease");
+                next = sent + retry_after_failure(every);
+            }
+            Err(_) => {
+                tracing::warn!(job_id = %id, "extending a job's lease timed out");
+                next = sent + retry_after_failure(every);
             }
         }
     }
+}
+
+/// How long before its hold ends a job is stopped (or not started): dropping the job's future takes time, and another
+/// worker's clock may run ahead.
+fn hold_margin(lease: Duration) -> Duration {
+    std::cmp::min(lease / 10, Duration::from_secs(10))
+}
+
+/// After a failed renewal, the next one is tried after a quarter of the usual interval (at least 50 ms).
+fn retry_after_failure(every: Duration) -> Duration {
+    std::cmp::max(every / 4, Duration::from_millis(50))
 }
 
 /// A tenant being moved: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
@@ -493,9 +580,10 @@ async fn put_back_after(
     Ok(())
 }
 
-/// Ends the hold of `worker` on job `id` now, as if its lease ran out (the worker stopped it at shutdown): the job is
+/// Ends the hold of `worker` on job `id` now, as if its lease ran out, and drops `claimed_by` (the worker stopped it at
+/// shutdown; nobody holds it): the job is
 /// due again at once, and this run counts like any run a stopped process did not finish — a job cut off at every
-/// attempt still reaches the dead-letter queue (through the cleanup, as [`STOPPED_MID_RUN`]). A job that recorded its
+/// attempt still reaches the dead-letter queue (through [`dead_letter_stranded`], as [`STOPPED_MID_RUN`]). A job that recorded its
 /// result, or that another worker took over, is left alone. Returns whether the hold was ended.
 pub(super) async fn end_lease(
     database: &Database,
@@ -503,9 +591,12 @@ pub(super) async fn end_lease(
     worker: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
+    // Bỏ cả `claimed_by`: không worker nào còn giữ job — lượt dead-letter biết lần chạy này chắc chắn đã dừng, không
+    // phải chờ ân hạn dành cho worker có thể còn đang ghi kết quả.
     let mut update = Query::update();
     update
         .table(Alias::new(table))
+        .value(Alias::new("claimed_by"), Option::<String>::None)
         .value(Alias::new("claimed_until"), now())
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker))
@@ -540,12 +631,6 @@ async fn left_over(
     Ok(())
 }
 
-/// Wait before run number `attempts + 1`: 2, 4, 8... seconds, at most one hour.
-fn backoff(attempts: i32) -> SignedDuration {
-    let exponent = u32::try_from(attempts.clamp(1, 12)).unwrap_or(12);
-    SignedDuration::from_secs(std::cmp::min(i64::from(2u32.pow(exponent)), 3600))
-}
-
 /// The error with its root cause, so operators know what to fix.
 fn describe(error: &Error) -> String {
     match std::error::Error::source(error) {
@@ -555,24 +640,4 @@ fn describe(error: &Error) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cho_tang_dan_roi_dung_o_muc_tran() {
-        let waits: Vec<i64> = (1..=8).map(|times| moving_delay(times).as_secs()).collect();
-        assert_eq!(waits, [30, 60, 120, 240, 480, 900, 900, 900]);
-        assert_eq!(moving_delay(u32::MAX).as_secs(), 900);
-    }
-
-    #[test]
-    fn dem_theo_tung_job_va_quen_khi_job_chay() {
-        let bounces = Bounces::default();
-        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        assert_eq!(bounces.bump(a).1, 1);
-        assert_eq!(bounces.bump(a).1, 2);
-        assert_eq!(bounces.bump(b).1, 1);
-        bounces.forget(a);
-        assert_eq!(bounces.bump(a).1, 1, "a job that ran starts again");
-    }
-}
+mod tests;

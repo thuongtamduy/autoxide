@@ -1,6 +1,6 @@
 //! Đăng nhập / tạo tài khoản người mua bằng số điện thoại + mã SMS (bước 47): tài khoản chỉ có số,
 //! đăng nhập lại cùng tài khoản, hai lần tạo đồng thời một tài khoản, xác nhận lại bằng mã. Bộ mã giả
-//! cắm qua `AuthExtensions` như `compliance` làm. Cả SQLite và Postgres.
+//! cắm qua `AuthExtensions` như một module cung cấp bộ mã làm. Cả SQLite và Postgres.
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
@@ -117,7 +117,7 @@ async fn so_moi_tao_tai_khoan_chi_co_so_roi_dang_nhap_lai() {
             (second["id"].clone(), second["name"].as_str()),
             (first["id"].clone(), Some("Lan"))
         );
-        // Số được gắn vào tài khoản (cho `compliance`) mỗi lần.
+        // Số được gắn vào tài khoản (cho bộ mã) mỗi lần.
         let recorded = codes.recorded.lock().unwrap().clone();
         assert_eq!(recorded.len(), 2);
         assert!(recorded.iter().all(|(_, phone)| phone == "+84912345678"));

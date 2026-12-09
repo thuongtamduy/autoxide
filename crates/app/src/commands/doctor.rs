@@ -482,7 +482,7 @@ mod tests {
                 ]
             );
             // Module đang chạy và đang tắt (bước 70 P1); test đọc cấu hình với mọi module.
-            assert!(lines[1].message.contains("modules run: mail, ai,"), "{}", lines[1].message);
+            assert!(lines[1].message.contains("modules run: mail, files,"), "{}", lines[1].message);
             assert!(lines[1].message.ends_with("No module is turned off."), "{}", lines[1].message);
             assert_eq!(lines[4].hint.as_deref(), Some("Run `autoxide migrate up`."));
             assert!(lines[4].message.contains(" more"), "{}", lines[4].message);
@@ -511,16 +511,6 @@ mod tests {
                 ("mail.smtp", "warning"),
                 // Chưa nhập danh mục đơn vị hành chính.
                 ("address.administrative_units", "warning"),
-                // Gói thuế chưa nhập (job nhập trong vòng một giờ).
-                ("tax.tax_rates", "warning"),
-                ("ledger.chain", "ok"),
-                ("ledger.balances", "ok"),
-                // Chưa có website nào có hồ sơ Bộ Công Thương: cảnh báo, không hỏng.
-                ("compliance.moit_readiness", "warning"),
-                // Chưa nạp dữ liệu luật khuyến mại (bước 43): cảnh báo, không hỏng.
-                ("promotions.promotion_limits", "warning"),
-                // Khách theo luật Việt Nam chưa đặt nơi lưu `VN` (Luật 116/2025, NĐ 333/2026): cảnh báo.
-                ("compliance.data_residency", "warning"),
             ] {
                 assert!(found.contains(&expected), "{expected:?} not in {found:?}");
             }
@@ -529,7 +519,7 @@ mod tests {
             assert!(text.contains("→ Run `autoxide user create"), "{text}");
             assert!(text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
             assert!(
-                text.ends_with("No failed checks; 10 warning(s) to look at before going live.\n"),
+                text.ends_with("No failed checks; 6 warning(s) to look at before going live.\n"),
                 "{text}"
             );
 

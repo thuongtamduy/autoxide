@@ -5,14 +5,15 @@
 //! `down` (để bản cũ đọc được): kiểm chuỗi trước — chuỗi đã bị sửa thì dừng, không "rửa" nó thành `v1` hợp lệ — rồi
 //! băm lại phần `v2` theo cách `v1` và bỏ chữ ký.
 
-use autoxide_kernel::db::{AllTenantsTx, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenants, AllTenantsTx, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::security::KeyKind;
+use autoxide_kernel::unstable::security::{DataKeys, DataKeysOn, KeyKind};
 
 use crate::chain::{self, Verdict};
+use crate::cross_tenant::SIGN_CHAIN_HEADS;
 use crate::entity::{ChainHead, ChainedEntry};
 
 pub(crate) struct SignChainHeads;
@@ -28,20 +29,19 @@ impl DataUpgrade for SignChainHeads {
     }
 
     async fn up(&self, context: &UpgradeContext) -> Result<(), Error> {
-        let keys = context.data_keys();
-        let tenants = heads(context).await?;
+        let sweep = context.sweep_all_tenants(&SIGN_CHAIN_HEADS)?;
+        let data_keys = context.data_keys();
+        let tenants = heads(&sweep).await?;
         for tenant in tenants {
+            let keys = keys_in(&data_keys, &sweep, tenant);
             // Khoá lấy (hay tạo) trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
             // Khoá chuỗi đang hoạt động có từ trước lượt này (lùi thì khoá đã nghỉ) mà đầu chuỗi chưa ký: có người đã xoá chữ ký (hạ chuỗi về `v1`) — không
             // ký lại. Lượt trước bị ngắt ngay sau khi tạo khoá cũng rơi vào đây: người vận hành kiểm rồi mới xử lý.
-            let before = chain::keys_of(&keys, tenant).await?;
+            let before = chain::keys_of(&keys).await?;
             let active_before = before.values().any(|key| !key.is_retired());
-            let key = chain::active_key(&keys, tenant).await?;
-            let known = chain::keys_of(&keys, tenant).await?;
-            let transaction = context
-                .all_tenants("sign the audit chain head of every tenant")
-                .begin_write()
-                .await?;
+            let key = chain::active_key(&keys).await?;
+            let known = chain::keys_of(&keys).await?;
+            let transaction = sweep.begin_write().await?;
             let head = chain::lock_head(&transaction, tenant).await?;
             // Đầu chuỗi đã lùi (dấu "đã lùi" ký đúng): các dòng phải còn nguyên theo `v1` mới ký lại.
             if chain::head_state(&head, tenant, &known) == chain::HeadState::Downgraded
@@ -67,20 +67,18 @@ impl DataUpgrade for SignChainHeads {
     }
 
     async fn down(&self, context: &UpgradeContext) -> Result<(), Error> {
-        let keys = context.data_keys();
-        let tenants = heads(context).await?;
+        let sweep = context.sweep_all_tenants(&SIGN_CHAIN_HEADS)?;
+        let data_keys = context.data_keys();
+        let tenants = heads(&sweep).await?;
         // Khoá đọc trước transaction ghi (SQLite chỉ có một kết nối ghi).
         let mut known = Vec::with_capacity(tenants.len());
         for tenant in tenants {
-            known.push((tenant, chain::keys_of(&keys, tenant).await?));
+            known.push((tenant, chain::keys_of(&keys_in(&data_keys, &sweep, tenant)).await?));
         }
         // Một transaction cho mọi khách: kiểm rồi đổi trong cùng transaction, chuỗi bị sửa (kể cả đầu chuỗi mất chữ ký:
         // sau `up` mọi đầu chuỗi đều có) thì huỷ cả lượt — không khách nào bị đổi nửa chừng, chạy lại thấy đúng trạng
         // thái cũ.
-        let transaction = context
-            .all_tenants("turn the audit chain of every tenant back to v1")
-            .begin_write()
-            .await?;
+        let transaction = sweep.begin_write().await?;
         // Số thứ tự cuối của từng chuỗi lúc lùi: khoá chuỗi nghỉ ở đó, không ký được dòng nào sau mốc này.
         let mut last = Vec::with_capacity(known.len());
         for (tenant, keys) in &known {
@@ -115,13 +113,9 @@ impl DataUpgrade for SignChainHeads {
         // Sau khi lùi xong: cho nghỉ khoá chuỗi (vẫn kiểm được dòng cũ). Nâng cấp lại thấy đầu chuỗi chưa ký mà không có
         // khoá đang hoạt động nào là trạng thái hợp lệ; còn khoá đang hoạt động thì là dấu hiệu chữ ký bị xoá.
         for (tenant, sequence) in last {
-            keys.retire(
-                TenantId::from_uuid(tenant.as_uuid()),
-                chain::KEY_PURPOSE,
-                KeyKind::Chain,
-                Some(sequence),
-            )
-            .await?;
+            keys_in(&data_keys, &sweep, tenant)
+                .retire(chain::KEY_PURPOSE, KeyKind::Chain, Some(sequence))
+                .await?;
         }
         Ok(())
     }
@@ -150,11 +144,16 @@ async fn rows_intact(
     ))
 }
 
-/// Khách có đầu chuỗi trên database đang nâng cấp.
-async fn heads(context: &UpgradeContext) -> Result<Vec<TenantKey>, Error> {
-    let rows: Vec<(TenantKey,)> = context
-        .all_tenants("list the audit chain heads of every tenant")
-        .read()
+/// Khoá của khách `tenant` trên database đang nâng cấp.
+fn keys_in(keys: &DataKeys, sweep: &AllTenants<'_>, tenant: TenantKey) -> DataKeysOn {
+    keys.in_sweep(sweep, TenantId::from_uuid(tenant.as_uuid()))
+}
+
+/// Khách có đầu chuỗi trên database đang nâng cấp. Danh sách quyết khách nào được ký / lùi: đọc bản đã commit mới
+/// nhất (nâng cấp chạy trên kết nối ghi, không qua bản sao đọc trễ).
+async fn heads(sweep: &AllTenants<'_>) -> Result<Vec<TenantKey>, Error> {
+    let rows: Vec<(TenantKey,)> = sweep
+        .read_latest()
         .find::<ChainHead>()
         .filter(ChainHead::NAME.eq(chain::HEAD.to_owned()))
         .select((ChainHead::TENANT_ID,))

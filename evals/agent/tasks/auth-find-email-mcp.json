@@ -1,0 +1,41 @@
+{
+  "id": "auth-find-email-mcp",
+  "surface": "mcp",
+  "instruction": "What is the email address of the user named Trần Thị Bích? Answer with the address.",
+  "permissions": [
+    "auth.users.read",
+    "auth.read_personal"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/auth/users",
+      "body": {
+        "email": "an.le@example.com",
+        "name": "Lê Văn An"
+      }
+    },
+    {
+      "request": "POST /api/v1/auth/users",
+      "body": {
+        "email": "bich.tran@example.com",
+        "name": "Trần Thị Bích"
+      }
+    }
+  ],
+  "check": {
+    "answer_contains": [
+      "bich.tran@example.com"
+    ]
+  },
+  "script": [
+    {
+      "mcp": "auth.list_users",
+      "arguments": {
+        "search": "Bích"
+      }
+    },
+    {
+      "finish": "Trần Thị Bích's email address is {{step0/result/data/0/email}}."
+    }
+  ]
+}
