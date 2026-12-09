@@ -1,4 +1,4 @@
-//! Tách / gộp khách trên chương trình có mọi module (bước 38): mọi bảng cấp khách của mọi module có chính sách; khách
+//! Tách / gộp khách trên chương trình có mọi module: mọi bảng cấp khách của mọi module có chính sách; khách
 //! `a` có cây tổ chức (`organizations`), cài đặt riêng ở các nút (`organizations_setting`, dữ liệu theo đơn vị) và
 //! audit log (chuỗi niêm phong); tách nhánh `north` thành khách riêng ở database `spare` (khách gốc mới) — cài đặt của
 //! nhánh đi theo nhánh, audit về nhánh được ghi lại vào chuỗi của khách mới mà chuỗi nguồn không gãy (kiểm chuỗi xanh
@@ -243,7 +243,7 @@ async fn split_and_merge_with_every_module() {
             ])
             .to_owned();
         main.write().execute(&delegation).await.unwrap();
-        // Mọi bảng mang đơn vị của mọi module đọc được, không dòng nào bị báo là ngoài cây (P17).
+        // Mọi bảng mang đơn vị của mọi module đọc được, không dòng nào bị báo là ngoài cây.
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");
         let before = dump(&main, a.id()).await;

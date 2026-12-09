@@ -314,7 +314,7 @@ fn unmapped<H: Handle<Access = InTenant>>(handle: &H) -> Find<'_, H, ScimGroupRo
     handle.find::<ScimGroupRow>().filter(!ScimGroupRow::ID.in_sub(mapped))
 }
 
-/// Nguồn việc `auth.scim_unmapped_groups` (hộp việc, bước 51): nhóm SCIM chưa có luật ánh xạ.
+/// Nguồn việc `auth.scim_unmapped_groups` (hộp việc): nhóm SCIM chưa có luật ánh xạ.
 pub(crate) struct UnmappedGroups;
 
 #[autoxide_kernel::async_trait]

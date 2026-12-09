@@ -1,4 +1,4 @@
-//! Bên xử lý dữ liệu (G22 mục 5): máy chủ SMTP nhận địa chỉ, tên và nội dung thư. Của riêng khách khi khách đã đặt
+//! Bên xử lý dữ liệu: máy chủ SMTP nhận địa chỉ, tên và nội dung thư. Của riêng khách khi khách đã đặt
 //! (`mail.connection.smtp.url`, nước ở `mail.connection.smtp.country`), không thì của máy chủ
 //! (`AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_SMTP_COUNTRY`). Thư ghi ra file (chưa đặt SMTP) không đi đâu cả.
 

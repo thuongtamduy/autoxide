@@ -533,14 +533,14 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Không ai tự nới điều kiện của chính mình (bước 54 P5).
+        // Không ai tự nới điều kiện của chính mình.
         if actor.user_id() == user_id
             && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
             return Err(own_conditions());
         }
-        // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt) (bước 54 P6).
+        // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt).
         if actor.user_id() == user_id
             && self_activates(&held, &wanted, &eligible_of, root_of(tenant.id()).as_uuid())
         {

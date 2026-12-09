@@ -1,4 +1,4 @@
-//! Người duyệt phải phủ phạm vi của agent (bước 54, kiểm độc lập G4), so cho đúng trên cây thật, cả SQLite và Postgres:
+//! Người duyệt phải phủ phạm vi của agent (kiểm độc lập G4), so cho đúng trên cây thật, cả SQLite và Postgres:
 //! grant `own` là bản ghi của CHÍNH agent ở mọi đơn vị (không so theo đơn vị); `subtree` ở gốc khách = cả khách; nhiều
 //! grant hẹp cùng phủ một grant rộng thì đủ — thiếu một nhánh thì không.
 

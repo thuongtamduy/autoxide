@@ -13,7 +13,7 @@
 //!   does not matter.
 //! - Everything is written in ONE transaction at the target: if it fails midway the target stays empty.
 //!
-//! Moving a tenant between two placements (spec 33 "Provisioning and moving tenants") uses
+//! Moving a tenant between two placements uses
 //! [`TenantTables`]: the same column-typed reading / writing, but only the `tenant_id = X` rows of
 //! tenant-level tables (leaving out control-plane tables), and the caller opens the transaction at the
 //! target itself.
@@ -435,7 +435,7 @@ impl TablePlan {
 }
 
 /// The tenant-level tables of the modules in two databases of the same schema, in creation order at the target,
-/// to count, copy and delete the rows of ONE tenant (moving a tenant between two placements, spec 33).
+/// to count, copy and delete the rows of ONE tenant (moving a tenant between two placements).
 ///
 /// - Leaves out `<module>_migrations` tables and control-plane tables (only the control database holds data).
 /// - Every other table must have a `tenant_id` column (the tenant-level table rule); if missing it
@@ -568,7 +568,7 @@ impl TenantTables {
     }
 }
 
-/// Columns left out of a tenant's data export (step 35): password / token hashes, secrets,
+/// Columns left out of a tenant's data export: password / token hashes, secrets,
 /// sealed data. They do not help the tenant when taking their data away, and only add risk if the export leaks.
 ///
 /// The name rule only catches one-way hashes and conventionally named columns. Every secret a module must read back

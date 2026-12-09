@@ -1,4 +1,4 @@
-//! Gọi nhà cung cấp đăng nhập (bước 40 P3): discovery, JWKS, đổi `code` lấy token, API kiểu
+//! Gọi nhà cung cấp đăng nhập: discovery, JWKS, đổi `code` lấy token, API kiểu
 //! GitHub. Quản trị khách khai được issuer, nên mọi lần gọi đi qua bộ lọc SSRF của kernel
 //! ([`autoxide_kernel::unstable::net`]) trừ khi máy chủ đặt `AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true`.
 //!

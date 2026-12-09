@@ -1,4 +1,4 @@
-//! Tên miền riêng của khách (bước 33 C1): thêm → bản ghi TXT phải đặt; xác minh bằng DNS giả;
+//! Tên miền riêng của khách: thêm → bản ghi TXT phải đặt; xác minh bằng DNS giả;
 //! `GET /domains/allowed` cho Caddy; tên miền sai / của khách khác; thu hồi; request theo `Host`;
 //! job `kernel.verify_domains`; khách khác không đụng được tên miền của mình; gắn tên miền với một
 //! nút của cây tổ chức (`PATCH /domains/{id}`, đối chiếu thiết kế đợt 2). Chạy trên cả SQLite và
@@ -831,7 +831,7 @@ async fn hai_khach_xac_minh_dong_thoi_chi_mot_ben_duoc() {
     .unwrap();
 }
 
-/// P16: nhánh "trùng unique index" (`check_on` → `lost_race`) được đi qua chắc chắn, không nhờ hai lượt tình cờ xen
+/// nhánh "trùng unique index" (`check_on` → `lost_race`) được đi qua chắc chắn, không nhờ hai lượt tình cờ xen
 /// kẽ: lượt xác minh của `b` dừng giữa lúc tra DNS và lúc ghi, đúng lúc đó `a` thành `verified` (như lượt của `a` vừa
 /// ghi xong) — lượt ghi của `b` vấp unique index một phần trên `verified` và thành `failed` kèm lý do, không lỗi 500.
 #[tokio::test]

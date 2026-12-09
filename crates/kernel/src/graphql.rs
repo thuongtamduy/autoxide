@@ -1,4 +1,4 @@
-//! GraphQL (step 71 G7): a second way into the same REST API, at `POST /api/v1/graphql`.
+//! GraphQL: a second way into the same REST API, at `POST /api/v1/graphql`.
 //!
 //! The schema is projected from the OpenAPI document when the server starts: every JSON operation of a module
 //! becomes one field (`GET` → `Query`, any other method → `Mutation`) named after its `operationId`, and the field

@@ -411,7 +411,7 @@ fn check() -> ExitCode {
         violations.extend(layer.violations);
         // Đường viết migration cũ (`MigrationTrait` + `SchemaManager`) đã gỡ: chặn nó quay lại, không có chỗ cũ.
         violations.extend(migration_legacy::check(&workspace)?);
-        // Payload event có schema (G13): event official bắt buộc; event thử nghiệm chưa có kiểu ở
+        // Payload event có schema: event official bắt buộc; event thử nghiệm chưa có kiểu ở
         // `event-payload-baseline.txt`, chỉ giảm.
         let payloads = event_payload::check(&workspace.root)?;
         let payloads = baseline::apply_file(&workspace.root, event_payload::BASELINE, payloads)?;
@@ -436,7 +436,7 @@ fn check() -> ExitCode {
                 println!("warning (before 1.0, not blocking): {violation}");
             }
         }
-        // Kiểu công khai lớn thêm không làm vỡ người dùng; `#[deprecated]` nêu cái thay thế (bước 71 G1).
+        // Kiểu công khai lớn thêm không làm vỡ người dùng; `#[deprecated]` nêu cái thay thế.
         violations.extend(exhaustive::check(&workspace.root)?);
         violations.extend(changelog::check(&workspace.root)?);
         violations.extend(metric_labels::check(&workspace.root)?);
@@ -447,7 +447,7 @@ fn check() -> ExitCode {
         // Biến cấu hình ổn định: một tập giữa `Setting::stable()` và bảng của COMPATIBILITY, ≤ 60, mô tả đủ.
         violations.extend(setting_tier::check(&workspace.root)?);
         violations.extend(deploy_metrics::check(&workspace.root)?);
-        // Lý do xuyên khách của module: mỗi lý do mới hiện ra trong diff của danh sách (G20).
+        // Lý do xuyên khách của module: mỗi lý do mới hiện ra trong diff của danh sách.
         violations.extend(cross_tenant::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);

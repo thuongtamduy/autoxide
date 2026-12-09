@@ -1,4 +1,4 @@
-//! Checks the per-tenant schema (step 33) on a migrated database:
+//! Checks the per-tenant schema on a migrated database:
 //!
 //! - tenant-level tables (every table except control-plane tables a module declares through
 //!   `Manifest::control_plane_tables`, the history table `<m>_migrations` and the tables of a kernel "contains" index,

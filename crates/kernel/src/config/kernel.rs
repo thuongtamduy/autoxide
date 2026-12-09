@@ -14,7 +14,7 @@ pub struct Config {
     pub log: LogConfig,
     pub trace: TraceConfig,
     pub process: ProcessConfig,
-    /// Multi-tenancy (`AUTOXIDE_TENANCY_*`, step 33).
+    /// Multi-tenancy (`AUTOXIDE_TENANCY_*`).
     pub tenancy: crate::tenancy::TenancyConfig,
 }
 

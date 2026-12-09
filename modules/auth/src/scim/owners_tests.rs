@@ -1,4 +1,4 @@
-//! Người chịu trách nhiệm cho dữ liệu SCIM (P16): thành viên do token quyền thấp đưa vào nhóm
+//! Người chịu trách nhiệm cho dữ liệu SCIM: thành viên do token quyền thấp đưa vào nhóm
 //! chờ duyệt khi admin đặt luật sau; đồng bộ đưa tài khoản lên cao hơn người tạo liên kết thì thu hồi mọi cách vào cũ.
 //! Qua REST thật, cả SQLite và Postgres.
 
@@ -596,7 +596,7 @@ async fn approval(services: &Services, path: &str) -> Value {
     json!({"email": email})
 }
 
-/// Người đang có membership có điều kiện (bước 54 P5) không tự duyệt mình vào nhóm SCIM cấp role
+/// Người đang có membership có điều kiện không tự duyệt mình vào nhóm SCIM cấp role
 /// (`auth.own_conditions`).
 #[tokio::test]
 async fn nguoi_co_dieu_kien_khong_tu_cap_role_qua_scim() {

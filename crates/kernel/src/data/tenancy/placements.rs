@@ -27,7 +27,7 @@ use crate::error::{Error, FieldError};
 use crate::migration::{MigrationLock, MigrationState, Migrator};
 use crate::storage::StorageLocation;
 
-// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song (bước 71 G3).
+// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song.
 mod upgrade;
 #[cfg_attr(not(feature = "host"), allow(unused_imports))]
 pub use upgrade::{EarlierUpgrade, UpgradeRun};

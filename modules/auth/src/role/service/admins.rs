@@ -38,7 +38,7 @@ pub(crate) async fn grant_admin(
     Ok(())
 }
 
-/// Người dùng CÒN HOẠT ĐỘNG giữ một role mang mọi permission và không giữ role nào có permission cấm (bước 54:
+/// Người dùng CÒN HOẠT ĐỘNG giữ một role mang mọi permission và không giữ role nào có permission cấm (
 /// người giữ role cấm không còn đủ mọi permission nên không tính là quản trị viên).
 fn active_admins<'h, H: Handle<Access = InTenant>>(
     handle: &'h H,
@@ -53,7 +53,7 @@ fn active_admins<'h, H: Handle<Access = InTenant>>(
     handle
         .find::<UserRoleRow>()
         .filter(UserRoleRow::ROLE_ID.in_sub(full))
-        // Admin chỉ đủ điều kiện (bước 54 P6) không tính: có thể không ai còn quyền để duyệt lần kích hoạt.
+        // Admin chỉ đủ điều kiện không tính: có thể không ai còn quyền để duyệt lần kích hoạt.
         .filter(UserRoleRow::ELIGIBLE.eq(false))
         .filter(UserRoleRow::USER_ID.in_sub(active))
         .filter(!UserRoleRow::USER_ID.in_sub(holders_of_denies))
@@ -103,7 +103,7 @@ pub(crate) fn last_admin() -> Error {
     )
 }
 
-/// Gieo role `admin` (mọi permission) cho khách mới (bước 33, `contribute::<dyn TenantSeed>`). Chạy lại
+/// Gieo role `admin` (mọi permission) cho khách mới (`contribute::<dyn TenantSeed>`). Chạy lại
 /// được: khách đã có role toàn quyền thì thôi; hai lần gieo cùng lúc thì index unique
 /// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
 pub(crate) struct AdminRoleSeed;

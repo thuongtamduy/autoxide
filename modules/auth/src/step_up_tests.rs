@@ -1,4 +1,4 @@
-//! Xác nhận lại cho việc nhạy cảm (bước 54 P5), qua REST với module `auth`
+//! Xác nhận lại cho việc nhạy cảm, qua REST với module `auth`
 //! thật, trên cả SQLite và Postgres: phiên cũ bị đòi xác nhận lại cho permission nhạy cảm, xác nhận
 //! xong thì làm được (kể cả sau refresh), khách tắt thì không đòi, API key không bị đòi.
 
@@ -336,7 +336,7 @@ async fn duyet_api_key_doi_xac_thuc_lai() {
     .unwrap();
 }
 
-/// Điều kiện trên membership (bước 54 P5): role chỉ có hiệu lực khi request đến từ dải IP được phép; ngoài dải thì
+/// Điều kiện trên membership: role chỉ có hiệu lực khi request đến từ dải IP được phép; ngoài dải thì
 /// mất quyền ngay ở request đó. API key của người đó cũng theo điều kiện (không là đường vòng). Điều kiện còn
 /// nguyên khi role ở nút đó được gán lại bằng đường cũ `PUT /users/{id}/roles`.
 #[tokio::test]

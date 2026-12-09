@@ -1,4 +1,4 @@
-//! Distributing data from a parent tenant to child tenants (step 38): a parent
+//! Distributing data from a parent tenant to child tenants: a parent
 //! tenant (chain, head office) pushes one of its records (catalog, price list…) down to its child tenants,
 //! including child tenants that have their own database.
 //!

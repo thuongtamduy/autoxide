@@ -1,10 +1,10 @@
-//! Nhân sự nền tảng vào dữ liệu của khách để hỗ trợ (bước 34 mục 13).
+//! Nhân sự nền tảng vào dữ liệu của khách để hỗ trợ.
 //!
 //! Chỉ khi có **lần cấp có thời hạn** (`auth_support_grant`): người có `auth.support.grant` ở khách
 //! nền tảng cấp cho một nhân sự nền tảng, một role của khách nền tảng, ở một khách, trong tối đa
 //! `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` giờ, kèm lý do (và số văn bản khi là yêu cầu của cơ quan
 //! có thẩm quyền). Nhân sự đó gọi API bằng credential của mình kèm `Autoxide-Tenant`; kernel hỏi
-//! [`SupportService::enter`] mỗi request. Khách chọn chế độ ([`policy`], bước 54 P12): `per_request`
+//! [`SupportService::enter`] mỗi request. Khách chọn chế độ ([`policy`]): `per_request`
 //! (mặc định) — lần cấp `support` chỉ sinh ra khi khách duyệt yêu cầu vào ([`requests`]); `standing` — cấp
 //! thẳng được; `disabled` — chỉ lần cấp `legal_request` còn hiệu lực. Lần cấp `read` chỉ giữ permission
 //! `risk = read`. Khách tự thu hồi lần cấp `support` còn hạn. Mọi việc (cấp, lần vào đầu, thu hồi, hết hạn)
@@ -98,9 +98,9 @@ pub(crate) struct SupportService {
     pub outbox: Outbox,
     /// `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`.
     pub max_hours: u32,
-    /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
+    /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm.
     pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
-    /// Hàng job của `auth`: mở yêu cầu duyệt ở khách (bước 54 P12).
+    /// Hàng job của `auth`: mở yêu cầu duyệt ở khách.
     pub jobs: autoxide_kernel::job::JobQueue,
 }
 
@@ -439,7 +439,7 @@ impl SupportService {
         Ok(after)
     }
 
-    /// Lần cấp `grant` có căn cứ `support` (không `legal_request`): chỉ nó mở được phiên "xem như" (bước 54 P13).
+    /// Lần cấp `grant` có căn cứ `support` (không `legal_request`): chỉ nó mở được phiên "xem như".
     pub(crate) async fn is_support_basis(&self, grant: Uuid) -> Result<bool, Error> {
         let row = self
             .platform()?

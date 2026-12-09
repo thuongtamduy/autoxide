@@ -1,4 +1,4 @@
-//! Webhook từ sandbox thật (G17): khách thật và sandbox (tạo qua REST, `kernel_tenants.sandbox_of`) đều có
+//! Webhook từ sandbox thật: khách thật và sandbox (tạo qua REST, `kernel_tenants.sandbox_of`) đều có
 //! endpoint; event đi đúng đường outbox → dispatcher → job gửi → máy nhận. Thân nhận được của sandbox có
 //! `"sandbox": true` (và header `Autoxide-Sandbox`), của khách thật `false`; cả hai ký đúng bằng secret của
 //! chính endpoint. Sandbox chưa cho URL thì thân vào hộp thư giả, máy nhận không thấy gì. Chạy trên cả SQLite

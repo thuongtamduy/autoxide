@@ -1,4 +1,4 @@
-//! `autoxide rollback --to` trên cả SQLite và Postgres (bước 71 G3).
+//! `autoxide rollback --to` trên cả SQLite và Postgres.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +17,7 @@ use sea_orm::sea_query::ExprTrait as _;
 /// mới (migration sau thêm vào không làm bài này đỏ).
 const NEWEST: &str = "kernel/m0043_migration_run_kind";
 
-/// Chuỗi audit có khoá (bước 71 G16) phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
+/// Chuỗi audit có khoá phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
 /// `v2` là trạng thái không có ở bản phát hành thật nào, nên bản giả cũng đặt chúng cùng một bản.
 /// Migration đầu tiên của phần đó; mọi migration `audit` sau nó cũng thuộc cùng bản.
 const RELEASED_WITH_KEYS: &str = "audit/m0008_keyed_chain";

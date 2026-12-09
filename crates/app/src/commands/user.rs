@@ -144,7 +144,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     }
 }
 
-/// Khách `slug` (bỏ trống: khách mặc định) qua sổ database của chương trình (bước 33).
+/// Khách `slug` (bỏ trống: khách mặc định) qua sổ database của chương trình.
 async fn tenant_of(
     runtime: &runtime::Runtime,
     slug: Option<&str>,

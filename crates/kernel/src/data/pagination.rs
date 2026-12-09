@@ -541,7 +541,7 @@ mod tests {
         );
     }
 
-    // Property test (đặc tả 31 B3): con trỏ đi một vòng mã hoá / giải mã nguyên vẹn; chuỗi bất kỳ
+    // Property test: con trỏ đi một vòng mã hoá / giải mã nguyên vẹn; chuỗi bất kỳ
     // làm con trỏ không bao giờ panic — hoặc là con trỏ hợp lệ, hoặc lỗi 422 `cursor`.
     fn sort_value() -> impl proptest::strategy::Strategy<Value = SortValue> {
         use proptest::prelude::*;

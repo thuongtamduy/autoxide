@@ -173,7 +173,7 @@ impl Default for Sessions {
     }
 }
 
-/// Tải thẳng lên S3 (bước 40 P4).
+/// Tải thẳng lên S3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Direct {
     pub max_bytes: u64,

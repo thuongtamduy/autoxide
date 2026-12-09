@@ -1,4 +1,4 @@
-//! In-memory file storage for module tests (spec 32 B3): implements the kernel's `dyn Storage`
+//! In-memory file storage for module tests: implements the kernel's `dyn Storage`
 //! without needing a disk or S3 (real storage is exercised in the end-to-end tests of `crates/app`).
 
 use autoxide_kernel::time::Timestamp;
@@ -37,7 +37,7 @@ impl MemoryStorage {
         self.failing.store(failing, Ordering::SeqCst);
     }
 
-    /// `true`: issues fake direct-upload links (step 40 P4) like S3 — `url` is `memory://<real key>`; tests
+    /// `true`: issues fake direct-upload links like S3 — `url` is `memory://<real key>`; tests
     /// "PUT" with [`MemoryStorage::put_presigned`]. Defaults to `false`: like a disk, no link is issued.
     pub fn presign(&self, presigning: bool) {
         self.presigning.store(presigning, Ordering::SeqCst);
@@ -110,7 +110,7 @@ impl Storage for MemoryStorage {
     }
 }
 
-/// Opener of per-placement storage for tests (step 33): one [`MemoryStorage`] per place (`dir` of local
+/// Opener of per-placement storage for tests: one [`MemoryStorage`] per place (`dir` of local
 /// storage, `bucket` of S3), created the first time it is opened. Pass it to the app with
 /// `.provide::<dyn StorageOpener>(opener)`; tests inspect content with [`MemoryStorageOpener::store`].
 #[derive(Clone, Default)]

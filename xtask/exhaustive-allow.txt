@@ -1,4 +1,4 @@
-# Kiểu công khai được miễn `#[non_exhaustive]` (luật `exhaustive` của `cargo xtask check`, bước 71 G1).
+# Kiểu công khai được miễn `#[non_exhaustive]` (luật `exhaustive` của `cargo xtask check`).
 # Mỗi dòng: `<đường dẫn file> <Tên kiểu> # <lý do một dòng>`. Ghi theo đường dẫn file, không theo đường dẫn
 # module Rust. Chỉ cho kiểu đóng theo bản chất — thêm biến thể / trường sau này là thay đổi phá vỡ có chủ ý.
 # Kiểu sẽ còn lớn thêm thì gắn `#[non_exhaustive]` kèm hàm dựng, không ghi ở đây.

@@ -1,4 +1,4 @@
-//! Ghim của người dùng (bước 52 mục 4): ghim màn hình hay bản ghi, ghim lại không ra hai dòng,
+//! Ghim của người dùng: ghim màn hình hay bản ghi, ghim lại không ra hai dòng,
 //! tối đa 20, xếp lại, chỉ thấy và bỏ được ghim của chính mình.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

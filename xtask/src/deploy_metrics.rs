@@ -1,4 +1,4 @@
-//! Dashboard và luật cảnh báo trong `deploy/` khớp code (bước 39, A4).
+//! Dashboard và luật cảnh báo trong `deploy/` khớp code.
 //!
 //! Luật `deploy-metrics`:
 //! - mọi tên số đo dùng trong biểu thức (`expr`) của `deploy/prometheus/*.yml` và

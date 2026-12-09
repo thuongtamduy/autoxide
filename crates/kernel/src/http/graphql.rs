@@ -1,4 +1,4 @@
-//! `POST /api/v1/graphql` (step 71 G7): GraphQL over the same REST handlers. The schema is projected from the
+//! `POST /api/v1/graphql`: GraphQL over the same REST handlers. The schema is projected from the
 //! OpenAPI document when the server starts (`crate::graphql`); each field runs its REST operation through a
 //! sub-router holding every module route and the layers a REST request meets inside the server (limits per
 //! address, per API key and per tenant, permissions, agent approval, plan, idempotency, language, error

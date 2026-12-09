@@ -37,7 +37,7 @@ impl StoredFile {
     }
 }
 
-/// Constraints of one direct upload to the storage (step 40 P4): the storage signs them into the link, so the
+/// Constraints of one direct upload to the storage: the storage signs them into the link, so the
 /// client cannot send a file of a different size, a different declared type or (with S3) a different hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -200,7 +200,7 @@ pub trait Storage: Send + Sync {
         Ok(KeyPage::new(keys, next))
     }
 
-    /// Link for the client to upload a file directly to `key` (step 40 P4), expiring after `ttl`, signed with
+    /// Link for the client to upload a file directly to `key`, expiring after `ttl`, signed with
     /// `constraints`. `None`: the storage cannot issue a link (disk) — the client uploads through the server
     /// as before.
     ///
@@ -253,7 +253,7 @@ pub(crate) fn slice(content: ByteStream, range: Range<u64>) -> ByteStream {
         .boxed()
 }
 
-/// File storage of **one tenant** (step 33): wraps the shared [`Storage`], adding the prefix
+/// File storage of **one tenant**: wraps the shared [`Storage`], adding the prefix
 /// [`TenantContext::storage_prefix`](crate::tenancy::TenantContext::storage_prefix) to every key (the default
 /// tenant has no prefix — old files need not move; other tenants use `tenants/<id>/`) and rejects keys
 /// containing `..`, starting with `/` or having an empty segment: one tenant cannot reach another tenant's
@@ -362,7 +362,7 @@ impl Storage for TenantStorage {
     }
 }
 
-/// The own file storage of one placement (step 33): a directory on the server or an S3 bucket (or an
+/// The own file storage of one placement: a directory on the server or an S3 bucket (or an
 /// S3-compatible service). Stored encrypted in `kernel_placements.storage_sealed` (purpose
 /// [`PLACEMENT_STORAGE`](crate::tenancy::PLACEMENT_STORAGE)); no API returns the secret key back.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

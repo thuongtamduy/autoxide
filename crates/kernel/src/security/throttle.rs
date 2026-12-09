@@ -19,7 +19,7 @@
 //! - Each count is ONE "insert or add" statement that returns the count — the database queues
 //!   concurrent requests itself, and no request overwrites another request's count. [`Throttle::hit`] counts
 //!   FIRST and then checks, so N requests fired at once cannot exceed `limit`.
-//! - Per tenant (step 33): every function takes the tenant; counts live in the tenant's database, primary key
+//! - Per tenant: every function takes the tenant; counts live in the tenant's database, primary key
 //!   `(tenant_id, key)` — one tenant being flooded does not lock the users of another tenant.
 //! - A limit counted per client address builds its key with [`address_key`] (one IPv4 address, or one IPv6 /64)
 //!   — never from the raw address: a client behind IPv6 owns a whole /64 and can change address on every
@@ -549,7 +549,7 @@ impl crate::migration::Migration for ThrottleMigration {
     }
 }
 
-/// The table `<module>_throttle` after upgrading per tenant (step 33 A4): primary key `(tenant_id, key)`;
+/// The table `<module>_throttle` after upgrading per tenant: primary key `(tenant_id, key)`;
 /// cleanup index (all tenants) `…_window_sweep_idx`. Added to the module's migration like
 /// [`event::tenant_table`](crate::event::tenant_table).
 pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {

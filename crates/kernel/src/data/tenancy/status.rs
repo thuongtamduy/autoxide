@@ -72,7 +72,7 @@ pub enum TenantStatus {
     /// Deleted for good (data deleted, only a row left in the tenant registry): requests get
     /// `tenant_not_found`.
     Deleted,
-    /// Merged into another tenant (step 38): the data has moved to the receiving tenant; requests get
+    /// Merged into another tenant: the data has moved to the receiving tenant; requests get
     /// `tenant_not_found`.
     Merged,
 }

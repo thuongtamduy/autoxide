@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Đo "tải về tới request đầu tiên" của một bản phát hành (71-G9; ngưỡng 1.0: dưới 300 giây), đi đúng đường của người
+# Đo "tải về tới request đầu tiên" của một bản phát hành (ngưỡng 1.0: dưới 300 giây), đi đúng đường của người
 # lạ trong README (Quickstart): tải compose.quickstart.yml, tạo .env, `docker compose up -d` (kéo image của bản đó),
 # chờ sẵn sàng, đọc mật khẩu admin sinh ra, đăng nhập, rồi gọi `GET /api/v1/auth/me` có xác thực.
 #

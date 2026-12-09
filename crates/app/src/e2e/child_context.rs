@@ -1,5 +1,5 @@
-//! Cha thao tác trên con xuyên database (bước 38, mục 2): người của khách cha vào khách con có
-//! database RIÊNG bằng uỷ quyền theo cây (bước 34) — cùng API, chỉ thêm header `Autoxide-Tenant`.
+//! Cha thao tác trên con xuyên database: người của khách cha vào khách con có
+//! database RIÊNG bằng uỷ quyền theo cây — cùng API, chỉ thêm header `Autoxide-Tenant`.
 //! Thay đổi ghi ở database của con (audit của con thấy "vào bằng uỷ quyền" kèm ID uỷ quyền), việc
 //! cấp / thu hồi ghi ở database của cha. Chạy trên cả SQLite và Postgres.
 

@@ -1,4 +1,4 @@
-//! Bề mặt cho AI agent của cả binary (bước 40 P2): `/llms.txt` nêu đủ module và không có link chết,
+//! Bề mặt cho AI agent của cả binary: `/llms.txt` nêu đủ module và không có link chết,
 //! resource của kernel khớp tài liệu và lọc theo permission.
 //!
 //! Các module giữ lại không khai prompt MCP hay resource riêng (hướng dẫn, JSON Schema): cơ chế đó có bài ở

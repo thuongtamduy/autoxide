@@ -200,7 +200,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
 9. `cargo clean`: mỗi lần đổi phiên bản, cargo build lại cả workspace thành một bộ file mới
    mà không xoá bộ cũ, `target/` phình thêm hàng chục GB.
 
-## Chỉ số của mỗi bản phát hành (ngưỡng cho 1.0, 71-G9)
+## Chỉ số của mỗi bản phát hành (ngưỡng cho 1.0)
 
 Mỗi bản phát hành có một bảng năm chỉ số, do workflow `Release metrics` (`.github/workflows/release-metrics.yml`, `release.yml` gọi như một job sau khi đăng bản; chạy tay cho tag đã có bằng `workflow_dispatch`) dựng, ghi vào trang tóm tắt của lần chạy và vào ghi chú bản phát hành (`scripts/release-metrics.py`). Chỉ số
 **đã đo mà không đạt** ghi "KHÔNG ĐẠT" trong bảng và báo cảnh báo (không làm đỏ workflow `Release`: bản đã đăng, đỏ cũng không rút lại được); **chưa đo** thì ghi "chưa đo" / "chờ …", không bịa số. Bản 1.0 chỉ phát hành khi

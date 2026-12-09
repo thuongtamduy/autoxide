@@ -258,7 +258,7 @@ mod tests {
         assert!(check_text("a.rs", "let k = format!(\"phone:{phone}\");\n").is_empty());
     }
 
-    /// P17: khoá dựng cách khác `format!("…ip:{…")` một dòng cũng bị bắt.
+    /// khoá dựng cách khác `format!("…ip:{…")` một dòng cũng bị bắt.
     #[test]
     fn khoa_dung_cach_khac_cung_bi_bat() {
         let cases = [

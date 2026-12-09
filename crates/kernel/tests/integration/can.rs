@@ -1,4 +1,4 @@
-//! Giải thích quyền (bước 51 P11): `POST /api/v1/me/can` trả lý do khớp đúng lỗi mà endpoint thật
+//! Giải thích quyền: `POST /api/v1/me/can` trả lý do khớp đúng lỗi mà endpoint thật
 //! trả cho cùng người gọi — module ngoài gói (`module_not_enabled`), thiếu permission
 //! (`missing_permission`) — và `unknown_permission` cho tên lạ.
 

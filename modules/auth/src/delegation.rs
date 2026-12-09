@@ -1,4 +1,4 @@
-//! Uỷ quyền theo cây khách hàng (bước 34 mục 10).
+//! Uỷ quyền theo cây khách hàng.
 //!
 //! Khách cha P cấp: "người giữ role R (ở nút gốc của P) được làm việc ở khách con C, tại nút O của
 //! C, với các permission của R". Người đó gọi API như thường bằng credential của P, kèm header
@@ -54,7 +54,7 @@ const REASON_MAX: usize = 500;
 pub(crate) struct DelegationService {
     pub tenants: TenantDirectory,
     pub outbox: Outbox,
-    /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
+    /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm.
     pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
@@ -360,7 +360,7 @@ impl DelegationService {
         } else {
             Principal::with_grants(principal.user_id(), grants)
         };
-        // Role cấm thắng mọi role cấp, như ở khách nhà (bước 54).
+        // Role cấm thắng mọi role cấp, như ở khách nhà.
         let entered = entered
             .in_tenant(home.id())
             .operating(target.id())
@@ -386,7 +386,7 @@ pub(crate) fn home_bans(
 }
 
 /// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request
-/// đang xác thực): bỏ role mà điều kiện của membership (bước 54 P5) không thoả — không thì vào khách con là đường
+/// đang xác thực): bỏ role mà điều kiện của membership không thoả — không thì vào khách con là đường
 /// vòng qua điều kiện. `None` (liệt kê, không phải quyết định quyền): điều kiện coi như thoả.
 async fn root_roles(
     tenant: &TenantContext,
@@ -400,7 +400,7 @@ async fn root_roles(
         .find::<crate::role::entity::UserRoleRow>()
         .filter(crate::role::entity::UserRoleRow::USER_ID.eq(user_id))
         .filter(crate::role::entity::UserRoleRow::ORG_ID.eq(Some(root)))
-        // Role chỉ đủ điều kiện (bước 54 P6) không mở uỷ quyền: kích hoạt chỉ có hiệu lực ở khách nhà.
+        // Role chỉ đủ điều kiện không mở uỷ quyền: kích hoạt chỉ có hiệu lực ở khách nhà.
         .filter(crate::role::entity::UserRoleRow::ELIGIBLE.eq(false))
         .all()
         .await?

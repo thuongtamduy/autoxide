@@ -10,7 +10,7 @@
 //!    failure it retries with backoff; beyond the allowed number of attempts the job stays with `failed_at`
 //!    set (dead-letter queue), to be viewed and re-run with `autoxide jobs`.
 //!
-//! Multiple tenants (step 33): each job carries its tenant (`tenant_id`; a job of the whole database
+//! Multiple tenants: each job carries its tenant (`tenant_id`; a job of the whole database
 //! carries [`NO_TENANT`](crate::tenancy::NO_TENANT)); the worker walks every assigned database and shares
 //! turns fairly among tenants that have due jobs - one tenant cannot take over the whole queue.
 //!
@@ -285,7 +285,7 @@ impl JobRegistration {
     /// minute hold limit). If longer than the hold limit, the worker renews its hold on the job
     /// periodically while it runs, so other workers do not take it again and run it concurrently; if the
     /// hold is lost (e.g. returned to the queue by `autoxide jobs`) the job is stopped. For long work such
-    /// as backup (step 39).
+    /// as backup.
     #[must_use]
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);

@@ -73,7 +73,7 @@ impl EventCatalog {
         self.events.iter().map(|(module, event)| (*module, event))
     }
 
-    /// Streamable events (step 40 P5): (emitting module, event), in name order.
+    /// Streamable events: (emitting module, event), in name order.
     pub fn streamable(&self) -> Vec<(&'static str, EventInfo)> {
         self.events.iter().filter(|(_, event)| event.stream.is_some()).copied().collect()
     }

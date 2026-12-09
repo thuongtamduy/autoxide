@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) struct RoleRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu dòng (bước 33).
+    /// Khách sở hữu dòng.
     pub tenant_id: TenantKey,
     pub name: String,
     pub description: String,
@@ -27,11 +27,11 @@ pub(crate) struct RoleRow {
 pub(crate) struct RolePermissionRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu dòng (bước 33).
+    /// Khách sở hữu dòng.
     pub tenant_id: TenantKey,
     pub role_id: Uuid,
     pub permission: String,
-    /// Độ sâu: `own`, `unit`, `subtree`, `tenant` (bước 34).
+    /// Độ sâu: `own`, `unit`, `subtree`, `tenant`.
     pub scope: String,
     /// `allow` (cấp) hay `deny` (cấm, bước 54: thắng mọi `allow`; độ sâu luôn `tenant`).
     pub effect: String,
@@ -43,15 +43,15 @@ pub(crate) struct RolePermissionRow {
 pub(crate) struct UserRoleRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu dòng (bước 33).
+    /// Khách sở hữu dòng.
     pub tenant_id: TenantKey,
     pub user_id: Uuid,
     pub role_id: Uuid,
-    /// Nút của membership (bước 34); nút gốc = ID của khách. Luôn có giá trị.
+    /// Nút của membership; nút gốc = ID của khách. Luôn có giá trị.
     pub org_id: Option<Uuid>,
     pub created_at: Timestamp,
-    /// Điều kiện theo ngữ cảnh (bước 54 P5): JSON của `role::conditions::Conditions`; `None`: luôn hiệu lực.
+    /// Điều kiện theo ngữ cảnh: JSON của `role::conditions::Conditions`; `None`: luôn hiệu lực.
     pub conditions: Option<String>,
-    /// Đủ điều kiện (bước 54 P6): role chỉ có hiệu lực trong một lần kích hoạt còn hạn.
+    /// Đủ điều kiện: role chỉ có hiệu lực trong một lần kích hoạt còn hạn.
     pub eligible: bool,
 }

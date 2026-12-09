@@ -81,11 +81,11 @@ pub(crate) struct NewUnitType {
 pub(crate) struct OrgService {
     pub(crate) outbox: Outbox,
     config: OrganizationsConfig,
-    /// Cài đặt theo nút mọi module đã khai (bước 34 mục 4).
+    /// Cài đặt theo nút mọi module đã khai.
     pub(crate) catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     /// Kiểm địa chỉ của hồ sơ công khai (module `address`); `None`: app không có module đó.
     pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
-    /// Hạn mức số nút theo gói (bước 35).
+    /// Hạn mức số nút theo gói.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
@@ -258,7 +258,7 @@ impl OrgService {
         principal: &Principal,
         input: NewUnit,
     ) -> Result<UnitRow, Error> {
-        // Hạn mức số nút (bước 35): giữ chỗ TRƯỚC transaction của module, lỗi thì trả lại. Giữ cả
+        // Hạn mức số nút: giữ chỗ TRƯỚC transaction của module, lỗi thì trả lại. Giữ cả
         // chỗ chung lẫn chỗ theo loại nút (`organizations.units.<loại>`).
         let id = OrgId::from_uuid(Uuid::now_v7());
         let reference = unit_reference(id.as_uuid());
@@ -740,7 +740,7 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Hạn mức số nút tổ chức (bước 35): mọi nút trừ gốc, trừ nút đã lưu trữ.
+/// Hạn mức số nút tổ chức: mọi nút trừ gốc, trừ nút đã lưu trữ.
 pub(crate) const UNITS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
     autoxide_kernel::unstable::entitlement::Limit::count(
         "organizations.units",

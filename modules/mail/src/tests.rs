@@ -293,7 +293,7 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
     .unwrap();
 }
 
-/// Bước 33: khách đã đặt máy chủ SMTP và người gửi riêng thì mail của khách đi qua đó;
+/// khách đã đặt máy chủ SMTP và người gửi riêng thì mail của khách đi qua đó;
 /// khách khác vẫn dùng cấu hình chung (ở đây: ghi file).
 #[tokio::test]
 async fn smtp_va_nguoi_gui_rieng_cua_khach() {
@@ -366,7 +366,7 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
         let files: Vec<_> = std::fs::read_dir(&directory.0).unwrap().collect();
         assert_eq!(files.len(), 1, "the default tenant still writes files");
 
-        // Lần dùng của kết nối (bước 51): hiện ở cài đặt, thử được từ trang cài đặt.
+        // Lần dùng của kết nối: hiện ở cài đặt, thử được từ trang cài đặt.
         let after = app
             .get("/api/v1/kernel/settings?group=connection")
             .token("owner")

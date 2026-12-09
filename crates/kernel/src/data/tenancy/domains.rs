@@ -1,4 +1,4 @@
-//! A tenant's own domains (spec 33 "REST API"): a tenant attaches its own domain (e.g.
+//! A tenant's own domains: a tenant attaches its own domain (e.g.
 //! `shop.example`), proves ownership with a TXT record, and then requests to that domain go straight to the
 //! tenant (`request.rs`, step 4).
 //!
@@ -137,7 +137,7 @@ impl DnsSlot {
     }
 }
 
-/// The organization tree a module publishes (step 34), or none. Filled once after every module has
+/// The organization tree a module publishes, or none. Filled once after every module has
 /// started (`Modules::start_in`). Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct OrgSlot(Arc<OnceLock<Arc<dyn OrgNodes>>>);

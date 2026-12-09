@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) struct RefreshTokenRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu dòng (bước 33).
+    /// Khách sở hữu dòng.
     pub tenant_id: TenantKey,
     pub family_id: Uuid,
     pub user_id: Uuid,
@@ -28,7 +28,7 @@ pub(crate) struct RefreshTokenRow {
     pub sign_in_method: Option<String>,
     /// Quốc gia gần đúng (ISO 3166-1 hai chữ) từ header của proxy tin cậy, khi có.
     pub country: Option<String>,
-    /// Lần đăng nhập hay xác nhận lại gần nhất của phiên (bước 54 P5); `None`: lúc phiên bắt đầu.
+    /// Lần đăng nhập hay xác nhận lại gần nhất của phiên; `None`: lúc phiên bắt đầu.
     pub authenticated_at: Option<Timestamp>,
     /// Lần xác thực đó có yếu tố thứ hai hay passkey (`mfa`) hay không (`pwd`, `None`) — `acr` của RFC 9470.
     pub authenticated_acr: Option<String>,

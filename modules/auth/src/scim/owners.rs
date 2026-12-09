@@ -1,4 +1,4 @@
-//! Người chịu trách nhiệm cho dữ liệu SCIM (P16 của bước 70).
+//! Người chịu trách nhiệm cho dữ liệu SCIM.
 //!
 //! - **Thành viên nhóm** (`auth_scim_group_members.added_by`): người tạo token SCIM đã đưa người vào nhóm, hay người
 //!   đã duyệt. Luật ánh xạ của nhóm chỉ cấp role cho thành viên mà người này cấp được role đó (quyền LÚC NÀY); còn

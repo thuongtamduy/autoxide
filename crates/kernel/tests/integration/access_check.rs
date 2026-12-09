@@ -1,4 +1,4 @@
-//! Bước 54 mục 1, test `loc_danh_sach_khop_kiem_tung_ban_ghi` (P2): sinh ngẫu nhiên cây tổ chức,
+//! Bước 54 mục 1, test `loc_danh_sach_khop_kiem_tung_ban_ghi`: sinh ngẫu nhiên cây tổ chức,
 //! bản ghi và grant (`own` / `unit` / `subtree` / `tenant`, hàng rào của API key); với mỗi người gọi,
 //! tập bản ghi danh sách trả về (điều kiện SQL) phải BẰNG ĐÚNG tập bản ghi mà kiểm từng bản ghi
 //! (`Principal::check`) cho qua. Một phần bản ghi không có người sở hữu (`owner_id` NULL): với cột chủ, độ sâu `own`

@@ -293,12 +293,12 @@ pub struct TenantFilter {
     #[param(example = "behind")]
     pub schema_state: Option<String>,
     /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,
-    /// `suspended`, `canceled` or `deleted`. Subscriptions come with the plans module (step 35);
+    /// `suspended`, `canceled` or `deleted`. Subscriptions come with the plans module;
     /// without it no tenant has one, so the page is empty.
     #[param(example = "past_due")]
     pub subscription_status: Option<String>,
     /// `true`: only tenants close to a limit of their plan. Limits come with the plans module
-    /// (step 35); without it no tenant has limits, so the page is empty. `false` filters nothing.
+    ///; without it no tenant has limits, so the page is empty. `false` filters nothing.
     pub near_limit: Option<bool>,
     /// Related records to add to each tenant under `expanded`, comma-separated: `placement`,
     /// `subscription`, `usage`. Fetched for the whole page at once.

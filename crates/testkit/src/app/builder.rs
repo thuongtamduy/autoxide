@@ -89,7 +89,7 @@ impl<'a> TestAppBuilder<'a> {
         self.principal(token, Principal::new(Uuid::from_u128(user_id), permissions))
     }
 
-    /// A fake user with per-node permissions (step 34): each `(permission, depth)` pair is a grant at the
+    /// A fake user with per-node permissions: each `(permission, depth)` pair is a grant at the
     /// `org` node of the default tenant, e.g. `.member("ann", 1, shop, &[("notes.read", Scope::Unit)])`.
     /// Build the tree (node, branch) in the test with `autoxide_kernel::tenancy::OrgTree`.
     pub fn member(

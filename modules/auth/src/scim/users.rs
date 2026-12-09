@@ -590,7 +590,7 @@ impl ScimService {
             external_key: input.external_id.as_ref().map(|external| external.to_lowercase()),
             given_name: input.given_name.clone(),
             family_name: input.family_name.clone(),
-            // Người chịu trách nhiệm cho liên kết (P16): người tạo token tạo hay nhận về
+            // Người chịu trách nhiệm cho liên kết: người tạo token tạo hay nhận về
             // liên kết; đổi email vừa thu hồi mọi cách vào cũ ở trên nên người đổi thành người chịu trách nhiệm.
             // Nhận về tài khoản có sẵn (không do SCIM tạo): mật khẩu, phiên, API key cũ của nó còn nguyên, nên
             // không ai bảo lãnh — role mới qua SCIM phải được duyệt, duyệt thu hồi cửa vào cũ.

@@ -114,7 +114,7 @@ impl SharedCounter {
             }
         }
         self.purge_now_and_then(now);
-        // Khoá đếm có khách (bước 33): khách A dùng hết lượt không chặn khách B.
+        // Khoá đếm có khách: khách A dùng hết lượt không chặn khách B.
         let name = format!("{}:{tenant}:{key}", self.prefix);
         let control = self.registry.default_tenant();
         match self.throttle.take(&control, &name, self.lot).await {

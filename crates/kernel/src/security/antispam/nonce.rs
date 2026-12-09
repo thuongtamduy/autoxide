@@ -134,7 +134,7 @@ impl crate::migration::Migration for NoncesMigration {
     }
 }
 
-/// The table `<module>_antispam_nonces` after the per-tenant upgrade (step 33 A4): primary key `(tenant_id,
+/// The table `<module>_antispam_nonces` after the per-tenant upgrade: primary key `(tenant_id,
 /// nonce_hash)`; cleanup index (all tenants) `..._expires_sweep_idx`. Add it to the module's migration
 /// like [`event::tenant_table`](crate::event::tenant_table).
 pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {

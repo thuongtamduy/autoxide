@@ -1,4 +1,4 @@
-//! `autoxide upgrade` trên cả SQLite và Postgres (bước 71 G3).
+//! `autoxide upgrade` trên cả SQLite và Postgres.
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::unstable::config::ConfigSource;

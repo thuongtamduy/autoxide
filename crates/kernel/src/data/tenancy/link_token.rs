@@ -1,4 +1,4 @@
-//! A token in an email link (unsubscribe, confirm, verify email...) carries its tenant (step 33). One way for every module that sends links with tokens: `newsletter`, `comments`, later `auth`.
+//! A token in an email link (unsubscribe, confirm, verify email...) carries its tenant. One way for every module that sends links with tokens: `newsletter`, `comments`, later `auth`.
 //!
 //! The recipient clicks the link from a mailbox: the request may arrive at the main domain, with no
 //! `Autoxide-Tenant` header, so the tenant is unknown. So a token of a tenant other than the default writes

@@ -25,7 +25,7 @@ pub(crate) struct Filter {
 pub(crate) struct AuditService {
     /// Sổ đối tượng của kernel: tên người làm (`auth.user`) không cần biết module `auth`.
     resources: autoxide_kernel::unstable::resource::ResourceDirectory,
-    /// Event của mọi module: câu hoạt động và permission để thấy nó (bước 51 P5).
+    /// Event của mọi module: câu hoạt động và permission để thấy nó.
     events: autoxide_kernel::unstable::event::EventCatalog,
     translations: autoxide_kernel::i18n::Translations,
 }
@@ -59,7 +59,7 @@ impl AuditService {
         self
     }
 
-    /// Hoạt động gần đây (bước 51 P5): chỉ event có câu hoạt động mà người gọi có permission để
+    /// Hoạt động gần đây: chỉ event có câu hoạt động mà người gọi có permission để
     /// thấy, mới nhất trước, câu đã dịch theo `language` và điền tên người làm, trường của dữ liệu.
     /// Chỉ dòng về bản ghi người gọi đọc được: nút của dòng trong phạm vi permission đọc. Một trang keyset theo id
     /// (index `audit_entry_action_idx`: tenant, action, id; `audit_entry_org_idx`: tenant, org, id).
@@ -208,7 +208,7 @@ impl AuditService {
         Ok(Page { data, pagination })
     }
 
-    /// Dòng audit cho người xem `principal` (bước 54 P8): event khai payload mang dữ liệu cá nhân
+    /// Dòng audit cho người xem `principal`: event khai payload mang dữ liệu cá nhân
     /// (`EventInfo::personal`) mà người xem thiếu quyền đọc không che của module đó → bỏ `before` / `after` (giá trị
     /// chứa email…; tên event, người làm, bản ghi vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
     fn shown(&self, principal: &Principal, mut row: AuditEntry) -> Result<AuditEntry, Error> {
@@ -273,7 +273,7 @@ impl AuditService {
     }
 }
 
-/// Lịch sử theo bản ghi (bước 51 P13): event có chủ thể `<kind>:<id>`, mới trước, kèm câu đọc được
+/// Lịch sử theo bản ghi: event có chủ thể `<kind>:<id>`, mới trước, kèm câu đọc được
 /// của event nào có. Kernel đã kiểm người gọi đọc được bản ghi.
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {

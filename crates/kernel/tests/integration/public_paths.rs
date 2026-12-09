@@ -1,4 +1,4 @@
-//! Đường dẫn công khai của kernel (đặc tả 32 A2): module ở repo riêng viết
+//! Đường dẫn công khai của kernel: module ở repo riêng viết
 //! `autoxide_kernel::<module>::<kiểu>`. File bên trong kernel được xếp theo nhóm riêng tư
 //! (`contracts/`, `data/`, `security/`, `ops/`, `values/`), nhưng đường dẫn công khai thì không đổi.
 //! Test này `use` mọi module công khai cùng một kiểu tiêu biểu của nó: mất đường dẫn nào là lỗi

@@ -1,4 +1,4 @@
-//! Module `auth` theo khách (bước 33 B12): cùng email / tên role ở hai khách, role `admin` gieo cho
+//! Module `auth` theo khách: cùng email / tên role ở hai khách, role `admin` gieo cho
 //! khách mới, secret TOTP lưu mã hoá (upgrade `u0001_seal_totp`), không rò rỉ giữa khách qua REST
 //! và MCP.
 

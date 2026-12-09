@@ -1,4 +1,4 @@
-//! Đăng nhập qua nhà cung cấp danh tính (bước 40 P3): Google, Microsoft Entra, GitHub (OAuth 2.0)
+//! Đăng nhập qua nhà cung cấp danh tính: Google, Microsoft Entra, GitHub (OAuth 2.0)
 //! và một issuer OpenID Connect bất kỳ, mỗi khách tự khai của mình. Core chỉ có API nên trình
 //! duyệt do giao diện điều khiển:
 //!
@@ -684,7 +684,7 @@ impl OidcService {
         let role = provider.default_role_id;
         let reference = crate::role::member_reference(user.id);
         let limit = &crate::role::MEMBERS_LIMIT;
-        // Hạn mức số nhân sự (bước 35): giữ chỗ ngoài transaction, lỗi thì trả lại.
+        // Hạn mức số nhân sự: giữ chỗ ngoài transaction, lỗi thì trả lại.
         let reserved = match role {
             Some(_) => self.entitlements.reserve(tenant.id(), limit, 1, &reference).await,
             None => Ok(()),

@@ -207,7 +207,7 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
                         // Chờ lock của tiến trình khác (vd api và worker chạy riêng)
                         // thay vì báo lỗi ngay.
                         .busy_timeout(wait)
-                        // Thống kê cho bộ lập kế hoạch truy vấn (bước 39):
+                        // Thống kê cho bộ lập kế hoạch truy vấn:
                         // không có `sqlite_stat1` thì SQLite có thể chọn sai index — trên 1 triệu
                         // bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì
                         // 0,4 ms. Postgres tự `ANALYZE` (autovacuum); SQLite thì không. `optimize`

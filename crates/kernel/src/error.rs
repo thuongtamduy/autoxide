@@ -195,7 +195,7 @@ struct Extra {
     /// Stable machine-readable reason, more detailed than `code` (e.g. `expired` / `used` for a token): the
     /// Problem's `reason` extension field (RFC 9457 allows extension fields).
     reason: Option<&'static str>,
-    /// The current record on the server, with its version (the 412 error of a conditional write, step 69 P2):
+    /// The current record on the server, with its version (the 412 error of a conditional write):
     /// the Problem's `current` extension field and the `ETag` header.
     current: Option<(serde_json::Value, Timestamp)>,
     /// Value of the 401 `WWW-Authenticate` header in place of a bare `Bearer` (e.g. the re-authentication

@@ -1,4 +1,4 @@
-//! Job chạy lâu hơn hạn giữ (bước 39, A1): worker gia hạn giữ trong lúc chạy nên worker khác không
+//! Job chạy lâu hơn hạn giữ: worker gia hạn giữ trong lúc chạy nên worker khác không
 //! lấy lại và chạy chồng; mất quyền giữ thì job bị dừng. Chạy trên database gate đang chọn.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

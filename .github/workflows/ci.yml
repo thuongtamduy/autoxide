@@ -273,7 +273,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.5"
-      # Ví dụ TypeScript của docs/guides kiểm kiểu cùng SDK (đặc tả 31 A5).
+      # Ví dụ TypeScript của docs/guides kiểm kiểu cùng SDK.
       - run: cargo xtask sdk --extract-examples sdk/typescript/examples/guides
       - name: tsc --noEmit
         working-directory: sdk/typescript
@@ -370,7 +370,7 @@ jobs:
           # Chạy tay chỉ SQLite: không đặt URL thì script bỏ phần PostgreSQL.
           MCP_OAUTH_POSTGRES_URL: ${{ inputs.databases != 'sqlite' && 'postgres://postgres:postgres@127.0.0.1:5432/postgres' || '' }}
 
-  # Hợp đồng Rust (bước 70 P4, docs/COMPATIBILITY.md): `cargo semver-checks` so phần công khai của
+  # Hợp đồng Rust (docs/COMPATIBILITY.md): `cargo semver-checks` so phần công khai của
   # autoxide-kernel, autoxide-testkit và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng.
   # - PR PHÁT HÀNH (đổi `version` của Cargo.toml gốc): mọi crate hợp đồng so với tag phát hành trước; mục
   #   `### Breaking (Rust)` ghi vào tóm tắt của job để chép vào CHANGELOG.md trước khi merge. PR sửa chính bộ kiểm
@@ -570,7 +570,7 @@ jobs:
 
   upgrade:
     # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to` (đặc tả 31
-    # B1). Ma trận nâng cấp (bước 71 G3): từ bản trước (thêm kịch bản bản cũ và mới
+    # B1). Ma trận nâng cấp: từ bản trước (thêm kịch bản bản cũ và mới
     # chạy song song, nhiều khách có database riêng) và từ bản cũ nhất còn hỗ trợ (`OLDEST_UPGRADE_FROM`), trên cả hai
     # database. Không trong `./gate.sh`: cần tải hay build image của tag cũ.
     name: upgrade from the ${{ matrix.from }} release (${{ matrix.database }})
@@ -678,7 +678,7 @@ jobs:
           docker run --rm -v "$PWD:/repo" "$image" \
             git /repo --no-banner --redact --config /repo/.gitleaks.toml --log-opts=HEAD
 
-  # DCO (G8): mỗi commit của pull request có `Signed-off-by`, trừ khi người mở PR là người duy trì
+  # DCO: mỗi commit của pull request có `Signed-off-by`, trừ khi người mở PR là người duy trì
   # (login trong CODEOWNERS của nhánh ĐÍCH, đọc từ base chứ không từ PR; login do GitHub xác thực). Chỉ chạy trên pull request: push main đã đi qua PR.
   dco:
     name: DCO sign-off
@@ -699,7 +699,7 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: scripts/check-dco.sh "$BASE_SHA" "$HEAD_SHA" "$PR_AUTHOR"
 
-  # MSRV (G8; docs/COMPATIBILITY.md, "Minimum supported Rust version"): biên dịch cả workspace
+  # MSRV (docs/COMPATIBILITY.md, "Minimum supported Rust version"): biên dịch cả workspace
   # bằng đúng `rust-version` của Cargo.toml — thấp hơn toolchain ghim — để một tính năng ngôn ngữ mới không lọt vào mà
   # không ai biết. Chỉ `cargo check` (không test): MSRV là lời hứa "biên dịch được". Thay đổi không chạm Rust thì bỏ
   # qua như phần nặng của gate (`scripts/rust-changed.sh`, quyết ở job `plan`; push main so với lần CI xanh gần nhất).

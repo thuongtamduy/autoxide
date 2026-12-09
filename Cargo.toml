@@ -112,7 +112,7 @@ sea-query-sqlx = { version = "0.9", default-features = false, features = [
 utoipa = { version = "6.0", features = ["axum_extras", "jiff_0_2", "uuid"] }
 utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
-# GraphQL (bước 71 G7): chỉ API `dynamic` — schema chiếu từ OpenAPI lúc chạy, không macro, không GraphiQL.
+# GraphQL: chỉ API `dynamic` — schema chiếu từ OpenAPI lúc chạy, không macro, không GraphiQL.
 async-graphql = { version = "7.2", default-features = false, features = ["dynamic-schema"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -170,7 +170,7 @@ lettre = { version = "0.11", default-features = false, features = [
 ] }
 # Đọc file `.env` (chỉ đọc thành cặp tên/giá trị, không sửa môi trường tiến trình).
 dotenvy = "0.15"
-# Tra bản ghi TXT khi xác minh tên miền riêng của khách (bước 33). Chỉ bật `tokio` (chạy trên
+# Tra bản ghi TXT khi xác minh tên miền riêng của khách. Chỉ bật `tokio` (chạy trên
 # runtime sẵn có) và `system-config` (đọc `/etc/resolv.conf` / cấu hình DNS của hệ điều hành); không
 # bật DNS-over-TLS / HTTPS / QUIC hay DNSSEC (kéo thêm rustls provider và quinn).
 hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
@@ -188,7 +188,7 @@ quote = "1.0.47"
 syn = { version = "3.0.10", features = ["full"] }
 base64 = "0.23"
 getrandom = "0.4"
-# Mã hoá secret khi lưu (AES-256-GCM, bước 33). Cả hai đã có trong cây phụ thuộc (`ring` qua
+# Mã hoá secret khi lưu (AES-256-GCM). Cả hai đã có trong cây phụ thuộc (`ring` qua
 # rustls, `zeroize` qua RustCrypto): không thêm crate nào để biên dịch.
 ring = "0.17"
 zeroize = "1"
@@ -230,15 +230,15 @@ opentelemetry-appender-tracing = { version = "0.33", default-features = false }
 
 # --- Chỉ dùng trong test ---
 # `ServiceExt::oneshot`: gửi một request thẳng vào router, không cần mở port — trong test, và ở lô
-# ghi đồng bộ của kernel (bước 69 P2: chạy từng lệnh qua router con).
+# ghi đồng bộ của kernel (chạy từng lệnh qua router con).
 tower = { version = "0.5", features = ["util"] }
 # Phục vụ kết nối HTTP với timer: `axum::serve` không gắn timer nên
 # hyper bỏ qua timeout đọc header (slowloris). Cả hai đã có trong cây phụ thuộc qua axum.
 hyper = { version = "1.12", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1.21", features = ["server-auto", "tokio"] }
-# Client WebSocket cho test của `GET /api/v1/kernel/events/ws` (cùng bản axum dùng, bước 69 P3).
+# Client WebSocket cho test của `GET /api/v1/kernel/events/ws` (cùng bản axum dùng).
 tokio-tungstenite = "0.29"
-# Property test cho bộ kiểm đầu vào (đặc tả 31 B3): sinh đầu vào ngẫu nhiên, thu gọn ca hỏng.
+# Property test cho bộ kiểm đầu vào: sinh đầu vào ngẫu nhiên, thu gọn ca hỏng.
 # Bỏ `fork` / `timeout` (chạy mỗi ca trong tiến trình con): không cần.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 divan = { version = "0.1.21", default-features = false }

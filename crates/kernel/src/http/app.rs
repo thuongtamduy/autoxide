@@ -93,7 +93,7 @@ pub struct Api {
     /// The tasks requests leave running (idempotent commands and their saved results); the server waits for them
     /// on shutdown before closing the database.
     pub detached: DetachedTasks,
-    // Endpoint GraphQL (bước 71 G7): giữ để lệnh `autoxide graphql-schema` in schema đã chiếu.
+    // Endpoint GraphQL: giữ để lệnh `autoxide graphql-schema` in schema đã chiếu.
     pub(super) graphql: Arc<graphql::GraphqlState>,
     pub(super) graphql_problems: Vec<String>,
 }
@@ -110,7 +110,7 @@ pub fn build(
     let root = root.into_router();
     let modules: Vec<(&'static str, OpenApiRouter)> =
         modules.into_iter().map(|(name, routes)| (name, routes.into_router())).collect();
-    // `/llms.txt` và hai resource của kernel (bước 40 P2): dựng một lần từ khai báo của module.
+    // `/llms.txt` và hai resource của kernel: dựng một lần từ khai báo của module.
     let mut resources = std::mem::take(&mut extras.resources);
     let openapi_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
     let llms_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
@@ -137,7 +137,7 @@ pub fn build(
         prompts: &extras.prompts,
     });
     let _ = llms_slot.set(llms_text.clone());
-    // Resource server của OAuth (bước 71 G4): tài liệu khám phá luôn có mặt khi có MCP (trả
+    // Resource server của OAuth: tài liệu khám phá luôn có mặt khi có MCP (trả
     // 404 khi chưa bật) để hợp đồng OpenAPI không đổi theo cấu hình.
     let protected = Arc::new(oauth::ProtectedResources::new(
         extras.public_url.clone(),
@@ -161,7 +161,7 @@ pub fn build(
     let llms_base = llms_text.clone();
     let module_documents = openapi_modules::ModuleDocuments::default();
     let mut root = root;
-    // GraphQL (bước 71 G7): route có mặt luôn (hợp đồng OpenAPI không đổi theo cấu hình); schema và router con điền
+    // GraphQL: route có mặt luôn (hợp đồng OpenAPI không đổi theo cấu hình); schema và router con điền
     // sau khi có tài liệu OpenAPI.
     let graphql_setup = std::mem::take(&mut extras.graphql);
     let graphql_state = Arc::new(graphql::GraphqlState {
@@ -202,7 +202,7 @@ pub fn build(
             ))
         });
     let mut api = OpenApiRouter::new();
-    // Đồng bộ ngoại tuyến (bước 69 P2): endpoint của kernel và route của module có bản ghi đồng bộ
+    // Đồng bộ ngoại tuyến: endpoint của kernel và route của module có bản ghi đồng bộ
     // được, để lô ghi chạy lệnh qua đúng route đó.
     let sync_state = Arc::new(sync::SyncState {
         resources: std::mem::take(&mut extras.sync),
@@ -221,7 +221,7 @@ pub fn build(
             routes = routes.merge(sync::routes(sync_state.clone()));
         }
         openapi::label_module(name, routes.get_openapi_mut());
-        // Gói của khách (bước 35): đếm request ở mọi module; chặn ở module bị gói chi phối.
+        // Gói của khách: đếm request ở mọi module; chặn ở module bị gói chi phối.
         if name != crate::user_flags::ME {
             let always = extras.entitlements.catalog().is_always_enabled(name);
             if !always {
@@ -232,7 +232,7 @@ pub fn build(
                 entitlement::gate(handle.clone(), name, always, request, next)
             }));
         }
-        // Lệnh cần duyệt khi agent gọi (bước 51 P12): `x-approval: "agent"` của module.
+        // Lệnh cần duyệt khi agent gọi: `x-approval: "agent"` của module.
         let approvals = crate::ops::approvals::rules(name, routes.get_openapi_mut())
             .with_catalog(extras.permissions.clone());
         if !approvals.is_empty() {
@@ -318,7 +318,7 @@ pub fn build(
     // request: lớp nào xác thực trước (idempotency, giới hạn theo khách, permission) thì các lớp sau và handler
     // dùng lại, mỗi request chỉ đếm một lần.
     let limited = extras.authenticator.clone().map(|inner| {
-        // Đếm chung qua database (bước 40 P6) cần sổ database; không có thì đếm trong bộ nhớ.
+        // Đếm chung qua database cần sổ database; không có thì đếm trong bộ nhớ.
         let shared = match config.rate_limit_store {
             crate::config::RateLimitStore::Database => extras.tenancy.clone(),
             _ => None,
@@ -326,7 +326,7 @@ pub fn build(
         rate_limit::ApiKeyLimited::wrap_in(inner, config.api_key_rate_limit, shared)
     });
     let translations = Arc::new(extras.translations);
-    // Nhật ký request theo khách (bước 52): chỉ khi có sổ database và hạn lưu > 0.
+    // Nhật ký request theo khách: chỉ khi có sổ database và hạn lưu > 0.
     let request_log = extras.tenancy.as_ref().and_then(|registry| {
         crate::ops::request_log::RequestLog::start(
             registry.clone(),
@@ -446,7 +446,7 @@ pub fn build(
             cache::cache_headers(cache_policy.clone(), request, next)
         }))
         .layer(middleware::from_fn(conditional::not_modified))
-        // Khách có thể chọn bằng header `autoxide-tenant` (bước 33): cache dùng chung đứng trước API
+        // Khách có thể chọn bằng header `autoxide-tenant`: cache dùng chung đứng trước API
         // (CDN, reverse proxy) phải tách bản lưu theo header này, không thì trả nội dung của khách
         // này cho khách khác. Đặt ngoài lớp 304 để cả 304 cũng mang nó.
         .layer(middleware::map_response(vary_tenant))

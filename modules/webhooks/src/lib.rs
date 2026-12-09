@@ -65,7 +65,7 @@ impl Module for WebhooksModule {
             "Signed webhooks (Standard Webhooks) that send module events to other systems, with \
              retries and delivery history.",
         )
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
@@ -88,7 +88,7 @@ impl Module for WebhooksModule {
                     .mobile(MobilePlacement::Hidden, 50),
             ),
         )
-        // Tách / gộp khách (bước 38).
+        // Tách / gộp khách.
         .relocation(
             Relocation::new()
                 // Điểm nhận webhook là cấu hình của khách nguồn (URL, secret): khách mới tự khai.

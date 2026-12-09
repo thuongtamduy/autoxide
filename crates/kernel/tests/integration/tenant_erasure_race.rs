@@ -1,4 +1,4 @@
-//! Xoá hẳn khách khi có người mở lại khách giữa chừng (bước 70 P9): bia mộ chỉ ghi khi khách vẫn `suspended`. Nơi
+//! Xoá hẳn khách khi có người mở lại khách giữa chừng: bia mộ chỉ ghi khi khách vẫn `suspended`. Nơi
 //! lưu giả mở lại khách lúc kernel liệt kê file cần xoá (sau lần kiểm trạng thái cuối) — kernel báo 409
 //! `tenant_not_suspended`, không ghi đè thành `deleted`; khoá lại rồi xoá lần nữa thì xong.
 

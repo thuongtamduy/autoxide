@@ -20,11 +20,11 @@ pub struct Permission {
     pub(super) name: &'static str,
     pub(super) description: &'static str,
     pub(super) risk: Risk,
-    /// Applies to data that has `org_id` (step 34): a role can grant it with a depth narrower than `tenant`.
+    /// Applies to data that has `org_id`: a role can grant it with a depth narrower than `tenant`.
     pub(super) scoped: bool,
 }
 
-// Độ sâu của một quyền trong cây tổ chức (bước 34, như "access level" của Dynamics 365). Thứ tự
+// Độ sâu của một quyền trong cây tổ chức (như "access level" của Dynamics 365). Thứ tự
 // khai báo là thứ tự rộng dần: `own < unit < subtree < tenant`. Với membership tại nút N: `own` —
 // bản ghi mình sở hữu; `unit` — bản ghi của đúng nút N; `subtree` — bản ghi của N và mọi nút dưới
 // N; `tenant` — mọi bản ghi của khách.
@@ -117,7 +117,7 @@ impl OrgTarget {
     }
 }
 
-// Loại tài khoản (bước 34): nhân sự (`staff`) có permission; người dùng cuối (`end_user`) là tài
+// Loại tài khoản: nhân sự (`staff`) có permission; người dùng cuối (`end_user`) là tài
 // khoản của một khách, không có permission nào (mô hình B2B2C: khách phục vụ người dùng của chính họ).
 /// The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
 /// one tenant's own users, without permissions).
@@ -131,7 +131,7 @@ pub enum Realm {
     EndUser,
 }
 
-/// Kind of actor (step 51 P12): written to the audit (`actor_kind`), used to require approval of risky
+/// Kind of actor: written to the audit (`actor_kind`), used to require approval of risky
 /// commands when an agent calls. A signed-in user is `Human` (the value `user` in the audit, kept as before).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -182,7 +182,7 @@ impl ActorKind {
     }
 }
 
-/// The route by which the caller enters the current tenant (step 34): direct membership, delegation from the
+/// The route by which the caller enters the current tenant: direct membership, delegation from the
 /// parent tenant, or a support access grant of platform staff. Recorded in events (`Actor::access`) so the
 /// audit can see it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -195,11 +195,11 @@ pub enum AccessPath {
     Delegation(Uuid),
     /// Through the support access grant with this ID.
     Support(Uuid),
-    /// Action of an automation rule (step 58), in the run with this ID: the rule runs with the permissions of
+    /// Action of an automation rule, in the run with this ID: the rule runs with the permissions of
     /// its creator, and the events it produces carry the run so the `automations` module can prevent loops
     /// between rules.
     Automation(Uuid),
-    /// An OAuth client acting for the user through the grant with this ID (step 71 G4). Only in events
+    /// An OAuth client acting for the user through the grant with this ID. Only in events
     /// (`Actor::access`): the caller itself entered the tenant directly.
     OAuthGrant(Uuid),
 }
@@ -228,7 +228,7 @@ impl AccessPath {
     }
 }
 
-/// Risk level of a permission, machine-readable (spec 54 P1): the UI and AI agents know in advance
+/// Risk level of a permission, machine-readable: the UI and AI agents know in advance
 /// which actions are read-only and which need care; a read-only MCP tool may only require a permission of
 /// level [`Risk::Read`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

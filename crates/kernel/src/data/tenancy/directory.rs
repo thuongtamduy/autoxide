@@ -1,4 +1,4 @@
-//! The one door a module has to the data of a tenant other than the one it was handed (G20): opening another
+//! The one door a module has to the data of a tenant other than the one it was handed: opening another
 //! tenant, the platform tenant, every tenant, every database of the installation, every file store. Each door is a
 //! method with its own name and takes a [`CrossTenant`] reason that the module declares in
 //! [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant): a reason the module did not declare is

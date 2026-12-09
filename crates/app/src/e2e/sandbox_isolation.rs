@@ -1,4 +1,4 @@
-//! Sandbox cách ly (bước 38): đối tác (SMS, đẩy) luôn là bộ giả
+//! Sandbox cách ly: đối tác (SMS, đẩy) luôn là bộ giả
 //! (không tới bộ nối thật, ghi hộp thư giả), mail chỉ tới nhân viên vào được sandbox, hộp thư giả
 //! đọc được qua REST (tool MCP `kernel.list_sandbox_messages` gọi cùng hàm); khách thật không bị ảnh hưởng. Chạy với khách gốc ở database chung và
 //! database riêng, trên cả SQLite và Postgres.

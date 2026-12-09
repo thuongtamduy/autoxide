@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""So kết quả đo tải với số đo gốc (71-G9): chặn khi p95 của một đường nóng tệ đi quá ngưỡng.
+"""So kết quả đo tải với số đo gốc: chặn khi p95 của một đường nóng tệ đi quá ngưỡng.
 
     scripts/load-compare.py <results.jsonl> <sqlite|postgres> [docs/quality/load-baseline.json]
 

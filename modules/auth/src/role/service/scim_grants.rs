@@ -1,4 +1,4 @@
-//! Membership do SCIM cấp (bước 66): nhóm của hệ thống danh tính → role ở nút theo luật ánh xạ
+//! Membership do SCIM cấp: nhóm của hệ thống danh tính → role ở nút theo luật ánh xạ
 //! của khách. Chỉ dòng membership SCIM tự tạo (ID ghi ở `auth_scim_grants.user_role_id`) bị SCIM gỡ;
 //! membership gán tay — kể cả khi trùng (nút, role), kể cả khi người quản trị gán lại đúng role SCIM
 //! đã cấp — không bao giờ bị đụng.
@@ -185,7 +185,7 @@ impl RoleService {
         // kiểm trước khi ghi nhóm; ở đây chỉ còn trạng thái do người khác đặt (luật mới đặt đồng
         // thời, lần đồng bộ trước lỗi) — để cho lần đồng bộ của người có quyền đó.
         let mut kept_add = Vec::new();
-        // Người có membership có điều kiện không tự cấp role cho mình qua SCIM (bước 54 P5): đường vòng qua điều kiện.
+        // Người có membership có điều kiện không tự cấp role cho mình qua SCIM: đường vòng qua điều kiện.
         let add = if authority.user_id() == user_id
             && !add.is_empty()
             && crate::role::conditions::holds_conditions(&transaction, user_id).await?

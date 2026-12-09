@@ -1,4 +1,4 @@
-//! Đổi email thì báo địa chỉ cũ (đặc tả 32 B1), để chủ tài khoản biết khi tài khoản bị
+//! Đổi email thì báo địa chỉ cũ, để chủ tài khoản biết khi tài khoản bị
 //! chiếm: kẻ biết mật khẩu đổi email sang địa chỉ của nó thì chủ thật mất cả đường đặt lại mật
 //! khẩu.
 //!

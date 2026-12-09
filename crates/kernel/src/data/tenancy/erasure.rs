@@ -1,4 +1,4 @@
-//! Permanently erasing a tenant (step 35): when a subscription's data retention period ends, or
+//! Permanently erasing a tenant: when a subscription's data retention period ends, or
 //! when platform staff decide. Cannot be undone.
 //!
 //! - Only a tenant that is **suspended** (`suspended`) can be erased: the earlier suspension makes every
@@ -157,7 +157,7 @@ impl TenantAdmin {
         // Database của khách: mở theo placement (khách tạm khoá vẫn mở được — chỉ request bị chặn).
         let context = self.registry().tenant(tenant_id).await?;
         let database = context.database().clone();
-        // Hook của module (bước 70 P9): xoá thứ module giữ NGOÀI database và nơi lưu của khách (bản ghi âm ở nhà
+        // Hook của module: xoá thứ module giữ NGOÀI database và nơi lưu của khách (bản ghi âm ở nhà
         // cung cấp thoại) khi dòng của khách còn nguyên. Lỗi thì dừng trước khi xoá gì: khách vẫn `suspended`, gọi
         // xoá lần nữa chạy lại mọi hook.
         for (module, hook) in setup.erase_hooks()? {
@@ -213,7 +213,7 @@ impl TenantAdmin {
         for store in &stores {
             files += delete_files(&**store, &prefix).await?;
         }
-        // Huỷ khoá của khách (bước 71 G16): dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
+        // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {
             keys.destroy_tenant(&database, tenant_id).await?;

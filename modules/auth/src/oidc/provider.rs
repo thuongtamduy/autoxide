@@ -1,6 +1,6 @@
-//! Nhà cung cấp đăng nhập của khách (bảng `auth_oidc_provider`, bước 40 P3): quản trị khách khai
+//! Nhà cung cấp đăng nhập của khách (bảng `auth_oidc_provider`): quản trị khách khai
 //! Google, Microsoft, GitHub hay một issuer OIDC bất kỳ. `client_secret` mã hoá khi lưu bằng lớp
-//! AEAD của kernel (bước 33) và không bao giờ trả lại.
+//! AEAD của kernel và không bao giờ trả lại.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;

@@ -105,13 +105,13 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// An MCP prompt template (step 40 P2), declared short; the kernel adds `<module>.`.
+    /// An MCP prompt template, declared short; the kernel adds `<module>.`.
     pub fn prompt(&mut self, prompt: crate::mcp::Prompt) -> Result<(), Error> {
         self.registered.prompts.push(prompt);
         Ok(())
     }
 
-    /// A read-only MCP resource (step 40 P2); the kernel serves it at `autoxide://<module>/<path>`.
+    /// A read-only MCP resource; the kernel serves it at `autoxide://<module>/<path>`.
     pub fn mcp_resource(&mut self, resource: crate::mcp::McpResource) -> Result<(), Error> {
         self.registered.mcp_resources.push(resource);
         Ok(())
@@ -186,7 +186,7 @@ kernel_handles! {
     crate::resource::ResourceDirectory => |context| Ok(context.resources());
     crate::ops::suggest::SuggestSources => |context| Ok(context.suggest_sources());
     crate::ops::connections::ConnectionStatus => |context| Ok(context.connection_status());
-    // Bộ phân phối dữ liệu khách cha → khách con của module (bước 38), xem `crate::tenancy::distribution`.
+    // Bộ phân phối dữ liệu khách cha → khách con của module, xem `crate::tenancy::distribution`.
     crate::tenancy::distribution::Distributor => |context| Ok(crate::tenancy::distribution::Distributor::new(
         context.module,
         context.tenancy.clone(),

@@ -1,4 +1,4 @@
-//! Backup theo lịch (bước 39, A1) trên database gate đang chọn: ghi vào nơi lưu file, giữ đúng N
+//! Backup theo lịch trên database gate đang chọn: ghi vào nơi lưu file, giữ đúng N
 //! bản, hai worker cùng lúc chỉ ra một bản, lượt chết bị đánh hỏng, `autoxide doctor` cảnh báo.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

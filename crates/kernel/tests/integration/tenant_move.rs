@@ -1,4 +1,4 @@
-//! Dời khách giữa các placement (bước 33 C2): dry-run không đổi gì; dời thật qua REST (job nền)
+//! Dời khách giữa các placement: dry-run không đổi gì; dời thật qua REST (job nền)
 //! chép mọi dòng của khách — kể cả job chưa chạy và event chưa giao — sang database riêng, khách
 //! nhận 503 trong lúc dời, xong thì dữ liệu ở đích, nguồn sạch, khách khác không bị chạm; dời về;
 //! `keep_source` và `purge`; huỷ; chạy tiếp sau khi "chết" giữa chừng; các lỗi từ chối. Chạy trên
@@ -125,7 +125,7 @@ impl Module for Shop {
                             autoxide_kernel::event::tenant_table("shop"),
                         ],
                     ),
-                    // Đường người làm vào khách (bước 34).
+                    // Đường người làm vào khách.
                     autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
                 ]
             })

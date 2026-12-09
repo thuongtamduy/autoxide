@@ -1,4 +1,4 @@
-//! Chế độ "nghỉ" (bước 70 P9) khi tách / gộp / dời khách: bảng của module tắt chỉ có ở một đầu, hay ở hai đầu với
+//! Chế độ "nghỉ" khi tách / gộp / dời khách: bảng của module tắt chỉ có ở một đầu, hay ở hai đầu với
 //! phiên bản migration khác nhau. Kế hoạch (dry run) không đổi schema và đếm cả dòng của module tắt chỉ có ở nguồn;
 //! lượt chạy thật đưa hai đầu về cùng migration rồi chép. Chạy trên cả SQLite và Postgres.
 

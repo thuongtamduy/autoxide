@@ -46,7 +46,7 @@ pub(crate) struct EndUserResponse {
 }
 
 impl EndUserResponse {
-    // Email người dùng cuối là dữ liệu cá nhân của khách cuối (bước 54 P8): che khi thiếu `auth.read_personal`.
+    // Email người dùng cuối là dữ liệu cá nhân của khách cuối: che khi thiếu `auth.read_personal`.
     fn shown(principal: &Principal, personal: bool, user: User) -> Self {
         EndUserResponse {
             id: user.id,

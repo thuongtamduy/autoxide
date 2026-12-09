@@ -1,4 +1,4 @@
-//! Uploading large files straight to the store (step 40 P4), shared by every module that accepts files
+//! Uploading large files straight to the store, shared by every module that accepts files
 //! (`files`, `media`).
 //!
 //! 1. The module records an **upload attempt** in the `<module>_uploads` table ([`uploads_migration`]):
@@ -498,7 +498,7 @@ impl crate::migration::Migration for UploadsMigration {
         let table = table_name(self.module);
         plan.create_table(
             Table::new(&table)
-                // `tenant_id` đứng đầu khoá chính: mọi truy vấn của một khách đi theo index (bước 33).
+                // `tenant_id` đứng đầu khoá chính: mọi truy vấn của một khách đi theo index.
                 .column(schema::uuid("tenant_id"))
                 .column(schema::uuid("id"))
                 .column(schema::uuid_null("org_id"))

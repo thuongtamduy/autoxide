@@ -9,7 +9,7 @@
 //!   bản ghi nào, lúc nào) và `payload_hash`.
 //!
 //! Bảng `audit_chain` giữ đầu chuỗi (số thứ tự và mã băm của dòng cuối): xoá dòng ở cuối cũng bị
-//! phát hiện. **Mỗi khách một chuỗi** (bước 33): số thứ tự, đầu chuỗi và việc kiểm đều theo
+//! phát hiện. **Mỗi khách một chuỗi**: số thứ tự, đầu chuỗi và việc kiểm đều theo
 //! khách; dữ liệu của khách này không chen vào chuỗi của khách khác. Ghi một dòng mới khoá đầu chuỗi tới hết transaction, nên các dòng nối đuôi nhau
 //! trên cả SQLite và Postgres.
 //!
@@ -18,7 +18,7 @@
 //! không băm dữ liệu). Lúc kiểm, dòng đã bỏ dữ liệu chỉ được chấp nhận khi chuỗi có event xoá tài
 //! khoản cùng `subject` — bỏ dữ liệu của dòng khác vẫn bị báo.
 //!
-//! **Chuỗi có khoá `audit-v2`** (bước 71 G16): `v1` không có khoá, nên ai ghi được database thì tính lại được cả
+//! **Chuỗi có khoá `audit-v2`**: `v1` không có khoá, nên ai ghi được database thì tính lại được cả
 //! chuỗi. Từ `v2`, mỗi dòng mới là HMAC-SHA256 dưới khoá chuỗi của khách (`kernel_data_keys`, loại `chain`, purpose
 //! [`KEY_PURPOSE`], bọc bằng khoá của bản cài — không bằng khoá của khách, nên xoá khách vẫn kiểm được phần audit
 //! luật buộc giữ). Dòng ghi id khoá đã ký; xoay khoá thì khoá cũ giữ lại để kiểm. Đầu chuỗi cũng được ký (khách, số

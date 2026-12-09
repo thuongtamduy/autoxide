@@ -304,7 +304,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let (status, _, answer) =
             call(&old, "POST", "/api/v1/notes", &headers, note.into_bytes()).await;
         assert!(status.is_success(), "{status} {answer}");
-        // Hạng đọc được bằng máy (bước 70 P3): operation và tool của module thử nghiệm mang dấu,
+        // Hạng đọc được bằng máy: operation và tool của module thử nghiệm mang dấu,
         // của module chính thức thì không.
         let document = serde_json::to_value(&old.api.openapi).unwrap();
         let operation = |path: &str| document["paths"][path]["get"].clone();
@@ -444,7 +444,7 @@ async fn assert_notes_kept(url: &str) {
     database.close().await.unwrap();
 }
 
-/// Chế độ "nghỉ" (bước 70 P9): module nào góp phần vào bản xuất dữ liệu cá
+/// Chế độ "nghỉ": module nào góp phần vào bản xuất dữ liệu cá
 /// nhân hay xoá dữ liệu khi tài khoản bị xoá lúc đang BẬT thì cũng phải làm việc đó lúc đang TẮT
 /// (`Module::dormant`). Quên khai thì dữ liệu của module tắt bị bỏ sót khi người dùng đòi xuất / xoá —
 /// bài này đỏ ở đây chứ không ở máy người cài.

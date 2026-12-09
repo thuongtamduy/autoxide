@@ -5,7 +5,7 @@ use crate::role::conditions::{Conditions, RequestFacts};
 
 impl RoleService {
     /// Quyền TIỀM NĂNG của người dùng `user_id`: hợp các permission của mọi role của họ, role chỉ đủ điều kiện
-    /// (bước 54 P6) tính như đang có, điều kiện membership coi như thoả. Chỉ dùng cho người BỊ tác động (so "bao
+    /// tính như đang có, điều kiện membership coi như thoả. Chỉ dùng cho người BỊ tác động (so "bao
     /// trùm"); quyền của người đang gọi là `user_principal…`. Bên gọi thuộc khách `tenant`.
     pub(crate) async fn principal(
         &self,
@@ -70,7 +70,7 @@ impl RoleService {
     }
 
     /// Như [`Self::user_principal`], cho request có địa chỉ và thời điểm `facts`: membership có điều kiện (dải
-    /// IP, khung giờ, bước 54 P5) không thoả thì role ở đó không có hiệu lực.
+    /// IP, khung giờ) không thoả thì role ở đó không có hiệu lực.
     pub(crate) async fn user_principal_at(
         &self,
         tenant: &TenantContext,
@@ -324,8 +324,8 @@ pub(crate) async fn role_grants(
 
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
 /// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
-/// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện).
-/// Tính role chỉ đủ điều kiện (bước 54 P6) thế nào.
+/// không có permission nào), rồi điều kiện của membership (`None`: không điều kiện).
+/// Tính role chỉ đủ điều kiện thế nào.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Potential {
     /// Như đang có: quyền TIỀM NĂNG của người đó — khi so "người làm có bao trùm người bị tác động không" (khoá,
@@ -344,7 +344,7 @@ pub(super) struct GrantRow {
     pub scope: Option<String>,
     pub effect: Option<String>,
     pub conditions: Option<String>,
-    /// Role của membership; với `eligible` (bước 54 P6): chỉ có hiệu lực trong lần kích hoạt còn hạn.
+    /// Role của membership; với `eligible`: chỉ có hiệu lực trong lần kích hoạt còn hạn.
     pub role: Option<Uuid>,
     pub eligible: Option<bool>,
 }
@@ -352,7 +352,7 @@ pub(super) struct GrantRow {
 /// Quyền của người dùng `user_id` từ các dòng (role, permission) của [`RoleService::principal`]
 /// hay [`RoleService::user_principal`]. Dòng không có role (`all_permissions` NULL, do LEFT JOIN)
 /// được bỏ qua. Permission bị một role cấm (`effect = deny`) bị bỏ khỏi kết quả, kể cả khi role
-/// khác cấp hay người dùng có role toàn quyền (bước 54) — kể cả role cấm đang chờ MFA: cấm luôn
+/// khác cấp hay người dùng có role toàn quyền — kể cả role cấm đang chờ MFA: cấm luôn
 /// có hiệu lực.
 ///
 /// `facts`: địa chỉ và thời điểm của request đang xác thực — membership có điều kiện không thoả thì permission
@@ -374,7 +374,7 @@ pub(super) async fn principal_from_rows<H: Handle<Access = InTenant>>(
     if potential == Potential::No && rows.iter().any(|row| row.requires_mfa == Some(true)) {
         has_mfa = Some(has_second_factor(read, user_id).await?);
     }
-    // Membership đủ điều kiện (bước 54 P6): chỉ khi có mới đọc lần kích hoạt đang có hiệu lực — đường nóng của
+    // Membership đủ điều kiện: chỉ khi có mới đọc lần kích hoạt đang có hiệu lực — đường nóng của
     // người khác giữ một câu.
     let active = if potential == Potential::No && rows.iter().any(|row| row.eligible == Some(true))
     {
@@ -388,11 +388,11 @@ pub(super) async fn principal_from_rows<H: Handle<Access = InTenant>>(
     // Permission của role đòi MFA bị giữ vì chưa bật MFA: lỗi khi thiếu nói rõ phải bật MFA (`awaiting_mfa`).
     let mut awaiting_mfa: Vec<String> = Vec::new();
     let mut everything = false;
-    // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54): chỉ membership đang có hiệu lực — role đòi MFA mà
+    // Role của người dùng, cho chia sẻ bản ghi theo role: chỉ membership đang có hiệu lực — role đòi MFA mà
     // chưa bật MFA, điều kiện IP / khung giờ không thoả, role đủ điều kiện chưa kích hoạt thì không tính, như
     // permission của nó.
     let mut roles: Vec<Uuid> = Vec::new();
-    // Quyền tạm (bước 54): hạn sớm nhất của lần kích hoạt đang góp quyền, và có membership có điều kiện đang góp
+    // Quyền tạm: hạn sớm nhất của lần kích hoạt đang góp quyền, và có membership có điều kiện đang góp
     // quyền không — để chia sẻ bản ghi cho chính mình không kéo dài quyền tạm (`Principal::with_temporary_access`).
     let mut temporary_until: Option<autoxide_kernel::time::Timestamp> = None;
     let mut conditional = false;

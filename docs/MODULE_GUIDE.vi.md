@@ -790,7 +790,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
 ### 9a. Phần của module trên giao diện
 
 Giao diện và agent biết module có gì qua kernel; module khai phần của mình một lần, cạnh code
-của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc định: không có).
+của nó. Mọi mục dưới đây đều tuỳ chọn (mặc định: không có).
 
 - **Menu**: `Manifest::navigation` — nhóm và mục kèm permission, tính năng của gói, bộ đếm việc. Nhãn
   viết tiếng Anh, dịch qua khoá `text:` của module.
@@ -799,7 +799,7 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
   và giao được.
 - **Tìm kiếm**: `context.contribute::<dyn FinderSource>(…)` (một `FinderSource`; `fields` và `scoped` khi nó hiểu
   `trường:giá trị` và `scope=`).
-- **Chỉ mục tìm kiếm** (bảng lớn, bước 40 P7): `context.search_documents(kind, source)` khai một loại
+- **Chỉ mục tìm kiếm** (bảng lớn): `context.search_documents(kind, source)` khai một loại
   tài liệu tìm được (`SearchKind`: trường kèm trọng số, bộ lọc so bằng, permission để đọc) và một
   `SearchSource` đọc tài liệu từ bảng của chính module. Trong transaction đổi bản ghi, gọi
   `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (lấy bằng

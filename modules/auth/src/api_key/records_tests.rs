@@ -1,4 +1,4 @@
-//! API key "chỉ bản ghi đã chọn" (bước 54 P4): chọn bản ghi khi tạo key, key chỉ với tới bản ghi đó (trong phạm vi
+//! API key "chỉ bản ghi đã chọn": chọn bản ghi khi tạo key, key chỉ với tới bản ghi đó (trong phạm vi
 //! của chủ key), không chọn được bản ghi mình không chia được, xoay vòng giữ bản ghi, xoá key xoá chia sẻ. Loại bản
 //! ghi chia sẻ được là của một module giả `probe`. Chạy trên SQLite và Postgres.
 

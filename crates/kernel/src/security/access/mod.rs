@@ -75,11 +75,11 @@ pub struct Principal {
     grants: Grants,
     /// ID of the API key, when the request arrives with an API key instead of a login session.
     api_key: Option<Uuid>,
-    /// The caller's tenant (step 33): the default tenant unless the credential carries another tenant.
+    /// The caller's tenant: the default tenant unless the credential carries another tenant.
     tenant: TenantId,
     /// The platform tenant of staff entering another tenant through the `Autoxide-Tenant` header.
     operator_from: Option<TenantId>,
-    /// Staff or end user (step 34).
+    /// Staff or end user.
     realm: Realm,
     /// Fence of a node-bound API key: all permissions take effect only within this branch.
     fence: Option<OrgId>,
@@ -87,26 +87,26 @@ pub struct Principal {
     access: AccessPath,
     /// Kind of actor from the credential (API key `agent`, `service`…).
     kind: ActorKind,
-    /// Permissions banned by a role (step 54, deny wins over allow): removed from `grants`; the names are
+    /// Permissions banned by a role (deny wins over allow): removed from `grants`; the names are
     /// kept so the error states the reason (`denied_by_role`) rather than "missing". Permissions outside the
-    /// tenant's guardrail (step 54) are also removed, with the reason `outside_guardrail`.
+    /// tenant's guardrail are also removed, with the reason `outside_guardrail`.
     denied: Arc<BTreeMap<String, &'static str>>,
-    /// IP ranges allowed to call (the API key declares `allowed_ips`, step 54); `None`: any address.
+    /// IP ranges allowed to call (the API key declares `allowed_ips`); `None`: any address.
     networks: Option<Arc<Vec<crate::config::IpRange>>>,
-    /// Re-confirmation for sensitive actions (step 54 P5); `None`: not required.
+    /// Re-confirmation for sensitive actions; `None`: not required.
     step_up: Option<StepUp>,
     /// Units already shown to exist while checking permissions (shared by clones; never compared).
     known_units: decision::KnownUnits,
-    /// What record shares (step 54) apply to: the caller's roles, and whether an API key may reach only the records
+    /// What record shares apply to: the caller's roles, and whether an API key may reach only the records
     /// shared with it.
     sharing: share::Sharing,
     /// Read-only access (platform staff under a read-only support grant): every change is refused.
     read_only: bool,
     /// Access kept from the tenant: its request log skips the caller.
     concealed: bool,
-    /// "View as" (step 54 P13): the person who looks through this caller's eyes, read-only.
+    /// "View as": the person who looks through this caller's eyes, read-only.
     viewer: Option<Uuid>,
-    /// The OAuth grant when the request arrived with an OAuth access token (step 71 G4).
+    /// The OAuth grant when the request arrived with an OAuth access token.
     oauth: Option<Arc<OAuthAccess>>,
     /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
     /// [`Credential::Job`](oauth::Credential::Job), never the person's session.
@@ -143,7 +143,7 @@ pub struct PrincipalSnapshot {
     /// OAuth grant and client when the caller was an OAuth client: the job keeps acting as that client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     oauth: Option<(Uuid, String)>,
-    /// Roles and the record fence of the caller (record shares, step 54).
+    /// Roles and the record fence of the caller (record shares).
     #[serde(default)]
     sharing: share::Sharing,
     /// Read-only access: every change is refused (`Principal::read_only`).
@@ -323,7 +323,7 @@ impl Principal {
         }
     }
 
-    /// The end user `user_id` (step 34): can sign in, has no permissions.
+    /// The end user `user_id`: can sign in, has no permissions.
     pub fn end_user(user_id: Uuid) -> Self {
         let mut principal = Principal::with(user_id, Grants::Only(Arc::default()));
         principal.realm = Realm::EndUser;
@@ -380,7 +380,7 @@ impl Principal {
         self
     }
 
-    /// Removes the permissions `denied` (step 54: deny wins over allow — when one role bans a permission no
+    /// Removes the permissions `denied` (deny wins over allow — when one role bans a permission no
     /// other role, including a full-access role, can grant it back). A person with every permission becomes a
     /// person with every permission of `catalog` (depth `tenant`) except the banned part; permissions are
     /// reloaded on every request, so a permission added later is still present on the next request.
@@ -395,7 +395,7 @@ impl Principal {
         self.remove(|name| denied.contains(name), DENIED_BY_ROLE, catalog)
     }
 
-    /// Keeps only the permissions inside the tenant's guardrail (step 54, like AWS SCPs): the parent tenant /
+    /// Keeps only the permissions inside the tenant's guardrail (like AWS SCPs): the parent tenant /
     /// platform sets the maximum permissions for a child tenant, and no role of the child tenant — including
     /// `admin` — can exceed it. `allowed`: `None` when the tenant has no guardrail.
     #[must_use]
@@ -534,7 +534,7 @@ impl Principal {
         oauth::challenge_scope(error, reason, permission.name)
     }
 
-    /// Default node for a new record when the creator does not choose one (step 34): the root node if they
+    /// Default node for a new record when the creator does not choose one: the root node if they
     /// have `permission` for the whole tenant (the fence node of an API key bound to a branch); the only node if all their grants are at one node; `None` when
     /// they work at several nodes (they must choose) or do not have `permission`.
     pub fn home_org<P: AsRef<Permission> + ?Sized>(
@@ -802,12 +802,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Principal {
                      `dyn Authenticator`; register the `auth` module",
                 )
             })?;
-        // Xác thực và kiểm khách của credential với tên miền / header (bước 33). `Box::pin`: future
+        // Xác thực và kiểm khách của credential với tên miền / header. `Box::pin`: future
         // này lồng nhiều tầng (bộ xác thực, sổ database); đóng hộp để future của mọi handler nhận
         // `Principal` không phình theo, tránh vượt giới hạn độ sâu của trình biên dịch.
         let principal =
             Box::pin(crate::tenancy::request::authenticate(&authenticator, parts)).await?;
-        // Vào bằng quyền chỉ đọc (bước 54): mọi lệnh ghi bị từ chối trước handler, kể cả endpoint chỉ đòi quyền đọc.
+        // Vào bằng quyền chỉ đọc: mọi lệnh ghi bị từ chối trước handler, kể cả endpoint chỉ đòi quyền đọc.
         principal.ensure_may_write(&parts.method)?;
         Ok(principal)
     }

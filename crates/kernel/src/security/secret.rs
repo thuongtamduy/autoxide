@@ -191,7 +191,7 @@ impl SecretKey {
         derive_from(self.master().await?, purpose)
     }
 
-    /// A separate 32-byte key for purpose `purpose` **of tenant `tenant`** (step 33): a token signed with this
+    /// A separate 32-byte key for purpose `purpose` **of tenant `tenant`**: a token signed with this
     /// tenant's key and carried to another tenant cannot be opened. The default tenant uses exactly the key of
     /// [`derive`](Self::derive), so a single-tenant installation changes no key on upgrade.
     pub async fn derive_for(
@@ -206,7 +206,7 @@ impl SecretKey {
         derive_from(self.master().await?, &format!("{purpose}\0tenant\0{tenant}"))
     }
 
-    /// Contact key of phone number `phone` within tenant `tenant` (spec 45 "anti fake orders"): the
+    /// Contact key of phone number `phone` within tenant `tenant`: the
     /// HMAC-SHA256 of the E.164 number under the tenant's own key, encoded as base64url (43 characters). The
     /// same number in the same tenant always gives the same key (grouping orders, delivery statistics); two
     /// tenants give different keys, so data cannot be compared across tenants. Modules store this key instead

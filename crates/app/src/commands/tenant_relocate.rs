@@ -1,4 +1,4 @@
-//! `autoxide tenant split|merge|relocation-status` (bước 38): tách một nhánh tổ chức thành khách
+//! `autoxide tenant split|merge|relocation-status`: tách một nhánh tổ chức thành khách
 //! riêng, gộp khách vào khách khác, xem một lượt — chạy ngay trong lệnh (không qua job nền), gọi
 //! cùng service với REST (`TenantRelocations`). `--dry-run` chỉ in kế hoạch; `--resume <id>` chạy
 //! tiếp một lượt đã dừng giữa chừng.

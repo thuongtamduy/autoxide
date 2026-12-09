@@ -1,4 +1,4 @@
-# Bảng chỉ số của một bản phát hành (71-G9; mô tả và ngưỡng ở docs/RELEASING.md, "Chỉ số của mỗi bản phát hành"): đo thời
+# Bảng chỉ số của một bản phát hành (mô tả và ngưỡng ở docs/RELEASING.md, "Chỉ số của mỗi bản phát hành"): đo thời
 # gian từ tải về tới request đầu tiên trên máy sạch rồi gộp với kết quả đã có của CI (nâng cấp, p95, eval agent), ghi bảng
 # vào trang tóm tắt và ghi chú bản phát hành. Workflow dùng lại (reusable): `release.yml` gọi nó như một job SAU khi đã
 # đăng bản phát hành (không dùng trigger `workflow_run`: zizmor xếp nó là không an toàn); chạy tay cho một tag đã có bằng

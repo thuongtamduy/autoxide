@@ -1,4 +1,4 @@
-//! Chia sẻ ghi chú (bước 54 P3, P4) — ví dụ mẫu của "bản ghi chia sẻ được": chia sẻ mở rộng ghi chú nào người nhận
+//! Chia sẻ ghi chú — ví dụ mẫu của "bản ghi chia sẻ được": chia sẻ mở rộng ghi chú nào người nhận
 //! với tới, không thêm permission; không trao quyền mình không có; hết hạn / thu hồi có hiệu lực ở request kế;
 //! chia cho role, cho nút; API key "chỉ bản ghi đã chọn" chỉ thấy ghi chú chia cho key. Danh sách (`scope_on`)
 //! và đọc từng ghi chú (`require_on`) luôn khớp. Chạy trên SQLite và Postgres.
@@ -59,7 +59,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
             "member",
             member(3, tree.b, &[(READ, Scope::Own), (WRITE, Scope::Own)]).with_roles([ROLE]),
         )
-        // Quyền tạm (bước 54): role đang kích hoạt tới `ELEVATED_UNTIL`; membership có điều kiện IP / giờ.
+        // Quyền tạm: role đang kích hoạt tới `ELEVATED_UNTIL`; membership có điều kiện IP / giờ.
         .principal(
             "elevated",
             member(6, tree.a, &full).with_roles([ROLE]).with_temporary_access(
@@ -583,7 +583,7 @@ async fn chia_dong_thoi_mot_dong() {
     .unwrap();
 }
 
-/// Quyền tạm không tự kéo dài bằng chia sẻ cho chính mình (bước 54): đang kích hoạt role thì chia cho mình / role
+/// Quyền tạm không tự kéo dài bằng chia sẻ cho chính mình: đang kích hoạt role thì chia cho mình / role
 /// mình giữ hết hạn cùng lần kích hoạt; membership có điều kiện thì không chia cho mình / nút mình được. Chia cho
 /// người khác vẫn như thường.
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! Tin cho việc của kernel (bước 51): job người dùng yêu cầu đã xong (bản xuất, thao tác hàng
+//! Tin cho việc của kernel: job người dùng yêu cầu đã xong (bản xuất, thao tác hàng
 //! loạt), người được nhắc trong ghi chú nội bộ. Chỉ tin trong ứng dụng, không email: việc vận hành
 //! hằng ngày. Event giao lại thì `dedupe_key` (ID của event) chặn tin thứ hai.
 
@@ -57,7 +57,7 @@ impl EventHandler for KernelListener {
     }
 }
 
-/// Tài khoản khẩn cấp đăng nhập (bước 54): mỗi quản trị viên đang hoạt động của khách nhận một tin bảo mật (trong ứng
+/// Tài khoản khẩn cấp đăng nhập: mỗi quản trị viên đang hoạt động của khách nhận một tin bảo mật (trong ứng
 /// dụng và email). Tài khoản nêu bằng email nếu đọc được, không thì bằng ID. Event giao lại thì `dedupe_key` (ID của
 /// event, kèm người nhận) chặn tin thứ hai.
 pub(crate) struct EmergencySignInListener(pub Arc<NotificationsService>);

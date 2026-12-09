@@ -118,7 +118,7 @@ pub trait Module: Send + Sync {
         Ok(())
     }
 
-    /// Dormant mode (step 70 P9): called INSTEAD of `start` when the module is
+    /// Dormant mode: called INSTEAD of `start` when the module is
     /// in the program but turned off (`AUTOXIDE_MODULES`), after every enabled module has started. A module
     /// that holds personal data registers here the same export part and account-deletion handler it
     /// registers when enabled, so a turned-off module's data is never left out of a person's export or
@@ -160,7 +160,7 @@ pub struct StartContext<'a> {
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
     sync_keep: SignedDuration,
-    /// Wraps the partner contracts so the sandbox always uses the fake implementation (step 38).
+    /// Wraps the partner contracts so the sandbox always uses the fake implementation.
     partners: &'a crate::tenancy::sandbox::PartnerGuard,
     /// The registry of sandbox copies of every module, filled in after every module has started.
     sandbox: &'a crate::tenancy::sandbox::SandboxCatalog,
@@ -177,7 +177,7 @@ impl StartContext<'_> {
         )
     }
 
-    /// The database registry (step 33): the installation's mode and each tenant's database. A service gets
+    /// The database registry: the installation's mode and each tenant's database. A service gets
     /// the database for tenant-level data through [`TenantContext`](crate::tenancy::TenantContext), not
     /// through [`database`](Self::database).
     pub(crate) fn tenancy(&self) -> crate::tenancy::DatabaseRegistry {
@@ -199,7 +199,7 @@ impl StartContext<'_> {
         self.org_settings.clone()
     }
 
-    /// Per-tenant entitlements (step 35): ask whether a module / feature is enabled, reserve quota.
+    /// Per-tenant entitlements: ask whether a module / feature is enabled, reserve quota.
     /// Available from the first module's start; before `plans` (or another provider) starts it means "no
     /// limit".
     pub(crate) fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
@@ -281,7 +281,7 @@ impl StartContext<'_> {
             .checking(self.events.unit_events(self.module), self.events.payload_types(self.module)))
     }
 
-    /// Where the module writes and reads the change stream for offline apps (step 69 P2): the table
+    /// Where the module writes and reads the change stream for offline apps: the table
     /// `<module>_changes`, with retention per `AUTOXIDE_SYNC_RETENTION_DAYS`.
     pub(crate) fn sync_log(&self) -> crate::sync::SyncLog {
         crate::sync::SyncLog::new(self.module, self.sync_keep)
@@ -320,7 +320,7 @@ impl StartContext<'_> {
         self.suggestions.clone()
     }
 
-    /// Declares the module's searchable document kind (step 40 P7): `kind.kind` is `<module>.<kind>`,
+    /// Declares the module's searchable document kind: `kind.kind` is `<module>.<kind>`,
     /// `source` reads documents from the module's tables. When a record changes, call
     /// `SearchIndex::enqueue` inside the change's transaction (obtained with
     /// `context.require::<SearchIndex>()`); a job syncs after commit.
@@ -344,7 +344,7 @@ impl StartContext<'_> {
         self.require::<crate::search::SearchIndex>()?.add_backend(name, backend)
     }
 
-    /// Lets records of the module's kind `kind` be shared (step 54): `target` finds a record's unit and owner.
+    /// Lets records of the module's kind `kind` be shared: `target` finds a record's unit and owner.
     /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
     /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
     #[autoxide_macros::unstable_pub]
@@ -427,7 +427,7 @@ impl StartContext<'_> {
         self.apis.later()
     }
 
-    /// Contributes an implementation for a trait that MANY modules provide (step 36), e.g. each SMS
+    /// Contributes an implementation for a trait that MANY modules provide, e.g. each SMS
     /// connector module contributes a `dyn SmsSender`:
     /// `context.contribute::<dyn SmsSender>(Arc::new(sender))?`. Unlike [`provide`](Self::provide)
     /// (exactly one publisher): any number of modules may contribute, and each module contributes each trait

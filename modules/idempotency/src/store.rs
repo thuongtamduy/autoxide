@@ -2,7 +2,7 @@
 //!
 //! Hai request cùng key đến cùng lúc: index unique `(tenant_id, scope, key)` để đúng một bên chèn
 //! được dòng và chạy (`ON CONFLICT DO NOTHING`: bên kia chèn được 0 dòng); bên kia đọc dòng đó và nhận
-//! `InProgress` (hoặc kết quả, nếu bên đầu đã xong). Key thuộc khách của request (bước 33): mọi truy vấn qua
+//! `InProgress` (hoặc kết quả, nếu bên đầu đã xong). Key thuộc khách của request: mọi truy vấn qua
 //! `tenant.db()`, handle tự lọc theo khách.
 
 use autoxide_kernel::db::{Queries as _, TenantKey};

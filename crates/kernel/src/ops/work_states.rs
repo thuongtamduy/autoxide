@@ -1,4 +1,4 @@
-//! Per-person work inbox (step 51 P10): snooze a task until some time (private to the person
+//! Per-person work inbox: snooze a task until some time (private to the person
 //! who snoozes) and assign a task to a person (visible to everyone who sees the task). The table
 //! `kernel_work_states` (tenant level): a snooze row carries the `user_id` of the person who snoozed; an
 //! assignment row has an empty `user_id` (the nil UUID) and an `assignee_id`.

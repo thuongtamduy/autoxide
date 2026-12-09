@@ -1,4 +1,4 @@
-//! Test của lời mời (bước 34).
+//! Test của lời mời.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -78,7 +78,7 @@ pub(crate) async fn deliver(services: &Services, invitations: &Invitations) -> S
     last_token(services)
 }
 
-/// Bước 71 G7: tài khoản mới tạo từ lời mời không nhận mật khẩu đã lộ; lời mời vẫn dùng được.
+/// tài khoản mới tạo từ lời mời không nhận mật khẩu đã lộ; lời mời vẫn dùng được.
 #[tokio::test]
 async fn nhan_loi_moi_chan_mat_khau_da_lo() {
     TestDatabase::run(async |test| {

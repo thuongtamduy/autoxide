@@ -1,5 +1,5 @@
 //! `cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown]`: báo thay đổi phá vỡ của
-//! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks` (đặc tả 31 A7, bước 70 P4).
+//! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks`.
 //!
 //! - Hợp đồng (`docs/COMPATIBILITY.md`): chỉ `autoxide-kernel`, `autoxide-testkit` và crate `autoxide` (thư viện,
 //!   `autoxide::Autoxide`). `api` Rust của crate module không còn là hợp đồng nên không kiểm; hợp đồng của module

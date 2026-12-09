@@ -814,7 +814,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 ### 9a. What the module shows in interfaces
 
 Interfaces and agents learn from the kernel what a module offers; a module declares its part
-once, next to its code (step 51). Every one of these is optional (default: nothing).
+once, next to its code. Every one of these is optional (default: nothing).
 
 - **Menu**: `Manifest::navigation` — groups and items with permissions, plan features and a
   work counter. Labels are English, translated through the module's `text:` keys.
@@ -823,7 +823,7 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
   snooze and assign them.
 - **Search**: `context.contribute::<dyn FinderSource>(…)` (a `FinderSource`; `fields` and `scoped` when
   it understands `field:value` and `scope=`).
-- **Search index** (large tables, step 40 P7): `context.search_documents(kind, source)` declares a
+- **Search index** (large tables): `context.search_documents(kind, source)` declares a
   searchable kind (`SearchKind`: fields with weights, equality filters, read permission) and a
   `SearchSource` that loads documents from the module's own tables. In the transaction that changes
   a record, call `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (from

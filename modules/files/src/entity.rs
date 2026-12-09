@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) struct FileRow {
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu file (bước 33): handle `tenant.db()` tự lọc theo cột này.
+    /// Khách sở hữu file: handle `tenant.db()` tự lọc theo cột này.
     pub tenant_id: TenantKey,
     pub owner_id: Uuid,
     pub name: String,

@@ -205,7 +205,7 @@ sàng sau tải.
 ## Mốc trước bước 33 (đa khách) — 15/11/2026
 
 Đo trên `main` ngay trước phần A của bước 33 (commit `b5435c7`), để so sau khi thêm ngữ cảnh khách vào mọi
-truy vấn (đặc tả 33, mục C4). Cùng máy 4 CPU, máy tạo tải chạy chung, 6 giây mỗi bài
+truy vấn (mục C4). Cùng máy 4 CPU, máy tạo tải chạy chung, 6 giây mỗi bài
 (`LOADTEST_DURATION=6s scripts/loadtest.sh`). Số 429 của bài đăng nhập là login throttling làm đúng việc.
 
 ### SQLite
@@ -276,7 +276,7 @@ Dòng ERROR trong log máy chủ: 0
 
 ## Sau bước 33 (đa khách) — 16/11/2026
 
-Đo lại để so với mốc ở trên (đặc tả 33, mục C4). Máy khác mốc cũ nên **đo lại cả bản trước** trên cùng máy: bản
+Đo lại để so với mốc ở trên (mục C4). Máy khác mốc cũ nên **đo lại cả bản trước** trên cùng máy: bản
 `b5435c7` (trước phần A) và bản sau phần C kèm index `(tenant_id, id)`, cùng máy 4 CPU, máy tạo tải chạy chung,
 6 giây mỗi bài, **mỗi bài 3 lần, lấy trung vị** (dao động ±20%). `scripts/loadtest.sh`, chế độ `single`.
 
@@ -455,7 +455,7 @@ Mọi bài trong ±5% (dao động ±20%). Lớp chặn theo gói ở mỗi requ
 bộ nhớ đệm) không đo được trên đường nóng; khách có gói và khách không gói chạy ngang nhau. Bảng đầu là người dùng
 của khách nền tảng (luôn không giới hạn: tay cầm không hỏi `plans`).
 
-## Đọc công khai trên bộ dữ liệu cỡ thật (bước 39 B1, B2) — 19/11/2026
+## Đọc công khai trên bộ dữ liệu cỡ thật — 19/11/2026
 
 Các bài đo ở trên chạy trên database gần như trống. Bài này đo **đường đọc của website** (không
 đăng nhập, như trình duyệt hay CDN gọi) trên bộ dữ liệu cỡ thật do `scripts/bench-seed.sh` sinh.
@@ -535,7 +535,7 @@ ghi bên dưới — không hạ ngưỡng cho vừa.
   dựng JSON đầy đủ thân bài và các lần tra ảnh / term / tác giả theo lô. Đo lại sau mục nén (B4) và cache
   CDN (B5) — trước CDN các đường này đáng lẽ hiếm khi tới máy chủ.
 
-## Nén response (bước 39 B4) — 19/11/2026
+## Nén response — 19/11/2026
 
 Cùng máy như mục trên (4 nhân Xeon 2,1 GHz dùng chung).
 
@@ -566,7 +566,7 @@ mà response nhỏ đi 4–5 lần. `openapi.json` được nén lại mỗi req
 vẫn hơn 300 request/giây cho một tài liệu ít đổi, có `Cache-Control: max-age=300`; nếu sau này thành điểm
 nóng thì nén sẵn một lần lúc khởi động.
 
-## Rà index bằng EXPLAIN (bước 39) — 20/11/2026
+## Rà index bằng EXPLAIN — 20/11/2026
 
 Bộ dữ liệu `full` như mục "Đọc công khai trên bộ dữ liệu cỡ thật"; máy 4 nhân dùng chung; Postgres 16 cài thường. Gọi hết các
 endpoint danh sách của `content`, `media`, `comments`, `auth` (từng tham số lọc, `order`, `count`), lấy plan thật từ
@@ -584,7 +584,7 @@ endpoint danh sách của `content`, `media`, `comments`, `auth` (từng tham s�
 Mọi câu danh sách còn lại của bốn module dùng index (không `Seq Scan` / `SCAN` bảng lớn). Bảng của module khác trống nên chưa
 rà được (xem quyết định).
 
-## Ảnh AVIF so với WebP (bước 39 B8) — 19/11/2026
+## Ảnh AVIF so với WebP — 19/11/2026
 
 Máy như các mục trên (4 nhân Xeon 2,1 GHz dùng chung), build release, một chương
 trình đo tạm ngoài repo (`image` 0.25 đổi cỡ bằng CatmullRom như job ảnh thu nhỏ; WebP qua `webp` 0.3 chất lượng 80 như; AVIF qua `ravif` 0.13, tốc độ 6; điểm bằng `dssim-core` 3.5, giải mã AVIF bằng `avifdec` — công cụ chấm điểm
@@ -608,7 +608,7 @@ mã): 146 MiB. Build sạch riêng `ravif` + `rav1e`: ~49 s, binary thêm ~3 MB.
 Ngưỡng: trung vị tiết kiệm ≥ 20% (đạt: −34%), tổng 4 cỡ ≤ 10 s một thread (đạt: 7,8 s Rust thuần), RAM ≤ 512 MiB
 (đạt) → làm.
 
-## Rate limit theo API key đếm chung qua database (bước 40 P6) — 18/11/2026
+## Rate limit theo API key đếm chung qua database — 18/11/2026
 
 Cùng một binary release, máy 4 CPU, máy tạo tải chạy chung, chế độ `single`, 6 giây mỗi bài, 64 kết nối, 3 lượt xen kẽ,
 lấy trung vị. `LOADTEST_ONLY=api_key scripts/loadtest.sh` với `LOADTEST_RATE_LIMIT_STORE` = (không đặt: tắt giới hạn
@@ -629,7 +629,7 @@ ghi khác, và các request cùng key chờ lần lấy lô đó. Vượt ngư�
 định** và `database` là lựa chọn cho nhiều máy chủ PostgreSQL. Nhiều key khác nhau không chờ nhau (mỗi key một
 lô); lô lớn hơn (tăng burst) thì ít câu ghi hơn, đổi lại sai số `lô × số máy chủ` lớn hơn.
 
-## Tính khuyến mại cho một giỏ (bước 43) — 19/11/2026
+## Tính khuyến mại cho một giỏ — 19/11/2026
 
 `cargo bench -p autoxide-promotions` (`modules/promotions/benches/evaluate.rs`; Postgres: đặt `TEST_DATABASE_URL`).
 500 chương trình giảm 10% đang chạy, mỗi chương trình nhắm 10 biến thể, mỗi biến thể thuộc hai chương trình; giỏ 50
@@ -645,7 +645,7 @@ nhân dùng chung, database cùng máy.
 
 Đạt mục tiêu p99 < 5 ms của đặc tả trên cả hai database, kể cả khi tính cả các câu đọc chứ không chỉ phần tính.
 
-## Đường nóng của cửa hàng (bước 39) — 20/11/2026
+## Đường nóng của cửa hàng — 20/11/2026
 
 ### Đếm câu SQL mỗi request
 
@@ -758,7 +758,7 @@ khi sửa theme (cache bị xoá); "nóng": lần đọc ngay sau đó (không c
 
 Test chỉ chặn p99 dưới 2 giây (không chặn theo máy); số ở đây để so khi đổi đường đọc.
 
-## Đo tải hằng tuần trên CI và số gốc (71-G9)
+## Đo tải hằng tuần trên CI và số gốc
 
 `.github/workflows/load.yml` chạy mỗi thứ Hai (và bằng tay): dựng binary release, chạy `LOADTEST_ONLY=hot scripts/loadtest.sh`
 trên SQLite và PostgreSQL (mỗi lần một database trống), ghi mỗi bài một dòng JSON (`LOADTEST_JSON_OUT`) rồi
@@ -774,7 +774,7 @@ trên SQLite và PostgreSQL (mỗi lần một database trống), ghi mỗi bài
   runner chung quá nhiễu để làm ngưỡng. Dùng để so trước / sau một thay đổi trên cùng máy.
 
 
-## Bộ cấp phát, pool, tìm xuyên module, nhật ký request (G16) — 02/12/2026
+## Bộ cấp phát, pool, tìm xuyên module, nhật ký request — 02/12/2026
 
 Máy cloud 4 vCPU dùng chung, máy tạo tải cùng máy, PostgreSQL 16 cùng máy. `LOADTEST_ONLY=hot scripts/loadtest.sh`
 (10 giây mỗi bài, 64 kết nối), mỗi bản 2 lượt xen kẽ, lấy trung bình. "Gốc" = `develop` b2a1ef4e; "gốc + jemalloc" = gốc
@@ -834,7 +834,7 @@ Bộ đo nóng với `background_threads` không chậm hơn (chênh trong nhi�
 ~85 MB ẩn danh: cây `serde_json::Value` của tài liệu theo module và schema tool MCP, cache trang SQLite, stack của thread —
 không có chỗ rẻ để bớt thêm.
 
-## Ô tìm của module: `LIKE` hay `SearchIndex` (G16) — 03/12/2026
+## Ô tìm của module: `LIKE` hay `SearchIndex` — 03/12/2026
 
 Câu hỏi: ô tìm `q` của danh sách trong `support` (phiếu), `forms` (bài gửi), `newsletter` (người đăng ký, danh sách chặn)
 còn `LIKE '%…%'` trên cột dạng `fold` — có nên chuyển sang `SearchIndex` (bảng `kernel_search_docs` + chỉ mục trigram)?

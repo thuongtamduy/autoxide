@@ -1,4 +1,4 @@
-# CodeQL: phân tích tĩnh mã Rust, TypeScript của SDK và chính các workflow (G8). Kết quả vào
+# CodeQL: phân tích tĩnh mã Rust, TypeScript của SDK và chính các workflow. Kết quả vào
 # tab Security → Code scanning. Chạy khi push main, trên pull request, và mỗi tuần (lỗ hổng mới trong bộ truy vấn).
 # Pull request không chạm Rust (`scripts/rust-changed.sh`, cùng danh sách `scripts/rust-free-paths.txt` với gate) thì bỏ
 # phần quét của `analyze (rust)` — phần mất hơn 20 phút — và chỉ tải lên một kết quả rỗng cho cấu hình `/language:rust`

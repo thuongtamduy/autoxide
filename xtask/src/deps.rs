@@ -1,4 +1,4 @@
-//! `cargo xtask deps [--try <crate>]`: nhịp nâng thư viện (G2).
+//! `cargo xtask deps [--try <crate>]`: nhịp nâng thư viện.
 //!
 //! Không cờ: báo cáo, không sửa gì.
 //! 1. Thư viện ở `[workspace.dependencies]` có bản lớn mới hơn bản đang ghim (tra crates.io bằng `cargo info`, chạy

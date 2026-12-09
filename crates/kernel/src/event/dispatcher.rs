@@ -11,7 +11,7 @@
 //! module that failed (or was not reached in time) gets its own retry row in `kernel_event_deliveries` and is
 //! retried alone, with its own backoff and dead-letter.
 //!
-//! Multiple databases (step 33): each pass walks every assigned database (`DatabaseRegistry::databases`,
+//! Multiple databases: each pass walks every assigned database (`DatabaseRegistry::databases`,
 //! filtered by `AUTOXIDE_WORKER_PLACEMENTS`); an event carries its tenant (`tenant_id`) and the subscriber
 //! gets that tenant's context in [`Delivered::tenant`].
 
@@ -71,7 +71,7 @@ pub struct Dispatcher {
     subscriptions: Vec<(&'static str, Subscription)>,
     wake: Arc<Notify>,
     last_cleanup: std::sync::Mutex<Option<std::time::Instant>>,
-    /// Per-tenant entitlements (step 35): subscribers in a module outside the tenant's plan are skipped.
+    /// Per-tenant entitlements: subscribers in a module outside the tenant's plan are skipped.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Names of the events declared `about_unit`: only they carry an organization node ([`Delivered::org_id`]).
     unit_events: std::collections::HashSet<&'static str>,
@@ -95,7 +95,7 @@ impl Dispatcher {
         }
     }
 
-    /// Skips subscribers in a module that the event's tenant plan does not include (step 35).
+    /// Skips subscribers in a module that the event's tenant plan does not include.
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: crate::entitlement::EntitlementsHandle,
@@ -330,7 +330,7 @@ impl Dispatcher {
                 continue;
             }
             // Module nhận không còn đăng ký event này (đã gỡ, đang tắt): không còn gì để giao — như module tắt không
-            // nhận bù event lúc tắt (bước 70 P9).
+            // nhận bù event lúc tắt.
             let Some(subscriber) = self
                 .subscriptions
                 .iter()
@@ -647,7 +647,7 @@ fn timed_out(subscriber: &str) -> String {
     )
 }
 
-/// The span of one delivery, carrying the event's tenant (step 39 B7).
+/// The span of one delivery, carrying the event's tenant.
 fn delivery_span(event: &Delivered) -> tracing::Span {
     // Tên theo semantic conventions của messaging (`process <đích>`): đích là tên event.
     let span_name = format!("process {}", event.name);

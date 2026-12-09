@@ -25,7 +25,7 @@ updates:
       - dependency-name: matchit
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
   # Workspace riêng của fuzz/ (libFuzzer, Cargo.lock riêng): không nằm trong Cargo.lock gốc nên cần mục riêng để được nâng cấp
-  # và cảnh báo lỗ hổng (G8).
+  # và cảnh báo lỗ hổng.
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:

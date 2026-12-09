@@ -1,4 +1,4 @@
-//! Module `notifications` (bước 37 phần B): thông báo tới người dùng qua email, SMS, web push, đẩy di động và
+//! Module `notifications`: thông báo tới người dùng qua email, SMS, web push, đẩy di động và
 //! hộp thư trong ứng dụng.
 //!
 //! - Module khác khai loại thông báo ([`api::NotificationKind`]) và gửi qua [`api::Notifier`].
@@ -8,7 +8,7 @@
 //! - Bên gửi của từng kênh là trait của kernel (`Mailer`, `SmsSender`, `WebPushSender`, `MobilePushSender`) do
 //!   module khác cung cấp; thiếu bên nào thì kênh đó tắt: tin của kênh được ghi `skipped` với lý do
 //!   `channel_disabled` (người gọi thấy trong `skipped` của kết quả), không lỗi, không thử lại.
-//! - Thông báo của nền tảng tới quản trị viên mọi khách (bước 35).
+//! - Thông báo của nền tảng tới quản trị viên mọi khách.
 
 pub mod api;
 mod branding;
@@ -153,7 +153,7 @@ impl Module for NotificationsModule {
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::NotificationsPersonalData,
         ))?;
-        // Mẫu thông báo trong sandbox (bước 38).
+        // Mẫu thông báo trong sandbox.
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::Templates { service: service.clone() }),
         )?;
@@ -174,13 +174,13 @@ impl Module for NotificationsModule {
             platform::PlatformNoticeJob::KIND,
             Arc::new(platform::PlatformNoticeRunner(service.clone())),
         ))?;
-        // Kernel có event job xong / ghi chú (bước 51): báo người yêu cầu, người được nhắc.
+        // Kernel có event job xong / ghi chú: báo người yêu cầu, người được nhắc.
         if context.events().contains(kernel_events::JOB_FINISHED) {
             let listener = Arc::new(kernel_events::KernelListener(service.clone()));
             context.subscribe(Subscription::new(kernel_events::JOB_FINISHED, listener.clone()))?;
             context.subscribe(Subscription::new(kernel_events::NOTE_ADDED, listener))?;
         }
-        // Tài khoản khẩn cấp đăng nhập (module `auth`, bước 54): báo mọi quản trị viên của khách.
+        // Tài khoản khẩn cấp đăng nhập (module `auth`): báo mọi quản trị viên của khách.
         if context.events().contains(kernel_events::EMERGENCY_SIGN_IN) {
             context.subscribe(Subscription::new(
                 kernel_events::EMERGENCY_SIGN_IN,
@@ -197,7 +197,7 @@ impl Module for NotificationsModule {
         context.provide::<dyn api::Notifier>(Arc::new(provider::Provider(service)))
     }
 
-    // Chế độ "nghỉ" (bước 70 P9): module tắt vẫn xuất hộp thư / tuỳ chọn và xoá chúng khi tài khoản bị xoá.
+    // Chế độ "nghỉ": module tắt vẫn xuất hộp thư / tuỳ chọn và xoá chúng khi tài khoản bị xoá.
     fn dormant(
         &self,
         context: &mut autoxide_kernel::module::DormantContext<'_>,
@@ -219,7 +219,7 @@ impl Module for NotificationsModule {
 }
 
 impl NotificationsModule {
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân, đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let days = |value: i64| Keep::Days(u32::try_from(value).unwrap_or(u32::MAX));
@@ -243,7 +243,7 @@ impl NotificationsModule {
     }
 }
 
-// Tách / gộp khách (bước 38).
+// Tách / gộp khách.
 fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
     use autoxide_kernel::unstable::tenancy::Relocation;
     Relocation::new()

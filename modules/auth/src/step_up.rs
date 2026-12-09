@@ -1,4 +1,4 @@
-//! Xác nhận lại cho việc nhạy cảm (bước 54 P5, "sudo mode" như GitHub):
+//! Xác nhận lại cho việc nhạy cảm ("sudo mode" như GitHub):
 //! phiên đăng nhập chỉ dùng được permission `destructive` / `money` (và permission khách đánh dấu ở
 //! `auth.step_up_permissions`) trong `AUTOXIDE_AUTH_STEP_UP_MINUTES` phút sau lần đăng nhập hay `POST /me/reauth`
 //! gần nhất. Bật mặc định; khách đòi thêm "lần đó phải có passkey / mã MFA" (`auth.step_up = multi_factor`, `acr`

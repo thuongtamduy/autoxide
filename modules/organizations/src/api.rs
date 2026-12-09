@@ -75,7 +75,7 @@ impl Unit {
     }
 }
 
-/// The effective value of a setting at a node (settings inherit down the tree, step 34 item 4).
+/// The effective value of a setting at a node (settings inherit down the tree).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct EffectiveSetting {
@@ -100,7 +100,7 @@ impl EffectiveSetting {
     }
 }
 
-/// Opening hours of one weekday, in the node's local time (public profile, step 34).
+/// Opening hours of one weekday, in the node's local time (public profile).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpeningRange {
@@ -166,7 +166,7 @@ pub trait OrgDirectory: Send + Sync {
     }
 }
 
-/// Node groups outside the tree (step 38): `organizations` publishes them, `reporting` gets them with
+/// Node groups outside the tree: `organizations` publishes them, `reporting` gets them with
 /// `context.require::<dyn OrgGroups>()` to filter / aggregate reports. A group grants no permission.
 #[autoxide_kernel::async_trait]
 pub trait OrgGroups: Send + Sync {

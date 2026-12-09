@@ -27,7 +27,7 @@ pub use crate::values::{email, phone, public_url, template};
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, suggest, work};
 
-/// Approval requests a module raises itself (step 54): activating an eligible role, a command that needs two people.
+/// Approval requests a module raises itself: activating an eligible role, a command that needs two people.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
 pub mod approvals {

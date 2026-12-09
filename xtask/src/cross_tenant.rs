@@ -1,4 +1,4 @@
-//! Luật `cross-tenant` (G20): mọi lý do xuyên khách mà module khai (`CrossTenant::new("<module>.<lý do>", …)`, khai trong
+//! Luật `cross-tenant`: mọi lý do xuyên khách mà module khai (`CrossTenant::new("<module>.<lý do>", …)`, khai trong
 //! `Manifest::cross_tenant`) nằm trong `xtask/cross-tenant-baseline.txt`, và ngược lại.
 //!
 //! Lý do xuyên khách là bề mặt nhạy cảm nhất của module: mỗi cái cho module mở khách khác, quét mọi khách hay mọi

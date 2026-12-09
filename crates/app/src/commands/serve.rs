@@ -295,7 +295,7 @@ where
                 }
             },
         ));
-        // Gauge tồn đọng (bước 39): chỉ khi có `/metrics`, và chỉ ở tiến trình chạy việc nền —
+        // Gauge tồn đọng: chỉ khi có `/metrics`, và chỉ ở tiến trình chạy việc nền —
         // tiến trình chỉ phục vụ API không đặt cùng gauge lần nữa (Prometheus sẽ thấy chuỗi trùng).
         if config.http.metrics {
             match modules.backlog_monitor() {
@@ -316,7 +316,7 @@ where
                 Err(error) => tracing::error!(error = %error, "cannot watch the queue backlog"),
             }
         }
-        // Chế độ nhiều khách: kiểm migration của các placement mỗi phút (đặc tả 33).
+        // Chế độ nhiều khách: kiểm migration của các placement mỗi phút.
         if let Some(registry) = modules.tenancy()
             && registry.mode() == TenancyMode::Multi
         {
@@ -333,7 +333,7 @@ where
         }
     }
 
-    // Số request API theo khách (bước 35, hạn mức `kernel.api_requests`): tiến trình phục vụ API
+    // Số request API theo khách (hạn mức `kernel.api_requests`): tiến trình phục vụ API
     // ghi gộp vào sổ lượng dùng mỗi phút, và một lần nữa khi dừng.
     if role.serves_api() {
         let entitlements = modules.entitlements();
@@ -362,7 +362,7 @@ where
     open_files::warn_if_over_open_files(config.http.max_connections);
     let drain = config.http.drain;
     // Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
-    // máy chủ khác bằng `Last-Event-ID` (bước 40 P5).
+    // máy chủ khác bằng `Last-Event-ID`.
     let streams = modules.api::<autoxide_kernel::unstable::event::StreamHub>();
     // Lúc máy chủ bắt đầu tắt (hết `drain`): hạn `shutdown_grace` tính từ đó cho cả request lẫn task tách ra.
     let (closing_tx, closing) = tokio::sync::oneshot::channel();

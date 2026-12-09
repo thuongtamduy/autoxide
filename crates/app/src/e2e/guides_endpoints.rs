@@ -1,6 +1,6 @@
 //! Mọi lệnh `curl` trong `docs/guides/` (cả khối không chạy thật như `<!-- example -->` của `guides.rs`, vd bước cần
 //! tài khoản nhà cung cấp thật) gọi đúng một endpoint có trong `docs/openapi.json`, đúng method, và thân JSON chỉ
-//! dùng trường có thật (P11 của bước 70: mọi hướng dẫn làm theo được đúng như viết). `writing-a-module.md` gọi
+//! dùng trường có thật (mọi hướng dẫn làm theo được đúng như viết). `writing-a-module.md` gọi
 //! module của chính người đọc nên bỏ qua.
 
 use std::path::{Path, PathBuf};

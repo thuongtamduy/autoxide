@@ -26,7 +26,7 @@ pub struct Extras {
     pub idempotency: Option<Arc<dyn IdempotencyStore>>,
     /// Deprecated endpoints declared by modules: `(module name, declaration)`.
     pub deprecations: Vec<(&'static str, Deprecation)>,
-    /// Names of experimental-tier modules: every one of their operations carries `x-stability` (step 70 P3).
+    /// Names of experimental-tier modules: every one of their operations carries `x-stability`.
     pub experimental: Vec<&'static str>,
     /// Request body limits specific to routes declared by modules: `(module name, declaration)`.
     pub body_limits: Vec<(&'static str, BodyLimit)>,
@@ -42,17 +42,17 @@ pub struct Extras {
     pub modules: Vec<(&'static str, &'static str)>,
     /// Public URL of the API (`AUTOXIDE_HTTP_PUBLIC_URL`): `/llms.txt` links are absolute when set.
     pub public_url: Option<String>,
-    /// The OAuth authorization server a module published (step 71 G4): with `public_url` set, the kernel serves
+    /// The OAuth authorization server a module published: with `public_url` set, the kernel serves
     /// the discovery documents and accepts OAuth access tokens issued for this server's resources.
     pub authorization_server: Option<Arc<dyn crate::access::AuthorizationServer>>,
     /// Error message translations (default: to use only the kernel's translations use
     /// `Translations::new(Vec::new())`; empty means every error is in English).
     pub translations: Translations,
-    /// The installation's database registry (step 33): handlers taking
+    /// The installation's database registry: handlers taking
     /// [`TenantContext`](crate::tenancy::TenantContext) use it. `None`: a handler that needs a tenant returns a
     /// 500 error stating what is missing.
     pub tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// Per-tenant entitlements (step 35): routes and MCP tools of modules that the tenant's plan lacks are
+    /// Per-tenant entitlements: routes and MCP tools of modules that the tenant's plan lacks are
     /// blocked. Default: no provider, nothing blocked.
     pub entitlements: crate::entitlement::EntitlementsHandle,
     // Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
@@ -60,7 +60,7 @@ pub struct Extras {
     pub(super) sync: Vec<(&'static str, crate::sync::SyncResource)>,
     // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
     pub(super) without_permission_gate: bool,
-    // Cấu hình và quan hệ của GraphQL (bước 71 G7), đặt qua `graphql`.
+    // Cấu hình và quan hệ của GraphQL, đặt qua `graphql`.
     pub(super) graphql: crate::graphql::GraphqlSetup,
     // Danh mục permission của mọi module, đặt qua `permissions`: lệnh agent đã duyệt chạy lại với phạm vi lúc xin.
     pub(super) permissions: Option<crate::access::PermissionCatalog>,
@@ -73,7 +73,7 @@ impl Extras {
         self
     }
 
-    /// Sets what each tenant may use (step 35).
+    /// Sets what each tenant may use.
     pub fn entitlements(mut self, entitlements: crate::entitlement::EntitlementsHandle) -> Self {
         self.entitlements = entitlements;
         self

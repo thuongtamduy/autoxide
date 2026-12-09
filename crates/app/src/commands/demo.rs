@@ -1,4 +1,4 @@
-//! Lệnh `autoxide demo`: chạy thử Autoxide bằng một lệnh, không phải cấu hình gì (bước 71, G6).
+//! Lệnh `autoxide demo`: chạy thử Autoxide bằng một lệnh, không phải cấu hình gì.
 //!
 //! Cách làm: dựng cấu hình bằng các giá trị mặc định riêng của demo (`ConfigSource::with_default`,
 //! nên biến môi trường và `.env` của người dùng vẫn thắng), rồi chạy đúng đường của `autoxide serve`.

@@ -1,4 +1,4 @@
-//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1) kèm phần mở rộng
+//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` kèm phần mở rộng
 //! `x-*` của operation ([`extensions`]) và request webhook gửi đi ([`webhooks`]), tool MCP (`docs/mcp-tools.json`),
 //! danh mục event (`docs/events.json`, [`events`]), dòng lệnh `autoxide` (`docs/cli.json`, [`cli`]) và biến cấu hình ổn định (`docs/config.json`, [`config`]). Hợp đồng
 //! thử nghiệm (`x-stability` / `stability: experimental`) chỉ được cảnh báo.

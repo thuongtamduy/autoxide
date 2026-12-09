@@ -1,4 +1,4 @@
-//! Test tenants (sandbox, step 38).
+//! Test tenants (sandbox).
 //!
 //! A tenant owner creates a trial copy carrying the real tenant's CONFIGURATION (no personal data): one
 //! `kernel_tenants` row of kind `sandbox`, `sandbox_of` = the source tenant, `parent_id` NULL (not a child

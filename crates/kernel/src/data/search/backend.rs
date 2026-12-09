@@ -1,4 +1,4 @@
-//! Replaceable search engine (step 40 P7): a module declares its **searchable document kinds**
+//! Replaceable search engine: a module declares its **searchable document kinds**
 //! ([`SearchKind`] + [`SearchSource`]), and the kernel keeps the index through a [`SearchBackend`]. The default
 //! is [`DatabaseSearch`](super::DatabaseSearch): the table `kernel_search_docs` in the tenant's own database,
 //! where an exact-diacritic match ranks before a diacritic-insensitive one, behaving the same on

@@ -1,4 +1,4 @@
-//! Thông báo (bước 37 phần B) trên chương trình thật: thông báo của nền tảng tới quản trị viên
+//! Thông báo trên chương trình thật: thông báo của nền tảng tới quản trị viên
 //! mọi khách (quản trị viên thật của `auth`), module khác báo quản trị viên của một khách nêu bằng ID qua
 //! `Notifier`, xoá tài khoản thì xoá hộp thư. Chạy trên cả SQLite và Postgres.
 

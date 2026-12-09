@@ -24,11 +24,11 @@ pub trait Authenticator: Send + Sync {
     ) -> Result<Principal, Error>;
 
     /// A user authenticated in the home tenant (`principal.tenant_id()`) asks to enter tenant `target` (header
-    /// `Autoxide-Tenant`, step 34): delegation from the parent tenant, or time-limited support access. Returns
+    /// `Autoxide-Tenant`): delegation from the parent tenant, or time-limited support access. Returns
     /// a new `Principal` in tenant `target` (permissions by route of entry, [`Principal::with_access`]) or
     /// `None` when there is no route in. Recomputed on every request: revocation and expiry take effect
     /// on the next request. `hint` is the request's own hint (its caller address decides conditions on the
-    /// route in, step 54). Default: no route in.
+    /// route in). Default: no route in.
     async fn enter(
         &self,
         principal: &Principal,
@@ -41,12 +41,12 @@ pub trait Authenticator: Send + Sync {
 
     /// `true`: only [`enter`](Self::enter) decides who enters another tenant — platform staff with
     /// `kernel.tenants.operate` must also have a support access grant. Default
-    /// `false`: the kernel's platform staff rule (step 33) still applies.
+    /// `false`: the kernel's platform staff rule still applies.
     fn decides_entry(&self) -> bool {
         false
     }
 
-    /// Current permissions of the user `user_id` in tenant `tenant`, without a request (step 51 P10, P11): to
+    /// Current permissions of the user `user_id` in tenant `tenant`, without a request: to
     /// check that the person assigned a task has the source's permission, and to list people who can be
     /// granted a permission. `None`: there is no such active user (or the authenticator does not know).
     /// Default: `None`.

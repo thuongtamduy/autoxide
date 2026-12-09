@@ -1,4 +1,4 @@
-//! Nâng quyền đúng lúc và tài khoản khẩn cấp (bước 54 P6), qua REST với module `auth` thật, trên cả SQLite và
+//! Nâng quyền đúng lúc và tài khoản khẩn cấp, qua REST với module `auth` thật, trên cả SQLite và
 //! Postgres: role đủ điều kiện chỉ có hiệu lực khi kích hoạt; role cần duyệt chờ người KHÁC duyệt; hết hạn thì mất
 //! quyền; không ai tự biến role đủ điều kiện của mình thành role thường; tài khoản khẩn cấp đăng nhập thì có event.
 
@@ -493,7 +493,7 @@ async fn khong_sua_role_minh_giu_va_kich_hoat_dong_thoi() {
     .unwrap();
 }
 
-/// Cặp quyền xung đột do module khai (bước 54 P7): lưu role giữ cả hai thì vẫn lưu, câu trả lời cảnh báo.
+/// Cặp quyền xung đột do module khai: lưu role giữ cả hai thì vẫn lưu, câu trả lời cảnh báo.
 #[tokio::test]
 async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
     use autoxide_kernel::access::Permission;

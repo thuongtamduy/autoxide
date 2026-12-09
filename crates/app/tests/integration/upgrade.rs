@@ -1,4 +1,4 @@
-//! Test nâng cấp từ bản phát hành trước (đặc tả 31 B1).
+//! Test nâng cấp từ bản phát hành trước.
 //!
 //! Bản cũ chạy bằng image Docker của nó (`TEST_UPGRADE_IMAGE`), ghi dữ liệu mẫu qua API thật, dừng
 //! êm; rồi bản hiện tại (binary vừa build) chạy trên **cùng database và cùng thư mục dữ liệu**:
@@ -637,7 +637,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         }
 
         // --- bản hiện tại, cùng database ---
-        // Nâng bằng `autoxide upgrade` (bước 71 G3) với một lựa chọn module bỏ sót `webhooks`. `--no-backup`: bản sao
+        // Nâng bằng `autoxide upgrade` với một lựa chọn module bỏ sót `webhooks`. `--no-backup`: bản sao
         // lưu đã làm ở trên.
         let selected: Vec<&str> = modules
             .iter()
@@ -738,7 +738,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert!(task.status.success(), "new `task audit.verify_anchors`: {}", text(&task));
         assert_leftovers_untouched(&host_url, &known, &leftovers, "after the upgrade").await;
 
-        // --- lùi về bản cũ (bước 71 G3) ---
+        // --- lùi về bản cũ ---
         // Binary mới gỡ migration mà bản cũ không có; bản cũ phải khởi động lại trên đúng database đó và đọc lại dữ
         // liệu đã ghi trước khi nâng.
         let old = format!("{}.{}.{}", old_version.0, old_version.1, old_version.2);

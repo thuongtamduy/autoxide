@@ -1,6 +1,6 @@
-//! Hồ sơ công khai của nút (bước 34 mục 7): website hiện cửa hàng (tên hiển thị, địa
+//! Hồ sơ công khai của nút: website hiện cửa hàng (tên hiển thị, địa
 //! chỉ, giờ mở cửa, ngày đặc biệt, nhận hàng tại quầy, ảnh bìa) — chỗ duy nhất giữ địa chỉ và giờ
-//! mở cửa của nút. Thương hiệu (logo, liên hệ) là cài đặt kế thừa `storefront.*` (bước 55).
+//! mở cửa của nút. Thương hiệu (logo, liên hệ) là cài đặt kế thừa `storefront.*`.
 
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::{OrgTarget, Principal};

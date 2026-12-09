@@ -74,9 +74,9 @@ impl ProcessRole {
 pub struct ProcessConfig {
     pub role: ProcessRole,
     pub job_concurrency: u64,
-    /// Delay for a job blocked by a package, in seconds (step 35).
+    /// Delay for a job blocked by a package, in seconds.
     pub job_blocked_delay: u64,
-    /// Refresh interval of the backlog gauge, in seconds (step 39).
+    /// Refresh interval of the backlog gauge, in seconds.
     pub metrics_backlog_seconds: u64,
     /// Maximum number of `database` labels on the backlog gauge.
     pub metrics_max_database_labels: u64,

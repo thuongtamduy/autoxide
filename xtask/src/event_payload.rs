@@ -1,4 +1,4 @@
-//! Luật `event-payload` (G13): payload của event là hợp đồng, nên phải có schema để `cargo xtask api-diff` so được.
+//! Luật `event-payload`: payload của event là hợp đồng, nên phải có schema để `cargo xtask api-diff` so được.
 //!
 //! Đọc `docs/events.json` (sinh bằng `cargo xtask regen`, `regen --check` giữ nó khớp code): event có `payload: null`
 //! (khai bằng `EventInfo::new`, chưa có kiểu) là vi phạm.

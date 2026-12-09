@@ -181,7 +181,7 @@ async fn nhan_su_nen_tang_khong_tao_sandbox_cua_khach_chua_vao() {
     .unwrap();
 }
 
-/// Huỷ lượt xuất (bước 71 G4): lượt đang chờ không bao giờ chạy, khách thấy ai huỷ; lượt đã xong thì không huỷ
+/// Huỷ lượt xuất: lượt đang chờ không bao giờ chạy, khách thấy ai huỷ; lượt đã xong thì không huỷ
 /// được. Qua MCP, client khai extension tasks nhận task và huỷ bằng `tasks/cancel` — cùng service với REST.
 #[tokio::test]
 async fn huy_luot_xuat_qua_rest_va_task_mcp() {

@@ -33,16 +33,16 @@ impl Module for IdempotencyModule {
             "idempotency",
             "Storage of `Idempotency-Key` results, so retried writes run once.",
         )
-        // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
+        // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó.
         .essential()
-        // Module nền: không gói nào tắt được (bước 35).
+        // Module nền: không gói nào tắt được.
         .always_enabled()
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([store::cleanup_schedule()])
         .cross_tenant(cross_tenant::ALL)
-        // Tách / gộp khách (bước 38): key là dữ liệu tạm, không chép.
+        // Tách / gộp khách: key là dữ liệu tạm, không chép.
         .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
     }
 

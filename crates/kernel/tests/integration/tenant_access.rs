@@ -278,7 +278,7 @@ async fn danh_sach_khach_loc_va_expand() {
         assert_eq!(slugs(&app, "placement_kind=shared&schema_state=ready").await, all);
         assert!(slugs(&app, "placement_kind=dedicated").await.is_empty());
         assert!(slugs(&app, "schema_state=behind").await.is_empty());
-        // Chưa có module thuê bao (bước 35): không khách nào có thuê bao hay gần hạn mức.
+        // Chưa có module thuê bao: không khách nào có thuê bao hay gần hạn mức.
         assert!(slugs(&app, "subscription_status=past_due").await.is_empty());
         assert!(slugs(&app, "near_limit=true").await.is_empty());
         assert_eq!(slugs(&app, "near_limit=false").await, all);

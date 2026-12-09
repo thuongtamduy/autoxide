@@ -1,4 +1,4 @@
-//! Tài khoản khẩn cấp (break-glass, module `auth`) đăng nhập (bước 54): mọi quản trị viên của khách nhận một tin bảo
+//! Tài khoản khẩn cấp (break-glass, module `auth`) đăng nhập: mọi quản trị viên của khách nhận một tin bảo
 //! mật trong hộp thư và email, nêu tài khoản và cách đăng nhập; người không phải quản trị viên không nhận; event giao
 //! lại không sinh tin thứ hai. Chạy trên SQLite và Postgres.
 

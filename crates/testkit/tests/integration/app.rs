@@ -229,7 +229,7 @@ async fn lie() -> Data<i32> {
     Data { data: 7 }
 }
 
-/// Mọi request qua `send()` được kiểm theo `docs/openapi.json` của chính app (đặc tả 31 B4).
+/// Mọi request qua `send()` được kiểm theo `docs/openapi.json` của chính app.
 #[tokio::test]
 async fn response_lech_hop_dong_thi_send_bao_loi() {
     TestDatabase::run(async |test| {

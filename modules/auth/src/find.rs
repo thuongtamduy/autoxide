@@ -1,6 +1,6 @@
-//! Nguồn tìm xuyên phân hệ (bước 51 P3): nhân viên (không gồm tài khoản người dùng cuối) có email hay tên
+//! Nguồn tìm xuyên phân hệ: nhân viên (không gồm tài khoản người dùng cuối) có email hay tên
 //! chứa từ tìm (cột `search_text`, không dấu), cho người có `auth.users.read`; thiếu `auth.read_personal` thì chỉ tìm
-//! theo tên và email đã che (bước 54 P8).
+//! theo tên và email đã che.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::Queries as _;
@@ -31,7 +31,7 @@ impl FinderSource for Users {
         query: &str,
         limit: u16,
     ) -> Result<Vec<Found>, Error> {
-        // Bước 54 P8: thiếu `auth.read_personal` thì chỉ tìm theo tên (tìm theo email làm lộ email) và email đã che.
+        // thiếu `auth.read_personal` thì chỉ tìm theo tên (tìm theo email làm lộ email) và email đã che.
         let personal = principal.sees_personal(&crate::permissions::READ_PERSONAL)?;
         let matching = if personal {
             UserRow::SEARCH_TEXT.contains(&autoxide_kernel::unstable::search::fold(query))

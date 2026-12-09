@@ -27,7 +27,7 @@ use uuid::fmt::Simple;
 /// Mọi API key bắt đầu bằng chuỗi này: nhìn là biết đây là API key (không phải access
 /// token), và công cụ quét secret nhận ra được khi key lỡ bị commit.
 ///
-/// Dạng key (bước 33): `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
+/// Dạng key: `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
 /// được theo độ dài cố định để chọn database TRƯỚC khi tra bản băm (phần ngẫu nhiên là base64url,
 /// có thể chứa `_`, nên không tách theo `_`). Key cấp trước bước 33 có dạng `axk_<phần ngẫu nhiên>`
 /// ([`LEGACY_API_KEY_PREFIX`]) và thuộc khách mặc định.
@@ -60,13 +60,13 @@ pub(crate) struct ApiKey {
     pub prefix: String,
     /// Theo thứ tự tên.
     pub permissions: Vec<String>,
-    /// Nút của hàng rào (bước 34): key chỉ có quyền trong nhánh này; nút gốc = không rào.
+    /// Nút của hàng rào: key chỉ có quyền trong nhánh này; nút gốc = không rào.
     pub org_id: Uuid,
-    /// Mọi key mới đều có hạn (bước 54); `None` chỉ còn ở dữ liệu không qua nâng cấp.
+    /// Mọi key mới đều có hạn; `None` chỉ còn ở dữ liệu không qua nâng cấp.
     pub expires_at: Option<Timestamp>,
-    /// Dải IP được gọi, dạng CIDR (bước 54); rỗng: mọi địa chỉ.
+    /// Dải IP được gọi, dạng CIDR; rỗng: mọi địa chỉ.
     pub allowed_ips: Vec<String>,
-    /// Key này thay key nào khi xoay vòng (bước 54).
+    /// Key này thay key nào khi xoay vòng.
     pub rotated_from: Option<Uuid>,
     /// `active` hay `pending` (chờ quản trị duyệt).
     pub status: String,
@@ -74,9 +74,9 @@ pub(crate) struct ApiKey {
     pub approved_at: Option<Timestamp>,
     pub last_used_at: Option<Timestamp>,
     pub created_at: Timestamp,
-    /// `Human`, `Agent` hay `Service` (bước 51 P12).
+    /// `Human`, `Agent` hay `Service`.
     pub kind: ActorKind,
-    /// Key chỉ với tới bản ghi đã chọn (bước 54 P4).
+    /// Key chỉ với tới bản ghi đã chọn.
     pub records_only: bool,
 }
 
@@ -104,7 +104,7 @@ pub(crate) struct NewApiKey {
     pub current_password: String,
     /// Xác nhận lại bằng mã TOTP hay passkey thay cho mật khẩu.
     pub second_factor: Option<Reauth>,
-    /// Key chỉ bản ghi đã chọn (bước 54 P4): bản ghi key được với tới, `(loại, ID, quan hệ)`; `None`: key không rào
+    /// Key chỉ bản ghi đã chọn: bản ghi key được với tới, `(loại, ID, quan hệ)`; `None`: key không rào
     /// theo bản ghi. `Some` rỗng (xoay vòng key mà mọi bản ghi đã bị thu hồi) vẫn là key rào: không thấy gì.
     pub records: Option<Vec<(String, Uuid, String)>>,
 }
@@ -130,7 +130,7 @@ pub(crate) struct ApiKeyService {
     max_days: i64,
     /// Cấu hình theo khách (`auth.api_keys.require_approval`); `None`: không cần duyệt.
     pub(super) settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
-    /// Chia sẻ bản ghi của kernel: bản ghi của key "chỉ bản ghi đã chọn" (bước 54 P4); `None`: không chọn được.
+    /// Chia sẻ bản ghi của kernel: bản ghi của key "chỉ bản ghi đã chọn"; `None`: không chọn được.
     pub(super) shares: Option<Arc<autoxide_kernel::unstable::access::Shares>>,
 }
 
@@ -157,7 +157,7 @@ impl ApiKeyService {
         }
     }
 
-    /// Đọc cấu hình theo khách (duyệt key, bước 54).
+    /// Đọc cấu hình theo khách (duyệt key).
     pub(crate) fn with_settings(
         mut self,
         settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
@@ -166,7 +166,7 @@ impl ApiKeyService {
         self
     }
 
-    /// Chia sẻ bản ghi của kernel, để tạo key "chỉ bản ghi đã chọn" (bước 54 P4).
+    /// Chia sẻ bản ghi của kernel, để tạo key "chỉ bản ghi đã chọn".
     pub(crate) fn with_shares(
         mut self,
         shares: Arc<autoxide_kernel::unstable::access::Shares>,
@@ -191,7 +191,7 @@ impl ApiKeyService {
         self.create_replacing(tenant, creator, input, None).await
     }
 
-    /// Như [`create`](Self::create); `replacing`: key mới thay key cũ (xoay vòng, bước 54) — key cũ
+    /// Như [`create`](Self::create); `replacing`: key mới thay key cũ (xoay vòng) — key cũ
     /// hết hạn lúc `until` (hay sớm hơn nếu vốn sớm hơn), trong CÙNG transaction tạo key mới: không
     /// bao giờ có lúc cả hai cùng mất hay key cũ sống mãi.
     pub(super) async fn create_replacing(
@@ -201,7 +201,7 @@ impl ApiKeyService {
         input: NewApiKey,
         replacing: Option<super::rotate::Replacing>,
     ) -> Result<CreatedApiKey, Error> {
-        // Tính năng theo gói (bước 35): khách bị gói giới hạn cần `auth.api_keys`.
+        // Tính năng theo gói: khách bị gói giới hạn cần `auth.api_keys`.
         self.roles.entitlements().require_feature(tenant.id(), &super::API_KEYS_FEATURE).await?;
         if !creator.is_session() {
             return Err(Error::forbidden(
@@ -223,7 +223,7 @@ impl ApiKeyService {
             )),
         };
         let org_id = input.org_id.unwrap_or(root_of(tenant.id()).as_uuid());
-        // Hạn và dải IP (bước 54): lỗi gom cùng các ô khác.
+        // Hạn và dải IP: lỗi gom cùng các ô khác.
         let mut extra = Vec::new();
         let expires_at = super::rules::expiry(input.expires_at, now, self.max_days)
             .map_err(|problem| extra.push(problem))
@@ -231,7 +231,7 @@ impl ApiKeyService {
         let networks = super::rules::networks(&input.allowed_ips)
             .map_err(|problems| extra.extend(problems))
             .unwrap_or_default();
-        // Bản ghi của key (bước 54 P4): người tạo phải chia được từng bản ghi với quan hệ đó — không trao cho key
+        // Bản ghi của key: người tạo phải chia được từng bản ghi với quan hệ đó — không trao cho key
         // thứ mình không có. Lỗi gom cùng các ô khác.
         let records = match &input.records {
             Some(records) => Some(self.records(tenant, creator, records, &mut extra).await?),
@@ -508,7 +508,7 @@ impl ApiKeyService {
         Ok(())
     }
 
-    /// Bản ghi của key "chỉ bản ghi đã chọn" (bước 54 P4), đã kiểm với quyền của `creator`: `None` khi không chọn
+    /// Bản ghi của key "chỉ bản ghi đã chọn", đã kiểm với quyền của `creator`: `None` khi không chọn
     /// bản ghi nào; lỗi của từng bản ghi thêm vào `problems` (ô `records[<vị trí>]`).
     async fn records(
         &self,
@@ -565,7 +565,7 @@ impl ApiKeyService {
             ));
         }
         let (user, owner) =
-            // Điều kiện membership của chủ key (bước 54 P5) cũng áp cho key: không là đường vòng.
+            // Điều kiện membership của chủ key cũng áp cho key: không là đường vòng.
             self.roles
                 .user_principal_at(tenant, row.user_id, facts)
                 .await?
@@ -582,7 +582,7 @@ impl ApiKeyService {
             .map(|row| row.permission)
             .collect();
         // Quyền của key = permission của key ∩ quyền hiện tại của chủ key, giữ nguyên nút và độ
-        // sâu của chủ key; key gắn nút thì thêm hàng rào ở nút đó (bước 34).
+        // sâu của chủ key; key gắn nút thì thêm hàng rào ở nút đó.
         let mut principal = owner
             .only(granted.iter().map(String::as_str))
             .via_api_key(row.id)
@@ -590,7 +590,7 @@ impl ApiKeyService {
         if let Some(org) = row.org_id {
             principal = principal.with_fence(OrgId::from_uuid(org));
         }
-        // Key chỉ bản ghi đã chọn (bước 54 P4): mọi loại bản ghi chia sẻ được chỉ còn bản ghi chia cho key.
+        // Key chỉ bản ghi đã chọn: mọi loại bản ghi chia sẻ được chỉ còn bản ghi chia cho key.
         if row.records_only {
             // Không có dịch vụ chia sẻ thì từ chối key, không bao giờ mở rào.
             let shares = self.shares.as_ref().ok_or_else(|| {
@@ -598,7 +598,7 @@ impl ApiKeyService {
             })?;
             principal = principal.with_record_fence(shares.shared_permissions());
         }
-        // Kernel kiểm địa chỉ của request với các dải này cho mọi endpoint (bước 54).
+        // Kernel kiểm địa chỉ của request với các dải này cho mọi endpoint.
         principal = principal.with_networks(super::rules::parse_stored(row.allowed_ips.as_deref()));
         self.touch(tenant, &row, now).await;
         Ok(principal)
@@ -808,7 +808,7 @@ fn now() -> Timestamp {
 /// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
 async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
-    // Bản ghi của key (bước 54 P4) đi cùng key.
+    // Bản ghi của key đi cùng key.
     let key = autoxide_kernel::unstable::access::ShareSubject::ApiKey(id);
     autoxide_kernel::unstable::access::Shares::forget_subject(transaction, tenant, key).await?;
     Ok(())

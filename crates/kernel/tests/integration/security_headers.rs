@@ -1,4 +1,4 @@
-//! Header bảo mật cho mọi response (bước 40 P1): có trên 200, 404 của router, preflight
+//! Header bảo mật cho mọi response: có trên 200, 404 của router, preflight
 //! CORS, `/health/live`, `/mcp`; handler đặt CSP riêng thì giữ; trang tài liệu có CSP riêng; HSTS
 //! khi cấu hình, và tự bật khi URL công khai là `https` (production) trừ khi
 //! đặt `0`; tắt được bằng cấu hình; `Referrer-Policy` sai bị từ chối lúc đọc cấu hình.
@@ -149,7 +149,7 @@ async fn hsts_chi_khi_cau_hinh() {
     .unwrap();
 }
 
-/// Bước 71 G7: production (URL công khai `https`) có HSTS một năm mà không cần đặt gì; máy phát triển
+/// production (URL công khai `https`) có HSTS một năm mà không cần đặt gì; máy phát triển
 /// (`http://localhost`) không có; đặt `0` thì tắt cả ở production.
 #[tokio::test]
 async fn hsts_bat_mac_dinh_o_production() {

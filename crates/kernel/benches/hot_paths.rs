@@ -1,4 +1,4 @@
-//! Micro benchmarks for the kernel's hot paths (roadmap 71-G9): the small pure functions that run on nearly
+//! Micro benchmarks for the kernel's hot paths: the small pure functions that run on nearly
 //! every request — money arithmetic, permission checks, cursor encoding and email checks.
 //! Run with `cargo bench -p autoxide-kernel --bench hot_paths`. Numbers are for comparing before and after a
 //! change on the same machine; they are reported weekly by `.github/workflows/load.yml`, not used as a limit.

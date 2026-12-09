@@ -423,7 +423,7 @@ if [ "$RUST_CHANGED" = true ]; then
   # Bước trên vẫn bật `host` của kernel (binary kéo `autoxide-host`). Mọi module dựng chung một lệnh, không binary, không
   # test kit, không dev-dependency (`cargo check --lib`): feature của kernel chỉ còn phần các module bật (`unstable`),
   # nên module gọi mục chỉ test kit (`testing`) hay binary (`host`) được dùng thì đỏ thật — như `cargo autoxide check`
-  # làm với module ở repo khác (G20). Feature `unstable` vẫn gộp giữa các module (luật `unstable-feature` kiểm từng
+  # làm với module ở repo khác. Feature `unstable` vẫn gộp giữa các module (luật `unstable-feature` kiểm từng
   # module có khai nó). Gate nhanh bỏ bước này (luật `tenant-context` của `cargo xtask check` báo sớm các lời gọi đó).
   if [ "$QUICK" != 1 ]; then
     step "lint (cargo check --lib of the modules without the binary and test kit: kernel \`testing\` and \`host\` off)"
@@ -455,7 +455,7 @@ if [ "$RUST_CHANGED" = true ] && [ "$LIGHT" = 0 ] && [ -z "${GITHUB_ACTIONS:-}" 
   cargo xtask regen --check
 fi
 
-# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag (đặc tả 31 A1).
+# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag.
 step "api contract (cargo xtask api-diff)"
 cargo xtask api-diff
 
