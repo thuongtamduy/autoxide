@@ -41,10 +41,10 @@ Chưa bật (vd script chưa chạy): `pg_ctlcluster 16 main start`, rồi
 `su postgres -c "psql -c \"alter user postgres password 'autoxide'\""`. Không cần `initdb` thư mục riêng. Gate đầy đủ
 (`./gate.sh`) tự dựng Postgres bằng Docker; không có daemon thì đặt `GATE_POSTGRES_URL` bằng URL trên.
 
-## Chạy test lưu file / media (S3 giả lập) ở máy cloud
+## Chạy test lưu file (S3 giả lập) ở máy cloud
 
-Test upload của `files` và `media` (và tool MCP tương ứng) cần một dịch vụ S3; thiếu `TEST_S3_ENDPOINT` thì chúng bị bỏ qua và
-`cargo xtask coverage-api --check` báo thiếu 8 mục. Máy cloud không có Docker daemon, nhưng `moto` (cùng loại với image CI
+Test upload của `files` (và tool MCP tương ứng) cần một dịch vụ S3; thiếu `TEST_S3_ENDPOINT` thì chúng bị bỏ qua và
+`cargo xtask coverage-api --check` báo thiếu vài mục. Máy cloud không có Docker daemon, nhưng `moto` (cùng loại với image CI
 `motoserver/moto`) chạy được bằng Python, không cần tài khoản thật:
 
 ```bash

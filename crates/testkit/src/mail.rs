@@ -1,4 +1,4 @@
-//! Fake mail sender for tests (like `FakeTextModel`): keeps mail in memory instead of sending it.
+//! Fake mail sender for tests: keeps mail in memory instead of sending it.
 //!
 //! Behaves like the real `mail` module in the way other modules rely on: once mail with a given `dedupe_key`
 //! has been accepted, later mail with the same key is ignored. `reject_reply_to` simulates a mail server

@@ -1,5 +1,6 @@
-//! Dời khách trên chương trình có mọi module (bước 33 C2): khách `a` có bài viết (`content`), tài
-//! khoản (`auth`), file (`files`, nội dung ở nơi lưu chung) và event chưa giao (`audit`, webhook…);
+//! Dời khách trên chương trình có mọi module cùng module mẫu `notes` (bước 33 C2): khách `a` có ghi chú (`notes`,
+//! cùng luồng thay đổi `notes_changes`), tài khoản (`auth`), file (`files`, nội dung ở nơi lưu chung) và event chưa
+//! giao (`audit`, webhook…);
 //! dời sang database riêng rồi đọc lại mọi thứ qua REST, số dòng mỗi bảng đúng như kế hoạch,
 //! database cũ không còn dòng nào của `a`, khách `b` không bị chạm; dời về lại `main`. Chạy trên
 //! database gate đang chọn (placement là một database thêm cùng loại).
@@ -17,8 +18,7 @@ use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde_json::{Value, json};
 
-const A: [&str; 5] =
-    ["content.read", "content.write", "content.publish", "files.upload", "files.manage"];
+const A: [&str; 4] = ["notes.read", "notes.write", "files.upload", "files.manage"];
 
 async fn app(test: &TestDatabase) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-move-{}", uuid::Uuid::now_v7()));
@@ -37,7 +37,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
-    builder.build().await.unwrap()
+    builder.boxed_module(Box::new(autoxide_notes::module())).build().await.unwrap()
 }
 
 async fn tenant(app: &TestApp, slug: &str) -> TenantContext {
@@ -57,10 +57,10 @@ async fn rows(on: &TenantContext, table: &str, tenant: &TenantContext) -> i64 {
     row.try_get("", "n").unwrap()
 }
 
-/// Bài viết `title` của người `token`; trả ID.
-async fn entry(app: &TestApp, token: &str, title: &str) -> String {
-    let body = json!({"kind": "post", "title": title, "slug": title.to_lowercase()});
-    let answer = app.post("/api/v1/content/entries").token(token).json(body).send().await.unwrap();
+/// Ghi chú `title` của người `token`; trả ID.
+async fn note(app: &TestApp, token: &str, title: &str) -> String {
+    let body = json!({"title": title, "body": "Moves with its tenant."});
+    let answer = app.post("/api/v1/notes").token(token).json(body).send().await.unwrap();
     assert_eq!(answer.status_code(), 201, "{}", answer.json());
     answer.json()["data"]["id"].as_str().unwrap().to_owned()
 }
@@ -73,20 +73,21 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         let b = tenant(&app, "b").await;
         let main = a.clone();
 
-        // Dữ liệu của `a` ở nhiều module; `b` có một bài.
-        let post = entry(&app, "token-a", "Hello").await;
-        // Bài đã đăng: dòng của bản đăng và của chỉ mục từ (`content_published_words`) đi theo khách.
-        let read = app.get(&format!("/api/v1/content/entries/{post}")).token("token-a").send();
+        // Dữ liệu của `a` ở nhiều module; `b` có một ghi chú.
+        let post = note(&app, "token-a", "Hello").await;
+        // Ghi chú đã sửa: thêm dòng của luồng thay đổi (`notes_changes`, bảng dẫn xuất) — cũng đi theo khách.
+        let read = app.get(&format!("/api/v1/notes/{post}")).token("token-a").send();
         let etag = read.await.unwrap().header("etag").to_owned();
-        let published = app
-            .post(&format!("/api/v1/content/entries/{post}/publish"))
+        let edited = app
+            .patch(&format!("/api/v1/notes/{post}"))
             .token("token-a")
             .header("if-match", &etag)
+            .json(json!({"body": "Edited before the move."}))
             .send()
             .await
             .unwrap();
-        assert_eq!(published.status_code(), 200, "{}", published.json());
-        let other = entry(&app, "token-b", "Other").await;
+        assert_eq!(edited.status_code(), 200, "{}", edited.json());
+        let other = note(&app, "token-b", "Other").await;
         let accounts = app.api::<dyn Accounts>().unwrap();
         let account = NewAccount::new("ada@a.example".to_owned(), "Ada".to_owned());
         let ada = accounts.create(&a, account).await.unwrap();
@@ -101,7 +102,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         assert_eq!(upload.status_code(), 201, "{}", upload.json());
         let file = upload.json()["data"]["id"].as_str().unwrap().to_owned();
         // Event chưa giao (bộ phát chưa chạy): đi theo dữ liệu.
-        let undelivered = rows(&main, "content_events", &a).await;
+        let undelivered = rows(&main, "notes_events", &a).await;
         assert!(undelivered > 0);
 
         // Dry-run: kế hoạch, không đổi gì.
@@ -113,9 +114,8 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         };
         assert_eq!(planned("auth_user"), 1);
         assert_eq!(planned("files_file"), 1);
-        assert!(planned("content_entries") >= 1);
-        assert_eq!(planned("content_published"), 1);
-        assert!(planned("content_published_words") >= 1, "the word index moves with the tenant");
+        assert_eq!(planned("notes_note"), 1);
+        assert!(planned("notes_changes") >= 2, "the change feed moves with the tenant");
         assert_eq!(rows(&main, "auth_user", &a).await, 1);
 
         // Dời thật (đường của CLI).
@@ -134,13 +134,14 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
             let expected = i64::try_from(table.rows).unwrap() + extra;
             assert_eq!(rows(&a, &table.table, &a).await, expected, "{}", table.table);
         }
-        assert_eq!(rows(&main, "content_entries", &b).await, 1);
+        assert_eq!(rows(&main, "notes_note", &b).await, 1);
 
         // Mọi thứ đọc lại được qua REST và service, từ database mới; file vẫn ở nơi lưu chung.
-        let read = app.get(&format!("/api/v1/content/entries/{post}")).token("token-a").send();
+        let read = app.get(&format!("/api/v1/notes/{post}")).token("token-a").send();
         let read = read.await.unwrap();
         assert_eq!(read.status_code(), 200);
         assert_eq!(read.json()["data"]["title"], json!("Hello"));
+        assert_eq!(read.json()["data"]["body"], json!("Edited before the move."));
         let content =
             app.get(&format!("/api/v1/files/{file}/content")).token("token-a").send().await;
         let content = content.unwrap();
@@ -148,7 +149,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         assert_eq!(content.body(), b"hello from a");
         let users = app.api::<dyn Users>().unwrap();
         assert!(users.find(&a, ada.id).await.unwrap().is_some());
-        let theirs = app.get(&format!("/api/v1/content/entries/{other}")).token("token-b").send();
+        let theirs = app.get(&format!("/api/v1/notes/{other}")).token("token-b").send();
         assert_eq!(theirs.await.unwrap().status_code(), 200);
 
         // Event chưa giao được giao ở database mới.
@@ -156,7 +157,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         while dispatcher.run_once().await.unwrap() > 0 {}
         let pending = Query::select()
             .expr_as(Expr::cust("COUNT(*)"), Alias::new("n"))
-            .from(Alias::new("content_events"))
+            .from(Alias::new("notes_events"))
             .and_where(Expr::col(Alias::new("delivered_at")).is_null())
             .to_owned();
         let row = a.database().write().query_one(&pending).await.unwrap().unwrap();
@@ -168,7 +169,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         assert_eq!(moves.run(back.id, "e2e").await.unwrap().state, "done");
         let a = tenant(&app, "a").await;
         assert_eq!(a.placement(), main.placement());
-        let read = app.get(&format!("/api/v1/content/entries/{post}")).token("token-a").send();
+        let read = app.get(&format!("/api/v1/notes/{post}")).token("token-a").send();
         assert_eq!(read.await.unwrap().json()["data"]["title"], json!("Hello"));
         assert_eq!(rows(&main, "auth_user", &a).await, 1);
         let value: Value = serde_json::to_value(&moved).unwrap();

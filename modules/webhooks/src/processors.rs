@@ -1,6 +1,6 @@
 //! Bên xử lý dữ liệu (G22 mục 5): mỗi endpoint đang bật của khách là một bên nhận event, có thể mang dữ liệu cá nhân.
-//! Module không biết endpoint ở nước nào (khách tự chọn địa chỉ) nên để `country` trống; khách khai nước qua
-//! `compliance` (`PUT /api/v1/compliance/processors/{key}`).
+//! Module không biết endpoint ở nước nào (khách tự chọn địa chỉ) nên để `country` trống; module giữ sổ bên xử lý
+//! (nếu có) cho khách khai nước.
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;

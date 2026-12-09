@@ -295,18 +295,12 @@ Module của bạn gọi trait mà module khác công bố thì test với bản
 
 ```toml
 [dev-dependencies]
-autoxide-ledger = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z", features = ["testing"] }
+autoxide-notifications = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z", features = ["testing"] }
 ```
 
-`autoxide_ledger::api::testing::FakeLedger` giữ bút toán, lượt thu và lượt hoàn trong bộ nhớ, chống trùng như sổ cái thật. Đăng ký `ledger.module()` trước module của bạn, đọc những gì module đã làm (`entries()`, `payments()`, `refunds()`, `balance`), và báo một lượt thu đã thu bằng `ledger.succeed(&tenant, &payment)` — nó ghi `ledger.payment_succeeded` vào outbox như sổ cái thật, nên bộ nghe của bạn chạy khi bạn cho dispatcher giao hết event.
-
-Các trait module hay gọi khác cũng có bản giả như vậy: `autoxide_notifications::api::testing::FakeNotifier` (nhớ những gì module của bạn đã gửi — `sent()` theo đúng luật `dedupe_key`, `calls()` mọi lời gọi, `kinds()` các loại đã khai) và `autoxide_compliance::api::testing::FakeConsentLedger` (đồng ý trong bộ nhớ, đúng luật "khoá rộng hơn" của sổ thật; dựng bằng `allow` / `deny`, đọc lại bằng `state_of` / `records`, giả sổ lỗi bằng `set_failing`).
+`autoxide_notifications::api::testing::FakeNotifier` nhớ những gì module của bạn đã gửi — `sent()` theo đúng luật `dedupe_key`, `calls()` mọi lời gọi, `kinds()` các loại đã khai — để kiểm một thông báo mà không cần máy chủ mail.
 
 `autoxide_testkit::FakeMailer` giữ các mail module của bạn gửi (`sent()`, `to(address)`, `calls()`), đúng luật `dedupe_key` của module thật; `autoxide_address::api::testing::FakeAdministrativeUnits` giữ vài tỉnh và xã (`sample()`, hay tự dựng bằng `province` / `commune` / `expired_commune`) để địa chỉ được kiểm như module `address` thật.
-
-`autoxide_media::api::testing::FakeMedia` là thư viện media trong bộ nhớ: thêm item bằng `add(public)` / `add_with` / `insert`, `upload(user)` cho item do một người tải lên, `set_alt(id, locale, alt)`, `set_ai_image`, `remove`; ID nó không giữ thì không trả, như module `media` thật.
-
-`autoxide_catalog::api::testing::FakeCatalog` giữ biến thể (dựng bằng `variant(id, org)`, sửa phần test của bạn cần, rồi `insert_variant`), lịch sử giá theo biến thể (`set_price`, `push_price`, `set_price_history`; giá hiện tại và giá tham chiếu theo lịch sử đó như catalog thật), giá sàn, combo và giá hiển thị, và không cần đăng ký nguồn giá giảm hay cổng mở bán (tự công bố `SalePriceSource` / `ListingGate`).
 
 ## 6. Luật của core, kiểm trên crate của bạn
 
@@ -344,7 +338,7 @@ Các crate của core chưa có trên crates.io; cho tới khi có, git tag là 
 - [ ] Tool MCP cho những việc agent nên làm được
 - [ ] Mã lỗi có tiền tố tên module và có bản dịch
 - [ ] Dữ liệu về một người dùng bị xoá khi có `USER_DELETED`
-- [ ] Giữ dữ liệu cá nhân? Cài thêm `Module::dormant`: đăng ký cùng phần xuất (`context.personal_data`) và bên nghe `USER_DELETED` (`context.on_user_deleted`), dựng không cần service, để module đang tắt vẫn xuất và xoá được dữ liệu của một người (xem `modules/notes/src/lib.rs`); giữ việc dọn theo thời hạn lưu chạy bằng `context.retention_job` (xem `modules/forms/src/lib.rs`), và xoá thứ bạn giữ ngoài database của khách trước khi khách bị xoá hẳn bằng `BeforeTenantErased` (`context.before_tenant_erased`; xem `modules/conversations/src/lib.rs`)
+- [ ] Giữ dữ liệu cá nhân? Cài thêm `Module::dormant`: đăng ký cùng phần xuất (`context.personal_data`) và bên nghe `USER_DELETED` (`context.on_user_deleted`), dựng không cần service, để module đang tắt vẫn xuất và xoá được dữ liệu của một người (xem `modules/notes/src/lib.rs`); giữ việc dọn theo thời hạn lưu chạy bằng `context.retention_job` (xem `modules/notifications/src/lib.rs`), và xoá thứ bạn giữ ngoài database của khách trước khi khách bị xoá hẳn bằng `BeforeTenantErased` (`context.before_tenant_erased`)
 - [ ] Cấu hình mang tiền tố riêng của bạn, khai bằng `Setting`
 - [ ] Test trên SQLite và PostgreSQL, gồm ghi đồng thời, cách ly giữa các khách và luật của bảng
 - [ ] `cargo autoxide check` không báo vi phạm

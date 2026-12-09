@@ -1,7 +1,7 @@
 //! Diễn tập restore (bước 39, A2): dựng dữ liệu qua REST trên database gate đang chọn (SQLite hay
 //! Postgres), `autoxide backup`, `autoxide restore` vào một database SQLite trống khác (chép chéo
 //! khi gate chạy Postgres), rồi chương trình khởi động lại được: `/health/ready` 200, quản trị viên
-//! cũ đăng nhập được bằng mật khẩu cũ, bài viết còn nguyên, nội dung ảnh khớp từng byte.
+//! cũ đăng nhập được bằng mật khẩu cũ, webhook còn nguyên, file (dòng `files_file` và nội dung) khớp từng byte.
 //! Chiều ngược lại (SQLite → database của gate) có ở `commands::backup`.
 
 use autoxide_kernel::unstable::config::ConfigSource;
@@ -9,7 +9,7 @@ use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::media::{admin_token, call, png, raw, start};
+use super::serve::{admin_token, call, png, raw, start};
 use crate::commands::backup::{run_backup, run_restore};
 use crate::runtime::{self, Migrations};
 
@@ -30,24 +30,24 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
         let scratch = std::env::temp_dir().join(format!("autoxide-drill-{}", uuid::Uuid::now_v7()));
         let files_a = scratch.join("files-a");
 
-        // 1. Dữ liệu thật qua REST: quản trị viên, một bài viết, một ảnh.
+        // 1. Dữ liệu thật qua REST: quản trị viên, một webhook, một ảnh.
         let runtime =
             start(test.url(), &[("AUTOXIDE_FILES_DIR", files_a.display().to_string())]).await;
         let token = admin_token(&runtime, "drill@example.com").await;
         let auth = format!("Bearer {token}");
         let json_headers = [("authorization", auth.as_str()), ("content-type", "application/json")];
-        let entry = json!({"kind": "post", "title": "Diễn tập restore"}).to_string().into_bytes();
+        let hook = json!({"url": "https://example.com/drill", "events": ["*"]}).to_string();
         let (status, _, created) =
-            call(&runtime, "POST", "/api/v1/content/entries", &json_headers, entry).await;
+            call(&runtime, "POST", "/api/v1/webhooks", &json_headers, hook.into_bytes()).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
-        let entry_id = created["data"]["id"].as_str().unwrap().to_owned();
+        let hook_id = created["data"]["id"].as_str().unwrap().to_owned();
         let image = png(9, 4);
         let image_headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
         let (status, _, uploaded) =
-            call(&runtime, "POST", "/api/v1/media?name=drill.png", &image_headers, image.clone())
+            call(&runtime, "POST", "/api/v1/files?name=drill.png", &image_headers, image.clone())
                 .await;
         assert_eq!(status, StatusCode::CREATED, "{uploaded}");
-        let media_id = uploaded["data"]["id"].as_str().unwrap().to_owned();
+        let file_id = uploaded["data"]["id"].as_str().unwrap().to_owned();
         runtime.database.close().await.unwrap();
 
         // 2. Backup như người vận hành chạy `autoxide backup <thư mục>`.
@@ -80,24 +80,18 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
         let token = signed_in["data"]["access_token"].as_str().unwrap();
         let auth = format!("Bearer {token}");
         let headers = [("authorization", auth.as_str())];
-        let (status, _, entry) = call(
-            &runtime,
-            "GET",
-            &format!("/api/v1/content/entries/{entry_id}"),
-            &headers,
-            Vec::new(),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{entry}");
-        assert_eq!(entry["data"]["title"], "Diễn tập restore");
-        let (status, _, bytes) = raw(
-            &runtime,
-            "GET",
-            &format!("/api/v1/media/{media_id}/content"),
-            &headers,
-            Vec::new(),
-        )
-        .await;
+        let (status, _, hook) =
+            call(&runtime, "GET", &format!("/api/v1/webhooks/{hook_id}"), &headers, Vec::new())
+                .await;
+        assert_eq!(status, StatusCode::OK, "{hook}");
+        assert_eq!(hook["data"]["url"], "https://example.com/drill");
+        let (status, _, file) =
+            call(&runtime, "GET", &format!("/api/v1/files/{file_id}"), &headers, Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{file}");
+        assert_eq!(file["data"]["name"], "drill.png");
+        let (status, _, bytes) =
+            raw(&runtime, "GET", &format!("/api/v1/files/{file_id}/content"), &headers, Vec::new())
+                .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(bytes, image, "the image comes back byte for byte");
         runtime.database.close().await.unwrap();

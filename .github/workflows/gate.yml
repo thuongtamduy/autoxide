@@ -16,7 +16,7 @@
 # Pull request không chạm Rust: bước `changed` của `lint`, `build tests` và `external module
 # example` gọi `scripts/rust-changed.sh origin/<nhánh gốc>`; `false` (mọi file đã đổi nằm trong danh sách cho phép
 # `scripts/rust-free-paths.txt`: tài liệu, SDK TypeScript, changelog, quyết định…) thì bỏ phần biên dịch và test nặng ở
-# mức BƯỚC, như `avif` — job vẫn chạy và báo xong cùng tên, không chặn check bắt buộc (`paths:` ở trigger thì job biến
+# mức BƯỚC — job vẫn chạy và báo xong cùng tên, không chặn check bắt buộc (`paths:` ở trigger thì job biến
 # mất). Job `tests` (các shard) bỏ qua ở mức JOB — không xin máy — khi `build tests` không build hay không test nào được
 # chọn. `lint` vẫn chạy phần rẻ (fmt,
 # `cargo xtask check`, api-diff, `sdk --check`, cargo-deny, gitleaks), chỉ bỏ clippy và cache của nó. Push, tag và
@@ -77,58 +77,6 @@ jobs:
         with:
           tool: cargo-deny@0.22.0
       - run: ./gate.sh ${{ github.event_name == 'pull_request' && '--pr' || '' }} --only lint
-
-  # Feature `avif` của `media` (không bật mặc định): clippy + test với
-  # `--features avif` ở job riêng, song song, để lint không phải biên dịch bộ mã hoá AV1 (rav1e) — lint từ
-  # ~5 lên ~14 phút khi gộp chung. Pull request chỉ biên dịch khi đụng `media`, danh sách thư viện hay
-  # chính gate; push, tag và chạy tay luôn chạy. Job vẫn báo xong khi bỏ qua.
-  avif:
-    name: avif
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_TERM_COLOR: always
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: changed
-        id: changed
-        # Giá trị từ ngữ cảnh đi qua `env:`, không chèn thẳng vào script (tên nhánh do người mở PR đặt).
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # PR thường: bỏ, push `main` chạy.
-          if [ "$(scripts/ci-full-run.sh "$EVENT_NAME" "origin/$BASE_REF" "$LABELS")" = false ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Ordinary pull request: the AVIF feature is checked on the push to main."
-            exit 0
-          fi
-          base="$(git merge-base "origin/$BASE_REF" HEAD)"
-          if git diff --name-only "$base" HEAD -- modules/media Cargo.lock Cargo.toml gate.sh \
-            .github/workflows/gate.yml rust-toolchain.toml | grep -q .; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Neither media nor the dependencies changed: AVIF feature not built."
-          fi
-      - run: rustup toolchain install
-        if: steps.changed.outputs.run == 'true'
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.changed.outputs.run == 'true'
-        with:
-          shared-key: avif
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: ./gate.sh --only avif
-        if: steps.changed.outputs.run == 'true'
 
   # Module ở repo riêng: `examples/external-module` là workspace Cargo riêng —
   # một module và binary ghép nó với module chính thức — build lại cả core như người ngoài build. Job riêng,

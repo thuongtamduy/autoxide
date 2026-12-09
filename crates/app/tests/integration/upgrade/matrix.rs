@@ -10,10 +10,6 @@
 
 use super::*;
 
-/// Module chạy ở cả hai bản: bản cũ bật `official` (gồm thuế, sổ, chứng từ, thương mại) và `newsletter`; bản mới
-/// phải nêu tên chúng.
-const MODULES: &str = "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,newsletter";
-
 /// Khoá gốc chỉ cho test (chế độ `multi` bắt buộc có).
 const SECRET_KEY: &str = "dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXVwZ3JhZGUtdGVzdHMtMDEyMzQ1Njc4OQ";
 
@@ -32,7 +28,7 @@ fn previous_image() -> Option<String> {
 
 type Variables = Vec<(String, String)>;
 
-/// Cấu hình của bản cũ và của bản mới (cùng database, cùng module).
+/// Cấu hình của bản cũ và của bản mới (cùng database; module mặc định `official` ở cả hai bản: module mẫu thuộc nó).
 fn environments(
     image: &str,
     directory: &Path,
@@ -45,12 +41,8 @@ fn environments(
     let version = docker(image, directory, &base, &["--version"], None, None);
     assert!(version.status.success(), "{}", text(&version));
     let old_version = parse_version(String::from_utf8_lossy(&version.stdout).trim());
-    let mut old = base.clone();
-    if old_version >= (0, 18, 0) {
-        old.push(("AUTOXIDE_MODULES".to_owned(), "official,newsletter".to_owned()));
-    }
+    let old = base.clone();
     let mut new = base;
-    new.push(("AUTOXIDE_MODULES".to_owned(), MODULES.to_owned()));
     // Không hỏi GitHub trong test.
     new.push(("AUTOXIDE_UPDATE_CHECK".to_owned(), "false".to_owned()));
     (old, new, old_version)
@@ -117,7 +109,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         old_api.wait_ready(logs).await;
         let (access, _) = old_api.login().await;
-        let (paths, _) = write_sample(&old_api, &access, old_version).await;
+        let paths = write_sample(&old_api, &access, old_version).await.paths;
         let mut before = Vec::new();
         for path in &paths {
             let answer = old_api.get(path, &access).await;
@@ -148,7 +140,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             .post(
                 "/api/v1/auth/roles",
                 Some(&access),
-                json!({"name": "from-old", "permissions": ["content.read"]}),
+                json!({"name": "from-old", "permissions": ["auth.users.read"]}),
             )
             .await;
         assert_eq!(from_old.status, 201, "old release writes after the upgrade: {}", from_old.body);
@@ -198,7 +190,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             .post(
                 "/api/v1/auth/roles",
                 Some(&access),
-                json!({"name": "from-new", "permissions": ["content.read"]}),
+                json!({"name": "from-new", "permissions": ["auth.users.read"]}),
             )
             .await;
         assert_eq!(from_new.status, 201, "{}", from_new.body);

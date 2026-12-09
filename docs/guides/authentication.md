@@ -25,45 +25,28 @@ curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 
 When the server turns it on (`AUTOXIDE_AUTH_LOGIN_LINK=true`), `POST /api/v1/auth/login/link` with `{"email": …}` sends a one-time sign-in link (valid `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES`, 15 by default). It always answers 202 the same way, whether or not the email has an account. Finish with `POST /api/v1/auth/login/link/confirm` and the `token` from the mail; the answer is the same as `/login` (tokens, or an `mfa_token` when two-step sign-in is on). Send `"bind_device": true` to get a `device_secret` and send it back with the token: the link then works only on this device. Opening a link on an account whose email is not verified yet proves the email is yours: the email becomes verified, and the password, sessions, passkeys, API keys, an unfinished two-step sign-in setup and external sign-ins set before are removed (someone else may have signed up with your email). An account whose second step would be lost is left as it is: with TOTP the link still asks for the code; when a passkey is its only second step for a role requiring two-step sign-in, the link is refused (`auth.login_link_passkey_required`) and you sign in with the passkey.
 
-## Buyers: sign in with a phone number
+## Customers: sign in with a phone number
 
-Buyers can sign in, or create an account, with a code sent by SMS. It needs an SMS provider on the
-server; without one these endpoints answer 503 `auth.phone_sign_in_unavailable`.
+Customer accounts can sign in, or be created, with a code sent by SMS. The core does not send or check
+these codes itself: a module of yours plugs the code service into `auth`
+(`autoxide_auth::api::PhoneCodes`) and sends the SMS through a provider. Until one is plugged in, these
+endpoints answer 503 `auth.phone_sign_in_unavailable`.
 
 1. `POST /api/v1/auth/phone/codes` with `{"phone": "0912345678"}` answers 202 with a `challenge_id`.
    The answer is the same whether the number has an account or not.
 2. `POST /api/v1/auth/phone/login` with `{"challenge_id": "…", "code": "123456", "name": "Lan"}`.
-   A number that already has a buyer account signs in to it (200). A new number creates a buyer
-   account without email or password (201) when the shop lets buyers create accounts; `name` is used
-   only then. Both answer with the same tokens as `/login`, or 202 when the account has two-step
+   A number that already has a customer account signs in to it (200). A new number creates a customer
+   account without email or password (201) when the tenant lets customers create accounts; `name` is
+   used only then. Both answer with the same tokens as `/login`, or 202 when the account has two-step
    sign-in on.
 
-Such an account has `email` set to `""` until the buyer adds one. To confirm a sensitive change
+Such an account has `email` set to `""` until the customer adds one. To confirm a sensitive change
 (`POST /api/v1/auth/me/reauth`) it uses `"method": "phone_code"` with a fresh `phone_challenge_id`
 and `phone_code` sent to its own number; after that it can add a passkey and sign in with it.
 
-**Limits against guessing codes** (NIST SP 800-63B-4). A code lives at most 10 minutes
-(`AUTOXIDE_COMPLIANCE_OTP_TTL_SECONDS`, 60 to 600) and allows a few wrong tries. Per number:
-
-- codes per hour from one client (one IPv4 address, or one IPv6 /64) and from all clients together, and
-  codes per day — sign-in codes and phone verification codes counted apart, so asking for sign-in codes
-  never uses up the owner's way to verify the number again (`429 compliance.otp_throttled`);
-- wrong codes per day (`429 compliance.otp_daily_limit`): for sign-in codes, from one client and from all
-  clients together; for phone verification codes, only on the signed-in user's own codes for the number
-  (no "all clients" cap, so nobody else's wrong codes block it);
-- wrong codes in a row, with no time window: from 90 the number is locked for clients that never signed
-  in with it, and from 100 for every client (`403 compliance.otp_locked`).
-
-A client that signed in with the number in the last 90 days does not count toward the "all clients"
-limits and keeps the last 10 tries of the 100, so strangers cannot lock the owner out of the networks
-they use. A right code resets the count. A locked number is unlocked when the owner signs in another way
-and verifies the number again in their account, or when the shop unlocks it — which also restarts the
-daily limit of wrong codes, while the limits on sending codes still apply
-(`POST /api/v1/compliance/phone-locks/unlock`, permission `compliance.phone_locks.manage`; MCP tool
-`compliance.unlock_phone`; `autoxide task compliance.unlock_phone phone=…`) — the way back in for an
-account that signs in only with its number. **Remaining risk:** mobile networks behind carrier NAT change
-address often; on a network the owner never signed in from, they can be locked out when strangers reach
-those limits. Offer buyers a second way to sign in (password or passkey) — NIST requires one for SMS codes.
+The module that plugs in the codes decides how long a code lives and limits the tries against guessing
+(NIST SP 800-63B-4: short-lived codes, few wrong tries, limits per number and per client). Offer
+customers a second way to sign in (password or passkey) — NIST requires one for SMS codes.
 
 ## Refresh before the access token expires
 
@@ -169,5 +152,5 @@ const api = createClient({
 });
 
 const me = await api.get("/api/v1/auth/me");
-console.log(me.all_permissions || me.permissions.includes("content.write"));
+console.log(me.all_permissions || me.permissions.includes("auth.users.manage"));
 ```

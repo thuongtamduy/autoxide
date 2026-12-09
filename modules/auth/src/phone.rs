@@ -1,7 +1,7 @@
 //! Đăng nhập / tạo tài khoản người mua bằng số điện thoại + mã một lần qua SMS (bước 47).
 //!
-//! - `auth` không gửi SMS: bộ mã ([`PhoneCodes`]) do `compliance` cài và cắm vào lúc khởi động (đăng ký
-//!   sau `auth`). Chưa cắm → 503 `auth.phone_sign_in_unavailable`.
+//! - `auth` không gửi SMS: bộ mã ([`PhoneCodes`]) do một module khác cài và cắm vào lúc khởi động (đăng ký
+//!   sau `auth`). Các module nền hiện không cài bộ nào; chưa cắm → 503 `auth.phone_sign_in_unavailable`.
 //! - Chỉ người mua (`realm = customer`). Số đã có tài khoản → đăng nhập (vẫn hỏi TOTP nếu bật); chưa có
 //!   và khách cho người mua tự tạo tài khoản → tạo tài khoản chỉ có số (`email = ''`), không mật khẩu.
 //! - Tài khoản được tìm theo `phone_key` (HMAC của số theo khách): database không giữ số rõ.
@@ -167,7 +167,7 @@ impl PhoneSignIn {
                 self.create(tenant, &phone, &key, name, METHOD).await?
             }
         };
-        // Số này giờ là số đã xác thực của tài khoản (module khác thấy qua `compliance`).
+        // Số này giờ là số đã xác thực của tài khoản (bộ mã ghi lại cho module khác thấy).
         codes.record(tenant, user, &phone).await?;
         let outcome = self.sessions.login_verified(tenant, user, METHOD, user_agent).await?;
         Ok(PhoneLogin { outcome, created })
@@ -215,7 +215,7 @@ impl PhoneSignIn {
             // Một request khác vừa tạo tài khoản cho cùng số.
             return Err(phone_taken());
         }
-        // Ghi số đã xác thực ở `compliance` khi có (module khác thấy qua `AccountVerification`).
+        // Ghi số đã xác thực qua bộ mã khi có (module khác thấy qua `AccountVerification`).
         if let Some(codes) = self.codes.get() {
             codes.record(tenant, user, &phone).await?;
         }

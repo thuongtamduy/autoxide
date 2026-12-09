@@ -9,6 +9,7 @@ mod m0010_list_indexes;
 mod m0011_template_ids;
 mod m0012_drop_old_templates;
 mod m0013_inbox_states;
+mod m0014_drop_marketing;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
@@ -53,6 +54,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         // Hộp thư: lý do nhận, trạng thái xong / lưu, bộ lọc đã lưu (bước 52).
         Box::new(m0013_inbox_states::Migration),
+        // Bỏ nhóm tin quảng cáo: bảng tin mời và cột chỉ tin quảng cáo dùng (thu gọn core).
+        Box::new(m0014_drop_marketing::Migration),
     ]
 }
 

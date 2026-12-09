@@ -27,7 +27,7 @@ pub(crate) struct InboxInput {
     unread: bool,
     /// Only this kind, e.g. `orders.order_shipped`.
     kind: Option<String>,
-    /// `security`, `transactional` or `marketing`.
+    /// `security` or `transactional`.
     category: Option<String>,
     /// `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or `manual`.
     reason: Option<String>,

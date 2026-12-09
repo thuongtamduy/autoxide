@@ -7,7 +7,7 @@ use super::*;
 #[schema(as = ApprovalRequest)]
 pub(crate) struct ApprovalView {
     pub id: Uuid,
-    /// The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
+    /// The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
     pub summary: String,
     /// What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
     #[schema(example = json!(null))]

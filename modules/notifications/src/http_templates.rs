@@ -212,8 +212,7 @@ async fn get_draft(
 /// Save the draft of a template.
 ///
 /// Requires `notifications.templates.manage`. Checked on save: syntax, only variables of the kind,
-/// required variables present — every problem in `errors` at once, with line and column. Advertising
-/// always gets the label and the unsubscribe footer added; a template cannot remove them.
+/// required variables present — every problem in `errors` at once, with line and column.
 #[endpoint(
     put,
     path = "/templates/{kind}/{channel}/{locale}/draft",
@@ -631,7 +630,7 @@ pub(crate) struct BrandingResponse {
     primary_color: String,
     /// `#rrggbb`: page background.
     background_color: String,
-    /// First footer line; the owner's legal name and address (legal profile) follow when set.
+    /// Footer line of every email.
     footer_text: Option<String>,
 }
 

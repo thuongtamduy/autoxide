@@ -2,7 +2,7 @@
 
 Vietnamese: [`realtime-events.vi.md`](realtime-events.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
-`GET /api/v1/kernel/events/stream` keeps a connection open and pushes events to you as they happen, as [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): an admin screen refreshes when a post is published, a moderation queue when a comment comes in. Only events a module **declares streamable** are sent, with the same permission as reading the record over REST — the stream never pushes raw table changes. Systems that must not miss anything while they are offline for longer than a week use webhooks instead.
+`GET /api/v1/kernel/events/stream` keeps a connection open and pushes events to you as they happen, as [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): an admin screen refreshes when a record changes, a work queue when a new item comes in. Only events a module **declares streamable** are sent, with the same permission as reading the record over REST — the stream never pushes raw table changes. Systems that must not miss anything while they are offline for longer than a week use webhooks instead.
 
 The server must set `AUTOXIDE_EVENTS_STREAM=true`; otherwise the endpoint answers `404 kernel.stream_disabled`.
 
@@ -15,11 +15,11 @@ curl -sS "$API/api/v1/auth/login" \
 
 ## Which events stream
 
-The module catalog lists each event with its `stream_permission`; events without it are not streamed. Today: `content.entry_published` (`content.read`), `comments.comment_created` (`comments.moderate`), `media.item_uploaded` (`media.read`).
+The module catalog lists each event with its `stream_permission`; events without it are not streamed. A module makes an event streamable when it declares it, with `EventInfo::new(…).streamable(<permission>)`. The foundation modules shipped with the core declare none: the events you stream are those of your own modules (the examples below use `notes.note_created`, an event of the sample module `notes`).
 
 <!-- example: streamable-events -->
 ```bash
-curl -sS "$API/api/v1/kernel/modules/content" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/kernel/modules/auth" -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Open a stream
@@ -28,7 +28,7 @@ Name the events in `names`, comma-separated: `module.event`, or `module.*` for e
 
 <!-- example: open-stream -->
 ```bash
-curl -sS "$API/api/v1/kernel/events/stream?names=content.entry_published,comments.*" \
+curl -sS "$API/api/v1/kernel/events/stream?names=notes.note_created,notes.*" \
   -H "Authorization: Bearer $TOKEN"
 # expect: 404
 ```
@@ -37,8 +37,8 @@ Each event is one frame:
 
 ```text
 id: 0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11
-event: content.entry_published
-data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"content.entry_published","occurred_at":"2026-11-18T09:30:00Z","subject":"content.entry:0193…","actor_kind":"user","payload":{"after":{…}}}
+event: notes.note_created
+data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{"after":{…}}}
 ```
 
 A `: ping` comment comes every 15 seconds so proxies keep the connection open.
@@ -76,7 +76,7 @@ declare function handle(event: unknown): void; // your code
 
 // Call it again when it returns: it resumes after lastId.
 export async function listen(): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/kernel/events/stream?names=content.entry_published`, {
+  const response = await fetch(`${baseUrl}/api/v1/kernel/events/stream?names=notes.note_created`, {
     headers: { Authorization: `Bearer ${token}`, ...(lastId ? { "Last-Event-ID": lastId } : {}) },
   });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();

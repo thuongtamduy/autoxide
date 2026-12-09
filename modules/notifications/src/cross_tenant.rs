@@ -11,13 +11,6 @@ pub(crate) const PURGE: CrossTenant = CrossTenant::new(
      old sent messages and deletes the expired inbox rows of every tenant on that database.",
 );
 
-/// Link rút đồng ý trong email: token mang khách của tin, request có thể tới từ tên miền chính.
-pub(crate) const UNSUBSCRIBE_LINK: CrossTenant = CrossTenant::new(
-    "notifications.unsubscribe_link",
-    "The unsubscribe link in an email carries the tenant of the message in its token: a click that does not name \
-     the tenant opens the tenant written in the token, where the token is then checked.",
-);
-
 /// Thông báo của nền tảng: ghi ở khách nền tảng rồi gửi tới quản trị viên của mọi khách đang hoạt động.
 pub(crate) const PLATFORM_NOTICE: CrossTenant = CrossTenant::new(
     "notifications.platform_notice",
@@ -26,13 +19,13 @@ pub(crate) const PLATFORM_NOTICE: CrossTenant = CrossTenant::new(
 );
 
 /// `Notifier::notify` của `api` nhận ID khách (G20 2b sẽ đổi sang ngữ cảnh khách): thường là khách người gọi đang
-/// làm, nhưng `plans` (từ ngữ cảnh nền tảng) báo quản trị viên của khách đăng ký gói.
+/// làm, nhưng một module chạy ở ngữ cảnh nền tảng có thể báo quản trị viên của một khách khác.
 pub(crate) const NOTIFIER: CrossTenant = CrossTenant::new(
     "notifications.notifier",
     "Other modules call `Notifier::notify` with the ID of the tenant to notify: usually the tenant they work in, \
-     and for `plans`, working from the platform, the subscribing tenant whose administrators get a plan or limit \
-     notice. The notification is written in the tenant of that ID.",
+     and for a module working from the platform, the tenant whose administrators get a notice. The notification is \
+     written in the tenant of that ID.",
 );
 
 /// Mọi lý do của module, cho `Manifest::cross_tenant`.
-pub(crate) const ALL: [CrossTenant; 4] = [PURGE, UNSUBSCRIBE_LINK, PLATFORM_NOTICE, NOTIFIER];
+pub(crate) const ALL: [CrossTenant; 3] = [PURGE, PLATFORM_NOTICE, NOTIFIER];

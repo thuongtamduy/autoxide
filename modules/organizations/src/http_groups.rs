@@ -164,9 +164,8 @@ async fn list_groups(
 
 /// Create a unit group.
 ///
-/// Requires `organizations.groups.manage` (granted for the whole tenant only). A group only filters
-/// and groups reports (`group_ids`, `group_by=group` of `GET /api/v1/reporting/summary`); it grants
-/// no access.
+/// Requires `organizations.groups.manage` (granted for the whole tenant only). A group only lets other
+/// modules filter and group by units (for example in reports); it grants no access.
 #[endpoint(
     post,
     path = "/groups",

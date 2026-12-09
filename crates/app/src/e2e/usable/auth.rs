@@ -51,7 +51,7 @@ async fn role_loi_moi_cho_lam_viec_va_dang_nhap_bang_link() {
         let root = json!(root_of(DEFAULT_TENANT));
 
         // Role: tạo bằng tool, xem bằng REST và tool, thay, rồi một role khác để xoá.
-        let role = call_tool(app, admin, "auth.create_role", json!({"name": "editor", "permissions": ["content.read"]})).await;
+        let role = call_tool(app, admin, "auth.create_role", json!({"name": "editor", "permissions": ["files.upload"]})).await;
         let role_id = role["id"].as_str().unwrap_or_else(|| panic!("{role}")).to_owned();
         let got = expect(app, "GET", &format!("/api/v1/auth/roles/{role_id}"), admin, None, 200).await;
         assert_eq!(got["data"]["name"], "editor");
@@ -60,10 +60,10 @@ async fn role_loi_moi_cho_lam_viec_va_dang_nhap_bang_link() {
             app,
             admin,
             "auth.replace_role",
-            json!({"id": role_id, "name": "editor", "permissions": ["content.read", "content.write_own"]}),
+            json!({"id": role_id, "name": "editor", "permissions": ["files.upload", "files.manage"]}),
         )
         .await;
-        let spare = call_tool(app, admin, "auth.create_role", json!({"name": "spare", "permissions": ["content.read"]})).await;
+        let spare = call_tool(app, admin, "auth.create_role", json!({"name": "spare", "permissions": ["files.upload"]})).await;
         call_tool(app, admin, "auth.delete_role", json!({"id": spare["id"]})).await;
 
         // Lời mời: tạo, liệt kê, gửi lại, nhận bằng token trong thư.
@@ -147,7 +147,7 @@ async fn api_key_nha_cung_cap_dang_nhap_scim_va_khach() {
             app,
             admin,
             "auth.create_api_key",
-            json!({"name": "agent", "permissions": ["content.read"], "current_password": ADMIN_PASSWORD}),
+            json!({"name": "agent", "permissions": ["files.upload"], "current_password": ADMIN_PASSWORD}),
         )
         .await;
         let key_id = key["id"].as_str().unwrap_or_else(|| panic!("{key}")).to_owned();
@@ -160,7 +160,7 @@ async fn api_key_nha_cung_cap_dang_nhap_scim_va_khach() {
         .await;
         let rotated_id = rotated["id"].as_str().unwrap_or_else(|| panic!("{rotated}")).to_owned();
         call_tool(app, admin, "auth.revoke_api_key", json!({"id": rotated_id})).await;
-        let body = json!({"name": "ci", "permissions": ["content.read"], "current_password": ADMIN_PASSWORD});
+        let body = json!({"name": "ci", "permissions": ["files.upload"], "current_password": ADMIN_PASSWORD});
         let created = expect(app, "POST", "/api/v1/auth/api-keys", admin, Some(body), 201).await;
         expect(app, "DELETE", &format!("/api/v1/auth/all-api-keys/{}", id(&created)), admin, None, 204).await;
 
@@ -222,7 +222,7 @@ async fn api_key_nha_cung_cap_dang_nhap_scim_va_khach() {
                    "members": [{"value": user_id}]}),
         )
         .await;
-        let role = call_tool(app, admin, "auth.create_role", json!({"name": "editor", "permissions": ["content.read"]})).await;
+        let role = call_tool(app, admin, "auth.create_role", json!({"name": "editor", "permissions": ["files.upload"]})).await;
         let mapping = json!({"group_id": group_id, "org_id": root, "role_id": role["id"]});
         expect(app, "POST", "/api/v1/auth/scim/group-mappings", admin, Some(mapping), 201).await;
         let mappings = expect(app, "GET", "/api/v1/auth/scim/group-mappings", admin, None, 200).await;

@@ -1,6 +1,6 @@
 [package]
 name = "autoxide-notifications"
-description = "Autoxide module: notifications to people over email, SMS, Zalo ZNS, web push, mobile push and an in-app inbox — kinds declared by modules, per-user preferences, consent and send windows for advertising, platform notices to tenant admins."
+description = "Autoxide module: notifications to people over email, SMS, Zalo ZNS, web push, mobile push and an in-app inbox — kinds declared by modules, per-user preferences, platform notices to tenant admins."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,6 @@ testing = []
 
 [dependencies]
 autoxide-auth.workspace = true
-autoxide-compliance.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 mrml.workspace = true
 serde.workspace = true
@@ -26,8 +25,6 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-# Sổ đồng ý giả dùng chung (`autoxide_compliance::api::testing`).
-autoxide-compliance = { workspace = true, features = ["testing"] }
 autoxide-testkit = { workspace = true, features = ["unstable"] }
 tokio.workspace = true
 

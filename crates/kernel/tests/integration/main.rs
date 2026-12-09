@@ -45,7 +45,6 @@ mod event_recheck;
 mod event_stream;
 mod event_ws;
 mod faults;
-mod filter_parse;
 mod find_limits;
 mod graphql;
 mod health;

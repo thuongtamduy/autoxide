@@ -44,11 +44,11 @@ Hỏi trang đầu, rồi khi `next_cursor` còn khác `null` thì hỏi lại v
 vẫn đúng trong lúc bạn đọc, kể cả khi có mục mới.
 
 ```bash
-curl -sS "$API/api/v1/content/entries?limit=100&count=true" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/users?limit=100&count=true" -H "Authorization: Bearer $TOKEN"
 ```
 
 ```bash
-curl -sS "$API/api/v1/content/entries?limit=100&cursor=$CURSOR" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/users?limit=100&cursor=$CURSOR" -H "Authorization: Bearer $TOKEN"
 ```
 
 Dừng khi `next_cursor` là `null`, **không** dừng khi một trang ngắn hơn `limit`. Danh sách kiểm quyền của bạn trên
@@ -60,7 +60,7 @@ liệu API nói rõ điều này.
 
 Mô tả của mỗi danh sách nói nó xếp theo gì. Có ba loại:
 
-- **Mới nhất trước** — danh sách không có thứ tự nào khác ngoài lúc tạo (đơn hàng, hoàn tiền, event, ghi chú…):
+- **Mới nhất trước** — danh sách không có thứ tự nào khác ngoài lúc tạo (dòng audit, job, event, ghi chú…):
   `order` mặc định `desc`; `order=asc` cho cũ nhất trước.
 - **Thứ tự tự nhiên** — danh sách có thứ tự riêng có nghĩa (vị trí, tên, mã, tầng trong cây…): `order` mặc định
   `asc` (vị trí đầu, A tới Z); `order=desc` đảo lại.
@@ -95,12 +95,12 @@ import { createClient } from "@autoxide/sdk";
 
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */ });
 
-const first = await api.get("/api/v1/content/entries", { query: { limit: 20, count: true } });
+const first = await api.get("/api/v1/auth/users", { query: { limit: 20, count: true } });
 console.log(`${first.pagination.total ?? "?"} entries`);
 let cursor = first.pagination.next_cursor;
 while (cursor) {
-  const page = await api.get("/api/v1/content/entries", { query: { limit: 20, cursor } });
-  for (const entry of page.data) console.log(entry.id, entry.title);
+  const page = await api.get("/api/v1/auth/users", { query: { limit: 20, cursor } });
+  for (const entry of page.data) console.log(entry.id, entry.name);
   cursor = page.pagination.next_cursor;
 }
 ```
@@ -113,9 +113,9 @@ nguyên cho tới khi nó là `null`. Xem [Nối AI agent qua MCP](mcp.vi.md).
 
 ## Ngoại lệ
 
-Ba endpoint tra cứu trả danh sách trong `data` không có `pagination`, vì mỗi khoá bạn gửi cho tối đa một mục (tối đa
-100 khoá), theo thứ tự bạn gửi: `GET /api/v1/catalog/variants?code=…`, `GET /api/v1/comments/public/counts` và
-`GET /api/v1/inventory/public/availability`.
+Core và các module nền không có ngoại lệ nào: mọi danh sách chúng trả đều là một trang. Module chỉ được trả danh sách
+trong `data` không có `pagination` cho endpoint tra cứu trả tối đa một mục cho mỗi khoá bạn gửi (tối đa 100 khoá), theo
+thứ tự bạn gửi; mô tả của endpoint nói rõ điều đó.
 
 ## Đổi gì, theo từng endpoint
 

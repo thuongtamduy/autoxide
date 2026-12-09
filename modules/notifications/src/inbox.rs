@@ -99,7 +99,7 @@ fn check_view(view: &InboxView, problems: &mut Vec<FieldError>) -> CheckedView {
             problems.push(FieldError::new(
                 "category",
                 "invalid",
-                "must be `security`, `transactional` or `marketing`",
+                "must be `security` or `transactional`",
             ));
         }
         parsed

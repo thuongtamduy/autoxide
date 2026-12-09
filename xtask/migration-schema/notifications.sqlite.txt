@@ -46,20 +46,20 @@
     column channel varchar(16) NOT NULL
     column user_id uuid_text NULL
     column address varchar(320) NULL
-    column purpose varchar(64) NOT NULL
     column locale varchar(16) NOT NULL
     column params text NOT NULL
     column link varchar(2000) NULL
     column status varchar(16) NOT NULL
     column skip_reason varchar(32) NOT NULL
-    column not_before timestamp_with_timezone_text NULL
     column attempts integer NOT NULL
     column provider_reference varchar(200) NULL
     column error_code varchar(64) NULL
-    column unsubscribe_token_hash varchar(64) NULL
     column dedupe_key varchar(200) NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     column sent_at timestamp_with_timezone_text NULL
+    column purpose varchar(64) NOT NULL DEFAULT ''
+    column not_before timestamp_with_timezone_text NULL
+    column unsubscribe_token_hash varchar(64) NULL
     UNIQUE index (auto) (id)
     UNIQUE index notifications_messages_dedupe_idx (tenant_id, dedupe_key, channel)
     index notifications_messages_retention_sweep_idx (created_at)
@@ -402,17 +402,45 @@
     column channel varchar(16) NOT NULL
     column user_id uuid_text NULL
     column address varchar(320) NULL
-    column purpose varchar(64) NOT NULL
     column locale varchar(16) NOT NULL
     column params text NOT NULL
     column link varchar(2000) NULL
     column status varchar(16) NOT NULL
     column skip_reason varchar(32) NOT NULL
-    column not_before timestamp_with_timezone_text NULL
     column attempts integer NOT NULL
     column provider_reference varchar(200) NULL
     column error_code varchar(64) NULL
+    column dedupe_key varchar(200) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column sent_at timestamp_with_timezone_text NULL
+    column reason varchar(32) NOT NULL DEFAULT 'activity'
+    column purpose varchar(64) NOT NULL DEFAULT ''
+    column not_before timestamp_with_timezone_text NULL
     column unsubscribe_token_hash varchar(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index notifications_messages_dedupe_idx (tenant_id, dedupe_key, channel)
+    index notifications_messages_retention_sweep_idx (created_at)
+    index notifications_messages_status_idx (tenant_id, status, not_before)
+    index notifications_messages_unsubscribe_idx (tenant_id, unsubscribe_token_hash)
+    index notifications_messages_user_idx (tenant_id, user_id, id)
+
+## m0014_drop_marketing
+~ table notifications_messages
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column kind varchar(100) NOT NULL
+    column category varchar(16) NOT NULL
+    column channel varchar(16) NOT NULL
+    column user_id uuid_text NULL
+    column address varchar(320) NULL
+    column locale varchar(16) NOT NULL
+    column params text NOT NULL
+    column link varchar(2000) NULL
+    column status varchar(16) NOT NULL
+    column skip_reason varchar(32) NOT NULL
+    column attempts integer NOT NULL
+    column provider_reference varchar(200) NULL
+    column error_code varchar(64) NULL
     column dedupe_key varchar(200) NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     column sent_at timestamp_with_timezone_text NULL
@@ -420,6 +448,6 @@
     UNIQUE index (auto) (id)
     UNIQUE index notifications_messages_dedupe_idx (tenant_id, dedupe_key, channel)
     index notifications_messages_retention_sweep_idx (created_at)
-    index notifications_messages_status_idx (tenant_id, status, not_before)
-    index notifications_messages_unsubscribe_idx (tenant_id, unsubscribe_token_hash)
+    index notifications_messages_status_idx (tenant_id, status)
     index notifications_messages_user_idx (tenant_id, user_id, id)
+- table notifications_invitations

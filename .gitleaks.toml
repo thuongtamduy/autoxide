@@ -27,7 +27,7 @@ paths = [
 ]
 
 [[allowlists]]
-description = "Chuỗi giả `0123456789abcdef…` làm secret xem trước trong một test của `content`, lỡ commit ở e7ecf3d (đã thay bằng hằng số test ở commit sau) — không phải secret của ai"
+description = "Chuỗi giả `0123456789abcdef…` làm secret xem trước trong một test của `content`, lỡ commit ở e7ecf3d (đã thay bằng hằng số test ở commit sau; module `content` nay đã gỡ khỏi repo nhưng commit đó còn trong lịch sử gitleaks quét, nên giữ mục này) — không phải secret của ai"
 commits = ["e7ecf3d3e2a41f91310a1ffb9f815bca8e60919d"]
 paths = ['''modules/content/src/tests\.rs''']
 

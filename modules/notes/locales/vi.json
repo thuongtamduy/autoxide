@@ -9,5 +9,6 @@
   "text:A note was deleted.": "Một ghi chú bị xoá.",
   "text:A note's title or body changed.": "Tên hay nội dung một ghi chú thay đổi.",
   "text:Create, change and delete the notes in your scope (with scope `own`: only your own).": "Tạo, sửa và xoá ghi chú trong phạm vi của bạn (độ sâu `own`: chỉ ghi chú của chính bạn).",
-  "text:See the notes in your scope (with scope `own`: only your own).": "Xem ghi chú trong phạm vi của bạn (độ sâu `own`: chỉ ghi chú của chính bạn)."
+  "text:See the notes in your scope (with scope `own`: only your own).": "Xem ghi chú trong phạm vi của bạn (độ sâu `own`: chỉ ghi chú của chính bạn).",
+  "text:{actor} created the note “{title}”": "{actor} tạo ghi chú “{title}”"
 }

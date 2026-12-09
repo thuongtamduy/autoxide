@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_auth::api::{TenantAdmins, Users};
-use autoxide_compliance::api::{ComplianceRules, ConsentKey, ConsentLedger, ConsentSubject};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
@@ -31,10 +30,8 @@ use crate::api::{
     Skipped,
 };
 use crate::config::NotificationsConfig;
-use crate::entity::{DeviceToken, Invitation, Message, Preference, PushSubscription};
-use crate::registry::{Kinds, OPT_OUT_CONFIRMED};
-
-const OPT_OUT_KEY: &str = OPT_OUT_CONFIRMED.template.key;
+use crate::entity::{DeviceToken, Message, Preference, PushSubscription};
+use crate::registry::Kinds;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại không có `+`.
 pub(crate) const DEFAULT_COUNTRY_CODE: &str = "84";
@@ -54,8 +51,8 @@ impl Job for Deliver {
 }
 
 pub(crate) struct NotificationsService {
-    /// Cửa sang khách khác (chỉ với lý do khai ở `cross_tenant`): khách của link rút đồng ý, khách nền tảng và
-    /// mọi khách của thông báo nền tảng, khách mà `Notifier::notify` nêu bằng ID.
+    /// Cửa sang khách khác (chỉ với lý do khai ở `cross_tenant`): khách nền tảng và mọi khách của thông báo nền
+    /// tảng, khách mà `Notifier::notify` nêu bằng ID.
     pub directory: TenantDirectory,
     pub outbox: Outbox,
     pub jobs: JobQueue,
@@ -67,11 +64,6 @@ pub(crate) struct NotificationsService {
     pub users: Option<Arc<dyn Users>>,
     pub admins: Option<Arc<dyn TenantAdmins>>,
     pub tenants: Option<Arc<TenantAdmin>>,
-    pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
-    pub consents: Option<Arc<dyn ConsentLedger>>,
-    pub rules: Option<Arc<dyn ComplianceRules>>,
-    /// Bộ đếm tin quảng cáo 24 giờ dùng chung với `newsletter` (NĐ 91/2020 Điều 13 khoản 5).
-    pub marketing_limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     pub mailer: Option<Arc<dyn Mailer>>,
     pub sms: Option<Arc<dyn SmsSender>>,
     pub zns: Option<Arc<dyn ZnsSender>>,
@@ -79,12 +71,8 @@ pub(crate) struct NotificationsService {
     pub mobile_push: Option<Arc<dyn MobilePushSender>>,
     /// Bộ dựng mẫu của kernel (mẫu khách tự soạn).
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
-    /// Hồ sơ pháp lý của `compliance` (chân thư của mail HTML).
-    pub legal: Option<Arc<dyn autoxide_compliance::api::LegalProfiles>>,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
     pub test_throttle: Throttle,
-    /// Link trong thư theo khách (`kernel.public_url`, `notifications.link.unsubscribe`).
-    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 // ---- Lỗi -----------------------------------------------------------------------------------------
@@ -108,10 +96,6 @@ pub(crate) fn recipient_unknown() -> Error {
 
 pub(crate) fn message_not_found() -> Error {
     Error::not_found("notifications.message_not_found", "There is no such message.")
-}
-
-pub(crate) fn link_invalid() -> Error {
-    Error::bad_request("notifications.link_invalid", "The link has expired or is not valid.")
 }
 
 /// Thông báo có giá trị hợp lệ: khoá chống trùng, link, tham số.
@@ -153,13 +137,9 @@ pub(crate) fn valid_link(link: &str) -> bool {
 /// Lý do bỏ qua từ cột `skip_reason`.
 pub(crate) fn parse_skip_reason(raw: &str) -> Option<SkipReason> {
     [
-        SkipReason::NoConsent,
-        SkipReason::ConsentWithdrawn,
         SkipReason::PreferenceOff,
         SkipReason::NoAddress,
         SkipReason::ChannelDisabled,
-        SkipReason::QuietHoursExpired,
-        SkipReason::InvitationUsed,
         SkipReason::Throttled,
     ]
     .into_iter()
@@ -184,23 +164,6 @@ fn outcome_of(rows: &[Message]) -> Outcome {
 /// Các dòng tin của một thông báo (theo khoá chống trùng), đọc trong transaction ghi.
 async fn messages_of(transaction: &TenantTx, dedupe_key: &str) -> Result<Vec<Message>, Error> {
     transaction.find::<Message>().filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned())).all().await
-}
-
-/// Đối tượng đồng ý của một tin quảng cáo: người dùng, hay địa chỉ của kênh.
-pub(crate) fn consent_subject(
-    user_id: Option<Uuid>,
-    channel: Channel,
-    address: Option<&str>,
-) -> Option<ConsentSubject> {
-    if let Some(user) = user_id {
-        return Some(ConsentSubject::User(user));
-    }
-    let address = address?.to_owned();
-    match channel {
-        Channel::Email => Some(ConsentSubject::Email(address)),
-        Channel::Sms | Channel::Zns => Some(ConsentSubject::Phone(address)),
-        _ => None,
-    }
 }
 
 /// Người nhận đã tra: người dùng (nếu có), email, số, ngôn ngữ ưa thích.
@@ -242,7 +205,6 @@ impl NotificationsService {
         if notification.reason.is_none() {
             notification.reason = Some(match (kind.category, &notification.recipient) {
                 (Category::Security, _) => Reason::Security,
-                (Category::Marketing, _) => Reason::Subscribed,
                 (_, Recipient::TenantAdmins) => Reason::Role,
                 _ => Reason::Activity,
             });
@@ -389,21 +351,6 @@ impl NotificationsService {
         }
     }
 
-    /// Đồng ý quảng cáo còn hiệu lực cho (đối tượng, mục đích, kênh). Không có sổ đồng ý: không.
-    pub(crate) async fn consented(
-        &self,
-        tenant: &TenantContext,
-        purpose: &str,
-        channel: Channel,
-        subject: Option<ConsentSubject>,
-    ) -> Result<bool, Error> {
-        let (Some(ledger), Some(subject)) = (&self.consents, subject) else {
-            return Ok(false);
-        };
-        let key = ConsentKey::new(purpose, "", channel.consent_channel());
-        ledger.is_granted(tenant.id(), &subject, &key).await
-    }
-
     async fn notify_one(
         &self,
         tenant: &TenantContext,
@@ -428,8 +375,8 @@ impl NotificationsService {
             .and_then(Language::from_tag)
             .unwrap_or(Language::En)
             .tag();
-        // Tin bảo mật và tin xác nhận từ chối quảng cáo (nghĩa vụ pháp luật) không bị tuỳ chọn hay giới hạn giờ chặn.
-        let security = kind.category == Category::Security || kind.key() == OPT_OUT_KEY;
+        // Tin bảo mật không bị tuỳ chọn hay giới hạn giờ chặn.
+        let security = kind.category == Category::Security;
         let preferences = match (who.user_id, security) {
             (Some(user), false) => self.preferences_for(tenant, user, kind).await?,
             _ => HashMap::new(),
@@ -455,17 +402,6 @@ impl NotificationsService {
                 Some(SkipReason::NoAddress)
             } else if !self.channel_available(channel) {
                 Some(SkipReason::ChannelDisabled)
-            } else if kind.category == Category::Marketing
-                && !self
-                    .consented(
-                        tenant,
-                        kind.consent_purpose(),
-                        channel,
-                        consent_subject(who.user_id, channel, address.as_deref()),
-                    )
-                    .await?
-            {
-                Some(SkipReason::NoConsent)
             } else {
                 None
             };
@@ -485,37 +421,9 @@ impl NotificationsService {
         } else {
             notification.params.to_string()
         };
-        let purpose =
-            if kind.category == Category::Marketing { kind.consent_purpose() } else { "" };
         let transaction = tenant.db().begin_write().await?;
         let at = now();
         for plan in &mut plans {
-            if kind.invitation && plan.skip.is_none() {
-                let subject = match (&plan.address, who.user_id) {
-                    (Some(address), _) => address.clone(),
-                    (None, Some(user)) => user.to_string(),
-                    (None, None) => String::new(),
-                };
-                let fresh = transaction
-                    .insert(Invitation {
-                        tenant_id: TenantKey::new(tenant.id()),
-                        channel: plan.channel.as_str().to_owned(),
-                        subject_key: autoxide_kernel::secret::sha256(&format!(
-                            "notifications-invitation|{subject}"
-                        )),
-                        sent_at: at,
-                    })
-                    .on_conflict_do_nothing([
-                        Invitation::TENANT_ID.key(),
-                        Invitation::CHANNEL.key(),
-                        Invitation::SUBJECT_KEY.key(),
-                    ])
-                    .exec()
-                    .await?;
-                if fresh == 0 {
-                    plan.skip = Some(SkipReason::InvitationUsed);
-                }
-            }
             let id = Uuid::now_v7();
             let inserted = transaction
                 .insert(Message {
@@ -527,17 +435,14 @@ impl NotificationsService {
                     channel: plan.channel.as_str().to_owned(),
                     user_id: who.user_id,
                     address: plan.address.clone(),
-                    purpose: purpose.to_owned(),
                     locale: locale.to_owned(),
                     params: params.clone(),
                     link: notification.link.clone(),
                     status: if plan.skip.is_some() { "skipped" } else { "queued" }.to_owned(),
                     skip_reason: plan.skip.map_or("", SkipReason::as_str).to_owned(),
-                    not_before: None,
                     attempts: 0,
                     provider_reference: None,
                     error_code: None,
-                    unsubscribe_token_hash: None,
                     dedupe_key: notification.dedupe_key.clone(),
                     created_at: at,
                     sent_at: None,

@@ -7,6 +7,12 @@ use autoxide_testkit::TestDatabase;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde_json::Value;
 
+mod files;
+
+/// `AUTOXIDE_MODULES` tắt một module (`webhooks`) có bảng: thử chế độ "nghỉ" — bảng của module tắt vẫn vào bản backup
+/// và được restore. Mọi module của binary đều chính thức, nên tắt bằng `-tên`.
+const OFF: &str = "official,-webhooks";
+
 /// Thư mục tạm của một bài test, xoá khi xong.
 struct Scratch(PathBuf);
 
@@ -118,8 +124,8 @@ async fn multi_backup_all_roi_restore_placement() {
     TestDatabase::run(async |test| {
         let scratch = Scratch::new();
         let files = scratch.0.join("files");
-        // `modules`: giá trị `AUTOXIDE_MODULES` (`all`: mọi module, như mặc định của test crate này; `official`:
-        // `newsletter` tắt).
+        // `modules`: giá trị `AUTOXIDE_MODULES` (`all`: mọi module, như mặc định của test crate này; `OFF`:
+        // `webhooks` tắt).
         let with_modules = |url: &str, modules: &str| {
             let files = files.display().to_string();
             let source = ConfigSource::from_pairs([
@@ -230,19 +236,19 @@ async fn multi_backup_all_roi_restore_placement() {
             sea_orm::ConnectionTrait::execute_raw(eu2.write(), statement).await.unwrap();
         };
 
-        // Thư mục của bản backup chính (`--all`) cũng được: lấy `placements/eu-1/` của nó. `newsletter` tắt mà bản
+        // Thư mục của bản backup chính (`--all`) cũng được: lấy `placements/eu-1/` của nó. `webhooks` tắt mà bản
         // backup có bảng của nó (chế độ "nghỉ"): bảng đó cũng được restore.
         let restored = crate::commands::backup_placements::restore_placement(
-            with_modules(test.url(), "official"),
+            with_modules(test.url(), OFF),
             backup.clone(),
             "eu-1".to_owned(),
         )
         .await
         .unwrap();
         assert!(restored.starts_with("Restored placement eu-1:"), "{restored}");
-        let official = with_modules(test.url(), "official");
+        let official = with_modules(test.url(), OFF);
         let dormant = official.modules.dormant_installed(&eu1_database).await.unwrap();
-        assert!(dormant.contains(&"newsletter"), "{dormant:?}");
+        assert!(dormant.contains(&"webhooks"), "{dormant:?}");
         let state =
             placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-1").unwrap();
         assert_eq!(state.schema_state, "ready");
@@ -250,11 +256,11 @@ async fn multi_backup_all_roi_restore_placement() {
         let again = restore(eu1, "eu-1").await.unwrap_err();
         assert!(again.contains("already has Autoxide tables"), "{again}");
 
-        // `--all` khi `newsletter` tắt mà các placement có bảng của nó: bản backup của từng placement mang theo bảng đó.
+        // `--all` khi `webhooks` tắt mà các placement có bảng của nó: bản backup của từng placement mang theo bảng đó.
         let dormant_backup = scratch.0.join("dormant");
         run_backup(official, dormant_backup.clone(), true).await.unwrap();
         let manifest = read(&dormant_backup.join("placements/eu-2"));
-        assert!(manifest.to_string().contains("\"newsletter_lists\""), "{manifest}");
+        assert!(manifest.to_string().contains("\"webhooks_endpoint\""), "{manifest}");
 
         // Một placement lỗi giữa chừng (database của nó do bản mới hơn migrate): lỗi, nêu placement, và thư mục
         // không có `backup.json` chính — restore không nhận nó là bản backup.
@@ -303,7 +309,7 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         run_restore(settings(&restored, &files_b), backup.clone()).await.unwrap();
         check(&restored, &files_b).await;
 
-        // Bản cài này tắt `newsletter` mà bản backup có bảng của nó (chế độ "nghỉ"): restore mang theo bảng đó,
+        // Bản cài này tắt `webhooks` mà bản backup có bảng của nó (chế độ "nghỉ"): restore mang theo bảng đó,
         // kể cả khi nguồn đi sau chương trình một migration.
         let official = scratch.0.join("official.sqlite");
         let official_url = format!("sqlite://{}?mode=rwc", official.display());
@@ -311,7 +317,7 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         let source = ConfigSource::from_pairs([
             ("DATABASE_URL", official_url.as_str()),
             ("AUTOXIDE_FILES_DIR", files_c.as_str()),
-            ("AUTOXIDE_MODULES", "official"),
+            ("AUTOXIDE_MODULES", OFF),
         ]);
         let official_settings = crate::settings::read(&source).unwrap();
         let modules = official_settings.modules.migrator().unwrap();
@@ -320,7 +326,7 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         let target =
             Database::connect(&settings(&official_url, &files_b).config.database).await.unwrap();
         let installed = dormant_modules.dormant_installed(&target).await.unwrap();
-        assert!(installed.contains(&"newsletter"), "{installed:?}");
+        assert!(installed.contains(&"webhooks"), "{installed:?}");
         assert!(modules.pending(&target).await.unwrap().is_empty());
         target.close().await.unwrap();
 
@@ -691,64 +697,6 @@ async fn dua_file_hong_giua_chung_khong_de_file_mo_coi() {
         let failed = run_restore(settings(test.url(), &files), backup).await.unwrap_err();
         assert!(failed.contains("was emptied again"), "{failed}");
         assert!(files.join("files/a").exists(), "a file that was there before is kept");
-    })
-    .await
-    .unwrap();
-}
-
-/// Backup rồi restore mang theo cả thông tin (bảng `media_…`) lẫn nội dung (khoá
-/// `media/…`) của thư viện media.
-#[tokio::test]
-async fn backup_mang_theo_media() {
-    use autoxide_media::api::{Media, MediaVisibility};
-
-    TestDatabase::run(async |test| {
-        let scratch = Scratch::new();
-        let files_a = scratch.0.join("files-a");
-        let storage = [("AUTOXIDE_FILES_DIR", files_a.display().to_string())];
-        let runtime = crate::e2e::media::start(test.url(), &storage).await;
-        let token = crate::e2e::media::admin_token(&runtime, "root@example.com").await;
-        let auth = format!("Bearer {token}");
-        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x07\x00\x00\x00\x05\x08\x06\x00\x00\x00\x00\x00\x00\x00";
-        let headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
-        let (_, _, uploaded) =
-            crate::e2e::media::call(&runtime, "POST", "/api/v1/media?name=a.png", &headers, png.to_vec())
-                .await;
-        let id: uuid::Uuid = uploaded["data"]["id"].as_str().unwrap().parse().unwrap();
-        let headers = [
-            ("authorization", auth.as_str()),
-            ("content-type", "application/json"),
-            ("if-match", "*"),
-        ];
-        let change = br#"{"alt": "Seven by five", "visibility": "public"}"#.to_vec();
-        let (status, _, _) =
-            crate::e2e::media::call(&runtime, "PATCH", &format!("/api/v1/media/{id}"), &headers, change)
-                .await;
-        assert_eq!(status, axum::http::StatusCode::OK);
-        runtime.database.close().await.unwrap();
-
-        let backup = scratch.0.join("backup");
-        run_backup(settings(test.url(), &files_a), backup.clone(), false).await.unwrap();
-        let restored =
-            format!("sqlite://{}?mode=rwc", scratch.0.join("restored.sqlite").display());
-        let files_b = scratch.0.join("files-b");
-        run_restore(settings(&restored, &files_b), backup).await.unwrap();
-
-        let runtime = runtime::start(settings(&restored, &files_b), Migrations::RequireApplied)
-            .await
-            .unwrap();
-        let media = runtime.modules.api::<dyn Media>().unwrap();
-        let item = media.find(&TenantContext::default_on(runtime.database.clone()), id).await.unwrap().unwrap();
-        assert_eq!((item.width, item.height, item.alt.as_str()), (Some(7), Some(5), "Seven by five"));
-        assert_eq!(item.visibility, MediaVisibility::Public);
-        let storage = runtime.modules.api::<dyn Storage>().unwrap();
-        let keys = storage.keys_with_prefix("media/").await.unwrap();
-        assert_eq!(keys.len(), 1);
-        assert!(item.url.ends_with(keys[0].rsplit('/').next().unwrap()));
-        let file = storage.get(&keys[0]).await.unwrap().unwrap();
-        let chunks: Vec<bytes::Bytes> = file.content.try_collect().await.unwrap();
-        assert_eq!(chunks.concat(), png);
-        runtime.database.close().await.unwrap();
     })
     .await
     .unwrap();

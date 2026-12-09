@@ -89,7 +89,7 @@ impl NotificationsService {
             .set(Message::PARAMS, "{}".to_owned())
             .set(Message::STATUS, "canceled".to_owned())
             .filter(Message::USER_ID.eq(Some(user)))
-            .filter(Message::STATUS.is_in(["queued".to_owned(), "deferred".to_owned()]))
+            .filter(Message::STATUS.eq("queued".to_owned()))
             .exec()
             .await?;
         transaction

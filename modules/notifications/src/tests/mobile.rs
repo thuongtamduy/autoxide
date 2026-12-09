@@ -1,13 +1,13 @@
 //! Kênh đẩy cho ứng dụng di động, cả SQLite và Postgres: đăng ký / xem / gỡ token của
-//! chính mình (token lưu mã hoá, không trả lại), token hết hiệu lực bị xoá, tin quảng cáo không gửi
-//! khi chưa đồng ý, ngoài khung giờ thì hoãn — cùng luật như web push.
+//! chính mình (token lưu mã hoá, không trả lại), token hết hiệu lực bị xoá, tin giao dịch tới thiết bị đã
+//! đăng ký — cùng luật như web push.
 
 use super::*;
 
-const MOBILE_PROMO: NotificationKind = NotificationKind::new(
-    Category::Marketing,
+const MOBILE_READY: NotificationKind = NotificationKind::new(
+    Category::Transactional,
     &[Channel::MobilePush],
-    template("shop.app_promo", "App sale", "Sale in the app.", "App sale {percent}%"),
+    template("shop.app_ready", "Order ready", "Order {code} is ready.", "Order {code} ready"),
 );
 
 async fn register(fx: &Fixture, who: &str, token: &str) -> String {
@@ -86,56 +86,22 @@ async fn token_cua_chinh_minh_va_token_het_hieu_luc_bi_xoa() {
 }
 
 #[tokio::test]
-async fn tin_quang_cao_khong_gui_khi_chua_dong_y_va_hoan_ngoai_khung_gio() {
+async fn tin_giao_dich_toi_thiet_bi_da_dang_ky() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        fx.notifier.declare(MOBILE_PROMO).unwrap();
-        register(&fx, "alice", "fcm-token-1").await;
-        // Chưa đồng ý: không xếp tin cho kênh di động.
-        let outcome = fx.notifier.notify(DEFAULT_TENANT, to_alice(&MOBILE_PROMO, "ad-1")).await.unwrap();
+        fx.notifier.declare(MOBILE_READY).unwrap();
+        // Chưa có thiết bị: kênh di động bị bỏ qua vì không có địa chỉ.
+        let outcome =
+            fx.notifier.notify(DEFAULT_TENANT, to_alice(&MOBILE_READY, "ready-1")).await.unwrap();
         assert!(outcome.message_ids.is_empty());
-        assert_eq!(outcome.skipped[0].reason, SkipReason::NoConsent);
+        assert_eq!(outcome.skipped[0].reason, SkipReason::NoAddress);
 
-        // Đồng ý kênh `push`, nhưng khung giờ `push` mở sau 2 giờ nữa: hoãn.
-        fx.ledger.allow(ConsentSubject::User(Uuid::from_u128(2)), ConsentKey::new("marketing", "", "push"));
-        let from = (Timestamp::now() + Span::from_hours(2)).truncate_to(TimeUnit::Hour);
-        let window = json!({"from": from.format("%H:%M").to_string(), "to": (from + Span::from_hours(1)).format("%H:%M").to_string()});
-        fx.rules.0.lock().unwrap().insert(
-            "notifications.send_windows".to_owned(),
-            json!({"utc_offset_minutes": 0, "marketing": {"push": window}}),
-        );
-        fx.notifier.notify(DEFAULT_TENANT, to_alice(&MOBILE_PROMO, "ad-2")).await.unwrap();
-        run_jobs(&fx.app).await;
-        assert_eq!(fx.mobile_push.count(), 0);
-        assert_eq!(statuses(&fx.app, "ad-2").await["mobile_push"].0, "deferred");
-
-        // Rút đồng ý trước giờ mở khung: kiểm lại ngay trước khi gửi → bỏ.
-        fx.ledger.forget(&ConsentSubject::User(Uuid::from_u128(2)));
-        fx.rules.0.lock().unwrap().insert(
-            "notifications.send_windows".to_owned(),
-            json!({"utc_offset_minutes": 0, "marketing": {"push": null}}),
-        );
-        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
-        transaction
-            .sql("UPDATE notifications_jobs SET run_at = :at WHERE completed_at IS NULL")
-            .bind("at", Timestamp::now() - Span::from_mins(1))
-            .execute()
-            .await
-            .unwrap();
-        transaction.commit().await.unwrap();
-        run_jobs(&fx.app).await;
-        assert_eq!(fx.mobile_push.count(), 0);
-        assert_eq!(
-            statuses(&fx.app, "ad-2").await["mobile_push"],
-            ("skipped".to_owned(), "consent_withdrawn".to_owned())
-        );
-
-        // Đồng ý lại, trong khung: gửi.
-        fx.ledger.allow(ConsentSubject::User(Uuid::from_u128(2)), ConsentKey::new("marketing", "", "push"));
-        fx.notifier.notify(DEFAULT_TENANT, to_alice(&MOBILE_PROMO, "ad-3")).await.unwrap();
+        register(&fx, "alice", "fcm-token-1").await;
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&MOBILE_READY, "ready-2")).await.unwrap();
         run_jobs(&fx.app).await;
         assert_eq!(fx.mobile_push.count(), 1);
-        assert_eq!(fx.mobile_push.sent.lock().unwrap()[0].1.body, "App sale 30%");
+        assert_eq!(fx.mobile_push.sent.lock().unwrap()[0].1.body, "Order DH001 ready");
+        assert_eq!(statuses(&fx.app, "ready-2").await["mobile_push"].0, "sent");
     })
     .await
     .unwrap();

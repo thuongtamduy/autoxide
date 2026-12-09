@@ -10,7 +10,9 @@
 - **Date:** 2026-12-04, the `develop` branch of the `0.x` series before `1.0.0-rc.1` (first version 2026-11-26)
 - **Updated:** 2026-12-04 — six Medium rows now have controls and are Low: branch-scoped outbound webhooks,
   revocation re-checked by automations, event streams re-checked every 10 s, every write of a sync batch counted,
-  keyed and purged limiter tables, `AUTOXIDE_SECRET_KEY` required in production
+  keyed and purged limiter tables, `AUTOXIDE_SECRET_KEY` required in production; 2026-12-09 — the business modules
+  and provider connectors were removed from the core: their rows (ledger chain, payment and carrier callbacks, AI
+  features, public content) are gone, and the core no longer calls any AI provider (B8)
 - **Roadmap item:** step 71, G13 ([`docs/ROADMAP.md`](ROADMAP.md))
 - **Builds on:** the [November 2026 review](security/review-2026-11.md) (code review and black-box test) and the
   [November 2026 security and performance test](security/pentest-2026-11/README.md) (29,566 cases on both databases)
@@ -61,8 +63,7 @@ Findings of the earlier rounds keep their IDs: `H-`, `M-`, `L-`, `I-`, `P-` (rev
 ## Scope and assumptions
 
 **In scope:** the core as released from this repository — the `autoxide` binary, the kernel (`crates/kernel`), the
-host layer (`crates/host`: logs, metrics, traces), the official modules in `modules/` (on by default) and the
-experimental ones (off by default, see [`docs/MODULES.md`](MODULES.md)), the CLI, and the deployment files
+host layer (`crates/host`: logs, metrics, traces), the foundation modules in `modules/` (see [`docs/MODULES.md`](MODULES.md)), the CLI, and the deployment files
 (`Dockerfile`, `compose*.yml`, `deploy/`).
 
 **Deployment model.** Autoxide is self-hosted: whoever installs it (the **operator**) runs the binary or the container,
@@ -74,8 +75,8 @@ run by the project.
 - **The operator is trusted.** Anyone with a shell on the server, its environment, the database or the backups can
   do everything; the controls below protect tenants from each other and from outsiders, not from the operator.
   Someone who can **write to the database is not always the operator**, though: leaked database credentials, a
-  compromised replica or an injection elsewhere give that power to an outsider. The tamper-evidence rows (audit and
-  ledger chains, sealed secrets) are about that attacker.
+  compromised replica or an injection elsewhere give that power to an outsider. The tamper-evidence rows (audit
+  chain, sealed secrets) are about that attacker.
 - **TLS is terminated** by a reverse proxy or load balancer in front of the server; the server itself speaks HTTP
   ([`docs/DEPLOY.md`](DEPLOY.md), "Put it on the internet"). `AUTOXIDE_HTTP_CLIENT_IP_HEADER` /
   `AUTOXIDE_HTTP_TRUSTED_PROXIES` are set only when such a proxy exists (`kernel/config/http.rs`).
@@ -97,14 +98,13 @@ run by the project.
 | Asset | Where it lives | Why it matters | Boundaries |
 | ----- | -------------- | -------------- | ---------- |
 | Tenant data | every tenant-level table, keyed by `tenant_id` (and `org_id` for branch data); tenant files under a tenant prefix in the file store | The product promise: a tenant never sees another tenant's data, a branch never sees another branch's | B1, B2, B4, B6 |
-| Personal data | accounts (`auth`), customers, orders, bookings, support, conversations, forms, newsletter, compliance (eKYC) | Vietnamese personal data law; export and deletion on request ([`docs/COMPLIANCE.md`](COMPLIANCE.md)) | B3, B4, B6, B8 |
+| Personal data | accounts and identities (`auth`), notification addresses and inboxes (`notifications`), files (`files`), audit entries (`audit`); and whatever personal data your own modules keep | Vietnamese personal data law; export and deletion on request (`GET /api/v1/auth/me/export`, `DELETE /api/v1/auth/me`) | B3, B4, B6 |
 | Secrets and keys | `AUTOXIDE_SECRET_KEY` (master key), `AUTOXIDE_AUTH_TOKEN_SECRET`, sealed per-tenant provider secrets, the key store `AUTOXIDE_KEY_STORE` (tenant keys), `kernel_data_keys` (audit chain keys) | Whoever holds them can forge tokens or open sealed values | B3, B6, B9 |
 | Credentials | passwords (Argon2id), TOTP secrets, passkeys, refresh tokens, API keys `axk1_…`, OAuth tokens `axo1_`/`axr1_`, SCIM tokens, one-time tokens (reset, sign-in link, invitation) | Account takeover | B1, B2, B3 |
 | Permission model | roles, memberships with conditions, delegations, support grants, record shares, API key scopes, OAuth grants | Elevation of privilege | B3 |
 | Audit log | `modules/audit` (keyed hash chain, signed checkpoints outside the database) | Repudiation; evidence after an incident | B3, B6 |
-| Money records | `ledger` (append-only entries, hash chain), payments, refunds, stored value; the money itself is held by licensed partners, never by the core | Fraud, mis-settlement | B5, B7 |
 | Availability | HTTP server, job queue, outbox, database write connection | Every tenant on a server shares them | B1, B2, B6 |
-| Provider and AI budgets | SMS sends, AI tokens, outbound calls paid by the tenant or operator | Cost abuse | B7, B8 |
+| Provider budgets | SMS and push sends, outbound calls paid by the tenant or operator | Cost abuse | B7 |
 
 ## Actors
 
@@ -119,7 +119,7 @@ run by the project.
 | SCIM client | SCIM token bound to its creator's rights | provisioning within its creator's reach |
 | Platform staff | account of the platform tenant with `kernel.tenants.*` permissions | operating tenants; entering a tenant only by a time-limited support grant |
 | Parent tenant | delegation | working in a descendant tenant, at a node, with a role's permissions |
-| Provider | per-tenant webhook URL + provider signature | reporting payments, bank credits, shipment status |
+| Provider | per-tenant webhook URL + provider signature, to a connector of yours | reporting payments, bank credits, shipment status |
 | Operator | shell on the server, environment, database, CLI | everything (out of scope) |
 | External module author | code compiled into the binary | everything the process can do (see B5) |
 
@@ -129,7 +129,7 @@ run by the project.
 flowchart TB
   subgraph Internet["Untrusted: internet"]
     C["Browsers, apps,<br/>AI agents, SDKs"]
-    P["Providers' callbacks<br/>(payment, bank feed, carrier)"]
+    P["Providers' callbacks<br/>(to connectors of yours)"]
   end
   RP["Reverse proxy<br/>(TLS, operator's)"]
   subgraph Server["Autoxide process"]
@@ -145,8 +145,8 @@ flowchart TB
     KS[("Key store,<br/>audit checkpoints")]
   end
   subgraph Out["Third parties chosen by tenant or operator"]
-    X["B7 payments, bank, carrier, SMS,<br/>e-invoice, mail, outbound webhooks,<br/>OIDC, web push"]
-    AI["B8 AI providers"]
+    X["B7 mail, outbound webhooks,<br/>OIDC, push, SMS,<br/>providers of your modules"]
+    AI["B8 AI providers<br/>(none: the core calls no model)"]
   end
   OP["B9 operator:<br/>CLI, environment"]
   C -->|HTTPS| RP
@@ -177,9 +177,9 @@ share one process and, by default, one database.
 | B3 | caller → identity and permissions | credentials, sessions, keys, grants, step-up, support access |
 | B4 | tenant → tenant, branch → branch | tenant resolution, scoped queries, placements, moves, sandboxes, exports |
 | B5 | module → kernel, module → module | traits, events, tables, external modules compiled in |
-| B6 | core → database and file store | queries, migrations, backups, audit and ledger chains, keys at rest |
+| B6 | core → database and file store | queries, migrations, backups, audit chain, keys at rest |
 | B7 | core ↔ providers | inbound callbacks, outbound calls to addresses chosen by users |
-| B8 | core → AI providers | prompts with tenant content, model output |
+| B8 | core → AI providers | none: the core calls no AI provider |
 | B9 | operator → server | CLI commands, environment, key store, telemetry |
 
 ---
@@ -189,14 +189,13 @@ share one process and, by default, one database.
 **Assets:** availability of the API; the mapping request → tenant; credentials in transit; tenant data in responses;
 browser sessions of tenants' websites.
 
-**Entry points:** every REST route under `/api/v1/` (`docs/openapi.json`: 1,368 operations, 185 of them public);
+**Entry points:** every REST route under `/api/v1/` (`docs/openapi.json`: 383 operations, 41 of them public);
 `/api/v1/openapi.json`, `/api/v1/openapi/{file}`, `/api/docs` (opt-in), `/llms.txt`, `/llms-full.txt`,
 `/.well-known/api-catalog`, `/`; `/health/*`; `/metrics` (`AUTOXIDE_HTTP_METRICS`, optionally on its own port with
 `AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE) and `/api/v1/kernel/events/ws`
 (WebSocket); uploads through the server or straight to S3; `POST /api/v1/kernel/sync/batch` (offline sync); public
-forms with anti-spam; anonymous writes such as `POST /api/v1/analytics/public/events`; self-service tenant sign-up
-`POST /api/v1/plans/signups` (+ `/confirm`, off unless `AUTOXIDE_PLANS_SIGNUP` is set); signed-link downloads (form
-exports, catalog downloads, media content, public payment pages by token); `GET /api/v1/kernel/domains/allowed`; SCIM
+reads (administrative units, a website's profile and stores, the tenant's wording); the anti-spam service for public
+forms of your modules; signed-link downloads (list exports, tenant data exports); `GET /api/v1/kernel/domains/allowed`; SCIM
 routes (public in OpenAPI, authenticated by SCIM token); inbound provider webhooks (B7); headers
 `Host`, `Origin`, `Autoxide-Tenant`, `Authorization`, `Idempotency-Key`, `If-Match`, `traceparent`, the
 client-address header.
@@ -217,16 +216,14 @@ client-address header.
 | S | Spoof the client address to dodge per-address limits | Address read from the configured header only, counted from the trusted proxies (`kernel/http/client.rs`); one IPv4 address or IPv6 /64 as the key (`throttle::address_key`, PT-4, gate `address-key` with multi-line and named-argument patterns) | Carrier-grade NAT puts many people behind one address (shared limits) | Low |
 | T | Cross-site requests from a browser page | CORS: allow-list `AUTOXIDE_HTTP_CORS_ORIGINS`, or `https://<verified domain>` of the same tenant only (`kernel/http/cors.rs`); credentials are bearer headers, not cookies | `*` is a documented misconfiguration and logs a warning (L-5) | Low |
 | T | Replayed or doubled writes (retries, agents) | `Idempotency-Key` stored per caller and request; other body → 422; in flight → 409 (`kernel/security/idempotency.rs`, `kernel/http/idempotency.rs`, `modules/idempotency`: 24 h, hourly cleanup); optimistic concurrency with `If-Match` | None known | Low |
-| T | Injection through query parameters, cursors, sort keys, bodies | Query builder with bound values (`kernel/data/db/`); cursors carry values, the server chooses the column; `ValidJson<T>` + service validation; NUL in URL refused (`kernel/http/mod.rs`); rich text is a ProseMirror JSON allow-list with no HTML stored ([`docs/CONTENT.md`](CONTENT.md)) | 8,061 INPUT cases per database passed (2026-11 test); hand-written SQL: see B6 | Low |
-| T | Upload a file that a browser then runs (stored XSS through files) | Uploads streamed under the per-route body limit (`kernel/http/upload.rs`); direct-to-S3 links sign size, type and SHA-256 and the object is re-read on confirm (`kernel/data/upload.rs`); storage keys are generated by the server and carry the tenant prefix `tenants/<id>/`, `..` and absolute paths refused (`kernel/contracts/storage.rs`); `media` detects the real type from magic bytes and markup; files served with `nosniff` and CSP `sandbox` | `files` keeps the type the client declared; an inline HTML or SVG download relies on `nosniff` + CSP `sandbox` only. The platform tenant has an **empty** prefix (`kernel/data/tenancy.rs` `storage_prefix`), so its files share the root with other tenants' `tenants/…` and with scheduled backups under `kernel/backups/`; isolation relies on keys never being chosen by a user (none found) | Low |
+| T | Injection through query parameters, cursors, sort keys, bodies | Query builder with bound values (`kernel/data/db/`); cursors carry values, the server chooses the column; `ValidJson<T>` + service validation; NUL in URL refused (`kernel/http/mod.rs`) | 8,061 INPUT cases per database passed (2026-11 test); hand-written SQL: see B6 | Low |
+| T | Upload a file that a browser then runs (stored XSS through files) | Uploads streamed under the per-route body limit (`kernel/http/upload.rs`); direct-to-S3 links sign size, type and SHA-256 and the object is re-read on confirm (`kernel/data/upload.rs`); storage keys are generated by the server and carry the tenant prefix `tenants/<id>/`, `..` and absolute paths refused (`kernel/contracts/storage.rs`); files served with `nosniff` and CSP `sandbox` | `files` keeps the type the client declared; an inline HTML or SVG download relies on `nosniff` + CSP `sandbox` only. The platform tenant has an **empty** prefix (`kernel/data/tenancy.rs` `storage_prefix`), so its files share the root with other tenants' `tenants/…` and with scheduled backups under `kernel/backups/`; isolation relies on keys never being chosen by a user (none found) | Low |
 | R | A caller denies having made a request | Request id on every response; per-tenant request log with user, API key, actor kind, route template, status, `Idempotency-Key` (`kernel/ops/request_log.rs`); audit chain of every change (B6) | The request log is best effort: rows dropped when its queue is full, successful reads not logged on SQLite tenants by default, 14-day retention; public requests are not logged; an offline sync batch is one row (the audit chain still has each change) | Low |
 | I | Error bodies, headers or logs leak internals or secrets | RFC 9457 `Problem` with stable `code`, no stack or SQL text; logs record the route template, never the raw path, query or body (`kernel/http/log.rs`); security headers on every response incl. CSP `default-src 'none'; sandbox` (`kernel/http/security_headers.rs`) | `/metrics` has no authentication; on a public port it is a documented misconfiguration (warning at start; `AUTOXIDE_HTTP_METRICS_ADDRESS` moves it to its own port, which the operator must keep private) | Low |
 | I | Learn which records or fields exist without permission | Shared permission gate reads `x-permissions` and answers 403 before body parsing, `If-Match` and lookups (`kernel/http/permission_gate.rs`, PT-13/14) | Endpoints with `x-permissions: []` (any signed-in caller) still validate first | Low |
-| I | Read drafts or private data through public routes | Public lists, search, feed, sitemap, taxonomy and slug filter on published state (PT-11 fixed); preview tokens are HMAC-signed and compared in constant time (`modules/content/src/publishing/preview.rs`) | None known | Low |
 | D | Large or deep bodies, compression bombs | Body limit per route (`kernel/http/body_limit.rs`); request bodies with `Content-Encoding` are not inflated; JSON depth handled by the parser (2026-11 DOS group) | None known | Low |
 | D | Slow or idle connections | Header read timeout 30 s, idle connections closed, `AUTOXIDE_HTTP_MAX_CONNECTIONS` (M-5, L-10; `kernel/http/server.rs`) | Volumetric DoS is out of scope | Low |
 | D | Request floods by one client, one key or one tenant | GCRA per client address (`kernel/http/rate_limit.rs`) and per API key; per tenant (`kernel/http/tenant_rate_limit.rs`) **only when** `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` or the plan's `kernel.api_rate_per_minute` sets a level (off by default; platform staff and support access never counted); with several servers, the per-address limit is counted in each process | An offline sync batch counts as one request plus one per write against all three limits (the writes run through a sub-router with the per-address layer, re-authenticate, and pass the module routes' per-tenant layer, like GraphQL fields: `kernel/http/sync.rs`, `kernel/http/inner_call.rs`); a write over a limit answers `429` in its result and is not run. Per-address counting stays per process | Low |
-| D | Expensive public search | Concurrency cap per process, per-address limit, time limit (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_*`); inverted index table `content_published_words` on both databases (PT-15 fixed) | None known | Low |
 | D | Flood the domain lookup with random `Host` values | The per-`Host` cache was removed; lookups use the verified-domain snapshot shared with CORS (`kernel/data/tenancy/registry.rs`, `verified_domains.rs`) | Above about 100,000 verified domains, a `Host` outside the snapshot queries the database each time | Low |
 | D | Proof-of-work and anti-spam cost on public forms | Honeypot, signed form token, single-use nonce, limits by hashed address; ALTCHA work on a blocking thread (`kernel/security/antispam/`) | None known | Low |
 | E | Call an endpoint without the right permission | `Principal::require` in every handler (rule 7) plus the shared `x-permissions` gate; 2,691 PERM cases per database passed | None known | Low |
@@ -307,7 +304,6 @@ invitations, OIDC, SCIM, API keys, roles, delegations, support grants and reques
 | D | Outbox / job poll load | Idle passes cost one `EXISTS` per database; graceful stop between batches (PT-17) | None known | Low |
 | T | Jobs or events processed twice or by two workers | Jobs claimed with `SKIP LOCKED` (PostgreSQL) or one atomic statement (SQLite) behind the `Claim` trait (`kernel/job/claim.rs`); events written in the business transaction and claimed with a conditional update (`kernel/event/outbox.rs`, `dispatcher.rs`); subscribers tolerate redelivery | Multi-server CI test is a separate G13 item | Low |
 | E | A narrow principal reaches admin actions | Permissions `<module>.<action>`, scopes per organization unit, membership conditions (IP range, time window) checked on every request, `Principal::only` and `bounded_by` for automations (scope snapshot) (`kernel/security/access/bound.rs`) | Paths without a request (jobs, `principal_of`, inviter, SCIM owner) treat conditions as met; support access does not follow conditions | Low |
-| E | Automations keep running after the credential that created them is revoked | `auth.access_revoked`, `auth.api_key_revoked` and `auth.oauth_revoked` are never given up on (`kernel/event/deliveries.rs` `NEVER_GIVE_UP`); revocation pauses rules (`modules/automations/src/runner/triggers.rs`); every time a rule's rights are built (run, metric reading, dry run) the runner asks `Authenticator::credential_active` and pauses the rule (`credential_revoked`) when the key or grant was revoked (`modules/automations/src/service/mod.rs`, `runner/mod.rs`) | A credential that merely expired keeps what it set up running, bounded by the rights snapshotted then (a decision, see `docs/DECISIONS.md`) | Low |
 | E | Re-sent approved agent commands run wider than approved | Agent commands that need approval are snapshotted at request time | Re-sending an approved command does not compare the agent's current scope with the snapshot (a key widened within 24 h runs "everything I can see" wider) (G4 residual) | Low |
 | E | Money or destructive actions with a stolen but old session | Step-up: `destructive` / `money` permissions only within `AUTOXIDE_AUTH_STEP_UP_MINUTES` of a sign-in or `POST /me/reauth`; tenant may require a second factor (`acr`, RFC 9470) (`modules/auth/src/step_up.rs`) | API keys are exempt (approval path instead) | Low |
 | E | Platform staff read a tenant without consent | Entering a tenant needs a time-limited support grant with a reason; per tenant `per_request` (default: the tenant approves each request), `standing` or `disabled` (`modules/auth/src/support/policy.rs`); `read` grants keep only `risk = read` permissions | `legal_request` grants (see R row) | Low |
@@ -341,7 +337,7 @@ tenant; sandboxes (`kernel/data/tenancy/sandbox*`); tenant exports (`kernel/data
 | I | Placement credentials disclosed | Connection URLs and own-storage settings sealed, bound to the placement id (`kernel/data/tenancy/registry.rs`) | None known | Low |
 | I | Data leaves the agreed country | Per-tenant residency; moves to a placement in another or unknown country are refused (`kernel/data/tenancy/residency.rs`) | The country of a placement is declared by the operator, not measured | Low |
 | I | A sandbox copies personal data | A sandbox copies configuration and, if asked, up to `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` products (at most 1,000), stays on the source tenant's placement and expires (`kernel/data/tenancy/sandbox.rs`, `sandbox/service.rs`) | Completeness of "configuration and products only" per module **(to verify)** | Low |
-| T | Sandbox records pushed back into the real tenant bypass checks | Promotion needs `kernel.sandboxes.manage` (`kernel/data/tenancy/sandbox/promote.rs`); each module's adapter writes through its own service, which re-validates (e.g. `modules/content/src/sandbox.rs`) | That every adapter re-checks permissions and invariants **(to verify)** | Low |
+| T | Sandbox records pushed back into the real tenant bypass checks | Promotion needs `kernel.sandboxes.manage` (`kernel/data/tenancy/sandbox/promote.rs`); each module's adapter writes through its own service, which re-validates (e.g. `modules/auth/src/sandbox.rs`) | That every adapter re-checks permissions and invariants **(to verify)** | Low |
 | S | A real tenant receives a sandbox's fake partner result (payment paid, eKYC verified) | Every partner contract is wrapped by the kernel (`kernel/data/tenancy/sandbox/partners.rs`); the wrapper decides by the tenant in the tenant registry, never by the shape of a reference | None known | Low |
 | I | Tenant export leaks secrets or other tenants' data | Export omits the job queue, outbox and secret columns; download needs a signed-in request or a 24-hour signed link; platform staff only through a valid support grant (`kernel/data/tenancy/exports.rs`) | Every sealed value (`sealed:` marker) is written as `null` whatever its column is called; one-way hashes are still left out **by column name** (`_hash`, `_token`, `secret`, `sealed`, `password` in `kernel/data/transfer.rs`), so a hash column named otherwise is exported | Low |
 | D | Too many open pools | At most `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pools, least recently used dropped (`kernel/data/tenancy/registry.rs`) | None known | Low |
@@ -371,17 +367,17 @@ tenant; sandboxes (`kernel/data/tenancy/sandbox*`); tenant exports (`kernel/data
 | ------ | ------ | ---------------- | ------------- | ----- |
 | S | A module pretends to be another to publish events or provide a trait | Event names carry the module prefix and are declared through `Manifest::events`; traits are registered once at start (`kernel/module/registry/`) | Inside one process this is a code-review matter, not a runtime boundary | Low |
 | T | A module writes another module's tables | Table-name prefix per module, the ownership test of the testkit, boundary rules of `cargo xtask check` | Not enforced for external modules unless their author runs `cargo autoxide check` | Low |
-| T | Business invariants broken by races (overselling, double use of a coupon, double settlement) | Atomic bounded updates and conditional claims (review "Money"; M-2); concurrency tests on both databases | Very large prices or weights saturate instead of being refused in some paths (`catalog`, `promotions`; after 1.0) | Low |
+| T | Business invariants broken by races (overselling, double use of a coupon, double settlement) | Atomic bounded updates and conditional claims (review "Money"; M-2); concurrency tests on both databases | Business modules are yours: each must use the same patterns and test them on both databases | Low |
 | T | Event payloads trusted blindly by a subscriber | Subscribers re-read state from their own tables or the publisher's trait; must tolerate redelivery | None known | Low |
 | R | Changes made through a module are not traceable | `audit` subscribes to every event and appends to a keyed hash chain (`modules/audit/`) | None known | Low |
 | I | Personal data left behind after an account is deleted or exported partially | Modules register their personal data for export and deletion (`PersonalData`, M-7; `kernel/module/contribute.rs`); `privacy.user_deleted` is never given up on | Each new module must register; no gate checks it **(to verify)** | Low |
 | D | A turned-off module still reachable | A module turned off serves no routes, tools, jobs or events (`kernel/module/`, [`docs/MODULES.md`](MODULES.md)) | None known | Low |
-| E | Experimental modules weaken the core | Off by default; an official module never depends on an experimental one ([`docs/MODULES.md`](MODULES.md)) | Experimental modules got the same automated tests but less review | Low |
+| E | Experimental modules weaken the core | Off by default; an official module never depends on an experimental one ([`docs/MODULES.md`](MODULES.md)); no module shipped with the core is experimental | Experimental modules of your own get less review than the core | Low |
 | E | An external module bypasses the kernel's checks | None at runtime: Rust has no in-process sandbox. The [module guide](MODULE_GUIDE.md) asks authors to use `Principal`, `tenant.db()` and the `api` contracts | Installers must review external modules like any dependency | Low (operator's choice) |
 
 ## B6. Core ↔ database and file storage
 
-**Assets:** all data at rest; schema integrity; backups; the migration history; the audit and ledger chains; keys
+**Assets:** all data at rest; schema integrity; backups; the migration history; the audit chain; keys
 and sealed secrets at rest.
 
 **Entry points:** the server's connections (read pool and write connection per database); the file store (local
@@ -399,7 +395,6 @@ scheduled backups to the file store; the tenant export job.
 | T | SQL injection through hand-written statements | `db.sql` with named, bound parameters (`kernel/data/db/sql.rs`); raw SQL only where measured, with a reason in [`docs/DECISIONS.md`](DECISIONS.md); `cargo xtask check` counts the uses | The parameter renderer also replaces `:name` inside string literals (wrong query, not injection) | Low |
 | T | Two processes migrate at once | Migration lock: PostgreSQL advisory lock, operating-system file lock for SQLite (`kernel/data/migration/lock.rs`); released migrations are never edited | None known | Low |
 | T | Undetected edits to audit rows | Hash chain; every new row and every chain head is an HMAC under a per-tenant chain key in `kernel_data_keys`, wrapped with the installation key from `AUTOXIDE_SECRET_KEY` (`modules/audit/src/chain.rs`, `kernel/security/keys/`); signed Ed25519 checkpoints every 15 minutes outside the database when `AUTOXIDE_AUDIT_ANCHOR_DIR` is set (`modules/audit/src/anchor.rs`); `autoxide doctor` and `autoxide task audit.verify_anchors` compare | Without checkpoints (off by default) a writer of the database can put back an older signed head and drop the entries after it, or restore an older consistent copy. With them: **the `audit.anchor` schedule lives in the same database, so a writer can block the job, cut the chain back to the last checkpoint and unblock it without a trace** if the block lasts less than the 45 minutes after which `doctor` reports entries without a checkpoint (24 hours while a tenant moves; no signed heartbeat yet); the public key is inside the checkpoint, so outsiders cannot pin it; with `AUTOXIDE_SECRET_KEY` unset (development servers only: it is required in production), whoever reads the database can compute the chain key (`doctor` warns) | Medium |
-| T | Ledger entries edited outside the module | Append-only entries, reversals instead of edits, hash chain sealed every 10 s (`modules/ledger/src/chain.rs`) | **The ledger chain is plain SHA-256, without a key and without checkpoints outside: a writer of the database who is not the operator (see Scope) can edit entries and recompute the chain undetected** | Medium |
 | T | A sealed secret swapped in the database | AES-256-GCM bound to purpose, tenant and row (`kernel/security/seal.rs`) | A value without the `sealed:` prefix is refused; placement URLs (`kernel/data/tenancy/registry.rs`) still accept a plaintext URL written by hand into the control-plane table | Low |
 | R | Operator actions on the database are not recorded | Out of scope (operator is trusted) | — | Low |
 | I | Secrets at rest readable from a database dump | TOTP secrets, webhook secrets, provider keys and placement URLs sealed (`kernel/security/seal.rs`), rotation with `autoxide secrets reseal`; tenant keys in a key store outside the database (`AUTOXIDE_KEY_STORE`, `kernel/security/keys/`); erasing a tenant destroys its key | `AUTOXIDE_SECRET_KEY` is required in production (an `https://` public URL) and in `multi` mode: the server refuses to start without it (`kernel/ops/builtin.rs`). A development server may run without it, the master key then in the database and its backups (`doctor` warns) | Low |
@@ -410,82 +405,53 @@ scheduled backups to the file store; the tenant export job.
 
 ## B7. Core ↔ external providers
 
-**Assets:** money flows (payments, refunds, bank credits — the core never holds buyers' money); shipment state; tax
-invoices; per-tenant provider credentials; outbound webhook secrets; the server's network position (SSRF).
+**Assets:** per-tenant provider credentials; outbound webhook secrets; the server's network position (SSRF); and, in
+modules of yours, money flows (the core never holds buyers' money), shipment state and tax invoices.
 
 **Entry points:**
 
-- **Inbound:** `/api/v1/ledger/webhooks/{provider}/{hook}`, `/api/v1/ledger/bank-feeds/{provider}/{hook}`,
-  `/api/v1/shipping/webhooks/{carrier_code}/{hook}/{token}`, and the older forms without `{hook}`
-  (`/ledger/webhooks/{provider}`, `/ledger/bank-feeds/{provider}`, `/shipping/webhooks/{carrier_code}/{token}`);
-  `POST /api/v1/compliance/kyc/callbacks/{provider}`; `POST /api/v1/plans/store/notifications/{store}` (App Store /
-  Google Play, verified by a `StorePurchases` implementation — only a test fake ships); `POST
-  /api/v1/conversations/voice/webhooks/{provider}/{line_token}` (experimental); MoMo IPN, SePay bank feed, GHN status
-  callbacks (`modules/momo`, `modules/sepay`, `modules/ghn`). Bodies arrive as `RawBody` under the route's body limit
-  (`kernel/http/raw_body.rs`).
-- **Outbound:** payment, carrier, SMS (`modules/esms`), e-invoice (`modules/einvoice_sepay`), mail (`modules/mail`,
-  tenant SMTP), outbound webhooks (`modules/webhooks`, Standard Webhooks signatures), OIDC discovery, OAuth client
-  metadata documents, web push (`WebPushSender` contract).
+- **Inbound:** the core ships no provider connector, so no inbound provider route. The kernel gives modules of yours
+  the pieces to receive callbacks (`kernel/contracts/provider.rs`: per-tenant webhook addresses, signature helpers;
+  bodies as `RawBody` under the route's body limit, `kernel/http/raw_body.rs`).
+- **Outbound:** mail (`modules/mail`, tenant SMTP), outbound webhooks (`modules/webhooks`, Standard Webhooks
+  signatures), OIDC discovery, OAuth client metadata documents, web push and mobile push (`WebPushSender`,
+  `MobilePushSender` contracts), SMS and ZNS (`SmsSender`, `ZnsSender`), and the providers of your modules.
 - **Addresses chosen by users:** webhook targets, OIDC issuers, SMTP hosts, push subscription endpoints, OAuth client
-  ids, payment and KYC `return_url`.
+  ids, and `return_url`s of outside flows in your modules.
 
 **Trust assumptions:**
 
 - Every provider account belongs to a tenant and is configured by that tenant; the server never falls back to
   another tenant's account (`kernel/contracts/provider.rs`).
-- The five provider connectors in this repository are **experimental**: written from public documentation, not yet
-  run against the live services (header of each connector's `lib.rs`).
+- The core ships no connector for payments, bank feeds, carriers, SMS, e-invoices or identity checks; a connector of
+  yours follows [`docs/guides/provider-adapters.md`](guides/provider-adapters.md).
 
 | STRIDE | Threat | Existing control | Residual risk | Level |
 | ------ | ------ | ---------------- | ------------- | ----- |
-| S | Forged payment, bank, carrier or KYC callbacks | Tenant found first from an unguessable per-tenant identifier in the URL, then the provider signature is checked with that tenant's secret, in constant time (`kernel/contracts/provider.rs`, `modules/momo/src/gateway.rs`, `modules/sepay/src/feed.rs`) | The older routes without `{hook}` take the tenant from `Host` or `Autoxide-Tenant` (`modules/ledger/src/http_payments.rs`); the signature is still checked with that tenant's secret. The KYC callback is verified with the server's provider credential, not a per-tenant secret, and stored in the tenant named by `Host` or header (`modules/compliance/src/kyc.rs`); the job re-asks the provider about the session and looks the attempt up by its globally unique reference inside that tenant only, so a replay into another tenant matches nothing there (checked 05/12). Real provider signatures were not tested (fakes only) | Low |
-| S | A callback from one seller's carrier account updates another seller's shipment | Updates only match shipments booked through the receiving carrier account (H-1, `modules/shipping/src/webhooks.rs`) | None known | Low |
-| T | Replayed callbacks | Stored before processing with a unique key and processed by a job: payments by (tenant, provider, provider event id) (`modules/ledger/src/payments.rs`), bank credits by (tenant, provider, transaction id) (`modules/ledger/src/bank.rs`), shipments by `event_key` and the status transition table (`modules/shipping/src/webhooks.rs`) | Signatures do not bind a time, so an old callback with a new event id would be accepted if the provider ever signed one; per-connector review of each provider's id **(to verify)** | Low |
-| T | Amount, currency or account mismatch settles a payment | Amount and currency checked against the stored payment; bank credit must reach the payment's bank account (M-1); reconciliation item claimed before settlement (M-2); refunds bounded by amount captured (L-6); refund provider must match (I-1) | Foreign-currency payment after reconciliation goes to dead letter without an operator guide (P17) | Low |
-| R | Disputes about what a provider said | Raw callbacks kept in the gateway event tables; provider calls logged without secrets, with metrics; ledger entries append-only | Ledger chain is unkeyed (B6) | Low |
+| S | Forged provider callbacks | The kernel finds the tenant first from an unguessable per-tenant identifier in the URL (`ProviderAccounts::resolve_webhook`), and gives helpers to check the provider signature with that tenant's secret, in constant time (`kernel/contracts/provider.rs`) | Each connector of yours must use them; no connector ships with the core | Low |
+| T | Replayed callbacks | A module stores each callback before processing with a unique key (tenant, provider, provider event id) and processes it by a job; outbound webhooks carry a unique id per delivery | Signatures do not bind a time, so an old callback with a new event id would be accepted if the provider ever signed one; per-connector review **(to verify)** | Low |
 | I | Provider secrets leak | Secret settings sealed per tenant and row, write-only through the settings API (`kernel/contracts/provider.rs`) | None known | Low |
-| I | Open redirect after payment or identity check | Payment and KYC `return_url` must be `https://` on a verified domain of the tenant or a listed origin (P-5, L-11; `kernel/data/tenancy/return_url.rs`, `ledger.return_url_not_allowed`, `compliance.return_url_not_allowed`) | None known: a refused `return_url` stops the checkout with 422 before any order is created (`orders.return_url_not_allowed` / `orders.return_url_invalid`) | Low |
+| I | Open redirect after an outside flow (payment, identity check) | The kernel checks a `return_url`: `https://` on a verified domain of the tenant or a listed origin (P-5, L-11; `kernel/data/tenancy/return_url.rs`) | Each module of yours that takes a `return_url` must use it | Low |
 | I | SSRF: the server calls internal addresses | Shared filter `kernel/security/net.rs`: non-public IPs refused at save; names resolved through `PublicOnly` at connect time (DNS rebinding), redirects off, system proxy ignored (L-4); used by outbound webhooks, mail transport, OIDC, OAuth client metadata, providers; non-HTTP protocols resolve once and connect to that IP | 65 SSRF cases per database: nothing reached the local listener | Low |
 | I | Web push to internal addresses | Push subscriptions accept public hosts only; the `WebPushSender` contract requires public-IP connections (PT-10, `kernel/contracts/push.rs`) | No real web push sender ships in this repository | Low |
 | D | Outbound calls hang or return huge bodies | `http_client` with timeout and no redirects; response bodies capped by `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` (I-2); webhook bodies capped per route | None known | Low |
-| D | SMS cost abuse (each SMS paid by the shop) | Per-number, per-client-block and per-hour limits (P-2, PT-4) | None known | Low |
+| D | SMS cost abuse (each SMS paid by the tenant) | At most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` notifications per recipient and hour; the core sends no sign-in code by SMS itself (`auth` needs a code service from a module of yours) | A module of yours that sends codes must limit them per number and per client | Low |
 | E | Provider calls inside a write transaction lock the database | Rule: no network call inside a write transaction (CLAUDE.md "Luật dữ liệu") | Enforced by review, not by a gate | Low |
 | E | Outbound webhooks leak events the receiver's owner may not see | Creating a webhook requires the event's stream permission at the endpoint's unit; a unit's endpoint receives only that branch's events while its owner may see them; payloads signed (`modules/webhooks/src/signature.rs`) | See B4 | Low |
 
 ## B8. Core ↔ AI providers
 
-**Assets:** tenant content sent to a model; the operator's or tenant's model budget; integrity of what gets
-published; the instructions given to the model.
-
-**Entry points:** features that call `TextModel` or `Embedder` (`kernel/contracts/ai.rs`, published by `modules/ai`):
-SEO and alt-text suggestions (`media`, `content`), translations, product drafts from text or images (`catalog`),
-support reply drafts (`modules/support/src/ai.rs`), review summaries (`modules/orders/src/reviews.rs`), conversation
-drafts, plain-language list filters (`kernel/ops/filter_parse.rs`), search by meaning. AI agents as API clients are
-covered by B1–B3.
-
-**Trust assumptions:**
-
-- AI is off until the operator configures a provider ([`docs/AI.md`](AI.md)).
-- Model output is untrusted data: it must match a JSON Schema and only becomes a **suggestion or draft**; a person
-  (or an agent with the publish permission) decides.
-- Rules for the model are in `instructions`; user data is only in `input`.
-
-| STRIDE | Threat | Existing control | Residual risk | Level |
-| ------ | ------ | ---------------- | ------------- | ----- |
-| S | Content an attacker controls (a review, a ticket, a product text) tells the model to do something else (prompt injection) | Instructions and input separated; output must match a JSON Schema (`ai.output_invalid`); the model has no tools and no credentials; results are drafts only; a parsed list filter is validated against the filter schema and never runs a command | Injection can still bias a draft; the human reviewer is the control. AI-generated entries carry `ai_generated` and publication records `ai_reviewed` ([`docs/AI.md`](AI.md)) | Low |
-| T | A draft overwrites a human edit | Translation saves only if nobody changed the target since the request (`content.translation_conflict`) | None known | Low |
-| T | Model output carries unsafe markup or links | A draft becomes content only when saved through the normal API, which validates it like human input (rich text is a ProseMirror JSON allow-list, `javascript:` links refused); translation keeps links, images and ids from the original | Plain-text drafts (support replies, summaries) are stored as text: a client that renders them as HTML must escape them **(to verify per feature)** | Low |
-| R | Who published AI-generated text | `ai_reviewed` with person and time on publication; audit chain | None known | Low |
-| I | Sending personal or private data to a provider | Documented list of what is sent; private images only with `AUTOXIDE_MEDIA_AI_SEND_PRIVATE=true`; support history sent without email and phone; prompts, content and keys never logged ([`docs/AI.md`](AI.md)) | The provider is chosen by the operator; data processing agreements are theirs | Low |
-| D | Budget exhaustion | Daily token limit per tenant from its plan (`ai.daily_tokens`) or `AUTOXIDE_AI_DAILY_TOKEN_LIMIT`, counted in the database across servers (`modules/ai/src/usage.rs`); per-key rate limits | The check happens before a call and the usage is recorded after it, so concurrent calls can overshoot the daily limit by a few calls | Low |
-| E | An AI agent publishes or deletes beyond its role | `_own` permissions limit an agent key to entries created with the same key; no archive / delete without the permission (`content.write_own`, `content.publish_own`) | None known | Low |
+The core calls no AI provider: it has no model contract, no provider connector and no AI setting, so nothing crosses
+this boundary. "Agent-friendly" means the other direction: AI agents call the core as API and MCP clients, covered by
+B1–B3. A module of yours that calls a model adds this boundary to your own threat model: keep the rules for the model
+apart from the data it reads, treat its output as untrusted data, and let a person decide what it drafts.
 
 ## B9. Operator ↔ server
 
 **Assets:** the environment and secrets; the key store; the CLI's power over every tenant; logs, metrics and traces.
 
 **Entry points:** the `autoxide` CLI (`docs/cli.json`): `serve`, `migrate`, `backup`, `restore`, `copy`, `upgrade`,
-`rollback`, `doctor`, `healthcheck`, `config`, `task`, `demo`, `ai check`, `secrets reseal`, `keys
+`rollback`, `doctor`, `healthcheck`, `config`, `task`, `demo`, `secrets reseal`, `keys
 init|status|rotate-kek`, `tenant *` (create, provision, move, split, merge, suspend, read-only, purge-copy…),
 `placement add|storage|check|country|list`, `user create|invite|reset-mfa|remove-passkeys`, `initial-password`, `jobs
 failed|retry`; environment variables, including `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` /
@@ -514,11 +480,11 @@ The operator is trusted, so this boundary is about **mistakes** and about **what
 - Administrators doing what administrators may do inside their own tenant.
 - User interfaces and SDK consumers (separate repositories), the reverse proxy, TLS configuration, the operating
   system, the container runtime, DNS of tenants' domains.
-- Real provider accounts (payments, bank, SMS, carrier, e-invoice, identity) and AI providers; their own security.
+- Business modules and provider connectors of your own; real provider accounts; their own security.
 - External modules compiled into the binary by an installer.
 - Supply chain beyond what `cargo deny`, `gitleaks`, pinned actions and signed releases cover
   ([`docs/VERIFYING.md`](VERIFYING.md)).
-- Legal compliance as such (see [`docs/COMPLIANCE.md`](COMPLIANCE.md)); this model covers its technical controls only.
+- Legal compliance as such; this model covers technical controls only.
 
 ## Operator responsibilities
 
@@ -536,9 +502,9 @@ These controls are not in the server; several rows above count on them. [`docs/D
 | Keep `/metrics` (`AUTOXIDE_HTTP_METRICS`) and `/api/docs` off the internet (`AUTOXIDE_HTTP_METRICS_ADDRESS` on a private interface), keep CORS a list, keep rate limits on | Documented misconfigurations | B1 |
 | Keep the `AUTOXIDE_*_ALLOW_PRIVATE_NETWORKS` switches (webhooks, mail, OIDC, OAuth) off in production | Each one turns the SSRF filter off for its outbound calls | B7 |
 | Set a per-tenant limit (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` or per plan) on a shared server; with several servers use `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` | The per-tenant limit is off by default; in-memory limits multiply by the number of servers (the per-address limit is always per process) | B1 D |
-| Leave self-service sign-up (`AUTOXIDE_PLANS_SIGNUP`) off unless you sell to the public; protect `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD[_FILE]` | Anonymous visitors create tenants; the bootstrap password creates an administrator | B1, B9 |
+| Protect `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD[_FILE]` | The bootstrap password creates an administrator | B9 |
 | Review external modules like any dependency; run `cargo autoxide check` on them | There is no in-process sandbox | B5 |
-| Choose AI and messaging providers and sign their data processing agreements | Tenant content leaves the server | B7, B8 |
+| Choose messaging providers and sign their data processing agreements | Tenant content leaves the server | B7 |
 | Run several servers with the same configuration and a short `AUTOXIDE_TENANCY_CACHE_SECONDS` if suspension must take effect fast | Caches are per process | B4 |
 | Keep the operating system, container runtime and PostgreSQL patched; keep logs no longer than needed | Outside the server | — |
 
@@ -550,9 +516,8 @@ the channel in [`SECURITY.md`](../SECURITY.md).
 
 | # | Risk | Boundary | Why not Low |
 | - | ---- | -------- | ----------- |
-| 1 | Ledger hash chain has no key and no checkpoint outside the database | B6 | Money records can be rewritten by a database writer who is not the operator (leaked credentials, injection) without detection |
-| 2 | Audit checkpoints: the anchor schedule lives in the database (block, cut back, unblock within the `doctor` window leaves no trace); the public key is not pinned outside | B6 | Defeats the point of anchoring against such a database writer |
-| 3 | No field-level encryption of sensitive personal data; backups not encrypted by the server, scheduled backups in the shared file store | B6 | Protection of a stolen dump or backup rests on operator steps |
+| 1 | Audit checkpoints: the anchor schedule lives in the database (block, cut back, unblock within the `doctor` window leaves no trace); the public key is not pinned outside | B6 | Defeats the point of anchoring against such a database writer |
+| 2 | No field-level encryption of sensitive personal data; backups not encrypted by the server, scheduled backups in the shared file store | B6 | Protection of a stolen dump or backup rests on operator steps |
 
 ## How to use this for the external test
 
@@ -567,21 +532,20 @@ sandbox account you own; test only your own installation.
 1. **New surfaces since the November round:** GraphQL (permission parity with REST field by field, fan-out within the
    limits, fragments and aliases), the OAuth authorization server for MCP clients (consent, PKCE, redirect URIs,
    dynamic registration, audience binding, revocation), offline sync batches (limits, idempotency, permissions per
-   command), outbound webhooks created by branch-scoped staff, self-service tenant sign-up when turned on, the
+   command), outbound webhooks created by branch-scoped staff, the
    structural tenant filter of `tenant.db()` and its escape hatches (`db.sql`, `all_tenants`).
-2. **What the earlier rounds did not cover:** passkeys and OIDC end to end in a browser; payment, bank-feed and carrier
-   callbacks with real provider signatures (sandbox accounts); tenant move, split and merge between databases under
-   load; tenants on their own database; file and media uploads at their size limits and with HTML / SVG content; `ai`
-   with a real model.
+2. **What the earlier rounds did not cover:** passkeys and OIDC end to end in a browser; tenant move, split and merge
+   between databases under load; tenants on their own database; file uploads at their size limits and with HTML / SVG
+   content.
 3. **Grant and scope logic (B3):** roles, membership conditions, delegations, support grants and requests, record
-   shares, SCIM, API key scope ∩ owner, OAuth grants, automations' `run_as`, step-up, approvals — any path where a
+   shares, SCIM, API key scope ∩ owner, OAuth grants, step-up, approvals — any path where a
    principal ends up with more than its creator or holder, or keeps rights after revocation.
 4. **Tenant and branch isolation (B4):** hand-written SQL and cross-tenant sweeps; MCP tools against their REST
    endpoints one by one; exports, sandboxes and moves.
 5. **Host-based tenant resolution and CORS (B1):** verified domains, `?site=`, domain changes between tenants, cache
    TTLs across several servers, suspended tenants, WebSocket `Origin`.
-6. **Money paths (B5, B7):** currency and amount checks across every payment, refund, POS, stored-value and promotion
-   path; races on both databases; callback replay.
+6. **Business invariants (B5):** races on both databases in the foundation modules (memberships, roles, idempotency,
+   refresh tokens, jobs).
 7. **Residual risks above:** confirm or refute each Medium row with a concrete case.
 8. **Each control marked (to verify)** below.
 
@@ -597,7 +561,7 @@ Controls described by the design or documentation but not traced end to end in t
 2. A sandbox copies configuration and products only, for every module; every sandbox promotion adapter re-checks
    permissions and invariants (B4).
 3. Inbound provider callbacks: that each connector's event or transaction id is the provider's own unique id (B7).
-4. AI drafts stored as plain text: that every client-facing field is documented as text, not HTML (B8).
+4. Text from people stored as plain text: that every client-facing field is documented as text, not HTML (B1).
 
 ## Keeping this document current
 

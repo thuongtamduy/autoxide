@@ -405,7 +405,7 @@ impl Module for AuthModule {
                 mfa: mfa.clone(),
             },
         ))?;
-        // Đăng nhập bằng số: `compliance` (đăng ký sau) cắm bộ mã qua `AuthExtensions`.
+        // Đăng nhập bằng số: module cung cấp bộ mã (đăng ký sau) cắm qua `AuthExtensions`.
         let phone = Arc::new(phone::PhoneSignIn::new(
             sessions.clone(),
             secrets.as_ref().clone(),

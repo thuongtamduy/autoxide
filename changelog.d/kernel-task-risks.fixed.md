@@ -1,5 +1,3 @@
-- Module `compliance`: an identity verification started in a sandbox now completes by itself with the
-  fake result, instead of staying `pending` forever.
 - Tenant data export: a failed run is retried by its job (3 attempts) and only the last failure marks it
   `failed`; cancelling again writes the `kernel.tenant_export_cancelled` event if writing it failed
   the first time, exactly once.

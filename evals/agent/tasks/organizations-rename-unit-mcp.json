@@ -1,0 +1,75 @@
+{
+  "id": "organizations-rename-unit-mcp",
+  "surface": "mcp",
+  "instruction": "Fix the typo in the name of the unit \"Ha Noi Brnach\": it should read \"Ha Noi Branch\". Change nothing else.",
+  "permissions": [
+    "organizations.units.read",
+    "organizations.units.write"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "store",
+        "name": "Store"
+      }
+    },
+    {
+      "request": "GET /api/v1/organizations/units",
+      "save": "root",
+      "select": {
+        "from": "/data",
+        "where": {
+          "unit_type": "tenant"
+        }
+      }
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "store",
+        "name": "Ha Noi Brnach",
+        "code": "HN"
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/organizations/units?type=store",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 1
+          },
+          {
+            "at": "/data",
+            "some": {
+              "name": "Ha Noi Branch",
+              "code": "HN"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "q": "Brnach"
+      }
+    },
+    {
+      "mcp": "organizations.update_unit",
+      "arguments": {
+        "id": "{{step0/result/data/0/id}}",
+        "name": "Ha Noi Branch"
+      }
+    },
+    {
+      "finish": "The unit is now named \"Ha Noi Branch\"."
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "id": "organizations-group-mcp",
+  "surface": "mcp",
+  "instruction": "Create a unit group named \"Northern stores\" and put the stores \"Store A\" and \"Store B\" in it (not \"Store C\").",
+  "permissions": [
+    "organizations.units.read",
+    "organizations.groups.manage"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "store",
+        "name": "Store"
+      }
+    },
+    {
+      "request": "GET /api/v1/organizations/units",
+      "save": "root",
+      "select": {
+        "from": "/data",
+        "where": {
+          "unit_type": "tenant"
+        }
+      }
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "store",
+        "name": "Store A"
+      },
+      "save": "a"
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "store",
+        "name": "Store B"
+      },
+      "save": "b"
+    },
+    {
+      "request": "POST /api/v1/organizations/units",
+      "body": {
+        "parent_id": "{{root/id}}",
+        "unit_type": "store",
+        "name": "Store C"
+      },
+      "save": "c"
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/organizations/groups",
+        "save": "group",
+        "select": {
+          "from": "/data",
+          "where": {
+            "name": "Northern stores"
+          }
+        }
+      },
+      {
+        "request": "GET /api/v1/organizations/groups/{{group/id}}/members",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 2
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "organizations.create_group",
+      "arguments": {
+        "name": "Northern stores"
+      }
+    },
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "q": "Store A"
+      }
+    },
+    {
+      "mcp": "organizations.list_units",
+      "arguments": {
+        "q": "Store B"
+      }
+    },
+    {
+      "mcp": "organizations.add_group_members",
+      "arguments": {
+        "id": "{{step0/result/data/id}}",
+        "org_ids": [
+          "{{step1/result/data/0/id}}",
+          "{{step2/result/data/0/id}}"
+        ]
+      }
+    },
+    {
+      "finish": "Created the group \"Northern stores\" with Store A and Store B."
+    }
+  ]
+}

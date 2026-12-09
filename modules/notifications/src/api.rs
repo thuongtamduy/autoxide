@@ -3,11 +3,10 @@
 //! notification kinds with [`Notifier::declare`] right in `Module::start`, then send with
 //! [`Notifier::notify`] from an event handler or job — NOT inside their own write transaction.
 //!
-//! Transactional and marketing messages are kept apart (Decree 91/2020/ND-CP on anti-spam messages and email;
-//! Personal Data Protection Law 91/2025/QH15 — verify against the original texts): each kind belongs to
-//! exactly one [`Category`] group; marketing messages are sent only when the `compliance` consent ledger
-//! holds a consent still in effect, within the time windows allowed by the rule `notifications.send_windows`,
-//! with an advertising label and an unsubscribe link.
+//! Each kind belongs to exactly one [`Category`] group: security messages always go out, transactional ones
+//! follow the recipient's preferences. Advertising is not a notification: this module has no consent ledger,
+//! unsubscribe link or advertising label, so a module that sends advertising needs its own channel that meets
+//! the anti-spam rules (Decree 91/2020/ND-CP).
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
@@ -21,7 +20,7 @@ use uuid::Uuid;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-/// Group of a notification kind: decides whether preferences and consent apply.
+/// Group of a notification kind: decides whether preferences apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationCategory)]
@@ -32,9 +31,6 @@ pub enum Category {
     /// Caused by something the person did or asked for (order, booking, invoice): on unless the
     /// person turns it off.
     Transactional,
-    /// Advertising: only with a recorded consent, inside the allowed hours, with an advertising
-    /// label and an unsubscribe link.
-    Marketing,
 }
 
 impl Category {
@@ -42,12 +38,11 @@ impl Category {
         match self {
             Category::Security => "security",
             Category::Transactional => "transactional",
-            Category::Marketing => "marketing",
         }
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        [Category::Security, Category::Transactional, Category::Marketing]
+        [Category::Security, Category::Transactional]
             .into_iter()
             .find(|category| category.as_str() == raw)
     }
@@ -56,7 +51,7 @@ impl Category {
 /// Why the person received a notification (shown in the inbox, used to filter it).
 ///
 /// The sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the
-/// recipient: `security` for security kinds, `subscribed` for advertising, `role` for
+/// recipient: `security` for security kinds, `role` for
 /// [`Recipient::TenantAdmins`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
@@ -71,7 +66,7 @@ pub enum Reason {
     Assigned,
     /// Someone mentioned you.
     Mentioned,
-    /// You subscribed or consented to receive it.
+    /// You subscribed to receive it.
     Subscribed,
     /// Sent to you because of your role (e.g. every administrator of the tenant).
     Role,
@@ -151,17 +146,6 @@ impl Channel {
     pub fn parse(raw: &str) -> Option<Self> {
         Channel::ALL.into_iter().find(|channel| channel.as_str() == raw)
     }
-
-    /// Channel in the `compliance` consent ledger (`email`, `sms`, `zns`, `push`, `in_app`).
-    pub fn consent_channel(self) -> &'static str {
-        match self {
-            Channel::Email => "email",
-            Channel::Sms => "sms",
-            Channel::Zns => "zns",
-            Channel::WebPush | Channel::MobilePush => "push",
-            Channel::InApp => "in_app",
-        }
-    }
 }
 
 /// Default template of a notification kind: the English text in code (placeholders `{name}`); the translation
@@ -212,10 +196,6 @@ pub struct NotificationKind {
     pub category: Category,
     pub channels: &'static [Channel],
     pub template: NotificationTemplate,
-    /// Marketing messages: the purpose key in the consent ledger; `None` → `marketing`.
-    pub purpose: Option<&'static str>,
-    /// A message inviting opt-in to marketing: each address receives it only once per channel.
-    pub invitation: bool,
     /// Variable schema for tenant-authored templates: the template variables that may be used
     /// (`{{ code }}`). Empty → derived from the `{name}` placeholders of the default template (all optional),
     /// plus `link`.
@@ -230,15 +210,7 @@ impl NotificationKind {
         channels: &'static [Channel],
         template: NotificationTemplate,
     ) -> Self {
-        NotificationKind {
-            category,
-            channels,
-            template,
-            purpose: None,
-            invitation: false,
-            variables: &[],
-            sample: None,
-        }
+        NotificationKind { category, channels, template, variables: &[], sample: None }
     }
 
     /// Declares the variable schema for tenant-authored templates, e.g. `Variable::required("link", "…")`.
@@ -253,25 +225,8 @@ impl NotificationKind {
         self
     }
 
-    /// Sets the purpose key in the consent ledger (marketing messages).
-    pub const fn purpose(mut self, purpose: &'static str) -> Self {
-        self.purpose = Some(purpose);
-        self
-    }
-
-    /// Marks an opt-in invitation: sent at most once per (channel, address).
-    pub const fn invitation(mut self) -> Self {
-        self.invitation = true;
-        self
-    }
-
     pub const fn key(&self) -> &'static str {
         self.template.key
-    }
-
-    /// Consent purpose of the marketing message.
-    pub fn consent_purpose(&self) -> &'static str {
-        self.purpose.unwrap_or("marketing")
     }
 }
 
@@ -349,10 +304,6 @@ impl Notification {
 #[schema(as = NotificationSkipReason)]
 #[non_exhaustive]
 pub enum SkipReason {
-    /// Advertising without a recorded consent.
-    NoConsent,
-    /// The consent was withdrawn before sending.
-    ConsentWithdrawn,
     /// The person turned this kind or channel off.
     PreferenceOff,
     /// No address on this channel (no email, phone number, push subscription…).
@@ -360,14 +311,6 @@ pub enum SkipReason {
     /// The server has no provider for this channel, or the shop has not set up its account at the
     /// provider (`provider.not_configured`).
     ChannelDisabled,
-    /// Advertising that could not go out within 24 hours of the allowed hours.
-    QuietHoursExpired,
-    /// Advertising that could not go out within 24 hours because the recipient already got the most advertising
-    /// messages a day the rule `notifications.send_windows` allows (`max_marketing_per_day`, counted together
-    /// with `newsletter`).
-    MarketingLimit,
-    /// The single invitation to this address was already sent.
-    InvitationUsed,
     /// Too many notifications to this recipient in the last hour.
     Throttled,
 }
@@ -375,14 +318,9 @@ pub enum SkipReason {
 impl SkipReason {
     pub fn as_str(self) -> &'static str {
         match self {
-            SkipReason::NoConsent => "no_consent",
-            SkipReason::ConsentWithdrawn => "consent_withdrawn",
             SkipReason::PreferenceOff => "preference_off",
             SkipReason::NoAddress => "no_address",
             SkipReason::ChannelDisabled => "channel_disabled",
-            SkipReason::QuietHoursExpired => "quiet_hours_expired",
-            SkipReason::MarketingLimit => "marketing_limit",
-            SkipReason::InvitationUsed => "invitation_used",
             SkipReason::Throttled => "throttled",
         }
     }

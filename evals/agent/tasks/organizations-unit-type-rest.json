@@ -1,0 +1,43 @@
+{
+  "id": "organizations-unit-type-rest",
+  "surface": "rest",
+  "instruction": "Add a unit type for warehouses: code `warehouse`, name \"Warehouse\".",
+  "permissions": [
+    "organizations.units.read",
+    "organizations.types.manage"
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/organizations/unit-types",
+        "assert": [
+          {
+            "at": "/data",
+            "some": {
+              "code": "warehouse",
+              "name": "Warehouse"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "describe": "POST /api/v1/organizations/unit-types"
+    },
+    {
+      "rest": "POST /api/v1/organizations/unit-types",
+      "body": {
+        "code": "warehouse",
+        "name": "Warehouse"
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "finish": "Added the unit type `warehouse` (Warehouse)."
+    }
+  ]
+}

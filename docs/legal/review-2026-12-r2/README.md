@@ -2,6 +2,11 @@
 
 [English (tóm tắt)](README.en.md)
 
+> **Ghi chú 09/12/2026:** báo cáo này viết khi repo còn các module nghiệp vụ (`compliance`, `tax`, `ledger`, `invoices`,
+> `orders`, `content`, `ai`…). Chúng đã được gỡ khỏi repo (code còn trong lịch sử Git và ở nhánh
+> `claude/archive-modules-2026-12-09`); các file `docs/COMPLIANCE.md`, `docs/TAX.md`, `docs/AI.md`… nhắc dưới đây không còn.
+> Báo cáo giữ nguyên như bản ghi của lần rà; phần còn áp cho core là dữ liệu cá nhân của tài khoản, thông báo và nơi lưu dữ liệu.
+
 > **Do AI rà 04/12/2026 — không phải ý kiến pháp lý.** Một phiên AI đóng vai luật sư công nghệ (dữ liệu cá nhân,
 > thương mại điện tử, an ninh mạng, sở hữu trí tuệ, AI) và chuyên gia thuế, hoá đơn điện tử, theo quyết định của chủ
 > dự án giao AI rà thay chuyên gia bên ngoài (bước 71, mục G12). Đây là vòng trước bản RC. Văn bản gốc (Công báo,

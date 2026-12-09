@@ -12,9 +12,9 @@ At the end there is a whole `api.ts` you can copy into your app.
 - [4. Show only what the user may do](#4-show-only-what-the-user-may-do)
 - [5. Change a record without overwriting someone else (ETag)](#5-change-a-record-without-overwriting-someone-else-etag)
 - [6. Errors and retries](#6-errors-and-retries)
-- [7. Upload a picture and show it](#7-upload-a-picture-and-show-it)
-- [8. Write a post: the body format](#8-write-a-post-the-body-format)
-- [9. Public pages: language and website](#9-public-pages-language-and-website)
+- [7. Upload a file and show it](#7-upload-a-file-and-show-it)
+- [8. Live updates](#8-live-updates)
+- [9. Public endpoints: language and website](#9-public-endpoints-language-and-website)
 - [10. Which endpoint for which task](#10-which-endpoint-for-which-task)
 - [11. The whole `api.ts`](#11-the-whole-apits)
 
@@ -49,8 +49,8 @@ import { createClient } from "@autoxide/sdk";
 // Public endpoints need no token.
 const api = createClient({ baseUrl: "https://api.example.com", language: "vi" });
 
-const posts = await api.get("/api/v1/content/public/posts", { query: { locale: "vi", limit: 10 } });
-console.log(posts.data.map((post) => post.title));
+const provinces = await api.get("/api/v1/address/provinces", { query: { limit: 10 } });
+console.log(provinces.data.map((province) => province.name));
 ```
 
 `language` chooses the language of error messages (`detail`): `en` (the default) or `vi`. A `{"data": …}`
@@ -128,7 +128,7 @@ itself when the refresh token expires.
 
 ## 4. Show only what the user may do
 
-`GET /api/v1/auth/me` lists the user's `permissions` (names such as `content.write`; the
+`GET /api/v1/auth/me` lists the user's `permissions` (names such as `auth.users.manage`; the
 [OpenAPI document](../openapi.json) and the module guides name the permission each endpoint needs).
 When `all_permissions` is `true` (the `admin` role), `permissions` is **empty** and the user may do
 everything: check `all_permissions` first.
@@ -141,8 +141,8 @@ const api = createClient({ baseUrl: "https://api.example.com", token: () => sess
 const me = await api.get("/api/v1/auth/me");
 const can = (permission: string) => me.all_permissions || me.permissions.includes(permission);
 
-const publishButton = document.querySelector<HTMLButtonElement>("#publish");
-if (publishButton) publishButton.hidden = !can("content.publish");
+const inviteButton = document.querySelector<HTMLButtonElement>("#invite");
+if (inviteButton) inviteButton.hidden = !can("auth.users.manage");
 if (me.mfa_required) {
   // A role of this user needs two-step sign-in: until it is on, that role's permissions are left out.
 }
@@ -155,10 +155,8 @@ if (me.mfa_required) {
   a role (`PUT /api/v1/auth/users/{id}/roles`, permission `auth.roles.manage`). Show such users a
   "waiting for access" screen instead of an empty admin.
 - Read `/auth/me` again after a role change; a new access token is not needed.
-- Some permissions have an `_own` twin limited to the user's own records: `content.write_own` and
-  `content.publish_own` allow the same actions as `content.write` and `content.publish`, but only on entries
-  the user created. Show the button when the user has either, and let the server's `403` decide for others'
-  entries.
+- A permission may be given only at some organization units (a role at one branch): `can` then says yes,
+  and the server's `403` (`org_out_of_scope`) decides for records of other units.
 - `POST /api/v1/auth/registrations` always answers `202` with the same body for a valid request, whether or
   not the email already has an account (the owner gets a notice by mail instead), so it never reveals who
   is registered. Tell the user to check their mail, then sign in.
@@ -175,11 +173,11 @@ import { AutoxideError, createClient } from "@autoxide/sdk";
 
 const api = createClient({ baseUrl: "https://api.example.com", token: () => sessionStorage.getItem("access") ?? undefined });
 
-async function rename(id: string, title: string) {
-  const { data: entry, etag } = await api.requestWithHeaders("get", "/api/v1/content/entries/{id}", { path: { id } });
-  console.log("was", entry.title);
+async function rename(id: string, name: string) {
+  const { data: unit, etag } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", { path: { id } });
+  console.log("was", unit.name);
   try {
-    return await api.patch("/api/v1/content/entries/{id}", { path: { id }, ifMatch: etag, body: { title } });
+    return await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name } });
   } catch (error) {
     if (error instanceof AutoxideError && error.code === "precondition_failed") {
       // Someone saved first: read again, show their version, let the user apply the change again.
@@ -232,17 +230,17 @@ async function withRetry<T>(send: () => Promise<T>, tries = 3): Promise<T> {
 
 const key = crypto.randomUUID(); // one key for this one action, reused by every retry
 const created = await withRetry(() =>
-  api.post("/api/v1/content/entries", { body: { kind: "post", title: "Hello" }, idempotencyKey: key }),
+  api.post("/api/v1/kernel/tags", { body: { name: "Hello" }, idempotencyKey: key }),
 );
 console.log(created.id);
 ```
 
-## 7. Upload a picture and show it
+## 7. Upload a file and show it
 
-Send the file itself as the body of `POST /api/v1/media?name=…` (not a multipart form); the browser sets
-`Content-Type` from the `File`. A new item is `private`: change `visibility` to `public` before using it
-on a public page or in a post that will be published. The `url` of an item is **relative**
-(`/api/v1/media/…/content?v=…`): put your server in front of it.
+Send the file itself as the body of `POST /api/v1/files?name=…` (not a multipart form, which is refused
+with `415`); the browser sets `Content-Type` from the `File`. A file is private: only the person who
+uploaded it (and holders of `files.manage`) can read it, and downloading it needs the `Authorization`
+header, so an `<img src>` cannot point at it directly. Download it with `fetch` and show it from a blob URL:
 
 ```ts
 import { createClient } from "@autoxide/sdk";
@@ -250,93 +248,71 @@ import { createClient } from "@autoxide/sdk";
 const API_URL = "https://api.example.com";
 const api = createClient({ baseUrl: API_URL, token: () => sessionStorage.getItem("access") ?? undefined });
 
-async function uploadPicture(file: File, alt: string) {
-  const uploaded = await api.post("/api/v1/media", {
+async function uploadFile(file: File) {
+  return await api.post("/api/v1/files", {
     query: { name: file.name },
     body: file,
     idempotencyKey: crypto.randomUUID(),
   });
-  const { etag } = await api.requestWithHeaders("get", "/api/v1/media/{id}", { path: { id: uploaded.id } });
-  const media = await api.patch("/api/v1/media/{id}", {
-    path: { id: uploaded.id },
-    ifMatch: etag,
-    body: { visibility: "public", alt },
+}
+
+/** A URL an `<img>` or a download link can use; call `URL.revokeObjectURL` when done. */
+async function fileUrl(id: string) {
+  const answer = await fetch(`${API_URL}/api/v1/files/${id}/content`, {
+    headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
   });
-  return { id: media.id, src: new URL(media.url, API_URL).href };
+  if (!answer.ok) throw new Error(`download failed: ${answer.status}`);
+  return URL.createObjectURL(await answer.blob());
 }
 
 const input = document.querySelector<HTMLInputElement>("input[type=file]");
 const file = input?.files?.[0];
-if (file) console.log((await uploadPicture(file, "A lake at dawn")).src);
+if (file) {
+  const saved = await uploadFile(file);
+  console.log(saved.id, saved.size, saved.sha256, await fileUrl(saved.id));
+}
 ```
 
-A private item's `url` needs the `Authorization` header (without it the answer is `404`), so an `<img>`
-cannot show it; show a preview from the `File` (`URL.createObjectURL(file)`) until it is public. Smaller copies (`variants`, with WebP)
-appear a moment after the upload — see [Showing posts and pictures on a website](website.md). Files larger
-than the server's upload limit go [straight to storage](direct-uploads.md).
+Files larger than the server's upload limit go [straight to storage](direct-uploads.md). Files that
+everyone may see on a public page belong to a module of yours that decides who may read them.
 
-## 8. Write a post: the body format
+## 8. Live updates
 
-The `body` of a post or page is a **ProseMirror JSON document** — the shape [Tiptap](https://tiptap.dev)
-and ProseMirror editors produce with `editor.getJSON()`, with the node names of Tiptap's StarterKit
-(`paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `blockquote`, `codeBlock`,
-`horizontalRule`, `hardBreak`, `text`) plus tables (`table`, `tableRow`, `tableHeader`, `tableCell`).
+A screen that must refresh as things happen reads the event stream (`GET /api/v1/kernel/events/stream`,
+Server-Sent Events) with `fetch`, because the browser's `EventSource` cannot send the `Authorization`
+header. The server must set `AUTOXIDE_EVENTS_STREAM=true`, and only the events modules declare streamable
+are sent (the example names the events of the sample module `notes`). Reconnecting without losing
+events, limits and the WebSocket variant: [Receiving events in real time](realtime-events.md).
 
-```json
-{"type": "doc", "content": [
-  {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Hello"}]},
-  {"type": "paragraph", "content": [
-    {"type": "text", "text": "Read the "},
-    {"type": "text", "text": "guide", "marks": [{"type": "link", "attrs": {"href": "https://example.com"}}]}
-  ]},
-  {"type": "image", "attrs": {"mediaId": "0193a0c4-7d1e-7c2a-9b1e-3f2d5c6b7a81", "alt": "A lake", "caption": ""}}
-]}
+```ts
+export const API_URL = "https://api.example.com";
+
+const answer = await fetch(`${API_URL}/api/v1/kernel/events/stream?names=notes.*`, {
+  headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
+});
+const reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+for (;;) {
+  const { value, done } = await reader.read();
+  if (done) break; // closed by the server: reconnect with the last `id` in `Last-Event-ID`
+  console.log(value); // frames of `id:`, `event:` and `data:` lines, separated by a blank line
+}
 ```
 
-The server keeps only an allowlist, and refuses anything else with `422`, naming the place
-(`body.content[2].attrs.href`):
+## 9. Public endpoints: language and website
 
-- headings of level **2 to 4** only (the page title is the level 1);
-- marks: `bold`, `italic`, `underline`, `strike`, `code`, `link` (`attrs.href` only; no `javascript:`);
-- `image` takes `attrs.mediaId` (an item of the media library), `alt` and `caption` — **not** `src`; a
-  Tiptap image extension needs a custom node or a mapping before saving;
-- `embed` (`attrs.url` on a host the server allows, or `attrs.kind` + `attrs.id` of another module's
-  record) is Autoxide's own node;
-- unknown attributes are refused: turn off editor extras that add attributes (text alignment, colours,
-  `orderedList` `type`) or remove them before saving.
+Public endpoints need no sign-in: in the foundation modules, the administrative units
+(`/api/v1/address/…`), the website's profile and stores (`/api/v1/organizations/public/…`) and the
+tenant's wording (`GET /api/v1/kernel/public/texts`).
 
-The full list is the `BodyNode` schema in the [OpenAPI document](../openapi.json) (also at
-`/api/docs` when the server turns it on), and [`CONTENT.md`](../CONTENT.md) explains drafts, publishing
-and addresses. The server stores no HTML: render the JSON yourself (Tiptap's `generateHTML`, or your own
-components), and use the `featured_media` / `body_media` of public answers for picture URLs.
-
-## 9. Public pages: language and website
-
-Public endpoints (`/api/v1/content/public/…`, `/api/v1/catalog/public/…`, `/api/v1/menus/public/…`) need
-no sign-in and return only what is published.
-
-- `locale` is **required** on most public reads — content lists, `resolve`, terms and the feed
-  (`/content/public/posts`, `/content/public/resolve`…), and the catalog's products, categories,
-  collections and search (`/catalog/public/products`…): a call without it answers `422`
-  (`validation_failed`, field `locale`). The OpenAPI document marks it required per endpoint; others, such
-  as the sitemaps, `/content/public/site` and `/menus/public/{key}`, do without it or fall back to the
-  default language.
-- Each module has its own list of languages: `AUTOXIDE_CONTENT_LOCALES`, `AUTOXIDE_CATALOG_LOCALES`,
-  `AUTOXIDE_MENUS_LOCALES` (`en,vi` by default; `AUTOXIDE_CONTENT_DEFAULT_LOCALE` and
-  `AUTOXIDE_MENUS_DEFAULT_LOCALE` name the default). There is **no endpoint that lists them** yet: put the
-  list in your app's configuration, next to the API address. A language that is not configured answers
-  `422`: content answers `validation_failed` with an entry in `errors[]` whose `code` is
-  `locale_not_supported` and whose `detail` names the allowed ones; the catalog answers the code
-  `catalog.unsupported_locale`.
+- Messages follow `Accept-Language` (`language` when you create the client): `en` by default, or `vi`.
 - `site` chooses the website (an organization unit) when your pages are not served on that website's own
   domain; on a domain bound to a unit, the domain chooses it. `GET /api/v1/organizations/public/site`
   answers which website a domain is (its `unit_id` is the value for `site`).
-- Public answers may be up to a minute old: see
-  [Cache, and seeing a post you just published](website.md#cache-and-seeing-a-post-you-just-published).
+- Without a sign-in, the tenant comes from the domain or from the `Autoxide-Tenant` header.
 
 ## 10. Which endpoint for which task
 
-The API has more than a thousand endpoints, grouped by module (each module's tag in `/api/docs`). The
+The API has several hundred endpoints, grouped by module (each module's tag in `/api/docs`). The
 ones a web app needs most:
 
 | Task | Endpoint | Permission |
@@ -349,33 +325,27 @@ ones a web app needs most:
 | My signed-in devices | `GET /api/v1/auth/me/sessions` | signed in |
 | Users and their roles | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{id}/roles` | `auth.users.read`, `auth.roles.manage` |
 | Roles | `GET`/`POST /api/v1/auth/roles` | `auth.roles.read`, `auth.roles.manage` |
-| Upload, list, publish pictures | `POST`/`GET /api/v1/media`, `PATCH /api/v1/media/{id}` | `media.write`, `media.read` |
-| List, create, edit posts and pages | `GET`/`POST /api/v1/content/entries`, `PATCH /api/v1/content/entries/{id}` | `content.read`, `content.write` (or `content.write_own`: own entries only) |
-| Publish, take down | `POST /api/v1/content/entries/{id}/publish`, `/unpublish` | `content.publish` (or `content.publish_own`) |
-| Categories and tags | `GET`/`POST /api/v1/content/terms` | `content.read`, `content.manage` |
-| Website menus | `GET`/`POST /api/v1/menus`, `PUT /api/v1/menus/{id}`; public `GET /api/v1/menus/public/{key}` | `menus.read`, `menus.manage` |
-| Website: list, page by address, frame | `GET /api/v1/content/public/posts`, `/public/resolve`, `/public/site` | — |
-| Products of a shop | `GET /api/v1/catalog/public/products` | — |
-| Contact forms | `POST /api/v1/forms/public/{key}/submissions` | — |
+| Organization units (branches, stores) | `GET`/`POST /api/v1/organizations/units`, `PATCH /api/v1/organizations/units/{id}` | `organizations.units.read`, `organizations.units.write` |
+| Upload, list, download files | `POST`/`GET /api/v1/files`, `GET /api/v1/files/{id}/content` | `files.upload` |
+| My notifications | `GET /api/v1/notifications/me/inbox`, `/me/inbox/unread-count`, `/me/preferences` | signed in |
+| Audit log | `GET /api/v1/audit` | `audit.read` |
+| Webhooks to other systems | `GET`/`POST /api/v1/webhooks` | `webhooks.manage` |
+| Provinces and communes (public) | `GET /api/v1/address/provinces`, `/address/provinces/{code}/communes` | — |
 | Live updates | `GET /api/v1/kernel/events/stream` ([Server-Sent Events](realtime-events.md)) | signed in |
 
-Shops have their own guides: [Opening a shop](shop.md) and [Building a shop's home page](storefront.md).
 For everything else, search `docs/openapi.json` (or `/api/docs`) for the noun you need; each module has a
 guide in [`docs/`](../MODULES.md).
 
 ## 11. The whole `api.ts`
 
 One file for your app: the client, signing in (with the second step), refreshing safely across tabs,
-signing out, permissions, saving with `If-Match`, retries, uploads and public pages. Change `API_URL` and
-`LOCALES`.
+signing out, permissions, saving with `If-Match`, retries and files. Change `API_URL`.
 
 ```ts
 // api.ts — the Autoxide API for a web app.
 import { AutoxideError, createClient } from "@autoxide/sdk";
 
 export const API_URL = "https://api.example.com";
-/** The server's AUTOXIDE_CONTENT_LOCALES: no endpoint lists them. */
-export const LOCALES = ["en", "vi"] as const;
 const REFRESH_KEY = "autoxide.refresh_token";
 
 let access: string | undefined;
@@ -473,7 +443,7 @@ export async function signOut() {
   }
 }
 
-/** `can("content.publish")`: for showing or hiding buttons. The server still checks every request. */
+/** `can("auth.users.manage")`: for showing or hiding buttons. The server still checks every request. */
 export async function permissions() {
   const me = await api.get("/api/v1/auth/me");
   return {
@@ -506,11 +476,11 @@ export function fieldErrors(error: unknown): Record<string, string> {
   return out;
 }
 
-/** Changes a post's title with the version just read; `false` when someone saved first (412). */
-export async function renameEntry(id: string, title: string): Promise<boolean> {
-  const { etag } = await api.requestWithHeaders("get", "/api/v1/content/entries/{id}", { path: { id } });
+/** Renames an organization unit with the version just read; `false` when someone saved first (412). */
+export async function renameUnit(id: string, name: string): Promise<boolean> {
+  const { etag } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", { path: { id } });
   try {
-    await api.patch("/api/v1/content/entries/{id}", { path: { id }, ifMatch: etag, body: { title } });
+    await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name } });
     return true;
   } catch (error) {
     if (error instanceof AutoxideError && error.code === "precondition_failed") return false;
@@ -518,34 +488,20 @@ export async function renameEntry(id: string, title: string): Promise<boolean> {
   }
 }
 
-/** Uploads a picture, makes it public and returns its full URL. */
-export async function uploadPicture(file: File, alt: string) {
+/** Uploads a file (retried safely with one idempotency key). */
+export async function uploadFile(file: File) {
   const key = crypto.randomUUID();
-  const uploaded = await withRetry(() =>
-    api.post("/api/v1/media", { query: { name: file.name }, body: file, idempotencyKey: key }),
+  return await withRetry(() =>
+    api.post("/api/v1/files", { query: { name: file.name }, body: file, idempotencyKey: key }),
   );
-  const { etag } = await api.requestWithHeaders("get", "/api/v1/media/{id}", { path: { id: uploaded.id } });
-  const media = await api.patch("/api/v1/media/{id}", {
-    path: { id: uploaded.id },
-    ifMatch: etag,
-    body: { visibility: "public", alt },
-  });
-  return { id: media.id, src: mediaUrl(media.url) };
 }
 
-/** Media URLs are relative to the server. */
-export const mediaUrl = (url: string) => new URL(url, API_URL).href;
-
-/** What to show at an address of the website. */
-export async function page(path: string, locale: (typeof LOCALES)[number]) {
-  const answer = await publicApi.get("/api/v1/content/public/resolve", { query: { locale, path } });
-  switch (answer.type) {
-    case "entry":
-      return { kind: "entry" as const, entry: answer.entry };
-    case "redirect":
-      return { kind: "redirect" as const, to: answer.location, status: answer.status };
-    default:
-      return { kind: "gone" as const };
-  }
+/** A blob URL of a file, for an `<img>` or a download link; revoke it with `URL.revokeObjectURL`. */
+export async function fileUrl(id: string) {
+  const answer = await fetch(`${API_URL}/api/v1/files/${id}/content`, {
+    headers: access ? { Authorization: `Bearer ${access}` } : {},
+  });
+  if (!answer.ok) throw new Error(`download failed: ${answer.status}`);
+  return URL.createObjectURL(await answer.blob());
 }
 ```

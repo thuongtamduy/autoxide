@@ -11,7 +11,7 @@ chủ dự án hay phiên điều phối chủ ý chấp nhận kém đi (ghi l�
 | `first-module-timing.json` | Số đo "người mới xong module đầu tiên" (người thật và agent, hai số riêng) | `release-metrics.yml` |
 | (không có file số; ngưỡng là 100%) | Độ phủ API: mọi endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` có test gọi thành công | `ci.yml` → `gate.yml`, job `api coverage` (push `main`, tag, chạy tay) |
 | `agent-eval.schema.json` | Định dạng file kết quả eval agent (`agent-eval.json`) | `release-metrics.yml` |
-| `evals/agent/tasks/*.json` (gốc repo) | Việc mẫu của eval agent thật (G4), mỗi việc một file | `agent-eval.yml` (hằng đêm) |
+| `evals/agent/tasks/*.json` (gốc repo) | Việc mẫu của eval agent (G4), mỗi việc một file | `ci.yml` (test `e2e::agent_eval`) |
 
 ## Độ phủ API (chặn)
 
@@ -36,34 +36,20 @@ cao (khoảng 30% số mutant biên dịch được ở nhiều nhóm) nhưng đ
   xuống số mới đo.
 - Một nhóm thiếu shard (runner mất, quá giờ) bị báo đỏ vì thiếu số đo, không phải vì code tệ đi.
 
-## Eval bằng agent thật (G4)
+## Eval agent (G4)
 
 Mỗi việc mẫu ở `evals/agent/tasks/<id>.json` là dữ liệu: lời giao việc (`instruction`), bề mặt (`mcp` hay `rest`),
 permission của token agent, dữ liệu dựng sẵn (`setup`), phần **kiểm trạng thái máy chủ** (`check`: request REST bằng token
 quản trị + điều kiện JSON, hay `answer_contains` cho câu hỏi) và `script` — chuỗi hành động đúng. Việc chỉ tính là xong
-khi `check` đúng; agent nói "xong" không đủ.
+khi `check` đúng; agent nói "xong" không đủ. Việc mẫu dùng module có trong binary (`auth`, `organizations`…).
 
 Bộ khung ở `crates/app/src/e2e/agent_eval/`: mỗi việc chạy trên app mới (mọi module như `autoxide serve`, database
-riêng), agent là một vòng lặp hỏi mô hình **qua trait `TextModel`** từng hành động (gọi tool MCP, gửi request REST, đọc
-tài liệu một endpoint, kết thúc). File kết quả theo `agent-eval.schema.json`.
+riêng); bên lái phát lại `script` từng hành động (gọi tool MCP, gửi request REST, đọc tài liệu một endpoint, kết thúc),
+đọc id từ kết quả các bước trước như agent thật. File kết quả theo `agent-eval.schema.json`.
 
-- **CI (mọi lần chạy test, SQLite và Postgres):** mô hình giả phát lại `script` của từng việc — kiểm bộ khung và kiểm
-  rằng mỗi việc làm được bằng API hiện có. Test `viec_mau_hop_le…` kiểm file việc (mã không trùng, có `check`, tool có
-  trong `docs/mcp-tools.json`, endpoint có trong `docs/openapi.json`). Đổi API làm hỏng một việc thì sửa việc đó.
-- **Mô hình thật (chạy tay):**
-
-  ```sh
-  AUTOXIDE_AI_PROVIDER=anthropic AUTOXIDE_AI_API_KEY=… AUTOXIDE_AI_MODEL=… \
-  AGENT_EVAL_USD_PER_MTOK_INPUT=… AGENT_EVAL_USD_PER_MTOK_OUTPUT=… \
-    cargo test -p autoxide --lib -- --ignored --exact e2e::agent_eval::mo_hinh_that
-  ```
-
-  Kết quả ở `target/agent-eval/agent-eval.json` (đổi bằng `AGENT_EVAL_OUTPUT`); chỉ chạy vài việc:
-  `AGENT_EVAL_TASKS=menus-create-mcp,forms-close-mcp`. Không có hai biến giá thì file không có `cost_usd`.
-- **Hằng đêm:** `.github/workflows/agent-eval.yml` chạy chế độ mô hình thật, đính file kết quả làm artifact và đỏ khi tỉ lệ
-  xong không trên 90%. Khi phát hành, chép file của lần chạy gần nhất vào `docs/quality/agent-eval.json`.
-
-**Chủ dự án cần thêm secret `AGENT_EVAL_AI_API_KEY`** (khoá API của nhà cung cấp mô hình) trong Settings → Secrets and
-variables → Actions của repo; và đặt biến repo (tab Variables) chọn mô hình cố định: `AGENT_EVAL_AI_MODEL` (tuỳ chọn
-`AGENT_EVAL_AI_PROVIDER`, mặc định `anthropic`; `AGENT_EVAL_AI_BASE_URL`; giá `AGENT_EVAL_USD_PER_MTOK_INPUT` /
-`AGENT_EVAL_USD_PER_MTOK_OUTPUT`). Chưa có secret thì workflow bỏ qua, không đỏ.
+- **CI (mọi lần chạy test, SQLite và Postgres):** kiểm bộ khung và kiểm rằng mỗi việc làm được bằng API hiện có. Test
+  `viec_mau_hop_le…` kiểm file việc (mã không trùng, có `check`, tool có trong `docs/mcp-tools.json`, endpoint có trong
+  `docs/openapi.json`). Đổi API làm hỏng một việc thì sửa việc đó.
+- **Agent thật:** core không còn hỗ trợ AI, nên không có chế độ mô hình thật trong repo. Một agent bên ngoài (chỉ có tài
+  liệu công khai và endpoint MCP / REST) làm cùng các việc mẫu thì ghi kết quả theo `agent-eval.schema.json`; khi phát hành,
+  chép file đó vào `docs/quality/agent-eval.json` để `release-metrics.yml` đọc.

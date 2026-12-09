@@ -2,7 +2,7 @@
 //! (a person, an API key, an agent) called what, and with what result.
 //!
 //! - Table `kernel_request_log`, tenant level. Each row: time, user, API key, `actor_kind`, method, **route
-//!   template** (`/api/v1/content/entries/{id}`, with no real ID), status, error `code`, processing time,
+//!   template** (`/api/v1/auth/users/{id}`, with no real ID), status, error `code`, processing time,
 //!   `Idempotency-Key`, `approval_id`, `request_id`, `trace_id`. It stores no request body, authentication
 //!   header or query string (they may contain personal data).
 //! - MCP commands: one row per tool call, path `mcp:<tool name>`, method `MCP`, with no parameters logged. The
@@ -431,9 +431,9 @@ pub(crate) struct LoggedRequest {
     /// HTTP method, or `MCP` for a tool call.
     #[schema(example = "POST")]
     pub method: String,
-    /// The route template (no real ids), e.g. `/api/v1/content/entries/{id}`, or
+    /// The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
     /// `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
-    #[schema(example = "/api/v1/content/entries/{id}")]
+    #[schema(example = "/api/v1/auth/users/{id}")]
     pub path: String,
     /// HTTP status; for a tool call `200`, or `400` when the tool returned an error.
     pub status: u16,

@@ -160,12 +160,10 @@ with old data and cannot be undone. Choose by how the tenant is stored.
 
   There, read the tenant's data (the API, or `POST /api/v1/kernel/tenants/{id}/exports`, permission
   `kernel.data.export`, then `GET …/exports/{export_id}/content`), and put back what was lost through the live API: single
-  records (`POST`/`PATCH` of the module), a revision (`POST /api/v1/content/entries/{id}/revisions/{revision_id}/restore`),
-  an item in the trash (`POST /api/v1/media/{id}/restore`), CSV imports where the module has one (for example
-  `POST /api/v1/catalog/imports`). For a large loss, moving the tenant to its own placement
+  records (`POST`/`PATCH` of the module), a revision or an item in the trash where your module keeps them, CSV
+  imports where the module has one. For a large loss, moving the tenant to its own placement
   (`autoxide tenant move … --dry-run` first) gives it a database that can be restored alone next time.
-- Afterwards run the module's own checks where they exist (`autoxide task inventory.verify_levels`,
-  `autoxide task catalog.rebuild_storefront tenant=<slug>`) and tell the tenant what was restored and what is lost
+- Afterwards run the module's own checks where they exist (`autoxide task <module>.<task>`) and tell the tenant what was restored and what is lost
   (everything changed after the backup).
 
 ## An upgrade failed or went wrong
@@ -198,9 +196,8 @@ code is 0 done, 1 refused or failed, 2 invalid configuration, 3 partial.
    `action`, `actor_user_id`, `actor_kind` (a person, an API key or an AI agent). The request log of the tenant
    (`GET /api/v1/kernel/devtools/requests`, permission `kernel.devtools.read`) shows recent signed-in calls for `AUTOXIDE_REQUEST_LOG_DAYS` days (default 14). Search
    the server logs with the `request_id` and with `tenant_id` (see "Monitoring").
-3. **It was deleted or changed by someone legitimate:** most deletions can be undone from the module — a content revision
-   (`POST /api/v1/content/entries/{id}/revisions/{revision_id}/restore`), a media item in the trash
-   (`POST /api/v1/media/{id}/restore`). Otherwise take the old value from the audit entry and write it back through the API.
+3. **It was deleted or changed by someone legitimate:** a deletion can be undone from the module when it keeps
+   revisions or a trash. Otherwise take the old value from the audit entry and write it back through the API.
 4. **It was done by a credential that should not have acted:** treat it as a compromise: revoke
    ([mass revocation](#mass-revocation-of-api-keys-and-sessions)), then restore as above.
 5. **No trace of a change and the data is simply gone:** suspect the platform: check `autoxide doctor`, the migration
@@ -227,8 +224,6 @@ label by design; look a tenant up in logs and traces). If your collector is the 
 | `http_rate_limited_total`, `http_api_key_rate_limited_total`, `http_tenant_rate_limited_total` | near 0 | `AutoxideRateLimitedClients` above 1/s for 15 min | "Mass revocation" |
 | `webhooks_failed_total` vs `webhooks_delivered_total`     | under 5% failing                 | `AutoxideWebhooksFailing` above 20% for 30 min    | the receivers' owners        |
 | `mail_bounces_total{kind="hard"}`                         | few                              | `AutoxideMailHardBounces` above 20 per hour       | `DEPLOY.md` "Mail that bounces" |
-| `inventory_delivery_unissued_total`, `inventory_order_event_unapplied_total`, `inventory_delivery_after_manual_release_total` | 0 | `AutoxideStockNotIssued` | `INVENTORY.md` "Stock that did not leave with a delivery" |
-| `orders_payment_currency_mismatch_total`                  | 0                                | `AutoxidePaymentCurrencyMismatch`                 | `MONEY.md` "A payment in another currency" |
 
 Other series worth a panel (no alert by default): `database_write_retries_total` (write contention),
 `kernel_request_log_dropped_total` (request log overloaded), `entitlement_denials_total` (plan limits hit),

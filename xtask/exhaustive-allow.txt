@@ -34,29 +34,15 @@ crates/kernel/src/contracts/payment.rs RefundStatus # exhaustive on purpose: a n
 crates/kernel/src/data/tenancy/return_url.rs ReturnUrlProblem # closed by nature: a return URL is malformed or not on an allowed address; each maps to its own validation error
 crates/kernel/src/contracts/identity.rs OutcomeStatus # closed by nature: a verification is verified, rejected or pending; each drives its own profile state
 crates/kernel/src/contracts/privacy.rs Keep # closed by nature: how long a record is kept (days, until deleted, forever)
-modules/ledger/src/api.rs Side # closed by nature: debit or credit; double-entry bookkeeping has no third side
 crates/kernel/src/contracts/einvoice.rs EInvoiceStatus # exhaustive on purpose: a new variant must break the code that decides the state of a tax document submitted to the authority
 crates/kernel/src/contracts/push.rs PushDelivery # closed by nature: a push is sent or the target is gone; no third result
 crates/kernel/src/security/entitlement.rs TenantAccess # closed by nature: full access or read only; each is enforced by its own check
 crates/kernel/src/contracts/store.rs PurchaseState # exhaustive on purpose: a new variant must break the code that decides which entitlements an app store purchase grants
-modules/ledger/src/api/flows.rs FlowMode # closed by nature: the three ways money flows between buyer, shop and partner; each is a legal decision with its own code, never a default
 crates/kernel/src/http/server.rs Shutdown # closed by nature: the server stopped gracefully or timed out waiting for requests
 crates/kernel/src/config/reader.rs Origin # closed by nature: where a setting's value came from (configured, default, unset)
 crates/kernel/src/ops/doctor.rs Status # closed by nature: the three severities of a doctor finding (ok, warning, failed); each sets the exit code
 crates/kernel/src/security/antispam/mod.rs Verdict # exhaustive on purpose: a new variant must break the code that decides whether a submission is accepted, held or dropped (never a default)
-modules/support/src/api.rs Requester # exhaustive on purpose: a new variant must break the code that decides who may see or open a record: the kind of asker
 crates/kernel/src/security/access/types.rs ActorKind # exhaustive on purpose: a new variant must break the code that decides what a caller may do: human, agent or key; a new kind must not be stored or treated as another
-modules/compliance/src/api.rs ConsentSubject # exhaustive on purpose: a new variant must break the code that decides whose consent is recorded and matched
 crates/kernel/src/contracts/payment.rs GatewayPaymentStatus # exhaustive on purpose: a new variant must break the code that decides how a gateway payment moves the ledger
-modules/orders/src/api.rs OrderStatus # exhaustive on purpose: a new variant must break the code that decides how an order moves money and stock
-modules/orders/src/api.rs FundsFlow # exhaustive on purpose: a new variant must break the code that decides how an order moves money and stock
-modules/ledger/src/api.rs LineAccount # exhaustive on purpose: a new variant must break the code that decides which accounts a ledger line touches and how money is collected
-modules/ledger/src/api/flows.rs Collection # exhaustive on purpose: a new variant must break the code that decides which accounts a ledger line touches and how money is collected
-modules/ledger/src/api/flows.rs CodRemittance # exhaustive on purpose: a new variant must break the code that decides which accounts a ledger line touches and how money is collected
-modules/promotions/src/api.rs PayerKind # exhaustive on purpose: a new variant must break the code that decides who pays for a promotion and how a clawback is done (money)
-modules/promotions/src/api.rs ClawbackMode # exhaustive on purpose: a new variant must break the code that decides who pays for a promotion and how a clawback is done (money)
-modules/tax/src/api.rs InvoiceType # exhaustive on purpose: a new variant must break the code that decides how tax is computed: invoice type, price mode, buyer kind
-modules/tax/src/api.rs PriceMode # exhaustive on purpose: a new variant must break the code that decides how tax is computed: invoice type, price mode, buyer kind
-modules/tax/src/api.rs BuyerKind # exhaustive on purpose: a new variant must break the code that decides how tax is computed: invoice type, price mode, buyer kind
 crates/kernel/src/contracts/einvoice.rs Relation # exhaustive on purpose: a new variant must break the code that decides how an e-invoice relates to the original (legal: replacement or adjustment)
 crates/kernel/src/contracts/identity.rs VerificationSession # exhaustive on purpose: a new variant must break the code that decides how an identity verification proceeds (redirect, SDK, pending)

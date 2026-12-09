@@ -255,8 +255,9 @@ impl PhoneCodeSent {
 }
 
 /// Sends and verifies one-time codes over SMS for phone-number sign-in (step 47).
-/// `compliance` implements it (holding the rules for accepted numbers, send limits, the SMS sender) and plugs
-/// it in with [`AuthExtensions::set_phone_codes`] because it registers after `auth`.
+/// A module of yours implements it (holding the rules for accepted numbers, send limits, the SMS sender) and plugs
+/// it in with [`AuthExtensions::set_phone_codes`] because it registers after `auth`. None of the foundation modules
+/// does, so phone sign-in answers 503 `auth.phone_sign_in_unavailable` until one is plugged in.
 #[autoxide_kernel::async_trait]
 pub trait PhoneCodes: Send + Sync {
     /// Sends a code to number `phone` (not normalized). Errors when the number is not accepted, too many sends, or SMS fails.

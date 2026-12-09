@@ -1,5 +1,5 @@
-//! Nền dùng được như người dùng gọi: địa chỉ hành chính, trạng thái AI, thuế, báo cáo (cả SQLite và
-//! Postgres), đơn vị tổ chức, file — mỗi endpoint và tool MCP được gọi thành công ít nhất một lần.
+//! Nền dùng được như người dùng gọi (cả SQLite và Postgres): địa chỉ hành chính, đơn vị tổ chức, file —
+//! mỗi endpoint và tool MCP được gọi thành công ít nhất một lần.
 
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -28,37 +28,6 @@ async fn dia_chi_hanh_chinh_tra_va_kiem_duoc() {
         call_tool(&app, ADMIN, "address.search_units", json!({"q": "ha noi"})).await;
         let tool = call_tool(&app, ADMIN, "address.validate_address", body).await;
         assert_eq!(tool["commune_name"], "Phường Ba Đình", "{tool}");
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn trang_thai_ai_thue_va_bao_cao_xem_duoc() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        import_reference_data(&app).await;
-        get(&app, "/api/v1/ai/status").await;
-        call_tool(&app, ADMIN, "ai.status", json!({})).await;
-
-        let categories = get(&app, "/api/v1/tax/categories").await;
-        assert!(!categories["data"].as_array().unwrap().is_empty(), "{categories}");
-        get(&app, "/api/v1/tax/jurisdictions").await;
-        let rates = get(&app, "/api/v1/tax/rates").await;
-        assert!(!rates["data"].as_array().unwrap().is_empty(), "{rates}");
-        get(&app, "/api/v1/tax/rules").await;
-        get(&app, "/api/v1/tax/withholding-rates").await;
-        call_tool(&app, ADMIN, "tax.rates", json!({"jurisdiction": "VN", "on": "2026-06-01"})).await;
-        let quote = json!({
-            "jurisdiction": "VN", "tax_point": "2026-06-01", "price_mode": "exclusive", "currency": "VND",
-            "lines": [{"line_id": "a", "category": "vat.standard_reducible", "amount": "1000000"}],
-        });
-        call_tool(&app, ADMIN, "tax.quote", quote).await;
-
-        get(&app, "/api/v1/reporting/kinds").await;
-        get(&app, "/api/v1/reporting/lag").await;
-        expect(&app, "POST", "/api/v1/reporting/rebuild", ADMIN, Some(json!({})), 200).await;
-        call_tool(&app, ADMIN, "reporting.kinds", json!({})).await;
     })
     .await
     .unwrap();
@@ -133,7 +102,7 @@ async fn file_nho_tai_len_doc_va_xoa_bang_tool() {
 }
 
 /// Tải thẳng lên S3 bằng REST và bằng tool (không qua máy chủ). Chỉ chạy khi có S3 (gate dựng một máy
-/// chủ S3 giả lập), như `e2e::media::tai_thang_media_len_s3`.
+/// chủ S3 giả lập).
 #[tokio::test]
 async fn file_lon_tai_thang_len_s3_bang_rest_va_tool() {
     use sha2::{Digest as _, Sha256};

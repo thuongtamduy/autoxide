@@ -2,8 +2,9 @@
 
 **English** · [Tiếng Việt](MODULE_ECOSYSTEM.vi.md)
 
-Autoxide's core is small and neutral; business features live in modules. Modules can live in this repository (the
-official ones) or in **your own repository**, built against the stable contract
+Autoxide's core is small and neutral; business features live in modules. This repository holds only the core and its
+foundation modules (accounts, organizations, files, mail, notifications, webhooks, audit, idempotency, addresses):
+every business module lives in **its own repository**, built against the stable contract
 ([`docs/COMPATIBILITY.md`](COMPATIBILITY.md)). This page says how to name, describe, publish and list a module so
 that others can find it and know it will work. How to write one: [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md) and
 [`docs/guides/writing-a-module.md`](guides/writing-a-module.md).
@@ -101,7 +102,7 @@ The list is not an endorsement.
 
 ## Official and community modules
 
-Official modules are in `modules/` of this repository, maintained by the Autoxide maintainers, held to the full gate and
-labelled by contract tier (stable or experimental). Community modules are maintained by their authors and carry
-no promise from the Autoxide project. A community module that becomes widely used can be proposed to be adopted as an
-official module with an [RFC](rfcs/README.md).
+Official modules are the foundation modules in `modules/` of this repository, maintained by the Autoxide maintainers,
+held to the full gate and labelled by contract tier (stable or experimental). Business modules are community modules:
+maintained by their authors in their own repositories, with no promise from the Autoxide project. A foundation that
+many business modules need can be proposed for the core with an [RFC](rfcs/README.md).

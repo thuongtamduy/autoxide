@@ -18,8 +18,6 @@
 # với 100 khách trên database chính và 10 khách có database SQLite riêng, rồi thêm bài đo đọc /
 # list / ghi của người dùng một khách chung và một khách riêng (chọn khách bằng credential).
 # LOADTEST_TENANTS (100) và LOADTEST_DEDICATED (10) đổi số khách.
-# Thêm LOADTEST_PLAN=1 (bước 35): khách s1 có thuê bao gói bật mọi module, khách s2 không — đo cả
-# GET /forms (module bị gói chi phối) của hai khách để so lớp chặn theo gói.
 #
 # Rate limit theo API key (bước 40 P6): LOADTEST_RATE_LIMIT_STORE=memory|database bật giới hạn theo
 # API key (1 000 000 request/phút để không có 429, burst LOADTEST_RATE_LIMIT_BURST, mặc định 30 như
@@ -27,10 +25,8 @@
 # LOADTEST_ONLY=api_key chỉ chạy bài GET /auth/me bằng API key (so nhanh trước / sau).
 # LOADTEST_ONLY=find chỉ chạy tìm xuyên module (`GET /kernel/find`) ở 50 kết nối, và đọc thường trong lúc tìm.
 #
-# Bộ dữ liệu cỡ thật (bước 39 B2): LOADTEST_DATASET=small|full sinh dữ liệu bằng `scripts/bench-seed.sh`
-# (binary build với `--features bench-seed`; bài hai ngôn ngữ `en,vi`) rồi thêm các bài đọc công khai
-# của website: bài theo đường dẫn, danh sách, theo danh mục, sitemap, feed, tìm, ảnh và bản nhỏ,
-# bình luận. LOADTEST_ONLY=public chỉ chạy các bài đó.
+# Bộ dữ liệu cỡ thật (bước 39 B2): LOADTEST_DATASET=small|full sinh người dùng bằng `scripts/bench-seed.sh`
+# (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật.
 #
 # Đo hằng tuần trên CI (71-G9, `.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
 # list có pagination, tạo bản ghi, MCP tools/call, đọc có xác thực) và LOADTEST_JSON_OUT=<file> ghi thêm mỗi bài
@@ -92,11 +88,6 @@ export AUTOXIDE_LOG_LEVEL=warn
 export AUTOXIDE_AUTH_TOKEN_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 export AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS=86400
 export AUTOXIDE_FILES_MAX_BYTES=1048576
-if [ -n "${LOADTEST_DATASET:-}" ]; then
-  export AUTOXIDE_CONTENT_LOCALES=en,vi
-  # Tìm công khai tắt mặc định; không có mô hình embedding thì tìm theo từ.
-  export AUTOXIDE_CONTENT_PUBLIC_SEMANTIC_SEARCH=true
-fi
 TENANCY="${LOADTEST_TENANCY:-single}"
 if [ "$TENANCY" = multi ]; then
   export AUTOXIDE_TENANCY_MODE=multi
@@ -277,36 +268,6 @@ echo "## $backend ($TENANCY) — $(nproc) CPU, ${DURATION} mỗi bài"
 echo
 echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms | CPU ms/req |  Thành công |"
 echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: | ------: |"
-# Đọc công khai của website trên bộ dữ liệu cỡ thật (bước 39 B2): không đăng nhập, như trình duyệt
-# hay CDN gọi. Lấy địa chỉ thật từ chính API (bài thứ 10 của trang đầu, danh mục đầu, ảnh của bài).
-public_reads() {
-  local pub="$BASE/api/v1/content/public" first path term slug image thumb entry thread
-  first="$(curl -sf "$pub/posts?locale=en&limit=20")"
-  path="$(printf '%s' "$first" | json '["data"][9]["path"]')"
-  entry="$(printf '%s' "$first" | json '["data"][9]["id"]')"
-  image="$(printf '%s' "$first" | json '["data"][9]["featured_media"]["url"]')"
-  thumb="$(printf '%s' "$first" | json '["data"][9]["featured_media"]["variants"][0]["webp_url"]')"
-  term="$(curl -sf "$pub/terms?locale=en&taxonomy=category&limit=1")"
-  slug="$(printf '%s' "$term" | json '["data"][0]["slug"]')"
-  term="$(printf '%s' "$term" | json '["data"][0]["id"]')"
-  thread="$(curl -sf "$BASE/api/v1/comments/public/threads?target_type=content.entry&target_id=$entry&limit=1" | json '["data"][0]["id"]')"
-  run "public resolve (một bài)"            "$CONNECTIONS" "$pub/resolve?locale=en&path=$path"
-  run "public posts (trang đầu, 20)"        "$CONNECTIONS" "$pub/posts?locale=en&limit=20"
-  run "public posts theo danh mục (20)"     "$CONNECTIONS" "$pub/posts?locale=en&limit=20&term_id=$term"
-  run "public terms/category/{slug}"        "$CONNECTIONS" "$pub/terms/category/$slug?locale=en"
-  run "public sitemap (trang đầu)"          "$CONNECTIONS" "$pub/sitemap?locale=en"
-  run "public feed"                         "$CONNECTIONS" "$pub/feed?locale=en"
-  run "public search (từ khoá)"             "$CONNECTIONS" "$pub/search?locale=en&q=coffee+garden"
-  run "media content (ảnh gốc)"             "$CONNECTIONS" "$BASE$image"
-  run "media content (bản nhỏ WebP)"        "$CONNECTIONS" "$BASE$thumb"
-  run "comments public threads (20)"        "$CONNECTIONS" "$BASE/api/v1/comments/public/threads?target_type=content.entry&target_id=$entry&limit=20"
-  run "comments public comments/{id}"       "$CONNECTIONS" "$BASE/api/v1/comments/public/comments/$thread"
-}
-
-if [ -n "${LOADTEST_DATASET:-}" ] && [ "${LOADTEST_ONLY:-}" = public ]; then
-  public_reads
-  exit 0
-fi
 if [ "${LOADTEST_ONLY:-}" = hot ]; then
   # Đăng nhập chậm có chủ ý (Argon2id): 8 kết nối, tối đa 20 lần/giây — chạy hết công suất thì máy chủ trả 429 để tự bảo vệ,
   # và p95 của một cuộc đăng nhập bình thường mới là thứ cần theo dõi.
@@ -344,7 +305,6 @@ run "PATCH /auth/users/{id} (ghi + event)" "$CONNECTIONS" -m PATCH -H "$AUTH" -T
 run "POST /files (4 KiB, ghi)"            "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
 run "POST /auth/login (Argon2id)"         16 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
 
-if [ -n "${LOADTEST_DATASET:-}" ]; then public_reads; fi
 
 echo
 echo "### Tăng dần số kết nối: đọc (GET /auth/me) và ghi (PATCH /auth/users/{id})"
@@ -364,23 +324,9 @@ if [ "$TENANCY" = multi ]; then
   echo
   echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms | CPU ms/req |  Thành công |"
   echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: | ------: |"
-  # `LOADTEST_PLAN=1` (bước 35): khách s1 có thuê bao gói bật mọi module (không giới hạn), s2 không
-  # có — so lớp chặn theo gói của hai đường. Bản chưa có module `plans` thì bỏ qua bước gán gói.
   slugs="s1 d1"
-  if [ -n "${LOADTEST_PLAN:-}" ]; then
-    slugs="s1 s2 d1"
-    plan="$(post /api/v1/plans/plans '{"code":"loadtest","name":"Loadtest","status":"active","modules":["ai","media","content","forms","newsletter","comments","menus"],"features":["auth.api_keys","content.ai_suggestions"],"limits":{"organizations.units":null,"auth.members":null,"files.storage_bytes":null,"kernel.api_requests":null}}' \
-      | json '["data"]["id"]' 2>/dev/null || true)"
-    s1="$(curl -sf "$BASE/api/v1/kernel/tenants/s1" -H "$AUTH" | json '["data"]["id"]' 2>/dev/null || true)"
-    if [ -n "$plan" ] && [ -n "$s1" ]; then
-      curl -sf -X PUT "$BASE/api/v1/plans/tenants/$s1/subscription" -H "$AUTH" -H 'content-type: application/json' \
-        -d "{\"plan_id\":\"$plan\",\"trial\":false}" >/dev/null
-    fi
-  fi
   for slug in $slugs; do
     kind="chung"; [ "$slug" = d1 ] && kind="riêng"
-    [ -n "${LOADTEST_PLAN:-}" ] && [ "$slug" = s1 ] && kind="chung, có gói"
-    [ "$slug" = s2 ] && kind="chung, không gói"
     # Đăng nhập chọn khách bằng header; request sau đó lấy khách từ chính token.
     tenant_token="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
       -H "autoxide-tenant: $slug" \
@@ -395,9 +341,6 @@ if [ "$TENANCY" = multi ]; then
     run "khách $kind: GET /auth/me"        "$CONNECTIONS" -H "authorization: Bearer $tenant_token" "$BASE/api/v1/auth/me"
     run "khách $kind: GET /auth/users"     "$CONNECTIONS" -H "authorization: Bearer $tenant_token" "$BASE/api/v1/auth/users?limit=50"
     run "khách $kind: PATCH /auth/users"   "$CONNECTIONS" -m PATCH -H "authorization: Bearer $tenant_token" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$member"
-    if [ -n "${LOADTEST_PLAN:-}" ]; then
-      run "khách $kind: GET /forms"        "$CONNECTIONS" -H "authorization: Bearer $tenant_token" "$BASE/api/v1/forms"
-    fi
   done
 fi
 

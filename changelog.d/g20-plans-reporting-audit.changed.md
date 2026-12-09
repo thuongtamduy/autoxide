@@ -7,7 +7,3 @@
   `retire` and `rotate` no longer take a tenant. Get one with `DataKeys::for_tenant`, `DataKeys::in_sweep` (a tenant
   found while sweeping every tenant of a database), or `DataKeys::relocation_source` / `relocation_target`;
   `DataKeys::on(&Database)` is removed, and `UpgradeContext::data_keys` returns `DataKeys`.
-- Module `reporting`: moving a tenant's report figures after a split or merge no longer depends on which
-  placements the server runs jobs for, and reads the figures and the organization tree to move from the latest
-  committed rows. New experimental `TenantDirectory::sweep_database_of` (every tenant on the database of a tenant the
-  module opened, under a declared reason).

@@ -1,30 +1,29 @@
 //! Bề mặt cho AI agent của cả binary (bước 40 P2): `/llms.txt` nêu đủ module và không có link chết,
-//! resource schema khớp OpenAPI, prompt của `content` / `comments` theo permission.
+//! resource của kernel khớp tài liệu và lọc theo permission.
+//!
+//! Các module giữ lại không khai prompt MCP hay resource riêng (hướng dẫn, JSON Schema): cơ chế đó có bài ở
+//! `crates/kernel/tests/integration/mcp_resources.rs`; ở đây kiểm resource của kernel (`autoxide://kernel/…`) và
+//! rằng không có prompt nào. App có mọi module của binary cộng module mẫu `notes` (có tool MCP).
 
-use autoxide_kernel::unstable::mcp::SCHEMA_MIME;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::mcp::{GetPromptRequestParams, ReadResourceRequestParams, ResourceContents};
+use autoxide_testkit::mcp::{ReadResourceRequestParams, ResourceContents};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
 
-/// App với mọi module của binary; `agent` có quyền đọc / viết nháp nội dung và kiểm duyệt bình
-/// luận, `reader` chỉ đọc nội dung.
+/// App với mọi module của binary và `notes`; `agent` đọc / viết ghi chú và đọc sổ module của kernel,
+/// `reader` chỉ đọc ghi chú.
 async fn app(test: &TestDatabase) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-agents-{}", uuid::Uuid::now_v7()));
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
         .setting("AUTOXIDE_HTTP_API_DOCS", "true")
-        .user(
-            "agent",
-            1,
-            &["content.read", "content.write_own", "comments.read", "comments.moderate"],
-        )
-        .user("reader", 2, &["content.read"]);
+        .user("agent", 1, &["notes.read", "notes.write", "kernel.modules.read"])
+        .user("reader", 2, &["notes.read"]);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
-    builder.build().await.unwrap()
+    builder.module(autoxide_notes::module()).build().await.unwrap()
 }
 
 fn text(contents: &[ResourceContents]) -> String {
@@ -57,21 +56,13 @@ async fn llms_txt_co_moi_module_va_link() {
         }
         // Mỗi module: link tới tài liệu OpenAPI và endpoint MCP riêng, cùng tên tool.
         for expected in [
-            "  - [OpenAPI](/api/v1/openapi/content.json) · [MCP](/mcp/content) · tools: ",
-            "`content.create_draft`",
+            "  - [OpenAPI](/api/v1/openapi/notes.json) · [MCP](/mcp/notes) · tools: ",
+            "`notes.create_note`",
             "/api/v1/openapi/<module>.json",
         ] {
             assert!(text.contains(expected), "missing {expected} in:\n{text}");
         }
-        for expected in [
-            "`content.draft_post`",
-            "`comments.moderate_queue`",
-            "`autoxide://content/guide`",
-            "`autoxide://content/schema/entry`",
-            "`autoxide://comments/guide`",
-            "`autoxide://kernel/modules`",
-            "POST /api/v1/auth/api-keys",
-        ] {
+        for expected in ["`autoxide://kernel/modules`", "POST /api/v1/auth/api-keys"] {
             assert!(text.contains(expected), "missing {expected} in:\n{text}");
         }
     })
@@ -146,26 +137,23 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
             }
             documented += 1;
         }
-        assert!(documented > 15, "only {documented} modules have a document");
+        assert!(documented > 8, "only {documented} modules have a document");
 
         let missing = app.get("/api/v1/openapi/marketplace.json").send().await.unwrap();
         assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(missing.json()["code"], "openapi_module_not_found");
-        let no_suffix = app.get("/api/v1/openapi/content").send().await.unwrap();
+        let no_suffix = app.get("/api/v1/openapi/notes").send().await.unwrap();
         assert_eq!(no_suffix.status_code(), StatusCode::NOT_FOUND);
 
         // Endpoint MCP riêng: chỉ tool, resource, prompt của module đó, vẫn theo permission.
-        let agent = app.mcp_at("agent", "/mcp/content").await.unwrap();
+        let agent = app.mcp_at("agent", "/mcp/notes").await.unwrap();
         let tools = agent.list_all_tools().await.unwrap();
         assert!(!tools.is_empty());
-        assert!(tools.iter().all(|tool| tool.name.starts_with("content.")), "{tools:?}");
+        assert!(tools.iter().all(|tool| tool.name.starts_with("notes.")), "{tools:?}");
+        // Sổ module của kernel không thuộc `/mcp/notes` dù `agent` đọc được nó ở `/mcp`.
         let resources = agent.list_all_resources().await.unwrap();
-        assert!(resources.iter().all(|resource| resource.uri.starts_with("autoxide://content/")));
-        let prompts = agent.list_all_prompts().await.unwrap();
-        assert_eq!(
-            prompts.iter().map(|prompt| prompt.name.as_str()).collect::<Vec<_>>(),
-            ["content.draft_post"]
-        );
+        assert!(resources.iter().all(|resource| resource.uri.starts_with("autoxide://notes/")));
+        assert!(agent.list_all_prompts().await.unwrap().is_empty());
         agent.cancel().await.unwrap();
     })
     .await
@@ -187,97 +175,62 @@ fn collect_refs(node: &Value, refs: &mut Vec<String>) {
     }
 }
 
+/// Hai resource của kernel cho mọi người đăng nhập: cùng nội dung với `/api/v1/openapi.json` và `/llms.txt`.
 #[tokio::test]
-async fn schema_resource_khop_openapi() {
+async fn resource_cua_kernel_khop_tai_lieu() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let agent = app.mcp("agent").await.unwrap();
-        let listed = agent.list_all_resources().await.unwrap();
-        let entry = listed
-            .iter()
-            .find(|resource| resource.uri == "autoxide://content/schema/entry")
-            .unwrap();
-        assert_eq!(entry.mime_type.as_deref(), Some(SCHEMA_MIME));
-        let read = agent
-            .read_resource(ReadResourceRequestParams::new("autoxide://content/schema/entry"))
+        let reader = app.mcp("reader").await.unwrap();
+        let listed = reader.list_all_resources().await.unwrap();
+        let uris: Vec<&str> = listed.iter().map(|resource| resource.uri.as_str()).collect();
+        assert!(uris.contains(&"autoxide://kernel/openapi.json"), "{uris:?}");
+        let read = reader
+            .read_resource(ReadResourceRequestParams::new("autoxide://kernel/openapi.json"))
             .await
             .unwrap();
-        let mut schema: Value = serde_json::from_str(&text(&read.contents)).unwrap();
-        let contract = serde_json::to_value(app.openapi()).unwrap();
-        let components = &contract["components"]["schemas"];
-        // Kiểu con nhúng trong `$defs` bằng đúng schema cùng tên trong OpenAPI.
-        let defs = schema.as_object_mut().unwrap().remove("$defs").unwrap();
-        for (name, nested) in defs.as_object().unwrap() {
-            let mut nested = nested.clone();
-            back_to_components(&mut nested);
-            assert_eq!(&nested, &components[name], "nested schema {name}");
-        }
-        let object = schema.as_object_mut().unwrap();
-        object.remove("$schema");
-        assert_eq!(object.remove("title"), Some(Value::from("EntryResponse")));
-        back_to_components(&mut schema);
-        assert_eq!(schema, components["EntryResponse"]);
-        agent.cancel().await.unwrap();
+        let document: Value = serde_json::from_str(&text(&read.contents)).unwrap();
+        let served = app.get("/api/v1/openapi.json").send().await.unwrap().json();
+        assert_eq!(document, served);
+        let read = reader
+            .read_resource(ReadResourceRequestParams::new("autoxide://kernel/llms.txt"))
+            .await
+            .unwrap();
+        assert_eq!(text(&read.contents), app.get("/llms.txt").send().await.unwrap().text());
+        reader.cancel().await.unwrap();
     })
     .await
     .unwrap();
 }
 
-/// `#/$defs/X` của resource về lại `#/components/schemas/X` của OpenAPI.
-fn back_to_components(node: &mut Value) {
-    match node {
-        Value::Object(object) => {
-            for (key, value) in object.iter_mut() {
-                match value {
-                    Value::String(target) if key == "$ref" => {
-                        *target = target.replace("#/$defs/", "#/components/schemas/");
-                    }
-                    _ => back_to_components(value),
-                }
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(back_to_components),
-        _ => {}
-    }
-}
-
+/// Resource theo permission: sổ module (`kernel.modules.read`) chỉ người có quyền thấy và đọc được; người khác nhận
+/// "không có" như resource không tồn tại. Không module nào khai prompt: danh sách prompt rỗng.
 #[tokio::test]
-async fn prompt_cua_module_theo_permission() {
+async fn resource_theo_permission_va_khong_co_prompt() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let agent = app.mcp("agent").await.unwrap();
-        let names: Vec<String> =
-            agent.list_all_prompts().await.unwrap().into_iter().map(|prompt| prompt.name).collect();
-        assert_eq!(names, ["content.draft_post", "comments.moderate_queue"]);
-        let Value::Object(arguments) =
-            serde_json::json!({"topic": "Đà Lạt mùa hoa", "locale": "vi"})
-        else {
-            unreachable!()
-        };
-        let prompt = agent
-            .get_prompt(GetPromptRequestParams::new("content.draft_post").with_arguments(arguments))
+        let listed = agent.list_all_resources().await.unwrap();
+        assert!(listed.iter().any(|resource| resource.uri == "autoxide://kernel/modules"));
+        let read = agent
+            .read_resource(ReadResourceRequestParams::new("autoxide://kernel/modules"))
             .await
             .unwrap();
-        let message = serde_json::to_value(&prompt.messages[0]).unwrap();
-        let body = message["content"]["text"].as_str().unwrap();
-        assert!(body.contains("<topic>\nĐà Lạt mùa hoa\n</topic>"), "{body}");
-        assert!(body.contains("`content.create_draft`"), "{body}");
-        let guide = agent
-            .read_resource(ReadResourceRequestParams::new("autoxide://comments/guide"))
-            .await
-            .unwrap();
-        assert!(text(&guide.contents).starts_with("# Moderating comments"));
+        let modules: Value = serde_json::from_str(&text(&read.contents)).unwrap();
+        let names: Vec<&str> =
+            modules["data"].as_array().unwrap().iter().filter_map(|m| m["name"].as_str()).collect();
+        assert!(names.contains(&"notes") && names.contains(&"auth"), "{names:?}");
+        assert!(agent.list_all_prompts().await.unwrap().is_empty());
 
-        // Chỉ đọc nội dung: không viết nháp được nên không thấy prompt; không đọc được quy tắc kiểm
-        // duyệt.
         let reader = app.mcp("reader").await.unwrap();
-        assert!(reader.list_all_prompts().await.unwrap().is_empty());
+        let listed = reader.list_all_resources().await.unwrap();
+        assert!(listed.iter().all(|resource| resource.uri != "autoxide://kernel/modules"));
         let denied = reader
-            .read_resource(ReadResourceRequestParams::new("autoxide://comments/guide"))
+            .read_resource(ReadResourceRequestParams::new("autoxide://kernel/modules"))
             .await
             .unwrap_err()
             .to_string();
         assert!(denied.contains("Unknown resource"), "{denied}");
+        assert!(reader.list_all_prompts().await.unwrap().is_empty());
         agent.cancel().await.unwrap();
         reader.cancel().await.unwrap();
     })
@@ -297,12 +250,10 @@ async fn llms_full_va_api_catalog() {
         let overview = app.get("/llms.txt").send().await.unwrap().text();
         assert!(full.starts_with(&overview));
         assert!(
-            full.contains(
-                "- `POST /api/v1/orders/{id}/refunds`: Refund an order. [`orders.refund`] [approval]"
-            ),
+            full.contains("- `DELETE /api/v1/auth/roles/{id}`: Delete a role. [`auth.roles.manage`] [approval]"),
             "{full}"
         );
-        assert!(full.contains("- `orders.refund_order`: "), "{full}");
+        assert!(full.contains("- `notes.create_note`: "), "{full}");
 
         let catalog = app.get("/.well-known/api-catalog").send().await.unwrap();
         assert_eq!(catalog.status_code(), StatusCode::OK);
@@ -396,7 +347,7 @@ async fn thao_tac_ghi_api_key_thi_nhan_api_key() {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(called > 500, "only {called} operations list apiKey");
+        assert!(called > 250, "only {called} operations list apiKey");
         assert!(wrong.is_empty(), "these list `apiKey` but refuse API keys: {wrong:#?}");
         // Thao tác chỉ `bearer` thường dừng ở bước kiểm đầu vào (`{}` không hợp lệ) trước chỗ từ chối API key; ít nhất
         // vài thao tác (2 lúc viết bài này) tới được chỗ đó và từ chối thật. Bài đầy đủ (dữ liệu mẫu hợp lệ, mọi thao

@@ -1,6 +1,5 @@
 //! Thương hiệu của mail HTML theo khách: tên, logo, màu chủ đạo, màu nền, chân thư.
-//! Chân thư thêm tên và địa chỉ chủ sở hữu từ hồ sơ pháp lý của `compliance` khi có (thông tin vốn
-//! phải công khai). Chưa đặt gì thì dùng khung mặc định.
+//! Chưa đặt gì thì dùng khung mặc định.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
@@ -8,7 +7,6 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::Value;
 
 use crate::custom::require_read;
 use crate::entity::Branding;
@@ -156,21 +154,7 @@ impl NotificationsService {
             .one()
             .await?
             .unwrap_or_else(|| default_row(tenant));
-        let mut footer_lines: Vec<String> = row.footer_text.iter().cloned().collect();
-        if let Some(legal) = &self.legal
-            && let Some(variables) = legal.template_variables(tenant, None).await?
-        {
-            let text =
-                |value: &Value| value.as_str().map(str::to_owned).filter(|text| !text.is_empty());
-            let owner = &variables["owner"];
-            let line: Vec<String> = [text(&owner["legal_name"]), text(&owner["address"])]
-                .into_iter()
-                .flatten()
-                .collect();
-            if !line.is_empty() {
-                footer_lines.push(line.join(" · "));
-            }
-        }
+        let footer_lines: Vec<String> = row.footer_text.iter().cloned().collect();
         Ok(Brand {
             name: row.brand_name,
             logo_url: row.logo_url,
