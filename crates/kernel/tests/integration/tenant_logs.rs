@@ -38,7 +38,7 @@ async fn log_request_mang_tenant_id() {
         let buffer = LogBuffer::default();
         let subscriber = json_subscriber(LevelFilter::INFO, buffer.clone());
         let guard = autoxide_testkit::thread_subscriber(subscriber);
-        let response = app.get("/api/v1/kernel/public/texts").send().await.unwrap();
+        let response = app.get("/api/v1/kernel/client-config").send().await.unwrap();
         drop(guard);
         assert_eq!(response.status_code(), autoxide_testkit::http::StatusCode::OK);
         let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();

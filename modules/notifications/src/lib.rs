@@ -1,13 +1,13 @@
-//! Module `notifications` (bước 37 phần B): thông báo tới người dùng qua email, SMS, Zalo ZNS,
-//! web push, đẩy di động và hộp thư trong ứng dụng.
+//! Module `notifications` (bước 37 phần B): thông báo tới người dùng qua email, SMS, web push, đẩy di động và
+//! hộp thư trong ứng dụng.
 //!
 //! - Module khác khai loại thông báo ([`api::NotificationKind`]) và gửi qua [`api::Notifier`].
 //! - Mỗi loại thuộc một nhóm: bảo mật (không tắt được) hay giao dịch (theo tuỳ chọn của người nhận). Không có
 //!   nhóm quảng cáo: tin quảng cáo cần sổ đồng ý, khung giờ, nhãn và link huỷ nhận (NĐ 91/2020) mà core không
 //!   giữ; module nào gửi quảng cáo thì tự lo kênh đó.
-//! - Bên gửi của từng kênh là trait của kernel (`Mailer`, `SmsSender`, `ZnsSender`, `WebPushSender`,
-//!   `MobilePushSender`) do module khác cung cấp; thiếu bên nào thì kênh đó bị bỏ qua
-//!   (`channel_disabled`).
+//! - Bên gửi của từng kênh là trait của kernel (`Mailer`, `SmsSender`, `WebPushSender`, `MobilePushSender`) do
+//!   module khác cung cấp; thiếu bên nào thì kênh đó tắt: tin của kênh được ghi `skipped` với lý do
+//!   `channel_disabled` (người gọi thấy trong `skipped` của kết quả), không lỗi, không thử lại.
 //! - Thông báo của nền tảng tới quản trị viên mọi khách (bước 35).
 
 pub mod api;
@@ -83,8 +83,8 @@ impl Module for NotificationsModule {
             );
         Manifest::new(
             "notifications",
-            "Notifications to users by email, SMS, Zalo ZNS, web push, mobile push and an in-app \
-             inbox, with templates and preferences.",
+            "Notifications to users by email, SMS, web push, mobile push and an in-app inbox, with \
+             templates and preferences.",
         )
         // Tin bảo mật và giao dịch là nền của mọi module khác, không bán theo gói.
         .always_enabled()
@@ -136,7 +136,6 @@ impl Module for NotificationsModule {
             tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
             mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
-            zns: context.require::<dyn autoxide_kernel::unstable::zns::ZnsSender>().ok(),
             web_push: context.require::<dyn autoxide_kernel::unstable::push::WebPushSender>().ok(),
             mobile_push: context
                 .require::<dyn autoxide_kernel::unstable::push::MobilePushSender>()

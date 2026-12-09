@@ -230,7 +230,7 @@ async function withRetry<T>(send: () => Promise<T>, tries = 3): Promise<T> {
 
 const key = crypto.randomUUID(); // one key for this one action, reused by every retry
 const created = await withRetry(() =>
-  api.post("/api/v1/kernel/tags", { body: { name: "Hello" }, idempotencyKey: key }),
+  api.post("/api/v1/organizations/groups", { body: { name: "Hello" }, idempotencyKey: key }),
 );
 console.log(created.id);
 ```
@@ -301,8 +301,7 @@ for (;;) {
 ## 9. Public endpoints: language and website
 
 Public endpoints need no sign-in: in the foundation modules, the administrative units
-(`/api/v1/address/…`), the website's profile and stores (`/api/v1/organizations/public/…`) and the
-tenant's wording (`GET /api/v1/kernel/public/texts`).
+(`/api/v1/address/…`) and the website's profile and stores (`/api/v1/organizations/public/…`).
 
 - Messages follow `Accept-Language` (`language` when you create the client): `en` by default, or `vi`.
 - `site` chooses the website (an organization unit) when your pages are not served on that website's own

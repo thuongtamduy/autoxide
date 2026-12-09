@@ -25,7 +25,7 @@ use jiff::SignedDuration;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::access::{Permission, PermissionCatalog};
+use crate::access::PermissionCatalog;
 use crate::config::{ConfigReader, Invalid};
 use crate::database::Database;
 use crate::error::Error;
@@ -149,20 +149,9 @@ pub struct StartContext<'a> {
     work: &'a crate::ops::work::WorkSources,
     finders: &'a crate::ops::find::FinderSources,
     suggestions: &'a crate::ops::suggest::SuggestSources,
-    metrics: &'a crate::ops::summary::SummaryMetrics,
-    exports: &'a crate::ops::list_exports::ExportSources,
-    bulk: &'a crate::ops::bulk::BulkActions,
-    resolvers: &'a crate::ops::resolve::CodeResolvers,
-    setup: &'a crate::ops::setup::SetupSteps,
-    reasons: &'a crate::ops::reasons::ReasonCodes,
     probes: &'a crate::ops::connections::ConnectionProbes,
-    taggables: &'a crate::ops::tags::Taggables,
     shareables: &'a crate::ops::shares::Shareables,
-    texts: &'a crate::ops::texts::TextOverrides,
-    custom_fields: &'a crate::ops::custom_fields::CustomFields,
-    references: &'a crate::ops::usages::ReferenceSources,
     resource_events: &'a [crate::resource::ResourceEvent],
-    verification: &'a crate::access::PostingVerification,
     tenancy: &'a crate::tenancy::DatabaseRegistry,
     /// The cross-tenant reasons the module declares (`Manifest::cross_tenant`), for its `TenantDirectory`.
     cross_tenant: Vec<crate::tenancy::CrossTenant>,
@@ -170,15 +159,10 @@ pub struct StartContext<'a> {
     entitlements: &'a crate::entitlement::EntitlementsHandle,
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
-    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
-    facts: &'a crate::report::FactCatalog,
-    analytics: &'a crate::analytics::AnalyticsCatalog,
-    blocks: &'a crate::blocks::Blocks,
-    automations: &'a crate::automation::AutomationDirectory,
     sync_keep: SignedDuration,
     /// Wraps the partner contracts so the sandbox always uses the fake implementation (step 38).
     partners: &'a crate::tenancy::sandbox::PartnerGuard,
-    /// The registry for sandbox copy / push of every module, filled in after every module has started.
+    /// The registry of sandbox copies of every module, filled in after every module has started.
     sandbox: &'a crate::tenancy::sandbox::SandboxCatalog,
 }
 
@@ -360,25 +344,6 @@ impl StartContext<'_> {
         self.require::<crate::search::SearchIndex>()?.add_backend(name, backend)
     }
 
-    /// The registry of every module's summary metrics (step 51 P4): reads another module's metrics through
-    /// a shared contract (the anomaly alerts of `automations`, step 58). It includes metrics of modules
-    /// registered later.
-    pub(crate) fn summary_metrics(&self) -> crate::ops::summary::SummaryMetrics {
-        self.metrics.clone()
-    }
-
-    /// The reason lists of every module (step 51 P18): a service validates the code a user sends with
-    /// `ReasonCodes::ensure`.
-    pub(crate) fn reason_codes(&self) -> crate::ops::reasons::ReasonCodes {
-        self.reasons.clone()
-    }
-
-    /// Allows internal labels (step 51 P20) on the module's record kind `kind` (must be in the object
-    /// registry); `write`: the permission to write the record - needed to attach / detach labels.
-    pub fn taggable(&mut self, kind: &'static str, write: Permission) -> Result<(), Error> {
-        self.taggables.register(self.module, kind, write)
-    }
-
     /// Lets records of the module's kind `kind` be shared (step 54): `target` finds a record's unit and owner.
     /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
     /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
@@ -394,16 +359,6 @@ impl StartContext<'_> {
     /// The registry of shareable kinds (the kernel's share service holds it).
     pub(crate) fn shareables(&self) -> crate::ops::shares::Shareables {
         self.shareables.clone()
-    }
-
-    /// Custom fields (step 51 P19): validates values, writes filter indexes, builds filter conditions.
-    pub(crate) fn custom_fields(&self) -> crate::ops::custom_fields::CustomFields {
-        self.custom_fields.clone()
-    }
-
-    /// Tenant-customized texts (step 51 P21): looked up before the default text.
-    pub(crate) fn text_overrides(&self) -> crate::ops::texts::TextOverrides {
-        self.texts.clone()
     }
 
     /// Records the last use / error of an outbound connection (shown at `GET /api/v1/kernel/settings`).
@@ -429,23 +384,6 @@ impl StartContext<'_> {
         self.resources.register_badges(self.module, kind, codes, resolver)
     }
 
-    /// The block registry of every module (step 67): validates props, reads block data in batches. The
-    /// registry includes the blocks of modules that start later.
-    pub(crate) fn blocks(&self) -> crate::blocks::Blocks {
-        self.blocks.clone()
-    }
-
-    /// Attaches a data provider `source` to the block `name` that this module declares with
-    /// [`BlockType::with_data`](crate::blocks::BlockType::with_data). Experimental tier (feature `unstable`).
-    #[cfg(feature = "unstable")]
-    pub fn block_data(
-        &mut self,
-        name: &'static str,
-        source: Arc<dyn crate::blocks::BlockData>,
-    ) -> Result<(), Error> {
-        self.blocks.register(self.module, name, source)
-    }
-
     /// Lifecycle events of every module declared through [`Manifest::resource_events`] - complete from the
     /// very first module's start.
     #[cfg(feature = "unstable")]
@@ -453,17 +391,11 @@ impl StartContext<'_> {
         self.resource_events
     }
 
-    /// Where to ask whether an account is verified (also sees checkers registered by modules that start
-    /// later).
-    pub(crate) fn posting_verification(&self) -> crate::access::PostingVerification {
-        self.verification.clone()
-    }
-
     /// Publishes a trait for other modules to use. `T` is the `dyn Trait` type declared in the module's
     /// `api`: `context.provide::<dyn UserDirectory>(Arc::new(service))?`.
     ///
     /// Each trait has only one publisher; a second publication is an error. The kernel's partner contracts
-    /// (payment, SMS, mail...) are wrapped by the kernel so the sandbox always uses the fake implementation.
+    /// (SMS, push, mail) are wrapped by the kernel so the sandbox always uses the fake implementation.
     //
     // `T: ?Sized`: cho phép `T` là `dyn Trait` (kiểu không có kích thước cố định).
     pub fn provide<T>(&mut self, api: Arc<T>) -> Result<(), Error>
@@ -495,19 +427,17 @@ impl StartContext<'_> {
         self.apis.later()
     }
 
-    /// Contributes an implementation for a trait that MANY modules provide (step 36), e.g. each partner
-    /// connector module contributes a `dyn PaymentGateway`:
-    /// `context.contribute::<dyn PaymentGateway>(Arc::new(vnpay))?`. Unlike [`provide`](Self::provide)
+    /// Contributes an implementation for a trait that MANY modules provide (step 36), e.g. each SMS
+    /// connector module contributes a `dyn SmsSender`:
+    /// `context.contribute::<dyn SmsSender>(Arc::new(sender))?`. Unlike [`provide`](Self::provide)
     /// (exactly one publisher): any number of modules may contribute, and each module contributes each trait
     /// at most once.
     ///
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
     /// (`dyn TenantSeed`), sample data (`dyn SampleData`), sandbox copy (`dyn SandboxCopy`), personal data
-    /// (`dyn PersonalData`), data processors (`dyn DataProcessors`), relocation switch hooks (`dyn SwitchHook`), work inbox, search, summary metrics,
-    /// list exports, bulk actions, code resolvers,
-    /// setup steps, connection probes, references and the posting verifier — see the table in the
-    /// `module::contribute` source, and `docs/MODULE_GUIDE.md`. The older one-function-per-concept
-    /// registrations (`personal_data`, `work_source`…) still work during the transition.
+    /// (`dyn PersonalData`), data processors (`dyn DataProcessors`), relocation switch hooks (`dyn SwitchHook`),
+    /// work inbox, find, suggestions and connection probes — see the table in the `module::contribute` source,
+    /// and `docs/MODULE_GUIDE.md`.
     ///
     /// Always name the trait: `contribute::<dyn Trait>(…)`. Without it the compiler picks the concrete type
     /// (`contribute(Arc::new(seed))` contributes a `Seed`, not a `dyn TenantSeed`) and nobody would ever read it;
@@ -544,28 +474,8 @@ impl StartContext<'_> {
         self.apis.contributions()
     }
 
-    /// Every report fact source (`UnstableManifest::facts`) of every registered module - including modules registered
-    /// later - with the module name, in registration order (step 38). The `reporting` module reads them to
-    /// listen to exactly those events. Experimental tier (feature `unstable`).
-    #[cfg(feature = "unstable")]
-    pub fn fact_sources(&self) -> Vec<(&'static str, crate::report::FactSource)> {
-        self.facts.sources()
-    }
-
-    /// Every analytics event kind and funnel of every registered module - including modules registered
-    /// later (step 57). The `analytics` module reads them to know which events to accept.
-    pub(crate) fn analytics_catalog(&self) -> crate::analytics::AnalyticsCatalog {
-        self.analytics.clone()
-    }
-
-    /// The registry of MCP tools and automation rule templates of every module (step 58), filled in after
-    /// EVERY module has started: hold the handle at `start`, read only while serving.
-    pub(crate) fn automation_directory(&self) -> crate::automation::AutomationDirectory {
-        self.automations.clone()
-    }
-
-    /// The sandbox copy / push registry of every module (used only by the kernel); read while serving, not
-    /// at `start`.
+    /// The sandbox copy registry of every module (used only by the kernel); read while serving, not at
+    /// `start`.
     pub(crate) fn sandbox_catalog(&self) -> crate::tenancy::sandbox::SandboxCatalog {
         self.sandbox.clone()
     }

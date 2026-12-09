@@ -112,8 +112,6 @@ impl Reason {
 pub enum Channel {
     Email,
     Sms,
-    /// Zalo ZNS (approved templates of a Zalo Official Account).
-    Zns,
     /// Browser push (RFC 8030).
     WebPush,
     /// The in-app inbox (`GET /api/v1/notifications/me/inbox`).
@@ -123,20 +121,13 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 6] = [
-        Channel::Email,
-        Channel::Sms,
-        Channel::Zns,
-        Channel::WebPush,
-        Channel::InApp,
-        Channel::MobilePush,
-    ];
+    pub const ALL: [Channel; 5] =
+        [Channel::Email, Channel::Sms, Channel::WebPush, Channel::InApp, Channel::MobilePush];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Channel::Email => "email",
             Channel::Sms => "sms",
-            Channel::Zns => "zns",
             Channel::WebPush => "web_push",
             Channel::InApp => "in_app",
             Channel::MobilePush => "mobile_push",
@@ -150,7 +141,7 @@ impl Channel {
 
 /// Default template of a notification kind: the English text in code (placeholders `{name}`); the translation
 /// lives in the declaring crate's `locales/<language>.json` under the keys `<key>.title`, `<key>.body`,
-/// `<key>.short` (`cargo xtask check` verifies completeness). `short` is for SMS, ZNS and push notifications
+/// `<key>.short` (`cargo xtask check` verifies completeness). `short` is for SMS and push notifications
 /// (no HTML).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -308,8 +299,9 @@ pub enum SkipReason {
     PreferenceOff,
     /// No address on this channel (no email, phone number, push subscription…).
     NoAddress,
-    /// The server has no provider for this channel, or the shop has not set up its account at the
-    /// provider (`provider.not_configured`).
+    /// The channel is turned off: no module on this server provides a sender for it (SMS, web push and
+    /// mobile push need a connector module), or the tenant has not set up its account at the provider
+    /// (`provider.not_configured`). Not an error, and not retried.
     ChannelDisabled,
     /// Too many notifications to this recipient in the last hour.
     Throttled,

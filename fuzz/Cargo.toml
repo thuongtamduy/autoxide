@@ -1,5 +1,5 @@
-# Fuzz targets (cargo-fuzz / libFuzzer) for the code that reads untrusted input: pagination cursors, search queries, CSV,
-# decimals and money, timestamps, tenant headers. A separate Cargo workspace (like examples/external-module) because
+# Fuzz targets (cargo-fuzz / libFuzzer) for the code that reads untrusted input: pagination cursors, search queries,
+# money, timestamps, tenant headers. A separate Cargo workspace (like examples/external-module) because
 # libFuzzer needs a nightly compiler and sanitizer flags that must not touch the normal build.
 # Run: see fuzz/README.md. CI: .github/workflows/fuzz.yml.
 [package]
@@ -41,15 +41,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "csv_read"
-path = "fuzz_targets/csv_read.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "decimal_money"
-path = "fuzz_targets/decimal_money.rs"
+name = "money"
+path = "fuzz_targets/money.rs"
 test = false
 doc = false
 bench = false

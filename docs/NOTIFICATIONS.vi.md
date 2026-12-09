@@ -2,7 +2,7 @@
 
 [English](NOTIFICATIONS.md)
 
-Module `notifications` gửi thông báo **bảo mật và giao dịch** tới người dùng qua **email, SMS, Zalo ZNS, web
+Module `notifications` gửi thông báo **bảo mật và giao dịch** tới người dùng qua **email, SMS, web
 push, đẩy tới ứng dụng di động và hộp thư trong ứng dụng**. Module khác khai loại thông báo mình gửi; người
 dùng chọn loại nào mình nhận. Nhân sự nền tảng gửi được thông báo tới quản trị viên của mọi khách. Module
 không gửi tin quảng cáo: không có nhóm quảng cáo, không có sổ đồng ý, không có link huỷ nhận. Module của bạn
@@ -16,8 +16,8 @@ Mỗi thông báo thuộc một **loại** do module khai, vd `notifications.pla
 | Trường | Nghĩa |
 |---|---|
 | nhóm | `security` (đăng nhập, mật khẩu: luôn gửi, không tắt được) hay `transactional` (do việc người dùng làm: bật trừ khi họ tắt) |
-| kênh | nơi có thể gửi: `email`, `sms`, `zns`, `web_push`, `in_app`, `mobile_push` |
-| câu mặc định | tiêu đề, nội dung và bản ngắn (SMS, ZNS, đẩy) bằng tiếng Anh, có chỗ điền `{tên}`; bản dịch tiếng Việt nằm ở `locales/vi.json` của module khai |
+| kênh | nơi có thể gửi: `email`, `sms`, `web_push`, `in_app`, `mobile_push` |
+| câu mặc định | tiêu đề, nội dung và bản ngắn (SMS, đẩy) bằng tiếng Anh, có chỗ điền `{tên}`; bản dịch tiếng Việt nằm ở `locales/vi.json` của module khai |
 
 `GET /api/v1/notifications/kinds` liệt kê mọi loại (người đã đăng nhập), để giao diện dựng trang tuỳ chọn.
 
@@ -27,8 +27,8 @@ Mỗi thông báo thuộc một **loại** do module khai, vd `notifications.pla
    mình) với loại, người nhận (một người dùng, một email, một số điện thoại, hay mọi quản trị viên của
    khách), giá trị điền vào câu, link (tuỳ chọn) và `dedupe_key` **bắt buộc**.
 2. Module chọn kênh: các kênh của loại, bỏ kênh người dùng đã tắt (tin bảo mật bỏ qua tuỳ chọn), bỏ
-   kênh không có địa chỉ (email của tài khoản, số điện thoại, đăng ký đẩy), bỏ kênh máy chủ không có bên
-   gửi. Mỗi người nhận tối đa `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) tin giao dịch mỗi giờ.
+   kênh không có địa chỉ (email của tài khoản, số điện thoại, đăng ký đẩy), bỏ kênh máy chủ đã tắt (không có bên
+   gửi, xem dưới). Mỗi người nhận tối đa `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) tin giao dịch mỗi giờ.
 3. Mỗi kênh một tin trong nhật ký gửi kèm một job gửi, trong một transaction. Cùng `dedupe_key` lần nữa
    trả lại các tin đã có, không gửi thêm — gọi lại an toàn.
 4. Job gửi đọc lại tin, dựng câu (câu của khách, không
@@ -44,13 +44,16 @@ Kênh bị bỏ qua có trong kết quả (`skipped`) và trong nhật ký gửi
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | email của tài khoản, hay email được nêu |
 | `sms` | `SmsSender` | số điện thoại được nêu |
-| `zns` | `ZnsSender` | số điện thoại được nêu; mã mẫu Zalo đã duyệt là `zns_template_id` của mẫu đã xuất bản của khách cho loại đó trên kênh `zns` (xem dưới) |
 | `web_push` | `WebPushSender` | các trình duyệt người dùng đã đăng ký (`POST /me/push-subscriptions`) |
 | `mobile_push` | `MobilePushSender` | các thiết bị người dùng đã đăng ký (`POST /me/device-tokens`) |
 | `in_app` | có sẵn | hộp thư của người dùng (`GET /me/inbox`) |
 
-Bên gửi SMS, ZNS, web push và đẩy di động là module của bạn cài trait của kernel và cần khoá của nhà cung
-cấp; core không kèm bên nào (test dùng bản giả). Không có bên gửi thì kênh bị bỏ qua (`channel_disabled`). Secret của đẩy
+Bên gửi SMS, web push và đẩy di động là module của bạn cài trait của kernel và cần khoá của nhà cung
+cấp; core không kèm bên nào (test dùng bản giả). Email cần một `Mailer`, do module `mail` cung cấp. **Kênh
+không có bên gửi trên máy chủ thì tắt:** không module nào cung cấp trait của kênh (`Mailer`, `SmsSender`,
+`WebPushSender`, `MobilePushSender`), nên tin của kênh được ghi `skipped` với lý do `channel_disabled` và có
+trong `skipped` của kết quả. Đây không phải lỗi và không bao giờ được thử lại; các kênh khác của thông báo
+vẫn gửi như thường. Secret của đẩy
 (khoá `auth` của trình duyệt, token thiết bị) được lưu đã mã hoá. Dịch vụ đẩy báo đăng ký hay token đã
 mất thì nó bị xoá.
 
@@ -118,7 +121,7 @@ dữ liệu không tin cậy: không đọc file, không gọi mạng, giới h�
 | `GET` / `PUT /branding` — tên, logo (https), màu, chân thư của mail HTML | xem / `notifications.branding.manage` |
 
 Trường: `subject` (chủ đề email, tiêu đề đẩy và hộp thư), `body_text` (chữ thuần: phần chữ của email, hộp
-thư), `body_html` (chỉ email; bỏ trống → sinh từ `body_text`), `short` (SMS, ZNS, đẩy), `zns_template_id`.
+thư), `body_html` (chỉ email; bỏ trống → sinh từ `body_text`), `short` (SMS, đẩy).
 
 Mọi email có phần HTML trong khung MJML có thương hiệu (dựng bằng `mrml`, chạy đúng trên Outlook, Gmail và
 điện thoại) và phần chữ thuần. Chân thư là chân thư của thương hiệu. Câu chữ dùng khi gửi: mẫu đã xuất bản đang dùng, không có thì câu mặc định theo ngôn ngữ của người nhận. Mẫu đã xuất bản không dựng được với dữ liệu thật

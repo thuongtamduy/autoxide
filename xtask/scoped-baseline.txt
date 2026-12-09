@@ -10,7 +10,6 @@
 scoped-legacy 1 crates/kernel/src/ops/can.rs
 scoped-legacy 1 crates/kernel/src/ops/find.rs
 scoped-legacy 1 crates/kernel/src/ops/navigation.rs
-scoped-legacy 1 crates/kernel/src/ops/summary.rs
 scoped-legacy 1 crates/kernel/src/ops/views.rs
 scoped-legacy 1 crates/kernel/src/ops/work.rs
 scoped-legacy 2 modules/notes/src/permissions.rs

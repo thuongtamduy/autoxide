@@ -186,21 +186,6 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     found.extend(call_arguments(text, "WorkItem::new(", 2));
     // Câu "hoạt động gần đây" của event (bước 51 P5).
     found.extend(call_arguments(text, ".activity(", 0));
-    // Nhãn và câu định nghĩa của số liệu tóm tắt (bước 51 P4).
-    found.extend(call_arguments(text, "MetricInfo::new(", 1));
-    found.extend(call_arguments(text, "MetricInfo::new(", 2));
-    // Nhãn bước thiết lập (bước 51 P10).
-    found.extend(call_arguments(text, "SetupInfo::new(", 1));
-    // Nhãn mặc định của lý do (bước 51 P18).
-    found.extend(call_arguments(text, "ReasonDefault::new(", 1));
-    // Câu khách đổi được (bước 51 P21).
-    found.extend(call_arguments(text, "OverridableText::new(", 1));
-    // Nhãn và gợi ý cho AI của khối (bước 67).
-    found.extend(call_arguments(text, "BlockType::new(", 2));
-    found.extend(call_arguments(text, "BlockType::new(", 3));
-    // Câu trả lời tự động của `FactSource` cho `support` (bước 44 mục 8): module bọc câu mẫu
-    // trong macro `answer_text!("…")` của mình (macro chỉ trả lại chuỗi) để câu được kiểm bản dịch.
-    found.extend(call_arguments(text, "answer_text!(", 0));
     found.retain(
         |(_, site)| !matches!(site, FieldMessage::Built(expression) if expression.starts_with('$')),
     );

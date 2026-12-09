@@ -57,7 +57,6 @@ autoxide-testkit = { workspace = true, features = ["unstable"] }
 autoxide-notes.workspace = true
 # Client HTTP thật cho test nâng cấp (gọi máy chủ chạy trong container).
 reqwest.workspace = true
-rust_decimal.workspace = true
 sea-orm.workspace = true
 hmac.workspace = true
 sha2.workspace = true

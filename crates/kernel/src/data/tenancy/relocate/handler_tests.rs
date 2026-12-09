@@ -44,7 +44,6 @@ fn context(database: &Database) -> RelocationContext {
         database.clone(),
         OrgId::from_uuid(Uuid::now_v7()),
         HashSet::new(),
-        crate::transfer::TenantTables::empty(),
     )
 }
 

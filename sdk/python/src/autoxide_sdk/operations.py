@@ -3211,27 +3211,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/domains', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def kernel_apply_tag(
-        self,
-        id: str,
-        *,
-        body: ApplyTagInput,
-        idempotency_key: str | None = None,
-    ) -> ApplyTagResult:
-        """`POST /api/v1/kernel/tags/{id}/apply`: Tag or untag many records at once.
-
-        Requires the write permission of the record type across the whole tenant (as for
-        `PUT /records/{kind}/{id}/tags`). Adds
-        the tag to the records of `add` and removes it from those of `remove` — up to 500 records in all,
-        in one transaction, one `kernel.record_tags_changed` event per changed record. Records not found,
-        already in the wanted state, or at 50 tags are `skipped`. To act on a filter, ask
-        `POST /api/v1/kernel/bulk/{resource}/{action}` with `dry_run` for the ids first.
-        """
-        return cast(
-            'ApplyTagResult',
-            self._call('post', '/api/v1/kernel/tags/{id}/apply', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_approve_request(
         self,
         id: str,
@@ -3304,21 +3283,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/work/counts', query={'org_id': org_id, 'limit': limit, 'assigned': assigned, 'include_snoozed': include_snoozed}),
         )
 
-    def kernel_create_custom_field(
-        self,
-        *,
-        body: NewCustomField,
-        idempotency_key: str | None = None,
-    ) -> CustomFieldView:
-        """`POST /api/v1/kernel/custom-fields`: Define a custom field.
-
-        Requires `kernel.custom_fields.manage`. At most 100 fields per record type.
-        """
-        return cast(
-            'CustomFieldView',
-            self._call('post', '/api/v1/kernel/custom-fields', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_create_record_note(
         self,
         kind: str,
@@ -3359,21 +3323,6 @@ class Operations:
         return cast(
             'Share | dict[str, Any]',
             self._call('post', '/api/v1/kernel/shares', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_create_tag(
-        self,
-        *,
-        body: NewTag,
-        idempotency_key: str | None = None,
-    ) -> TagView:
-        """`POST /api/v1/kernel/tags`: Create a tag.
-
-        Requires `kernel.tags.manage`.
-        """
-        return cast(
-            'TagView',
-            self._call('post', '/api/v1/kernel/tags', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_create_tenant(
@@ -3434,24 +3383,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/tenants/{id}/sandboxes', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def kernel_delete_custom_field(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/custom-fields/{id}`: Turn a custom field off.
-
-        Requires `kernel.custom_fields.manage`. The field stops being shown and accepted; values already
-        on records stay (a field is never deleted with its data).
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/custom-fields/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def kernel_delete_record_note(
         self,
         kind: str,
@@ -3480,7 +3411,7 @@ class Operations:
         """`DELETE /api/v1/kernel/sandboxes/{id}`: Delete a sandbox.
 
         Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. Everything tried in it is
-        deleted now and cannot be recovered; promote what you want to keep first.
+        deleted now and cannot be recovered.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
@@ -3524,23 +3455,6 @@ class Operations:
             self._call('delete', '/api/v1/kernel/shares/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def kernel_delete_tag(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/tags/{id}`: Delete a tag.
-
-        Requires `kernel.tags.manage`. Records that carried it lose it.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/tags/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def kernel_delete_tenant_setting(
         self,
         name: str,
@@ -3558,38 +3472,6 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_delete_text(
-        self,
-        locale: str,
-        key: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/texts/{locale}/{key}`: Go back to the default text.
-
-        Requires `kernel.texts.manage`. Answers 204 even when the tenant had not replaced it.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/texts/{locale}/{key}', path_params={'locale': locale, 'key': key}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_download_job_file(
-        self,
-        id: str,
-    ) -> str:
-        """`GET /api/v1/kernel/jobs/{id}/file`: Download the file of a job.
-
-        Your own job, or any job of the tenant with `kernel.jobs.read`. The CSV file of a finished
-        export, until `file.expires_at`.
-        """
-        return cast(
-            'str',
-            self._call('get', '/api/v1/kernel/jobs/{id}/file', path_params={'id': id}),
         )
 
     def kernel_download_tenant_export(
@@ -3679,25 +3561,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/events/ws', query={'names': names, 'last_event_id': last_event_id}),
         )
 
-    def kernel_export_list(
-        self,
-        *,
-        body: NewExport,
-        idempotency_key: str | None = None,
-    ) -> JobRunView:
-        """`POST /api/v1/kernel/exports`: Export a list.
-
-        Requires the permission of the list's export (usually the one that reads the list). Exports
-        the records of `resource` matching `params` as CSV in a background job: follow it with
-        `GET /api/v1/kernel/jobs/{id}` and download the file from `GET /api/v1/kernel/jobs/{id}/file`
-        once `succeeded`. The job reads with the caller's permissions; at most 100 000 rows
-        (`result.truncated` says when more matched).
-        """
-        return cast(
-            'JobRunView',
-            self._call('post', '/api/v1/kernel/exports', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_extend_sandbox(
         self,
         id: str,
@@ -3776,19 +3639,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/tenant'),
         )
 
-    def kernel_get_custom_field(
-        self,
-        id: str,
-    ) -> CustomFieldView:
-        """`GET /api/v1/kernel/custom-fields/{id}`: Get a custom field.
-
-        `kernel.custom_fields.manage`, or the permission that reads its record type.
-        """
-        return cast(
-            'CustomFieldView',
-            self._call('get', '/api/v1/kernel/custom-fields/{id}', path_params={'id': id}),
-        )
-
     def kernel_get_job(
         self,
         id: str,
@@ -3865,23 +3715,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/placements/migrations/{id}', path_params={'id': id}),
         )
 
-    def kernel_get_public_texts(
-        self,
-        *,
-        locale: str | None = None,
-        prefix: str | None = None,
-    ) -> dict[str, str]:
-        """`GET /api/v1/kernel/public/texts`: Get the tenant's wording.
-
-        No sign-in needed. The texts the tenant of the request replaced in `locale` (key → text), for
-        an interface to use instead of its own. Carries an `ETag`: send it in `If-None-Match` to get
-        `304` when nothing changed.
-        """
-        return cast(
-            'dict[str, str]',
-            self._call('get', '/api/v1/kernel/public/texts', query={'locale': locale, 'prefix': prefix}),
-        )
-
     def kernel_get_record_activity(
         self,
         kind: str,
@@ -3901,31 +3734,6 @@ class Operations:
         return cast(
             'Page_ActivityItem',
             self._call('get', '/api/v1/kernel/records/{kind}/{id}/activity', path_params={'kind': kind, 'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_get_record_usages(
-        self,
-        kind: str,
-        id: str,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_Referrer:
-        """`GET /api/v1/kernel/records/{kind}/{id}/usages`: Get where a record is used.
-
-        Requires being able to read the record. The records of every module that point to it — posts
-        using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-        hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
-        created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
-        adds the total on the first page). Exception: a module that has no paged usage lookup of its own
-        orders its records by a stable key derived from their fields instead of creation time, and such
-        records are interleaved with the others by that key.
-        """
-        return cast(
-            'Page_Referrer',
-            self._call('get', '/api/v1/kernel/records/{kind}/{id}/usages', path_params={'kind': kind, 'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_get_relocation(
@@ -3954,38 +3762,6 @@ class Operations:
         return cast(
             'TenantRelocation',
             self._call('get', '/api/v1/kernel/tenant/relocation-requests/{id}', path_params={'id': id}),
-        )
-
-    def kernel_get_setup(
-        self,
-    ) -> SetupView:
-        """`GET /api/v1/kernel/setup`: Get the setup checklist.
-
-        Any signed-in user. The setup steps modules declare for the tenant's business model
-        (`kernel.business_model`), among those you have permission for, each `done` or not as computed
-        from the data — there is nothing to tick by hand.
-        """
-        return cast(
-            'SetupView',
-            self._call('get', '/api/v1/kernel/setup'),
-        )
-
-    def kernel_get_summary(
-        self,
-        *,
-        group: str | None = None,
-        org_id: str | None = None,
-    ) -> SummaryView:
-        """`GET /api/v1/kernel/summary`: Get the summary figures.
-
-        Any signed-in user. The figures modules declare (counts, money, ratios) for a navigation
-        group, or for every group when `group` is omitted (the overview page), among those the caller
-        has permission for at `org_id`. Each figure carries its `definition` — how it is computed —
-        in the caller's language. A slow or failing figure is skipped and named in `incomplete`.
-        """
-        return cast(
-            'SummaryView',
-            self._call('get', '/api/v1/kernel/summary', query={'group': group, 'org_id': org_id}),
         )
 
     def kernel_get_tenant(
@@ -4074,25 +3850,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/approvals', query={'status': status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def kernel_list_blocks(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_BlockTypeView:
-        """`GET /api/v1/kernel/blocks`: List the block types this tenant can use.
-
-        Any signed-in user. Blocks of modules that run on this server and are in the tenant's plan,
-        with their props schema; labels in the language of `Accept-Language`. Ordered by name
-        (`order=desc` reverses it); paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_BlockTypeView',
-            self._call('get', '/api/v1/kernel/blocks', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_connection_webhooks(
         self,
         *,
@@ -4112,29 +3869,6 @@ class Operations:
         return cast(
             'Page_ConnectionWebhook',
             self._call('get', '/api/v1/kernel/connections/webhooks', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_custom_fields(
-        self,
-        *,
-        target: str | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_CustomFieldView:
-        """`GET /api/v1/kernel/custom-fields`: List custom fields.
-
-        `kernel.custom_fields.manage`, or the permission that reads `target`'s records (without
-        `target`: the fields of every record type you may read). The fields the tenant defined, by
-        `position` (`order=desc` reverses it; paged with `limit` / `cursor`) — interfaces and agents
-        build forms and filter chips from them. The rows read per request are bounded: a page may hold
-        fewer than `limit` items (even none) while `pagination.next_cursor` is set — keep following it
-        until it is `null`. With `count=true`, `total` is left out when the list is too long to count.
-        """
-        return cast(
-            'Page_CustomFieldView',
-            self._call('get', '/api/v1/kernel/custom-fields', query={'target': target, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_dual_control(
@@ -4166,7 +3900,7 @@ class Operations:
     ) -> Page_JobRunView:
         """`GET /api/v1/kernel/jobs`: List background jobs.
 
-        Any signed-in user sees the jobs they started (exports, bulk changes…); with
+        Any signed-in user sees the jobs they started (imports, rebuilds…); with
         `kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged
         with `limit` / `cursor`.
         """
@@ -4276,28 +4010,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/placements', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def kernel_list_reasons(
-        self,
-        list_: str,
-        *,
-        include_inactive: bool | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_ReasonView:
-        """`GET /api/v1/kernel/reasons/{list}`: List the reasons of a list.
-
-        Anyone who reads the module that owns the list (`<module>.read`), or holds
-        `kernel.reasons.manage`. The module's reasons and the tenant's own, by `position` then code
-        (`order=desc` reverses it; paged with `limit` / `cursor`), with labels in the language of
-        `Accept-Language`.
-        """
-        return cast(
-            'Page_ReasonView',
-            self._call('get', '/api/v1/kernel/reasons/{list}', path_params={'list': list_}, query={'include_inactive': include_inactive, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_record_events(
         self,
         *,
@@ -4370,33 +4082,14 @@ class Operations:
         """`GET /api/v1/kernel/sandbox/messages`: List what this sandbox kept instead of sending out.
 
         Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: <sandbox id>`).
-        Partners are always simulated in a sandbox: payments succeed, e-invoices get numbers starting
-        with `SANDBOX-`, identity checks pass, and every such call is listed here with SMS, Zalo
-        messages and push notifications. Mail to anyone but staff who may enter the sandbox, and
+        Partners are always simulated in a sandbox: SMS and push notifications get receipts starting
+        with `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and
         webhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed
         here too instead of being sent. Newest first unless `order=asc`.
         """
         return cast(
             'Page_SandboxMessage',
             self._call('get', '/api/v1/kernel/sandbox/messages', query={'channel': channel, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_sandbox_promotable(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_PromotableKind:
-        """`GET /api/v1/kernel/sandboxes/promotable`: List the kinds of records that can be promoted from a sandbox.
-
-        Requires `kernel.sandboxes.read`. Each module declares its own kinds (pages, mail templates…).
-        By kind (`order=desc` reverses it); paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_PromotableKind',
-            self._call('get', '/api/v1/kernel/sandboxes/promotable', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_settings_of_tenant(
@@ -4478,25 +4171,6 @@ class Operations:
         return cast(
             'Page_SyncResourceView',
             self._call('get', '/api/v1/kernel/sync/resources', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_tags(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_TagView:
-        """`GET /api/v1/kernel/tags`: List the tags.
-
-        Any signed-in staff account; customer accounts get 403 `kernel.tags_staff_only`. Every tag of
-        the tenant, by name ignoring case and accents (`order=desc` reverses it; paged with `limit` /
-        `cursor`), with how many records carry it.
-        """
-        return cast(
-            'Page_TagView',
-            self._call('get', '/api/v1/kernel/tags', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_tenant_domains(
@@ -4603,28 +4277,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'parent_id': parent_id, 'read_only': read_only, 'placement_kind': placement_kind, 'schema_state': schema_state, 'subscription_status': subscription_status, 'near_limit': near_limit, 'expand': expand}),
         )
 
-    def kernel_list_texts(
-        self,
-        *,
-        locale: str | None = None,
-        prefix: str | None = None,
-        overridden: bool | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_TextView:
-        """`GET /api/v1/kernel/texts`: List the texts a tenant may replace.
-
-        Requires `kernel.texts.manage`. The texts modules let tenants replace (with their default in
-        `locale`) and the tenant's interface texts (`ui.*`), with the tenant's wording when set. By key
-        (`order=desc` reverses it); paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_TextView',
-            self._call('get', '/api/v1/kernel/texts', query={'locale': locale, 'prefix': prefix, 'overridden': overridden, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_work(
         self,
         *,
@@ -4643,25 +4295,6 @@ class Operations:
         return cast(
             'WorkView',
             self._call('get', '/api/v1/kernel/work', query={'org_id': org_id, 'limit': limit, 'assigned': assigned, 'include_snoozed': include_snoozed}),
-        )
-
-    def kernel_merge_tag(
-        self,
-        id: str,
-        *,
-        body: MergeTag,
-        idempotency_key: str | None = None,
-    ) -> TagView | dict[str, Any]:
-        """`POST /api/v1/kernel/tags/{id}/merge`: Merge a tag into another.
-
-        Requires `kernel.tags.manage`. Every record carrying this tag carries `into` instead; this tag
-        is deleted.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'TagView | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/tags/{id}/merge', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_move_tenant(
@@ -4685,31 +4318,6 @@ class Operations:
         return cast(
             'TenantMovePlan | TenantMove | dict[str, Any]',
             self._call('post', '/api/v1/kernel/tenants/{id}/move', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_promote_sandbox(
-        self,
-        id: str,
-        *,
-        body: PromoteInput,
-        idempotency_key: str | None = None,
-    ) -> PromoteResult | dict[str, Any]:
-        """`POST /api/v1/kernel/sandboxes/{id}/promote`: Promote records tried in a sandbox to the real tenant, as drafts.
-
-        Requires `kernel.sandboxes.manage`, called in the real tenant of the sandbox, plus the
-        permission each module needs to write the record (e.g. `content.write` for a page): you cannot
-        promote what you could not write by hand. Up to 100 records. Each one becomes a **draft** in the
-        real tenant — nothing is published or enabled, and what is live is never overwritten. A record
-        copied from the real tenant updates the draft of its original; a record made in the sandbox
-        becomes a new draft. Promoting again with the same content gives `unchanged`. A name, path or
-        code already taken in the real tenant gives `conflict` for that record while the others go on.
-        Send an `Idempotency-Key` to retry safely.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'PromoteResult | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/sandboxes/{id}/promote', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_reject_request(
@@ -4808,23 +4416,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/tenants/{id}/exports', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def kernel_resolve_code(
-        self,
-        *,
-        code: str | None = None,
-    ) -> ResolvedView:
-        """`GET /api/v1/kernel/resolve`: Open a record by its code.
-
-        Any signed-in user. Asks the modules' code readers (order numbers, tracking numbers, invoice
-        numbers, page addresses…), among those the caller has permission for, and answers the first
-        record found. No record and no permission answer the same 404, so a code never reveals that a
-        record exists.
-        """
-        return cast(
-            'ResolvedView',
-            self._call('get', '/api/v1/kernel/resolve', query={'code': code}),
-        )
-
     def kernel_retry_job(
         self,
         id: str,
@@ -4839,29 +4430,6 @@ class Operations:
         return cast(
             'JobRunView',
             self._call('post', '/api/v1/kernel/jobs/{id}/retry', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_run_bulk_action(
-        self,
-        resource: str,
-        action: str,
-        *,
-        body: BulkRequest,
-        idempotency_key: str | None = None,
-    ) -> BulkPreview | JobRunView:
-        """`POST /api/v1/kernel/bulk/{resource}/{action}`: Run an action on many records.
-
-        Requires the permission of the action, and an `Idempotency-Key`. Send either `ids` (up to 500)
-        or `filter` with `expected_count`: when the records matching `filter` now are not
-        `expected_count`, nothing is done (409 `kernel.bulk_count_changed`). The action runs in a
-        background job with your permissions, checked on each record: follow it with
-        `GET /api/v1/kernel/jobs/{id}`; its `result.items` says what happened to each record (`ok`,
-        `skipped` with a reason, `failed` with the error `code`). With `dry_run`, nothing is done: the
-        answer lists the records it would act on.
-        """
-        return cast(
-            'BulkPreview | JobRunView',
-            self._call('post', '/api/v1/kernel/bulk/{resource}/{action}', path_params={'resource': resource, 'action': action}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_set_dual_control_threshold(
@@ -4879,48 +4447,6 @@ class Operations:
         return cast(
             'DualControlView | dict[str, Any]',
             self._call('put', '/api/v1/kernel/dual-control/thresholds', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_set_reason(
-        self,
-        list_: str,
-        code: str,
-        *,
-        body: ReasonChange,
-        idempotency_key: str | None = None,
-    ) -> list[ReasonView]:
-        """`PUT /api/v1/kernel/reasons/{list}/{code}`: Change or add a reason.
-
-        Requires `kernel.reasons.manage`. Changes the labels, order or on / off of a reason; a code the
-        list does not have yet becomes the tenant's own reason. Reasons required by law stay on
-        (`kernel.reason_legal`). Codes are lower-case letters, digits and `_` (`kernel.reason_invalid`).
-        A tenant adds at most `AUTOXIDE_REASONS_TENANT_MAX` reasons of its own to one list
-        (`kernel.reason_limit_reached`).
-        """
-        return cast(
-            'list[ReasonView]',
-            self._call('put', '/api/v1/kernel/reasons/{list}/{code}', path_params={'list': list_, 'code': code}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_set_record_tags(
-        self,
-        kind: str,
-        id: str,
-        *,
-        body: RecordTagsInput,
-        idempotency_key: str | None = None,
-    ) -> list[TagRef]:
-        """`PUT /api/v1/kernel/records/{kind}/{id}/tags`: Set the tags of a record.
-
-        Requires the permission that writes the record (each taggable type declares it), across the whole
-        tenant: a permission held only at some units is answered 404. Replaces the
-        record's tags with `tag_ids`, plus `new_tags` created by name (an existing name is reused;
-        creating needs `kernel.tags.manage` when the tenant set `kernel.tags.restricted`). At most 50
-        tags per record. Emits `kernel.record_tags_changed`.
-        """
-        return cast(
-            'list[TagRef]',
-            self._call('put', '/api/v1/kernel/records/{kind}/{id}/tags', path_params={'kind': kind, 'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_set_setting_of_tenant(
@@ -4960,25 +4486,6 @@ class Operations:
         return cast(
             'TenantSettingState',
             self._call('put', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_set_text(
-        self,
-        locale: str,
-        key: str,
-        *,
-        body: TextInput,
-        idempotency_key: str | None = None,
-    ) -> TextView:
-        """`PUT /api/v1/kernel/texts/{locale}/{key}`: Replace a text.
-
-        Requires `kernel.texts.manage`. Sets the tenant's wording of `key` in `locale`: plain text of
-        1 to 500 characters with exactly the `{placeholders}` of the default. Error codes and texts
-        required by law cannot be replaced.
-        """
-        return cast(
-            'TextView',
-            self._call('put', '/api/v1/kernel/texts/{locale}/{key}', path_params={'locale': locale, 'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_start_placement_migrations(
@@ -5072,39 +4579,6 @@ class Operations:
         return cast(
             'ConnectionTest',
             self._call('post', '/api/v1/kernel/settings/{name}/test', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_update_custom_field(
-        self,
-        id: str,
-        *,
-        body: FieldSettings,
-        idempotency_key: str | None = None,
-    ) -> CustomFieldView:
-        """`PATCH /api/v1/kernel/custom-fields/{id}`: Change a custom field.
-
-        Requires `kernel.custom_fields.manage`. Labels, options, constraints and the rest change; the
-        key never does, and the type only while no record has a value (`kernel.custom_field_type_locked`).
-        """
-        return cast(
-            'CustomFieldView',
-            self._call('patch', '/api/v1/kernel/custom-fields/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_update_tag(
-        self,
-        id: str,
-        *,
-        body: TagChanges,
-        idempotency_key: str | None = None,
-    ) -> TagView:
-        """`PATCH /api/v1/kernel/tags/{id}`: Change a tag.
-
-        Requires `kernel.tags.manage`.
-        """
-        return cast(
-            'TagView',
-            self._call('patch', '/api/v1/kernel/tags/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_update_tenant(

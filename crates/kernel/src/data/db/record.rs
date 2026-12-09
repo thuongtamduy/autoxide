@@ -250,9 +250,8 @@ impl<R: Record> Col<R, Uuid> {
     }
 }
 
-// Bộ lọc khách của câu con trên một bảng chỉ mục của kernel (cột `tenant_id` của bảng duy nhất trong `FROM`): một
-// nguồn cho `in_kernel_sub` và cho bản SeaORM cũ (`TagIndex::condition`, `CustomFields::condition`).
-pub(crate) fn scope_kernel_sub(
+// Bộ lọc khách của câu con trên một bảng chỉ mục của kernel (cột `tenant_id` của bảng duy nhất trong `FROM`).
+fn scope_kernel_sub(
     mut statement: sea_query::SelectStatement,
     tenant: &crate::tenancy::TenantContext,
 ) -> sea_query::SelectStatement {

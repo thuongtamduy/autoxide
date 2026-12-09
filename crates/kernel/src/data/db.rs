@@ -161,7 +161,6 @@ pub use handle::{
 };
 pub(crate) use handle::{Raw, Via};
 pub use query::{Find, HasId, Queries, Sub};
-pub(crate) use record::scope_kernel_sub;
 pub use record::{
     Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
 };

@@ -128,7 +128,6 @@ pub(crate) struct RecordsState {
     pub permissions: PermissionCatalog,
     pub outbox: Outbox,
     pub history: HistorySlot,
-    pub references: crate::ops::usages::ReferenceSources,
 }
 
 fn now() -> Timestamp {
@@ -568,72 +567,6 @@ async fn list_record_events(
     }))
 }
 
-/// Get where a record is used.
-///
-/// Requires being able to read the record. The records of every module that point to it — posts
-/// using an image, menu items linking to a page… — limited to modules whose `<module>.read` you
-/// hold across the whole tenant. Use it before deleting or making a record private. Ordered by when each pointing row was
-/// created (its ID): newest first unless `order=asc`; paged with `limit` / `cursor` (`count=true`
-/// adds the total on the first page). Exception: a module that has no paged usage lookup of its own
-/// orders its records by a stable key derived from their fields instead of creation time, and such
-/// records are interleaved with the others by that key.
-#[utoipa::path(
-    get,
-    path = "/records/{kind}/{id}/usages",
-    extensions(("x-permissions" = json!([]))),
-    operation_id = "get_record_usages",
-    security(("bearer" = [])),
-    params(
-        ("kind" = String, Path, description = "Type of the record, e.g. `media.item`."),
-        ("id" = String, Path, description = "Id of the record."),
-        PageQuery,
-    ),
-    responses(
-        (status = 200, description = "One page of the records using it, newest first (records of a module without a paged usage lookup are ordered by a stable key instead).", body = Page<crate::ops::usages::Referrer>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 404, description = "No such record you may read; code `kernel.record_not_found`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn get_record_usages(
-    State(state): State<Arc<RecordsState>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((kind, id)): Path<(String, String)>,
-    Query(page): Query<PageQuery>,
-) -> Result<Page<crate::ops::usages::Referrer>, Error> {
-    state.require_read(&tenant, &principal, &kind, &id).await?;
-    let page = PageRequest::try_from(page)?;
-    // Mỗi nguồn đọc một trang với cùng con trỏ (khoá UUID của dòng trỏ tới) rồi gộp theo khoá, như hoạt động
-    // của bản ghi: `limit` dòng đầu của bản gộp là trang đúng, tổng là tổng các nguồn.
-    let mut merged: Option<Page<crate::ops::usages::KeyedReferrer>> = None;
-    for (module, source) in state.references.all() {
-        // Chỉ module người gọi đọc được: tiêu đề bản ghi của module khác không lộ.
-        let reader = format!("{module}.read");
-        let readable = state
-            .permissions
-            .iter()
-            .find(|permission| permission.name() == reader)
-            .is_some_and(|permission| crate::ops::holds_tenant_wide(&principal, permission));
-        if !readable {
-            continue;
-        }
-        let rows = source.referrers_page(&tenant, &kind, &id, &page).await?;
-        merged = Some(match merged {
-            None => rows,
-            Some(before) => merge_id_pages(before, Some(rows), &page, |row| row.key),
-        });
-    }
-    Ok(match merged {
-        Some(merged) => merged.map(|row| row.referrer),
-        None => Page {
-            data: Vec::new(),
-            pagination: Pagination::new(page.limit(), None)
-                .with_total(page.wants_total().then_some(0)),
-        },
-    })
-}
-
 /// A type of record in the resource directory.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct RecordType {
@@ -698,7 +631,6 @@ async fn list_record_types(
 
 pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
     OpenApiRouter::new()
-        .routes(routes!(get_record_usages))
         .routes(routes!(list_record_types))
         .routes(routes!(list_record_events))
         .routes(routes!(list_record_notes, create_record_note))

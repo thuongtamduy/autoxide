@@ -702,8 +702,7 @@ fn object(value: Value) -> Map<String, Value> {
 }
 
 /// Runs a tool after checking the plan and the tenant's read-only state (no permission check - the caller
-/// checks with `Tool::allows`). The `/mcp` endpoint and the automation tool registry (step 58) share it, so
-/// an automation rule cannot do what MCP cannot. `budget`: the tenant whose `kernel.api_requests` quota the
+/// checks with `Tool::allows`). `budget`: the tenant whose `kernel.api_requests` quota the
 /// call uses (see `tenant_rate_limit::budget_tenant`) — like REST, it is refused with `quota_exhausted` once
 /// that quota is used up (in a module the plan governs) and counted only when the call gets through the plan's
 /// checks; `None` neither counts nor refuses.

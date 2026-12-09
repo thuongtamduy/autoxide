@@ -16,7 +16,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: first-try -->
 ```bash
-curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/organizations/groups" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
   --json '{"name":"Written once"}'
 # expect: 201
@@ -25,7 +25,7 @@ curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
 
 <!-- example: retry-gets-the-first-result -->
 ```bash
-curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/organizations/groups" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
   --json '{"name":"Written once"}'
 # expect: 201
@@ -36,7 +36,7 @@ Using the same key for a **different** request is a mistake the server refuses (
 
 <!-- example: same-key-other-request -->
 ```bash
-curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/organizations/groups" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
   --json '{"name":"Something else"}'
 # expect: 422
@@ -67,11 +67,11 @@ const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…"
 const key = crypto.randomUUID();
 for (let attempt = 1; ; attempt++) {
   try {
-    const tag = await api.post("/api/v1/kernel/tags", {
+    const group = await api.post("/api/v1/organizations/groups", {
       body: { name: "Written once" },
       idempotencyKey: key,
     });
-    console.log(tag.id);
+    console.log(group.id);
     break;
   } catch (error) {
     const retryable = error instanceof TypeError || (error instanceof AutoxideError && error.status >= 500);

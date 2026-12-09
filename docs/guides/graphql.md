@@ -19,7 +19,7 @@ The whole schema is in [`docs/schema.graphql`](../schema.graphql); GraphQL clien
 
 ```bash
 curl -sS "$API/api/v1/graphql" -H "Authorization: Bearer $TOKEN" \
-  --json '{"query":"{ kernel_list_tags(first: 20) { nodes { id name } pageInfo { hasNextPage endCursor } } }"}'
+  --json '{"query":"{ organizations_list_unit_groups(first: 20) { nodes { id name } pageInfo { hasNextPage endCursor } } }"}'
 ```
 
 Send the same credentials as for REST (`Authorization: Bearer …`, the `autoxide-tenant` header where you use it). The endpoint itself needs no sign-in; each field checks exactly what its REST endpoint checks.
@@ -28,7 +28,7 @@ Send the same credentials as for REST (`Authorization: Bearer …`, the `autoxid
 
 ```bash
 curl -sS "$API/api/v1/graphql" -H "Authorization: Bearer $TOKEN" \
-  --json '{"query":"mutation($key: String) { kernel_create_tag(input: {name: \"Urgent\"}, idempotency_key: $key) { id name } }","variables":{"key":"'"$(uuidgen)"'"}}'
+  --json '{"query":"mutation($key: String) { organizations_create_unit_group(input: {name: \"North\"}, idempotency_key: $key) { id name } }","variables":{"key":"'"$(uuidgen)"'"}}'
 ```
 
 Give each mutation its own `idempotency_key` and keep it: sending the same mutation again with the same key answers what the first one answered and does nothing twice ([Retrying safely](retries.md)). Mutation fields run one after the other in the order you wrote them.
@@ -39,11 +39,11 @@ A field that fails is `null` and has one entry in `errors`. `extensions.code` is
 
 ```json
 {
-  "data": { "kernel_create_tag": null },
+  "data": { "organizations_create_unit_group": null },
   "errors": [
     {
-      "message": "You do not have permission `kernel.tags.manage`.",
-      "path": ["kernel_create_tag"],
+      "message": "You do not have permission `organizations.groups.manage`.",
+      "path": ["organizations_create_unit_group"],
       "extensions": { "code": "permission_denied", "status": 403 }
     }
   ]

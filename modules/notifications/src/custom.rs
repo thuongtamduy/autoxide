@@ -96,9 +96,8 @@ pub(crate) struct Content {
     pub body_text: String,
     /// Bản HTML của email (đặt trong khung MJML); `None` → sinh từ `body_text`.
     pub body_html: Option<String>,
-    /// SMS, ZNS, đẩy.
+    /// SMS, đẩy.
     pub short: String,
-    pub zns_template_id: Option<String>,
 }
 
 impl From<&TemplateDraft> for Content {
@@ -108,7 +107,6 @@ impl From<&TemplateDraft> for Content {
             body_text: row.body_text.clone(),
             body_html: row.body_html.clone(),
             short: row.short.clone(),
-            zns_template_id: row.zns_template_id.clone(),
         }
     }
 }
@@ -120,7 +118,6 @@ impl From<&TemplateVersion> for Content {
             body_text: row.body_text.clone(),
             body_html: row.body_html.clone(),
             short: row.short.clone(),
-            zns_template_id: row.zns_template_id.clone(),
         }
     }
 }
@@ -275,11 +272,11 @@ impl NotificationsService {
             return Err(template_locked());
         }
         let mut problems = Vec::new();
-        // Trường bắt buộc theo kênh: email và hộp thư cần tiêu đề + chữ; SMS / ZNS cần tin ngắn;
+        // Trường bắt buộc theo kênh: email và hộp thư cần tiêu đề + chữ; SMS cần tin ngắn;
         // đẩy cần tiêu đề + tin ngắn.
         let (needs_subject, needs_text, needs_short) = match channel {
             Channel::Email | Channel::InApp => (true, true, false),
-            Channel::Sms | Channel::Zns => (false, false, true),
+            Channel::Sms => (false, false, true),
             Channel::WebPush | Channel::MobilePush => (true, false, true),
         };
         let html = content.body_html.as_deref().unwrap_or_default();
@@ -304,17 +301,8 @@ impl NotificationsService {
                 "is only used on the `email` channel",
             ));
         }
-        if let Some(id) = &content.zns_template_id
-            && (id.is_empty() || id.len() > 64)
-        {
-            problems.push(FieldError::new(
-                "zns_template_id",
-                "length",
-                "must be 1 to 64 characters",
-            ));
-        }
         let schema = schema_of(kind);
-        // Biến bắt buộc chỉ đòi ở phần chính của kênh (email: chữ; SMS / ZNS / đẩy: tin ngắn).
+        // Biến bắt buộc chỉ đòi ở phần chính của kênh (email: chữ; SMS / đẩy: tin ngắn).
         let optional = TemplateSchema::new(
             schema
                 .variables
@@ -433,7 +421,6 @@ impl NotificationsService {
                 body_text: content.body_text,
                 body_html: content.body_html,
                 short: content.short,
-                zns_template_id: content.zns_template_id,
                 updated_by: Some(principal.user_id()),
                 updated_at: now(),
             })
@@ -449,7 +436,6 @@ impl NotificationsService {
                     TemplateDraft::BODY_TEXT.updated(),
                     TemplateDraft::BODY_HTML.updated(),
                     TemplateDraft::SHORT.updated(),
-                    TemplateDraft::ZNS_TEMPLATE_ID.updated(),
                     TemplateDraft::UPDATED_BY.updated(),
                     TemplateDraft::UPDATED_AT.updated(),
                 ],
@@ -531,7 +517,6 @@ impl NotificationsService {
             body_text: draft.body_text,
             body_html: draft.body_html,
             short: draft.short,
-            zns_template_id: draft.zns_template_id,
             published_by: Some(principal.user_id()),
             published_at: at,
         };

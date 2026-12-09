@@ -6412,7 +6412,7 @@
             "x-autoxide-untrusted": true
           },
           "label": {
-            "description": "The English sentence of the job, e.g. \"CSV export of content-entries\".",
+            "description": "The English sentence of the job, e.g. \"Import of the contacts file\".",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -6507,52 +6507,6 @@
           "mentions"
         ],
         "title": "RecordNoteAdded",
-        "type": "object"
-      },
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "The internal tags of a record changed.",
-      "module": "kernel",
-      "name": "kernel.record_tags_changed",
-      "payload": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.record_tags_changed`: the record (`kind`, `id`) and the tags added and removed.",
-        "properties": {
-          "added": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "id": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "kind": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "removed": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "added",
-          "removed"
-        ],
-        "title": "RecordTagsChanged",
         "type": "object"
       },
       "scope": null,
@@ -6932,51 +6886,6 @@
         "$ref": "#/$defs/SandboxChanged",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "SandboxExtended"
-      },
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "Records tried in a sandbox were promoted to the tenant as drafts (`sandbox_id` and how many were `created_draft`, `updated_draft`, `unchanged`, `conflict`).",
-      "module": "kernel",
-      "name": "kernel.sandbox_promoted",
-      "payload": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.sandbox_promoted`: how many records were promoted in each way.",
-        "properties": {
-          "conflict": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "created_draft": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "sandbox_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "unchanged": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "updated_draft": {
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "sandbox_id",
-          "created_draft",
-          "updated_draft",
-          "unchanged",
-          "conflict"
-        ],
-        "title": "SandboxPromoted",
-        "type": "object"
       },
       "scope": null,
       "stability": "official",

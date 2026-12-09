@@ -35,7 +35,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(autoxide_idempotency::module()),
         // Webhook: gửi event của mọi module ra ngoài; không module nào cần trait của nó.
         Box::new(autoxide_webhooks::module()),
-        // Thông báo (bước 37): email, SMS, ZNS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer` và
+        // Thông báo (bước 37): email, SMS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer` và
         // `dyn Users` / `dyn TenantAdmins` của `auth` (đều đứng trước); module sau khai loại thông báo và gửi
         // qua `dyn Notifier`.
         Box::new(autoxide_notifications::module()),

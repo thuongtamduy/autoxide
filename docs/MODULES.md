@@ -47,7 +47,7 @@ with a real account.
 | `organizations` | official | — | The organization tree inside each tenant (head office, regions, stores, sellers…), its unit types, life cycle and settings. |
 | `audit` | official | — | Append-only audit log: who changed what, on which record, when, before and after. |
 | `webhooks` | official | — | Signed webhooks (Standard Webhooks) that send module events to other systems, with retries and delivery history. |
-| `notifications` | official | — | Security and transactional notifications to users by email, SMS, Zalo ZNS, web push, mobile push and an in-app inbox, with templates and preferences. |
+| `notifications` | official | — | Security and transactional notifications to users by email, SMS, web push, mobile push and an in-app inbox, with templates and preferences. |
 <!-- modules:end -->
 
 `GET /api/v1/kernel/modules` lists the modules that run on a server, with `stability` for each.

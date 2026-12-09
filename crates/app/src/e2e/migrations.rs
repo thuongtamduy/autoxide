@@ -165,8 +165,8 @@ async fn moi_module_down_mot_buoc_roi_up_khi_co_du_lieu() {
                 .await
                 .unwrap_or_else(|error| panic!("up of `{name}` after down 1 failed: {error}"));
         }
-        // Migration mới nhất của `notifications` (`m0014_drop_marketing`) gỡ rồi áp lại trên bảng có dòng: tin trong
-        // hộp thư còn nguyên; ghi chú cũng vậy.
+        // Migration mới nhất của `notifications` (`m0015_drop_zns`) gỡ rồi áp lại trên bảng có dòng: tin trong hộp thư
+        // còn nguyên; ghi chú cũng vậy.
         assert!(count(&database, "notifications_messages").await > 0);
         assert!(count(&database, "notes_note").await > 0);
         database.close().await.unwrap();
@@ -228,7 +228,8 @@ async fn bo_nhom_quang_cao_huy_tin_quang_cao_dang_cho() {
         let migrator = modules.migrator().unwrap();
         let database = connect(test.url()).await;
         migrator.up(&database).await.unwrap();
-        migrator.down(&database, "notifications", 1).await.unwrap();
+        // Lùi qua `m0015_drop_zns` rồi `m0014_drop_marketing`: bảng tin về đúng hình dạng cũ.
+        migrator.down(&database, "notifications", 2).await.unwrap();
         let backend = database.write().get_database_backend();
         for (key, category, status) in [
             ("ad-queued", "marketing", "queued"),
@@ -249,6 +250,82 @@ async fn bo_nhom_quang_cao_huy_tin_quang_cao_dang_cho() {
         for key in ["order-queued", "sign-in-queued"] {
             assert_eq!(message_state(&database, key).await, ("queued".to_owned(), String::new()));
         }
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Một dòng `notifications_messages` đúng hình dạng sau `m0014_drop_marketing`, trên kênh `channel`.
+fn message_on(key: &str, channel: &str, status: &str) -> String {
+    format!(
+        "INSERT INTO notifications_messages (id, tenant_id, kind, category, reason, channel, user_id, address, \
+         locale, params, link, status, skip_reason, attempts, provider_reference, error_code, dedupe_key, \
+         created_at, sent_at) VALUES ('{id}', '{tenant}', 'e2e.kind', 'transactional', 'activity', '{channel}', \
+         NULL, '+84912345678', 'en', '{{}}', NULL, '{status}', '', 0, NULL, NULL, '{key}', \
+         '2026-01-01T00:00:00Z', NULL)",
+        id = uuid::Uuid::now_v7(),
+        tenant = DEFAULT_TENANT.as_uuid(),
+    )
+}
+
+/// Số dòng của `table` có `channel = 'zns'`.
+async fn zns_rows(database: &Database, table: &str) -> i64 {
+    let backend = database.read().get_database_backend();
+    let sql = format!("SELECT COUNT(*) AS n FROM {table} WHERE channel = 'zns'");
+    let statement = autoxide_kernel::database::statement(backend, sql.as_str(), []);
+    let row = database.read().query_one_raw(statement).await.unwrap().unwrap();
+    row.try_get("", "n").unwrap()
+}
+
+/// Bước dữ liệu của `m0015_drop_zns`: tin ZNS còn chờ thành `canceled` với lý do `channel_removed`, tin ZNS đã gửi
+/// và tin SMS còn chờ giữ nguyên; tuỳ chọn và bản nháp mẫu của kênh ZNS bị xoá, của kênh khác giữ nguyên.
+#[tokio::test]
+async fn bo_kenh_zns_huy_tin_zns_dang_cho() {
+    TestDatabase::run(async |test| {
+        let modules = modules();
+        let migrator = modules.migrator().unwrap();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        migrator.down(&database, "notifications", 1).await.unwrap();
+        let backend = database.write().get_database_backend();
+        let tenant = DEFAULT_TENANT.as_uuid();
+        let mut statements: Vec<String> = [
+            ("zns-queued", "zns", "queued"),
+            ("zns-deferred", "zns", "deferred"),
+            ("zns-sent", "zns", "sent"),
+            ("sms-queued", "sms", "queued"),
+        ]
+        .iter()
+        .map(|(key, channel, status)| message_on(key, channel, status))
+        .collect();
+        for channel in ["zns", "sms"] {
+            statements.push(format!(
+                "INSERT INTO notifications_preferences (tenant_id, user_id, target, channel, enabled, \
+                 updated_at) VALUES ('{tenant}', '{user}', 'category:transactional', '{channel}', TRUE, \
+                 '2026-01-01T00:00:00Z')",
+                user = uuid::Uuid::now_v7(),
+            ));
+            statements.push(format!(
+                "INSERT INTO notifications_template_drafts (tenant_id, kind, channel, locale, subject, \
+                 body_text, body_html, short, zns_template_id, updated_by, updated_at) VALUES ('{tenant}', \
+                 'e2e.kind', '{channel}', 'en', '', '', NULL, 'Hi', '123', NULL, '2026-01-01T00:00:00Z')"
+            ));
+        }
+        for sql in statements {
+            let statement = autoxide_kernel::database::statement(backend, sql.as_str(), []);
+            database.write().execute_raw(statement).await.unwrap();
+        }
+        migrator.up(&database).await.unwrap();
+        let canceled = ("canceled".to_owned(), "channel_removed".to_owned());
+        assert_eq!(message_state(&database, "zns-queued").await, canceled);
+        assert_eq!(message_state(&database, "zns-deferred").await, canceled);
+        assert_eq!(message_state(&database, "zns-sent").await, ("sent".to_owned(), String::new()));
+        assert_eq!(message_state(&database, "sms-queued").await, ("queued".to_owned(), String::new()));
+        assert_eq!(zns_rows(&database, "notifications_preferences").await, 0);
+        assert_eq!(zns_rows(&database, "notifications_template_drafts").await, 0);
+        assert_eq!(count(&database, "notifications_preferences").await, 1);
+        assert_eq!(count(&database, "notifications_template_drafts").await, 1);
         database.close().await.unwrap();
     })
     .await

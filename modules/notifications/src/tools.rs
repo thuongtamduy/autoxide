@@ -130,11 +130,9 @@ pub(crate) struct DraftInput {
     body_text: String,
     /// HTML of the email body (`email` only).
     body_html: Option<String>,
-    /// SMS, ZNS and push text.
+    /// SMS and push text.
     #[serde(default)]
     short: String,
-    /// Approved Zalo ZNS template id.
-    zns_template_id: Option<String>,
 }
 
 pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
@@ -204,7 +202,6 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                         body_text: input.body_text,
                         body_html: input.body_html,
                         short: input.short,
-                        zns_template_id: input.zns_template_id,
                     }.into()).await?;
                     Ok::<DraftResponse, Error>(row.into())
                 }

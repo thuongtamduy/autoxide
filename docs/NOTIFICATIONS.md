@@ -3,7 +3,7 @@
 [Tiếng Việt](NOTIFICATIONS.vi.md)
 
 The `notifications` module sends **security and transactional** notifications to people over **email,
-SMS, Zalo ZNS, web push, mobile push and an in-app inbox**. Modules declare the kinds of notification
+SMS, web push, mobile push and an in-app inbox**. Modules declare the kinds of notification
 they send; people choose which ones they get. Platform staff can send a notice to the admins of every
 tenant. It sends no advertising: there is no marketing category, no consent ledger and no unsubscribe
 link. A module of yours that sends advertising needs its own consent records and must follow the law on
@@ -16,8 +16,8 @@ Every notification has a **kind** declared by a module, e.g. `notifications.plat
 | Field | Meaning |
 |---|---|
 | category | `security` (sign-in, password: always sent, cannot be turned off) or `transactional` (caused by something the person did: on unless they turn it off) |
-| channels | where it may go: `email`, `sms`, `zns`, `web_push`, `in_app`, `mobile_push` |
-| default texts | title, body and a short text (SMS, ZNS, push) in English, with `{name}` places; the Vietnamese translation lives in the declaring module's `locales/vi.json` |
+| channels | where it may go: `email`, `sms`, `web_push`, `in_app`, `mobile_push` |
+| default texts | title, body and a short text (SMS, push) in English, with `{name}` places; the Vietnamese translation lives in the declaring module's `locales/vi.json` |
 
 `GET /api/v1/notifications/kinds` lists every kind (any signed-in user), so an interface can build a
 preferences page.
@@ -29,7 +29,7 @@ preferences page.
    tenant), the values for the text, an optional link and a **required** `dedupe_key`.
 2. The module picks the channels: the kind's channels, minus those the person turned off (security
    ignores preferences), minus those without an address (email of the account, phone number, push
-   subscriptions), minus those without a provider on this server. Each recipient gets at most
+   subscriptions), minus those turned off on this server (no provider, see below). Each recipient gets at most
    `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
 3. One message per channel is written to the send log with a delivery job, in one transaction. The
    same `dedupe_key` again returns the same messages and sends nothing new — retry safely.
@@ -46,13 +46,16 @@ Skipped channels are listed in the result (`skipped`) and in the send log with a
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | the account's email, or the email given |
 | `sms` | `SmsSender` | the phone number given |
-| `zns` | `ZnsSender` | the phone number given; the approved Zalo template id is the `zns_template_id` of the tenant's published template for the kind on `zns` (see below) |
 | `web_push` | `WebPushSender` | the browsers the user registered (`POST /me/push-subscriptions`) |
 | `mobile_push` | `MobilePushSender` | the devices the user registered (`POST /me/device-tokens`) |
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |
 
-SMS, ZNS, web push and mobile push providers are modules of your own that implement the kernel trait
-and need the provider's keys; the core ships none (tests use fakes). Without a provider the channel is skipped (`channel_disabled`).
+SMS, web push and mobile push providers are modules of your own that implement the kernel trait
+and need the provider's keys; the core ships none (tests use fakes). Email needs a `Mailer`, which the
+`mail` module provides. **A channel with no provider on the server is turned off:** no module provides
+its trait (`Mailer`, `SmsSender`, `WebPushSender`, `MobilePushSender`), so its message is recorded as
+`skipped` with the reason `channel_disabled` and listed in the `skipped` of the result. This is not an
+error and is never retried; the other channels of the notification are sent as usual.
 Push secrets (the browser's `auth` key, device tokens) are stored encrypted. When a push service says a
 subscription or token is gone, it is removed.
 
@@ -122,7 +125,7 @@ output (`template.limit_exceeded`), and every value put into HTML is escaped.
 | `GET` / `PUT /branding` — name, logo (https), colors, footer of HTML emails | read / `notifications.branding.manage` |
 
 Fields: `subject` (email subject, push and inbox title), `body_text` (plain text: email text part, inbox),
-`body_html` (email only; omitted → made from `body_text`), `short` (SMS, ZNS, push), `zns_template_id`.
+`body_html` (email only; omitted → made from `body_text`), `short` (SMS, push).
 
 Every email has an HTML part in a branded MJML layout (rendered with `mrml`, made for Outlook, Gmail and
 phones) and a plain-text part. The footer shows the branding footer. Text used when sending: the published template in use, else the default text in the person's

@@ -1,8 +1,6 @@
-//! Sao cấu hình vào sandbox và đẩy sang khách thật (bước 38),
-//! mọi module thật: cài đặt không bí mật, role, mẫu thông báo đang dùng sang sandbox. Đẩy về khách thật
-//! dùng loại bản ghi của module thử [`trial`](super::usable::trial) (không module nào còn trong binary
-//! khai loại đẩy được): bản ghi đẩy về thành bản nháp — bản đang dùng ở khách thật giữ nguyên, đẩy lại
-//! cùng nội dung → `unchanged`, trùng tên → `conflict`, loại lạ → 422. Chạy trên cả SQLite và Postgres.
+//! Sao cấu hình vào sandbox (bước 38), mọi module thật: cài đặt không bí mật, role, mẫu thông báo đang dùng sang
+//! sandbox; người dùng thì không. Bản ghi của module thử [`trial`](super::usable::trial) được sao với ID mới và nối
+//! với bản gốc trong bảng nối của kernel. Chạy trên cả SQLite và Postgres.
 
 use std::sync::Arc;
 
@@ -81,7 +79,7 @@ async fn count(tenant: &TenantContext, sql: &str) -> i64 {
 }
 
 #[tokio::test]
-async fn sao_cau_hinh_vao_sandbox_va_day_trang_thanh_ban_nhap() {
+async fn sao_cau_hinh_vao_sandbox() {
     TestDatabase::run(async |test| {
         let store = Arc::new(trial::Store::default());
         let app = app(test, store.clone()).await;
@@ -132,51 +130,10 @@ async fn sao_cau_hinh_vao_sandbox_va_day_trang_thanh_ban_nhap() {
         assert_eq!(copies.len(), 2, "{copies:?}");
         let copied_about = copies.iter().find(|item| item.title == "About").unwrap().id;
         assert_ne!(copied_about, about, "bản sao có ID mới");
-        // Bảng nối của kernel giữ mỗi bản sao (đẩy về dựa vào nó để tìm bản gốc).
+        // Bảng nối của kernel giữ mỗi bản sao: chạy lại job sao không sao hai lần.
         let links = "SELECT COUNT(*) AS n FROM kernel_sandbox_links WHERE tenant_id = $1 \
                      AND kind = 'trial.item'";
         assert_eq!(count(&sandbox, links).await, 2);
-
-        // Loại đẩy được.
-        let (status, kinds) = call(&app, Method::GET, "/kernel/sandboxes/promotable", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(kinds["data"].as_array().unwrap().iter().any(|kind| kind["kind"] == trial::ITEM));
-
-        // Sửa bản ghi trong sandbox (như người thử), rồi đẩy về.
-        store.rename(sandbox.id(), copied_about, "About us (new)");
-        let promote = format!("/kernel/sandboxes/{id}/promote");
-        let items = json!({"items": [{"kind": trial::ITEM, "id": copied_about}]});
-        let (status, result) = call(&app, Method::POST, &promote, Some(items.clone())).await;
-        assert_eq!(status, StatusCode::OK, "{result}");
-        assert_eq!(result["data"]["items"][0]["outcome"], "updated_draft", "{result}");
-        assert_eq!(result["data"]["items"][0]["target_id"], about.to_string());
-        // dua_sang_khach_that_luon_la_ban_nhap: bản nháp đổi, bản đang dùng giữ bản cũ.
-        let real = store.get(shop.id(), about).unwrap();
-        assert_eq!((real.title.as_str(), real.draft.as_deref()), ("About", Some("About us (new)")));
-        // Đẩy lại cùng nội dung: không đổi.
-        let (_, again) = call(&app, Method::POST, &promote, Some(items)).await;
-        assert_eq!(again["data"]["items"][0]["outcome"], "unchanged", "{again}");
-
-        // Bản ghi mới tạo trong sandbox → bản nháp mới ở khách thật.
-        let fresh = store.add(sandbox.id(), "Contact");
-        let items = json!({"items": [{"kind": trial::ITEM, "id": fresh}]});
-        let (status, made) = call(&app, Method::POST, &promote, Some(items)).await;
-        assert_eq!(status, StatusCode::OK, "{made}");
-        assert_eq!(made["data"]["items"][0]["outcome"], "created_draft", "{made}");
-
-        // Trùng tên với bản ghi khác ở khách thật → `conflict` cho mục đó, mục khác vẫn chạy.
-        store.rename(sandbox.id(), copied_about, "Team");
-        let items = json!({"items": [{"kind": trial::ITEM, "id": copied_about}]});
-        let (status, clash) = call(&app, Method::POST, &promote, Some(items)).await;
-        assert_eq!(status, StatusCode::OK, "{clash}");
-        assert_eq!(clash["data"]["items"][0]["outcome"], "conflict", "{clash}");
-        assert_eq!(clash["data"]["items"][0]["conflict"]["field"], "title");
-
-        // Loại lạ → 422 với mã của từng mục.
-        let items = json!({"items": [{"kind": "shop.order", "id": copied_about}]});
-        let (status, refused) = call(&app, Method::POST, &promote, Some(items)).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        assert_eq!(refused["errors"][0]["code"], "tenancy.promote_kind_unknown", "{refused}");
     })
     .await
     .unwrap();

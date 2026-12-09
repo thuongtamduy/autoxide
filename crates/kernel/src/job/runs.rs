@@ -1,4 +1,4 @@
-//! User-trackable jobs (step 51 P15): file exports, bulk operations... A module writes a
+//! User-trackable jobs (step 51 P15): long imports, rebuilds… A module writes a
 //! `kernel_job_runs` row (tenant-level, present in every data database) when it queues a job whose progress
 //! the user needs to see; the worker marks it done / failed itself when the module's job finishes. Internal
 //! jobs (sending mail, periodic schedules) have no row so they do not show up.
@@ -29,9 +29,6 @@ use crate::migration::schema;
 use crate::migration::{Alter, Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
-
-mod files;
-pub(crate) use files::{ExpiredFile, clear_file, expired_files, set_file};
 
 pub(crate) const TABLE: &str = "kernel_job_runs";
 
@@ -104,51 +101,8 @@ pub async fn track<C: crate::db::Executor>(
     Ok(())
 }
 
-/// The progress of job `id` (called by the job runner): `done` out of `total`.
-pub(crate) async fn progress<C: crate::db::Executor>(
-    connection: &C,
-    id: Uuid,
-    done: u64,
-    total: u64,
-) -> Result<(), Error> {
-    let connection = &crate::db::Via::of(connection);
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(
-            Alias::new("progress_done"),
-            <i64 as TryFrom<u64>>::try_from(done).unwrap_or(i64::MAX),
-        )
-        .value(
-            Alias::new("progress_total"),
-            <i64 as TryFrom<u64>>::try_from(total).unwrap_or(i64::MAX),
-        )
-        .value(Alias::new("status"), "running")
-        .value(Alias::new("updated_at"), crate::job::queue::now())
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
-}
-
-/// The result of job `id` (JSON, e.g. row count, file code, per-record results of a bulk operation).
-pub(crate) async fn set_result<C: crate::db::Executor>(
-    connection: &C,
-    id: Uuid,
-    result: &Value,
-) -> Result<(), Error> {
-    let connection = &crate::db::Via::of(connection);
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("result"), serde_json::to_string(result).map_err(Error::internal)?)
-        .value(Alias::new("updated_at"), crate::job::queue::now())
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
-}
-
 /// Event: a user-tracked job finished or failed permanently (step 51 P15/P16) - the notifications module
-/// notifies the requester ("the export is done").
+/// notifies the requester ("the import is done").
 pub(crate) const JOB_FINISHED: EventInfo =
     EventInfo::of::<JobFinished>("A background job someone asked for finished or failed for good.");
 
@@ -157,7 +111,7 @@ pub(crate) const JOB_FINISHED: EventInfo =
 struct JobFinished {
     job_id: Uuid,
     kind: String,
-    /// The English sentence of the job, e.g. "CSV export of content-entries".
+    /// The English sentence of the job, e.g. "Import of the contacts file".
     label: String,
     /// `succeeded` or `failed`.
     status: String,
@@ -247,23 +201,8 @@ pub(crate) struct JobRunView {
     pub result: Option<Value>,
     /// Why it failed, when `failed`.
     pub error: Option<String>,
-    /// The file the job wrote (a list export), until it expires.
-    pub file: Option<JobFile>,
     pub created_at: Timestamp,
     pub finished_at: Option<Timestamp>,
-}
-
-/// A file written by a job.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub(crate) struct JobFile {
-    /// Where to download it (signed in, as the job's requester or with `kernel.jobs.read`).
-    pub url: String,
-    /// File name without extension.
-    pub name: String,
-    /// Size in bytes.
-    pub size: i64,
-    /// When it is deleted.
-    pub expires_at: Timestamp,
 }
 
 /// How far a job is.
@@ -287,12 +226,8 @@ fn view(row: &sea_orm::QueryResult) -> Result<JobRunView, Error> {
     let done: Option<i64> = row.try_get("", "progress_done")?;
     let total: Option<i64> = row.try_get("", "progress_total")?;
     let result: Option<String> = row.try_get("", "result")?;
-    let file_name: Option<String> = row.try_get("", "file_name")?;
-    let file_size: Option<i64> = row.try_get("", "file_size")?;
-    let file_expires: Option<Timestamp> = row.try_get("", "file_expires_at")?;
-    let id: Uuid = row.try_get("", "id")?;
     Ok(JobRunView {
-        id,
+        id: row.try_get("", "id")?,
         module: row.try_get("", "module")?,
         kind: row.try_get("", "kind")?,
         label: row.try_get("", "label")?,
@@ -302,21 +237,12 @@ fn view(row: &sea_orm::QueryResult) -> Result<JobRunView, Error> {
         progress: done.zip(total).map(|(done, total)| JobProgress { done, total }),
         result: result.and_then(|text| serde_json::from_str(&text).ok()),
         error: row.try_get("", "error")?,
-        file: match (file_name, file_size, file_expires) {
-            (Some(name), Some(size), Some(expires_at)) => Some(JobFile {
-                url: format!("{}/kernel/jobs/{id}/file", crate::http::API_PREFIX),
-                name,
-                size,
-                expires_at,
-            }),
-            _ => None,
-        },
         created_at: row.try_get("", "created_at")?,
         finished_at: row.try_get("", "finished_at")?,
     })
 }
 
-const COLUMNS: [&str; 16] = [
+const COLUMNS: [&str; 13] = [
     "id",
     "module",
     "kind",
@@ -330,9 +256,6 @@ const COLUMNS: [&str; 16] = [
     "error",
     "created_at",
     "finished_at",
-    "file_name",
-    "file_size",
-    "file_expires_at",
 ];
 
 #[derive(Clone)]
@@ -350,7 +273,7 @@ pub(crate) fn routes(state: JobsState) -> OpenApiRouter {
 
 /// List background jobs.
 ///
-/// Any signed-in user sees the jobs they started (exports, bulk changes…); with
+/// Any signed-in user sees the jobs they started (imports, rebuilds…); with
 /// `kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged
 /// with `limit` / `cursor`.
 #[utoipa::path(
@@ -568,8 +491,7 @@ impl crate::migration::Migration for CreateJobRuns {
     }
 }
 
-/// Migration that adds the job's file columns (step 51 P16): name, size, retention deadline; an index so
-/// the cleanup job can find expired files.
+/// Migration that added the job's file columns (the list export, since removed; `DropRetiredTables` drops them).
 pub(crate) struct AddJobFiles;
 
 impl crate::migration::Migration for AddJobFiles {
@@ -600,15 +522,14 @@ impl crate::migration::Migration for AddJobFiles {
     }
 }
 
-/// Finished tracked jobs are kept this long (the requester's history of exports and bulk operations), then deleted.
+/// Finished tracked jobs are kept this long (the requester's history), then deleted.
 const KEEP_FINISHED: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 * 90);
 /// Rows deleted per statement of [`purge`], and statements per pass.
 const PURGE_BATCH: u64 = 1000;
 const PURGE_ROUNDS: usize = 10;
 
-/// Deletes on `database` the tracked jobs finished more than [`KEEP_FINISHED`] ago whose file is already gone (a row
-/// still naming a file is what the file cleanup finds it by), in batches; returns how many. Run by the worker's hourly
-/// cleanup.
+/// Deletes on `database` the tracked jobs finished more than [`KEEP_FINISHED`] ago, in batches; returns how many.
+/// Run by the worker's hourly cleanup.
 pub(crate) async fn purge(database: &crate::database::Database) -> Result<u64, Error> {
     let before = crate::job::queue::now() - KEEP_FINISHED;
     let mut deleted = 0;
@@ -618,7 +539,6 @@ pub(crate) async fn purge(database: &crate::database::Database) -> Result<u64, E
             .column(Alias::new("id"))
             .from(Alias::new(TABLE))
             .and_where(Expr::col(Alias::new("finished_at")).lt(before))
-            .and_where(Expr::col(Alias::new("file_name")).is_null())
             .limit(PURGE_BATCH)
             .to_owned();
         let delete = SqlQuery::delete()
@@ -664,7 +584,7 @@ mod tests {
     async fn migrated(url: &str) {
         let database = connect(&[("DATABASE_URL", url)]).await;
         let migrations: Vec<Box<dyn crate::migration::Migration>> =
-            vec![Box::new(CreateJobRuns), Box::new(AddJobFiles), Box::new(AddJobRunFinishedIndex)];
+            vec![Box::new(CreateJobRuns), Box::new(AddJobRunFinishedIndex)];
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)
@@ -708,7 +628,7 @@ mod tests {
         .unwrap();
     }
 
-    // Job đã xong quá hạn lưu và không còn file thì bị dọn; còn file (bộ dọn file tìm theo dòng) hay còn hạn thì giữ.
+    // Job đã xong quá hạn lưu thì bị dọn; còn hạn hay chưa xong thì giữ.
     #[tokio::test]
     async fn job_xong_qua_han_bi_don() {
         TestDatabase::run(async |test| {
@@ -718,12 +638,7 @@ mod tests {
             let day = jiff::SignedDuration::from_hours(24);
             let now = crate::job::queue::now();
             let mut ids = Vec::new();
-            for (finished, file) in [
-                (Some(now - day * 91), None),
-                (Some(now - day * 91), Some("a.csv")),
-                (Some(now - day * 89), None),
-                (None, None),
-            ] {
+            for finished in [Some(now - day * 91), Some(now - day * 89), None] {
                 let id = Uuid::now_v7();
                 let transaction = tenant.db().begin_write().await.unwrap();
                 track(&transaction, &tenant, "notes", id, "notes.export", "Export", None, None)
@@ -732,7 +647,6 @@ mod tests {
                 let update = SqlQuery::update()
                     .table(Alias::new(TABLE))
                     .value(Alias::new("finished_at"), finished)
-                    .value(Alias::new("file_name"), file)
                     .and_where(Expr::col(Alias::new("id")).eq(id))
                     .to_owned();
                 crate::db::Via::of(&transaction).execute(&update).await.unwrap();

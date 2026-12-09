@@ -285,26 +285,6 @@ export type AppliedGuardrailsResponse = {
   max_permissions?: string[] | null;
 };
 
-/** Records to tag or untag in one call. */
-export type ApplyTagInput = {
-  /** Records that get the tag (those that have it already are skipped). */
-  add?: string[];
-  /** Type of the records, e.g. `content.entry`. */
-  kind: string;
-  /** Records that lose the tag. */
-  remove?: string[];
-};
-
-/** What a bulk tagging changed. */
-export type ApplyTagResult = {
-  /** Records that got the tag. */
-  added: string[];
-  /** Records that lost the tag. */
-  removed: string[];
-  /** Records left as they were: already tagged, untagged, at 50 tags, or not found. */
-  skipped: string[];
-};
-
 /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
 export type ApprovalRequest = {
   api_key_id?: string | null;
@@ -448,33 +428,6 @@ export type BatchResult = {
   status: number;
 };
 
-/** Group of a block in the block picker. */
-export type BlockCategory = "layout" | "text" | "media" | "lead" | "embed" | "commerce" | "social" | "navigation" | "legal";
-
-/** A block type that pages can use. */
-export type BlockTypeView = {
-  /** One sentence on when to use the block, for people and AI page builders. */
-  ai_hint: string;
-  category: BlockCategory;
-  children: Children;
-  /** Plan feature the block needs; only blocks the tenant's plan includes are listed. */
-  feature?: string | null;
-  /** The public page carries data for this block in `blocks_data`. */
-  has_data: boolean;
-  /** Name of the block in the language of `Accept-Language`. */
-  label: string;
-  /** The module that provides the block. */
-  module: string;
-  /** `<module>.<block>`, e.g. `catalog.product_grid`. */
-  name: string;
-  /**
-   * JSON Schema (draft 2020-12 subset) of the block's `props`. Extra keywords: `x-responsive`
-   * (the value may be `{base, md?, lg?}` per screen size), `x-media` (an id from `media`),
-   * `x-link` (an http(s), mailto:, tel: link or a path on the site).
-   */
-  props_schema: Record<string, unknown>;
-};
-
 /**
  * A mail address of this tenant that bounced: how often, why, and whether mail to it is
  * suppressed.
@@ -535,27 +488,6 @@ export type BrandResponse = {
   }[];
 };
 
-/** What a bulk request would act on. */
-export type BulkPreview = {
-  count: number;
-  ids: string[];
-};
-
-/** Records to act on: either `ids`, or `filter` with `expected_count`. */
-export type BulkRequest = {
-  /**
-   * `true`: only say which records would be acted on (`200` with `count` and `ids`); nothing is
-   * queued or changed.
-   */
-  dry_run?: boolean;
-  /** How many records the caller saw matching `filter`; required with it, unless `dry_run`. */
-  expected_count?: number | null;
-  /** Filters of the list (see `x-autoxide-filters`): every matching record. */
-  filter?: Record<string, unknown> | null;
-  /** Up to 500 record ids. */
-  ids?: string[] | null;
-};
-
 /** What the provider sent back to `redirect_uri`. */
 export type CallbackRequest = {
   /** The `browser_secret` from the start call, when it asked to bind the browser. */
@@ -593,7 +525,7 @@ export type CanAnswer = {
 export type CanCheck = {
   /** A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`. */
   feature?: string | null;
-  /** A counted limit the action uses one more of, e.g. `kernel.custom_fields`. */
+  /** A counted limit the action uses one more of, e.g. `kernel.sandboxes`. */
   limit?: string | null;
   /** The organization unit; omitted: the whole tenant. */
   org_id?: string | null;
@@ -655,9 +587,6 @@ export type ChildTenantResponse = {
   /** `provisioning`, `active`, `suspended`, `maintenance` or `moving`. */
   status: string;
 };
-
-/** Whether a block holds other blocks. */
-export type Children = "none" | "blocks";
 
 /** Settings of the server an interface needs, by module: only values safe to show anyone. A module without such settings is absent. */
 export type ClientConfigResponse = {
@@ -1010,51 +939,6 @@ export type CurrentTenant = {
   status: string;
 };
 
-/** A custom field of the tenant. */
-export type CustomFieldView = {
-  active: boolean;
-  created_at: string;
-  /**
-   * `text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,
-   * `options`, `url`, `email`, `phone`, `media` or `reference`.
-   */
-  data_type: string;
-  /** Any JSON value of the field's type. */
-  default?: unknown;
-  /** Lists filter on it (`cf.<key>=`). */
-  filterable: boolean;
-  /** Help texts by language. */
-  help: {
-    [key: string]: string;
-  };
-  id: string;
-  /** `snake_case`, never changes: the key in the records' `custom_fields`. */
-  key: string;
-  /** Labels by language. */
-  labels: {
-    [key: string]: string;
-  };
-  /** Longest text, largest number (or date). */
-  max?: string | null;
-  /** Shortest text, smallest number (or date as `YYYY-MM-DD`). */
-  min?: string | null;
-  /** Allowed values of `option` / `options`. */
-  options: string[];
-  /** Personal data: goes into personal-data exports and erasure. */
-  personal_data: boolean;
-  position: number;
-  /** With `reference`: the record type it points to. */
-  reference_kind?: string | null;
-  required: boolean;
-  /** Digits after the decimal point of `decimal` (0 to 6). */
-  scale?: number | null;
-  /** The record type, e.g. `content.entry`. */
-  target: string;
-  updated_at: string;
-  /** `internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it). */
-  visibility: string;
-};
-
 /** A customer account of the tenant's shop. */
 export type CustomerResponse = {
   created_at: string;
@@ -1261,19 +1145,6 @@ export type Data_AppliedGuardrailsResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_ApplyTagResult = {
-  /** What a bulk tagging changed. */
-  data: {
-    /** Records that got the tag. */
-    added: string[];
-    /** Records that lost the tag. */
-    removed: string[];
-    /** Records left as they were: already tagged, untagged, at 50 tags, or not found. */
-    skipped: string[];
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_ApprovalRequest = {
   /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
   data: {
@@ -1367,13 +1238,6 @@ export type Data_AuditEntryResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_BTreeMap_String_String = {
-  data: {
-    [key: string]: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_BounceResponse = {
   /**
    * A mail address of this tenant that bounced: how often, why, and whether mail to it is
@@ -1420,15 +1284,6 @@ export type Data_BounceStatsResponse = {
     skipped_last_30_days: number;
     /** Addresses whose mail is suppressed. */
     suppressed: number;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_BulkPreview = {
-  /** What a bulk request would act on. */
-  data: {
-    count: number;
-    ids: string[];
   };
 };
 
@@ -1567,54 +1422,6 @@ export type Data_CurrentTenant = {
     sandbox_of?: string | null;
     slug: string;
     status: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_CustomFieldView = {
-  /** A custom field of the tenant. */
-  data: {
-    active: boolean;
-    created_at: string;
-    /**
-     * `text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,
-     * `options`, `url`, `email`, `phone`, `media` or `reference`.
-     */
-    data_type: string;
-    /** Any JSON value of the field's type. */
-    default?: unknown;
-    /** Lists filter on it (`cf.<key>=`). */
-    filterable: boolean;
-    /** Help texts by language. */
-    help: {
-      [key: string]: string;
-    };
-    id: string;
-    /** `snake_case`, never changes: the key in the records' `custom_fields`. */
-    key: string;
-    /** Labels by language. */
-    labels: {
-      [key: string]: string;
-    };
-    /** Longest text, largest number (or date). */
-    max?: string | null;
-    /** Shortest text, smallest number (or date as `YYYY-MM-DD`). */
-    min?: string | null;
-    /** Allowed values of `option` / `options`. */
-    options: string[];
-    /** Personal data: goes into personal-data exports and erasure. */
-    personal_data: boolean;
-    position: number;
-    /** With `reference`: the record type it points to. */
-    reference_kind?: string | null;
-    required: boolean;
-    /** Digits after the decimal point of `decimal` (0 to 6). */
-    scale?: number | null;
-    /** The record type, e.g. `content.entry`. */
-    target: string;
-    updated_at: string;
-    /** `internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it). */
-    visibility: string;
   };
 };
 
@@ -1921,7 +1728,6 @@ export type Data_JobRunView = {
     created_at: string;
     /** Why it failed, when `failed`. */
     error?: string | null;
-    file?: JobFile | null;
     finished_at?: string | null;
     id: string;
     kind: string;
@@ -2218,7 +2024,7 @@ export type Data_NotificationMessage = {
     channel: string;
     created_at: string;
     dedupe_key: string;
-    /** Why it failed (error code of the provider, `zns_template_missing`…). */
+    /** Why it failed (error code of the provider…). */
     error_code?: string | null;
     id: string;
     kind: string;
@@ -2227,12 +2033,15 @@ export type Data_NotificationMessage = {
     /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
     reason: string;
     sent_at?: string | null;
-    /** Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise. */
+    /**
+     * Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and
+     * `channel_removed`); empty otherwise.
+     */
     skip_reason: string;
     /**
      * `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
      * sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
-     * stopped sending advertising).
+     * stopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).
      */
     status: string;
     user_id?: string | null;
@@ -2282,7 +2091,6 @@ export type Data_NotificationTemplateDraft = {
     short: string;
     subject: string;
     updated_at: string;
-    zns_template_id?: string | null;
   };
 };
 
@@ -2322,7 +2130,6 @@ export type Data_NotificationTemplateVersion = {
     short: string;
     subject: string;
     version: number;
-    zns_template_id?: string | null;
   };
 };
 
@@ -2508,17 +2315,6 @@ export type Data_PlatformNotice = {
 };
 
 /** Envelope of a single result. */
-export type Data_PromoteResult = {
-  /**
-   * Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled
-   * in the real tenant: people there publish the drafts themselves.
-   */
-  data: {
-    items: PromoteOutcome[];
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_ProviderResponse = {
   /** A sign-in provider of the tenant, as administrators see it. The client secret is never shown. */
   data: {
@@ -2686,19 +2482,6 @@ export type Data_RelocationPlan = {
 };
 
 /** Envelope of a single result. */
-export type Data_ResolvedView = {
-  /** The record a code opens. */
-  data: {
-    id: string;
-    kind: string;
-    /** Screen id of the navigation that opens the record. */
-    screen: string;
-    subtitle?: string | null;
-    title: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_RoleResponse = {
   /** A role: a named set of permissions given to users. */
   data: {
@@ -2810,20 +2593,6 @@ export type Data_SecretResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_SetupView = {
-  /** The setup checklist. */
-  data: {
-    /** Blocking steps not done yet. */
-    blocking_left: number;
-    done: number;
-    /** Steps that did not answer in time or failed (counted as not done). */
-    incomplete: string[];
-    steps: SetupStepView[];
-    total: number;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_Share = {
   /** A share of a record. */
   data: {
@@ -2876,16 +2645,6 @@ export type Data_StorefrontResponse = {
     open_now?: boolean | null;
     /** IANA time zone of the unit; opening hours are local times in it. */
     timezone: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_SummaryView = {
-  /** The figures. */
-  data: {
-    /** Figures that did not answer in time or failed. */
-    incomplete: string[];
-    metrics: MetricView[];
   };
 };
 
@@ -2996,20 +2755,6 @@ export type Data_SupportRequestResponse = {
     tenant_id: string;
     /** Number of the support ticket. */
     ticket_reference?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TagView = {
-  /** A tag of the tenant. */
-  data: {
-    color: string;
-    created_at: string;
-    description?: string | null;
-    id: string;
-    name: string;
-    /** Records carrying it. */
-    uses: number;
   };
 };
 
@@ -3264,21 +3009,6 @@ export type Data_TenantSettingState = {
     updated_at?: string | null;
     /** The value, for settings that are not secret and are set. */
     value?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TextView = {
-  /** One text a tenant may replace. */
-  data: {
-    /** The default wording in `locale` (`null` for `ui.*` keys: the interface owns it). */
-    default?: string | null;
-    key: string;
-    /** Required by law: cannot be replaced. */
-    legal: boolean;
-    locale: string;
-    /** The tenant's wording, when set. */
-    text?: string | null;
   };
 };
 
@@ -3547,25 +3277,6 @@ export type Data_Vec_Pin = {
 };
 
 /** Envelope of a single result. */
-export type Data_Vec_ReasonView = {
-  data: {
-    active: boolean;
-    /** Declared by the module (else added by the tenant). */
-    builtin: boolean;
-    code: string;
-    /** In the language of `Accept-Language`: the tenant's own label, else the default. */
-    label: string;
-    /** The tenant's own labels, by language. */
-    labels: {
-      [key: string]: string;
-    };
-    /** Required by law: cannot be turned off. */
-    legal: boolean;
-    position: number;
-  }[];
-};
-
-/** Envelope of a single result. */
 export type Data_Vec_RoleResponse = {
   data: {
     /**
@@ -3599,16 +3310,6 @@ export type Data_Vec_RoleResponse = {
     /** `true`: the role's permissions work only for accounts with two-step sign-in. */
     requires_mfa: boolean;
     updated_at: string;
-  }[];
-};
-
-/** Envelope of a single result. */
-export type Data_Vec_TagRef = {
-  data: {
-    /** One of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. */
-    color: string;
-    id: string;
-    name: string;
   }[];
 };
 
@@ -3846,31 +3547,6 @@ export type EventTypeResponse = {
    * an experimental module whose payload has no contract yet.
    */
   payload_schema?: unknown;
-};
-
-/** The changeable settings of a field; omitted fields stay (or take their default). */
-export type FieldSettings = {
-  active?: boolean | null;
-  /** With `data_type`: change the type (only while no record has a value). */
-  data_type?: string | null;
-  /** Any JSON value of the field's type. */
-  default?: unknown;
-  filterable?: boolean | null;
-  help?: {
-    [key: string]: string;
-  } | null;
-  labels?: {
-    [key: string]: string;
-  } | null;
-  max?: string | null;
-  min?: string | null;
-  options?: string[] | null;
-  personal_data?: boolean | null;
-  position?: number | null;
-  reference_kind?: string | null;
-  required?: boolean | null;
-  scale?: number | null;
-  visibility?: string | null;
 };
 
 /** An uploaded file. The content is at `GET /api/v1/files/{id}/content`. */
@@ -4113,18 +3789,6 @@ export type InvitationResponse = {
   status: string;
 };
 
-/** A file written by a job. */
-export type JobFile = {
-  /** When it is deleted. */
-  expires_at: string;
-  /** File name without extension. */
-  name: string;
-  /** Size in bytes. */
-  size: number;
-  /** Where to download it (signed in, as the job's requester or with `kernel.jobs.read`). */
-  url: string;
-};
-
 /** How far a job is. */
 export type JobProgress = {
   done: number;
@@ -4136,7 +3800,6 @@ export type JobRunView = {
   created_at: string;
   /** Why it failed, when `failed`. */
   error?: string | null;
-  file?: JobFile | null;
   finished_at?: string | null;
   id: string;
   kind: string;
@@ -4398,40 +4061,6 @@ export type MembershipRowResponse = {
 export type MembershipsRequest = {
   /** Replaces every membership the user had; `[]` removes all. */
   memberships: MembershipRequest[];
-};
-
-/** The tag to merge into. */
-export type MergeTag = {
-  /** Every record of the merged tag gets this tag; the merged tag is deleted. */
-  into: string;
-};
-
-/**
- * The value of a figure: `money` (`amount` in the smallest unit of `currency`), `count`, or
- * `ratio` (`numerator` / `denominator`).
- */
-export type MetricValueView = {
-  amount?: number | null;
-  count?: number | null;
-  currency?: string | null;
-  denominator?: number | null;
-  kind: string;
-  numerator?: number | null;
-};
-
-/** A figure for a dashboard. */
-export type MetricView = {
-  /**
-   * How it is computed (period, time zone, what is included), in the language of
-   * `Accept-Language`: show it behind an ⓘ.
-   */
-  definition: string;
-  /** Navigation group of the figure. */
-  group: string;
-  id: string;
-  /** Label in the language of `Accept-Language`. */
-  label: string;
-  value: MetricValueView;
 };
 
 /** Two-step sign-in: the password was right, a code is needed. */
@@ -4795,28 +4424,6 @@ export type NavigationView = {
   groups: NavGroupView[];
 };
 
-/** A field to define. */
-export type NewCustomField = FieldSettings & {
-  /** One of the types listed on `data_type` of the answer. */
-  data_type: string;
-  /** `snake_case`, 1 to 64 characters; never changes. */
-  key: string;
-  /** The record type, e.g. `content.entry`. */
-  target: string;
-};
-
-/** A list to export. */
-export type NewExport = {
-  /** The columns to write, in order; omitted: every column of the export. */
-  columns?: string[];
-  /** Only `csv`, the default. */
-  format?: string | null;
-  /** Filters and order of the list, checked like a saved view (see `x-autoxide-filters`). */
-  params?: Record<string, unknown>;
-  /** The list, as `x-autoxide-list` of its endpoint, e.g. `content.list_content_entries`. */
-  resource: string;
-};
-
 /** A note to write. */
 export type NewRecordNote = {
   /** 1 to 5000 characters. */
@@ -4833,16 +4440,6 @@ export type NewSandbox = {
   products?: number | null;
   /** Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted. */
   role_id?: string | null;
-};
-
-/** A tag to create. */
-export type NewTag = {
-  /** A color of the fixed palette; `gray` by default. */
-  color?: string | null;
-  /** At most 500 characters. */
-  description?: string | null;
-  /** 1 to 50 characters; unique in the tenant, ignoring case and accents. */
-  name: string;
 };
 
 /** A new tenant. */
@@ -4918,7 +4515,7 @@ export type NotificationBrandingRequest = {
 export type NotificationCategory = "security" | "transactional";
 
 /** Where a notification goes. */
-export type NotificationChannel = "email" | "sms" | "zns" | "web_push" | "in_app" | "mobile_push";
+export type NotificationChannel = "email" | "sms" | "web_push" | "in_app" | "mobile_push";
 
 /** Whether you get a kind on one channel. */
 export type NotificationChannelPreference = {
@@ -5020,7 +4617,7 @@ export type NotificationMessage = {
   channel: string;
   created_at: string;
   dedupe_key: string;
-  /** Why it failed (error code of the provider, `zns_template_missing`…). */
+  /** Why it failed (error code of the provider…). */
   error_code?: string | null;
   id: string;
   kind: string;
@@ -5029,12 +4626,15 @@ export type NotificationMessage = {
   /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
   reason: string;
   sent_at?: string | null;
-  /** Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise. */
+  /**
+   * Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and
+   * `channel_removed`); empty otherwise.
+   */
   skip_reason: string;
   /**
    * `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
    * sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
-   * stopped sending advertising).
+   * stopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).
    */
   status: string;
   user_id?: string | null;
@@ -5139,7 +4739,6 @@ export type NotificationTemplateDraft = {
   short: string;
   subject: string;
   updated_at: string;
-  zns_template_id?: string | null;
 };
 
 /**
@@ -5155,12 +4754,10 @@ export type NotificationTemplateDraftRequest = {
   body_html?: string | null;
   /** Plain text: the text part of the email and the inbox body. Required on `email` and `in_app`. */
   body_text?: string;
-  /** Short text for SMS, ZNS and push. Required on `sms`, `zns`, `web_push`, `mobile_push`. */
+  /** Short text for SMS and push. Required on `sms`, `web_push`, `mobile_push`. */
   short?: string;
   /** Email subject, push and inbox title. Required on `email`, `in_app`, `web_push`, `mobile_push`. */
   subject?: string;
-  /** Approved Zalo ZNS template id (channel `zns`). */
-  zns_template_id?: string | null;
 };
 
 /** A rendered template. */
@@ -5224,7 +4821,6 @@ export type NotificationTemplateVersion = {
   short: string;
   subject: string;
   version: number;
-  zns_template_id?: string | null;
 };
 
 /** How many notifications you have not read. */
@@ -5678,34 +5274,6 @@ export type Page_AuditEntryResponse = {
 };
 
 /** One page of a list. */
-export type Page_BlockTypeView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** One sentence on when to use the block, for people and AI page builders. */
-    ai_hint: string;
-    category: BlockCategory;
-    children: Children;
-    /** Plan feature the block needs; only blocks the tenant's plan includes are listed. */
-    feature?: string | null;
-    /** The public page carries data for this block in `blocks_data`. */
-    has_data: boolean;
-    /** Name of the block in the language of `Accept-Language`. */
-    label: string;
-    /** The module that provides the block. */
-    module: string;
-    /** `<module>.<block>`, e.g. `catalog.product_grid`. */
-    name: string;
-    /**
-     * JSON Schema (draft 2020-12 subset) of the block's `props`. Extra keywords: `x-responsive`
-     * (the value may be `{base, md?, lg?}` per screen size), `x-media` (an id from `media`),
-     * `x-link` (an http(s), mailto:, tel: link or a path on the site).
-     */
-    props_schema: Record<string, unknown>;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_BounceResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -5768,55 +5336,6 @@ export type Page_ConnectionWebhook = {
      * public address in front of `path`.
      */
     url?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_CustomFieldView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    active: boolean;
-    created_at: string;
-    /**
-     * `text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,
-     * `options`, `url`, `email`, `phone`, `media` or `reference`.
-     */
-    data_type: string;
-    /** Any JSON value of the field's type. */
-    default?: unknown;
-    /** Lists filter on it (`cf.<key>=`). */
-    filterable: boolean;
-    /** Help texts by language. */
-    help: {
-      [key: string]: string;
-    };
-    id: string;
-    /** `snake_case`, never changes: the key in the records' `custom_fields`. */
-    key: string;
-    /** Labels by language. */
-    labels: {
-      [key: string]: string;
-    };
-    /** Longest text, largest number (or date). */
-    max?: string | null;
-    /** Shortest text, smallest number (or date as `YYYY-MM-DD`). */
-    min?: string | null;
-    /** Allowed values of `option` / `options`. */
-    options: string[];
-    /** Personal data: goes into personal-data exports and erasure. */
-    personal_data: boolean;
-    position: number;
-    /** With `reference`: the record type it points to. */
-    reference_kind?: string | null;
-    required: boolean;
-    /** Digits after the decimal point of `decimal` (0 to 6). */
-    scale?: number | null;
-    /** The record type, e.g. `content.entry`. */
-    target: string;
-    updated_at: string;
-    /** `internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it). */
-    visibility: string;
   }[];
   pagination: Pagination;
 };
@@ -6098,7 +5617,6 @@ export type Page_JobRunView = {
     created_at: string;
     /** Why it failed, when `failed`. */
     error?: string | null;
-    file?: JobFile | null;
     finished_at?: string | null;
     id: string;
     kind: string;
@@ -6426,7 +5944,7 @@ export type Page_NotificationMessage = {
     channel: string;
     created_at: string;
     dedupe_key: string;
-    /** Why it failed (error code of the provider, `zns_template_missing`…). */
+    /** Why it failed (error code of the provider…). */
     error_code?: string | null;
     id: string;
     kind: string;
@@ -6435,12 +5953,15 @@ export type Page_NotificationMessage = {
     /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
     reason: string;
     sent_at?: string | null;
-    /** Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise. */
+    /**
+     * Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and
+     * `channel_removed`); empty otherwise.
+     */
     skip_reason: string;
     /**
      * `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
      * sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
-     * stopped sending advertising).
+     * stopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).
      */
     status: string;
     user_id?: string | null;
@@ -6463,7 +5984,6 @@ export type Page_NotificationTemplateVersion = {
     short: string;
     subject: string;
     version: number;
-    zns_template_id?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -6599,19 +6119,6 @@ export type Page_Placement = {
 };
 
 /** One page of a list. */
-export type Page_PromotableKind = {
-  /** The items of this page, in the requested order. */
-  data: {
-    description: string;
-    /** `<module>.<kind>`, e.g. `content.page`. */
-    kind: string;
-    /** The module that owns it. */
-    module: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_ProviderResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -6704,27 +6211,6 @@ export type Page_PublicProviderResponse = {
 };
 
 /** One page of a list. */
-export type Page_ReasonView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    active: boolean;
-    /** Declared by the module (else added by the tenant). */
-    builtin: boolean;
-    code: string;
-    /** In the language of `Accept-Language`: the tenant's own label, else the default. */
-    label: string;
-    /** The tenant's own labels, by language. */
-    labels: {
-      [key: string]: string;
-    };
-    /** Required by law: cannot be turned off. */
-    legal: boolean;
-    position: number;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_RecordEvent = {
   /** The items of this page, in the requested order. */
   data: {
@@ -6770,21 +6256,6 @@ export type Page_RecordType = {
     kind: string;
     /** The module that owns the type. */
     module: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_Referrer = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** How it points: e.g. `featured_media`, `body`, `menu_item`. */
-    field: string;
-    id: string;
-    /** Type of the pointing record, e.g. `content.entry`. */
-    kind: string;
-    /** What staff call it (title, name). */
-    title: string;
   }[];
   pagination: Pagination;
 };
@@ -6888,11 +6359,11 @@ export type Page_SandboxMessage = {
   data: {
     /** Details of the call (amounts, text, payload). */
     body: unknown;
-    /** `partner`, `sms`, `zns`, `push`, `mail` or `webhook`. */
+    /** `sms`, `push`, `mail` or `webhook`. */
     channel: string;
     created_at: string;
     id: string;
-    /** The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`. */
+    /** The partner or module, e.g. `smtp`, `webhooks`. */
     provider: string;
     /**
      * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
@@ -7189,21 +6660,6 @@ export type Page_SyncResourceView = {
 };
 
 /** One page of a list. */
-export type Page_TagView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    color: string;
-    created_at: string;
-    description?: string | null;
-    id: string;
-    name: string;
-    /** Records carrying it. */
-    uses: number;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_Tenant = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7332,22 +6788,6 @@ export type Page_TenantSettingState = {
     updated_at?: string | null;
     /** The value, for settings that are not secret and are set. */
     value?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_TextView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** The default wording in `locale` (`null` for `ui.*` keys: the interface owns it). */
-    default?: string | null;
-    key: string;
-    /** Required by law: cannot be replaced. */
-    legal: boolean;
-    locale: string;
-    /** The tenant's wording, when set. */
-    text?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -7737,61 +7177,6 @@ export type ProblemField = {
   field: string;
 };
 
-/** A kind of record that can be promoted from a sandbox to the real tenant. */
-export type PromotableKind = {
-  description: string;
-  /** `<module>.<kind>`, e.g. `content.page`. */
-  kind: string;
-  /** The module that owns it. */
-  module: string;
-};
-
-/** Why a record could not be promoted. */
-export type PromoteConflict = {
-  /** The field that clashes, e.g. `slug`. */
-  field: string;
-  message: string;
-};
-
-/** What to promote. */
-export type PromoteInput = {
-  /** 1 to 100 records of the sandbox. */
-  items: PromoteItem[];
-};
-
-/** One record of the sandbox to promote. */
-export type PromoteItem = {
-  /** Id of the record in the sandbox. */
-  id: string;
-  /** A kind from `GET /api/v1/kernel/sandboxes/promotable`. */
-  kind: string;
-};
-
-/** Outcome of one promoted record. */
-export type PromoteOutcome = {
-  conflict?: PromoteConflict | null;
-  /** Id of the record in the sandbox. */
-  id: string;
-  kind: string;
-  /**
-   * `created_draft` (a new draft in the real tenant), `updated_draft` (the draft or pending
-   * change of the record in the real tenant was replaced; what is live is untouched),
-   * `unchanged` (already promoted with the same content) or `conflict` (a name, path or code
-   * is taken in the real tenant; see `conflict`).
-   */
-  outcome: string;
-  /** The record in the real tenant; `null` on `conflict`. */
-  target_id?: string | null;
-};
-
-/**
- * Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled
- * in the real tenant: people there publish the drafts themselves.
- */
-export type PromoteResult = {
-  items: PromoteOutcome[];
-};
-
 /** Changes to a sign-in provider; fields left out stay as they are, `null` clears. */
 export type ProviderPatch = {
   allow_signup?: boolean | null;
@@ -7972,36 +7357,6 @@ export type PublicProviderResponse = {
  */
 export type Realm = "staff" | "customer";
 
-/** Changes to a reason; omitted fields stay. A code the list does not have yet is added. */
-export type ReasonChange = {
-  active?: boolean | null;
-  /**
-   * The tenant's labels by language (`vi`, `en`…), up to 200 characters each; an empty label
-   * goes back to the default. A new code needs at least one.
-   */
-  labels?: {
-    [key: string]: string;
-  } | null;
-  position?: number | null;
-};
-
-/** One reason of a list. */
-export type ReasonView = {
-  active: boolean;
-  /** Declared by the module (else added by the tenant). */
-  builtin: boolean;
-  code: string;
-  /** In the language of `Accept-Language`: the tenant's own label, else the default. */
-  label: string;
-  /** The tenant's own labels, by language. */
-  labels: {
-    [key: string]: string;
-  };
-  /** Required by law: cannot be turned off. */
-  legal: boolean;
-  position: number;
-};
-
 /** Proof that you are the account owner, for one sensitive change. */
 export type ReauthRequest = {
   /** How you prove it is you. */
@@ -8064,14 +7419,6 @@ export type RecordNote = {
   mentions: string[];
 };
 
-/** The tags of a record. */
-export type RecordTagsInput = {
-  /** New tags to create and attach by name (an existing name is reused). */
-  new_tags?: string[];
-  /** The tags the record has after the call (replaces the current ones). */
-  tag_ids?: string[];
-};
-
 /** A type of record in the resource directory. */
 export type RecordType = {
   /**
@@ -8092,17 +7439,6 @@ export type RecoveryCodesResponse = {
    * the phone. Store them somewhere safe, away from the phone.
    */
   recovery_codes: string[];
-};
-
-/** A record that points to the record asked about. */
-export type Referrer = {
-  /** How it points: e.g. `featured_media`, `body`, `menu_item`. */
-  field: string;
-  id: string;
-  /** Type of the pointing record, e.g. `content.entry`. */
-  kind: string;
-  /** What staff call it (title, name). */
-  title: string;
 };
 
 /** A refresh token, as returned by sign-in or by the previous refresh. */
@@ -8344,16 +7680,6 @@ export type ResetRequest = {
   realm?: Realm;
 };
 
-/** The record a code opens. */
-export type ResolvedView = {
-  id: string;
-  kind: string;
-  /** Screen id of the navigation that opens the record. */
-  screen: string;
-  subtitle?: string | null;
-  title: string;
-};
-
 /** How many people hold one role. */
 export type RoleCountResponse = {
   /**
@@ -8509,18 +7835,17 @@ export type SandboxCreated = Sandbox & {
 };
 
 /**
- * Something the sandbox would have sent out and kept instead: a partner call (payment, payout,
- * e-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who
- * is not staff of the tenant, or a webhook to a URL not allowed.
+ * Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
+ * someone who is not staff of the tenant, or a webhook to a URL not allowed.
  */
 export type SandboxMessage = {
   /** Details of the call (amounts, text, payload). */
   body: unknown;
-  /** `partner`, `sms`, `zns`, `push`, `mail` or `webhook`. */
+  /** `sms`, `push`, `mail` or `webhook`. */
   channel: string;
   created_at: string;
   id: string;
-  /** The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`. */
+  /** The partner or module, e.g. `smtp`, `webhooks`. */
   provider: string;
   /**
    * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
@@ -8764,30 +8089,6 @@ export type SettingValueRequest = {
   value: unknown;
 };
 
-/** One setup step. */
-export type SetupStepView = {
-  /** Selling cannot start before it is done. */
-  blocking: boolean;
-  /** Computed from the tenant's data. */
-  done: boolean;
-  id: string;
-  /** What to do, in the language of `Accept-Language`. */
-  label: string;
-  /** Screen id of the navigation where it is done. */
-  screen: string;
-};
-
-/** The setup checklist. */
-export type SetupView = {
-  /** Blocking steps not done yet. */
-  blocking_left: number;
-  done: number;
-  /** Steps that did not answer in time or failed (counted as not done). */
-  incomplete: string[];
-  steps: SetupStepView[];
-  total: number;
-};
-
 /** How urgent a piece of work is. */
 export type Severity = "blocking" | "attention" | "info";
 
@@ -8910,13 +8211,6 @@ export type StorefrontResponse = {
   open_now?: boolean | null;
   /** IANA time zone of the unit; opening hours are local times in it. */
   timezone: string;
-};
-
-/** The figures. */
-export type SummaryView = {
-  /** Figures that did not answer in time or failed. */
-  incomplete: string[];
-  metrics: MetricView[];
 };
 
 /** How a tenant lets platform staff in for support. */
@@ -9079,33 +8373,6 @@ export type SyncResourceView = {
   path: string;
   /** The permission needed to read them; its scope decides which records you get. */
   read_permission: string;
-};
-
-/** Changes to a tag; omitted fields stay. */
-export type TagChanges = {
-  color?: string | null;
-  /** At most 500 characters; `""` clears it. */
-  description?: string | null;
-  name?: string | null;
-};
-
-/** A tag, as attached to a record. */
-export type TagRef = {
-  /** One of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. */
-  color: string;
-  id: string;
-  name: string;
-};
-
-/** A tag of the tenant. */
-export type TagView = {
-  color: string;
-  created_at: string;
-  description?: string | null;
-  id: string;
-  name: string;
-  /** Records carrying it. */
-  uses: number;
 };
 
 /** A customer (tenant) of the platform. */
@@ -9424,24 +8691,6 @@ export type TenantSettingValue = {
 export type TenantTableRows = {
   rows: number;
   table: string;
-};
-
-/** The tenant's wording. */
-export type TextInput = {
-  /** Plain text (no HTML), 1 to 500 characters, with exactly the `{placeholders}` of the default. */
-  text: string;
-};
-
-/** One text a tenant may replace. */
-export type TextView = {
-  /** The default wording in `locale` (`null` for `ui.*` keys: the interface owns it). */
-  default?: string | null;
-  key: string;
-  /** Required by law: cannot be replaced. */
-  legal: boolean;
-  locale: string;
-  /** The tenant's wording, when set. */
-  text?: string | null;
 };
 
 /** A threshold to set. */
@@ -12528,37 +11777,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/blocks": {
-    /** List the block types this tenant can use. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_BlockTypeView;
-        401: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/bulk/{resource}/{action}": {
-    /** Run an action on many records. */
-    post: {
-      parameters: { header: { "Idempotency-Key": string; "Accept-Language"?: string }; path: { resource: string; action: string }; };
-      requestBody: BulkRequest;
-      responses: {
-        200: Data_BulkPreview;
-        201: Data_JobRunView;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/client-config": {
     /** Get the settings an interface needs. */
     get: {
@@ -12582,76 +11800,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/custom-fields": {
-    /** List custom fields. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { target?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_CustomFieldView;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Define a custom field. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: NewCustomField;
-      responses: {
-        201: Data_CustomFieldView;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/custom-fields/{id}": {
-    /** Get a custom field. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_CustomFieldView;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a custom field. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: FieldSettings;
-      responses: {
-        200: Data_CustomFieldView;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Turn a custom field off. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12833,22 +11981,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/exports": {
-    /** Export a list. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: NewExport;
-      responses: {
-        201: Data_JobRunView;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/exports/download": {
     /** Download a data export with a link. */
     get: {
@@ -12896,19 +12028,6 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_JobRunView;
-        401: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/jobs/{id}/file": {
-    /** Download the file of a job. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: string;
         401: Problem;
         404: Problem;
         429: Problem;
@@ -13056,50 +12175,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/public/texts": {
-    /** Get the tenant's wording. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { locale?: string; prefix?: string }; };
-      responses: {
-        200: Data_BTreeMap_String_String;
-        304: void;
-        400: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/reasons/{list}": {
-    /** List the reasons of a list. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { list: string }; query: { include_inactive?: boolean; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ReasonView;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/reasons/{list}/{code}": {
-    /** Change or add a reason. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { list: string; code: string }; };
-      requestBody: ReasonChange;
-      responses: {
-        200: Data_Vec_ReasonView;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/records/types": {
     /** List the types of record that menus, embeds and notes can point to. */
     get: {
@@ -13168,37 +12243,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/records/{kind}/{id}/tags": {
-    /** Set the tags of a record. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; id: string }; };
-      requestBody: RecordTagsInput;
-      responses: {
-        200: Data_Vec_TagRef;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/records/{kind}/{id}/usages": {
-    /** Get where a record is used. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { kind: string; id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Referrer;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/relocations": {
     /** Split a tenant or merge tenants. */
     post: {
@@ -13233,20 +12277,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/resolve": {
-    /** Open a record by its code. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { code?: string }; };
-      responses: {
-        200: Data_ResolvedView;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/sandbox/messages": {
     /** List what this sandbox kept instead of sending out. */
     get: {
@@ -13256,20 +12286,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandboxes/promotable": {
-    /** List the kinds of records that can be promoted from a sandbox. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_PromotableKind;
-        401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -13300,23 +12316,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandboxes/{id}/promote": {
-    /** Promote records tried in a sandbox to the real tenant, as drafts. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: PromoteInput;
-      responses: {
-        200: Data_PromoteResult;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13373,18 +12372,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/setup": {
-    /** Get the setup checklist. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Data_SetupView;
-        401: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13448,18 +12435,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/summary": {
-    /** Get the summary figures. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { group?: string; org_id?: string }; };
-      responses: {
-        200: Data_SummaryView;
-        401: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/sync/batch": {
     /** Send writes queued while offline. */
     post: {
@@ -13481,97 +12456,6 @@ export interface paths {
       responses: {
         200: Page_SyncResourceView;
         401: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tags": {
-    /** List the tags. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_TagView;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a tag. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: NewTag;
-      responses: {
-        201: Data_TagView;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tags/{id}": {
-    /** Change a tag. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: TagChanges;
-      responses: {
-        200: Data_TagView;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a tag. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tags/{id}/apply": {
-    /** Tag or untag many records at once. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: ApplyTagInput;
-      responses: {
-        200: Data_ApplyTagResult;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tags/{id}/merge": {
-    /** Merge a tag into another. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: MergeTag;
-      responses: {
-        200: Data_TagView;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -13887,48 +12771,6 @@ export interface paths {
         404: Problem;
         409: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/texts": {
-    /** List the texts a tenant may replace. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { locale?: string; prefix?: string; overridden?: boolean; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_TextView;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/texts/{locale}/{key}": {
-    /** Replace a text. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { locale: string; key: string }; };
-      requestBody: TextInput;
-      responses: {
-        200: Data_TextView;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Go back to the default text. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { locale: string; key: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
         429: Problem;
         default: Problem;
       };

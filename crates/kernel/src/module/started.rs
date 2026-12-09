@@ -184,16 +184,8 @@ kernel_handles! {
     crate::privacy::DataProcessorRegistry => |context| Ok(context.data_processors());
     crate::privacy::RetentionCatalog => |context| Ok(context.retention_catalog());
     crate::resource::ResourceDirectory => |context| Ok(context.resources());
-    crate::access::PostingVerification => |context| Ok(context.posting_verification());
     crate::ops::suggest::SuggestSources => |context| Ok(context.suggest_sources());
-    crate::ops::summary::SummaryMetrics => |context| Ok(context.summary_metrics());
-    crate::ops::reasons::ReasonCodes => |context| Ok(context.reason_codes());
-    crate::ops::custom_fields::CustomFields => |context| Ok(context.custom_fields());
-    crate::ops::texts::TextOverrides => |context| Ok(context.text_overrides());
     crate::ops::connections::ConnectionStatus => |context| Ok(context.connection_status());
-    crate::blocks::Blocks => |context| Ok(context.blocks());
-    crate::analytics::AnalyticsCatalog => |context| Ok(context.analytics_catalog());
-    crate::automation::AutomationDirectory => |context| Ok(context.automation_directory());
     // Bộ phân phối dữ liệu khách cha → khách con của module (bước 38), xem `crate::tenancy::distribution`.
     crate::tenancy::distribution::Distributor => |context| Ok(crate::tenancy::distribution::Distributor::new(
         context.module,

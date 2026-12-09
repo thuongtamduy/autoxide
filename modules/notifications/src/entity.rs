@@ -130,7 +130,6 @@ pub(crate) struct TemplateDraft {
     pub body_text: String,
     pub body_html: Option<String>,
     pub short: String,
-    pub zns_template_id: Option<String>,
     pub updated_by: Option<Uuid>,
     pub updated_at: Timestamp,
 }
@@ -150,7 +149,6 @@ pub(crate) struct TemplateVersion {
     pub body_text: String,
     pub body_html: Option<String>,
     pub short: String,
-    pub zns_template_id: Option<String>,
     pub published_by: Option<Uuid>,
     pub published_at: Timestamp,
 }

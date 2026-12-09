@@ -113,69 +113,15 @@ impl KernelModule {
             routes =
                 routes.merge(crate::http::ws::routes(hub.clone(), self.catalog.signal_topics()));
         }
-        routes = routes.merge(crate::ops::custom_fields::routes(
-            crate::ops::custom_fields::CustomFieldsState {
-                fields: self.catalog.custom_fields(),
-                entitlements: self.entitlements.clone().unwrap_or_default(),
-            },
-        ));
-        routes = routes.merge(crate::ops::texts::routes(crate::ops::texts::TextsState {
-            overrides: self.catalog.text_overrides(),
-            translations: self.translations.clone(),
-        }));
-        routes = routes.merge(crate::blocks::routes(crate::blocks::BlocksState {
-            blocks: self.catalog.blocks(),
-            translations: self.translations.clone(),
-        }));
         routes = routes.merge(crate::ops::connections::routes(
             crate::ops::connections::ConnectionsState { probes: self.catalog.connection_probes() },
         ));
-        if let Some((_, permissions)) = &self.resources {
-            routes = routes.merge(crate::ops::reasons::routes(crate::ops::reasons::ReasonsState {
-                codes: self.catalog.reason_codes(),
-                permissions: permissions.clone(),
-                translations: self.translations.clone(),
-            }));
-        }
-        if let (Some(outbox), Some((resources, _))) = (&self.outbox, &self.resources) {
-            routes = routes.merge(crate::ops::tags::routes(crate::ops::tags::TagsState {
-                taggables: self.catalog.taggables(),
-                resources: resources.clone(),
-                outbox: outbox.clone(),
-                settings: self.settings.clone().map(|settings| {
-                    let settings: Arc<dyn crate::tenancy::settings::TenantSettings> = settings;
-                    settings
-                }),
-            }));
-        }
         if let (Some(outbox), Some((resources, permissions))) = (&self.outbox, &self.resources) {
             routes = routes.merge(crate::ops::records::routes(crate::ops::records::RecordsState {
                 resources: resources.clone(),
                 permissions: permissions.clone(),
                 outbox: outbox.clone(),
                 history: self.catalog.history(),
-                references: self.catalog.references(),
-            }));
-        }
-        if let (Some(jobs), Some(entitlements), Some(registry)) =
-            (&self.jobs, &self.entitlements, &self.registry)
-        {
-            routes = routes.merge(crate::ops::list_exports::routes(
-                crate::ops::list_exports::ExportsState {
-                    sources: self.catalog.export_sources(),
-                    lists: self.catalog.lists(),
-                    jobs: jobs.clone(),
-                    entitlements: entitlements.clone(),
-                    registry: registry.clone(),
-                    fields: self.catalog.custom_fields(),
-                },
-            ));
-            routes = routes.merge(crate::ops::bulk::routes(crate::ops::bulk::BulkState {
-                actions: self.catalog.bulk_actions(),
-                sources: self.catalog.export_sources(),
-                lists: self.catalog.lists(),
-                jobs: jobs.clone(),
-                entitlements: entitlements.clone(),
             }));
         }
         if let Some(entitlements) = &self.entitlements {
@@ -192,28 +138,6 @@ impl KernelModule {
                 timeout: self.source_timeout,
             };
             routes = routes.merge(crate::ops::find::routes(find));
-            routes = routes.merge(crate::ops::setup::routes(crate::ops::setup::SetupState {
-                steps: self.catalog.setup_steps(),
-                entitlements: entitlements.clone(),
-                translations: self.translations.clone(),
-                settings: self.settings.clone().map(|settings| {
-                    let settings: Arc<dyn crate::tenancy::settings::TenantSettings> = settings;
-                    settings
-                }),
-                timeout: self.source_timeout,
-            }));
-            routes = routes.merge(crate::ops::resolve::routes(crate::ops::resolve::ResolveState {
-                resolvers: self.catalog.code_resolvers(),
-                entitlements: entitlements.clone(),
-                timeout: self.source_timeout,
-            }));
-            let summary = crate::ops::summary::SummaryState {
-                metrics: self.catalog.summary_metrics(),
-                entitlements: entitlements.clone(),
-                translations: self.translations.clone(),
-                timeout: self.source_timeout,
-            };
-            routes = routes.merge(crate::ops::summary::routes(summary));
         }
         if let (Some(settings), Some(registry)) = (&self.settings, &self.registry) {
             routes =
@@ -271,7 +195,6 @@ impl KernelModule {
         }
         tools.extend(crate::ops::request_log::tools());
         tools.extend(self.sandboxes.tools());
-        tools.extend(crate::ops::custom_fields::tools(self.catalog.custom_fields()));
         if let Some(outbox) = &self.outbox {
             tools.extend(crate::ops::approvals::tools(crate::ops::approvals::ApprovalsState {
                 outbox: outbox.clone(),
@@ -287,24 +210,6 @@ impl KernelModule {
             jobs.push(crate::job::JobRegistration::new(
                 crate::search::SEARCH_SYNC,
                 Arc::new(crate::search::SyncRunner(search.clone())),
-            ));
-        }
-        if let Some(registry) = &self.registry {
-            jobs.push(crate::job::JobRegistration::new(
-                crate::ops::list_exports::EXPORT_LIST,
-                Arc::new(crate::ops::list_exports::ExportRunner {
-                    sources: self.catalog.export_sources(),
-                    registry: registry.clone(),
-                    retention_days: self.job_file_days,
-                }),
-            ));
-            jobs.push(crate::job::JobRegistration::new(
-                crate::ops::bulk::BULK,
-                Arc::new(crate::ops::bulk::BulkRunner { actions: self.catalog.bulk_actions() }),
-            ));
-            jobs.push(crate::job::JobRegistration::new(
-                crate::ops::list_exports::CLEAN_FILES,
-                Arc::new(crate::ops::list_exports::CleanRunner { registry: registry.clone() }),
             ));
         }
         if let Some(registry) = &self.registry {
@@ -419,9 +324,6 @@ impl KernelModule {
         };
         if self.live_exports().is_some() {
             schedules.push(crate::tenancy::exports::schedule());
-        }
-        if self.registry.as_ref().is_some_and(|registry| registry.shared_storage().is_some()) {
-            schedules.push(crate::ops::list_exports::schedule());
         }
         // Không có nơi lưu file (module `files`) thì không có chỗ ghi: `autoxide doctor` báo.
         if self.registry.as_ref().is_some_and(|registry| registry.shared_storage().is_some())

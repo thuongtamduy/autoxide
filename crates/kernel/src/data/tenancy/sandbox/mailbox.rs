@@ -1,6 +1,5 @@
-//! The sandbox's fake mailbox (step 38): what the sandbox would have sent out but is held back: partner
-//! calls (payments, payouts, e-invoices, eKYC), SMS, ZNS, push notifications, mail to people
-//! other than staff, webhooks to URLs not allowed.
+//! The sandbox's fake mailbox (step 38): what the sandbox would have sent out but is held back: SMS, push
+//! notifications, mail to people other than staff, webhooks to URLs not allowed.
 //!
 //! - The `kernel_sandbox_messages` table, tenant-level, in the sandbox's database (the same placement as
 //!   the original tenant); deleted together with the sandbox in the tenant deletion flow. Append-only.
@@ -48,10 +47,7 @@ pub(crate) struct MessageRow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum HeldChannel {
-    /// Partner call: payment, payout, balance movement, e-invoice, eKYC.
-    Partner,
     Sms,
-    Zns,
     /// Push notification to a browser / phone.
     Push,
     Mail,
@@ -61,9 +57,7 @@ pub enum HeldChannel {
 impl HeldChannel {
     pub fn as_str(self) -> &'static str {
         match self {
-            HeldChannel::Partner => "partner",
             HeldChannel::Sms => "sms",
-            HeldChannel::Zns => "zns",
             HeldChannel::Push => "push",
             HeldChannel::Mail => "mail",
             HeldChannel::Webhook => "webhook",
@@ -98,7 +92,7 @@ impl HeldReason {
 #[non_exhaustive]
 pub struct HeldMessage {
     pub channel: HeldChannel,
-    /// Name of the partner (`vnpay`, `smtp`...) or the operation (`payment.create`).
+    /// Name of the partner (`smtp`, `fcm`...) or the module that sent it (`webhooks`).
     pub provider: String,
     pub reason: HeldReason,
     pub recipient: Option<String>,
@@ -169,17 +163,16 @@ pub async fn hold_back(tenant: &TenantContext, message: HeldMessage) -> Result<(
     Ok(())
 }
 
-/// Something the sandbox would have sent out and kept instead: a partner call (payment, payout,
-/// e-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who
-/// is not staff of the tenant, or a webhook to a URL not allowed.
+/// Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
+/// someone who is not staff of the tenant, or a webhook to a URL not allowed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[non_exhaustive]
 pub struct SandboxMessage {
     pub id: Uuid,
-    /// `partner`, `sms`, `zns`, `push`, `mail` or `webhook`.
+    /// `sms`, `push`, `mail` or `webhook`.
     #[schema(example = "mail")]
     pub channel: String,
-    /// The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`.
+    /// The partner or module, e.g. `smtp`, `webhooks`.
     pub provider: String,
     /// `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
     /// to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in

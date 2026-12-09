@@ -9,7 +9,6 @@ stable-surface 6 crates/kernel/src/data/database.rs
 stable-surface 7 crates/kernel/src/data/pagination.rs
 stable-surface 1 crates/kernel/src/data/version.rs
 stable-surface 2 crates/kernel/src/graphql.rs
-stable-surface 2 crates/kernel/src/ops/setup.rs
 stable-surface 3 crates/kernel/src/ops/telemetry.rs
 stable-surface 5 crates/kernel/src/response.rs
 stable-surface 2 crates/kernel/src/security/secret.rs
@@ -17,5 +16,5 @@ stable-surface 1 crates/kernel/src/security/tls.rs
 stable-surface 4 crates/kernel/src/values/time.rs
 stable-surface 12 crates/testkit/src/bench_seed.rs
 stable-surface 1 crates/testkit/src/http.rs
-stable-surface 38 crates/testkit/src/lib.rs
+stable-surface 36 crates/testkit/src/lib.rs
 stable-surface 18 crates/testkit/src/mcp.rs

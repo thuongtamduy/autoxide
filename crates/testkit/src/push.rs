@@ -1,4 +1,4 @@
-//! Fake senders for Zalo ZNS, web push and mobile push (step 37): keep every message in memory; mark
+//! Fake senders for web push and mobile push (step 37): keep every message in memory; mark
 //! an endpoint / token as "gone" to exercise the branch where the provider returns 404 / 410.
 
 use std::collections::HashSet;
@@ -9,40 +9,6 @@ use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::push::{
     DeviceToken, MobilePushSender, PushContent, PushDelivery, WebPushSender, WebPushSubscription,
 };
-use autoxide_kernel::unstable::zns::{ZnsMessage, ZnsSender};
-
-/// A fake ZNS sender: keeps every message.
-#[derive(Default)]
-#[non_exhaustive]
-pub struct FakeZnsSender {
-    pub sent: Mutex<Vec<ZnsMessage>>,
-}
-
-impl FakeZnsSender {
-    pub fn new() -> Self {
-        FakeZnsSender::default()
-    }
-
-    /// Number of messages sent.
-    pub fn count(&self) -> usize {
-        self.sent.lock().map_or(0, |sent| sent.len())
-    }
-}
-
-#[async_trait::async_trait]
-impl ZnsSender for FakeZnsSender {
-    fn provider(&self) -> &'static str {
-        "fake"
-    }
-
-    async fn send(&self, message: ZnsMessage) -> Result<String, Error> {
-        let reference = format!("fake_zns_{}", message.reference);
-        if let Ok(mut sent) = self.sent.lock() {
-            sent.push(message);
-        }
-        Ok(reference)
-    }
-}
 
 /// A fake web push: keeps the (endpoint, content) sent; an endpoint in `gone` returns [`PushDelivery::Gone`].
 #[derive(Default)]

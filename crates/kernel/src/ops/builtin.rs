@@ -81,18 +81,12 @@ pub(crate) struct KernelModule {
     migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
     /// `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS`.
     export_days: i64,
-    /// `AUTOXIDE_JOBS_FILE_RETENTION_DAYS` (step 51 P16).
-    job_file_days: u32,
-    /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find, summary, setup, resolve).
+    /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find).
     source_timeout: std::time::Duration,
-    /// The kernel's job queue (list export); available after `start`.
-    jobs: Option<crate::job::JobQueue>,
     /// Event stream settings (step 40 P5); filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
     /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
     graphql: crate::graphql::GraphqlConfig,
-    /// `AUTOXIDE_SMS_CODES_*`; filled at `configure`, published at `start` for modules that text codes.
-    sms_codes: crate::throttle::SmsCodeLimits,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
     /// `AUTOXIDE_SEARCH_BACKEND` (step 40 P7); filled at `configure`.
@@ -147,12 +141,9 @@ impl KernelModule {
             exports: None,
             migration_runs: None,
             export_days: 30,
-            job_file_days: 7,
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
-            jobs: None,
             stream_config: Default::default(),
             graphql: Default::default(),
-            sms_codes: Default::default(),
             stream: None,
             search_backend: crate::search::DATABASE_BACKEND.to_owned(),
             search: None,
@@ -272,10 +263,6 @@ impl Module for KernelModule {
             crate::tenancy::TENANTS_DELETE,
             crate::job::runs::JOBS_READ,
             crate::ops::views::VIEWS_SHARE,
-            crate::ops::reasons::REASONS_MANAGE,
-            crate::ops::tags::TAGS_MANAGE,
-            crate::ops::texts::TEXTS_MANAGE,
-            crate::ops::custom_fields::CUSTOM_FIELDS_MANAGE,
             crate::job::runs::JOBS_MANAGE,
             crate::ops::request_log::DEVTOOLS_READ,
             crate::ops::request_log::DEVTOOLS_MANAGE,
@@ -288,7 +275,6 @@ impl Module for KernelModule {
             crate::ops::records::RECORD_NOTE_ADDED,
             crate::ops::approvals::APPROVAL_DECIDED,
             crate::ops::approvals::THRESHOLD_SET,
-            crate::ops::tags::RECORD_TAGS_CHANGED,
             crate::ops::shares::SHARE_GRANTED,
             crate::ops::shares::SHARE_REVOKED,
             crate::privacy::SENSITIVE_DATA_READ,
@@ -308,7 +294,6 @@ impl Module for KernelModule {
             crate::tenancy::sandbox::SANDBOX_CREATED,
             crate::tenancy::sandbox::SANDBOX_EXTENDED,
             crate::tenancy::sandbox::SANDBOX_DELETED,
-            crate::tenancy::sandbox::SANDBOX_PROMOTED,
             crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
             crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
             crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
@@ -316,13 +301,11 @@ impl Module for KernelModule {
         .limits([
             crate::entitlement::API_REQUESTS,
             crate::http::tenant_rate_limit::API_RATE,
-            crate::ops::custom_fields::CUSTOM_FIELDS_LIMIT,
             crate::tenancy::SANDBOXES_LIMIT,
         ])
         .tenant_settings([
             crate::tenancy::PUBLIC_URL,
             crate::tenancy::BUSINESS_MODEL,
-            crate::ops::tags::TAGS_RESTRICTED,
             crate::tenancy::sandbox::WEBHOOK_URLS,
         ])
         .navigation(navigation())
@@ -358,15 +341,8 @@ impl Module for KernelModule {
         let export_days = reader.get_with(&crate::tenancy::exports::EXPORT_RETENTION_DAYS, |raw| {
             crate::config::parse_in_range(raw, 1i64, 365)
         });
-        let ui_texts = reader.get_with(&crate::ops::texts::UI_MAX, |raw| {
-            crate::config::parse_in_range(raw, 1u64, 100_000)
-        });
-        let tenant_reasons = reader.get_with(&crate::ops::reasons::TENANT_REASONS_MAX, |raw| {
-            crate::config::parse_in_range(raw, 1u64, 10_000)
-        });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
         let graphql = crate::graphql::read_settings(reader);
-        let sms_codes = crate::throttle::SmsCodeLimits::read(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let search_backend = reader.get_with(&crate::search::SEARCH_BACKEND, |raw| {
@@ -382,10 +358,6 @@ impl Module for KernelModule {
                     .to_owned())
             }
         });
-        let job_file_days = reader
-            .get_with(&crate::ops::list_exports::FILE_RETENTION_DAYS, |raw| {
-                crate::config::parse_in_range(raw, 1u32, 365)
-            });
         let source_timeout = crate::ops::work::read_source_timeout(reader);
         let backup_config = crate::backup::scheduled::BackupConfig::read(reader);
         let provider_bytes = crate::contracts::provider::read_setting(reader);
@@ -401,21 +373,16 @@ impl Module for KernelModule {
         self.max_flags = max_flags?;
         self.templates = crate::template::TemplateEngine::new(template_bytes?);
         self.export_days = export_days?;
-        self.job_file_days = job_file_days?;
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
         self.graphql = graphql?;
-        self.sms_codes = sms_codes?;
         self.search_backend = search_backend?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
-        self.catalog.text_overrides().set_ui_max(ui_texts?);
-        self.catalog.reason_codes().set_tenant_max(tenant_reasons?);
         Ok(())
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        self.jobs = Some(context.jobs());
         self.resources = Some((context.resources(), context.permissions().clone()));
         self.database = Some(context.database().clone());
         self.translations = context.translations().clone();
@@ -433,9 +400,6 @@ impl Module for KernelModule {
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
-        // Ngân sách mã SMS chung mọi module gửi mã (kiểm thử bảo mật vòng 2).
-        let sms_codes = crate::throttle::SmsCodeBudget::new(self.sms_codes)?;
-        context.provide::<crate::throttle::SmsCodeBudget>(Arc::new(sms_codes))?;
         // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
         let search = crate::search::SearchIndex::new(&self.search_backend);
         self.search = Some(search.clone());
@@ -627,7 +591,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         // Xuất toàn bộ dữ liệu một khách (bước 35).
         Box::new(crate::tenancy::exports::CreateTenantExports),
         // Dãy số tuần tự không nhảy số (bước 36): cấp khách hàng, có ở mọi database dữ liệu.
-        Box::new(crate::numbering::CreateSequences),
+        Box::new(crate::ops::retired::CreateSequences),
         // Lượt migrate placement bằng API (mặt điều khiển).
         Box::new(crate::tenancy::migration_runs::CreateMigrationRuns),
         // Job người dùng theo dõi được (bước 51 P15): cấp khách hàng, mọi database dữ liệu.
@@ -645,15 +609,15 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         // Yêu cầu duyệt lệnh của agent (bước 51 P12).
         Box::new(crate::ops::approvals::CreateApprovalRequests),
         // Danh sách lý do theo khách (bước 51 P18).
-        Box::new(crate::ops::reasons::CreateReasonCodes),
+        Box::new(crate::ops::retired::CreateReasonCodes),
         // Lần dùng / lỗi cuối của kết nối ra ngoài (bước 51).
         Box::new(crate::ops::connections::CreateConnectionStatus),
         // Nhãn nội bộ gắn bản ghi (bước 51 P20).
-        Box::new(crate::ops::tags::CreateTags),
+        Box::new(crate::ops::retired::CreateTags),
         // Câu chữ khách đổi (bước 51 P21).
-        Box::new(crate::ops::texts::CreateTextOverrides),
+        Box::new(crate::ops::retired::CreateTextOverrides),
         // Trường tự định nghĩa (bước 51 P19).
-        Box::new(crate::ops::custom_fields::CreateCustomFields),
+        Box::new(crate::ops::retired::CreateCustomFields),
         // Ghim của người dùng (bước 52 mục 4).
         Box::new(crate::ops::pins::CreatePins),
         // Nhật ký request theo khách (bước 52 mục 1).
@@ -718,6 +682,9 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(crate::security::keys::schema::AddRetiredSequence),
         // Chỉ mục để dọn lịch sử job theo hạn (`job::runs::purge`).
         Box::new(crate::job::runs::AddJobRunFinishedIndex),
+        // Gỡ bảng / cột của các tính năng kernel đã bỏ (dãy số, lý do, nhãn, câu chữ, trường tự định nghĩa, file
+        // của job, đẩy bản ghi từ sandbox).
+        Box::new(crate::ops::retired::DropRetiredTables),
     ]
 }
 

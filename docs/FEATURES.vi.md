@@ -57,13 +57,13 @@ Core gồm những gì, theo thứ tự dựng:
     hàng; tài khoản người mua tách khỏi nhân sự, lời mời, đăng nhập bằng link, uỷ quyền theo chuỗi
     khách, quyền vào hỗ trợ có thời hạn; danh mục đơn vị hành chính Việt Nam cho địa chỉ
     ([`docs/ADDRESS.vi.md`](ADDRESS.vi.md))
-16. Thông báo: tin bảo mật và giao dịch qua email, SMS, Zalo ZNS, push web và di động và hộp thư trong
+16. Thông báo: tin bảo mật và giao dịch qua email, SMS, push web và di động và hộp thư trong
     ứng dụng, có mẫu, thương hiệu và tuỳ chọn nhận của từng người
     ([`docs/NOTIFICATIONS.vi.md`](NOTIFICATIONS.vi.md))
 
 Các module nghiệp vụ từng dựng trên core này trước 1.0 (catalog, orders, content, media, plans…) không
-còn đi kèm: core giữ các hợp đồng chúng dùng (thanh toán, hoá đơn điện tử, SMS, khối của trang)
-cho module của bạn. Core không gọi nhà cung cấp AI nào: AI agent làm việc với nó như client API và MCP.
+còn đi kèm, các hợp đồng chỉ chúng dùng (thanh toán, hoá đơn điện tử, khối của trang…) cũng vậy: module
+của bạn tự khai hợp đồng loại đó. Core giữ các hợp đồng chung (SMS, push, mail, lưu file). Core không gọi nhà cung cấp AI nào: AI agent làm việc với nó như client API và MCP.
 
 ## Chi tiết về tài khoản, file, mail và webhook
 

@@ -317,7 +317,6 @@ async fn mau_bao_mat_luu_truoc_luat_khoa_van_dung_mau_mac_dinh() {
                 body_text: "Verify: https://evil.example/v?c={{ code }}".to_owned(),
                 body_html: None,
                 short: "Stolen {{ code }}".to_owned(),
-                zns_template_id: None,
                 published_by: None,
                 published_at: at,
             })

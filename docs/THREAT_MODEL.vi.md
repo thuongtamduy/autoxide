@@ -194,8 +194,8 @@ response; phiên trình duyệt trên website của khách.
 `/.well-known/api-catalog`, `/`; `/health/*`; `/metrics` (`AUTOXIDE_HTTP_METRICS`, có thể ở cổng riêng bằng
 `AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE) và `/api/v1/kernel/events/ws`
 (WebSocket); upload qua máy chủ hay thẳng lên S3; `POST /api/v1/kernel/sync/batch` (đồng bộ ngoại tuyến); lệnh đọc
-công khai (đơn vị hành chính, hồ sơ và cửa hàng của website, câu chữ của khách); dịch vụ chống spam cho biểu mẫu
-công khai của module bạn; tải về bằng link có ký (bản xuất danh sách, bản xuất dữ liệu khách); `GET /api/v1/kernel/domains/allowed`;
+công khai (đơn vị hành chính, hồ sơ và cửa hàng của website); dịch vụ chống spam cho biểu mẫu
+công khai của module bạn; tải về bằng link có ký (bản xuất dữ liệu khách); `GET /api/v1/kernel/domains/allowed`;
 route SCIM (công khai trong OpenAPI, xác thực bằng token SCIM); webhook vào từ nhà cung cấp (B7);
 header `Host`, `Origin`, `Autoxide-Tenant`, `Authorization`, `Idempotency-Key`, `If-Match`, `traceparent`, header địa
 chỉ client.
@@ -296,7 +296,7 @@ sẻ, duyệt); job nền và tự động hoá chạy thay một người dùng
 | T | Quyết định trên một đơn vị tổ chức không thuộc khách | `OrgTree::contains` / `ensure_exists` (PT-8); bảng closure (`kernel/data/tenancy/org_tree.rs`) | Dòng tạo trước PT-8 trỏ tới đơn vị lạ vẫn hiện với người đọc toàn khách; lệnh dọn còn mở (P17) | Thấp |
 | T | Đổi cấu hình lúc đang chạy | Cấu hình khai một lần bằng `Setting`, đọc qua `ConfigReader` (gate `env-access`); cấu hình secret theo khách chỉ ghi và được niêm phong (`kernel/contracts/provider.rs`, `kernel/data/tenancy/settings.rs`); đổi cấu hình theo khách có audit | API key có `kernel.settings.manage` tắt được step-up của khách (theo thiết kế: key không bị đòi step-up) | Thấp |
 | R | Hành động bảo mật không để dấu | Event của đăng nhập, đổi role, trao quyền, uỷ quyền, vào hỗ trợ, đổi key vào chuỗi audit; vào hỗ trợ phải có lý do; khách thấy lần cấp hỗ trợ trong audit của mình (`modules/auth/src/support/`) | Lần cấp `legal_request` có thể giấu khỏi audit của khách (`withhold_notice`) tới khi nền tảng gỡ cờ, và vẫn được khi khách đặt vào hỗ trợ là `disabled` — theo thiết kế cho yêu cầu của cơ quan có thẩm quyền | Thấp |
-| I | Dữ liệu cá nhân trong log và bảng hạn mức | Log không có thân, token, query hay IP thô; IP băm HMAC có khoá theo /24 hay /64 khi lưu cho analytics và audit (`kernel/security/ip_hash.rs`); số điện thoại được che trong log; khoá hạn mức (IPv4, khối IPv6 /64, số điện thoại, email) lưu dạng HMAC-SHA256 dưới khoá theo khách dẫn từ khoá gốc (`kernel/security/throttle.rs`) | Bộ đếm lưu trước thay đổi bắt đầu lại từ 0 một lần (chấp nhận). Không đặt `AUTOXIDE_SECRET_KEY` — chỉ được ở máy phát triển — thì khoá gốc nằm trong database, bản dump vẫn tính lại được khoá | Thấp |
+| I | Dữ liệu cá nhân trong log và bảng hạn mức | Log không có thân, token, query hay IP thô; IP băm HMAC có khoá theo /24 hay /64 khi lưu cho audit (`kernel/security/ip_hash.rs`); số điện thoại được che trong log; khoá hạn mức (IPv4, khối IPv6 /64, số điện thoại, email) lưu dạng HMAC-SHA256 dưới khoá theo khách dẫn từ khoá gốc (`kernel/security/throttle.rs`) | Bộ đếm lưu trước thay đổi bắt đầu lại từ 0 một lần (chấp nhận). Không đặt `AUTOXIDE_SECRET_KEY` — chỉ được ở máy phát triển — thì khoá gốc nằm trong database, bản dump vẫn tính lại được khoá | Thấp |
 | D | Bảng hạn mức lớn không giới hạn | Lượt dọn hằng giờ của job worker (cùng lượt xoá job cũ) chạy trên mọi database, xoá trong mọi bảng `<module>_throttle` (tìm trong danh mục bảng, kể cả module tắt) các dòng bắt đầu cửa sổ quá 25 giờ và không còn bị chặn; cửa sổ tối đa một ngày (`kernel/security/throttle.rs`); module có thể dọn sớm hơn (`Throttle::purge`); dòng idempotency hết hạn sau 24 giờ | Khoá đang bị chặn giữ dòng tới khi hết chặn | Thấp |
 | D | Tải thăm dò outbox / job | Lượt rảnh tốn một câu `EXISTS` mỗi database; dừng êm giữa các lô (PT-17) | Chưa thấy | Thấp |
 | T | Job hay event xử lý hai lần hay bởi hai worker | Job nhận bằng `SKIP LOCKED` (PostgreSQL) hay một câu nguyên tử (SQLite) sau trait `Claim` (`kernel/job/claim.rs`); event ghi trong transaction nghiệp vụ và nhận bằng câu update có điều kiện (`kernel/event/outbox.rs`, `dispatcher.rs`); bên nhận chịu được nhận lại | Test CI nhiều máy chủ là mục riêng của G13 | Thấp |
@@ -334,8 +334,7 @@ nơi đặt, dời và tách gộp (`kernel/data/tenancy/placements*`, `moves*`,
 | I | Lộ credential của nơi đặt | URL kết nối và cấu hình kho riêng được niêm phong, gắn với id nơi đặt (`kernel/data/tenancy/registry.rs`) | Chưa thấy | Thấp |
 | I | Dữ liệu rời khỏi quốc gia đã thoả thuận | Nơi lưu dữ liệu theo khách; dời tới nơi đặt ở nước khác hay chưa rõ nước bị từ chối (`kernel/data/tenancy/residency.rs`) | Quốc gia của nơi đặt do người vận hành khai, không đo | Thấp |
 | I | Sandbox chép dữ liệu cá nhân | Sandbox chép cấu hình và, khi được yêu cầu, tối đa `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` sản phẩm (tối đa 1.000), ở cùng nơi đặt với khách nguồn và có hạn (`kernel/data/tenancy/sandbox.rs`, `sandbox/service.rs`) | Tính trọn vẹn của "chỉ cấu hình và sản phẩm" theo từng module **(cần kiểm chứng)** | Thấp |
-| T | Đẩy bản ghi của sandbox về khách thật mà vượt qua chốt kiểm | Đẩy về cần `kernel.sandboxes.manage` (`kernel/data/tenancy/sandbox/promote.rs`); bộ chuyển của từng module ghi qua service của chính nó, nơi kiểm lại (vd `modules/auth/src/sandbox.rs`) | Mọi bộ chuyển đều kiểm lại permission và bất biến **(cần kiểm chứng)** | Thấp |
-| S | Khách thật nhận kết quả giả của đối tác dành cho sandbox (thanh toán xong, eKYC đạt) | Mọi hợp đồng đối tác được kernel bọc (`kernel/data/tenancy/sandbox/partners.rs`); lớp bọc quyết theo khách trong sổ khách, không theo hình dạng của mã tham chiếu | Chưa thấy | Thấp |
+| S | Khách thật nhận kết quả giả của đối tác dành cho sandbox (SMS hay push báo đã gửi) | Mọi hợp đồng đối tác được kernel bọc (`kernel/data/tenancy/sandbox/partners.rs`); lớp bọc quyết theo khách trong sổ khách, không theo hình dạng của mã tham chiếu | Chưa thấy | Thấp |
 | I | Bản xuất của khách lộ secret hay dữ liệu khách khác | Bản xuất bỏ hàng đợi job, outbox và cột secret; tải về cần request đã đăng nhập hay link có ký 24 giờ; nhân sự nền tảng chỉ qua lần cấp hỗ trợ còn hiệu lực (`kernel/data/tenancy/exports.rs`) | Mọi giá trị đã niêm phong (dấu `sealed:`) ra `null` dù cột tên gì; băm một chiều vẫn bị bỏ **theo tên cột** (`_hash`, `_token`, `secret`, `sealed`, `password` trong `kernel/data/transfer.rs`), nên cột băm đặt tên khác vẫn bị xuất | Thấp |
 | D | Mở quá nhiều pool | Tối đa `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pool, bỏ pool lâu không dùng nhất (`kernel/data/tenancy/registry.rs`) | Chưa thấy | Thấp |
 | D | Cache cũ sau khi ngừng khách hay gỡ tên miền | Xoá cache ngay trên máy chủ đã đổi; máy khác trong `AUTOXIDE_TENANCY_CACHE_SECONDS` | Ngừng khách và gỡ tên miền mất tới một TTL trên máy chủ khác | Thấp |
@@ -409,8 +408,8 @@ module của bạn, dòng tiền (core không bao giờ giữ tiền của ngư�
   các phần để nhận callback (`kernel/contracts/provider.rs`: địa chỉ webhook theo khách, hàm kiểm chữ ký; thân đến
   dạng `RawBody` dưới giới hạn thân của route, `kernel/http/raw_body.rs`).
 - **Ra:** mail (`modules/mail`, SMTP của khách), webhook ra (`modules/webhooks`, chữ ký Standard Webhooks), dò OIDC,
-  tài liệu metadata của client OAuth, web push và push di động (hợp đồng `WebPushSender`, `MobilePushSender`), SMS và
-  ZNS (`SmsSender`, `ZnsSender`), và nhà cung cấp của module bạn.
+  tài liệu metadata của client OAuth, web push và push di động (hợp đồng `WebPushSender`, `MobilePushSender`), SMS
+  (`SmsSender`), và nhà cung cấp của module bạn.
 - **Địa chỉ do người dùng chọn:** đích webhook, issuer OIDC, host SMTP, endpoint đăng ký push, id client OAuth, và
   `return_url` của các luồng bên ngoài trong module của bạn.
 
@@ -418,8 +417,7 @@ module của bạn, dòng tiền (core không bao giờ giữ tiền của ngư�
 
 - Mỗi tài khoản nhà cung cấp thuộc một khách và do khách đó cấu hình; máy chủ không bao giờ lùi về tài khoản của khách
   khác (`kernel/contracts/provider.rs`).
-- Core không kèm bộ nối nào cho thanh toán, biến động số dư, vận chuyển, SMS, hoá đơn điện tử hay xác minh danh
-  tính; bộ nối của bạn theo [`docs/guides/provider-adapters.vi.md`](guides/provider-adapters.vi.md).
+- Core không kèm bộ nối nào cho SMS, push, thanh toán, vận chuyển hay đối tác khác; bộ nối của bạn theo [`docs/guides/provider-adapters.vi.md`](guides/provider-adapters.vi.md).
 
 | STRIDE | Mối đe doạ | Control đang có | Rủi ro còn lại | Mức |
 | ------ | ---------- | --------------- | -------------- | --- |
@@ -550,8 +548,7 @@ của chính bạn; chỉ test bản cài của chính bạn.
 Control do thiết kế hay tài liệu mô tả nhưng chưa được lần theo trọn trong code khi viết tài liệu này:
 
 1. Mọi module giữ dữ liệu cá nhân đều đăng ký để xuất và xoá; chưa có gì ép module mới (B5).
-2. Sandbox chỉ chép cấu hình và sản phẩm, ở mọi module; mọi bộ chuyển khi đẩy sandbox về kiểm lại permission và bất
-   biến (B4).
+2. Sandbox chỉ chép cấu hình và sản phẩm, ở mọi module (B4).
 3. Callback vào từ nhà cung cấp: id event hay id giao dịch của từng bộ nối đúng là id duy nhất của chính nhà cung cấp (B7).
 4. Chữ của người dùng lưu dạng chữ trơn: mọi trường đưa cho client đều ghi rõ là chữ, không phải HTML (B1).
 
