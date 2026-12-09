@@ -88,7 +88,8 @@ fn attention(item: &ProcessorView) -> Vec<String> {
             .unwrap_or_default();
         found.push(format!("{} ({country}, {when}{stopped})", item.name));
     }
-    if item.first_transfer_late {
+    // Chỉ nêu khi còn cần hồ sơ: đã nộp (hay ngoại lệ) thì mốc khai muộn không còn đổi gì.
+    if item.first_transfer_late && item.abroad && item.exemption.is_none() && !item.filed {
         found.push(format!(
             "{}: the first transfer the tenant declared is later than when the register first saw it abroad",
             item.name
@@ -141,7 +142,10 @@ const HINT: &str = "Sending personal data to a party abroad (an AI provider, a m
     cross-border transfer; each tenant's line says what its legal rule `privacy.cross_border` asks \
     (`GET /api/v1/compliance/rules?key=privacy.cross_border`). Draft: `GET /api/v1/compliance/transfer-assessment`; \
     record the submission with `POST /api/v1/compliance/transfer-filings`; declare a country, an exception or the \
-    first transfer with `PUT /api/v1/compliance/processors/{key}`.";
+    first transfer with `PUT /api/v1/compliance/processors/{key}`. In Vietnam, household and micro businesses need \
+    not send the six-monthly update, and small businesses and start-ups may choose not to until 31 December 2030 \
+    (Law 91/2025 Article 38; Decree 356/2025 Article 41, with its exceptions); the first filing is still required, and \
+    the server cannot tell a tenant's size, so the update reminder is shown to every tenant.";
 
 /// `autoxide doctor`: khách gửi dữ liệu cá nhân ra nước ngoài mà chưa ghi hồ sơ, hay cần cập nhật; khai báo hết hiệu
 /// lực; nước khách khai khác nước module biết. Một khách lỗi không che các khách khác: lỗi gom lại, báo cùng lúc.

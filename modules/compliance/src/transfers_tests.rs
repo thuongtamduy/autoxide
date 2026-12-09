@@ -21,7 +21,14 @@ use crate::tests::{call, run_jobs};
 /// Bên xử lý module giả khai: đổi được giữa các bước của test. Khách `shop` có thêm một bên riêng; bật `1` thì module
 /// lỗi khi hỏi bên của `shop`.
 #[derive(Clone, Default)]
-struct Vendors(Arc<Mutex<Vec<Processor>>>, Arc<std::sync::atomic::AtomicBool>);
+pub(crate) struct Vendors(Arc<Mutex<Vec<Processor>>>, Arc<std::sync::atomic::AtomicBool>);
+
+impl Vendors {
+    /// Đổi danh sách bên xử lý module giả khai.
+    pub(crate) fn set(&self, list: Vec<Processor>) {
+        *self.0.lock().unwrap() = list;
+    }
+}
 
 #[autoxide_kernel::async_trait]
 impl DataProcessors for Vendors {
@@ -52,7 +59,7 @@ impl Module for VendorModule {
     }
 }
 
-fn ai() -> Processor {
+pub(crate) fn ai() -> Processor {
     Processor::new("vendor.ai", "api.example.com", ProcessorService::Ai)
         .data([data_kind::FREE_TEXT, data_kind::ONLINE_ACTIVITY])
         .subjects(["customers"])
@@ -72,7 +79,7 @@ fn storage() -> Processor {
 
 const PRIVACY: &[&str] = &["compliance.privacy.read", "compliance.privacy.manage"];
 
-async fn app(test: &TestDatabase, vendors: &Vendors) -> TestApp {
+pub(crate) async fn app(test: &TestDatabase, vendors: &Vendors) -> TestApp {
     TestApp::builder(test)
         .user("admin", 1, PRIVACY)
         .user("reader", 2, &["compliance.privacy.read"])
@@ -86,7 +93,7 @@ async fn app(test: &TestDatabase, vendors: &Vendors) -> TestApp {
         .unwrap()
 }
 
-fn by_key<'a>(listed: &'a Value, key: &str) -> &'a Value {
+pub(crate) fn by_key<'a>(listed: &'a Value, key: &str) -> &'a Value {
     listed["data"].as_array().unwrap().iter().find(|item| item["key"] == key).unwrap()
 }
 
@@ -97,7 +104,7 @@ impl Job for Snapshot {
     const KIND: &'static str = "compliance.processors_snapshot";
 }
 
-async fn snapshot(app: &TestApp) {
+pub(crate) async fn snapshot(app: &TestApp) {
     let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     JobQueue::new("compliance")
         .enqueue_database(&write_tx, &Snapshot, EnqueueOptions::default())
@@ -107,7 +114,7 @@ async fn snapshot(app: &TestApp) {
     run_jobs(app).await;
 }
 
-async fn rows(app: &TestApp) -> Vec<processor::Model> {
+pub(crate) async fn rows(app: &TestApp) -> Vec<processor::Model> {
     app.default_tenant()
         .db()
         .read()
@@ -372,7 +379,7 @@ async fn ban_sao_doc_tre_khong_lam_sai_ket_qua_ghi() {
     .unwrap();
 }
 
-fn at(raw: &str) -> autoxide_kernel::time::Timestamp {
+pub(crate) fn at(raw: &str) -> autoxide_kernel::time::Timestamp {
     raw.parse().unwrap()
 }
 
@@ -764,7 +771,7 @@ async fn doctor_theo_quy_tac_tung_khach_va_nhac_dich_vu_nguoi_van_hanh() {
 }
 
 /// Đặt lùi các mốc của bên `key` (như bản chụp đã thấy nó từ `since`).
-async fn seen_since(app: &TestApp, key: &str, since: autoxide_kernel::time::Timestamp) {
+pub(crate) async fn seen_since(app: &TestApp, key: &str, since: autoxide_kernel::time::Timestamp) {
     let write = app.default_tenant().db().begin_write().await.unwrap();
     write
         .update::<processor::Model>()
@@ -777,7 +784,7 @@ async fn seen_since(app: &TestApp, key: &str, since: autoxide_kernel::time::Time
     write.commit().await.unwrap();
 }
 
-async fn doctor(app: &TestApp) -> autoxide_kernel::unstable::doctor::Finding {
+pub(crate) async fn doctor(app: &TestApp) -> autoxide_kernel::unstable::doctor::Finding {
     app.modules()
         .checks()
         .into_iter()

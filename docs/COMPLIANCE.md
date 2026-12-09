@@ -287,10 +287,12 @@ not handle yet. Until they are done, the deployer covers them:
   (Law Article 38 and Decree Article 41 cover only the processing impact assessment, the updates and the data
   protection staff). For the six-monthly update (Law Article 22), the rules differ by size. Household businesses
   and micro businesses do not have to update. Small businesses and start-ups may choose not to, until
-  31 December 2030. Neither exemption applies to a business that sells data processing services, processes
-  sensitive data itself, or has processed data of 100,000 people or more. The server cannot know a tenant's size, so
-  the doctor reminds every tenant of the update date; a tenant that is exempt can ignore that reminder (read by AI
-  on 2026-12-09 from the Law's own text). Exceptions: state agencies, an organisation's own staff data on a cloud service, a
+  31 December 2030 (Law Article 38 clauses 2–3). Neither exemption applies to a business that sells data processing
+  services or processes sensitive data itself, whatever the number of people; the Law also excludes processing
+  "a large number" of people, which Decree Article 41 sets at 100,000 people or more, counted over all the data
+  processed so far. The server cannot know a tenant's size, so the doctor reminds every tenant of the update date
+  and says so; a tenant that is exempt can ignore that reminder (read by AI on 2026-12-09 from the text of the Law
+  and of the Decree). Exceptions: state agencies, an organisation's own staff data on a cloud service, a
   person sending their own data (Law Article 20.6); the press, transfers made public by law, emergencies, managing
   staff across borders, and data given to sign contracts or carry out cross-border shipping, logistics, money
   transfer, payment, hotel, visa or scholarship procedures (Decree Article 17.3).
@@ -332,7 +334,7 @@ not handle yet. Until they are done, the deployer covers them:
     the due date nor clears `first_transfer_unknown` (only `first_transfer_at` does). A processor that stops after it
     went abroad stays in the list with `removed_at` until a filing names it: the duty to file does not end when the
     data stops flowing. The same recipient under a new key of the same module (same name and country, e.g. a webhook
-    endpoint deleted and created again) keeps the old dates, and a filing that names the old key still counts. Before the first snapshot there
+    endpoint deleted and created again) keeps the old dates, and a filing that names any earlier key of it still counts. Before the first snapshot there
     is no due date. Splitting a tenant leaves the register with the source; the new tenant builds its own (every
     processor there starts as `first_transfer_unknown`). Merging joins the registers by processor: the earlier first
     sighting wins, and the merged tenant's declarations are kept (where both declared one, the receiving tenant's

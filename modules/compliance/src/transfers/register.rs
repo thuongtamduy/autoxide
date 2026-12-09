@@ -73,12 +73,23 @@ impl ComplianceService {
             seen.into_iter().map(|row| (row.key.clone(), row)).collect();
         let declared: BTreeMap<String, declaration::Model> =
             declared.into_iter().map(|row| (row.key.clone(), row)).collect();
-        // Hồ sơ nêu khoá cũ của cùng bên nhận (trước khi đổi khoá) cũng tính cho khoá mới.
+        // Hồ sơ nêu khoá cũ của cùng bên nhận (trước khi đổi khoá, qua mọi lần đổi: A → B → C) cũng tính cho khoá
+        // mới. Đi ngược chuỗi `replaced_by` tới hết; khoá đã gặp không đi lại (chặn vòng lặp).
         let aliases = |key: &str| -> Vec<String> {
-            seen.values()
-                .filter(|row| row.replaced_by.as_deref() == Some(key))
-                .map(|row| row.key.clone())
-                .collect()
+            let mut found: Vec<String> = Vec::new();
+            let mut next = vec![key.to_owned()];
+            while let Some(current) = next.pop() {
+                for row in seen.values() {
+                    if row.replaced_by.as_deref() == Some(current.as_str())
+                        && row.key != key
+                        && !found.contains(&row.key)
+                    {
+                        found.push(row.key.clone());
+                        next.push(row.key.clone());
+                    }
+                }
+            }
+            found
         };
         let live_keys: BTreeSet<String> = live.iter().map(|item| item.key.clone()).collect();
         let mut views: Vec<ProcessorView> = live
@@ -107,6 +118,11 @@ impl ComplianceService {
             }
             let Some(rule) = rule.as_ref() else { continue };
             if row.abroad_since.is_none() {
+                continue;
+            }
+            // Hồ sơ nêu khoá cũ của nó cũng phủ nó.
+            let names = aliases(&row.key);
+            if !names.is_empty() && covered(&filings, &names, Some(row)) {
                 continue;
             }
             if let Some(found) = stopped(row, declared.get(&row.key), &filings, rule) {

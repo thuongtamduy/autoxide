@@ -90,6 +90,8 @@ mod tests;
 #[cfg(test)]
 mod tracking_tests;
 #[cfg(test)]
+mod transfers_keys_tests;
+#[cfg(test)]
 mod transfers_tests;
 #[cfg(test)]
 mod verification_tests;

@@ -271,10 +271,12 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
   15/11/2026: cơ quan trả kết quả trong 11 ngày làm việc). Doanh nghiệp nhỏ, khởi nghiệp, hộ kinh doanh vẫn phải nộp lần
   đầu (Luật Điều 38, Nghị định Điều 41 chỉ miễn hồ sơ đánh giá tác động xử lý, việc cập nhật và nhân sự bảo vệ dữ
   liệu). Việc cập nhật 6 tháng (Luật Điều 22) thì tuỳ quy mô: hộ kinh doanh và doanh nghiệp siêu nhỏ không phải làm;
-  doanh nghiệp nhỏ và khởi nghiệp được chọn không làm tới hết 31/12/2030. Hai khoản miễn này không áp cho doanh
-  nghiệp kinh doanh dịch vụ xử lý dữ liệu, tự xử lý dữ liệu nhạy cảm, hay đã xử lý dữ liệu của từ 100.000 người trở
-  lên. Máy chủ không biết quy mô của khách nên doctor nhắc mốc cập nhật cho mọi khách; khách thuộc diện miễn thì bỏ qua
-  lời nhắc (do AI rà 09/12/2026 theo văn bản Luật). Ngoại lệ: cơ quan nhà nước, dữ liệu người lao động của chính tổ chức trên điện toán đám mây, chủ thể tự
+  doanh nghiệp nhỏ và khởi nghiệp được chọn không làm tới hết 31/12/2030 (Luật Điều 38 khoản 2–3). Hai khoản miễn
+  này không áp cho doanh nghiệp kinh doanh dịch vụ xử lý dữ liệu hay trực tiếp xử lý dữ liệu nhạy cảm, bất kể số
+  người; Luật còn loại trừ xử lý dữ liệu của "số lượng lớn" chủ thể, mà Nghị định Điều 41 định là từ 100.000 chủ thể
+  trở lên, tính luỹ kế trên tổng dữ liệu đã xử lý. Máy chủ không biết quy mô của khách nên doctor nhắc mốc cập nhật cho
+  mọi khách và nói rõ điều đó; khách thuộc diện miễn thì bỏ qua lời nhắc (do AI rà 09/12/2026 theo văn bản Luật và
+  Nghị định). Ngoại lệ: cơ quan nhà nước, dữ liệu người lao động của chính tổ chức trên điện toán đám mây, chủ thể tự
   chuyển dữ liệu của mình (Luật Điều 20 khoản 6); báo chí, việc chuyển đã công khai theo luật, khẩn cấp, quản lý nhân
   sự xuyên biên giới, cung cấp dữ liệu để ký hợp đồng hay làm thủ tục vận chuyển xuyên biên giới, hậu cần, chuyển
   tiền, thanh toán, khách sạn, thị thực, học bổng (Nghị định Điều 17 khoản 3).
@@ -310,7 +312,7 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
     tiên ra nước ngoài, hay lần thấy đầu. Mốc đầu tiên ra nước ngoài chỉ đặt một lần, không bao giờ lùi: khai tạm một
     nước rồi bỏ khai báo không làm mới hạn, không xoá `first_transfer_unknown` (chỉ `first_transfer_at` mới xoá). Bên
     đã thôi sau khi ra nước ngoài vẫn nằm trong danh sách, kèm `removed_at`, tới khi có hồ sơ nêu nó: thôi gửi không làm
-    hết nghĩa vụ nộp. Cùng bên nhận dưới khoá mới của cùng module giữ các mốc cũ, và hồ sơ nêu khoá cũ vẫn tính. Cùng
+    hết nghĩa vụ nộp. Cùng bên nhận dưới khoá mới của cùng module giữ các mốc cũ, và hồ sơ nêu bất kỳ khoá cũ nào của nó vẫn tính. Cùng
     bên nhận là cùng tên và cùng nước, vd địa chỉ webhook xoá rồi tạo lại. Chưa chụp lần nào thì chưa có
     hạn. Tách khách thì sổ ở lại khách nguồn, khách mới tự dựng sổ (mọi bên ở đó bắt đầu là `first_transfer_unknown`).
     Gộp khách thì sổ gộp theo bên nhận: lần thấy đầu sớm hơn thắng, khai báo của khách bị gộp không mất (hai bên cùng
