@@ -26,7 +26,7 @@ An installation only runs the modules it needs. One setting chooses them: `AUTOX
 A module is in one tier as a whole; tiers do not split a module. An official module never depends
 on an experimental one.
 
-**Becoming official:** no open items left in the roadmap; real users; an API that did not have
+**Becoming official:** no open work items left; real users; an API that did not have
 to change over several releases in a row; and, for a connector to an outside provider, a test run
 with a real account.
 

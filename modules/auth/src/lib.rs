@@ -1,9 +1,8 @@
 //! Module `auth`: tài khoản người dùng và mật khẩu.
 //!
 //! Đây là module của core, không phải module nghiệp vụ: mọi bản cài Autoxide đều
-//! cần nó. Hiện có: người dùng với mật khẩu hash bằng Argon2id, đăng nhập
-//! bằng access token và refresh token xoay vòng. Các mục sau của lộ trình
-//! thêm role, permission và API key vào chính module này.
+//! cần nó: người dùng với mật khẩu hash bằng Argon2id, đăng nhập bằng access
+//! token và refresh token xoay vòng, role, permission, API key, MFA, passkey, OIDC, SCIM.
 //!
 //! Module khác KHÔNG đọc bảng `auth_…`; chúng lấy người dùng qua trait
 //! [`api::Users`] mà module này công bố lúc khởi động.

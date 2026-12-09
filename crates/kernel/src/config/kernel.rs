@@ -5,7 +5,7 @@ use super::{
     trace::TraceConfig,
 };
 
-/// The kernel configuration. Each roadmap item adds its own group here.
+/// The kernel configuration, one group per area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Config {

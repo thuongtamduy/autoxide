@@ -173,7 +173,7 @@ fn base_options(config: &DatabaseConfig, url: &DatabaseUrl) -> ConnectOptions {
         // rảnh. Mặc định của sqlx thử ở MỌI lần lấy kết nối: thêm một vòng hỏi-đáp với database cho mỗi câu
         // (đo: Postgres +13% request/s khi bỏ ping kết nối đang nóng).
         .test_before_acquire_if_idle_for(IDLE_BEFORE_PING)
-        // Log câu lệnh SQL do mục "Log, metrics, tracing" của lộ trình quyết định;
+        // Log câu lệnh SQL do cấu hình log quyết định (`AUTOXIDE_LOG_*`);
         // mặc định của thư viện là in mọi câu lệnh ở mức INFO.
         .sqlx_logging(false);
     options

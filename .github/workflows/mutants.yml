@@ -9,7 +9,7 @@
 # GIỚI HẠN CẦN BIẾT: chỉ chạy `--lib` (unit test) trên SQLite. Mutant mà chỉ test tích hợp (thư mục `tests/`) hay đường
 # riêng của PostgreSQL mới bắt được sẽ hiện là "sống" sai; ngược lại mutant sống ở đây không có nghĩa là hai database
 # đều thiếu test. Đọc danh sách mutant sống như danh sách chỗ cần xem, không phải kết luận. Chạy thêm trên Postgres và
-# test tích hợp là việc để sau (ghi ở docs/ROADMAP.md).
+# test tích hợp là việc để sau.
 name: Mutation testing
 
 on:
