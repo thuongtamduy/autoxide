@@ -167,21 +167,6 @@ tắt theo kịp bản mới ở nơi đã có bảng, và không bao giờ tạ
 nó chỉ chạy trên database chính, nên bảng của module ở database của placement còn lại (và `migrate up --all` vẫn
 cập nhật chúng) cho tới khi bạn chạy nó trên database đó.
 
-## Nâng cấp từ bản còn module nghiệp vụ
-
-Các bản tới tháng 12/2026 còn kèm module nghiệp vụ (catalog, orders, content, media, plans, compliance và
-khoảng hai mươi module khác). Chúng đã được gỡ khỏi repo; trạng thái cuối của code còn trong lịch sử Git và ở
-nhánh `claude/archive-modules-2026-12-09`.
-
-1. Trước khi cập nhật, xem `GET /api/v1/kernel/modules` (hay `autoxide modules`): module nào đang chạy trên máy
-   chủ của bạn mà không có trong bảng ở trên thì binary mới không còn chứa nó.
-2. Binary mới không phục vụ route, tool MCP hay job nào của nó và không áp migration nào của nó. Binary không
-   xoá bảng của nó. Trước khi cập nhật, backup database **bằng bản bạn đang chạy** (`autoxide backup` của bản đó)
-   hay bằng công cụ của chính database: `autoxide backup` của binary mới, và bản backup `autoxide upgrade` làm
-   trước khi nâng, chỉ chép bảng của module có trong binary. Giữ bản backup đó đủ lâu theo luật buộc giữ dữ liệu.
-3. Muốn dùng tiếp module như vậy, ở lại bản bạn đang chạy, hoặc dựng nó thành module của chính bạn từ code đã
-   lưu, ở repo riêng ([viết module](guides/writing-a-module.vi.md)).
-
 Lựa chọn module đổi lại được bất cứ lúc nào; tắt một module không bao giờ xoá gì.
 
 ## Cho người viết module

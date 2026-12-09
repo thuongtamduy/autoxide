@@ -4,8 +4,7 @@
   `catalog`, `comments`, `compliance`, `content`, `conversations`, `customers`, `forms`, `inventory`, `invoices`,
   `ledger`, `media`, `menus`, `newsletter`, `orders`, `plans`, `promotions`, `reporting`, `shipping`, `support`,
   `tax`, `ai`, and the provider connectors `esms`, `sepay`, `momo`, `ghn`, `einvoice_sepay`. Their REST endpoints,
-  MCP tools, events, settings and permissions are gone; you write the business modules your product needs. The
-  tables they created stay in an existing database untouched: the server no longer reads them.
+  MCP tools, events, settings and permissions are gone; you write the business modules your product needs.
 - **Breaking:** module `notifications` sends security and transactional notifications only. The `marketing`
   category is removed with everything that needed the consent ledger of `compliance`: consent checks, the
   unsubscribe link (`POST /api/v1/notifications/public/unsubscribe`), advertising labels and allowed hours, the daily

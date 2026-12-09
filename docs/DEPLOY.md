@@ -220,11 +220,6 @@ either take your own backup and run `docker compose run --rm upgrade upgrade --n
 let the server's user own the volume:
 `docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
-**Updating from a release with the business modules** (catalog, orders, content, media, plans,
-compliance…): the new binary no longer contains them; back up first — see
-[MODULES.md](MODULES.md#upgrading-from-a-release-with-the-business-modules). This applies to setups B
-and C too.
-
 ### 6. Back up and restore
 
 ```bash

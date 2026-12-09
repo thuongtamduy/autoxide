@@ -172,22 +172,6 @@ of a turned-off module up to date where they exist, and never creates them elsew
 no `--all`: it acts on the main database only, so the module's tables in the database of a placement stay
 (and `migrate up --all` keeps updating them) until you run it against that database too.
 
-## Upgrading from a release with the business modules
-
-Releases up to December 2026 also shipped business modules (catalog, orders, content, media, plans,
-compliance and about twenty more). They were removed from the repository; the last state of their
-code stays in the Git history and on the branch `claude/archive-modules-2026-12-09`.
-
-1. Before you update, check `GET /api/v1/kernel/modules` (or `autoxide modules`): if a module that is
-   not in the table above runs on your server, the new binary no longer contains it.
-2. The new binary serves none of its routes, MCP tools or jobs and applies none of its migrations. It
-   does not delete its tables. Back the database up **with the release you run now** (its `autoxide backup`)
-   or with the database's own tools before you update: the new binary's `autoxide backup`, and the backup
-   `autoxide upgrade` takes first, only copy the tables of the modules it contains. Keep that backup as long
-   as the law requires you to keep the data.
-3. To keep using such a module, stay on the release you run, or build it as a module of your own from
-   the archived code, in your own repository ([writing a module](guides/writing-a-module.md)).
-
 The choice of modules can be changed at any time; turning a module off never deletes anything.
 
 ## For module authors

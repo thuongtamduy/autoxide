@@ -214,10 +214,6 @@ image mới hơn dùng nó lần đầu, nên chỉ gặp khi chính image 0.21.
 hoặc giao volume cho user máy chủ:
 `docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
-**Cập nhật từ bản còn module nghiệp vụ** (catalog, orders, content, media, plans, compliance…): binary
-mới không còn chứa chúng; backup trước — xem
-[MODULES.vi.md](MODULES.vi.md#nâng-cấp-từ-bản-còn-module-nghiệp-vụ). Điều này áp dụng cả cho cách B và C.
-
 ### 6. Backup và khôi phục
 
 ```bash
