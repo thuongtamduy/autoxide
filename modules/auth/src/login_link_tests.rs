@@ -30,6 +30,7 @@ fn links(services: &Services, enabled: bool) -> LoginLinks {
             &services.database,
             &crate::testing::manifest(),
         ),
+        forms: Default::default(),
     }
 }
 
@@ -61,25 +62,53 @@ async fn link_dang_nhap_tra_loi_nhu_nhau_du_email_khong_co() {
         ada(&services).await;
         let off = links(&services, false);
         let refused = off
-            .request(&services.tenant, "ada@example.com", Realm::Staff, false, Language::En)
+            .request(
+                &services.tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
             .await;
         assert_eq!(refused.unwrap_err().code(), "auth.login_link_disabled");
 
         let links = links(&services, true);
         let tenant = &services.tenant;
         for email in ["ada@example.com", "nobody@example.com"] {
-            let plain =
-                links.request(tenant, email, Realm::Staff, false, Language::En).await.unwrap();
+            let plain = links
+                .request(tenant, email, Realm::Staff, false, Language::En, Default::default())
+                .await
+                .unwrap();
             assert_eq!(plain, None);
-            let bound =
-                links.request(tenant, email, Realm::Staff, true, Language::En).await.unwrap();
+            let bound = links
+                .request(tenant, email, Realm::Staff, true, Language::En, Default::default())
+                .await
+                .unwrap();
             assert_eq!(bound.map(|secret| secret.len()), Some(43), "{email}");
         }
         // Mỗi request một job, như nhau; mail chỉ tới tài khoản có thật (một lần, giãn cách).
         assert_eq!(take_jobs(&services, SEND_LOGIN_LINK).await.len(), 4);
-        links.request(tenant, "ada@example.com", Realm::Staff, false, Language::En).await.unwrap();
         links
-            .request(tenant, "nobody@example.com", Realm::Staff, false, Language::En)
+            .request(
+                tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        links
+            .request(
+                tenant,
+                "nobody@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
             .await
             .unwrap();
         send(&services, &links).await;
@@ -110,7 +139,14 @@ async fn link_dang_nhap_van_hoi_mfa() {
         services.mfa.confirm_totp(&services.tenant, user, &code, None).await.unwrap();
         let links = links(&services, true);
         links
-            .request(&services.tenant, "ada@example.com", Realm::Staff, false, Language::En)
+            .request(
+                &services.tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
             .await
             .unwrap();
         send(&services, &links).await;
@@ -132,7 +168,14 @@ async fn link_gan_thiet_bi_sai_secret_bi_tu_choi() {
         let links = links(&services, true);
         let tenant = &services.tenant;
         let secret = links
-            .request(tenant, "ada@example.com", Realm::Staff, true, Language::En)
+            .request(
+                tenant,
+                "ada@example.com",
+                Realm::Staff,
+                true,
+                Language::En,
+                Default::default(),
+            )
             .await
             .unwrap()
             .unwrap();
@@ -155,7 +198,14 @@ async fn link_dang_nhap_dung_mot_lan_dong_thoi() {
         ada(&services).await;
         let links = Arc::new(links(&services, true));
         links
-            .request(&services.tenant, "ada@example.com", Realm::Staff, false, Language::En)
+            .request(
+                &services.tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
             .await
             .unwrap();
         send(&services, &links).await;
@@ -188,7 +238,17 @@ async fn link_tren_tai_khoan_chua_xac_minh_go_mat_khau_cu() {
         let early = services.sessions.login(tenant, "ada@example.com", PASSWORD, None).await;
         let LoginOutcome::Tokens(early) = early.unwrap() else { panic!("không MFA") };
         let links = links(&services, true);
-        links.request(tenant, "ada@example.com", Realm::Staff, false, Language::En).await.unwrap();
+        links
+            .request(
+                tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
+            .await
+            .unwrap();
         send(&services, &links).await;
         let token = last_token(&services);
         links.confirm(Some(tenant), &token, None, None).await.unwrap();
@@ -214,7 +274,10 @@ async fn enable_totp(services: &Services, user: uuid::Uuid) {
 /// Mở link vừa gửi tới ada.
 async fn open_link(services: &Services, links: &LoginLinks) -> LoginOutcome {
     let tenant = &services.tenant;
-    links.request(tenant, "ada@example.com", Realm::Staff, false, Language::En).await.unwrap();
+    links
+        .request(tenant, "ada@example.com", Realm::Staff, false, Language::En, Default::default())
+        .await
+        .unwrap();
     send(services, links).await;
     let (_, outcome) =
         links.confirm(Some(tenant), &last_token(services), None, None).await.unwrap();
@@ -253,7 +316,17 @@ async fn link_tren_tai_khoan_chua_xac_minh_co_passkey_giu_nguyen() {
         let id = ada(&services).await;
         crate::session::grant_mfa_role_and_passkey(&services, id).await;
         let links = links(&services, true);
-        links.request(tenant, "ada@example.com", Realm::Staff, false, Language::En).await.unwrap();
+        links
+            .request(
+                tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
+            .await
+            .unwrap();
         send(&services, &links).await;
         let refused = links.confirm(Some(tenant), &last_token(&services), None, None).await;
         assert_eq!(refused.unwrap_err().code(), "auth.login_link_passkey_required");
@@ -330,7 +403,10 @@ async fn fresh_with_link(
         password: Some(PASSWORD.to_owned()),
     };
     let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
-    links.request(tenant, email, Realm::Staff, false, Language::En).await.unwrap();
+    links
+        .request(tenant, email, Realm::Staff, false, Language::En, Default::default())
+        .await
+        .unwrap();
     send(services, links).await;
     (id, last_token(services))
 }
@@ -453,7 +529,17 @@ async fn doi_email_thi_link_gui_dia_chi_cu_het_dung() {
         let tenant = &services.tenant;
         let id = ada(&services).await;
         let links = links(&services, true);
-        links.request(tenant, "ada@example.com", Realm::Staff, false, Language::En).await.unwrap();
+        links
+            .request(
+                tenant,
+                "ada@example.com",
+                Realm::Staff,
+                false,
+                Language::En,
+                Default::default(),
+            )
+            .await
+            .unwrap();
         send(&services, &links).await;
         let old_link = last_token(&services);
         let verifications = &services.verifications;

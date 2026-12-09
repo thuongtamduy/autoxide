@@ -171,6 +171,12 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0057_drop_phone_key::Migration),
         // Realm `customer` → `end_user`, permission `auth.customers.*` → `auth.end_users.*`.
         Box::new(m0058_end_user_realm::Migration),
+        // Nonce của token form chống spam ở endpoint công khai (`AUTOXIDE_AUTH_ANTISPAM`), theo khách.
+        autoxide_kernel::unstable::antispam::antispam_migration("m0059_antispam_nonces", "auth"),
+        autoxide_kernel::tenancy::migration::adopt(
+            "m0060_tenancy_antispam_nonces",
+            vec![autoxide_kernel::unstable::antispam::tenant_table("auth")],
+        ),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

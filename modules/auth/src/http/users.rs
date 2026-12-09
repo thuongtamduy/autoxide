@@ -7,6 +7,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::http::{
     NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::HttpState;
+use crate::antispam::{Form, FormProof};
 use crate::api::User;
 use crate::permissions::{USERS_MANAGE, USERS_READ};
 use crate::role::RoleService;
@@ -217,6 +219,14 @@ pub(crate) struct RegisterRequest {
     /// the setting `auth.end_user_registration`).
     #[serde(default)]
     realm: autoxide_kernel::access::Realm,
+    /// Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
+    /// (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+    #[validate(length(max = 1024))]
+    form_token: Option<String>,
+    /// The solution of the challenge that came with the form token (the ALTCHA widget's
+    /// payload), when there was one.
+    #[validate(length(max = 4096))]
+    challenge: Option<String>,
 }
 
 /// What `POST /api/v1/auth/registrations` accepted. The same whether the email already had an
@@ -483,6 +493,7 @@ async fn delete_user(
     request_body = RegisterRequest,
     responses(
         (status = 202, description = "Accepted; a mail went to the email (confirm the new account, or a notice when it already had one).", body = Data<RegistrationResponse>),
+        (status = 400, description = "A form token is needed and is missing, wrong, expired or for another form, or its challenge was not solved; codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`. Get a new token and send the form again.", body = Problem),
         (status = 403, description = "Self-registration of staff is turned off for this tenant (setting `auth.staff_registration`, otherwise the server's AUTOXIDE_AUTH_SELF_REGISTRATION; code `auth.registration_disabled`), or the tenant does not let end users create their own accounts (code `auth.end_user_registration_closed`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
     )
@@ -491,19 +502,28 @@ async fn request_registration(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     language: Language,
+    client: ClientInfo,
     ValidJson(input): ValidJson<RegisterRequest>,
 ) -> Result<Accepted<RegistrationResponse>, Error> {
-    let end_user = registration_open(&state, &tenant, input.realm).await?;
     let realm = input.realm;
+    registration_open(&state, &tenant, realm).await?;
+    // Chống spam TRƯỚC khi hash mật khẩu (việc nặng nhất của endpoint).
+    let proof = FormProof {
+        token: input.form_token.as_deref(),
+        challenge: input.challenge.as_deref(),
+        client: Some(&client),
+    };
+    let pass = state.forms.check(&tenant, Form::Registration, proof, None).await?;
     let email = autoxide_kernel::unstable::email::normalize(&input.email);
     let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
-    // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh (trong `create`): thời gian trả lời
-    // không cho biết email đã có tài khoản hay chưa.
-    let created = if end_user {
-        state.users.create_end_user(&tenant, Actor::system(), input).await
-    } else {
-        state.users.create(&tenant, Actor::system(), input).await
-    };
+    // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh: thời gian trả lời không cho biết email đã có
+    // tài khoản hay chưa. Đầu vào sai: token form chưa bị giữ, gửi lại được.
+    let prepared = state.users.prepare_new(&tenant, input, realm).await?;
+    // Token form đã dùng: trả lời như lần đầu, không làm gì thêm.
+    if !pass.claim(&tenant).await? {
+        return Ok(Accepted(RegistrationResponse { email }));
+    }
+    let created = state.users.insert_new(&tenant, Actor::system(), prepared).await;
     match created {
         Ok(user) => {
             state.verifications.after_signup(&tenant, Actor::system(), &user, language).await;
@@ -518,13 +538,12 @@ async fn request_registration(
     Ok(Accepted(RegistrationResponse { email }))
 }
 
-/// `Ok(true)` cho người dùng cuối, `Ok(false)` cho nhân sự, khi khách / máy chủ cho tự đăng ký loại
-/// tài khoản `realm`; không thì 403.
+/// Khách / máy chủ cho tự đăng ký loại tài khoản `realm`; không thì 403.
 async fn registration_open(
     state: &HttpState,
     tenant: &TenantContext,
     realm: autoxide_kernel::access::Realm,
-) -> Result<bool, Error> {
+) -> Result<(), Error> {
     let end_user = realm == autoxide_kernel::access::Realm::EndUser;
     if end_user {
         let open = crate::settings::enabled(
@@ -553,7 +572,7 @@ async fn registration_open(
              for you.",
         ));
     }
-    Ok(end_user)
+    Ok(())
 }
 
 /// Set the password of an account created without one.

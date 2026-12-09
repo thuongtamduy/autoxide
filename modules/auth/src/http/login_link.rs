@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Headers, Routes, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::http::{
+    ClientInfo, Headers, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::response::{Accepted, Data, Problem, WithStatus};
 use autoxide_kernel::routes;
@@ -13,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::HttpState;
 use super::session::{MfaChallengeResponse, TokenResponse};
+use crate::antispam::FormProof;
 use crate::session::LoginOutcome;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
@@ -33,6 +36,14 @@ pub(crate) struct LoginLinkRequest {
     /// opened on another device (or intercepted) is useless. Keep the secret on this device.
     #[serde(default)]
     bind_device: bool,
+    /// Form token from `GET /api/v1/antispam/token?scope=auth:login-link`, when the server asks for one
+    /// (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+    #[validate(length(max = 1024))]
+    form_token: Option<String>,
+    /// The solution of the challenge that came with the form token (the ALTCHA widget's
+    /// payload), when there was one.
+    #[validate(length(max = 4096))]
+    challenge: Option<String>,
 }
 
 /// What to keep while waiting for the mail.
@@ -67,6 +78,7 @@ pub(crate) struct LoginLinkConfirmation {
     request_body = LoginLinkRequest,
     responses(
         (status = 202, description = "If the account exists, a link is on its way.", body = Data<LoginLinkResponse>),
+        (status = 400, description = "A form token is needed and is missing, wrong, expired or for another form, or its challenge was not solved; codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`. Get a new token and send the form again.", body = Problem),
         (status = 404, description = "Sign-in links are off on this server; code `auth.login_link_disabled`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
     )
@@ -75,11 +87,17 @@ async fn request_link(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     language: Language,
+    client: ClientInfo,
     ValidJson(input): ValidJson<LoginLinkRequest>,
 ) -> Result<Accepted<LoginLinkResponse>, Error> {
+    let proof = FormProof {
+        token: input.form_token.as_deref(),
+        challenge: input.challenge.as_deref(),
+        client: Some(&client),
+    };
     let device_secret = state
         .login_links
-        .request(&tenant, &input.email, input.realm, input.bind_device, language)
+        .request(&tenant, &input.email, input.realm, input.bind_device, language, proof)
         .await?;
     Ok(Accepted(LoginLinkResponse { device_secret }))
 }

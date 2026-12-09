@@ -340,5 +340,6 @@
   "text:See other users' email addresses unmasked, and search users by text (which matches emails).": "Xem email của người dùng khác không bị che, và tìm người dùng theo chữ (chữ tìm khớp cả email).",
   "text:Create suppliers for buying.": "Tạo nhà cung cấp cho mua hàng.",
   "text:Approve payments to suppliers for buying.": "Duyệt thanh toán cho nhà cung cấp.",
-  "field:this account has no email; use another method": "tài khoản này không có email; hãy dùng cách khác"
+  "field:this account has no email; use another method": "tài khoản này không có email; hãy dùng cách khác",
+  "auth.form_token_used": "Token form này đã được dùng. Hãy lấy token mới từ `GET /api/v1/antispam/token?scope={scope}` rồi gửi lại form."
 }

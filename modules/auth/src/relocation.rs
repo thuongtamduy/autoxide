@@ -49,6 +49,8 @@ pub(crate) fn relocation() -> Relocation {
         ])
         .ephemeral(&[
             "auth_throttle",
+            // Nonce của token form chống spam: chỉ chặn gửi lại trong vài giờ.
+            "auth_antispam_nonces",
             "auth_tokens",
             "auth_refresh_token",
             "auth_mfa_challenge",

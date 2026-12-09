@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::Queued;
+use autoxide_kernel::http::{ClientInfo, Queued};
 use autoxide_kernel::http::{NoContent, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::response::Problem;
@@ -13,6 +13,7 @@ use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::Deserialize;
 
 use super::HttpState;
+use crate::antispam::FormProof;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
     // Khách chỉ đọc: quên mật khẩu vẫn lấy lại được để đăng nhập xem dữ liệu (A-3.11).
@@ -30,6 +31,14 @@ pub(crate) struct ResetRequest {
     /// from a staff account with the same email.
     #[serde(default)]
     realm: autoxide_kernel::access::Realm,
+    /// Form token from `GET /api/v1/antispam/token?scope=auth:password-reset`, when the server asks for one
+    /// (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+    #[validate(length(max = 1024))]
+    form_token: Option<String>,
+    /// The solution of the challenge that came with the form token (the ALTCHA widget's
+    /// payload), when there was one.
+    #[validate(length(max = 4096))]
+    challenge: Option<String>,
 }
 
 /// A new password, with the token from the reset mail.
@@ -57,6 +66,7 @@ pub(crate) struct ResetConfirmation {
     request_body = ResetRequest,
     responses(
         (status = 202, description = "If an active account has this email, a reset mail is on its way."),
+        (status = 400, description = "A form token is needed and is missing, wrong, expired or for another form, or its challenge was not solved; codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`. Get a new token and send the form again.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
     )
 )]
@@ -64,9 +74,15 @@ async fn request_reset(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     language: Language,
+    client: ClientInfo,
     ValidJson(input): ValidJson<ResetRequest>,
 ) -> Result<Queued, Error> {
-    state.resets.request(&tenant, &input.email, input.realm, language).await?;
+    let proof = FormProof {
+        token: input.form_token.as_deref(),
+        challenge: input.challenge.as_deref(),
+        client: Some(&client),
+    };
+    state.resets.request(&tenant, &input.email, input.realm, language, proof).await?;
     Ok(Queued)
 }
 

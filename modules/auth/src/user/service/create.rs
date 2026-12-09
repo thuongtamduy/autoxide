@@ -27,6 +27,26 @@ impl UserService {
         realm: Realm,
     ) -> Result<User, Error> {
         let prepared = self.prepare_new(tenant, input, realm).await?;
+        self.insert(tenant, actor, prepared, admin).await
+    }
+
+    /// Ghi người dùng đã chuẩn bị (không role), trong một transaction của riêng nó.
+    pub(crate) async fn insert_new(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        prepared: PreparedUser,
+    ) -> Result<User, Error> {
+        self.insert(tenant, actor, prepared, false).await
+    }
+
+    async fn insert(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        prepared: PreparedUser,
+        admin: bool,
+    ) -> Result<User, Error> {
         let transaction = tenant.db().begin_write().await?;
         let user = self.insert_new_in(&transaction, tenant, actor, prepared, admin).await?;
         transaction.commit().await?;

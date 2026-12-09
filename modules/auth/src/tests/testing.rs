@@ -160,6 +160,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         links: Default::default(),
         url: None,
         tenants: tenants.clone(),
+        forms: Default::default(),
     });
     let personal_data = autoxide_kernel::privacy::PersonalDataExport::default();
     personal_data
@@ -228,7 +229,9 @@ pub async fn request_reset(
     email: &str,
     language: autoxide_kernel::i18n::Language,
 ) {
-    services.resets.request(&services.tenant, email, Default::default(), language).await.unwrap();
+    let tenant = &services.tenant;
+    let proof = Default::default();
+    services.resets.request(tenant, email, Default::default(), language, proof).await.unwrap();
     send_resets(services).await;
 }
 

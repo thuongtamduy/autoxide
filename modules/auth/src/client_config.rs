@@ -30,6 +30,10 @@ struct AuthClientConfig {
     /// (`AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`; `hours` of `POST /api/v1/auth/support-grants`).
     #[schema(example = 72)]
     support_access_max_hours: u32,
+    /// `true` when the public account forms (create an account, reset a password, sign-in link,
+    /// accept an invitation) need a form token (`AUTOXIDE_AUTH_ANTISPAM`): fetch one from
+    /// `GET /api/v1/antispam/token?scope=auth:…` when the form is shown and send it as `form_token`.
+    antispam: bool,
 }
 
 pub(crate) fn section(config: &AuthConfig) -> Result<Option<ClientSection>, Error> {
@@ -43,6 +47,7 @@ pub(crate) fn section(config: &AuthConfig) -> Result<Option<ClientSection>, Erro
             .unwrap_or_default(),
         self_registration: config.self_registration,
         support_access_max_hours: config.support_max_hours,
+        antispam: config.antispam,
     };
     ClientSection::new(&section).map(Some)
 }

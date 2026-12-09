@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::http::{
     Headers, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -19,7 +20,8 @@ use uuid::Uuid;
 
 use super::HttpState;
 use super::session::TokenResponse;
-use crate::invitation::{Invitation, NewInvitation};
+use crate::antispam::FormProof;
+use crate::invitation::{Accepter, Invitation, NewInvitation};
 use crate::permissions::INVITATIONS_MANAGE;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
@@ -111,6 +113,15 @@ pub(crate) struct AcceptInvitationRequest {
     /// For a new account: a password (15 to 128 characters, not a common or breached one).
     /// Omit to sign in later with a link or add a passkey with the tokens returned here.
     password: Option<String>,
+    /// Form token from `GET /api/v1/antispam/token?scope=auth:invitation`, when the server asks for one
+    /// (`antispam` in `GET /api/v1/kernel/client-config`) and you are not signed in. Ask for it on the
+    /// tenant's domain or with its `Autoxide-Tenant` header. Works once.
+    #[validate(length(max = 1024))]
+    form_token: Option<String>,
+    /// The solution of the challenge that came with the form token (the ALTCHA widget's
+    /// payload), when there was one.
+    #[validate(length(max = 4096))]
+    challenge: Option<String>,
 }
 
 /// The result of accepting.
@@ -267,7 +278,7 @@ async fn resend_invitation(
     request_body = AcceptInvitationRequest,
     responses(
         (status = 200, description = "Accepted.", body = Data<AcceptedResponse>),
-        (status = 400, description = "The invitation is wrong, used, revoked or expired; code `auth.invitation_invalid`.", body = Problem),
+        (status = 400, description = "The invitation is wrong, used, revoked or expired (code `auth.invitation_invalid`); or, without signing in, a form token is needed and is missing, wrong, expired, already used or for another form, or its challenge was not solved (codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `auth.form_token_used`, `antispam.challenge_required`, `antispam.challenge_failed`; get a new token and send again).", body = Problem),
         (status = 403, description = "You are signed in with another account than the invited email; code `auth.invitation_email_mismatch`.", body = Problem),
         (status = 409, description = "The email already has an account: sign in, then accept; code `auth.invitation_sign_in_required`.", body = Problem),
         (status = 422, description = "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
@@ -278,19 +289,21 @@ async fn accept_invitation(
     OptionalTenant(tenant): OptionalTenant,
     principal: Option<Principal>,
     headers: Headers,
+    client: ClientInfo,
     ValidJson(input): ValidJson<AcceptInvitationRequest>,
 ) -> Result<Data<AcceptedResponse>, Error> {
-    let user_agent = super::user_agent_of(&headers);
+    let accepter = Accepter {
+        principal: principal.as_ref(),
+        user_agent: super::user_agent_of(&headers),
+        proof: FormProof {
+            token: input.form_token.as_deref(),
+            challenge: input.challenge.as_deref(),
+            client: Some(&client),
+        },
+    };
     let accepted = state
         .invitations
-        .accept(
-            tenant.as_ref(),
-            &input.token,
-            input.name,
-            input.password,
-            principal.as_ref(),
-            user_agent,
-        )
+        .accept(tenant.as_ref(), &input.token, input.name, input.password, accepter)
         .await?;
     if let Some(tokens) = &accepted.tokens {
         super::note_country_of(&state, &accepted.tenant, &headers, tokens.session_id).await;

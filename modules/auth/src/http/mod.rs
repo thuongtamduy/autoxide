@@ -76,6 +76,8 @@ pub(crate) struct HttpState {
     pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
     /// Cho người lạ tự đăng ký (`POST /registrations`).
     pub self_registration: bool,
+    /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`), cho `POST /registrations`.
+    pub forms: crate::antispam::PublicForms,
     /// Header mang quốc gia của người gọi do proxy tin cậy đặt (`AUTOXIDE_AUTH_COUNTRY_HEADER`); `None`: phiên không có quốc gia.
     pub country_header: Option<String>,
 }
