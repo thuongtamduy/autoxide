@@ -6412,7 +6412,7 @@
             "x-autoxide-untrusted": true
           },
           "label": {
-            "description": "The English sentence of the job, e.g. \"CSV export of content-entries\".",
+            "description": "The English sentence of the job, e.g. \"Import of the contacts file\".",
             "type": "string",
             "x-autoxide-untrusted": true
           },

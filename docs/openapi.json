@@ -1552,7 +1552,7 @@
             "x-autoxide-untrusted": true
           },
           "limit": {
-            "description": "A counted limit the action uses one more of, e.g. `kernel.custom_fields`.",
+            "description": "A counted limit the action uses one more of, e.g. `kernel.sandboxes`.",
             "type": [
               "string",
               "null"
@@ -49825,7 +49825,7 @@
     },
     "/api/v1/kernel/jobs": {
       "get": {
-        "description": "Any signed-in user sees the jobs they started (exports, bulk changes…); with\n`kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged\nwith `limit` / `cursor`.",
+        "description": "Any signed-in user sees the jobs they started (imports, rebuilds…); with\n`kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged\nwith `limit` / `cursor`.",
         "operationId": "kernel_list_jobs",
         "parameters": [
           {

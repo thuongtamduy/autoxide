@@ -967,7 +967,7 @@ input CanCheckInput {
 	"""
 	feature: String
 	"""
-	A counted limit the action uses one more of, e.g. `kernel.custom_fields`.
+	A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
 	"""
 	limit: String
 	"""
@@ -10694,7 +10694,7 @@ type Query {
 	"""
 	List background jobs.
 	
-	Any signed-in user sees the jobs they started (exports, bulk changes…); with
+	Any signed-in user sees the jobs they started (imports, rebuilds…); with
 	`kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged
 	with `limit` / `cursor`.
 	

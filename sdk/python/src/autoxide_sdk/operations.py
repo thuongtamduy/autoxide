@@ -3900,7 +3900,7 @@ class Operations:
     ) -> Page_JobRunView:
         """`GET /api/v1/kernel/jobs`: List background jobs.
 
-        Any signed-in user sees the jobs they started (exports, bulk changes…); with
+        Any signed-in user sees the jobs they started (imports, rebuilds…); with
         `kernel.jobs.read`, every tracked job of the tenant. Newest first unless `order=asc`; paged
         with `limit` / `cursor`.
         """

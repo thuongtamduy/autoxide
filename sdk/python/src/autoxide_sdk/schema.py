@@ -690,7 +690,7 @@ class CanCheck(TypedDict):
     #: A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
     feature: NotRequired[str | None]
 
-    #: A counted limit the action uses one more of, e.g. `kernel.custom_fields`.
+    #: A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
     limit: NotRequired[str | None]
 
     #: The organization unit; omitted: the whole tenant.
