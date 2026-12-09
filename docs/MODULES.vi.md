@@ -176,8 +176,9 @@ nhánh `claude/archive-modules-2026-12-09`.
 1. Trước khi cập nhật, xem `GET /api/v1/kernel/modules` (hay `autoxide modules`): module nào đang chạy trên máy
    chủ của bạn mà không có trong bảng ở trên thì binary mới không còn chứa nó.
 2. Binary mới không phục vụ route, tool MCP hay job nào của nó và không áp migration nào của nó. Binary không
-   xoá bảng của nó: backup (`autoxide backup`) trước khi cập nhật, và giữ chúng đủ lâu theo luật buộc giữ dữ
-   liệu đó.
+   xoá bảng của nó. Trước khi cập nhật, backup database **bằng bản bạn đang chạy** (`autoxide backup` của bản đó)
+   hay bằng công cụ của chính database: `autoxide backup` của binary mới, và bản backup `autoxide upgrade` làm
+   trước khi nâng, chỉ chép bảng của module có trong binary. Giữ bản backup đó đủ lâu theo luật buộc giữ dữ liệu.
 3. Muốn dùng tiếp module như vậy, ở lại bản bạn đang chạy, hoặc dựng nó thành module của chính bạn từ code đã
    lưu, ở repo riêng ([viết module](guides/writing-a-module.vi.md)).
 

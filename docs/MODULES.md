@@ -181,8 +181,10 @@ code stays in the Git history and on the branch `claude/archive-modules-2026-12-
 1. Before you update, check `GET /api/v1/kernel/modules` (or `autoxide modules`): if a module that is
    not in the table above runs on your server, the new binary no longer contains it.
 2. The new binary serves none of its routes, MCP tools or jobs and applies none of its migrations. It
-   does not delete its tables: back them up (`autoxide backup`) before you update, and keep them as long
-   as the law requires you to keep that data.
+   does not delete its tables. Back the database up **with the release you run now** (its `autoxide backup`)
+   or with the database's own tools before you update: the new binary's `autoxide backup`, and the backup
+   `autoxide upgrade` takes first, only copy the tables of the modules it contains. Keep that backup as long
+   as the law requires you to keep the data.
 3. To keep using such a module, stay on the release you run, or build it as a module of your own from
    the archived code, in your own repository ([writing a module](guides/writing-a-module.md)).
 
