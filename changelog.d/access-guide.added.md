@@ -1,1 +1,0 @@
-- Access control guide `docs/ACCESS.md` (English and Vietnamese): the permission model, roles and conditions, guardrails, API keys and agents, step-up, field-level masking, record sharing, just-in-time roles, two-person commands, platform-staff support access and view-as, and how a module declares its permissions.

@@ -1,1 +1,0 @@
-- File storage can be listed page by page (`Storage::list_keys`, with a continuation key like S3 `ListObjectsV2`); the media orphan clean-up uses it instead of loading every key into memory.

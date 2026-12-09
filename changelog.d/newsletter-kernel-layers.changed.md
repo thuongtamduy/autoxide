@@ -1,1 +1,0 @@
-- Kernel: `http::Queued` answers `202 Accepted` with no body (for a request handed to a queue with nothing to report yet).

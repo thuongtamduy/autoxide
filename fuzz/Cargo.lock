@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-kernel"
-version = "0.21.0"
+version = "0.0.1"
 dependencies = [
  "async-graphql",
  "async-trait",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-macros"
-version = "0.21.0"
+version = "0.0.1"
 dependencies = [
  "proc-macro2",
  "quote",

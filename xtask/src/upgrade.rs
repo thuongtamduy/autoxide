@@ -113,15 +113,17 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
     output(Command::new("git").current_dir(root).args(args))
 }
 
-/// Tag phát hành gần nhất **trước** HEAD.
-fn previous_tag(root: &Path) -> Result<String, String> {
-    let last = crate::api_diff::last_release_tag(root)?
-        .ok_or("no release tag before HEAD; pass `--from vX.Y.Z`")?;
+/// Tag phát hành gần nhất **trước** HEAD; `None` khi chưa có bản phát hành nào trước HEAD (dự án đánh số lại từ
+/// 0.0.1: trước bản đầu tiên không có gì để nâng từ đó).
+fn previous_tag(root: &Path) -> Result<Option<String>, String> {
+    let Some(last) = crate::api_diff::last_release_tag(root)? else {
+        return Ok(None);
+    };
     let at_head = git(root, &["rev-list", "-n", "1", &last]) == git(root, &["rev-parse", "HEAD"]);
     if !at_head {
-        return Ok(last);
+        return Ok(Some(last));
     }
-    git(
+    Ok(git(
         root,
         &[
             "describe",
@@ -131,8 +133,15 @@ fn previous_tag(root: &Path) -> Result<String, String> {
             "v[0-9]*.[0-9]*.[0-9]*",
             &format!("{last}^"),
         ],
-    )
-    .ok_or(format!("HEAD is {last} and there is no release tag before it; pass `--from vX.Y.Z`"))
+    ))
+}
+
+/// `tag` có trong repo và không phải chính HEAD (nâng từ chính nó thì không có gì để kiểm).
+fn earlier_release(root: &Path, tag: &str) -> bool {
+    let Some(commit) = git(root, &["rev-list", "-n", "1", tag]) else {
+        return false;
+    };
+    Some(commit) != git(root, &["rev-parse", "HEAD"])
 }
 
 /// Biến môi trường có giá trị (công cụ của người phát triển, không phải cấu hình chương trình).
@@ -326,16 +335,36 @@ pub fn run(root: &Path, options: &Options) -> Result<(), String> {
         None => {
             // Tag của bản trước chỉ đọc khi cần: `--from vX.Y.Z` nêu thẳng chạy được cả trên bản checkout không có tag
             // (khi đó không biết có phải bản ngay trước không: coi như không, kịch bản chỉ-từ-bản-trước bỏ qua).
+            // Chưa có bản phát hành nào trước HEAD (`previous`), hay bản cũ nhất còn hỗ trợ chưa có tag / chính là
+            // HEAD (`oldest`): bỏ qua có thông báo, không đỏ — không có gì để nâng từ đó.
+            let is_previous =
+                |tag: &str| matches!(previous_tag(root), Ok(Some(last)) if last == tag);
             let (tag, previous) = match options.from.as_deref() {
-                None | Some("previous") => (previous_tag(root)?, true),
+                None | Some("previous") => match previous_tag(root)? {
+                    Some(tag) => (tag, true),
+                    None => {
+                        println!(
+                            "upgrade-test: no release tag before HEAD (no earlier release yet): nothing to \
+                             upgrade from, skipped"
+                        );
+                        return Ok(());
+                    }
+                },
                 Some("oldest") => {
                     let tag = oldest_tag(root)?;
-                    let previous = previous_tag(root).is_ok_and(|last| last == tag);
+                    if !earlier_release(root, &tag) {
+                        println!(
+                            "upgrade-test: the oldest supported release {tag} has no tag before HEAD: nothing \
+                             to upgrade from, skipped"
+                        );
+                        return Ok(());
+                    }
+                    let previous = is_previous(&tag);
                     (tag, previous)
                 }
                 Some(given) => {
                     let tag = release_tag(given);
-                    let previous = previous_tag(root).is_ok_and(|last| last == tag);
+                    let previous = is_previous(&tag);
                     (tag, previous)
                 }
             };

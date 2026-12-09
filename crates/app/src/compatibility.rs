@@ -1,4 +1,4 @@
-//! Bảng tương thích nhúng trong binary (bước 71 G3): `autoxide upgrade` nâng được
+//! Bảng tương thích nhúng trong binary: `autoxide upgrade` nâng được
 //! từ bản nào, và bước tay nào người vận hành phải làm (và xác nhận bằng `--confirm <id>`) khi nâng qua một bản.
 //!
 //! Thêm bước tay: một dòng vào [`MANUAL_STEPS`] cùng PR làm thay đổi cần nó, và mục "cần làm khi nâng cấp" trong
@@ -9,8 +9,9 @@ use std::cmp::Ordering;
 use crate::releases::{Installed, compare};
 
 /// Bản cũ nhất `upgrade` nâng thẳng lên được: bản đầu tiên có trong bảng phát hành (`migration-releases.json`) và có
-/// image Docker để CI kiểm. Cũ hơn thì nâng qua bản này trước.
-pub(crate) const OLDEST_UPGRADE_FROM: &str = "0.14.0";
+/// image Docker để CI kiểm. Cũ hơn thì nâng qua bản này trước. Dự án đánh số lại từ 0.0.1 (bản đầu tiên): không hỗ
+/// trợ nâng từ các bản 0.x đánh số cũ.
+pub(crate) const OLDEST_UPGRADE_FROM: &str = "0.0.1";
 
 /// Một việc người vận hành phải tự làm khi nâng qua bản `since`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,8 +98,10 @@ mod tests {
 
     #[test]
     fn tu_choi_ban_qua_cu() {
-        let error = check(&release("0.13.0"), "0.20.0", &[], &[]).unwrap_err();
-        assert!(error.contains("upgrade to 0.14.0 first"), "{error}");
+        // Bản thử trước bản cũ nhất (SemVer: `-rc` đứng trước bản chính) là quá cũ.
+        let older = format!("{OLDEST_UPGRADE_FROM}-rc.1");
+        let error = check(&release(&older), "0.20.0", &[], &[]).unwrap_err();
+        assert!(error.contains(&format!("upgrade to {OLDEST_UPGRADE_FROM} first")), "{error}");
         assert!(check(&Installed::Unknown, "0.20.0", &[], &[]).is_err());
         // Module bật lại sau vài bản: cận dưới cũ, nhưng không từ chối; bước tay tính từ cận dưới.
         let partly =
