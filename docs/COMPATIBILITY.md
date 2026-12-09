@@ -244,11 +244,11 @@ more:
 | `autoxide_kernel::error` | `Error` and its constructors |
 | `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
-| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |

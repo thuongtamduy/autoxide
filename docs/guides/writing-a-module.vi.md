@@ -148,20 +148,26 @@ impl Module for BookmarksModule {
 Những luật quan trọng nhất, mỗi luật có trong file ví dụ nêu tên:
 
 - **Bảng** (`migration/`, `entity.rs`): tên `bookmarks_…`; ID là UUIDv7 sinh trong ứng dụng; bảng giữ dữ liệu của khách hàng có cột `tenant_id`, và mọi khoá, mọi index bắt đầu bằng cột đó; không foreign key sang bảng của module khác — chỉ giữ ID. Migration cài `autoxide_kernel::migration::Migration`: `up` và `down` chỉ ghi các bước vào một `Plan` (bảng, index, cột bằng schema builder, không viết SQL, để một migration chạy được trên cả hai database; bước dữ liệu là một `DataStep`), và cái nào cũng có `down`. Migration đã phát hành thì không sửa: thêm cái mới.
-- **Bảng phụ trợ** (`migration/mod.rs`): `Outbox::record` cần bảng `bookmarks_events`, job queue cần bảng `bookmarks_jobs`. Đừng tự viết — kernel định nghĩa chúng, và một lời gọi thêm cả hai ở dạng hiện tại, sau migration của chính bạn:
+- **Bảng phụ trợ** (`migration/m0001_create_bookmark.rs`): `Outbox::record` cần bảng `bookmarks_events`, job queue cần bảng `bookmarks_jobs`. Đừng tự viết — kernel định nghĩa chúng, và một lời gọi trong migration của bạn tạo cả hai ở dạng hiện tại:
 
   ```rust
-  use autoxide_kernel::migration::{HelperTable, Migration, helper_tables};
+  use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 
-  pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-      let mut migrations: Vec<Box<dyn Migration>> =
-          vec![Box::new(m0001_create_bookmark::Migration)];
-      migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
-      migrations
+  const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+
+  // in `m0001_create_bookmark.rs`:
+  fn up(&self, plan: &mut Plan) {
+      // … the module's own tables …
+      helper_tables(plan, "bookmarks", HELPERS);
+  }
+
+  fn down(&self, plan: &mut Plan) {
+      drop_helper_tables(plan, "bookmarks", HELPERS);
+      plan.drop_table("bookmarks_bookmark");
   }
   ```
 
-  Chỉ xin thứ module dùng (`&[HelperTable::Events]` cho module không có job). Mỗi bảng phụ trợ là một chuỗi migration riêng, tên cố định, nên bảng cần thêm về sau là một lời gọi nữa **ở cuối** danh sách, không bao giờ sửa lời gọi trước. Module chính thức của core giữ danh sách từng bước cũ của mình, vì các tên đó đã ghi trong database đang chạy.
+  Chỉ xin thứ module dùng (`&[HelperTable::Events]` cho module không có job). Bảng cần thêm sau một bản phát hành là một migration mới gọi `helper_tables` với đúng bảng đó, không bao giờ sửa migration đã phát hành.
 - **Logic ở service** (`service.rs`): mọi hàm nhận `TenantContext` của khách, đọc qua `tenant.db().read()` và ghi trong một transaction `tenant.db().begin_write()` ngắn; các handle này tự lọc mọi truy vấn theo khách, module không tự viết bộ lọc `tenant_id`. Lệnh ghi lưu event của nó trong cùng transaction (`Outbox::record`).
 - **Handler và tool chỉ gọi service** (`http.rs`, `tools.rs`): lấy dữ liệu vào (`ValidJson<T>`), kiểm permission (`principal.require(&BOOKMARKS_WRITE)?`), gọi một hàm của service, trả `Data<T>`, `Page<T>` hoặc `Created<T>`. Route đăng ký bằng `routes!` để có mặt trong tài liệu OpenAPI; dòng `///` và `description` của từng response được chép vào đó, nên viết bằng tiếng Anh cho người gọi API.
 - **Lỗi** mang một `code` ổn định có tiền tố module (`bookmarks.url_taken`) và câu tiếng Anh; câu tiếng Việt nằm dưới cùng mã đó trong `locales/vi.json`.

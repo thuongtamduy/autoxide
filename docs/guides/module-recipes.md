@@ -12,8 +12,8 @@ Vietnamese: [`module-recipes.vi.md`](module-recipes.vi.md).
    [`modules/notes/src/entity.rs`](../../modules/notes/src/entity.rs).
 2. A migration with `up` and `down`, table named `<module>_…`, listed in `Manifest::migrations` —
    [`modules/notes/src/migration/m0001_create_note.rs`](../../modules/notes/src/migration/m0001_create_note.rs).
-3. A new field later is a NEW migration (never edit a committed one); add the column nullable or with a default —
-   [`m0006_org.rs`](../../modules/notes/src/migration/m0006_org.rs).
+3. A new field after a release is a NEW migration `m0002_…` (never edit a released one); add the column nullable or
+   with a default: `plan.alter_table(Alter::table("<table>").add_column(schema::uuid_null("<column>")))`.
 4. Read and write through `tenant.db()` in the service, never in the handler.
 
 ## Add a list

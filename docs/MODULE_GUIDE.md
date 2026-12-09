@@ -143,11 +143,11 @@ committed migration is never edited — add a new one. Every migration has a `do
 - Times are UTC; money is an integer of the smallest unit plus a currency code.
 - Add an index for every list and every lookup, and a unique index for every
   uniqueness rule — the database, not a prior `SELECT`, settles concurrent writes.
-- Modules that record events add `autoxide_kernel::event::outbox_migration(...)`; modules
-  with background jobs add `autoxide_kernel::job::jobs_migration(...)`. A **new** module gets both
-  tables in their current shape with one call,
-  `migrations.extend(autoxide_kernel::migration::helper_tables("<module>", &[HelperTable::Events, HelperTable::Jobs]))`,
-  instead of listing each historical step as the existing modules do.
+- The kernel's helper tables are created inside the module's own migration, in their current
+  shape: `helper_tables(plan, "<module>", &[HelperTable::Events, HelperTable::Jobs])` in `up`
+  (events: the outbox behind `Outbox::record`; jobs: the job queue) and
+  `drop_helper_tables(plan, "<module>", …)` with the same tables in `down`
+  (`autoxide_kernel::migration`).
 
 Records are declared with `#[derive(Record)]` and queried through `autoxide_kernel::db`
 (`src/entity.rs` and `src/service.rs` of `modules/notes`): `tenant.db().read()` for reads,
@@ -188,10 +188,9 @@ For a tenant-level table:
   key `id`, globally unique), and indexes that sweep the whole database (expiry, queues,
   retention) — they do not start with `tenant_id` and their name ends in `_sweep_idx`.
 - A list of one tenant ordered by id (`Find::page` on `tenant.db()` with no other selective
-  filter) needs an index on `(tenant_id, id)`; add it with
-  `autoxide_kernel::tenancy::migration::list_index("m00NN_…", vec!["<table>"])`.
-- The helpers `outbox_migration`, `jobs_migration` and the other kernel tables already follow
-  these rules.
+  filter) needs an index on `(tenant_id, id)`:
+  `plan.create_index(Index::new("<table>_tenant_list_idx").on("<table>", ["tenant_id", "id"]))`.
+- `helper_tables` and the other kernel tables already follow these rules.
 
 The test kit and `cargo xtask check` refuse a table or entity without `tenant_id` that is not
 declared as one of the other kinds, and an index that breaks the rule above.
@@ -549,7 +548,7 @@ REST — the payload goes to everyone with that permission in the tenant. Events
 streamed unless declared.
 
 **Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
-list) to its child tenants, also those on other databases: add `unstable::tenancy::distribution::distribution_migration`, call
+list) to its child tenants, also those on other databases: create its tables with `unstable::tenancy::distribution::create_tables(plan, "<module>")` in your migration (`drop_tables` in `down`), call
 `context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
 `distributor.job("<module>.distribute", apply)` in `StartContext::job`. Your `DistributionApply` writes the child's copy
 through your own service and must be safe to run again: find the copy by `item.reference()` and update it only when
@@ -770,8 +769,8 @@ const NOTES_SYNC: SyncResource =
     SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
 
 fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
-// migrations, at the end:
-autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
+// in the `up` of the module's migration (`drop_table` in `down`):
+autoxide_kernel::unstable::sync::create_table(plan, "notes");
 // in `start`:
 let sync = context.kernel::<SyncLog>()?;
 ```

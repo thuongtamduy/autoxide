@@ -148,20 +148,26 @@ impl Module for BookmarksModule {
 The rules that matter most, each shown in the example file named:
 
 - **Tables** (`migration/`, `entity.rs`): named `bookmarks_…`; ids are UUIDv7 made in the application; a table that holds a customer's data has a `tenant_id` column, and every key and index starts with it; no foreign key to a table of another module — keep the id only. A migration implements `autoxide_kernel::migration::Migration`: `up` and `down` only record steps in a `Plan` (tables, indexes and columns with the schema builder, not SQL, so one migration runs on both databases; a data step is a `DataStep`), and every migration has a `down`. A released migration is never edited: add a new one.
-- **Helper tables** (`migration/mod.rs`): `Outbox::record` needs a `bookmarks_events` table and the job queue a `bookmarks_jobs` table. Do not write them yourself — the kernel defines them, and one call adds both in their current shape after your own migrations:
+- **Helper tables** (`migration/m0001_create_bookmark.rs`): `Outbox::record` needs a `bookmarks_events` table and the job queue a `bookmarks_jobs` table. Do not write them yourself — the kernel defines them, and one call in your migration creates both in their current shape:
 
   ```rust
-  use autoxide_kernel::migration::{HelperTable, Migration, helper_tables};
+  use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 
-  pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-      let mut migrations: Vec<Box<dyn Migration>> =
-          vec![Box::new(m0001_create_bookmark::Migration)];
-      migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
-      migrations
+  const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+
+  // in `m0001_create_bookmark.rs`:
+  fn up(&self, plan: &mut Plan) {
+      // … the module's own tables …
+      helper_tables(plan, "bookmarks", HELPERS);
+  }
+
+  fn down(&self, plan: &mut Plan) {
+      drop_helper_tables(plan, "bookmarks", HELPERS);
+      plan.drop_table("bookmarks_bookmark");
   }
   ```
 
-  Ask only for what the module uses (`&[HelperTable::Events]` for a module without jobs). Each helper table is its own chain of migrations with fixed names, so a table you need later is one more call **at the end** of the list, never a change to an earlier one. The official modules of the core keep their older step-by-step lists, because those names are already recorded in existing databases.
+  Ask only for what the module uses (`&[HelperTable::Events]` for a module without jobs). A table you need after a release is a new migration that calls `helper_tables` with only that table, never a change to a released one.
 - **Logic in the service** (`service.rs`): every method takes the `TenantContext` of the customer, reads through `tenant.db().read()` and writes in one short `tenant.db().begin_write()` transaction; these handles filter every query by the customer, so the module never writes the `tenant_id` filter itself. A write records its event in the same transaction (`Outbox::record`).
 - **Handlers and tools only call the service** (`http.rs`, `tools.rs`): take the input (`ValidJson<T>`), check the permission (`principal.require(&BOOKMARKS_WRITE)?`), call one service method, return `Data<T>`, `Page<T>` or `Created<T>`. Routes are registered with `routes!`, which puts them in the OpenAPI document; the `///` comment and every response `description` are copied there, so write them in English for the API's callers.
 - **Errors** carry a stable `code` with the module prefix (`bookmarks.url_taken`) and an English text; the Vietnamese text goes under the same code in `locales/vi.json`.

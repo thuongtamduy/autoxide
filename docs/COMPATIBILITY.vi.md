@@ -230,11 +230,11 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 | `autoxide_kernel::error` | `Error` và các hàm tạo |
 | `autoxide_kernel::access` | `Principal` (và `PrincipalSnapshot`), `Permission`, `Risk` và các kiểu phạm vi dùng khi kiểm permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, hàm tổng hợp (`count`, `sum`…), các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` và thứ chúng trả, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, nâng cấp dữ liệu (`DataUpgrade`, `UpgradeContext`) |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, nâng cấp dữ liệu (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, derive `Schema`, `Params`, `Validate`, `ValidJson`, các extractor (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) và kiểu trả (`NoContent`, `Download`, `Redirect`, `Queued`) |
-| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | khai tool, prompt, resource (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |

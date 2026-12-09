@@ -139,8 +139,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 1. **Module sở hữu bảng của mình.** Không đọc, ghi, join bảng của module khác.
 2. **Gọi module khác qua trait nó công bố:** `context.provide::<dyn Trait>(…)` trong `start`, bên dùng
    `context.require::<dyn Trait>()`; bên cần đăng ký sau bên cung cấp.
-3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Manifest::events`, thêm
-   `event::outbox_migration`, ghi bằng `Outbox::record(&transaction, …)`; nhận qua `StartContext::subscribe`. Bên nhận chịu
+3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Manifest::events`, tạo bảng
+   event trong migration của module (`migration::helper_tables(plan, …, &[HelperTable::Events])`), ghi bằng `Outbox::record(&transaction, …)`; nhận qua `StartContext::subscribe`. Bên nhận chịu
    được nhận lại.
 4. **Không foreign key xuyên module** — chỉ giữ ID, kể cả với bảng người dùng.
 5. **Logic ở service layer.** Handler: lấy dữ liệu vào → gọi service → trả envelope; không truy vấn database. Thân JSON nhận
