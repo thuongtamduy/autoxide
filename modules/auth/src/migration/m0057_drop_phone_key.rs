@@ -17,6 +17,7 @@ impl autoxide_kernel::migration::Migration for Migration {
     // Bỏ index trước rồi mới bỏ cột: SQLite không bỏ được cột còn nằm trong index.
     fn up(&self, plan: &mut Plan) {
         plan.drop_index(PHONE_UNIQUE, "auth_user");
+        // migration-safety: tính năng đăng nhập bằng số đã gỡ, không bản nào còn đọc / ghi cột này.
         plan.alter_table(Alter::table("auth_user").drop_column("phone_key"));
     }
 

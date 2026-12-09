@@ -26,7 +26,7 @@ pub(crate) struct LoginLinkRequest {
     #[validate(length(min = 1, max = 254))]
     #[schema(example = "ada@example.com")]
     email: String,
-    /// `staff` (default) or `customer`.
+    /// `staff` (default) or `end_user`.
     #[serde(default)]
     realm: autoxide_kernel::access::Realm,
     /// `true`: the link works only together with the `device_secret` returned here, so a link

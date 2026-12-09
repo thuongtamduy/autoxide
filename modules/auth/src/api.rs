@@ -29,7 +29,7 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Staff (has roles) or a tenant's buyer (no permissions) — step 34.
+    /// Staff (has roles) or an end user of the tenant (no permissions) — step 34.
     pub realm: autoxide_kernel::access::Realm,
     /// Preferred language (`en`, `vi`) for mail and deferred notifications; `None`: follow the request.
     pub locale: Option<String>,

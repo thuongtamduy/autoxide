@@ -110,7 +110,7 @@ run by the project.
 | Actor | Credential | What they are trusted with |
 | ----- | ---------- | -------------------------- |
 | Anonymous visitor | none | public routes of one tenant (storefront, published content, forms, comments, public search) |
-| Customer (buyer) | access token of a customer account | their own records; never staff data |
+| End user | access token of an end-user account | their own records; never staff data |
 | Tenant staff | access token, optionally TOTP / passkey; permissions from roles, possibly scoped to an organization unit and to conditions (IP range, time window) | what their permissions allow, inside their tenant and branch |
 | Tenant administrator | as staff, holding admin-equivalent permissions | everything in their tenant; **not** other tenants (see [`SECURITY.md`](../SECURITY.md), "What is not a vulnerability") |
 | Machine / AI agent | API key `axk1_…` (scope ∩ owner's current rights, optional IP fence, optional record list) | the key's scope; never more than the owner |

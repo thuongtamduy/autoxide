@@ -167,7 +167,7 @@ them like the rest of the operation:
 | Extension | Meaning | Break |
 | --------- | ------- | ----- |
 | `x-public: true` | Callable without signing in | Removing it |
-| `x-buyers: true` | Callable by a signed-in buyer | Removing it |
+| `x-end-users: true` | Callable by a signed-in end user | Removing it |
 | `x-approval` | An AI agent's call waits for a person's approval | Adding it |
 | `x-idempotency: "required"` | The `Idempotency-Key` header is required | Adding it |
 | `x-stability: "experimental"` | Not covered by this policy | Adding it to a stable operation |

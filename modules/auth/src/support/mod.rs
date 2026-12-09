@@ -484,7 +484,7 @@ impl SupportService {
     ) -> Result<Option<Principal>, Error> {
         let platform = self.platform()?;
         if principal.tenant_id() != platform.id()
-            || principal.realm() == Realm::Customer
+            || principal.realm() == Realm::EndUser
             || !principal.is_session()
             || principal.operator_from().is_some()
         {

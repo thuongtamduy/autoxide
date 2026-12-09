@@ -22,12 +22,12 @@ use utoipa::openapi::OpenApi;
 
 use crate::access::{Principal, Realm};
 
-/// One guarded operation: permission names (one of them is enough), and whether buyer accounts pass
-/// (`x-buyers: true`: a buyer account has no permissions; the service decides what it may do).
+/// One guarded operation: permission names (one of them is enough), and whether end-user accounts pass
+/// (`x-end-users: true`: an end-user account has no permissions; the service decides what it may do).
 #[derive(Debug)]
 struct Guard {
     permissions: Vec<String>,
-    buyers: bool,
+    end_users: bool,
     /// `POST` that must carry `Idempotency-Key` (see [`key_required`]).
     key_required: bool,
 }
@@ -125,13 +125,13 @@ pub(super) fn rules(module: &str, openapi: &OpenApi, idempotency: bool) -> Rules
                 }
                 continue;
             }
-            let buyers = operation
+            let end_users = operation
                 .extensions
                 .as_ref()
-                .and_then(|extensions| extensions.get("x-buyers"))
+                .and_then(|extensions| extensions.get("x-end-users"))
                 .is_some_and(|value| value == true);
             let key_required = idempotency && key_required(method.as_str(), operation);
-            let guard = Arc::new(Guard { permissions, buyers, key_required });
+            let guard = Arc::new(Guard { permissions, end_users, key_required });
             operations.entry(full).or_default().push((method, Some(guard)));
         }
     }
@@ -157,7 +157,7 @@ pub(super) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Res
     };
     // `x-permissions: []` (`signed_in`): đăng nhập là đủ — kernel bảo đảm, kể cả khi handler không nhận `Principal`.
     if !guard.permissions.is_empty()
-        && !(guard.buyers && principal.realm() == Realm::Customer)
+        && !(guard.end_users && principal.realm() == Realm::EndUser)
         && let Err(error) = principal.require_any_named(&guard.permissions)
     {
         return error.into_response();
@@ -185,7 +185,7 @@ mod tests {
     fn guard(name: &str) -> Option<Arc<Guard>> {
         Some(Arc::new(Guard {
             permissions: vec![name.to_owned()],
-            buyers: false,
+            end_users: false,
             key_required: false,
         }))
     }

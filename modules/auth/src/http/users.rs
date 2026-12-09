@@ -212,9 +212,9 @@ pub(crate) struct RegisterRequest {
     name: String,
     /// 15 to 128 characters, not a common or breached password.
     password: String,
-    /// `staff` (default; needs self-registration on the server) or `customer`: a customer
-    /// account of this tenant's shop, without any permission (open unless the tenant turns off
-    /// the setting `auth.customer_registration`).
+    /// `staff` (default; needs self-registration on the server) or `end_user`: an end-user
+    /// account of this tenant, without any permission (open unless the tenant turns off
+    /// the setting `auth.end_user_registration`).
     #[serde(default)]
     realm: autoxide_kernel::access::Realm,
 }
@@ -470,8 +470,8 @@ async fn delete_user(
 
 /// Create your own account, without telling whether the email already has one.
 ///
-/// Open only when the server enables self-registration (or, for `customer`, when the tenant
-/// lets customers create accounts); otherwise answers 403. Always answers 202 with the same
+/// Open only when the server enables self-registration (or, for `end_user`, when the tenant
+/// lets end users create accounts); otherwise answers 403. Always answers 202 with the same
 /// body for a valid request: a new account (without any role) gets a mail to confirm the
 /// address; an email that already has an account gets a notice instead, and nothing changes.
 /// Then sign in with `POST /api/v1/auth/login`.
@@ -483,7 +483,7 @@ async fn delete_user(
     request_body = RegisterRequest,
     responses(
         (status = 202, description = "Accepted; a mail went to the email (confirm the new account, or a notice when it already had one).", body = Data<RegistrationResponse>),
-        (status = 403, description = "Self-registration of staff is turned off for this tenant (setting `auth.staff_registration`, otherwise the server's AUTOXIDE_AUTH_SELF_REGISTRATION; code `auth.registration_disabled`), or the shop does not let customers create accounts (code `auth.customer_registration_closed`).", body = Problem),
+        (status = 403, description = "Self-registration of staff is turned off for this tenant (setting `auth.staff_registration`, otherwise the server's AUTOXIDE_AUTH_SELF_REGISTRATION; code `auth.registration_disabled`), or the tenant does not let end users create their own accounts (code `auth.end_user_registration_closed`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
     )
 )]
@@ -493,14 +493,14 @@ async fn request_registration(
     language: Language,
     ValidJson(input): ValidJson<RegisterRequest>,
 ) -> Result<Accepted<RegistrationResponse>, Error> {
-    let customer = registration_open(&state, &tenant, input.realm).await?;
+    let end_user = registration_open(&state, &tenant, input.realm).await?;
     let realm = input.realm;
     let email = autoxide_kernel::unstable::email::normalize(&input.email);
     let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
     // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh (trong `create`): thời gian trả lời
     // không cho biết email đã có tài khoản hay chưa.
-    let created = if customer {
-        state.users.create_customer(&tenant, Actor::system(), input).await
+    let created = if end_user {
+        state.users.create_end_user(&tenant, Actor::system(), input).await
     } else {
         state.users.create(&tenant, Actor::system(), input).await
     };
@@ -518,25 +518,25 @@ async fn request_registration(
     Ok(Accepted(RegistrationResponse { email }))
 }
 
-/// `Ok(true)` cho người mua, `Ok(false)` cho nhân sự, khi khách / máy chủ cho tự đăng ký loại
+/// `Ok(true)` cho người dùng cuối, `Ok(false)` cho nhân sự, khi khách / máy chủ cho tự đăng ký loại
 /// tài khoản `realm`; không thì 403.
 async fn registration_open(
     state: &HttpState,
     tenant: &TenantContext,
     realm: autoxide_kernel::access::Realm,
 ) -> Result<bool, Error> {
-    let customer = realm == autoxide_kernel::access::Realm::Customer;
-    if customer {
+    let end_user = realm == autoxide_kernel::access::Realm::EndUser;
+    if end_user {
         let open = crate::settings::enabled(
             state.orgs.as_ref(),
             tenant,
-            &crate::settings::CUSTOMER_REGISTRATION,
+            &crate::settings::END_USER_REGISTRATION,
         )
         .await?;
         if !open {
             return Err(Error::forbidden(
-                "auth.customer_registration_closed",
-                "This shop does not let customers create accounts yet.",
+                "auth.end_user_registration_closed",
+                "This tenant does not let end users create their own accounts.",
             ));
         }
     } else if !crate::settings::enabled_or(
@@ -553,7 +553,7 @@ async fn registration_open(
              for you.",
         ));
     }
-    Ok(customer)
+    Ok(end_user)
 }
 
 /// Set the password of an account created without one.

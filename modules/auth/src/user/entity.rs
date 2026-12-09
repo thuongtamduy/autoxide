@@ -25,8 +25,8 @@ impl From<UserRow> for User {
 
 /// `realm` lưu trong database → kiểu của kernel; giá trị lạ coi như nhân sự (mặc định của cột).
 pub(crate) fn realm_of(raw: &str) -> autoxide_kernel::access::Realm {
-    if raw == "customer" {
-        autoxide_kernel::access::Realm::Customer
+    if raw == "end_user" {
+        autoxide_kernel::access::Realm::EndUser
     } else {
         autoxide_kernel::access::Realm::Staff
     }
@@ -35,7 +35,7 @@ pub(crate) fn realm_of(raw: &str) -> autoxide_kernel::access::Realm {
 /// Giá trị cột `realm` của `realm`.
 pub(crate) fn realm_str(realm: autoxide_kernel::access::Realm) -> &'static str {
     match realm {
-        autoxide_kernel::access::Realm::Customer => "customer",
+        autoxide_kernel::access::Realm::EndUser => "end_user",
         autoxide_kernel::access::Realm::Staff => "staff",
     }
 }

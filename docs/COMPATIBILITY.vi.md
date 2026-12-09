@@ -158,7 +158,7 @@ kiểm chúng như phần còn lại của operation:
 | Phần mở rộng | Nghĩa | Phá vỡ |
 | ------------ | ----- | ------ |
 | `x-public: true` | Gọi được khi chưa đăng nhập | Bỏ nó |
-| `x-buyers: true` | Người mua đã đăng nhập gọi được | Bỏ nó |
+| `x-end-users: true` | Người dùng cuối đã đăng nhập gọi được | Bỏ nó |
 | `x-approval` | Lệnh của AI agent chờ người duyệt | Thêm nó |
 | `x-idempotency: "required"` | Bắt buộc header `Idempotency-Key` | Thêm nó |
 | `x-stability: "experimental"` | Ngoài chính sách này | Thêm vào operation ổn định |

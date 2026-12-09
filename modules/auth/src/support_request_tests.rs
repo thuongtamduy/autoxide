@@ -109,7 +109,7 @@ async fn mac_dinh_xin_roi_khach_duyet_moi_vao_duoc() {
 
         let id = requested(&setup).await;
         let (status, _) =
-            call(&setup, "GET", "/customers", &setup.platform_admin, Some("shop"), None).await;
+            call(&setup, "GET", "/end-users", &setup.platform_admin, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "chưa duyệt thì chưa vào");
 
         // Khách thấy yêu cầu duyệt trong hộp việc, mang đúng id yêu cầu vào.
@@ -135,7 +135,7 @@ async fn mac_dinh_xin_roi_khach_duyet_moi_vao_duoc() {
         assert!(approved["data"]["grant_id"].is_string());
 
         let (status, listed) =
-            call(&setup, "GET", "/customers", &setup.platform_admin, Some("shop"), None).await;
+            call(&setup, "GET", "/end-users", &setup.platform_admin, Some("shop"), None).await;
         assert_eq!(status, StatusCode::OK, "{listed}");
         let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
         assert_eq!(seen["data"][0]["request_id"], id.as_str(), "{seen}");
@@ -143,14 +143,14 @@ async fn mac_dinh_xin_roi_khach_duyet_moi_vao_duoc() {
         // Nền tảng sửa role sau khi khách duyệt: lần cấp vẫn chỉ có bộ permission khách đã duyệt.
         let body = json!({
             "name": "support",
-            "permissions": ["auth.customers.read", "auth.roles.read"],
+            "permissions": ["auth.end_users.read", "auth.roles.read"],
         });
         let path = format!("/roles/{}", setup.role_id);
         let (status, edited) =
             call(&setup, "PUT", &path, &setup.platform_admin, None, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{edited}");
         let (_, me) = call(&setup, "GET", "/me", &setup.platform_admin, Some("shop"), None).await;
-        assert_eq!(me["data"]["permissions"], json!(["auth.customers.read"]), "{me}");
+        assert_eq!(me["data"]["permissions"], json!(["auth.end_users.read"]), "{me}");
         assert!(shop_events(&setup).await.contains(&"auth.support_access_granted".to_owned()));
     })
     .await
@@ -217,11 +217,11 @@ async fn tat_ho_tro_thu_hoi_lan_cap_va_huy_yeu_cau() {
             call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
         assert_eq!(status, StatusCode::CREATED, "{granted}");
         let id = requested(&setup).await;
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::OK);
 
         set_mode(&setup, "disabled").await;
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "tắt thì mất quyền ngay");
         let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
         assert!(seen["data"][0]["revoked_at"].is_string(), "{seen}");
@@ -259,8 +259,8 @@ async fn lan_cap_chi_doc_va_giu_kin_voi_khach() {
             description: String::new(),
             permissions: vec![
                 "auth.roles.read".to_owned(),
-                "auth.customers.read".to_owned(),
-                "auth.customers.manage".to_owned(),
+                "auth.end_users.read".to_owned(),
+                "auth.end_users.manage".to_owned(),
             ],
             grants: Vec::new(),
         };
@@ -287,7 +287,7 @@ async fn lan_cap_chi_doc_va_giu_kin_voi_khach() {
         assert_eq!(status, StatusCode::OK, "{me}");
         assert_eq!(me["data"]["permissions"], json!(["auth.roles.read"]), "{me}");
         let (status, refused) =
-            call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+            call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["reason"], "read_only", "{refused}");
         // Mọi lệnh ghi bị từ chối trước handler, kể cả khi permission đòi hỏi còn giữ.
@@ -544,10 +544,10 @@ async fn khong_xin_vuot_quyen_va_nguoi_duyet_phai_co_quyen_o_goc() {
         let (status, granted) =
             call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
         assert_eq!(status, StatusCode::CREATED, "{granted}");
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::OK);
         set_mode(&setup, "per_request").await;
-        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "lần cấp thẳng không dùng được ở `per_request`");
     })
     .await

@@ -1,4 +1,4 @@
-//! Nguồn tìm xuyên phân hệ (bước 51 P3): nhân viên (không gồm tài khoản người mua) có email hay tên
+//! Nguồn tìm xuyên phân hệ (bước 51 P3): nhân viên (không gồm tài khoản người dùng cuối) có email hay tên
 //! chứa từ tìm (cột `search_text`, không dấu), cho người có `auth.users.read`; thiếu `auth.read_personal` thì chỉ tìm
 //! theo tên và email đã che (bước 54 P8).
 

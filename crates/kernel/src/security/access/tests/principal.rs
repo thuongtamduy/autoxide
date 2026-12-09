@@ -58,7 +58,7 @@ fn loai_nguoi_goi_theo_duong_vao_va_credential() {
 
 #[test]
 fn nguoi_mua_la_realm_rieng() {
-    assert_eq!(Principal::customer(user()).realm(), Realm::Customer);
+    assert_eq!(Principal::end_user(user()).realm(), Realm::EndUser);
     assert_eq!(Principal::new(user(), Vec::<String>::new()).realm(), Realm::Staff);
 }
 

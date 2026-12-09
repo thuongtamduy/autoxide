@@ -482,7 +482,7 @@ async fn create<C: ConnectionTrait>(
 
 /// List the tags.
 ///
-/// Any signed-in staff account; customer accounts get 403 `kernel.tags_staff_only`. Every tag of
+/// Any signed-in staff account; end-user accounts get 403 `kernel.tags_staff_only`. Every tag of
 /// the tenant, by name ignoring case and accents (`order=desc` reverses it; paged with `limit` /
 /// `cursor`), with how many records carry it.
 #[utoipa::path(
@@ -495,7 +495,7 @@ async fn create<C: ConnectionTrait>(
     responses(
         (status = 200, description = "One page of tags, by name.", body = crate::pagination::Page<TagView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "A customer account; code `kernel.tags_staff_only`.", body = Problem),
+        (status = 403, description = "An end-user account; code `kernel.tags_staff_only`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -504,12 +504,12 @@ async fn list_tags(
     principal: Principal,
     Query(page): Query<crate::pagination::NaturalOrderPageQuery>,
 ) -> Result<crate::pagination::Page<TagView>, Error> {
-    // Nhãn là ghi chú nội bộ của nhân sự ("VIP", "nghi gian lận"…): tài khoản người mua của cửa hàng
-    // không được đọc (pentest 2026-11).
-    if principal.realm() == Realm::Customer {
+    // Nhãn là ghi chú nội bộ của nhân sự ("VIP", "nghi gian lận"…): tài khoản người dùng cuối của
+    // khách không được đọc (pentest 2026-11).
+    if principal.realm() == Realm::EndUser {
         return Err(Error::forbidden(
             "kernel.tags_staff_only",
-            "Tags are for staff accounts; a customer account cannot list them.",
+            "Tags are for staff accounts; an end-user account cannot list them.",
         ));
     }
     let page = crate::pagination::PageRequest::try_from(page)?;

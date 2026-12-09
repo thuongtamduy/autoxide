@@ -15,7 +15,7 @@ async fn nguoi_mua_khong_doc_duoc_nhan_noi_bo() {
         let app = TestApp::builder(test)
             .user("boss", 1, &["kernel.tags.manage"])
             .user("clerk", 2, &[])
-            .principal("buyer", Principal::customer(Uuid::from_u128(3)))
+            .principal("end_user", Principal::end_user(Uuid::from_u128(3)))
             .build()
             .await
             .unwrap();

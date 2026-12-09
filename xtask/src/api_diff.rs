@@ -153,7 +153,7 @@ fn hint(rule: &str, detail: &str) -> String {
         "tool.parameter_type_changed" | "tool.constraint_tightened" => {
             "Values the old version accepted are now refused. Keep accepting them, or add a new tool."
         }
-        "operation.sign_in_required" | "operation.buyers_removed" => {
+        "operation.sign_in_required" | "operation.end_users_removed" => {
             "Callers that used it without signing in (or as a buyer) now fail. Keep it open to them, or add a new \
              endpoint."
         }

@@ -59,7 +59,7 @@ impl RoleService {
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
     /// nhập (access token, API key): trước đây là hai câu, đọc dòng người dùng rồi mới đọc role.
     /// `None` khi không có người dùng đó ở khách `tenant`. Không kiểm tài khoản có bị
-    /// khoá hay là người mua: bên gọi quyết.
+    /// khoá hay là người dùng cuối: bên gọi quyết.
     pub(crate) async fn user_principal(
         &self,
         tenant: &TenantContext,
@@ -240,7 +240,7 @@ impl RoleService {
         actor: &Principal,
         target: Uuid,
     ) -> Result<(), Error> {
-        // Người mua không quản lý qua đây: `GET /customers`, `PATCH /customers/{id}`.
+        // Người dùng cuối không quản lý qua đây: `GET /end-users`, `PATCH /end-users/{id}`.
         let read = tenant.db().read();
         let staff = read
             .find::<UserRow>()

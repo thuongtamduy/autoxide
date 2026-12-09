@@ -2,14 +2,14 @@
 //! người dùng khác thấy, **không bao giờ làm thay**.
 //!
 //! - Mở phiên `POST /view-as` (step-up): không xem chính mình; nhân viên — người xem phải bao trùm mọi quyền của
-//!   người bị xem (`require_covers`) và không bao giờ xem người giữ `admin` ở nút gốc (chủ khách); người mua — chỉ
-//!   khi người mua đã cấp mã đồng ý 6 chữ số (30 phút, một lần, sai 5 lần thì mã bị thu hồi); nhân sự nền tảng — chỉ
+//!   người bị xem (`require_covers`) và không bao giờ xem người giữ `admin` ở nút gốc (chủ khách); người dùng cuối — chỉ
+//!   khi người dùng cuối đã cấp mã đồng ý 6 chữ số (30 phút, một lần, sai 5 lần thì mã bị thu hồi); nhân sự nền tảng — chỉ
 //!   khi đang vào bằng lần cấp `support` (không `legal_request`).
 //! - Token riêng (JWT như access token, `sub` = người bị xem, `act.sub` = người xem, `vas` = phiên, ≤ 30 phút, không
 //!   gia hạn). Mỗi request đọc dòng phiên theo khoá chính và kiểm lại người xem còn được xem; `Principal` là của
 //!   người bị xem, đánh dấu `viewed_by(người xem)`: kernel từ chối mọi lệnh ghi REST / MCP (`read_only_access`),
 //!   nhật ký request và event ghi người xem là người thật.
-//! - Kết thúc: `DELETE /view-as/current` (người xem), người mua rút phép, hay hết hạn.
+//! - Kết thúc: `DELETE /view-as/current` (người xem), người dùng cuối rút phép, hay hết hạn.
 
 use autoxide_kernel::access::{AccessPath, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
@@ -30,7 +30,7 @@ use crate::token::ViewAsClaim;
 
 /// Một phiên dài tối đa chừng này phút.
 pub(crate) const SESSION_MINUTES: i64 = 30;
-/// Mã đồng ý của người mua sống chừng này phút.
+/// Mã đồng ý của người dùng cuối sống chừng này phút.
 const CONSENT_MINUTES: i64 = 30;
 /// Nhập sai chừng này lần thì mã bị thu hồi.
 const CONSENT_FAILURES: i32 = 5;
@@ -48,18 +48,18 @@ pub(crate) struct ViewAsSessionRow {
     /// Phiên đăng nhập của người xem (ở khách của người xem) mở phiên xem này.
     pub actor_session_id: Uuid,
     pub target_id: Uuid,
-    /// `staff` hay `customer`.
+    /// `staff` hay `end_user`.
     pub target_realm: String,
     /// Lần cấp hỗ trợ nhân sự nền tảng vào bằng.
     pub support_grant_id: Option<Uuid>,
     pub expires_at: Timestamp,
     pub ended_at: Option<Timestamp>,
-    /// `actor`, `target` (người mua rút phép) hay `revoked`.
+    /// `actor`, `target` (người dùng cuối rút phép) hay `revoked`.
     pub ended_by: Option<String>,
     pub created_at: Timestamp,
 }
 
-/// Mã đồng ý của người mua (`auth_view_as_consents`), một dòng mỗi người mua.
+/// Mã đồng ý của người dùng cuối (`auth_view_as_consents`), một dòng mỗi người dùng cuối.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "auth_view_as_consents", scope = tenant)]
 pub(crate) struct ViewAsConsentRow {
@@ -138,11 +138,11 @@ impl ViewAsService {
         }
         let user = self.target_user(tenant, target).await?;
         let mut problems = Vec::new();
-        if user.realm == Realm::Customer {
+        if user.realm == Realm::EndUser {
             if consent_code.is_none_or(|code| code.trim().is_empty()) {
                 return Err(Error::forbidden(
                     "auth.view_as_consent_required",
-                    "Viewing as a customer needs the 6-digit code they made in their account \
+                    "Viewing as an end user needs the 6-digit code they made in their account \
                      (\"Allow support to view my account\"); send it as `consent_code`.",
                 ));
             }
@@ -152,7 +152,7 @@ impl ViewAsService {
                 problems.push(FieldError::new(
                     "consent_code",
                     "invalid",
-                    "is only for viewing as a customer",
+                    "is only for viewing as an end user",
                 ));
             }
         }
@@ -161,7 +161,7 @@ impl ViewAsService {
         }
         let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
-        if let Some(code) = consent_code.filter(|_| user.realm == Realm::Customer) {
+        if let Some(code) = consent_code.filter(|_| user.realm == Realm::EndUser) {
             let hash = consent_hash(target, code.trim());
             let used = transaction
                 .update::<ViewAsConsentRow>()
@@ -174,7 +174,7 @@ impl ViewAsService {
                 .exec()
                 .await?;
             if used != 1 {
-                // Sai: đếm vào mã còn sống của người mua; đủ 5 lần thì mã không dùng được nữa.
+                // Sai: đếm vào mã còn sống của người dùng cuối; đủ 5 lần thì mã không dùng được nữa.
                 // Khoá dòng (`FOR UPDATE`): các lần đoán song song xếp hàng, mỗi lần sai đều được đếm.
                 let current = transaction
                     .find::<ViewAsConsentRow>()
@@ -193,7 +193,7 @@ impl ViewAsService {
                 transaction.commit().await?;
                 return Err(Error::forbidden(
                     "auth.view_as_consent_invalid",
-                    "The consent code is wrong, used or expired. Ask the customer for a new one.",
+                    "The consent code is wrong, used or expired. Ask the end user for a new one.",
                 ));
             }
         }
@@ -347,7 +347,7 @@ impl ViewAsService {
         // bao trùm họ — nâng quyền người bị xem giữa phiên thì phiên dừng.
         let still = match viewer {
             Some(viewer) if viewer.allows(VIEW_AS.name()) => {
-                session.target_realm == realm_name(Realm::Customer)
+                session.target_realm == realm_name(Realm::EndUser)
                     || self.require_viewable_staff(tenant, &viewer, user).await.is_ok()
             }
             _ => false,
@@ -356,8 +356,8 @@ impl ViewAsService {
             return Err(session_ended());
         }
         let target = self.target_user(tenant, user).await.map_err(|_| session_ended())?;
-        let principal = if target.realm == Realm::Customer {
-            Principal::customer(user).in_tenant(tenant.id())
+        let principal = if target.realm == Realm::EndUser {
+            Principal::end_user(user).in_tenant(tenant.id())
         } else {
             let (_, principal) = self
                 .roles
@@ -432,14 +432,14 @@ impl ViewAsService {
         transaction.commit().await
     }
 
-    /// Người mua cấp mã đồng ý (thay mã cũ).
+    /// Người dùng cuối cấp mã đồng ý (thay mã cũ).
     pub(crate) async fn issue_consent(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<Consent, Error> {
-        require_customer(principal)?;
-        // Hai lần cấp cùng lúc: một bên vấp unique index của người mua; thử lại thì thay mã của bên kia.
+        require_end_user(principal)?;
+        // Hai lần cấp cùng lúc: một bên vấp unique index của người dùng cuối; thử lại thì thay mã của bên kia.
         match self.write_consent(tenant, principal).await {
             Err(_) => self.write_consent(tenant, principal).await,
             done => done,
@@ -490,13 +490,13 @@ impl ViewAsService {
         Ok(Consent { code, expires_at })
     }
 
-    /// Người mua rút phép: thu hồi mã chưa dùng và kết thúc phiên đang mở trên tài khoản.
+    /// Người dùng cuối rút phép: thu hồi mã chưa dùng và kết thúc phiên đang mở trên tài khoản.
     pub(crate) async fn revoke_consent(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<(), Error> {
-        require_customer(principal)?;
+        require_end_user(principal)?;
         let user = principal.user_id();
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -523,14 +523,14 @@ async fn holds_admin_at_root(tenant: &TenantContext, user_id: Uuid) -> Result<bo
 }
 
 fn realm_name(realm: Realm) -> &'static str {
-    if realm == Realm::Customer { "customer" } else { "staff" }
+    if realm == Realm::EndUser { "end_user" } else { "staff" }
 }
 
-fn require_customer(principal: &Principal) -> Result<(), Error> {
-    if principal.realm() != Realm::Customer || principal.viewer().is_some() {
+fn require_end_user(principal: &Principal) -> Result<(), Error> {
+    if principal.realm() != Realm::EndUser || principal.viewer().is_some() {
         return Err(Error::forbidden(
-            "auth.view_as_consent_customer_only",
-            "Only a customer allows support to view their own account.",
+            "auth.view_as_consent_end_user_only",
+            "Only an end user allows support to view their own account.",
         ));
     }
     Ok(())

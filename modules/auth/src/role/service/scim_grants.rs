@@ -38,7 +38,7 @@ pub(crate) fn scim_link_changed() -> Error {
 impl RoleService {
     /// Đặt membership do SCIM cấp của người `user_id` thành đúng `wanted` (nút, role). Trả `true`
     /// khi có thay đổi. Giữ hạn mức số nhân sự của gói như mọi lần gán role; không gỡ được admin
-    /// cuối cùng (`auth.last_admin`). Tài khoản không có (vừa bị xoá) hay là người mua: bỏ qua.
+    /// cuối cùng (`auth.last_admin`). Tài khoản không có (vừa bị xoá) hay là người dùng cuối: bỏ qua.
     ///
     /// `authority`: người chịu trách nhiệm cho lần đổi này — người tạo token SCIM (tính lúc dùng
     /// token) hay người đổi luật ánh xạ. Chỉ thêm / gỡ (nút, role) mà `authority` cấp được

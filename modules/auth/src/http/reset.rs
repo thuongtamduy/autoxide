@@ -26,7 +26,7 @@ pub(crate) struct ResetRequest {
     #[validate(length(min = 1, max = 254))]
     #[schema(example = "ada@example.com")]
     email: String,
-    /// `staff` (default) or `customer`: a customer account of this tenant's shop is separate
+    /// `staff` (default) or `end_user`: an end-user account of this tenant is separate
     /// from a staff account with the same email.
     #[serde(default)]
     realm: autoxide_kernel::access::Realm,

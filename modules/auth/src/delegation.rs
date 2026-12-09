@@ -312,14 +312,14 @@ impl DelegationService {
 
     /// Người `principal` (đã xác thực ở khách nhà) vào khách `target` bằng uỷ quyền: quyền là
     /// permission của các role được uỷ quyền, gắn ở nút của uỷ quyền trong `target`. Không có uỷ
-    /// quyền nào còn hiệu lực: `None`. API key và người mua không vào bằng uỷ quyền.
+    /// quyền nào còn hiệu lực: `None`. API key và người dùng cuối không vào bằng uỷ quyền.
     pub(crate) async fn enter(
         &self,
         principal: &Principal,
         target: &TenantContext,
         facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Option<Principal>, Error> {
-        if principal.realm() == Realm::Customer
+        if principal.realm() == Realm::EndUser
             || !principal.is_session()
             || principal.operator_from().is_some()
         {

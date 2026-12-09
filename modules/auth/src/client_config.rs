@@ -20,7 +20,7 @@ struct AuthClientConfig {
     passkeys: bool,
     /// The domain passkeys belong to for this tenant (the WebAuthn relying party id); empty when
     /// passkeys are off. A page on another domain cannot use them.
-    #[schema(example = "shop.example")]
+    #[schema(example = "app.example")]
     passkey_rp_id: String,
     /// `true` when people can create their own staff account in this tenant (its setting
     /// `auth.staff_registration`, otherwise `AUTOXIDE_AUTH_SELF_REGISTRATION`): show "create an

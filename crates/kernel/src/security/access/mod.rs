@@ -84,7 +84,7 @@ pub struct Principal {
     tenant: TenantId,
     /// The platform tenant of staff entering another tenant through the `Autoxide-Tenant` header.
     operator_from: Option<TenantId>,
-    /// Staff or buyer (step 34).
+    /// Staff or end user (step 34).
     realm: Realm,
     /// Fence of a node-bound API key: all permissions take effect only within this branch.
     fence: Option<OrgId>,
@@ -328,14 +328,14 @@ impl Principal {
         }
     }
 
-    /// The buyer `user_id` (step 34): can sign in, has no permissions.
-    pub fn customer(user_id: Uuid) -> Self {
+    /// The end user `user_id` (step 34): can sign in, has no permissions.
+    pub fn end_user(user_id: Uuid) -> Self {
         let mut principal = Principal::with(user_id, Grants::Only(Arc::default()));
-        principal.realm = Realm::Customer;
+        principal.realm = Realm::EndUser;
         principal
     }
 
-    /// Staff or buyer.
+    /// Staff or end user.
     pub fn realm(&self) -> Realm {
         self.realm
     }

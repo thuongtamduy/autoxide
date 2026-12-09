@@ -109,9 +109,9 @@ impl Authenticator for RequestAuthenticator {
         if !live {
             return Err(crate::token::session_ended());
         }
-        // Người mua: chỉ là tài khoản của khách, không permission nào.
-        if user.realm == autoxide_kernel::access::Realm::Customer {
-            return Ok(Principal::customer(user.id).in_tenant(tenant.id()));
+        // Người dùng cuối: chỉ là tài khoản của khách, không permission nào.
+        if user.realm == autoxide_kernel::access::Realm::EndUser {
+            return Ok(Principal::end_user(user.id).in_tenant(tenant.id()));
         }
         let principal = self
             .step_up
@@ -161,7 +161,7 @@ impl Authenticator for RequestAuthenticator {
         true
     }
 
-    // Người dùng bị khoá, người mua (không permission) hay không có: `None`.
+    // Người dùng bị khoá, người dùng cuối (không permission) hay không có: `None`.
     async fn principal_of(
         &self,
         tenant: &TenantContext,
@@ -232,7 +232,7 @@ impl RequestAuthenticator {
         // Bản vừa commit: tài khoản bị khoá hay hạ quyền ngay trước lần chạy phải có hiệu lực ở chính lần chạy đó.
         let found = self.roles.latest_user_principal(tenant, user_id, facts).await?;
         let principal = found.and_then(|(user, principal)| {
-            (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
+            (user.is_active() && user.realm != autoxide_kernel::access::Realm::EndUser)
                 .then_some(principal)
         });
         match principal {

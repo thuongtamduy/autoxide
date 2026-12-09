@@ -14,7 +14,7 @@ pub(crate) const TENANT_RP_ID: autoxide_kernel::tenancy::TenantSetting =
         "auth.passkey_rp_id",
         "Domain this tenant's passkeys belong to (the WebAuthn relying party id), instead of the \
          server's AUTOXIDE_AUTH_PASSKEY_RP_ID: one of this tenant's verified domains, e.g. \
-         `shop.example`; passkeys then work on `https://shop.example` only. Checked when set and \
+         `app.example`; passkeys then work on `https://app.example` only. Checked when set and \
          at every use: if the domain stops being verified for this tenant (or moves to another \
          tenant), the server's passkey setting applies again and passkeys registered on the \
          domain stop working. Changing it makes the tenant's registered passkeys unusable.",

@@ -131,7 +131,7 @@ pub(crate) struct ActivateRequest {
     /// The unit of that eligible membership.
     org_id: Uuid,
     /// Why you need it now, 10 to 500 characters (kept for audit).
-    #[schema(example = "Refund the customer of ticket 4812")]
+    #[schema(example = "Unlock the account of ticket 4812")]
     reason: String,
     /// For how long, at most the role's `max_minutes`.
     #[schema(example = 30)]

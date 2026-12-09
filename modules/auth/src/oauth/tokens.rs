@@ -388,7 +388,7 @@ impl OAuthService {
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
-        if user.realm == autoxide_kernel::access::Realm::Customer {
+        if user.realm == autoxide_kernel::access::Realm::EndUser {
             return Err(invalid());
         }
         let principal = principal

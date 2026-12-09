@@ -1,4 +1,4 @@
-//! Tài khoản người mua của khách: xem, đổi tên, khoá / mở. Không có role, không permission;
+//! Tài khoản người dùng cuối của khách: xem, đổi tên, khoá / mở. Không có role, không permission;
 //! nhân sự quản lý qua `/users`.
 
 use autoxide_kernel::time::Timestamp;
@@ -21,19 +21,19 @@ use uuid::Uuid;
 use super::HttpState;
 use super::users::UserStatusFilter;
 use crate::api::User;
-use crate::permissions::{CUSTOMERS_MANAGE, CUSTOMERS_READ};
+use crate::permissions::{END_USERS_MANAGE, END_USERS_READ};
 use crate::user::{UserChanges, UserStatus};
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![list_customers, get_customer, update_customer]
+    routes![list_end_users, get_end_user, update_end_user]
 }
 
-/// A customer account of the tenant's shop.
+/// An end-user account of the tenant.
 #[derive(Debug, Serialize, Deserialize, Schema)]
-pub(crate) struct CustomerResponse {
+pub(crate) struct EndUserResponse {
     id: Uuid,
     /// Masked (`b•••@example.com`) without `auth.read_personal`.
-    #[schema(example = "buyer@example.com", extensions(("x-data-class" = json!("personal"))))]
+    #[schema(example = "ann@example.com", extensions(("x-data-class" = json!("personal"))))]
     email: String,
     #[schema(example = "Nguyen Van A")]
     name: String,
@@ -45,10 +45,10 @@ pub(crate) struct CustomerResponse {
     updated_at: Timestamp,
 }
 
-impl CustomerResponse {
-    // Email người mua là dữ liệu cá nhân của khách cuối (bước 54 P8): che khi thiếu `auth.read_personal`.
+impl EndUserResponse {
+    // Email người dùng cuối là dữ liệu cá nhân của khách cuối (bước 54 P8): che khi thiếu `auth.read_personal`.
     fn shown(principal: &Principal, personal: bool, user: User) -> Self {
-        CustomerResponse {
+        EndUserResponse {
             id: user.id,
             email: super::users::email_for(principal, personal, user.id, user.email),
             name: user.name,
@@ -60,11 +60,11 @@ impl CustomerResponse {
     }
 }
 
-/// Filters for the customer list.
+/// Filters for the end-user list.
 #[derive(Debug, Deserialize, Validate, Params)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct CustomerQuery {
-    /// Only customers whose email or name contains this text, without regard to case or accents.
+pub(crate) struct EndUserQuery {
+    /// Only end users whose email or name contains this text, without regard to case or accents.
     #[validate(length(max = 200))]
     q: Option<String>,
     /// Only `active` or only `disabled` accounts.
@@ -72,119 +72,119 @@ pub(crate) struct CustomerQuery {
     status: Option<UserStatusFilter>,
 }
 
-/// Changes to a customer account. Omitted fields stay as they are.
+/// Changes to an end-user account. Omitted fields stay as they are.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct UpdateCustomerRequest {
+pub(crate) struct UpdateEndUserRequest {
     /// New display name, 1 to 200 characters.
     name: Option<String>,
     /// `true` disables the account and signs it out everywhere; `false` enables it.
     disabled: Option<bool>,
 }
 
-/// List or search the customer accounts of the shop.
+/// List or search the end-user accounts of the tenant.
 ///
-/// Requires `auth.customers.read`. Newest first unless `order=asc`.
+/// Requires `auth.end_users.read`. Newest first unless `order=asc`.
 #[endpoint(
     get,
-    path = "/customers",
-    permission = "auth.customers.read",
-    operation_id = "list_customers",
-    params(CustomerQuery, PageQuery),
+    path = "/end-users",
+    permission = "auth.end_users.read",
+    operation_id = "list_end_users",
+    params(EndUserQuery, PageQuery),
     responses(
-        (status = 200, description = "One page of customer accounts.", body = Page<CustomerResponse>),
+        (status = 200, description = "One page of end-user accounts.", body = Page<EndUserResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.customers.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.read`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A parameter is invalid; see `errors`.", body = Problem),
     )
 )]
-async fn list_customers(
+async fn list_end_users(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
-    Query(filter): Query<CustomerQuery>,
+    Query(filter): Query<EndUserQuery>,
     Query(query): Query<PageQuery>,
-) -> Result<Page<CustomerResponse>, Error> {
-    principal.require(&CUSTOMERS_READ)?;
+) -> Result<Page<EndUserResponse>, Error> {
+    principal.require(&END_USERS_READ)?;
     filter.check()?;
     // `q` khớp cả email: tìm theo chữ đòi `auth.read_personal`.
     super::users::require_search(&principal, filter.q.as_deref())?;
     let page = PageRequest::try_from(query)?;
     let status = filter.status.map(UserStatus::from);
     let found =
-        state.users.list_in(&tenant, Realm::Customer, filter.q.as_deref(), status, &page).await?;
+        state.users.list_in(&tenant, Realm::EndUser, filter.q.as_deref(), status, &page).await?;
     let personal = super::users::sees_personal(&principal)?;
-    Ok(found.map(|user| CustomerResponse::shown(&principal, personal, user)))
+    Ok(found.map(|user| EndUserResponse::shown(&principal, personal, user)))
 }
 
-async fn customer(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result<User, Error> {
+async fn end_user(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result<User, Error> {
     state
         .users
         .get(tenant, id)
         .await?
-        .filter(|user| user.realm == Realm::Customer)
-        .ok_or_else(|| customer_not_found(id))
+        .filter(|user| user.realm == Realm::EndUser)
+        .ok_or_else(|| end_user_not_found(id))
 }
 
-/// Get a customer account.
+/// Get an end-user account.
 ///
-/// Requires `auth.customers.read`.
+/// Requires `auth.end_users.read`.
 #[endpoint(
     get,
-    path = "/customers/{id}",
-    permission = "auth.customers.read",
-    operation_id = "get_customer",
-    params(("id" = Uuid, Path, description = "Id of the customer account.")),
+    path = "/end-users/{id}",
+    permission = "auth.end_users.read",
+    operation_id = "get_end_user",
+    params(("id" = Uuid, Path, description = "Id of the end-user account.")),
     responses(
-        (status = 200, description = "The account.", body = Data<CustomerResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
+        (status = 200, description = "The account.", body = Data<EndUserResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.customers.read`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No customer account has this id; code `auth.customer_not_found`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.read`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`.", body = Problem),
     )
 )]
-async fn get_customer(
+async fn get_end_user(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Masked<Tagged<CustomerResponse>>, Error> {
-    principal.require(&CUSTOMERS_READ)?;
-    let user = customer(&state, &tenant, id).await?;
+) -> Result<Masked<Tagged<EndUserResponse>>, Error> {
+    principal.require(&END_USERS_READ)?;
+    let user = end_user(&state, &tenant, id).await?;
     let masked = super::users::masked_for(&principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
-    let data = CustomerResponse::shown(&principal, personal, user);
+    let data = EndUserResponse::shown(&principal, personal, user);
     Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
 }
 
-/// Rename, disable or enable a customer account.
+/// Rename, disable or enable an end-user account.
 ///
-/// Requires `auth.customers.manage`. Disabling signs the customer out everywhere.
+/// Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
 #[endpoint(
     patch,
-    path = "/customers/{id}",
-    permission = "auth.customers.manage",
-    operation_id = "update_customer",
-    params(("id" = Uuid, Path, description = "Id of the customer account.")),
-    request_body = UpdateCustomerRequest,
+    path = "/end-users/{id}",
+    permission = "auth.end_users.manage",
+    operation_id = "update_end_user",
+    params(("id" = Uuid, Path, description = "Id of the end-user account.")),
+    request_body = UpdateEndUserRequest,
     responses(
-        (status = 200, description = "The account after the change.", body = Data<CustomerResponse>, headers(("ETag" = String, description = "New version of the record."))),
+        (status = 200, description = "The account after the change.", body = Data<EndUserResponse>, headers(("ETag" = String, description = "New version of the record."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.customers.manage`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No customer account has this id; code `auth.customer_not_found`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.manage`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
-async fn update_customer(
+async fn update_end_user(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-    ValidJson(input): ValidJson<UpdateCustomerRequest>,
-) -> Result<Masked<Tagged<CustomerResponse>>, Error> {
-    principal.require(&CUSTOMERS_MANAGE)?;
-    customer(&state, &tenant, id).await?;
+    ValidJson(input): ValidJson<UpdateEndUserRequest>,
+) -> Result<Masked<Tagged<EndUserResponse>>, Error> {
+    principal.require(&END_USERS_MANAGE)?;
+    end_user(&state, &tenant, id).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
     // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
     super::users::masked_for(&principal, id)?;
@@ -194,12 +194,12 @@ async fn update_customer(
         .await?;
     let masked = super::users::masked_for(&principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
-    let data = CustomerResponse::shown(&principal, personal, user);
+    let data = EndUserResponse::shown(&principal, personal, user);
     Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
 }
 
-fn customer_not_found(id: Uuid) -> Error {
-    Error::not_found("auth.customer_not_found", "There is no customer account `{id}`.")
+fn end_user_not_found(id: Uuid) -> Error {
+    Error::not_found("auth.end_user_not_found", "There is no end-user account `{id}`.")
         .with_param("id", id)
 }
 
@@ -217,10 +217,10 @@ mod tests {
     use crate::http::test_support::{PASSWORD, app, bearer, call};
     use crate::user::NewUser;
 
-    fn buyer(email: &str) -> NewUser {
+    fn end_user(email: &str) -> NewUser {
         NewUser {
             email: email.to_owned(),
-            name: "Buyer".to_owned(),
+            name: "Ann".to_owned(),
             password: Some(PASSWORD.to_owned()),
         }
     }
@@ -239,18 +239,24 @@ mod tests {
                 services.database.clone(),
             );
             let users = &services.users;
-            let in_a =
-                users.create_customer(&a, Actor::system(), buyer("ann@example.com")).await.unwrap();
-            let in_b =
-                users.create_customer(&b, Actor::system(), buyer("ANN@example.com")).await.unwrap();
+            let in_a = users
+                .create_end_user(&a, Actor::system(), end_user("ann@example.com"))
+                .await
+                .unwrap();
+            let in_b = users
+                .create_end_user(&b, Actor::system(), end_user("ANN@example.com"))
+                .await
+                .unwrap();
             assert_ne!(in_a.id, in_b.id);
-            // Cùng khách: nhân sự và người mua cùng email là hai tài khoản; người mua thứ hai thì không.
-            let staff = users.create(&a, Actor::system(), buyer("ann@example.com")).await.unwrap();
-            assert_eq!((staff.realm, in_a.realm), (Realm::Staff, Realm::Customer));
-            let again = users.create_customer(&a, Actor::system(), buyer("ann@example.com")).await;
+            // Cùng khách: nhân sự và người dùng cuối cùng email là hai tài khoản; người dùng cuối thứ hai thì không.
+            let staff =
+                users.create(&a, Actor::system(), end_user("ann@example.com")).await.unwrap();
+            assert_eq!((staff.realm, in_a.realm), (Realm::Staff, Realm::EndUser));
+            let again =
+                users.create_end_user(&a, Actor::system(), end_user("ann@example.com")).await;
             assert_eq!(again.unwrap_err().code(), "auth.email_taken");
             let found =
-                users.find_by_email_in(&b, Realm::Customer, "ann@example.com").await.unwrap();
+                users.find_by_email_in(&b, Realm::EndUser, "ann@example.com").await.unwrap();
             assert_eq!(found.map(|user| user.id), Some(in_b.id));
             assert_eq!(
                 users.find_by_email(&b, "ann@example.com").await.unwrap(),
@@ -267,8 +273,8 @@ mod tests {
         TestDatabase::run(async |test| {
             let (app, services) = app(test).await;
             let tenant = services.tenant.clone();
-            // Đăng ký người mua mở mặc định, kể cả khi máy chủ tắt tự đăng ký của nhân sự.
-            let body = json!({"email": "ann@example.com", "name": "Ann", "password": PASSWORD, "realm": "customer"});
+            // Đăng ký người dùng cuối mở mặc định, kể cả khi máy chủ tắt tự đăng ký của nhân sự.
+            let body = json!({"email": "ann@example.com", "name": "Ann", "password": PASSWORD, "realm": "end_user"});
             let (status, _, accepted) =
                 call(&app, "POST", "/registrations", None, Some(body)).await;
             assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
@@ -280,7 +286,7 @@ mod tests {
             let wrong = json!({"email": "ann@example.com", "password": PASSWORD});
             let (status, _, _) = call(&app, "POST", "/login", None, Some(wrong)).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
-            let login = json!({"email": "ann@example.com", "password": PASSWORD, "realm": "customer"});
+            let login = json!({"email": "ann@example.com", "password": PASSWORD, "realm": "end_user"});
             let (status, _, tokens) = call(&app, "POST", "/login", None, Some(login)).await;
             assert_eq!(status, StatusCode::OK, "{tokens}");
             let ann = format!("Bearer {}", tokens["data"]["access_token"].as_str().unwrap());
@@ -289,8 +295,8 @@ mod tests {
             let (status, _, _) = call(&app, "GET", "/users", Some(&ann), None).await;
             assert_eq!(status, StatusCode::FORBIDDEN);
 
-            // Không gán role được cho người mua; nhân sự quản lý người mua qua `/customers`.
-            let found = services.users.find_by_email_in(&tenant, Realm::Customer, "ann@example.com");
+            // Không gán role được cho người dùng cuối; nhân sự quản lý người dùng cuối qua `/end-users`.
+            let found = services.users.find_by_email_in(&tenant, Realm::EndUser, "ann@example.com");
             let ann_id = found.await.unwrap().unwrap().id.to_string();
             let admin_id = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
             let write = tenant.db().begin_write().await.unwrap();
@@ -303,19 +309,19 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
             let (status, _, _) = call(&app, "GET", &format!("/users/{ann_id}"), Some(&ada), None).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
-            let (_, _, listed) = call(&app, "GET", "/customers?q=ann", Some(&ada), None).await;
+            let (_, _, listed) = call(&app, "GET", "/end-users?q=ann", Some(&ada), None).await;
             assert_eq!(listed["data"][0]["id"], ann_id.as_str(), "{listed}");
             let (_, _, users) = call(&app, "GET", "/users", Some(&ada), None).await;
             assert!(users["data"].as_array().unwrap().iter().all(|user| user["id"] != ann_id.as_str()));
-            let path = format!("/customers/{ann_id}");
+            let path = format!("/end-users/{ann_id}");
             let (status, _, disabled) =
                 call(&app, "PATCH", &path, Some(&ada), Some(json!({"disabled": true}))).await;
             assert_eq!(status, StatusCode::OK, "{disabled}");
             let (status, _, _) = call(&app, "GET", "/me", Some(&ann), None).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "khoá: đăng xuất mọi nơi");
-            let staff_path = format!("/customers/{admin_id}");
+            let staff_path = format!("/end-users/{admin_id}");
             let (status, _, _) = call(&app, "GET", &staff_path, Some(&ada), None).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "nhân sự không phải người mua");
+            assert_eq!(status, StatusCode::NOT_FOUND, "nhân sự không phải người dùng cuối");
         })
         .await
         .unwrap();
