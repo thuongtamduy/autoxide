@@ -275,16 +275,75 @@ not handle yet. Until they are done, the deployer covers them:
   birth date, age check or guardian consent: a service aimed at children must collect and keep the guardian's
   consent itself. Planned after 1.0: a per-tenant setting, self-declared age at sign-up and consent given on
   someone's behalf in the consent ledger.
-- **Data sent abroad by providers.** The AI providers of module `ai`, mail, SMS and file storage may process
-  personal data outside Vietnam; they are not added to the processing register by themselves. Add each provider
-  as a recipient (name, country) of the purposes that use it (`POST /purposes`, `PATCH /purposes/{key}`), and
-  prepare the impact assessment for transfers abroad within 60 days of the first transfer (Law 91/2025/QH15
-  Article 20; Decree 356/2025/ND-CP Article 18, Form 09). The exemption for small businesses, start-ups and
-  household businesses (Law Article 38, Decree Article 41) covers the processing impact assessment, its updates
-  and the data protection staff, **not** this transfer assessment, and does not apply to anyone processing
-  sensitive data or the data of 100,000 people or more (secondary sources read by AI on 2026-12-04 — check
-  the original). Planned after 1.0: modules declare their processors (`Module::processors`) and
-  `autoxide doctor` warns about recipients abroad.
+- **Data sent abroad by providers.** Sending personal data collected in Vietnam to a party abroad — storage on a
+  foreign provider's cloud, a company abroad, a platform abroad that processes it — is a cross-border transfer (Law
+  91/2025/QH15 Article 20; Decree 356/2025/ND-CP Article 17; read by AI on 2026-12-08, see
+  `docs/legal/g22-children-and-transfer.md`). The tenant prepares the impact assessment (Form 09, the transfer
+  contract, its policies) and sends it with Form 01a to the personal data protection agency of the Ministry of
+  Public Security within 60 days of the first transfer, once for its whole operation; it updates it with Form 03a
+  every six months when a purpose or a processor is added or changes, within 10 days on a reorganisation or a change
+  of business line (Decree 356 Articles 18 and 20, amended by Decree 392/2026/ND-CP from 15 November 2026: the
+  answer comes within 11 working days). Small businesses, start-ups and household businesses must still file the first time
+  (Law Article 38 and Decree Article 41 cover only the processing impact assessment, the updates and the data
+  protection staff). For the six-monthly update (Law Article 22), the rules differ by size. Household businesses
+  and micro businesses do not have to update. Small businesses and start-ups may choose not to, until
+  31 December 2030 (Law Article 38 clauses 2–3). Neither exemption applies to a business that sells data processing
+  services or processes sensitive data itself, whatever the number of people; the Law also excludes processing
+  "a large number" of people, which Decree Article 41 sets at 100,000 people or more, counted over all the data
+  processed so far. The server cannot know a tenant's size, so the doctor reminds every tenant of the update date
+  and says so; a tenant that is exempt can ignore that reminder (read by AI on 2026-12-09 from the text of the Law
+  and of the Decree). Exceptions: state agencies, an organisation's own staff data on a cloud service, a
+  person sending their own data (Law Article 20.6); the press, transfers made public by law, emergencies, managing
+  staff across borders, and data given to sign contracts or carry out cross-border shipping, logistics, money
+  transfer, payment, hotel, visa or scholarship procedures (Decree Article 17.3).
+  - **The register of processors.** Every module that sends personal data out declares it for each tenant: the AI
+    provider (`ai`), the mail server (`mail`, the tenant's own SMTP server when set), the file store the tenant's files
+    really go to (`files`: the placement's own store when it has one, else the shared one; named by provider and
+    region, e.g. `Amazon S3 (us-east-1)`; a store on the server's disk is no recipient; Amazon S3 counts as `US`,
+    another S3-compatible service takes the country set with `AUTOXIDE_FILES_S3_COUNTRY` or
+    `autoxide placement storage --s3-country`, else unknown),
+    carriers with an active account (`shipping`), the SePay e-invoice account (`einvoice_sepay`), webhook endpoints
+    (`webhooks`) and tracking tags (`compliance`). `GET /api/v1/compliance/processors` lists them with their country
+    and `abroad`; a country that is not known counts as abroad. Set the country where the server cannot know it:
+    `AUTOXIDE_AI_COUNTRY`, `AUTOXIDE_EMBEDDING_COUNTRY` (Anthropic, OpenAI, Gemini, OpenRouter and Voyage AI are
+    known: `US`), `AUTOXIDE_MAIL_SMTP_COUNTRY`, the tenant setting `mail.connection.smtp.country`,
+    `AUTOXIDE_FILES_S3_COUNTRY` (Amazon S3 counts as `US`: the provider is a US company). The tenant can declare a
+    country, an exception or the first transfer per processor with `PUT /api/v1/compliance/processors/{key}`, and
+    answers for it; overriding a country the module knows needs a `note` saying why. A declaration is tied to the
+    party and country the module named when it was made: when the module names another one (another AI provider,
+    mail server, webhook address or file store), the declaration stops applying (`declaration_stale`,
+    `stale_reason = processor_changed`) and `autoxide doctor` asks to declare again; an exception the legal rule in
+    force no longer lists stops applying too (`exemption_not_allowed`). Not yet in the register: SMS (phone codes go
+    through `auth`), payment gateways (MoMo, SePay payments) — add them as recipients of their purposes. The
+    operator's own services (an OpenTelemetry collector set with `OTEL_EXPORTER_OTLP_ENDPOINT`, log shipping,
+    backups) are processors of the operator, not of a tenant: the operator lists them in its own register.
+  - **Filing.** `GET /api/v1/compliance/transfer-assessment` drafts what the server knows of Form 09 (kinds of
+    transfer and data, groups of people, recipients abroad, when the filing is due). Record each submission with
+    `POST /api/v1/compliance/transfer-filings`; a processor counts as filed until it changes (the first snapshot is
+    not a change). A daily snapshot keeps when each processor was first seen, when it last changed and when it first
+    went abroad. First seen is **not** the first transfer: a processor whose module had not declared anything at an
+    earlier snapshot of the tenant (the tenant's first snapshot, an upgraded server, a module that starts declaring
+    after an upgrade) may have received data long before, so it is marked `first_transfer_unknown` — the filing may
+    already be overdue, and any earlier filing that names it counts. A processor configured later counts from when it
+    was first seen (a filing older than that does not cover it). Declare `first_transfer_at` when you know it: the due
+    date then counts from it, or from when the snapshot first saw the processor abroad if that is earlier. A
+    `first_transfer_at` later than that needs a `note` saying why. It keeps `first_transfer_unknown` and sets
+    `first_transfer_late`, and the doctor names it. Without a declaration, the due date counts from when the
+    processor first went abroad, or was first seen. When it first went abroad
+    is set once and never moves: declaring a country for a while and then removing the declaration neither resets
+    the due date nor clears `first_transfer_unknown` (only `first_transfer_at` does). A processor that stops after it
+    went abroad stays in the list with `removed_at` until a filing names it: the duty to file does not end when the
+    data stops flowing. The same recipient under a new key of the same module (same name and country, e.g. a webhook
+    endpoint deleted and created again) keeps the old dates, and a filing that names any earlier key of it still counts. Before the first snapshot there
+    is no due date. Splitting a tenant leaves the register with the source; the new tenant builds its own (every
+    processor there starts as `first_transfer_unknown`). Merging joins the registers by processor: the earlier first
+    sighting wins, and the merged tenant's declarations are kept (where both declared one, the receiving tenant's
+    stays and the other is written into its note).
+    `autoxide doctor` (`compliance.cross_border`) warns about recipients abroad with no filing after their last
+    change (with the due date, or that the first transfer is unknown), declarations that no longer apply and
+    countries the tenant declared against the module's; each tenant's line uses that tenant's legal rule
+    `privacy.cross_border` (numbers, form names), and it always reminds that the operator's own services are not in
+    any tenant's register.
 
 ### Data residency
 

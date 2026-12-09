@@ -577,6 +577,63 @@ mod tests {
     /// nằm ở nơi lưu riêng, không ở nơi lưu chung; đọc lại được. Job dọn mồ côi quét cả nơi lưu riêng
     /// và ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót ở nơi lưu chung để nguyên).
     #[tokio::test]
+    async fn so_ben_xu_ly_theo_noi_luu_that_cua_khach() {
+        use autoxide_kernel::privacy::DataProcessors as _;
+        use autoxide_kernel::unstable::storage::{S3Location, Storage, StorageLocation};
+        TestDatabase::run(async |test| {
+            let root = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+            let app = TestApp::builder(test)
+                .setting("AUTOXIDE_FILES_DIR", root.join("shared").to_str().unwrap())
+                .tenant("a")
+                .tenant_dedicated("b")
+                .module(crate::module())
+                .build()
+                .await
+                .unwrap();
+            let shared = app.api::<dyn Storage>().unwrap();
+            let processors = crate::processors::FileProcessors::new(shared);
+            let of = async |slug: &str| {
+                let tenant = app.tenant(slug).await.unwrap();
+                processors
+                    .processors(&tenant)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|item| (item.name, item.country))
+                    .collect::<Vec<_>>()
+            };
+            // Kho chung trên ổ đĩa của máy chủ: không có bên nhận.
+            assert!(of("a").await.is_empty());
+            // Placement của `b` lưu ở Amazon S3 (dù placement đặt ở đâu): bên nhận là Amazon S3, nước Mỹ.
+            let amazon = StorageLocation::S3(S3Location::new("acme-files", "us-east-1"));
+            app.set_placement_storage("b", Some(amazon), true).await.unwrap();
+            assert_eq!(
+                of("b").await,
+                [("Amazon S3 (us-east-1)".to_owned(), Some("US".to_owned()))]
+            );
+            assert!(of("a").await.is_empty(), "the shared store is unchanged");
+            // Đổi sang dịch vụ S3-compatible trong nước: bên nhận khác (tên, vùng, nước) — khai báo cũ hết hiệu lực.
+            let local_cloud = StorageLocation::S3(
+                S3Location::new("acme-files", "hn-1")
+                    .endpoint(Some("https://key:pw@s3.cloud.example.vn".to_owned()))
+                    .country(Some("VN".to_owned())),
+            );
+            app.set_placement_storage("b", Some(local_cloud), true).await.unwrap();
+            assert_eq!(
+                of("b").await,
+                [("s3.cloud.example.vn (hn-1)".to_owned(), Some("VN".to_owned()))]
+            );
+            // Ổ đĩa riêng của placement: không có bên nhận.
+            let disk =
+                StorageLocation::Local { dir: root.join("own").to_str().unwrap().to_owned() };
+            app.set_placement_storage("b", Some(disk), true).await.unwrap();
+            assert!(of("b").await.is_empty());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn placement_co_noi_luu_rieng() {
         TestDatabase::run(async |test| {
             let root = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));

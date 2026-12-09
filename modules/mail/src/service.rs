@@ -79,6 +79,26 @@ pub(crate) const TENANT_SMTP_URL: TenantSetting = TenantSetting::new(
 .group(CONNECTION_GROUP)
 .checked(check_smtp_url);
 
+/// Nước của máy chủ SMTP riêng của khách (sổ bên xử lý dữ liệu, G22 mục 5).
+pub(crate) const TENANT_SMTP_COUNTRY: TenantSetting = TenantSetting::new(
+    "mail.connection.smtp.country",
+    "Country (ISO 3166-1 alpha-2, like `VN`) of the company that runs this tenant's own SMTP server \
+     (`mail.connection.smtp.url`), or of its servers when they are in another country; shown in the register of \
+     data processors and transfers abroad.",
+)
+.group(CONNECTION_GROUP)
+.checked(check_country);
+
+fn check_country(raw: &str) -> Result<(), FieldError> {
+    autoxide_kernel::unstable::tenancy::parse_country(raw, "value").map(|_| ()).map_err(|_| {
+        FieldError::new(
+            "value",
+            "invalid",
+            "must be a two-letter ISO 3166-1 country code, like `VN`",
+        )
+    })
+}
+
 /// `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS` cho bộ kiểm LÚC LƯU: bộ kiểm cấu hình của khách là con trỏ
 /// hàm (không mang trạng thái) nên đọc cờ ở đây, đặt lúc module khởi động. Chỉ bật, không tắt lại
 /// (một process chạy một module `mail`; test chạy song song không giẫm nhau). Lúc KẾT NỐI dùng cờ

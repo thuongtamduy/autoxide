@@ -18188,6 +18188,150 @@
             ],
             "type": "object"
           },
+          "ComplianceProcessor": {
+            "description": "A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.",
+            "properties": {
+              "abroad": {
+                "description": "Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.",
+                "type": "boolean"
+              },
+              "country": {
+                "description": "The country used: `declared_country`, else `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "description": "Kinds of personal data it receives, e.g. `email`, `free_text`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "declaration_stale": {
+                "description": "Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.",
+                "type": "boolean"
+              },
+              "declared_country": {
+                "description": "Country the tenant declared; replaces `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exemption": {
+                "description": "The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filed": {
+                "description": "Whether a recorded filing names it, made after its last change.",
+                "type": "boolean"
+              },
+              "filing_due_at": {
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first\ndaily snapshot when the tenant declared no first transfer.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_seen_at": {
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_at": {
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it or from when the register\nfirst saw the party abroad, whichever is earlier.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_late": {
+                "description": "Whether the declared first transfer is later than when the register first saw the party abroad: it does not\nexplain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.",
+                "type": "boolean"
+              },
+              "first_transfer_unknown": {
+                "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "`<module>.<name>`, e.g. `ai.text`.",
+                "type": "string"
+              },
+              "module_country": {
+                "description": "Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Who receives the data, e.g. `api.anthropic.com`.",
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose": {
+                "description": "What the data is sent for, as the module states it; `null`: not stated.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_at": {
+                "description": "When the modules stopped sending data to it; set only for a party that stopped after data went abroad without\na filing naming it — the duty to file stays.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
+                "type": "string"
+              },
+              "stale_reason": {
+                "description": "`processor_changed` (the module now names another party or country than when the tenant declared: nothing\nof the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared\nexception: the exception does not apply); `null` when the declaration applies or there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects": {
+                "description": "Whose data, e.g. `customers`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "service",
+              "data",
+              "subjects",
+              "abroad",
+              "declaration_stale",
+              "first_transfer_late",
+              "first_transfer_unknown",
+              "filed"
+            ],
+            "type": "object"
+          },
           "CompliancePurpose": {
             "description": "A processing purpose, with its legal basis.",
             "properties": {
@@ -18381,6 +18525,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "processors": {
+                "description": "Parties that receive the tenant's personal data (`GET /api/v1/compliance/processors`).",
+                "items": {
+                  "$ref": "#/$defs/ComplianceProcessor"
+                },
+                "type": "array"
+              },
               "purposes": {
                 "items": {
                   "$ref": "#/$defs/CompliancePurpose"
@@ -18402,6 +18553,7 @@
               "purposes",
               "retention",
               "residency",
+              "processors",
               "generated_at",
               "disclaimer"
             ],
@@ -18418,6 +18570,261 @@
       ],
       "stability": "official",
       "title": "Processing register"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "The parties that receive the tenant's personal data (AI provider, mail server, file storage, carriers, webhook endpoints, tracking tags), their country, whether it is a transfer abroad and when the impact assessment naming them is due; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One page of a list in its natural order (kind, key…): the same as the `limit`, `cursor`, `order`\nand `count` query parameters of the REST endpoint.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (the default, A→Z) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "compliance.processors",
+      "output_schema": {
+        "$defs": {
+          "ComplianceProcessor": {
+            "description": "A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.",
+            "properties": {
+              "abroad": {
+                "description": "Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.",
+                "type": "boolean"
+              },
+              "country": {
+                "description": "The country used: `declared_country`, else `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "description": "Kinds of personal data it receives, e.g. `email`, `free_text`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "declaration_stale": {
+                "description": "Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.",
+                "type": "boolean"
+              },
+              "declared_country": {
+                "description": "Country the tenant declared; replaces `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exemption": {
+                "description": "The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filed": {
+                "description": "Whether a recorded filing names it, made after its last change.",
+                "type": "boolean"
+              },
+              "filing_due_at": {
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first\ndaily snapshot when the tenant declared no first transfer.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_seen_at": {
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_at": {
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it or from when the register\nfirst saw the party abroad, whichever is earlier.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_late": {
+                "description": "Whether the declared first transfer is later than when the register first saw the party abroad: it does not\nexplain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.",
+                "type": "boolean"
+              },
+              "first_transfer_unknown": {
+                "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "`<module>.<name>`, e.g. `ai.text`.",
+                "type": "string"
+              },
+              "module_country": {
+                "description": "Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Who receives the data, e.g. `api.anthropic.com`.",
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose": {
+                "description": "What the data is sent for, as the module states it; `null`: not stated.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_at": {
+                "description": "When the modules stopped sending data to it; set only for a party that stopped after data went abroad without\na filing naming it — the duty to file stays.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
+                "type": "string"
+              },
+              "stale_reason": {
+                "description": "`processor_changed` (the module now names another party or country than when the tenant declared: nothing\nof the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared\nexception: the exception does not apply); `null` when the declaration applies or there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects": {
+                "description": "Whose data, e.g. `customers`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "service",
+              "data",
+              "subjects",
+              "abroad",
+              "declaration_stale",
+              "first_transfer_late",
+              "first_transfer_unknown",
+              "filed"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ComplianceProcessor"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "compliance.privacy.read"
+      ],
+      "stability": "official",
+      "title": "Processors"
     },
     {
       "annotations": {
@@ -19992,6 +20399,348 @@
       ],
       "stability": "official",
       "title": "Tracking tags"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "A draft of the parts of the transfer impact assessment (Vietnam: Form 09) the server knows: kinds of transfer and data, groups of people, recipients abroad, when the filing is due.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "type": "object"
+      },
+      "name": "compliance.transfer_assessment",
+      "output_schema": {
+        "$defs": {
+          "ComplianceProcessor": {
+            "description": "A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.",
+            "properties": {
+              "abroad": {
+                "description": "Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.",
+                "type": "boolean"
+              },
+              "country": {
+                "description": "The country used: `declared_country`, else `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "description": "Kinds of personal data it receives, e.g. `email`, `free_text`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "declaration_stale": {
+                "description": "Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.",
+                "type": "boolean"
+              },
+              "declared_country": {
+                "description": "Country the tenant declared; replaces `module_country`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exemption": {
+                "description": "The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filed": {
+                "description": "Whether a recorded filing names it, made after its last change.",
+                "type": "boolean"
+              },
+              "filing_due_at": {
+                "description": "When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first\ndaily snapshot when the tenant declared no first transfer.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_seen_at": {
+                "description": "When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_at": {
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it or from when the register\nfirst saw the party abroad, whichever is earlier.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_late": {
+                "description": "Whether the declared first transfer is later than when the register first saw the party abroad: it does not\nexplain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.",
+                "type": "boolean"
+              },
+              "first_transfer_unknown": {
+                "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "`<module>.<name>`, e.g. `ai.text`.",
+                "type": "string"
+              },
+              "module_country": {
+                "description": "Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Who receives the data, e.g. `api.anthropic.com`.",
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose": {
+                "description": "What the data is sent for, as the module states it; `null`: not stated.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_at": {
+                "description": "When the modules stopped sending data to it; set only for a party that stopped after data went abroad without\na filing naming it — the duty to file stays.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
+                "type": "string"
+              },
+              "stale_reason": {
+                "description": "`processor_changed` (the module now names another party or country than when the tenant declared: nothing\nof the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared\nexception: the exception does not apply); `null` when the declaration applies or there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects": {
+                "description": "Whose data, e.g. `customers`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "service",
+              "data",
+              "subjects",
+              "abroad",
+              "declaration_stale",
+              "first_transfer_late",
+              "first_transfer_unknown",
+              "filed"
+            ],
+            "type": "object"
+          },
+          "ComplianceTransferFiling": {
+            "description": "A recorded submission of the transfer impact assessment.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`initial` (first submission) or `update`.",
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "processor_keys": {
+                "description": "Processors the submission covers.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "recorded_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "Reference the authority gave, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "submitted_at",
+              "processor_keys",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "What core knows of Form 09 (report of the transfer impact assessment).",
+            "properties": {
+              "basic_data": {
+                "description": "Form 09 part II.3: kinds of basic personal data sent abroad.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "cases": {
+                "description": "Form 09 part II.1: which kinds of transfer happen — `foreign_cloud` (storage on a foreign provider's cloud,\n1.2), `foreign_platform` (processing on a platform abroad, 1.3).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "controller": {
+                "description": "Name of the tenant (the party that transfers).",
+                "type": "string"
+              },
+              "disclaimer": {
+                "description": "Reminder that a legal professional should review it.",
+                "type": "string"
+              },
+              "filing_due_at": {
+                "description": "Earliest due date among recipients without a filing; `null`: nothing due (or not known yet).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_transfer_unknown": {
+                "description": "Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may\nalready be overdue.",
+                "type": "boolean"
+              },
+              "generated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "home_country": {
+                "description": "Country of the tenant's legal rules; `null` when they set no cross-border rule.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_filing": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ComplianceTransferFiling"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "legal_basis": {
+                "description": "Legal basis of the rule used.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purposes": {
+                "description": "Purposes of the transfers, as the modules state them.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "recipients": {
+                "description": "Form 09 part B.II: the parties abroad that receive data, not exempt.",
+                "items": {
+                  "$ref": "#/$defs/ComplianceProcessor"
+                },
+                "type": "array"
+              },
+              "sensitive_data": {
+                "description": "Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "subjects": {
+                "description": "Groups of data subjects concerned.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "controller",
+              "cases",
+              "purposes",
+              "basic_data",
+              "sensitive_data",
+              "subjects",
+              "recipients",
+              "first_transfer_unknown",
+              "generated_at",
+              "disclaimer"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "compliance.privacy.read"
+      ],
+      "stability": "official",
+      "title": "Transfer assessment"
     },
     {
       "annotations": {

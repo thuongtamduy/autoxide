@@ -34,7 +34,9 @@ catalog.transfer_cleanup
 comments.bench_seed
 comments.cleanup
 comments.link_token
+compliance.cross_border
 compliance.kyc_pending_attempts
+compliance.residency
 content.bench_seed
 content.preview_link
 content.prune_revisions

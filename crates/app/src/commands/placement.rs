@@ -73,6 +73,10 @@ enum Action {
         /// shell history and the process list.
         #[arg(long, requires = "s3_access_key_id")]
         s3_secret_access_key: Option<String>,
+        /// Country of the storage service (ISO 3166-1 alpha-2, e.g. `VN`), for the tenants' register of data
+        /// processors; omit for Amazon S3 (counts as `US`) or when not known (counts as abroad).
+        #[arg(long, requires = "s3_bucket")]
+        s3_country: Option<String>,
         /// Remove the placement's own storage.
         #[arg(long)]
         clear: bool,
@@ -166,6 +170,7 @@ async fn execute(placements: &Placements, action: Action) -> Result<String, Stri
             s3_endpoint,
             s3_access_key_id,
             s3_secret_access_key,
+            s3_country,
             clear,
             force,
         } => {
@@ -184,7 +189,8 @@ async fn execute(placements: &Placements, action: Action) -> Result<String, Stri
                             .prefix(s3_prefix)
                             .endpoint(s3_endpoint)
                             .access_key_id(s3_access_key_id)
-                            .secret_access_key(secret),
+                            .secret_access_key(secret)
+                            .country(s3_country),
                     ))
                 }
                 (None, None, false) => {

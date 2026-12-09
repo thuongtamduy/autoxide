@@ -10,6 +10,7 @@ mod client_config;
 mod config;
 mod doctor;
 mod migration;
+mod processors;
 mod service;
 mod transport;
 
@@ -87,7 +88,11 @@ impl Module for MailModule {
             .personal(bounces::BOUNCES_READ)
             .about_tenant(),
         ])
-        .tenant_settings([service::TENANT_SMTP_URL, service::TENANT_FROM])
+        .tenant_settings([
+            service::TENANT_SMTP_URL,
+            service::TENANT_FROM,
+            service::TENANT_SMTP_COUNTRY,
+        ])
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -111,6 +116,12 @@ impl Module for MailModule {
             );
         }
         service::allow_private_networks(config.allow_private_networks);
+        // Trước khi `config.file_dir` bị chuyển vào `Transport`.
+        let processors = processors::MailProcessors::new(
+            &config,
+            context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
+        );
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(processors))?;
         context.client_config(client_config::section(&config)?)?;
         let transport = Arc::new(Transport::new(config.smtp_url.as_deref(), config.file_dir)?);
         let probe = Arc::new(doctor::SmtpProbe { transport: transport.clone() });

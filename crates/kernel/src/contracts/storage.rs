@@ -108,6 +108,23 @@ impl KeyPage {
     }
 }
 
+/// Where a storage keeps the files, without any secret: what the register of data processors shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StoragePlace {
+    /// The server's own disk: no party outside the installation receives the files.
+    Disk,
+    /// A storage service outside the installation.
+    Service {
+        /// Who keeps the files: `Amazon S3`, or the host name of an S3-compatible service.
+        name: String,
+        /// Region of the bucket, if any.
+        region: Option<String>,
+        /// Country of the service (ISO 3166-1 alpha-2); `None`: not known.
+        country: Option<String>,
+    },
+}
+
 /// The program's file storage. The key (`key`) is a relative path made of letters, digits,
 /// `-`, `_`, `.` and `/` (e.g. `notes/0193…`); a module should put its own module name at the start.
 #[async_trait::async_trait]
@@ -124,6 +141,12 @@ pub trait Storage: Send + Sync {
 
     /// Keys of all stored files, in name order (used for backup).
     async fn keys(&self) -> Result<Vec<String>, Error>;
+
+    /// Where the files are kept (the server's disk, or a service with its region and country), without secrets;
+    /// `None` (the default): not known.
+    fn place(&self) -> Option<StoragePlace> {
+        None
+    }
 
     /// The byte range `range` (`start..end`, `end` excluded) of the file at `key`, or `None` if
     /// there is no file. The `size` of the result is the number of bytes of the range. The caller guarantees
@@ -365,6 +388,10 @@ pub struct S3Location {
     pub endpoint: Option<String>,
     pub access_key_id: Option<String>,
     pub secret_access_key: Option<String>,
+    /// Country of the service (ISO 3166-1 alpha-2), for the register of data processors; `None`: Amazon S3 counts
+    /// as `US` (a US company), another service as not known.
+    #[serde(default)]
+    pub country: Option<String>,
 }
 
 impl S3Location {
@@ -377,7 +404,15 @@ impl S3Location {
             endpoint: None,
             access_key_id: None,
             secret_access_key: None,
+            country: None,
         }
+    }
+
+    /// Sets [`country`](Self::country).
+    #[must_use]
+    pub fn country(mut self, country: Option<String>) -> Self {
+        self.country = country;
+        self
     }
 
     /// Sets [`prefix`](Self::prefix).
@@ -419,6 +454,7 @@ impl std::fmt::Debug for S3Location {
             .field("endpoint", &self.endpoint)
             .field("access_key_id", &self.access_key_id.as_ref().map(|_| "***"))
             .field("secret_access_key", &self.secret_access_key.as_ref().map(|_| "***"))
+            .field("country", &self.country)
             .finish()
     }
 }
@@ -497,6 +533,16 @@ impl StorageLocation {
                         "give both the access key and its secret, or neither",
                     ));
                 }
+                let country = text(s3.country).map(|code| code.to_ascii_uppercase());
+                if country.as_deref().is_some_and(|code| {
+                    code.len() != 2 || !code.bytes().all(|b| b.is_ascii_uppercase())
+                }) {
+                    problems.push(FieldError::new(
+                        "s3_country",
+                        "invalid",
+                        "must be a two-letter ISO 3166-1 country code, e.g. `VN`",
+                    ));
+                }
                 StorageLocation::S3(S3Location {
                     bucket,
                     prefix: prefix.filter(|prefix| !prefix.is_empty()),
@@ -504,6 +550,7 @@ impl StorageLocation {
                     endpoint,
                     access_key_id,
                     secret_access_key,
+                    country,
                 })
             }
         };
@@ -579,6 +626,7 @@ mod tests {
                 endpoint: Some("http://127.0.0.1:9000/".to_owned()),
                 access_key_id: key.map(str::to_owned),
                 secret_access_key: secret.map(str::to_owned),
+                country: Some(" vn ".to_owned()),
             })
         };
         let StorageLocation::S3(ok) =
@@ -588,6 +636,7 @@ mod tests {
         };
         assert_eq!(ok.bucket, "files");
         assert_eq!(ok.prefix.as_deref(), Some("tenants-eu"));
+        assert_eq!(ok.country.as_deref(), Some("VN"));
         assert_eq!(ok.endpoint.as_deref(), Some("http://127.0.0.1:9000"));
         assert!(!format!("{ok:?}").contains("TOPSECRET"), "{ok:?}");
 

@@ -34,7 +34,7 @@ use crate::api::{ConsentEvidence, ConsentKey, ConsentSubject};
 use crate::entity::{cookie_consent, cookie_setting, tracking_tag};
 use crate::events;
 use crate::permissions::TRACKING_MANAGE;
-use crate::privacy::Recipient;
+use crate::purposes::Recipient;
 use crate::service::{ComplianceService, now};
 
 /// Job dọn bằng chứng đồng ý cookie quá hạn giữ.

@@ -71,6 +71,7 @@ fn text_config(provider: Provider, base_url: &str) -> TextConfig {
         openai_strict: true,
         openai_send_effort: false,
         openai_max_tokens_param: "max_completion_tokens".to_owned(),
+        country: None,
     }
 }
 
@@ -302,6 +303,7 @@ async fn embedding_chia_lo_va_kiem_so_chieu() {
             batch_size: 2,
             send_dimensions: true,
             timeout: Duration::from_secs(5),
+            country: None,
         };
         let embeddings = Embeddings { client: Some(OpenAiEmbeddings::new(&config).unwrap()), book: book.clone() };
         assert!(embeddings.enabled());

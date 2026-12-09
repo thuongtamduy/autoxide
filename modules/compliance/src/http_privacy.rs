@@ -21,10 +21,8 @@ use uuid::Uuid;
 use crate::entity::{incident, incident_entry, subject_request};
 use crate::incidents::{IncidentChange, NewIncident};
 use crate::permissions::PRIVACY_READ;
-use crate::privacy::{
-    ProcessingRegister, Purpose, PurposeInput, PurposeWithCounts, Recipient, ResidencyView,
-    RetentionItem,
-};
+use crate::privacy::{ProcessingRegister, ResidencyView, RetentionItem};
+use crate::purposes::{Purpose, PurposeInput, PurposeWithCounts, Recipient};
 use crate::service::ComplianceService;
 use crate::subject_requests::NewRequest;
 

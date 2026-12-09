@@ -32,6 +32,8 @@ pub(crate) const BUNDLED_VN: &str = include_str!("../rules/vn.json");
 
 pub(crate) struct ComplianceService {
     pub databases: DatabaseRegistry,
+    /// Cửa sang khách khác, theo lý do đã khai trong `Manifest::cross_tenant` (job và doctor xem mọi khách).
+    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     /// Handle mặt điều khiển của module (bảng `compliance_rules`).
     pub control: ControlPlane,
     pub outbox: Outbox,
@@ -70,6 +72,8 @@ pub(crate) struct ComplianceService {
     pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
     /// Sổ thời hạn lưu của mọi module.
     pub retention: autoxide_kernel::privacy::RetentionCatalog,
+    /// Bên xử lý dữ liệu của mọi module (G22 mục 5).
+    pub processors: autoxide_kernel::privacy::DataProcessorRegistry,
     /// `AUTOXIDE_COMPLIANCE_COOKIE_CONSENTS_PER_IP_PER_HOUR`.
     pub cookie_consents_per_hour: u32,
     /// Chống spam cho hai kênh báo công khai.

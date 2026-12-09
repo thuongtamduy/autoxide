@@ -12,6 +12,7 @@ mod embedding;
 mod errors;
 mod http;
 mod migration;
+mod processors;
 mod providers;
 mod service;
 mod usage;
@@ -97,6 +98,9 @@ impl Module for AiModule {
                 Some(embedding::OpenAiEmbeddings::new(embedding)?)
             }
         };
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
+            processors::AiProcessors::new(&config),
+        ))?;
         let settings = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?;
         let tenant_override =
             config.text.clone().map(|text| service::TenantOverride::new(text, settings));

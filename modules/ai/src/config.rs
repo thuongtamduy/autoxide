@@ -142,6 +142,21 @@ pub(crate) const EMBEDDING_SEND_DIMENSIONS: Setting = Setting::new(
 )
 .with_default("false");
 
+pub(crate) const COUNTRY: Setting = Setting::new(
+    "AUTOXIDE_AI_COUNTRY",
+    "Country (ISO 3166-1 alpha-2) where the AI provider receives the text it is sent, for the register of data \
+     processors and transfers abroad. Unset: known from the address for Anthropic, OpenAI, Google Gemini and \
+     OpenRouter (`US`); set it for any other service, `VN` for a model running in Vietnam.",
+)
+.with_example("VN");
+
+pub(crate) const EMBEDDING_COUNTRY: Setting = Setting::new(
+    "AUTOXIDE_EMBEDDING_COUNTRY",
+    "Country (ISO 3166-1 alpha-2) where the embeddings service receives the text it is sent. Unset: known from the \
+     address for OpenAI, Google Gemini and Voyage AI (`US`); set it for any other service.",
+)
+.with_example("VN");
+
 /// Nhà cung cấp sinh chữ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Provider {
@@ -173,6 +188,8 @@ pub(crate) struct TextConfig {
     pub openai_strict: bool,
     pub openai_send_effort: bool,
     pub openai_max_tokens_param: String,
+    /// Nước nhận dữ liệu (sổ bên xử lý): đặt tay, hay suy từ địa chỉ nhà cung cấp quen biết; `None`: chưa biết.
+    pub country: Option<String>,
 }
 
 /// Cấu hình embedding khi đã bật.
@@ -185,6 +202,8 @@ pub(crate) struct EmbeddingConfig {
     pub batch_size: usize,
     pub send_dimensions: bool,
     pub timeout: Duration,
+    /// Nước nhận dữ liệu, như [`TextConfig::country`].
+    pub country: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -239,6 +258,8 @@ impl AiConfig {
         let batch_size =
             reader.get_with(&EMBEDDING_BATCH_SIZE, |raw| parse_in_range(raw, 1usize, 2048));
         let send_dimensions = reader.get_with(&EMBEDDING_SEND_DIMENSIONS, parse_bool);
+        let text_country = reader.optional_with(&COUNTRY, country);
+        let embedding_country = reader.optional_with(&EMBEDDING_COUNTRY, country);
 
         let timeout = Duration::from_secs(timeout?);
         let text = match provider? {
@@ -267,7 +288,9 @@ impl AiConfig {
                     }
                     .to_owned()
                 });
+                let country = text_country?.flatten().or_else(|| known_country(&base_url));
                 Some(TextConfig {
+                    country,
                     provider,
                     api_key,
                     base_url,
@@ -294,8 +317,10 @@ impl AiConfig {
                     "is required when AUTOXIDE_EMBEDDING_PROVIDER is `openai`",
                 );
             };
+            let base_url = embedding_base_url?;
             Some(EmbeddingConfig {
-                base_url: embedding_base_url?,
+                country: embedding_country?.flatten().or_else(|| known_country(&base_url)),
+                base_url,
                 api_key: embedding_key?.flatten(),
                 model,
                 dimensions,
@@ -313,6 +338,47 @@ impl AiConfig {
             usage_retention_days: retention?,
         })
     }
+}
+
+/// Mã nước hai chữ (ISO 3166-1 alpha-2); rỗng coi như không đặt.
+fn country(raw: &str) -> Result<Option<String>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    autoxide_kernel::unstable::tenancy::parse_country(trimmed, "country").map(Some).map_err(|_| {
+        "must be a two-letter country code (ISO 3166-1 alpha-2), like `VN` or `US`".to_owned()
+    })
+}
+
+/// Nước của nhà cung cấp quen biết, suy từ tên máy trong địa chỉ API (công ty đặt ở Mỹ). Máy khác: chưa biết —
+/// người vận hành đặt `AUTOXIDE_AI_COUNTRY` / `AUTOXIDE_EMBEDDING_COUNTRY`.
+pub(crate) fn known_country(base_url: &str) -> Option<String> {
+    const KNOWN: [(&str, &str); 5] = [
+        ("api.anthropic.com", "US"),
+        ("api.openai.com", "US"),
+        ("generativelanguage.googleapis.com", "US"),
+        ("openrouter.ai", "US"),
+        ("api.voyageai.com", "US"),
+    ];
+    let host = host_of(base_url)?;
+    KNOWN.iter().find(|(known, _)| *known == host).map(|(_, country)| (*country).to_owned())
+}
+
+/// Tên máy của địa chỉ `http(s)://host[:port]/…` (chữ thường), bằng trình phân tích URL: không bao giờ mang
+/// `user:pass@`. Địa chỉ viết sai (khoá dán nhầm vào chỗ tên máy, vd `https://sk-abc/def@api.openai.com`) thì phần
+/// trước `/` trông như tên máy: chỉ nhận tên có dấu chấm, IP hay `localhost` — không thì `None` (dùng tên nhà cung cấp),
+/// để sổ bên xử lý không chép một phần khoá.
+pub(crate) fn host_of(base_url: &str) -> Option<String> {
+    let url = reqwest::Url::parse(base_url).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    if let Some(ipv6) = host.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        return Some(ipv6.to_owned());
+    }
+    (host.contains('.') || host == "localhost").then_some(host)
 }
 
 /// Chuỗi rỗng (sau khi bỏ khoảng trắng) coi như không đặt.
@@ -392,5 +458,41 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(config.embedding.unwrap().dimensions, 1024);
+    }
+
+    #[test]
+    fn nuoc_nhan_du_lieu_suy_tu_dia_chi_hay_dat_tay() {
+        let anthropic =
+            read(&[("AUTOXIDE_AI_PROVIDER", "anthropic"), ("AUTOXIDE_AI_API_KEY", "k")]).unwrap();
+        assert_eq!(anthropic.text.unwrap().country.as_deref(), Some("US"));
+        let local = read(&[
+            ("AUTOXIDE_AI_PROVIDER", "openai"),
+            ("AUTOXIDE_AI_MODEL", "llama3"),
+            ("AUTOXIDE_AI_BASE_URL", "http://localhost:11434/v1"),
+        ])
+        .unwrap();
+        assert_eq!(local.text.unwrap().country, None);
+        let declared = read(&[
+            ("AUTOXIDE_AI_PROVIDER", "openai"),
+            ("AUTOXIDE_AI_MODEL", "llama3"),
+            ("AUTOXIDE_AI_BASE_URL", "http://localhost:11434/v1"),
+            ("AUTOXIDE_AI_COUNTRY", "vn"),
+        ])
+        .unwrap();
+        assert_eq!(declared.text.unwrap().country.as_deref(), Some("VN"));
+        assert!(
+            read(&[("AUTOXIDE_AI_COUNTRY", "VNM")]).unwrap_err().contains("AUTOXIDE_AI_COUNTRY")
+        );
+        assert_eq!(
+            host_of("https://user@API.OpenAI.com:443/v1").as_deref(),
+            Some("api.openai.com")
+        );
+        assert_eq!(host_of("http://[::1]:8080/v1").as_deref(), Some("::1"));
+        // Không có `/` trước query hay fragment: tên máy vẫn sạch, nước quen biết vẫn nhận ra.
+        assert_eq!(host_of("https://api.openai.com?x=1").as_deref(), Some("api.openai.com"));
+        assert_eq!(host_of("https://api.openai.com#v1").as_deref(), Some("api.openai.com"));
+        // Khoá dán nhầm vào địa chỉ: không chép phần nào của khoá vào sổ.
+        assert_eq!(host_of("https://user:p#ss@gw.example.com"), None);
+        assert_eq!(host_of("https://sk-abc/def@api.openai.com/v1"), None);
     }
 }

@@ -201,6 +201,11 @@ autoxide_kernel::tenancy::migration
 autoxide_kernel::privacy::PersonalData
 autoxide_kernel::privacy::USER_DELETED
 autoxide_kernel::privacy::deleted_user
+autoxide_kernel::privacy::DataProcessors
+autoxide_kernel::privacy::DataProcessorRegistry
+autoxide_kernel::privacy::Processor
+autoxide_kernel::privacy::ProcessorService
+autoxide_kernel::privacy::data_kind
 autoxide_kernel::version::IfMatch
 autoxide_kernel::version::Tagged
 autoxide_kernel::version::MaybeTagged

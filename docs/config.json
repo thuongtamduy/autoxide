@@ -28,6 +28,15 @@
       "tier": "advanced"
     },
     {
+      "default": null,
+      "description": "Country (ISO 3166-1 alpha-2) where the AI provider receives the text it is sent, for the register of data processors and transfers abroad. Unset: known from the address for Anthropic, OpenAI, Google Gemini and OpenRouter (`US`); set it for any other service, `VN` for a model running in Vietnam.",
+      "name": "AUTOXIDE_AI_COUNTRY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "2000000",
       "description": "Tokens (input plus output, text and embeddings together) each tenant may use per UTC day, unless its plan sets `ai.daily_tokens`; past it, AI features answer 429 `ai.quota_exceeded` until the next day. Counted in the database, shared by every server process; concurrent calls may go slightly over. `0` means no limit.",
       "name": "AUTOXIDE_AI_DAILY_TOKEN_LIMIT",
@@ -1352,6 +1361,15 @@
     },
     {
       "default": null,
+      "description": "Country (ISO 3166-1 alpha-2) where the embeddings service receives the text it is sent. Unset: known from the address for OpenAI, Google Gemini and Voyage AI (`US`); set it for any other service.",
+      "name": "AUTOXIDE_EMBEDDING_COUNTRY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
       "description": "Length of the vectors the model returns, 1 to 8192; required when embeddings are on. Changing the model or this value rebuilds the search index.",
       "name": "AUTOXIDE_EMBEDDING_DIMENSIONS",
       "old_names": [],
@@ -1502,6 +1520,15 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Country (ISO 3166-1 alpha-2) of the company that runs the S3 bucket, or of its servers when they are in another country, for the register of data processors and transfers abroad. Unset: `US` for Amazon S3 (the provider is a US company), not known for an S3-compatible service set with AWS_ENDPOINT_URL.",
+      "name": "AUTOXIDE_FILES_S3_COUNTRY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": null,
@@ -2101,6 +2128,15 @@
       "default": "3",
       "description": "Hard bounces after which mail to an address is suppressed for that tenant, 1 to 20. Counted: the receiving server refuses the recipient address itself with enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10, at most once per 24 hours (a burst of failures counts once). Not counted: sender-side errors (5.1.7, 5.1.8), a disabled mailbox (5.2.1), full mailbox (5.2.2), message too big (5.2.3), replies without an enhanced status. A tenant's administrator lists and releases suppressed addresses at `/api/v1/mail/bounces`.",
       "name": "AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Country (ISO 3166-1 alpha-2) of the company that runs AUTOXIDE_MAIL_SMTP_URL, or of its servers when they are in another country, for the register of data processors and transfers abroad. Unset: not known; tenants sending mail through it are asked to declare it.",
+      "name": "AUTOXIDE_MAIL_SMTP_COUNTRY",
       "old_names": [],
       "required": false,
       "secret": false,

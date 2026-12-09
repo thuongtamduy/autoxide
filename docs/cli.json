@@ -377,6 +377,12 @@
         },
         {
           "multiple": false,
+          "name": "--s3-country",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
           "name": "--s3-endpoint",
           "required": false,
           "takes_value": true

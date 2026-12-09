@@ -227,5 +227,15 @@
   "compliance.mail.case_takedown_respondent.text": "Nội dung {target} của bạn đã bị tạm gỡ theo yêu cầu của chủ thể quyền tác giả (vụ {reference}). Bạn có thể phản đối tới {due} (UTC) kèm lý do và chứng cứ: POST /api/v1/compliance/cases/{id}/objections, hoặc từ danh sách vụ việc của bạn. Không phản đối trước mốc đó thì nội dung bị gỡ hẳn.\n",
   "compliance.mail.case_takedown_reporter.subject": "Nội dung bạn phản ánh đã bị tạm gỡ ({reference})",
   "compliance.mail.case_takedown_reporter.text": "Nội dung trong phản ánh {reference} của bạn đã bị tạm gỡ. Bên kia có thể phản đối tới {due} (UTC); không có phản đối thì nội dung bị gỡ hẳn.\n",
-  "text:An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).": "Vụ việc còn mở đã quá hạn xác nhận (`step` = `ack`), hạn tạm gỡ đích theo yêu cầu của chủ thể quyền (`restrict`) hay hạn quyết định (`decide`) (`case_id`, `kind`, `status`, `due_at`)."
+  "text:An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).": "Vụ việc còn mở đã quá hạn xác nhận (`step` = `ack`), hạn tạm gỡ đích theo yêu cầu của chủ thể quyền (`restrict`) hay hạn quyết định (`decide`) (`case_id`, `kind`, `status`, `due_at`).",
+  "compliance.processor_not_found": "Hiện không module nào gửi dữ liệu cá nhân của khách này tới `{key}`; xem `GET /api/v1/compliance/processors`.",
+  "compliance.transfer_filing_not_found": "Không có lần nộp hồ sơ này.",
+  "field:must be `initial` or `update`": "phải là `initial` hay `update`",
+  "field:must be at most 2000 characters": "tối đa 2000 ký tự",
+  "field:must be one of the exceptions of the legal rule `privacy.cross_border`: {allowed}": "phải là một ngoại lệ của quy tắc pháp lý `privacy.cross_border`: {allowed}",
+  "field:must name 1 to 200 processors by key (at most 100 characters each)": "phải nêu 1 đến 200 bên xử lý theo khoá (mỗi khoá tối đa 100 ký tự)",
+  "text:The tenant declared the country of a data processor, an exception for it or its first transfer (`key`, `country`, `exemption`, `first_transfer_at`).": "Khách khai nước của một bên xử lý dữ liệu, một ngoại lệ cho bên đó hay lần chuyển đầu (`key`, `country`, `exemption`, `first_transfer_at`).",
+  "text:The tenant recorded that it submitted the impact assessment of transfers abroad (`filing_id`, `kind`, `submitted_at`, `processors`).": "Khách ghi đã nộp hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài (`filing_id`, `kind`, `submitted_at`, `processors`).",
+  "field:is required when the declared country differs from the one the module knows ({known}): say why": "bắt buộc khi nước khai khác nước module biết ({known}): hãy nêu lý do",
+  "field:is required when the first transfer you declare is later than when the register saw this party abroad ({seen}): say why": "bắt buộc khi lần chuyển đầu bạn khai muộn hơn lúc sổ thấy bên này ở nước ngoài ({seen}): hãy nêu lý do"
 }

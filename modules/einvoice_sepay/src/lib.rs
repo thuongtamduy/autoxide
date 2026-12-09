@@ -78,6 +78,7 @@ impl Module for SepayEInvoiceModule {
         let client = client::Client::new(accounts, context.kernel()?, self.config.clone())?;
         let provider = Arc::new(provider::SepayEInvoice::new(client));
         context.contribute::<dyn ConnectionProbe>(provider.clone())?;
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(provider.clone())?;
         context.contribute::<dyn EInvoiceProvider>(provider)
     }
 }

@@ -52,6 +52,8 @@ events! {
     WEBSITE_STATUS_CHANGED, WebsiteStatusChanged, about_unit, crate::api::WEBSITE_STATUS_CHANGED, "The notification / registration status of a website with the Ministry of Industry and Trade changed (`website_id`, `org_id`, `domain`, `kind`, `status`, `previous_status`).";
     PURPOSE_UPDATED, PurposeUpdated, about_tenant, "compliance.purpose_updated", "A processing purpose of the tenant was added or changed (`key`, `legal_basis`, `active`).";
     RESIDENCY_CHANGED, ResidencyChanged, about_tenant, "compliance.residency_changed", "Where the tenant must keep its data changed (`data_residency`, `previous`).";
+    PROCESSOR_DECLARED, ProcessorDeclared, about_tenant, "compliance.processor_declared", "The tenant declared the country of a data processor, an exception for it or its first transfer (`key`, `country`, `exemption`, `first_transfer_at`).";
+    TRANSFER_FILING_RECORDED, TransferFilingRecorded, about_tenant, "compliance.transfer_filing_recorded", "The tenant recorded that it submitted the impact assessment of transfers abroad (`filing_id`, `kind`, `submitted_at`, `processors`).";
     INCIDENT_OPENED, IncidentOpened, about_tenant, "compliance.incident_opened", "A personal data breach was recorded (`incident_id`, `severity`, `status`, `report_due_at`).";
     INCIDENT_UPDATED, IncidentUpdated, about_tenant, "compliance.incident_updated", "A personal data breach changed (`incident_id`, `severity`, `status`, `previous_status`).";
     INCIDENT_DEADLINE_NEAR, IncidentDeadlineNear, about_tenant, "compliance.incident_deadline_near", "A personal data breach is not reported yet and a reminder milestone passed (`incident_id`, `hours_since_detection`, `report_due_at`).";
@@ -360,6 +362,30 @@ pub(crate) struct ResidencyChanged {
     pub data_residency: Option<String>,
     /// The requirement before the change; `null`: none.
     pub previous: Option<String>,
+}
+
+/// Payload of `compliance.processor_declared`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ProcessorDeclared {
+    /// The processor, `<module>.<name>`.
+    pub key: String,
+    /// Country declared (ISO 3166-1 alpha-2); `null`: the module's.
+    pub country: Option<String>,
+    /// Exception of the legal rule declared; `null`: none.
+    pub exemption: Option<String>,
+    /// First transfer declared; `null`: not declared.
+    pub first_transfer_at: Option<autoxide_kernel::time::Timestamp>,
+}
+
+/// Payload of `compliance.transfer_filing_recorded`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct TransferFilingRecorded {
+    pub filing_id: Uuid,
+    /// `initial` or `update`.
+    pub kind: String,
+    pub submitted_at: Timestamp,
+    /// How many processors the filing covers.
+    pub processors: usize,
 }
 
 /// Payload of `compliance.incident_updated`.

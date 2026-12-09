@@ -29,6 +29,7 @@ mod http_legal;
 mod http_moit;
 mod http_privacy;
 mod http_tracking;
+mod http_transfers;
 mod http_verification;
 mod incidents;
 mod kyc;
@@ -42,6 +43,7 @@ mod phone_lock;
 mod phone_locks;
 mod privacy;
 mod provider;
+mod purposes;
 mod service;
 mod sign_in_codes;
 mod sms_templates;
@@ -49,7 +51,9 @@ mod subject_requests;
 mod tools;
 mod tools_cases;
 mod tools_privacy;
+mod tools_transfers;
 mod tracking;
+mod transfers;
 mod verification;
 mod websites;
 
@@ -85,6 +89,10 @@ mod subject_requests_tests;
 mod tests;
 #[cfg(test)]
 mod tracking_tests;
+#[cfg(test)]
+mod transfers_keys_tests;
+#[cfg(test)]
+mod transfers_tests;
 #[cfg(test)]
 mod verification_tests;
 
@@ -153,13 +161,15 @@ impl Module for ComplianceModule {
             "compliance_acceptances",
             "compliance_consents",
             "compliance_consent_records",
+            // Lần ghi đã nộp hồ sơ chuyển dữ liệu ra nước ngoài: chứng cứ trả lời cơ quan.
+            "compliance_transfer_filings",
         ])
         .tenant_settings(tenant_settings())
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
         .schedules(schedules())
-        .cross_tenant([kyc::PENDING_ATTEMPTS])
+        .cross_tenant([kyc::PENDING_ATTEMPTS, transfers::CROSS_BORDER, privacy::RESIDENCY])
         .translation("vi", include_str!("../locales/vi.json"))
         .unstable(|unstable| unstable.blocks(blocks::all()))
     }
@@ -174,6 +184,7 @@ impl Module for ComplianceModule {
         let service = Arc::new(ComplianceService {
             // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu của trường cho trình biên dịch biết lấy handle nào.
             databases: context.kernel()?,
+            tenants: context.kernel()?,
             control: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
@@ -200,6 +211,7 @@ impl Module for ComplianceModule {
             translations: context.translations().clone(),
             personal_data: context.kernel()?,
             retention: context.kernel()?,
+            processors: context.kernel()?,
             cookie_consents_per_hour: self.config.cookie_consents_per_hour,
             guard: (*context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?).clone(),
             public_reports_per_hour: self.config.public_reports_per_hour,
@@ -218,6 +230,9 @@ impl Module for ComplianceModule {
         self.register(context, &service)?;
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::CompliancePersonalData,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
+            transfers::TrackingProcessors(service.clone()),
         ))?;
         // Mã đăng nhập bằng số cho `auth` (đăng ký trước): không có `auth` (chương trình rút gọn) thì bỏ qua.
         if let Ok(extensions) = context.require::<dyn autoxide_auth::api::AuthExtensions>() {
@@ -284,6 +299,7 @@ impl ComplianceModule {
                 .merge(http_moit::routes())
                 .merge(http_privacy::routes())
                 .merge(http_tracking::routes())
+                .merge(http_transfers::routes())
                 .merge(http_verification::routes())
                 .merge(phone_locks::routes())
                 .merge(overview::routes())
@@ -318,6 +334,13 @@ impl ComplianceModule {
                 Arc::new(privacy::ResidencyProbe(service.clone())),
             ),
             autoxide_kernel::unstable::doctor::Check::new(
+                "cross_border",
+                "Every party abroad that receives a tenant's personal data is covered by a recorded transfer \
+                     impact assessment, or the tenant declared an exception (Vietnam).",
+                Arc::new(transfers::CrossBorderProbe(service.clone())),
+            )
+            .with_timeout(Duration::from_secs(60)),
+            autoxide_kernel::unstable::doctor::Check::new(
                 "privacy_deadlines",
                 "No personal data breach is past its 72-hour reporting deadline and no data \
                      subject request is past its due date.",
@@ -333,6 +356,10 @@ impl ComplianceModule {
                 Arc::new(cases::DeadlinesJob(service.clone())),
             ),
             JobRegistration::new(kyc::KYC_PROCESS, Arc::new(kyc::ProcessJob(service.clone()))),
+            JobRegistration::new(
+                transfers::PROCESSORS_SNAPSHOT,
+                Arc::new(transfers::SnapshotJob(service.clone())),
+            ),
             JobRegistration::new(kyc::KYC_EXPIRY, Arc::new(kyc::ExpiryJob(service.clone()))),
             JobRegistration::new(kyc::KYC_RECONCILE, Arc::new(kyc::ReconcileJob(service.clone()))),
             JobRegistration::new(
@@ -469,7 +496,14 @@ fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
             "compliance_account_verifications",
             "compliance_incidents",
             "compliance_subject_requests",
+            // Hồ sơ chuyển dữ liệu ra nước ngoài đã nộp: của pháp nhân nguồn.
+            "compliance_transfer_filings",
         ])
+        // Sổ bên xử lý, module đã khai, khai báo của khách: khoá duy nhất theo khách, gộp theo khoá (xem
+        // `transfers/relocation.rs`).
+        .custom(transfers::PROCESSORS_TABLE, Arc::new(transfers::ProcessorsRelocation))
+        .handled_by("compliance_processor_sources", transfers::PROCESSORS_TABLE)
+        .handled_by("compliance_processor_declarations", transfers::PROCESSORS_TABLE)
         .follow("compliance_kyc_attempts", "profile_id", "compliance_kyc_profiles")
         .follow("compliance_consent_records", "consent_id", "compliance_consents")
         .follow("compliance_incident_entries", "incident_id", "compliance_incidents")
@@ -508,5 +542,12 @@ fn schedules() -> Vec<Schedule> {
         ),
         Schedule::new(cases::CASE_DEADLINES, cases::CASE_DEADLINES, Duration::from_secs(3_600)),
         Schedule::new(RULES_REFRESH, RULES_REFRESH, Duration::from_secs(3_600)).on_control_only(),
+        // Sổ bên xử lý của mọi khách, từ database điều khiển (danh sách khách ở đó).
+        Schedule::new(
+            transfers::PROCESSORS_SNAPSHOT,
+            transfers::PROCESSORS_SNAPSHOT,
+            Duration::from_secs(86_400),
+        )
+        .on_control_only(),
     ]
 }

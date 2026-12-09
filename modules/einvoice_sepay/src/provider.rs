@@ -266,3 +266,30 @@ impl ConnectionProbe for SepayEInvoice {
         self.data(tenant, Call::Get("/v1/provider-accounts"), "test").await.map(|_| ())
     }
 }
+
+/// Bên xử lý dữ liệu (G22 mục 5): khách đã đặt tài khoản SePay (`client_id`) thì mỗi hoá đơn gửi tên, mã số thuế,
+/// địa chỉ, email người mua cho SePay — công ty Việt Nam, theo tài liệu công khai của nhà cung cấp.
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::privacy::DataProcessors for SepayEInvoice {
+    async fn processors(
+        &self,
+        tenant: &TenantContext,
+    ) -> Result<Vec<autoxide_kernel::privacy::Processor>, Error> {
+        use autoxide_kernel::privacy::{Processor, ProcessorService, data_kind};
+        if self.client.accounts.get(tenant, &crate::settings::CLIENT_ID).await?.is_none() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![
+            Processor::new("einvoice_sepay.sepay", "SePay", ProcessorService::Invoicing)
+                .data([
+                    data_kind::NAME,
+                    data_kind::EMAIL,
+                    data_kind::ADDRESS,
+                    data_kind::IDENTIFIER,
+                ])
+                .subjects(["customers"])
+                .country(Some("VN"))
+                .purpose("Issuing e-invoices to buyers"),
+        ])
+    }
+}

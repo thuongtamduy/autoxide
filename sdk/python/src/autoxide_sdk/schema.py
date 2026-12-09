@@ -5562,11 +5562,109 @@ class ComplianceProcessingRegister(TypedDict):
 
     generated_at: str
 
+    #: Parties that receive the tenant's personal data (`GET /api/v1/compliance/processors`).
+    processors: list[ComplianceProcessor]
+
     purposes: list[CompliancePurpose]
 
     residency: ComplianceResidency
 
     retention: list[ComplianceRetentionItem]
+
+
+class ComplianceProcessor(TypedDict):
+    """A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration."""
+
+    #: Whether the data leaves the tenant's country (or the country is not known): a cross-border transfer.
+    abroad: bool
+
+    #: The country used: `declared_country`, else `module_country`.
+    country: NotRequired[str | None]
+
+    #: Kinds of personal data it receives, e.g. `email`, `free_text`.
+    data: list[str]
+
+    #: Whether the tenant's declaration no longer applies in full (see `stale_reason`): declare again.
+    declaration_stale: bool
+
+    #: Country the tenant declared; replaces `module_country`.
+    declared_country: NotRequired[str | None]
+
+    #: The exception of the legal rule the tenant declared, e.g. `contract_logistics_payment`.
+    exemption: NotRequired[str | None]
+
+    #: Whether a recorded filing names it, made after its last change.
+    filed: bool
+
+    #: When a filing that names it is due (abroad, not exempt, not filed); `null` otherwise, or before the first
+    #: daily snapshot when the tenant declared no first transfer.
+    filing_due_at: NotRequired[str | None]
+
+    #: When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.
+    first_seen_at: NotRequired[str | None]
+
+    #: When the first transfer happened, as the tenant declared; the filing is due from it or from when the register
+    #: first saw the party abroad, whichever is earlier.
+    first_transfer_at: NotRequired[str | None]
+
+    #: Whether the declared first transfer is later than when the register first saw the party abroad: it does not
+    #: explain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.
+    first_transfer_late: bool
+
+    #: Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
+    #: may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
+    #: the filing.
+    first_transfer_unknown: bool
+
+    #: `<module>.<name>`, e.g. `ai.text`.
+    key: str
+
+    #: Country the module knows from the configuration (ISO 3166-1 alpha-2); `null`: not known.
+    module_country: NotRequired[str | None]
+
+    #: Who receives the data, e.g. `api.anthropic.com`.
+    name: str
+
+    note: NotRequired[str | None]
+
+    #: What the data is sent for, as the module states it; `null`: not stated.
+    purpose: NotRequired[str | None]
+
+    #: When the modules stopped sending data to it; set only for a party that stopped after data went abroad without
+    #: a filing naming it — the duty to file stays.
+    removed_at: NotRequired[str | None]
+
+    #: `ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.
+    service: str
+
+    #: `processor_changed` (the module now names another party or country than when the tenant declared: nothing
+    #: of the declaration applies) or `exemption_not_allowed` (the legal rule in force no longer lists the declared
+    #: exception: the exception does not apply); `null` when the declaration applies or there is none.
+    stale_reason: NotRequired[str | None]
+
+    #: Whose data, e.g. `customers`.
+    subjects: list[str]
+
+
+class ComplianceProcessorDeclarationRequest(TypedDict):
+    """What the tenant declares about a processor. Each field replaces the previous declaration; leave one out (or send
+    `null`) to clear it.
+    """
+
+    #: Country (ISO 3166-1 alpha-2) where the data goes, when the module does not know it or the contract says
+    #: otherwise, e.g. `VN`.
+    country: NotRequired[str | None]
+
+    #: An exception of the legal rule `privacy.cross_border` that applies, e.g. `contract_logistics_payment`.
+    exemption: NotRequired[str | None]
+
+    #: When personal data was first sent to this party (RFC 3339), if known: the filing is due from it instead of
+    #: when the register first saw the party.
+    first_transfer_at: NotRequired[str | None]
+
+    #: Why, for the record (at most 2000 characters). Required when `country` differs from the country the module
+    #: knows.
+    note: NotRequired[str | None]
 
 
 class CompliancePublicCaseReceipt(TypedDict):
@@ -6140,6 +6238,94 @@ class ComplianceTrackingTagRequest(TypedDict):
 
     #: The ID the provider gave, e.g. `G-XXXXXXXXXX`.
     tracking_id: str
+
+
+class ComplianceTransferAssessment(TypedDict):
+    """What core knows of Form 09 (report of the transfer impact assessment)."""
+
+    #: Form 09 part II.3: kinds of basic personal data sent abroad.
+    basic_data: list[str]
+
+    #: Form 09 part II.1: which kinds of transfer happen — `foreign_cloud` (storage on a foreign provider's cloud,
+    #: 1.2), `foreign_platform` (processing on a platform abroad, 1.3).
+    cases: list[str]
+
+    #: Name of the tenant (the party that transfers).
+    controller: str
+
+    #: Reminder that a legal professional should review it.
+    disclaimer: str
+
+    #: Earliest due date among recipients without a filing; `null`: nothing due (or not known yet).
+    filing_due_at: NotRequired[str | None]
+
+    #: Whether a recipient's first transfer is unknown (seen at the tenant's first snapshot): the filing may
+    #: already be overdue.
+    first_transfer_unknown: bool
+
+    generated_at: str
+
+    #: Country of the tenant's legal rules; `null` when they set no cross-border rule.
+    home_country: NotRequired[str | None]
+
+    last_filing: NotRequired[ComplianceTransferFiling | None]
+
+    #: Legal basis of the rule used.
+    legal_basis: NotRequired[str | None]
+
+    #: Purposes of the transfers, as the modules state them.
+    purposes: list[str]
+
+    #: Form 09 part B.II: the parties abroad that receive data, not exempt.
+    recipients: list[ComplianceProcessor]
+
+    #: Form 09 part II.3: kinds of sensitive personal data sent abroad (Decree 356/2025/ND-CP Article 4).
+    sensitive_data: list[str]
+
+    #: Groups of data subjects concerned.
+    subjects: list[str]
+
+
+class ComplianceTransferFiling(TypedDict):
+    """A recorded submission of the transfer impact assessment."""
+
+    created_at: str
+
+    id: str
+
+    #: `initial` (first submission) or `update`.
+    kind: str
+
+    note: NotRequired[str | None]
+
+    #: Processors the submission covers.
+    processor_keys: list[str]
+
+    recorded_by: NotRequired[str | None]
+
+    #: Reference the authority gave, if any.
+    reference: NotRequired[str | None]
+
+    submitted_at: str
+
+
+class ComplianceTransferFilingRequest(TypedDict):
+    """A submission of the transfer impact assessment to record."""
+
+    #: `initial` (the first submission, Form 01a / 01b) or `update` (Form 03a / 03b).
+    kind: str
+
+    #: At most 2000 characters.
+    note: NotRequired[str | None]
+
+    #: Processors it covers, by key; leave it out for every processor that needs a filing now.
+    processor_keys: NotRequired[list[str] | None]
+
+    #: Reference the authority gave, if any (at most 200 characters).
+    reference: NotRequired[str | None]
+
+    #: When it was submitted; not in the future.
+    submitted_at: str
 
 
 # How far an account is verified for posting content; `identity` includes `phone`.
@@ -8915,6 +9101,13 @@ class Data_ComplianceProcessingRegister(TypedDict):
     data: ComplianceProcessingRegister
 
 
+class Data_ComplianceProcessor(TypedDict):
+    """Envelope of a single result."""
+
+    #: A party that receives the tenant's personal data, from the modules' configuration and the tenant's declaration.
+    data: ComplianceProcessor
+
+
 class Data_CompliancePublicCaseReceipt(TypedDict):
     """Envelope of a single result."""
 
@@ -8976,6 +9169,20 @@ class Data_ComplianceTrackingTag(TypedDict):
 
     #: A tracking tag of a website.
     data: ComplianceTrackingTag
+
+
+class Data_ComplianceTransferAssessment(TypedDict):
+    """Envelope of a single result."""
+
+    #: What core knows of Form 09 (report of the transfer impact assessment).
+    data: ComplianceTransferAssessment
+
+
+class Data_ComplianceTransferFiling(TypedDict):
+    """Envelope of a single result."""
+
+    #: A recorded submission of the transfer impact assessment.
+    data: ComplianceTransferFiling
 
 
 class Data_ComplianceWebsite(TypedDict):
@@ -19881,6 +20088,10 @@ Page_CompliancePolicy: TypeAlias = 'Page[CompliancePolicy]'
 
 
 # One page of a list.
+Page_ComplianceProcessor: TypeAlias = 'Page[ComplianceProcessor]'
+
+
+# One page of a list.
 Page_CompliancePurpose: TypeAlias = 'Page[CompliancePurpose]'
 
 
@@ -19910,6 +20121,10 @@ Page_ComplianceTrackingProvider: TypeAlias = 'Page[ComplianceTrackingProvider]'
 
 # One page of a list.
 Page_ComplianceTrackingTag: TypeAlias = 'Page[ComplianceTrackingTag]'
+
+
+# One page of a list.
+Page_ComplianceTransferFiling: TypeAlias = 'Page[ComplianceTransferFiling]'
 
 
 # One page of a list.

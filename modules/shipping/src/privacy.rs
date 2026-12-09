@@ -45,3 +45,54 @@ impl EventHandler for Erasure {
         Ok(())
     }
 }
+
+/// Bên xử lý dữ liệu (G22 mục 5): mỗi hãng có tài khoản đang bật của khách nhận tên, số điện thoại, địa chỉ người
+/// nhận khi tạo vận đơn. Nước do bộ nối của hãng khai (`ShippingCarrier::country`); hãng giả (`fake`) không gửi gì
+/// ra ngoài nên bỏ qua.
+pub(crate) struct CarrierProcessors(pub(crate) std::sync::Arc<crate::registry::Registry>);
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::privacy::DataProcessors for CarrierProcessors {
+    async fn processors(
+        &self,
+        tenant: &TenantContext,
+    ) -> Result<Vec<autoxide_kernel::privacy::Processor>, Error> {
+        use autoxide_kernel::db::Queries as _;
+        use autoxide_kernel::privacy::{Processor, ProcessorService, data_kind};
+
+        use crate::api::CarrierRegistry as _;
+        use crate::entity::CarrierAccountRow;
+
+        // `GROUP BY carrier_code`: mỗi hãng một lần (như `DISTINCT`); bảng tài khoản hãng của một khách nhỏ.
+        let codes: Vec<(String,)> = tenant
+            .db()
+            .read()
+            .find::<CarrierAccountRow>()
+            .filter(CarrierAccountRow::ACTIVE.eq(true))
+            .select((CarrierAccountRow::CARRIER_CODE,))
+            .group_by(CarrierAccountRow::CARRIER_CODE)
+            .all()
+            .await?;
+        Ok(codes
+            .into_iter()
+            .filter(|(code,)| code != "fake")
+            .map(|(code,)| {
+                let country = self.0.get(&code).and_then(|carrier| carrier.country());
+                // Mã hãng chỉ chữ thường / số / `_` ở khoá; mã lạ (dòng cũ) thay ký tự khác bằng `_`.
+                let key: String = code
+                    .chars()
+                    .map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { '_' })
+                    .collect();
+                Processor::new(
+                    format!("shipping.carrier_{key}"),
+                    code.to_ascii_uppercase(),
+                    ProcessorService::Shipping,
+                )
+                .data([data_kind::NAME, data_kind::PHONE, data_kind::ADDRESS])
+                .subjects(["customers"])
+                .country(country)
+                .purpose("Delivering parcels to buyers")
+            })
+            .collect())
+    }
+}

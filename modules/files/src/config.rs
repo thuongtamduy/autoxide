@@ -28,6 +28,14 @@ pub(crate) const S3_PREFIX: Setting = Setting::new(
 )
 .with_example("production");
 
+pub(crate) const S3_COUNTRY: Setting = Setting::new(
+    "AUTOXIDE_FILES_S3_COUNTRY",
+    "Country (ISO 3166-1 alpha-2) of the company that runs the S3 bucket, or of its servers when they are in \
+     another country, for the register of data processors and transfers abroad. Unset: `US` for Amazon S3 \
+     (the provider is a US company), not known for an S3-compatible service set with AWS_ENDPOINT_URL.",
+)
+.with_example("VN");
+
 pub(crate) const AWS_REGION: Setting = Setting::new(
     "AWS_REGION",
     "Region of the S3 bucket. S3-compatible services usually accept any value.",
@@ -103,6 +111,8 @@ pub(crate) struct S3Config {
     pub endpoint: Option<String>,
     pub access_key_id: Option<String>,
     pub secret_access_key: Option<String>,
+    /// Nước nhận dữ liệu (sổ bên xử lý): `AUTOXIDE_FILES_S3_COUNTRY`, hay `US` cho Amazon S3; `None`: chưa biết.
+    pub country: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -201,6 +211,11 @@ impl FilesConfig {
                 })
                 .collect::<Result<Vec<_>, _>>()
         });
+        let country = reader.optional_with(&S3_COUNTRY, |raw| {
+            autoxide_kernel::unstable::tenancy::parse_country(raw, "country").map_err(|_| {
+                "must be a two-letter country code (ISO 3166-1 alpha-2), like `VN`".to_owned()
+            })
+        });
         let direct_max = reader.get_with(&DIRECT_MAX_BYTES, |raw| {
             parse_in_range(raw, 1u64, autoxide_kernel::unstable::upload::MAX_SINGLE_PUT_BYTES)
         });
@@ -210,10 +225,14 @@ impl FilesConfig {
         let direct =
             Direct { max_bytes: direct_max?, ttl: std::time::Duration::from_secs(direct_seconds?) };
         let limits = Limits { max_bytes: max_bytes?, allowed_types: allowed_types? };
-        let (access_key_id, secret_access_key) = (access_key_id?, secret_access_key?);
+        let (access_key_id, secret_access_key, country) =
+            (access_key_id?, secret_access_key?, country?);
         let backend = match bucket {
             None => Backend::Local { dir },
             Some(bucket) => Backend::S3(S3Config {
+                // Amazon S3 (không đặt địa chỉ riêng): công ty ở Mỹ — cách hiểu chặt của NĐ 356/2025 Điều 17 khoản 1
+                // điểm a ("dịch vụ điện toán đám mây của nhà cung cấp dịch vụ ở nước ngoài").
+                country: country.or_else(|| endpoint.is_none().then(|| "US".to_owned())),
                 bucket,
                 prefix: prefix.filter(|prefix| !prefix.is_empty()),
                 region,
@@ -245,6 +264,23 @@ mod tests {
         assert_eq!(config.backend, Backend::Local { dir: PathBuf::from("data/files") });
         assert_eq!(config.limits, Limits { max_bytes: 26_214_400, allowed_types: None });
         assert!(config.limits.allows("application/x-anything"));
+    }
+
+    #[test]
+    fn nuoc_cua_noi_luu_s3() {
+        let country = |pairs: &[(&str, &str)]| match read(pairs).unwrap().backend {
+            Backend::S3(s3) => s3.country,
+            Backend::Local { .. } => panic!("expected S3"),
+        };
+        let bucket = ("AUTOXIDE_FILES_S3_BUCKET", "b");
+        assert_eq!(country(&[bucket]).as_deref(), Some("US"));
+        let r2 = ("AWS_ENDPOINT_URL", "https://x.r2.cloudflarestorage.com");
+        assert_eq!(country(&[bucket, r2]), None);
+        assert_eq!(
+            country(&[bucket, r2, ("AUTOXIDE_FILES_S3_COUNTRY", "vn")]).as_deref(),
+            Some("VN")
+        );
+        assert!(read(&[bucket, ("AUTOXIDE_FILES_S3_COUNTRY", "Viet")]).is_err());
     }
 
     #[test]

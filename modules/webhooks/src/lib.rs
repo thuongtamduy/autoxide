@@ -15,6 +15,7 @@ mod migration;
 mod network;
 mod payload;
 mod permissions;
+mod processors;
 mod scope;
 mod service;
 mod signature;
@@ -133,6 +134,9 @@ impl Module for WebhooksModule {
         context.subscribe(Subscription::new(Subscription::ALL, fanout))?;
         context.job(JobRegistration::new(SEND_KIND, sender))?;
         context.job(JobRegistration::new(CLEANUP_KIND, Arc::new(Cleanup)))?;
+        context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
+            processors::WebhookProcessors,
+        ))?;
         context.tools(http::tools(service.clone()))?;
         context.routes(http::routes(service))
     }

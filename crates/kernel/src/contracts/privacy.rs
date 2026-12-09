@@ -9,9 +9,13 @@
 //!   receiver must tolerate receiving it again.
 
 mod fields;
+mod processors;
 
 pub(crate) use fields::SENSITIVE_DATA_READ;
 pub use fields::{MASK, SensitiveReads, mask_email, mask_phone, mask_text, mask_url};
+pub use processors::{
+    DataProcessorRegistry, DataProcessors, Processor, ProcessorService, data_kind,
+};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};

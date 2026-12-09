@@ -189,6 +189,11 @@ impl ShippingCarrier for GhnCarrier {
         PROVIDER
     }
 
+    // Giao Hàng Nhanh là công ty Việt Nam (theo trang giới thiệu công khai của hãng).
+    fn country(&self) -> Option<&'static str> {
+        Some("VN")
+    }
+
     fn capabilities(&self) -> CarrierCapabilities {
         let mut capabilities = CarrierCapabilities::all();
         // GHN không có API bảng kê COD trong tài liệu công khai: đối soát bằng nhập file.
