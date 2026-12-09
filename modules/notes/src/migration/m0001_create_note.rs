@@ -24,9 +24,7 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn down(&self, plan: &mut Plan) {
         autoxide_kernel::unstable::sync::drop_table(plan, MODULE);
         drop_helper_tables(plan, MODULE, HELPERS);
-        for table in ["notes_note"] {
-            plan.drop_table(table);
-        }
+        plan.drop_table("notes_note");
     }
 }
 

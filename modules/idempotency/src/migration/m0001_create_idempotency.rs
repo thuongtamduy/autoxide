@@ -22,9 +22,7 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn down(&self, plan: &mut Plan) {
         drop_helper_tables(plan, MODULE, HELPERS);
-        for table in ["idempotency_record"] {
-            plan.drop_table(table);
-        }
+        plan.drop_table("idempotency_record");
     }
 }
 
