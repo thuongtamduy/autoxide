@@ -69,7 +69,7 @@ RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hb
 # tấn công và số thành phần cần vá nhỏ hơn nhiều so với một bản Debian đầy đủ. Binary build trên Debian 13 và dùng glibc nên chọn
 # biến thể `cc` của Debian 13 (cùng phiên bản glibc), không phải `static` (dành cho binary tĩnh). Kiểm sức khoẻ bằng chính binary
 # (`autoxide healthcheck`) vì không có shell hay curl. Ghim theo digest như mọi image nền; Dependabot đề xuất digest mới mỗi tuần.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea
 # Nhãn OCI: trang package trên GitHub (ghcr.io) và `docker inspect` đọc mô tả, mã nguồn, tài liệu từ đây.
 # Workflow phát hành (docker/metadata-action) có thể ghi đè title / description / source bằng thông tin
 # của repo; `documentation` thì chỉ có ở đây.
