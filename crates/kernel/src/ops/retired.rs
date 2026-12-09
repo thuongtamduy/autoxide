@@ -221,15 +221,18 @@ impl Migration for DropRetiredTables {
     fn up(&self, plan: &mut Plan) {
         // Xoá bảng thì index của bảng đi theo, trên cả hai database.
         for table in [CUSTOM_FIELDS, TEXT_OVERRIDES, RECORD_TAGS, TAGS, REASON_CODES, SEQUENCES] {
+            // migration-safety: bỏ cố ý bảng của tính năng đã gỡ khỏi kernel, trước 1.0 không giữ tương thích.
             plan.drop_table(table);
         }
         // Cột có index: xoá index trước (SQLite không xoá cột còn nằm trong index).
         plan.drop_index("kernel_job_runs_file_sweep_idx", JOB_RUNS);
         // SQLite chỉ nhận một cột mỗi câu `ALTER TABLE`.
         for column in ["file_expires_at", "file_size", "file_name"] {
+            // migration-safety: bỏ cố ý cột file của job (bản xuất danh sách đã gỡ), trước 1.0 không giữ tương thích.
             plan.alter_table(Alter::table(JOB_RUNS).drop_column(column));
         }
         for column in ["promoted_fingerprint", "promoted_id"] {
+            // migration-safety: bỏ cố ý cột "đẩy về khách thật" của sandbox (đã gỡ), trước 1.0 không giữ tương thích.
             plan.alter_table(Alter::table(SANDBOX_LINKS).drop_column(column));
         }
     }

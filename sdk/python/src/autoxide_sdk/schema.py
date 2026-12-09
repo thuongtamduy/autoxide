@@ -385,32 +385,6 @@ class AppliedGuardrailsResponse(TypedDict):
     max_permissions: NotRequired[list[str] | None]
 
 
-class ApplyTagInput(TypedDict):
-    """Records to tag or untag in one call."""
-
-    #: Records that get the tag (those that have it already are skipped).
-    add: NotRequired[list[str]]
-
-    #: Type of the records, e.g. `content.entry`.
-    kind: str
-
-    #: Records that lose the tag.
-    remove: NotRequired[list[str]]
-
-
-class ApplyTagResult(TypedDict):
-    """What a bulk tagging changed."""
-
-    #: Records that got the tag.
-    added: list[str]
-
-    #: Records that lost the tag.
-    removed: list[str]
-
-    #: Records left as they were: already tagged, untagged, at 50 tags, or not found.
-    skipped: list[str]
-
-
 class ApprovalRequest(TypedDict):
     """A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person."""
 
@@ -580,41 +554,6 @@ class BatchResult(TypedDict):
     status: int
 
 
-# Group of a block in the block picker.
-BlockCategory: TypeAlias = 'Literal["layout", "text", "media", "lead", "embed", "commerce", "social", "navigation", "legal"]'
-
-
-class BlockTypeView(TypedDict):
-    """A block type that pages can use."""
-
-    #: One sentence on when to use the block, for people and AI page builders.
-    ai_hint: str
-
-    category: BlockCategory
-
-    children: Children
-
-    #: Plan feature the block needs; only blocks the tenant's plan includes are listed.
-    feature: NotRequired[str | None]
-
-    #: The public page carries data for this block in `blocks_data`.
-    has_data: bool
-
-    #: Name of the block in the language of `Accept-Language`.
-    label: str
-
-    #: The module that provides the block.
-    module: str
-
-    #: `<module>.<block>`, e.g. `catalog.product_grid`.
-    name: str
-
-    #: JSON Schema (draft 2020-12 subset) of the block's `props`. Extra keywords: `x-responsive`
-    #: (the value may be `{base, md?, lg?}` per screen size), `x-media` (an id from `media`),
-    #: `x-link` (an http(s), mailto:, tel: link or a path on the site).
-    props_schema: dict[str, Any]
-
-
 class BounceResponse(TypedDict):
     """A mail address of this tenant that bounced: how often, why, and whether mail to it is
     suppressed.
@@ -699,31 +638,6 @@ class BrandResponse(TypedDict):
     phone: NotRequired[str | None]
 
     social_links: list[BrandResponseSocialLinksItem]
-
-
-class BulkPreview(TypedDict):
-    """What a bulk request would act on."""
-
-    count: int
-
-    ids: list[str]
-
-
-class BulkRequest(TypedDict):
-    """Records to act on: either `ids`, or `filter` with `expected_count`."""
-
-    #: `true`: only say which records would be acted on (`200` with `count` and `ids`); nothing is
-    #: queued or changed.
-    dry_run: NotRequired[bool]
-
-    #: How many records the caller saw matching `filter`; required with it, unless `dry_run`.
-    expected_count: NotRequired[int | None]
-
-    #: Filters of the list (see `x-autoxide-filters`): every matching record.
-    filter: NotRequired[dict[str, Any] | None]
-
-    #: Up to 500 record ids.
-    ids: NotRequired[list[str] | None]
 
 
 class CallbackRequest(TypedDict):
@@ -847,10 +761,6 @@ class ChildTenantResponse(TypedDict):
 
     #: `provisioning`, `active`, `suspended`, `maintenance` or `moving`.
     status: str
-
-
-# Whether a block holds other blocks.
-Children: TypeAlias = 'Literal["none", "blocks"]'
 
 
 class ClientConfigResponseAuth(TypedDict):
@@ -1357,65 +1267,6 @@ class CurrentTenant(TypedDict):
     status: str
 
 
-class CustomFieldView(TypedDict):
-    """A custom field of the tenant."""
-
-    active: bool
-
-    created_at: str
-
-    #: `text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,
-    #: `options`, `url`, `email`, `phone`, `media` or `reference`.
-    data_type: str
-
-    #: Any JSON value of the field's type.
-    default: NotRequired[Any]
-
-    #: Lists filter on it (`cf.<key>=`).
-    filterable: bool
-
-    #: Help texts by language.
-    help: dict[str, str]
-
-    id: str
-
-    #: `snake_case`, never changes: the key in the records' `custom_fields`.
-    key: str
-
-    #: Labels by language.
-    labels: dict[str, str]
-
-    #: Longest text, largest number (or date).
-    max: NotRequired[str | None]
-
-    #: Shortest text, smallest number (or date as `YYYY-MM-DD`).
-    min: NotRequired[str | None]
-
-    #: Allowed values of `option` / `options`.
-    options: list[str]
-
-    #: Personal data: goes into personal-data exports and erasure.
-    personal_data: bool
-
-    position: int
-
-    #: With `reference`: the record type it points to.
-    reference_kind: NotRequired[str | None]
-
-    required: bool
-
-    #: Digits after the decimal point of `decimal` (0 to 6).
-    scale: NotRequired[int | None]
-
-    #: The record type, e.g. `content.entry`.
-    target: str
-
-    updated_at: str
-
-    #: `internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it).
-    visibility: str
-
-
 class CustomerResponse(TypedDict):
     """A customer account of the tenant's shop."""
 
@@ -1507,13 +1358,6 @@ class Data_AppliedGuardrailsResponse(TypedDict):
     data: AppliedGuardrailsResponse
 
 
-class Data_ApplyTagResult(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a bulk tagging changed.
-    data: ApplyTagResult
-
-
 class Data_ApprovalRequest(TypedDict):
     """Envelope of a single result."""
 
@@ -1535,12 +1379,6 @@ class Data_AuditEntryResponse(TypedDict):
     data: AuditEntryResponse
 
 
-class Data_BTreeMap_String_String(TypedDict):
-    """Envelope of a single result."""
-
-    data: dict[str, str]
-
-
 class Data_BounceResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -1554,13 +1392,6 @@ class Data_BounceStatsResponse(TypedDict):
 
     #: Bounce figures of this tenant.
     data: BounceStatsResponse
-
-
-class Data_BulkPreview(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a bulk request would act on.
-    data: BulkPreview
 
 
 class Data_CeremonyResponse(TypedDict):
@@ -1618,13 +1449,6 @@ class Data_CurrentTenant(TypedDict):
 
     #: The tenant of the caller.
     data: CurrentTenant
-
-
-class Data_CustomFieldView(TypedDict):
-    """Envelope of a single result."""
-
-    #: A custom field of the tenant.
-    data: CustomFieldView
 
 
 class Data_CustomerResponse(TypedDict):
@@ -1958,14 +1782,6 @@ class Data_PlatformNotice(TypedDict):
     data: PlatformNotice
 
 
-class Data_PromoteResult(TypedDict):
-    """Envelope of a single result."""
-
-    #: Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled
-    #: in the real tenant: people there publish the drafts themselves.
-    data: PromoteResult
-
-
 class Data_ProviderResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2016,13 +1832,6 @@ class Data_RelocationPlan(TypedDict):
     data: RelocationPlan
 
 
-class Data_ResolvedView(TypedDict):
-    """Envelope of a single result."""
-
-    #: The record a code opens.
-    data: ResolvedView
-
-
 class Data_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2059,13 +1868,6 @@ class Data_SecretResponse(TypedDict):
     data: SecretResponse
 
 
-class Data_SetupView(TypedDict):
-    """Envelope of a single result."""
-
-    #: The setup checklist.
-    data: SetupView
-
-
 class Data_Share(TypedDict):
     """Envelope of a single result."""
 
@@ -2085,13 +1887,6 @@ class Data_StorefrontResponse(TypedDict):
 
     #: What a website shows about its store: the brand and the location.
     data: StorefrontResponse
-
-
-class Data_SummaryView(TypedDict):
-    """Envelope of a single result."""
-
-    #: The figures.
-    data: SummaryView
 
 
 class Data_SupportAllowedResponse(TypedDict):
@@ -2120,13 +1915,6 @@ class Data_SupportRequestResponse(TypedDict):
 
     #: A platform staff request to enter a tenant's data.
     data: SupportRequestResponse
-
-
-class Data_TagView(TypedDict):
-    """Envelope of a single result."""
-
-    #: A tag of the tenant.
-    data: TagView
 
 
 class Data_Tenant(TypedDict):
@@ -2190,13 +1978,6 @@ class Data_TenantSettingState(TypedDict):
 
     #: A setting the installed modules take per tenant, and its state in the current tenant.
     data: TenantSettingState
-
-
-class Data_TextView(TypedDict):
-    """Envelope of a single result."""
-
-    #: One text a tenant may replace.
-    data: TextView
 
 
 class Data_TokenResponse(TypedDict):
@@ -2286,22 +2067,10 @@ class Data_Vec_Pin(TypedDict):
     data: list[Pin]
 
 
-class Data_Vec_ReasonView(TypedDict):
-    """Envelope of a single result."""
-
-    data: list[ReasonView]
-
-
 class Data_Vec_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
     data: list[RoleResponse]
-
-
-class Data_Vec_TagRef(TypedDict):
-    """Envelope of a single result."""
-
-    data: list[TagRef]
 
 
 class Data_ViewAsConsentResponse(TypedDict):
@@ -2554,42 +2323,6 @@ class EventTypeResponse(TypedDict):
     #: The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of
     #: an experimental module whose payload has no contract yet.
     payload_schema: NotRequired[Any]
-
-
-class FieldSettings(TypedDict):
-    """The changeable settings of a field; omitted fields stay (or take their default)."""
-
-    active: NotRequired[bool | None]
-
-    #: With `data_type`: change the type (only while no record has a value).
-    data_type: NotRequired[str | None]
-
-    #: Any JSON value of the field's type.
-    default: NotRequired[Any]
-
-    filterable: NotRequired[bool | None]
-
-    help: NotRequired[dict[str, str] | None]
-
-    labels: NotRequired[dict[str, str] | None]
-
-    max: NotRequired[str | None]
-
-    min: NotRequired[str | None]
-
-    options: NotRequired[list[str] | None]
-
-    personal_data: NotRequired[bool | None]
-
-    position: NotRequired[int | None]
-
-    reference_kind: NotRequired[str | None]
-
-    required: NotRequired[bool | None]
-
-    scale: NotRequired[int | None]
-
-    visibility: NotRequired[str | None]
 
 
 class FileResponse(TypedDict):
@@ -2894,22 +2627,6 @@ class InvitationResponse(TypedDict):
     status: str
 
 
-class JobFile(TypedDict):
-    """A file written by a job."""
-
-    #: When it is deleted.
-    expires_at: str
-
-    #: File name without extension.
-    name: str
-
-    #: Size in bytes.
-    size: int
-
-    #: Where to download it (signed in, as the job's requester or with `kernel.jobs.read`).
-    url: str
-
-
 class JobProgress(TypedDict):
     """How far a job is."""
 
@@ -2925,8 +2642,6 @@ class JobRunView(TypedDict):
 
     #: Why it failed, when `failed`.
     error: NotRequired[str | None]
-
-    file: NotRequired[JobFile | None]
 
     finished_at: NotRequired[str | None]
 
@@ -3286,49 +3001,6 @@ class MembershipsRequest(TypedDict):
 
     #: Replaces every membership the user had; `[]` removes all.
     memberships: list[MembershipRequest]
-
-
-class MergeTag(TypedDict):
-    """The tag to merge into."""
-
-    #: Every record of the merged tag gets this tag; the merged tag is deleted.
-    into: str
-
-
-class MetricValueView(TypedDict):
-    """The value of a figure: `money` (`amount` in the smallest unit of `currency`), `count`, or
-    `ratio` (`numerator` / `denominator`).
-    """
-
-    amount: NotRequired[int | None]
-
-    count: NotRequired[int | None]
-
-    currency: NotRequired[str | None]
-
-    denominator: NotRequired[int | None]
-
-    kind: str
-
-    numerator: NotRequired[int | None]
-
-
-class MetricView(TypedDict):
-    """A figure for a dashboard."""
-
-    #: How it is computed (period, time zone, what is included), in the language of
-    #: `Accept-Language`: show it behind an ⓘ.
-    definition: str
-
-    #: Navigation group of the figure.
-    group: str
-
-    id: str
-
-    #: Label in the language of `Accept-Language`.
-    label: str
-
-    value: MetricValueView
 
 
 class MfaChallengeResponse(TypedDict):
@@ -3774,64 +3446,6 @@ class NavigationView(TypedDict):
     groups: list[NavGroupView]
 
 
-class NewCustomField(TypedDict):
-    """A field to define."""
-
-    active: NotRequired[bool | None]
-
-    #: One of the types listed on `data_type` of the answer.
-    data_type: str
-
-    #: Any JSON value of the field's type.
-    default: NotRequired[Any]
-
-    filterable: NotRequired[bool | None]
-
-    help: NotRequired[dict[str, str] | None]
-
-    labels: NotRequired[dict[str, str] | None]
-
-    max: NotRequired[str | None]
-
-    min: NotRequired[str | None]
-
-    options: NotRequired[list[str] | None]
-
-    personal_data: NotRequired[bool | None]
-
-    position: NotRequired[int | None]
-
-    reference_kind: NotRequired[str | None]
-
-    required: NotRequired[bool | None]
-
-    scale: NotRequired[int | None]
-
-    visibility: NotRequired[str | None]
-
-    #: `snake_case`, 1 to 64 characters; never changes.
-    key: str
-
-    #: The record type, e.g. `content.entry`.
-    target: str
-
-
-class NewExport(TypedDict):
-    """A list to export."""
-
-    #: The columns to write, in order; omitted: every column of the export.
-    columns: NotRequired[list[str]]
-
-    #: Only `csv`, the default.
-    format: NotRequired[str | None]
-
-    #: Filters and order of the list, checked like a saved view (see `x-autoxide-filters`).
-    params: NotRequired[dict[str, Any]]
-
-    #: The list, as `x-autoxide-list` of its endpoint, e.g. `content.list_content_entries`.
-    resource: str
-
-
 class NewRecordNote(TypedDict):
     """A note to write."""
 
@@ -3853,19 +3467,6 @@ class NewSandbox(TypedDict):
 
     #: Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted.
     role_id: NotRequired[str | None]
-
-
-class NewTag(TypedDict):
-    """A tag to create."""
-
-    #: A color of the fixed palette; `gray` by default.
-    color: NotRequired[str | None]
-
-    #: At most 500 characters.
-    description: NotRequired[str | None]
-
-    #: 1 to 50 characters; unique in the tenant, ignoring case and accents.
-    name: str
 
 
 class NewTenant(TypedDict):
@@ -3959,7 +3560,7 @@ NotificationCategory: TypeAlias = 'Literal["security", "transactional"]'
 
 
 # Where a notification goes.
-NotificationChannel: TypeAlias = 'Literal["email", "sms", "zns", "web_push", "in_app", "mobile_push"]'
+NotificationChannel: TypeAlias = 'Literal["email", "sms", "web_push", "in_app", "mobile_push"]'
 
 
 class NotificationChannelPreference(TypedDict):
@@ -4102,7 +3703,7 @@ class NotificationMessage(TypedDict):
 
     dedupe_key: str
 
-    #: Why it failed (error code of the provider, `zns_template_missing`…).
+    #: Why it failed (error code of the provider…).
     error_code: NotRequired[str | None]
 
     id: str
@@ -4118,12 +3719,13 @@ class NotificationMessage(TypedDict):
 
     sent_at: NotRequired[str | None]
 
-    #: Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed`); empty otherwise.
+    #: Why it was skipped or canceled (see `NotificationSkipReason`, plus `category_removed` and
+    #: `channel_removed`); empty otherwise.
     skip_reason: str
 
     #: `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
     #: sending, or `skip_reason` `category_removed`: an advertising message still waiting when the server
-    #: stopped sending advertising).
+    #: stopped sending advertising, or `channel_removed`: a message on a channel the server no longer has).
     status: str
 
     user_id: NotRequired[str | None]
@@ -4268,8 +3870,6 @@ class NotificationTemplateDraft(TypedDict):
 
     updated_at: str
 
-    zns_template_id: NotRequired[str | None]
-
 
 class NotificationTemplateDraftRequest(TypedDict):
     """A template written with the template engine (`{{ name }}`, `{% if %}`, `{% for %}`). Only the
@@ -4284,14 +3884,11 @@ class NotificationTemplateDraftRequest(TypedDict):
     #: Plain text: the text part of the email and the inbox body. Required on `email` and `in_app`.
     body_text: NotRequired[str]
 
-    #: Short text for SMS, ZNS and push. Required on `sms`, `zns`, `web_push`, `mobile_push`.
+    #: Short text for SMS and push. Required on `sms`, `web_push`, `mobile_push`.
     short: NotRequired[str]
 
     #: Email subject, push and inbox title. Required on `email`, `in_app`, `web_push`, `mobile_push`.
     subject: NotRequired[str]
-
-    #: Approved Zalo ZNS template id (channel `zns`).
-    zns_template_id: NotRequired[str | None]
 
 
 class NotificationTemplatePreview(TypedDict):
@@ -4379,8 +3976,6 @@ class NotificationTemplateVersion(TypedDict):
     subject: str
 
     version: int
-
-    zns_template_id: NotRequired[str | None]
 
 
 class NotificationUnreadCount(TypedDict):
@@ -4689,10 +4284,6 @@ Page_AuditEntryResponse: TypeAlias = 'Page[AuditEntryResponse]'
 
 
 # One page of a list.
-Page_BlockTypeView: TypeAlias = 'Page[BlockTypeView]'
-
-
-# One page of a list.
 Page_BounceResponse: TypeAlias = 'Page[BounceResponse]'
 
 
@@ -4702,10 +4293,6 @@ Page_ChildTenantResponse: TypeAlias = 'Page[ChildTenantResponse]'
 
 # One page of a list.
 Page_ConnectionWebhook: TypeAlias = 'Page[ConnectionWebhook]'
-
-
-# One page of a list.
-Page_CustomFieldView: TypeAlias = 'Page[CustomFieldView]'
 
 
 # One page of a list.
@@ -4845,10 +4432,6 @@ Page_Placement: TypeAlias = 'Page[Placement]'
 
 
 # One page of a list.
-Page_PromotableKind: TypeAlias = 'Page[PromotableKind]'
-
-
-# One page of a list.
 Page_ProviderResponse: TypeAlias = 'Page[ProviderResponse]'
 
 
@@ -4861,10 +4444,6 @@ Page_PublicProviderResponse: TypeAlias = 'Page[PublicProviderResponse]'
 
 
 # One page of a list.
-Page_ReasonView: TypeAlias = 'Page[ReasonView]'
-
-
-# One page of a list.
 Page_RecordEvent: TypeAlias = 'Page[RecordEvent]'
 
 
@@ -4874,10 +4453,6 @@ Page_RecordNote: TypeAlias = 'Page[RecordNote]'
 
 # One page of a list.
 Page_RecordType: TypeAlias = 'Page[RecordType]'
-
-
-# One page of a list.
-Page_Referrer: TypeAlias = 'Page[Referrer]'
 
 
 # One page of a list.
@@ -4945,10 +4520,6 @@ Page_SyncResourceView: TypeAlias = 'Page[SyncResourceView]'
 
 
 # One page of a list.
-Page_TagView: TypeAlias = 'Page[TagView]'
-
-
-# One page of a list.
 Page_Tenant: TypeAlias = 'Page[Tenant]'
 
 
@@ -4962,10 +4533,6 @@ Page_TenantExport: TypeAlias = 'Page[TenantExport]'
 
 # One page of a list.
 Page_TenantSettingState: TypeAlias = 'Page[TenantSettingState]'
-
-
-# One page of a list.
-Page_TextView: TypeAlias = 'Page[TextView]'
 
 
 # One page of a list.
@@ -5297,72 +4864,6 @@ class ProblemField(TypedDict):
     field: str
 
 
-class PromotableKind(TypedDict):
-    """A kind of record that can be promoted from a sandbox to the real tenant."""
-
-    description: str
-
-    #: `<module>.<kind>`, e.g. `content.page`.
-    kind: str
-
-    #: The module that owns it.
-    module: str
-
-
-class PromoteConflict(TypedDict):
-    """Why a record could not be promoted."""
-
-    #: The field that clashes, e.g. `slug`.
-    field: str
-
-    message: str
-
-
-class PromoteInput(TypedDict):
-    """What to promote."""
-
-    #: 1 to 100 records of the sandbox.
-    items: list[PromoteItem]
-
-
-class PromoteItem(TypedDict):
-    """One record of the sandbox to promote."""
-
-    #: Id of the record in the sandbox.
-    id: str
-
-    #: A kind from `GET /api/v1/kernel/sandboxes/promotable`.
-    kind: str
-
-
-class PromoteOutcome(TypedDict):
-    """Outcome of one promoted record."""
-
-    conflict: NotRequired[PromoteConflict | None]
-
-    #: Id of the record in the sandbox.
-    id: str
-
-    kind: str
-
-    #: `created_draft` (a new draft in the real tenant), `updated_draft` (the draft or pending
-    #: change of the record in the real tenant was replaced; what is live is untouched),
-    #: `unchanged` (already promoted with the same content) or `conflict` (a name, path or code
-    #: is taken in the real tenant; see `conflict`).
-    outcome: str
-
-    #: The record in the real tenant; `null` on `conflict`.
-    target_id: NotRequired[str | None]
-
-
-class PromoteResult(TypedDict):
-    """Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled
-    in the real tenant: people there publish the drafts themselves.
-    """
-
-    items: list[PromoteOutcome]
-
-
 class ProviderPatch(TypedDict):
     """Changes to a sign-in provider; fields left out stay as they are, `null` clears."""
 
@@ -5596,40 +5097,6 @@ class PublicProviderResponse(TypedDict):
 Realm: TypeAlias = 'Literal["staff", "customer"]'
 
 
-class ReasonChange(TypedDict):
-    """Changes to a reason; omitted fields stay. A code the list does not have yet is added."""
-
-    active: NotRequired[bool | None]
-
-    #: The tenant's labels by language (`vi`, `en`…), up to 200 characters each; an empty label
-    #: goes back to the default. A new code needs at least one.
-    labels: NotRequired[dict[str, str] | None]
-
-    position: NotRequired[int | None]
-
-
-class ReasonView(TypedDict):
-    """One reason of a list."""
-
-    active: bool
-
-    #: Declared by the module (else added by the tenant).
-    builtin: bool
-
-    code: str
-
-    #: In the language of `Accept-Language`: the tenant's own label, else the default.
-    label: str
-
-    #: The tenant's own labels, by language.
-    labels: dict[str, str]
-
-    #: Required by law: cannot be turned off.
-    legal: bool
-
-    position: int
-
-
 class ReauthRequest(TypedDict):
     """Proof that you are the account owner, for one sensitive change."""
 
@@ -5707,16 +5174,6 @@ class RecordNote(TypedDict):
     mentions: list[str]
 
 
-class RecordTagsInput(TypedDict):
-    """The tags of a record."""
-
-    #: New tags to create and attach by name (an existing name is reused).
-    new_tags: NotRequired[list[str]]
-
-    #: The tags the record has after the call (replaces the current ones).
-    tag_ids: NotRequired[list[str]]
-
-
 class RecordType(TypedDict):
     """A type of record in the resource directory."""
 
@@ -5737,21 +5194,6 @@ class RecoveryCodesResponse(TypedDict):
     #: Each code signs in once in place of an authenticator code, e.g. after losing
     #: the phone. Store them somewhere safe, away from the phone.
     recovery_codes: list[str]
-
-
-class Referrer(TypedDict):
-    """A record that points to the record asked about."""
-
-    #: How it points: e.g. `featured_media`, `body`, `menu_item`.
-    field: str
-
-    id: str
-
-    #: Type of the pointing record, e.g. `content.entry`.
-    kind: str
-
-    #: What staff call it (title, name).
-    title: str
 
 
 class RefreshRequest(TypedDict):
@@ -6026,21 +5468,6 @@ class ResetRequest(TypedDict):
     realm: NotRequired[Realm]
 
 
-class ResolvedView(TypedDict):
-    """The record a code opens."""
-
-    id: str
-
-    kind: str
-
-    #: Screen id of the navigation that opens the record.
-    screen: str
-
-    subtitle: NotRequired[str | None]
-
-    title: str
-
-
 class RoleCountResponse(TypedDict):
     """How many people hold one role."""
 
@@ -6220,22 +5647,21 @@ class SandboxCreated(TypedDict):
 
 
 class SandboxMessage(TypedDict):
-    """Something the sandbox would have sent out and kept instead: a partner call (payment, payout,
-    e-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who
-    is not staff of the tenant, or a webhook to a URL not allowed.
+    """Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
+    someone who is not staff of the tenant, or a webhook to a URL not allowed.
     """
 
     #: Details of the call (amounts, text, payload).
     body: Any
 
-    #: `partner`, `sms`, `zns`, `push`, `mail` or `webhook`.
+    #: `sms`, `push`, `mail` or `webhook`.
     channel: str
 
     created_at: str
 
     id: str
 
-    #: The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`.
+    #: The partner or module, e.g. `smtp`, `webhooks`.
     provider: str
 
     #: `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
@@ -6532,40 +5958,6 @@ class SettingValueRequest(TypedDict):
     value: Any
 
 
-class SetupStepView(TypedDict):
-    """One setup step."""
-
-    #: Selling cannot start before it is done.
-    blocking: bool
-
-    #: Computed from the tenant's data.
-    done: bool
-
-    id: str
-
-    #: What to do, in the language of `Accept-Language`.
-    label: str
-
-    #: Screen id of the navigation where it is done.
-    screen: str
-
-
-class SetupView(TypedDict):
-    """The setup checklist."""
-
-    #: Blocking steps not done yet.
-    blocking_left: int
-
-    done: int
-
-    #: Steps that did not answer in time or failed (counted as not done).
-    incomplete: list[str]
-
-    steps: list[SetupStepView]
-
-    total: int
-
-
 # How urgent a piece of work is.
 Severity: TypeAlias = 'Literal["blocking", "attention", "info"]'
 
@@ -6712,15 +6104,6 @@ class StorefrontResponse(TypedDict):
 
     #: IANA time zone of the unit; opening hours are local times in it.
     timezone: str
-
-
-class SummaryView(TypedDict):
-    """The figures."""
-
-    #: Figures that did not answer in time or failed.
-    incomplete: list[str]
-
-    metrics: list[MetricView]
 
 
 class SupportAllowedResponse(TypedDict):
@@ -6926,45 +6309,6 @@ class SyncResourceView(TypedDict):
 
     #: The permission needed to read them; its scope decides which records you get.
     read_permission: str
-
-
-class TagChanges(TypedDict):
-    """Changes to a tag; omitted fields stay."""
-
-    color: NotRequired[str | None]
-
-    #: At most 500 characters; `""` clears it.
-    description: NotRequired[str | None]
-
-    name: NotRequired[str | None]
-
-
-class TagRef(TypedDict):
-    """A tag, as attached to a record."""
-
-    #: One of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`.
-    color: str
-
-    id: str
-
-    name: str
-
-
-class TagView(TypedDict):
-    """A tag of the tenant."""
-
-    color: str
-
-    created_at: str
-
-    description: NotRequired[str | None]
-
-    id: str
-
-    name: str
-
-    #: Records carrying it.
-    uses: int
 
 
 class Tenant(TypedDict):
@@ -7327,30 +6671,6 @@ class TenantTableRows(TypedDict):
     rows: int
 
     table: str
-
-
-class TextInput(TypedDict):
-    """The tenant's wording."""
-
-    #: Plain text (no HTML), 1 to 500 characters, with exactly the `{placeholders}` of the default.
-    text: str
-
-
-class TextView(TypedDict):
-    """One text a tenant may replace."""
-
-    #: The default wording in `locale` (`null` for `ui.*` keys: the interface owns it).
-    default: NotRequired[str | None]
-
-    key: str
-
-    #: Required by law: cannot be replaced.
-    legal: bool
-
-    locale: str
-
-    #: The tenant's wording, when set.
-    text: NotRequired[str | None]
 
 
 class ThresholdRequest(TypedDict):

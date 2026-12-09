@@ -847,15 +847,6 @@
       "tier": "stable"
     },
     {
-      "default": "7",
-      "description": "Days the file of a background job (a list export) is kept for download (1 to 365).",
-      "name": "AUTOXIDE_JOBS_FILE_RETENTION_DAYS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": null,
       "description": "Directory that keeps one key per tenant for encrypting sensitive personal data: outside the database directory and outside the database backups, readable only by the server's user. Back it up separately: losing it loses the encrypted data. Unset: tenant keys are unavailable (`autoxide keys init` refuses).",
       "name": "AUTOXIDE_KEY_STORE",
@@ -1063,15 +1054,6 @@
       "tier": "advanced"
     },
     {
-      "default": "200",
-      "description": "Most reasons of its own a tenant may add to one reason list (1 to 10000).",
-      "name": "AUTOXIDE_REASONS_TENANT_MAX",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": "300",
       "description": "Seconds a split or merge of tenants waits for the tenant's queued events and due jobs to run before it gives up (1 to 86400).",
       "name": "AUTOXIDE_RELOCATION_DRAIN_SECONDS",
@@ -1124,33 +1106,6 @@
       "required": false,
       "secret": true,
       "tier": "stable"
-    },
-    {
-      "default": "60",
-      "description": "One-time-code SMS a tenant sends per hour to requests from one network (an IPv6 /48 or an IPv4 /24), all endpoints that text a code together (sign-in, phone verification, guest bookings and orders); sign-in codes for clients that signed in with that number before are counted apart, with the same limit. Each endpoint also limits one client (one IPv4 address or one IPv6 /64); this limit stops a client that rotates through the addresses of its network.",
-      "name": "AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "5000",
-      "description": "One-time-code SMS one tenant sends per day (24 hours), for each use like AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR (at most four times this for all uses together). When reached, codes of that use are refused for 24 hours from that moment.",
-      "name": "AUTOXIDE_SMS_CODES_PER_TENANT_PER_DAY",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "500",
-      "description": "One-time-code SMS one tenant sends per hour, for each use: sign-in, sign-in from a client that signed in with that number before, phone verification and guest codes each have this ceiling, so all uses together send at most four times this. Caps what an SMS flood can cost. When reached, codes of that use are refused for that tenant (429) for one hour from that moment.",
-      "name": "AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
     },
     {
       "default": null,
@@ -1264,15 +1219,6 @@
       "default": "2",
       "description": "Write connections of each tenant database other than DATABASE_URL (1 to 100). SQLite always uses one.",
       "name": "AUTOXIDE_TENANCY_WRITE_CONNECTIONS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "1000",
-      "description": "Most interface texts (`ui.*` keys) a tenant may replace, each key in each language counting once (1 to 100000).",
-      "name": "AUTOXIDE_TEXT_OVERRIDES_UI_MAX",
       "old_names": [],
       "required": false,
       "secret": false,
