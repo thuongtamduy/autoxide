@@ -172,6 +172,7 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `compliance.open_incident` | `compliance.incidents.manage` | writes |
 | `compliance.pending_acceptances` | — | read-only |
 | `compliance.processing_register` | `compliance.privacy.read` | read-only |
+| `compliance.processors` | `compliance.privacy.read` | read-only |
 | `compliance.publish_document_version` | `compliance.documents.manage` | writes |
 | `compliance.purposes` | `compliance.privacy.read` | read-only |
 | `compliance.record_subject_request` | `compliance.privacy.manage` | writes |
@@ -180,6 +181,7 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `compliance.set_website_status` | `compliance.legal.manage` | writes |
 | `compliance.subject_requests` | `compliance.privacy.manage` | read-only |
 | `compliance.tracking_tags` | `compliance.tracking.manage` | writes |
+| `compliance.transfer_assessment` | `compliance.privacy.read` | read-only |
 | `compliance.unlock_phone` | `compliance.phone_locks.manage` | writes |
 | `compliance.verification_status` | — | read-only |
 | `compliance.website_checklist` | `compliance.legal.read` | read-only |
