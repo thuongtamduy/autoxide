@@ -429,5 +429,6 @@
   "org_required": "Bạn làm việc ở nhiều đơn vị tổ chức: hãy nêu `org_id` cho bản ghi mới.",
   "field:is required: you work in several organization units": "là bắt buộc: bạn làm việc ở nhiều đơn vị tổ chức",
   "text:Create, extend and delete sandboxes of your tenant (test copies with its configuration, no personal data).": "Tạo, gia hạn, xoá bản thử của khách (bản sao mang cấu hình, không có dữ liệu cá nhân).",
-  "text:See the sandboxes (test copies) of your tenant and, inside a sandbox, the messages it held back.": "Xem các bản thử của khách và, trong bản thử, các thư bị giữ lại."
+  "text:See the sandboxes (test copies) of your tenant and, inside a sandbox, the messages it held back.": "Xem các bản thử của khách và, trong bản thử, các thư bị giữ lại.",
+  "tenancy.distribution_target_invalid": "Khách `{tenant}` không phải khách con của khách gửi."
 }

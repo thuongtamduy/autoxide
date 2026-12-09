@@ -218,6 +218,11 @@ pub mod tenancy {
     pub mod sandbox {
         pub use crate::data::tenancy::sandbox::*;
     }
+
+    /// Distributing shared records from a parent tenant to its child tenants.
+    pub mod distribution {
+        pub use crate::data::tenancy::distribution::*;
+    }
 }
 
 /// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.

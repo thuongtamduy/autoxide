@@ -2,7 +2,7 @@
   payouts, bank feeds, exchange rates, e-invoices, identity checks (eKYC), posting verification,
   voice, in-app store purchases and Zalo ZNS; `unstable::{decimal, slug, csv, numbering, reference,
   moderation, analytics, report, blocks, automation, bulk, resolve, summary, usages, custom_fields,
-  tags, reasons, texts}`, `autoxide_kernel::setup`, `tenancy::distribution`, sandbox promotion
+  tags, reasons, texts}`, `autoxide_kernel::setup`, sandbox promotion
   (`Promotable` / `PromoteApply`) and the shared SMS code budget (`SmsCodeBudget`).
 - REST and MCP: removed `/api/v1/kernel/{blocks, bulk, custom-fields, exports, reasons, resolve,
   setup, summary, tags, texts, public/texts}`, `GET /api/v1/kernel/records/{kind}/{id}/usages`,
