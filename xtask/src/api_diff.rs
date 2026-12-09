@@ -5,7 +5,7 @@
 //!
 //! Công tắc theo phiên bản, cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
 //! `version` của workspace còn `0.x` thì phá vỡ chỉ được in ra (log, tóm tắt job CI, cảnh báo) và lệnh vẫn thành công;
-//! từ `1.0.0` tự chặn lại, phá vỡ cố ý cần dòng trong `xtask/api-breaking-allow.json`. Không phải nhớ bật tay.
+//! từ phiên bản chính 1 trở lên tự chặn, phá vỡ cố ý cần dòng trong `xtask/api-breaking-allow.json`. Không phải nhớ bật tay.
 //!
 //! So `docs/openapi.json` trên đĩa với bản ở tag phát hành gần nhất (tổ tiên của `HEAD`). Mỗi thay
 //! đổi phá vỡ có một mã ổn định (`operation.removed`, `response.property_removed`…) và một câu nói
@@ -517,13 +517,13 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
     Ok(mode == Mode::Report)
 }
 
-/// Dòng kết luận khi có phá vỡ. Trước `1.0` chỉ báo (không cần ghi chú gì); từ `1.0` (cùng công tắc với
+/// Dòng kết luận khi có phá vỡ. Còn `0.x` chỉ báo (không cần ghi chú gì); từ `1.x` (cùng công tắc với
 /// `cargo xtask semver`) phá vỡ phải có dòng trong [`ALLOW_FILE`] kèm lý do, không thì gate đỏ.
 pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
     match mode {
         Mode::Report => format!(
             "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks, the CLI or the stable settings since {base} \
-             (reported only: before 1.0 breaking changes are allowed)."
+             (reported only: breaking changes are allowed while the version is 0.x and in a release that raises the major version)."
         ),
         Mode::Deny => format!(
             "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks, the CLI or the stable settings since {base}. An intended \
@@ -536,8 +536,8 @@ pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
 pub fn summary(breaking: &[&Finding], base: &str) -> String {
     let mut text = format!(
         "## Breaking changes to /api/v1, the MCP tools, events, webhooks and the CLI since {base}\n\n\
-         Before 1.0 this is a report, not a failure. \
-         From 1.0 each one needs an entry in `{ALLOW_FILE}`.\n\n"
+         While the version is 0.x this is a report, not a failure. \
+         From 1.x on each one needs an entry in `{ALLOW_FILE}`.\n\n"
     );
     for finding in breaking {
         text.push_str(&format!("- `{}` {}: {}\n", finding.rule, finding.at, finding.message));

@@ -65,7 +65,7 @@
 #                           `autoxide` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện bọc, và không có mục
 #                           `pub` mới ngoài danh sách; chạy sau clippy, khi có Rust đổi; CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
-#                           từ 1.0.0 tự chặn;
+#                           từ 1.x tự chặn;
 #                           cargo xtask sdk --check: SDK TypeScript và Python khớp docs/openapi.json;
 #                           có Node thì `tsc --noEmit` trên SDK và ví dụ của docs/guides (gate nhanh: khi chúng đổi);
 #                           có uv thì `mypy --strict` và test của SDK Python (gate nhanh: khi chúng đổi)

@@ -403,7 +403,7 @@ jobs:
             anchor="$(printf '%s' "$version" | tr -d '.')"
             released="$(grep -m1 "^## \\[$version\\]" CHANGELOG.md | sed 's/.* - //')"
             {
-              # Giữ dòng cảnh báo bản thử: bản `1.0.0-rc.1` có mục changelog dài hơn giới hạn, nên chắc chắn rơi vào nhánh này.
+              # Giữ dòng cảnh báo bản thử: bản thử đầu của một major có mục changelog dài hơn giới hạn, nên chắc chắn rơi vào nhánh này.
               if [ "$PRERELEASE" = true ]; then
                 echo "> **Release candidate** of ${version%%-*}, for testing before the final release: do not use it in"
                 echo "> production. Report problems as issues (security problems: SECURITY.md)."

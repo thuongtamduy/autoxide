@@ -43,8 +43,8 @@ impl Module for Demo {
     }
 }
 
-// Module `demo` ở bản sau: hai cấu hình trên thành kết nối đối tác, đổi tên theo quy ước. Trước 1.0
-// không giữ tên cũ: giá trị đặt dưới tên cũ không còn được đọc.
+// Module `demo` ở bản sau: hai cấu hình trên thành kết nối đối tác, đổi tên theo quy ước. Phiên bản
+// 0.x không giữ tên cũ: giá trị đặt dưới tên cũ không còn được đọc.
 const PARTNER_KEY: TenantSetting =
     TenantSetting::new("demo.connection.partner.key", "Key of the demo partner.")
         .secret()
@@ -305,7 +305,7 @@ async fn names(database: &Database) -> Vec<String> {
 }
 
 /// Đối chiếu thiết kế đợt 2: cấu hình kết nối đối tác đổi tên theo quy ước
-/// `<module>.connection.<loại>.<trường>`. Trước 1.0 không giữ tên cũ: giá trị khách đặt dưới tên cũ
+/// `<module>.connection.<loại>.<trường>`. Phiên bản 0.x không giữ tên cũ: giá trị khách đặt dưới tên cũ
 /// không còn được đọc, API từ chối tên cũ (`tenant_setting_unknown`); đặt / bỏ theo tên mới.
 #[tokio::test]
 async fn doi_ten_cau_hinh_chi_doc_ten_moi() {

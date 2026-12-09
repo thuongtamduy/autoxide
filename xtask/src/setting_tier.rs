@@ -2,7 +2,7 @@
 //!
 //! - Biến đánh dấu `Setting::stable()` (hiện ở `docs/config.json`, sinh từ code) và bảng "Stable settings" của
 //!   `docs/COMPATIBILITY.md` (cả bản `.vi.md`) phải là **cùng một tập**.
-//! - Không quá [`MAX_STABLE`] biến ổn định (cam kết 1.0 hẹp, chủ dự án 05/12/2026).
+//! - Không quá [`MAX_STABLE`] biến ổn định (cam kết ổn định hẹp, chủ dự án 05/12/2026).
 //! - Mỗi biến ổn định có mô tả đủ để người cài hiểu (một câu đầy đủ, kết thúc bằng dấu chấm).
 
 use std::collections::BTreeSet;
@@ -64,7 +64,7 @@ fn check_manifest(manifest: &str) -> Result<Vec<Violation>, String> {
             rule: RULE,
             location: "docs/config.json".to_owned(),
             message: format!(
-                "{count} stable settings; the 1.0 promise allows at most {MAX_STABLE} — mark the \
+                "{count} stable settings; the stable promise allows at most {MAX_STABLE} — mark the \
                  less essential ones as advanced (drop `.stable()`)"
             ),
         });

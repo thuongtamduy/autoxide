@@ -1,6 +1,6 @@
 //! Danh sách bề mặt Rust ổn định (`xtask/stable-surface.txt`) và luật của nó trong `cargo xtask stable-signatures`.
 //!
-//! Hợp đồng Rust ổn định của 1.0 (`docs/COMPATIBILITY.md`, mục "Rust API for modules") chỉ gồm một tập nhỏ đường của
+//! Hợp đồng Rust ổn định (`docs/COMPATIBILITY.md`, mục "Rust API for modules") chỉ gồm một tập nhỏ đường của
 //! `autoxide-kernel`, `autoxide-testkit` và `autoxide`; phần còn lại của ba crate này đổi tự do. File danh sách là
 //! nguồn duy nhất của tập đó, hai việc dựa vào nó:
 //!

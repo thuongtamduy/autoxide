@@ -210,7 +210,7 @@ impl JobContext {
     /// its tenants. A job of one tenant uses `tenant.db()` instead. `reason` says why, in a few words; each use
     /// is counted in the metric `kernel_all_tenant_queries{module}` like
     /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Being replaced by
-    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason; removed before 1.0.
+    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason.
     ///
     /// Calling it from a job of one tenant is a programming error: a debug build stops at once, a release build logs
     /// a warning.

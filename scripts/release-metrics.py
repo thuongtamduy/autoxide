@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bảng chỉ số của một bản phát hành (ngưỡng cho 1.0 ở docs/RELEASING.md, mục "Chỉ số của mỗi bản phát hành").
+"""Bảng chỉ số của một bản phát hành (ngưỡng ở docs/RELEASING.md, mục "Chỉ số của mỗi bản phát hành").
 
     scripts/release-metrics.py --version X.Y.Z --sha <commit của tag> [--first-request time.json]
                                [--agent-eval results.json] [--repo owner/repo]
@@ -9,7 +9,7 @@ scripts/release-time-to-first-request.sh), job `upgrade` của CI trên đúng c
 của load.yml (p95), bộ eval agent (file `{"tasks": N, "passed": M}`), và số đo người mới làm module đầu
 (docs/quality/first-module-timing.json). Thiếu nguồn nào thì ghi rõ "chưa đo" / "chờ …", không bịa số. Ghi bảng Markdown
 ra stdout (và $GITHUB_STEP_SUMMARY); thoát mã 3 khi có chỉ số ĐÃ ĐO mà không đạt ngưỡng (mã 0 nếu không; lỗi một nguồn chỉ làm chỉ số đó "chưa đo") (chỉ số chưa đo không làm đỏ:
-ngưỡng 1.0 do chủ dự án và phiên điều phối kiểm tay lúc chốt 1.0). Cần `gh` đã đăng nhập cho các nguồn trên GitHub.
+bản major chỉ ra khi chủ dự án kiểm tay đủ cả năm chỉ số). Cần `gh` đã đăng nhập cho các nguồn trên GitHub.
 """
 import argparse
 import json

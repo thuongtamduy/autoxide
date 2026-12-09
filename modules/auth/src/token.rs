@@ -220,7 +220,7 @@ impl AccessTokens {
         let signature = URL_SAFE_NO_PAD.decode(signature).map_err(|_| invalid_token())?;
         // Nội dung chưa được tin: chỉ đọc `tid` để chọn khoá kiểm chữ ký.
         let claims: Claims = decode_json(payload)?;
-        // Mọi token đang cấp đều mang `tid`; thiếu là token hỏng (trước 1.0 không giữ đường token cũ).
+        // Mọi token đang cấp đều mang `tid`; thiếu là token hỏng (phiên bản 0.x không giữ đường token cũ).
         let tenant = claims.tid.map(TenantId::from_uuid).ok_or_else(invalid_token)?;
         // `verify_slice` so sánh trong thời gian không đổi: không lộ dần chữ ký đúng
         // qua thời gian trả lời. Thử khoá hiện tại rồi từng khoá cũ (đang đổi khoá).
@@ -435,7 +435,7 @@ mod tests {
         }
 
         // Token không `tid` (ký bằng khoá cấu hình), hay không `sid` (không kiểm được phiên): bị từ chối,
-        // trước 1.0 không giữ đường token cũ.
+        // phiên bản 0.x không giữ đường token cũ.
         let legacy = sign_with(
             b"0123456789abcdef0123456789abcdef",
             &format!(

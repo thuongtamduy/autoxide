@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Đo "tải về tới request đầu tiên" của một bản phát hành (ngưỡng 1.0: dưới 300 giây), đi đúng đường của người
+# Đo "tải về tới request đầu tiên" của một bản phát hành (ngưỡng: dưới 300 giây), đi đúng đường của người
 # lạ trong README (Quickstart): tải compose.quickstart.yml, tạo .env, `docker compose up -d` (kéo image của bản đó),
 # chờ sẵn sàng, đọc mật khẩu admin sinh ra, đăng nhập, rồi gọi `GET /api/v1/auth/me` có xác thực.
 #
-#   scripts/release-time-to-first-request.sh <phiên bản không có chữ v, vd 1.0.0> [owner/repo]
+#   scripts/release-time-to-first-request.sh <phiên bản không có chữ v, vd 0.0.1> [owner/repo]
 #
 # In một dòng JSON ra stdout: {"version":…,"seconds":…,"steps":{"download":…,"start":…,"ready":…,"first_request":…}}.
 # Cần: docker (có compose), curl, openssl, python3. Chạy trên máy sạch (runner CI): máy đã có image thì số đo thấp giả.
@@ -11,7 +11,7 @@
 # xong module đầu tiên" trong docs/RELEASING.md.
 set -euo pipefail
 
-version="${1:?thiếu phiên bản (vd 1.0.0)}"
+version="${1:?thiếu phiên bản (vd 0.0.1)}"
 repo="${2:-thuongtamduy/autoxide}"
 port=8080
 work="$(mktemp -d)"

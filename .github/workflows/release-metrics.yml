@@ -4,7 +4,7 @@
 # đăng bản phát hành (không dùng trigger `workflow_run`: zizmor xếp nó là không an toàn); chạy tay cho một tag đã có bằng
 # `workflow_dispatch`. Mọi bước đo và bước ghi chú đều `continue-on-error`: lỗi đo (docker, `gh`, mạng) chỉ làm chỉ số đó thành "chưa đo"
 # và KHÔNG làm đỏ workflow Release (bản đã đăng rồi, đỏ cũng không rút lại được); chỉ số ĐÃ ĐO mà không đạt thì bảng ghi
-# KHÔNG ĐẠT và có một cảnh báo (::warning::); bản 1.0 chỉ phát hành khi cả năm chỉ số đạt, kiểm tay lúc chốt.
+# KHÔNG ĐẠT và có một cảnh báo (::warning::); bản major chỉ phát hành khi cả năm chỉ số đạt, kiểm tay lúc chốt.
 name: Release metrics
 
 on:
@@ -86,7 +86,7 @@ jobs:
       # Mã thoát 3 = có chỉ số đã đo mà không đạt (mã khác = script hỏng: không cảnh báo sai).
       - name: Warn when a measured metric misses its limit
         if: ${{ steps.table.outputs.status == '3' }}
-        run: echo "::warning::at least one measured release metric misses its 1.0 limit; see the table in the job summary and the release notes"
+        run: echo "::warning::at least one measured release metric misses its limit; see the table in the job summary and the release notes"
     outputs:
       tag: ${{ steps.release.outputs.tag }}
 

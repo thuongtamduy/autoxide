@@ -499,7 +499,7 @@ impl ControlPlane {
     /// Handles that read and write tenant records of **every** tenant, without the tenant filter: jobs that
     /// sweep all tenants, platform reports. `reason` says why, in a few words; each use is counted in the
     /// metric `kernel_all_tenant_queries{module}`, so the sweeps of a module are visible. Being replaced by
-    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason; removed before 1.0.
+    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason.
     pub fn all_tenants(&self, reason: &'static str) -> AllTenants<'_> {
         AllTenants::counted(&self.database, self.module, reason)
     }
@@ -508,7 +508,7 @@ impl ControlPlane {
     /// filter: jobs that sweep all tenants' control-plane rows, platform reports. `reason` is one the module declares in
     /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant); another reason is refused (`internal_error`).
     /// Each use is counted in `kernel_cross_tenant_access_total{module, kind = "sweep"}` and
-    /// `kernel_all_tenant_queries{module}`. Replaces [`all_tenants`](Self::all_tenants), which goes before 1.0.
+    /// `kernel_all_tenant_queries{module}`. Replaces [`all_tenants`](Self::all_tenants), which is going away.
     pub fn sweep_all_tenants(
         &self,
         reason: &crate::tenancy::CrossTenant,

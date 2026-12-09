@@ -1,6 +1,6 @@
 //! Công cụ cho người phát triển Autoxide. Chạy bằng `cargo xtask <lệnh>`.
 //!
-//! - `api-diff [--base <ref>]` — tìm thay đổi phá vỡ của `/api/v1` (còn 0.x chỉ báo, từ 1.0 chặn) so với bản phát hành gần
+//! - `api-diff [--base <ref>]` — tìm thay đổi phá vỡ của `/api/v1` (còn 0.x chỉ báo, từ 1.x chặn) so với bản phát hành gần
 //!   nhất (xem `api_diff.rs`). `./gate.sh` gọi lệnh này ở cả hai mức.
 //! - `semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard k/n]` — báo thay đổi phá
 //!   vỡ của hợp đồng Rust (kernel, testkit, `autoxide`, module chính thức) bằng `cargo semver-checks`; chạy ở job
@@ -426,14 +426,14 @@ fn check() -> ExitCode {
         violations.extend(autoxide_cli::host_tier::check(&workspace)?);
         violations.extend(library_layer::check_single_copies(&workspace.root)?);
         violations.extend(library_layer::check_strict(&workspace)?);
-        // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định. Trước 1.0 chỉ cảnh báo: chưa cam kết
+        // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định. Phiên bản chính còn 0 thì chỉ cảnh báo: chưa cam kết
         // nâng cấp không gián đoạn (cùng công tắc phiên bản với `api-diff` và `semver`).
         let unsafe_migrations = migration_safety::check(&workspace)?;
         if semver::is_stable(&semver::workspace_version(&workspace.root)?) {
             violations.extend(unsafe_migrations);
         } else {
             for violation in &unsafe_migrations {
-                println!("warning (before 1.0, not blocking): {violation}");
+                println!("warning (version 0.x, not blocking): {violation}");
             }
         }
         // Kiểu công khai lớn thêm không làm vỡ người dùng; `#[deprecated]` nêu cái thay thế.

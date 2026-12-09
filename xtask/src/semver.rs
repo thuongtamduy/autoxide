@@ -9,13 +9,13 @@
 //! - `--changed <rev>`: chỉ kiểm crate có file thuộc phần công khai đổi so với `<rev>` (job CI của pull request).
 //!
 //! - Còn `0.x`: chỉ báo cáo (thoát 0 dù có phá vỡ) — mọi bản minor của `0.x` được phép phá vỡ.
-//!   Từ `1.0.0`, hay với `--deny`: có phá vỡ thì thoát 1.
+//!   Từ phiên bản chính 1 trở lên, hay với `--deny`: có phá vỡ thì thoát 1.
 //! - `--markdown`: in mục `### Breaking (Rust)` để chép vào `CHANGELOG.md` lúc phát hành: mỗi dòng nêu crate, luật,
 //!   từng item bị đổi và chỗ cũ của nó.
 //! - `--hints`: mỗi dòng thêm cách sửa (giữ tương thích thế nào, hay chờ bản major) và link mục tương ứng của
 //!   Cargo SemVer guide — cho người sửa PR (job CI của pull request); bản chạy không `--markdown` luôn in cách sửa.
 //! - Còn `0.x`, công cụ ép so như bản **patch** (`--release-type patch`): với `0.x`, bản minor được coi
-//!   như major nên công cụ sẽ không báo gì; so như patch thì mọi thay đổi phá vỡ đều hiện. Từ `1.0` so
+//!   như major nên công cụ sẽ không báo gì; so như patch thì mọi thay đổi phá vỡ đều hiện. Từ `1.x` so
 //!   như **minor**: chỉ phá vỡ bị báo; bản tăng major (`2.0.0` so với `v1.x`) chỉ báo cáo.
 //! - Cần mạng và build bản cũ, lâu: chạy ở job CI `semver` (PR chạm phần công khai, PR phát hành) và lúc
 //!   phát hành, không trong `./gate.sh`.
@@ -78,12 +78,12 @@ pub const TOOL_VERSION: &str = "0.51.0";
 pub enum Mode {
     /// Chỉ báo cáo (còn `0.x`).
     Report,
-    /// Có phá vỡ thì thất bại (từ `1.0`, hay `--deny`).
+    /// Có phá vỡ thì thất bại (từ `1.x`, hay `--deny`).
     Deny,
 }
 
 /// Số major của một phiên bản (`1.2.3`) hay tag (`v1.2.3`).
-/// `version` của workspace từ `1.0.0` trở lên: các luật tương thích (migration-safety…) chặn thay vì chỉ cảnh báo.
+/// Phiên bản chính của `version` của workspace từ 1 trở lên: các luật tương thích (migration-safety…) chặn thay vì chỉ cảnh báo.
 pub fn is_stable(version: &str) -> bool {
     major(version).is_some_and(|major| major >= 1)
 }
@@ -92,7 +92,7 @@ fn major(version: &str) -> Option<u64> {
     version.trim_start_matches('v').split('.').next().and_then(|major| major.parse::<u64>().ok())
 }
 
-/// `Deny` khi `version` của workspace ≥ `1.0.0` hay có `--deny`. Ngoại lệ: bản phát hành tăng major
+/// `Deny` khi phiên bản chính của `version` của workspace ≥ 1 hay có `--deny`. Ngoại lệ: bản phát hành tăng major
 /// (`base` là tag `v1.4.0`, workspace `2.0.0`) được phép phá vỡ — chỉ báo cáo, để ghi vào CHANGELOG.
 pub fn mode(workspace_version: &str, base: &str, deny: bool) -> Mode {
     let current = major(workspace_version);
@@ -106,7 +106,7 @@ pub fn mode(workspace_version: &str, base: &str, deny: bool) -> Mode {
 }
 
 /// Loại bản phát hành đưa cho công cụ. Còn `0.x`: `patch`, để mọi thay đổi phá vỡ đều hiện (với `0.x`
-/// công cụ coi bản minor như major nên sẽ im lặng). Từ `1.0`: `minor` — thêm mới (kể cả `#[deprecated]`)
+/// công cụ coi bản minor như major nên sẽ im lặng). Từ `1.x`: `minor` — thêm mới (kể cả `#[deprecated]`)
 /// là hợp lệ, chỉ phá vỡ mới bị báo.
 pub fn release_type(workspace_version: &str) -> &'static str {
     if major(workspace_version).is_some_and(|major| major >= 1) { "minor" } else { "patch" }
@@ -510,7 +510,7 @@ Failed in:
 
     #[test]
     fn semver_tu_1_0_thi_chan() {
-        assert_eq!(mode("1.0.0", "v0.19.0", false), Mode::Report, "1.0 itself may break 0.x");
+        assert_eq!(mode("1.0.0", "v0.19.0", false), Mode::Report, "the first 1.x release may break 0.x");
         assert_eq!(mode("1.1.0", "v1.0.0", false), Mode::Deny);
         assert_eq!(mode("2.3.4", "v2.3.0", false), Mode::Deny);
         // Pull request: base là SHA, không phải tag.

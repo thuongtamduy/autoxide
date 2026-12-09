@@ -373,7 +373,7 @@ fn expired(before: Timestamp, now: Timestamp) -> Condition {
 const PURGE_BATCH: u64 = 1000;
 
 /// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction
-/// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that goes before 1.0.
+/// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that is going away.
 /// Sealed: only these.
 pub trait PurgeTarget: purge_target::Sealed + Sync {
     #[doc(hidden)]

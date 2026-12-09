@@ -377,7 +377,7 @@ jobs:
   #   (`xtask/src/semver.rs`) cũng so mọi crate với tag trước, để chứng minh nó còn chạy xong trong giới hạn.
   # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
   # - Còn lại: bỏ qua, job vẫn báo xong. Job riêng, không nằm trên đường của gate.
-  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (công tắc theo
+  # Còn `0.x` thì chỉ cảnh báo; từ phiên bản chính 1 trở lên `cargo xtask semver` tự thất bại khi có phá vỡ (công tắc theo
   # `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
   # Ba crate hợp đồng chia ra 3 máy (`--shard k/3`), mỗi máy một target dir riêng; job
   # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định.
@@ -419,7 +419,7 @@ jobs:
             # Pull request: mỗi dòng kèm cách sửa và link của luật, cho người sửa PR.
             args=(--base "$BASE_SHA" --changed "$BASE_SHA" --hints)
           fi
-          # Từ 1.0 lệnh thoát 1 khi có phá vỡ: vẫn tải kết quả lên rồi mới báo đỏ (job gộp đọc nó).
+          # Từ phiên bản chính 1 trở lên lệnh thoát 1 khi có phá vỡ: vẫn tải kết quả lên rồi mới báo đỏ (job gộp đọc nó).
           status=0
           cargo xtask semver --markdown "${args[@]}" --shard "$SHARD/3" > semver.md || status=$?
           cat semver.md
@@ -518,7 +518,7 @@ jobs:
               if [ "$MODE" = release ]; then
                 echo "Copy this section into the release's section of \`CHANGELOG.md\`:"
               else
-                echo "Before 1.0 this is a warning. From 1.0 a breaking change needs a new major version (docs/COMPATIBILITY.md)."
+                echo "While the version is 0.x this is a warning. From 1.x on a breaking change needs a new major version (docs/COMPATIBILITY.md)."
                 echo "Each line names the changed item, where it was, and how to keep it compatible (**Fix:**);"
                 echo "docs/guides/upgrading-modules.md explains the usual fixes."
               fi
