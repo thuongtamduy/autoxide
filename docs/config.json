@@ -541,6 +541,33 @@
       "tier": "advanced"
     },
     {
+      "default": "24",
+      "description": "How long an upload session waits for its next part, in hours (1 to 168); every part received starts the wait again. Sessions not completed in time are removed with their parts by an hourly job.",
+      "name": "AUTOXIDE_FILES_SESSION_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5368709120",
+      "description": "Largest file that can be uploaded in parts with an upload session (`POST /api/v1/files/upload-sessions`), in bytes (1 to 68719476736). Works whether files are stored on disk or on S3.",
+      "name": "AUTOXIDE_FILES_SESSION_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "67108864",
+      "description": "Largest part of an upload session, in bytes (1 to 268435456). Each part is one request to the server, so it must also arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
+      "name": "AUTOXIDE_FILES_SESSION_PART_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "true",
       "description": "`true`: serve the GraphQL endpoint `POST /api/v1/graphql`, a projection of the REST API (same permissions, limits and errors). `false`: it answers 404 `graphql_disabled`.",
       "name": "AUTOXIDE_GRAPHQL",

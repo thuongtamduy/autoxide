@@ -30,7 +30,6 @@ use autoxide_kernel::unstable::upload::{
 };
 use uuid::Uuid;
 
-use crate::config::normalize_type;
 use crate::entity::FileRow;
 use crate::events;
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
@@ -84,29 +83,7 @@ impl FileService {
         let name = check_name(&input.name)
             .map_err(|error| problems.extend(error.fields().iter().cloned()))
             .ok();
-        let content_type = match normalize_type(&input.content_type) {
-            None => {
-                problems.push(FieldError::new(
-                    "content_type",
-                    "invalid",
-                    "must be a media type like `application/pdf`",
-                ));
-                None
-            }
-            Some(kind) if !self.limits().allows(&kind) => {
-                let allowed = self.limits().allowed_types.clone().unwrap_or_default().join(", ");
-                problems.push(
-                    FieldError::new(
-                        "content_type",
-                        "not_allowed",
-                        "files of this type cannot be uploaded here; allowed types: {allowed}",
-                    )
-                    .with_param("allowed", allowed),
-                );
-                None
-            }
-            Some(kind) => Some(kind),
-        };
+        let content_type = self.declared_type(&input.content_type, &mut problems);
         let max = self.direct.max_bytes;
         if input.size == 0 || input.size > max {
             problems.push(
@@ -293,7 +270,7 @@ impl FileService {
     }
 
     /// Bản ghi đã tạo bởi lần xác nhận trước (file có thể đã bị xoá từ đó → 404 của file).
-    async fn existing(
+    pub(crate) async fn existing(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -443,7 +420,7 @@ async fn copy_checked(
 }
 
 /// Xoá object tạm `key`, lỗi chỉ ghi log: nó không có dòng nào trỏ tới nên job dọn mồ côi xoá sau.
-async fn forget(store: &dyn autoxide_kernel::unstable::storage::Storage, key: &str) {
+pub(crate) async fn forget(store: &dyn autoxide_kernel::unstable::storage::Storage, key: &str) {
     if let Err(error) = store.delete(key).await {
         tracing::warn!(key, error = %error, "cannot remove a temporary upload object");
     }

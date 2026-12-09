@@ -2960,6 +2960,21 @@ class Operations:
             self._call('patch', '/api/v1/auth/users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def files_cancel_upload_session(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/files/upload-sessions/{id}`: Cancel an upload session.
+
+        Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/files/upload-sessions/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def files_complete_file_upload(
         self,
         id: str,
@@ -2976,6 +2991,27 @@ class Operations:
         return cast(
             'FileResponse',
             self._call('post', '/api/v1/files/uploads/{id}/complete', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def files_complete_upload_session(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> UploadSessionResponse:
+        """`POST /api/v1/files/upload-sessions/{id}/complete`: Complete an upload session: put the parts together into the file.
+
+        Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
+        server puts the parts together in the background (a large file takes a while): the answer is `202` with the
+        session in `status` `completing`, and `Location` points to it. Follow it with
+        `GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
+        `POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
+        `files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
+        complete again) or `failed`. Calling it again answers the same way, without starting it twice.
+        """
+        return cast(
+            'UploadSessionResponse',
+            self._call('post', '/api/v1/files/upload-sessions/{id}/complete', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def files_delete_file(
@@ -3021,6 +3057,20 @@ class Operations:
             self._call('get', '/api/v1/files/{id}', path_params={'id': id}),
         )
 
+    def files_get_upload_session(
+        self,
+        id: str,
+    ) -> UploadSessionResponse:
+        """`GET /api/v1/files/upload-sessions/{id}`: Get an upload session: how much has arrived.
+
+        Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare
+        `received_parts` with `part_count`, and list the parts to see which numbers are missing.
+        """
+        return cast(
+            'UploadSessionResponse',
+            self._call('get', '/api/v1/files/upload-sessions/{id}', path_params={'id': id}),
+        )
+
     def files_list_files(
         self,
         *,
@@ -3036,6 +3086,45 @@ class Operations:
         return cast(
             'Page_FileResponse',
             self._call('get', '/api/v1/files', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def files_list_upload_parts(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_UploadPartResponse:
+        """`GET /api/v1/files/upload-sessions/{id}/parts`: List the parts received by an upload session.
+
+        Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.
+        """
+        return cast(
+            'Page_UploadPartResponse',
+            self._call('get', '/api/v1/files/upload-sessions/{id}/parts', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def files_put_upload_part(
+        self,
+        id: str,
+        number: int,
+        *,
+        body: bytes,
+        sha256: str,
+        idempotency_key: str | None = None,
+    ) -> UploadPartResponse:
+        """`PUT /api/v1/files/upload-sessions/{id}/parts/{number}`: Send one part of an upload session.
+
+        Requires `files.upload` for your own sessions, `files.manage` for anyone's. Send the raw bytes of the part as
+        the body (any `Content-Type`) and their SHA-256 in `sha256`. Every part but the last is exactly `part_size`
+        bytes. Sending a part again replaces it, so retrying after a cut is safe; parts may be sent in any order and
+        several at once. Each part received keeps the session alive (`expires_at`).
+        """
+        return cast(
+            'UploadPartResponse',
+            self._call('put', '/api/v1/files/upload-sessions/{id}/parts/{number}', path_params={'id': id, 'number': number}, query={'sha256': sha256}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
         )
 
     def files_start_file_upload(
@@ -3056,6 +3145,26 @@ class Operations:
         return cast(
             'UploadLink',
             self._call('post', '/api/v1/files/uploads', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def files_start_upload_session(
+        self,
+        *,
+        body: StartUploadSessionRequest,
+        idempotency_key: str | None = None,
+    ) -> UploadSessionResponse:
+        """`POST /api/v1/files/upload-sessions`: Start an upload in parts.
+
+        Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
+        send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
+        you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
+        `POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
+        storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
+        `Idempotency-Key` header.
+        """
+        return cast(
+            'UploadSessionResponse',
+            self._call('post', '/api/v1/files/upload-sessions', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def files_upload_file(

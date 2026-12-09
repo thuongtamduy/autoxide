@@ -64,6 +64,10 @@ pub(crate) struct FileService {
     /// Tải thẳng lên S3 (bước 40 P4): giới hạn và bảng `files_uploads`.
     pub(crate) direct: crate::config::Direct,
     pub(crate) uploads: autoxide_kernel::unstable::upload::DirectUploads,
+    /// Upload chia phần nối lại được (`sessions.rs`).
+    pub(crate) sessions: crate::config::Sessions,
+    /// Hàng đợi job của module (hoàn tất upload session, xoá nội dung phần).
+    pub(crate) jobs: autoxide_kernel::job::JobQueue,
 }
 
 /// Hạn mức dung lượng lưu file của một khách (bước 35), theo byte.
@@ -88,6 +92,8 @@ impl FileService {
             entitlements: Default::default(),
             direct: crate::config::Direct::default(),
             uploads: autoxide_kernel::unstable::upload::DirectUploads::new("files"),
+            sessions: crate::config::Sessions::default(),
+            jobs: autoxide_kernel::job::JobQueue::new("files"),
         }
     }
 
@@ -234,6 +240,38 @@ impl FileService {
         }
         tracing::info!(file_id = %id, "file deleted");
         Ok(())
+    }
+
+    /// Loại nội dung khai trong thân JSON (tải thẳng, upload session): chuẩn hoá và kiểm có được nhận không; sai
+    /// thì thêm lỗi của trường `content_type` vào `problems` (gom mọi lỗi báo một lần).
+    pub(crate) fn declared_type(
+        &self,
+        raw: &str,
+        problems: &mut Vec<FieldError>,
+    ) -> Option<String> {
+        match normalize_type(raw) {
+            None => {
+                problems.push(FieldError::new(
+                    "content_type",
+                    "invalid",
+                    "must be a media type like `application/pdf`",
+                ));
+                None
+            }
+            Some(kind) if !self.limits.allows(&kind) => {
+                let allowed = self.limits.allowed_types.clone().unwrap_or_default().join(", ");
+                problems.push(
+                    FieldError::new(
+                        "content_type",
+                        "not_allowed",
+                        "files of this type cannot be uploaded here; allowed types: {allowed}",
+                    )
+                    .with_param("allowed", allowed),
+                );
+                None
+            }
+            Some(kind) => Some(kind),
+        }
     }
 
     fn check_type(&self, content_type: Option<&str>) -> Result<String, Error> {
@@ -405,7 +443,7 @@ impl PersonalData for FileService {
 #[autoxide_kernel::async_trait]
 impl EventHandler for FileService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        erase_deleted_user(event, Some(&self.storage)).await
+        erase_deleted_user(event, Some(&self.storage), Some(&self.entitlements)).await
     }
 }
 
@@ -430,11 +468,11 @@ impl PersonalData for DormantPrivacy {
 #[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        erase_deleted_user(event, self.storage.as_ref()).await
+        erase_deleted_user(event, self.storage.as_ref(), None).await
     }
 }
 
-/// Thông tin mọi file của người dùng (không kèm nội dung), cho bản xuất dữ liệu cá
+/// Thông tin mọi file của người dùng (không kèm nội dung) và các phiên tải lên của họ, cho bản xuất dữ liệu cá
 /// nhân. Nội dung tải từng file bằng `GET /api/v1/files/{id}/content`.
 async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_json::Value, Error> {
     let files = tenant
@@ -458,7 +496,8 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
             })
         })
         .collect();
-    Ok(serde_json::Value::Array(files))
+    let upload_sessions = crate::sessions::export_sessions(tenant, user_id).await?;
+    Ok(json!({"files": files, "upload_sessions": upload_sessions}))
 }
 
 /// Tài khoản bị xoá thì xoá mọi file của người đó, từng lượt: nội dung trước, dòng sau; xoá nội dung lỗi thì
@@ -467,6 +506,7 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
 async fn erase_deleted_user(
     event: &Delivered,
     storage: Option<&Arc<dyn Storage>>,
+    entitlements: Option<&autoxide_kernel::unstable::entitlement::EntitlementsHandle>,
 ) -> Result<(), Error> {
     let Some(user_id) = deleted_user(event) else {
         return Ok(());
@@ -481,6 +521,10 @@ async fn erase_deleted_user(
         ));
     };
     let store = TenantStorage::new(storage.clone(), tenant);
+    // Phiên tải lên TRƯỚC file: một job hoàn tất chạy song song thì hoặc thấy phiên đã mất (bỏ file nối dở), hoặc đã
+    // tạo file trước đó — file ấy bị xoá ở vòng dưới.
+    let sessions =
+        crate::sessions::erase_user_sessions(tenant, &store, entitlements, user_id).await?;
     let mut removed: u64 = 0;
     loop {
         // `read_latest()`: thấy ngay lượt xoá trước (không qua bản sao đọc) mà không chiếm khoá ghi.
@@ -508,7 +552,7 @@ async fn erase_deleted_user(
         transaction.commit().await?;
         removed += files.len() as u64;
     }
-    tracing::info!(user_id = %user_id, files = removed, "files of a deleted user removed");
+    tracing::info!(user_id = %user_id, files = removed, sessions, "files of a deleted user removed");
     Ok(())
 }
 
@@ -553,7 +597,20 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for StorageCounter {
         // `sum` của kernel ép về `BIGINT` và trả 0 khi không có dòng, như nhau trên hai database.
         let totals: Vec<(i64,)> =
             tenant.db().read().find::<FileRow>().select((sum(FileRow::SIZE),)).all().await?;
-        Ok(totals.first().map_or(0, |(total,)| *total))
+        // Phiên tải lên chưa xong giữ chỗ theo cỡ khai (`sessions.rs`): phần tải dở cũng chiếm nơi lưu.
+        let held: Vec<(i64,)> = tenant
+            .db()
+            .read()
+            .find::<crate::entity::SessionRow>()
+            .filter(crate::entity::SessionRow::STATUS.is_in([
+                crate::entity::SESSION_PENDING.to_owned(),
+                crate::entity::SESSION_COMPLETING.to_owned(),
+            ]))
+            .select((sum(crate::entity::SessionRow::SIZE),))
+            .all()
+            .await?;
+        let total = |rows: &[(i64,)]| rows.first().map_or(0, |(total,)| *total);
+        Ok(total(&totals) + total(&held))
     }
 }
 

@@ -31,7 +31,8 @@ pub(crate) fn routes(service: Arc<FileService>) -> Routes {
         start_upload,
         complete_upload
     ]
-    .with_state(service)
+    .with_state(service.clone())
+    .merge(crate::sessions::http::routes(service))
 }
 
 /// An uploaded file. The content is at `GET /api/v1/files/{id}/content`.

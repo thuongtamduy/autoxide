@@ -200,6 +200,9 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .or_requires(FILES_MANAGE)
         .destructive(),
     ]
+    .into_iter()
+    .chain(crate::sessions::tools::all(service))
+    .collect()
 }
 
 fn too_large_for_tool(id: Uuid) -> Error {

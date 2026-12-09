@@ -121,13 +121,19 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `auth.update_oidc_provider` | `auth.oidc.manage` | writes |
 | `auth.update_user` | `auth.users.manage` | writes |
 | `auth.whoami` | — | read-only |
+| `files.cancel_upload_session` | `files.upload` or `files.manage` | destructive |
+| `files.complete_upload_session` | `files.upload` or `files.manage` | writes |
 | `files.confirm_upload` | `files.upload` or `files.manage` | writes |
 | `files.create_upload` | `files.upload` | writes |
 | `files.delete_file` | `files.upload` or `files.manage` | destructive |
 | `files.get_file` | `files.upload` or `files.manage` | read-only |
+| `files.get_upload_session` | `files.upload` or `files.manage` | read-only |
 | `files.list_files` | `files.upload` | read-only |
+| `files.list_upload_parts` | `files.upload` or `files.manage` | read-only |
 | `files.read_file` | `files.upload` or `files.manage` | read-only |
+| `files.start_upload_session` | `files.upload` | writes |
 | `files.upload_file` | `files.upload` | writes |
+| `files.upload_part` | `files.upload` or `files.manage` | writes |
 | `kernel.add_domain` | `kernel.domains.manage` | writes |
 | `kernel.cancel_tenant_export` | `kernel.data.export` | writes |
 | `kernel.create_sandbox` | `kernel.sandboxes.manage` | writes |

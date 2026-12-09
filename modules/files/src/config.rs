@@ -93,6 +93,29 @@ pub(crate) const DIRECT_UPLOAD_SECONDS: Setting = Setting::new(
 )
 .with_default("900");
 
+pub(crate) const SESSION_MAX_BYTES: Setting = Setting::new(
+    "AUTOXIDE_FILES_SESSION_MAX_BYTES",
+    "Largest file that can be uploaded in parts with an upload session \
+     (`POST /api/v1/files/upload-sessions`), in bytes (1 to 68719476736). Works whether files are \
+     stored on disk or on S3.",
+)
+.with_default("5368709120");
+
+pub(crate) const SESSION_PART_MAX_BYTES: Setting = Setting::new(
+    "AUTOXIDE_FILES_SESSION_PART_MAX_BYTES",
+    "Largest part of an upload session, in bytes (1 to 268435456). Each part is one request to the \
+     server, so it must also arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
+)
+.with_default("67108864");
+
+pub(crate) const SESSION_HOURS: Setting = Setting::new(
+    "AUTOXIDE_FILES_SESSION_HOURS",
+    "How long an upload session waits for its next part, in hours (1 to 168); every part received \
+     starts the wait again. Sessions not completed in time are removed with their parts by an \
+     hourly job.",
+)
+.with_default("24");
+
 /// Nơi lưu file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Backend {
@@ -120,6 +143,34 @@ pub(crate) struct FilesConfig {
     pub backend: Backend,
     pub limits: Limits,
     pub direct: Direct,
+    pub sessions: Sessions,
+}
+
+/// Upload chia phần nối lại được (`sessions.rs`): chạy trên mọi nơi lưu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sessions {
+    /// Cỡ lớn nhất của cả file.
+    pub max_bytes: u64,
+    /// Cỡ lớn nhất của một phần (một request).
+    pub part_max_bytes: u64,
+    /// Phiên chờ phần kế tiếp chừng này; mỗi phần nhận được tính lại từ đầu.
+    pub ttl: autoxide_kernel::time::Duration,
+}
+
+/// Cỡ lớn nhất của cả file qua upload session: S3 ghi từng khúc 8 MiB, tối đa 10 000 khúc (~78 GiB); 64 GiB chừa
+/// khoảng cách an toàn.
+pub(crate) const SESSION_MAX_LIMIT: u64 = 64 * 1024 * 1024 * 1024;
+/// Cỡ lớn nhất của một phần: một request giữ phần đó trên đường truyền, không giữ trong bộ nhớ.
+pub(crate) const PART_MAX_LIMIT: u64 = 256 * 1024 * 1024;
+
+impl Default for Sessions {
+    fn default() -> Self {
+        Sessions {
+            max_bytes: 5 * 1024 * 1024 * 1024,
+            part_max_bytes: 64 * 1024 * 1024,
+            ttl: autoxide_kernel::time::Duration::from_hours(24),
+        }
+    }
 }
 
 /// Tải thẳng lên S3 (bước 40 P4).
@@ -221,6 +272,16 @@ impl FilesConfig {
         });
         let direct_seconds =
             reader.get_with(&DIRECT_UPLOAD_SECONDS, |raw| parse_in_range(raw, 60u64, 3600));
+        let session_max =
+            reader.get_with(&SESSION_MAX_BYTES, |raw| parse_in_range(raw, 1u64, SESSION_MAX_LIMIT));
+        let part_max = reader
+            .get_with(&SESSION_PART_MAX_BYTES, |raw| parse_in_range(raw, 1u64, PART_MAX_LIMIT));
+        let session_hours = reader.get_with(&SESSION_HOURS, |raw| parse_in_range(raw, 1i64, 168));
+        let sessions = Sessions {
+            max_bytes: session_max?,
+            part_max_bytes: part_max?,
+            ttl: autoxide_kernel::time::Duration::from_hours(session_hours?),
+        };
         let (dir, bucket, prefix, region, endpoint) = (dir?, bucket?, prefix?, region?, endpoint?);
         let direct =
             Direct { max_bytes: direct_max?, ttl: std::time::Duration::from_secs(direct_seconds?) };
@@ -241,7 +302,7 @@ impl FilesConfig {
                 secret_access_key,
             }),
         };
-        Ok(FilesConfig { backend, limits, direct })
+        Ok(FilesConfig { backend, limits, direct, sessions })
     }
 }
 
@@ -264,6 +325,23 @@ mod tests {
         assert_eq!(config.backend, Backend::Local { dir: PathBuf::from("data/files") });
         assert_eq!(config.limits, Limits { max_bytes: 26_214_400, allowed_types: None });
         assert!(config.limits.allows("application/x-anything"));
+        assert_eq!(config.sessions, Sessions::default());
+        assert!(read(&[("AUTOXIDE_FILES_SESSION_HOURS", "0")]).is_err());
+        assert!(read(&[("AUTOXIDE_FILES_SESSION_PART_MAX_BYTES", "268435457")]).is_err());
+        let custom = read(&[
+            ("AUTOXIDE_FILES_SESSION_MAX_BYTES", "100"),
+            ("AUTOXIDE_FILES_SESSION_PART_MAX_BYTES", "10"),
+            ("AUTOXIDE_FILES_SESSION_HOURS", "2"),
+        ])
+        .unwrap();
+        assert_eq!(
+            custom.sessions,
+            Sessions {
+                max_bytes: 100,
+                part_max_bytes: 10,
+                ttl: autoxide_kernel::time::Duration::from_hours(2)
+            }
+        );
     }
 
     #[test]

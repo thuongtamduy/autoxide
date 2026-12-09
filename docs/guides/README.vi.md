@@ -22,6 +22,7 @@ Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`c
 - [Truy vấn API bằng GraphQL](graphql.vi.md): một request đọc nhiều thứ, connection, lỗi mang `code` của REST, giới hạn
 - [Nhận event theo thời gian thực](realtime-events.vi.md): Server-Sent Events, `Last-Event-ID`, giới hạn
 - [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md): link đã ký tới S3, xác nhận, kiểm file
+- [Tải file lớn theo từng phần (nối lại được)](resumable-uploads.vi.md): phiên tải lên trên ổ đĩa hay S3, gửi tiếp sau khi rớt mạng, hoàn tất
 - [Thử thay đổi trong sandbox](sandbox.vi.md): bản thử của khách, đối tác giả lập, hộp thư giả
 - [Làm app điện thoại hay app máy tính](mobile.vi.md): SDK, token và PKCE, thông báo đẩy, đồng bộ khi mất mạng, WebSocket
 - [Viết một bộ nối nhà cung cấp](provider-adapters.vi.md): bộ nối SMS, thông báo đẩy hay mail của riêng bạn: tài khoản theo khách, secret, webhook, test không ra mạng (cho người phát triển)
