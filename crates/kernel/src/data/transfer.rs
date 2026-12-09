@@ -190,10 +190,13 @@ async fn all_tables<C: ConnectionTrait>(connection: &C) -> Result<Vec<String>, T
              ORDER BY rowid",
             crate::search::text_index_tables_sql()
         ),
-        // `oid` của `pg_class` tăng theo thứ tự tạo.
+        // `oid` của `pg_class` tăng theo thứ tự tạo. Bỏ bảng do extension tạo (`pg_depend.deptype = 'e'`, vd
+        // `spatial_ref_sys` của PostGIS): extension tự dựng lại nó, không phải dữ liệu của bản cài.
         DatabaseBackend::Postgres => {
             "SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n \
              ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema() \
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass \
+             AND d.objid = c.oid AND d.deptype = 'e') \
              ORDER BY c.oid"
                 .to_owned()
         }

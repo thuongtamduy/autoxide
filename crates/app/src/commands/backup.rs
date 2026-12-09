@@ -215,6 +215,30 @@ pub(crate) fn left_out_warning(manifest: &backup::BackupManifest, what: &str) ->
     )
 }
 
+/// Bảng có dữ liệu ở `database` mà không module nào của chương trình sở hữu (cả module đang tắt mà database có bảng):
+/// một câu kể tên chúng, `None` khi không có. Bản backup của database đó sẽ dừng vì chúng (trừ khi
+/// `--leave-out-unowned`); `doctor` và `upgrade --dry-run` báo trước.
+pub(crate) async fn unowned_problem(
+    modules: &autoxide_kernel::unstable::module::Modules,
+    database: &Database,
+) -> Result<Option<String>, String> {
+    let names = modules.names();
+    let (_, owners) = with_dormant(modules, database, &names).await?;
+    let unowned = autoxide_host::transfer::unowned_tables(database, &owners)
+        .await
+        .map_err(|error| error.to_string())?;
+    if unowned.is_empty() {
+        return Ok(None);
+    }
+    let listed: Vec<String> =
+        unowned.iter().map(|table| format!("{} ({} rows)", table.table, table.rows)).collect();
+    Ok(Some(format!(
+        "the database has tables that hold rows but belong to no module of this program, so a backup cannot \
+         hold them: {}",
+        listed.join(", ")
+    )))
+}
+
 /// Nhắc khi restore một bản backup đã bỏ lại bảng không thuộc module nào (`backup.json` có `left_out`): dữ liệu đó
 /// không có trong database vừa restore.
 pub(crate) fn left_out_note(manifest: &serde_json::Value) -> String {

@@ -64,8 +64,10 @@ impl Module for NotesModule {
         // ghi cảnh báo `relocation_policy_inferred` vào kế hoạch — module mẫu khai rõ để người chép theo thấy cách làm.
         // - `notes_note`: ghi chú thuộc một nút (`org_id`): đi theo nhánh chứa nút đó; ghi chú ở nút ngoài nhánh ở lại.
         // - `notes_changes` (luồng thay đổi cho app ngoại tuyến): mỗi dòng mang `org_id` của ghi chú lúc đổi, nên đi
-        //   cùng ghi chú: thiết bị của khách mới đọc được lịch sử ghi chú của mình. Thiết bị của khách nguồn không
-        //   nhận dấu xoá cho ghi chú đã rời đi; muốn sạch thì tải lại từ đầu.
+        //   cùng ghi chú, giữ nguyên ID. Khi tách, thiết bị của khách mới (chưa có con trỏ) đọc được lịch sử ghi chú
+        //   của mình. Giới hạn đã biết: con trỏ của luồng là ID dòng (UUIDv7), nên thiết bị ĐÃ có con trỏ không thấy
+        //   dòng chuyển đến với ID cũ hơn con trỏ (gộp: ghi chú mới nhập vào khách nhận; tách: dấu xoá ở khách nguồn
+        //   không có) — sau tách / gộp, thiết bị nên tải lại từ đầu.
         // - `notes_events` (outbox) không cần khai: kernel nhận ra hàng đợi qua cột, chờ nó giao hết trước khi chép.
         .relocation(Relocation::new().by_org(&["notes_note", "notes_changes"]))
         // Ghi chú đồng bộ được với app ngoại tuyến (bước 69 P2): luồng thay đổi ở `GET /api/v1/notes/changes`, ghi

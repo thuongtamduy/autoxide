@@ -100,11 +100,16 @@ async fn don_cai_dat_khong_module_nao_khai() {
             .find(&keep)
             .await
             .unwrap()
+            .settings
             .into_iter()
             .map(|setting| (setting.tenant, setting.name, setting.secret))
             .collect();
         assert_eq!(found.len(), 3, "{found:?}");
-        assert!(found.contains(&("c".to_owned(), "gone.connection.smtp.password".to_owned(), true)));
+        assert!(found.contains(&(
+            "c".to_owned(),
+            "gone.connection.smtp.password".to_owned(),
+            true
+        )));
         assert!(found.contains(&(
             "a".to_owned(),
             "gone.connection.smtp.password".to_owned(),
@@ -116,20 +121,26 @@ async fn don_cai_dat_khong_module_nao_khai() {
         assert_eq!(changed_events(&a).await, 0);
 
         let removed = stale.prune(&keep).await.unwrap();
-        assert_eq!(removed.len(), 3, "{removed:?}");
+        assert_eq!(removed.skipped_tenants, 0);
+        assert_eq!(removed.settings.len(), 3, "{removed:?}");
         assert_eq!(stored(&a).await, ["demo.greeting", "resting.flag"]);
         assert!(stored(&b).await.is_empty() && stored(&c).await.is_empty());
         // Mỗi cài đặt bị xoá một event, ở database của chính khách đó (audit nhận từ đây).
-        let events = async || {
-            (changed_events(&a).await, changed_events(&b).await, changed_events(&c).await)
-        };
+        let events =
+            async || (changed_events(&a).await, changed_events(&b).await, changed_events(&c).await);
         assert_eq!(events().await, (1, 1, 1));
         // Chạy lại: không còn gì, không thêm event.
-        assert!(stale.prune(&keep).await.unwrap().is_empty());
+        assert!(stale.prune(&keep).await.unwrap().settings.is_empty());
         assert_eq!(events().await, (1, 1, 1));
         // Không truyền `keep`: cài đặt của module đang tắt cũng bị coi là thừa (bên gọi phải truyền).
-        let names: Vec<String> =
-            stale.find(&[]).await.unwrap().into_iter().map(|setting| setting.name).collect();
+        let names: Vec<String> = stale
+            .find(&[])
+            .await
+            .unwrap()
+            .settings
+            .into_iter()
+            .map(|setting| setting.name)
+            .collect();
         assert_eq!(names, ["resting.flag"]);
     })
     .await

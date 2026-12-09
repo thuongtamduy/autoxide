@@ -880,6 +880,12 @@
         },
         {
           "multiple": false,
+          "name": "--leave-out-unowned",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
           "name": "--no-backup",
           "required": false,
           "takes_value": false

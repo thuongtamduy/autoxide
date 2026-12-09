@@ -744,7 +744,7 @@ pub(crate) use catalog::{Catalog, copy_plain, declaration_problems};
 pub(crate) use links::LinkTrust;
 pub use links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
 pub(crate) use rest::routes;
-pub use stale::{StaleSetting, StaleTenantSettings};
+pub use stale::{StaleReport, StaleSetting, StaleTenantSettings};
 pub(crate) use system::SettingSystem;
 pub(crate) use tools::tools;
 

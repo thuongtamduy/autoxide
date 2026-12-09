@@ -3,7 +3,7 @@
 //!
 //! Các module giữ lại không khai prompt MCP hay resource riêng (hướng dẫn, JSON Schema): cơ chế đó có bài ở
 //! `crates/kernel/tests/integration/mcp_resources.rs` (và `schema_resource.rs` ở đây so resource JSON Schema với
-//! OpenAPI của chương trình thật); ở đây kiểm resource của kernel (`autoxide://kernel/…`) và
+//! OpenAPI, bằng module thử `shelf`); ở đây kiểm resource của kernel (`autoxide://kernel/…`) và
 //! rằng không có prompt nào. App có mọi module của binary cộng module mẫu `notes` (có tool MCP).
 
 use autoxide_testkit::http::StatusCode;

@@ -200,6 +200,24 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     if usable && let Some(finding) = probe_dormant(&modules, &database).await {
         lines.push(line("modules_turned_off", Some(finding)));
     }
+    // Bảng có dữ liệu mà không module nào sở hữu (module đã gỡ khỏi chương trình): backup dừng vì chúng.
+    if migrated {
+        match super::backup::unowned_problem(&modules, &database).await {
+            Ok(None) => {}
+            Ok(Some(problem)) => lines.push(line(
+                "unowned_tables",
+                Some(Finding::warning(problem).with_hint(
+                    "`autoxide backup` and `autoxide upgrade` stop on them. Install the program that has their \
+                     module, drop the tables if their data is not needed, or pass `--leave-out-unowned` to back up \
+                     without them.",
+                )),
+            )),
+            Err(error) => lines.push(line(
+                "unowned_tables",
+                Some(Finding::warning(format!("cannot look for tables of no module: {error}"))),
+            )),
+        }
+    }
     // Như `Runtime::close`: `upgrade` gọi `doctor` trong cùng tiến trình, nên pool placement phải đóng thật.
     if let Some(registry) = modules.tenancy() {
         autoxide_host::tenancy::close_placements(&registry).await;
@@ -305,8 +323,8 @@ pub(crate) async fn probe_dormant(modules: &Modules, database: &Database) -> Opt
 async fn probe_stale_settings(modules: &Modules) -> Option<Finding> {
     let stale = modules.api::<autoxide_kernel::unstable::tenancy::StaleTenantSettings>()?;
     let found = match stale.find(&super::tenant_settings::turned_off(modules)).await {
-        Ok(found) if found.is_empty() => return None,
-        Ok(found) => found,
+        Ok(report) if report.settings.is_empty() => return None,
+        Ok(report) => report.settings,
         Err(error) => {
             return Some(Finding::warning(format!(
                 "cannot look for left-over tenant settings: {error}"

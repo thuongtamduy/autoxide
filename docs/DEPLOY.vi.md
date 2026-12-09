@@ -437,8 +437,8 @@ trong `files/`, một file `.DS_Store` cũng làm nó từ chối). Bản backup
 module đang bật: module đang tắt mà còn dữ liệu thì lệnh dừng và nói cấu hình nào bật nó.
 Bảng có dữ liệu mà không thuộc module nào của bản build này (module đã gỡ khỏi bản build, bảng tự tạo)
 cũng làm lệnh dừng, kèm tên từng bảng: cài bản build có module của chúng, xoá bảng nếu không cần dữ liệu,
-hoặc chạy `autoxide backup --leave-out-unowned` để backup phần còn lại (`backup.json` khi đó liệt kê
-chúng ở `left_out`, và `restore` nhắc lại). Backup theo lịch bỏ qua các bảng đó và ghi cảnh báo vào log.
+hoặc chạy `autoxide backup --leave-out-unowned` (hay `autoxide upgrade --leave-out-unowned`) để backup phần còn lại (`backup.json` khi đó liệt kê
+chúng ở `left_out`, và `restore` nhắc lại). Backup theo lịch bỏ qua các bảng đó và ghi cảnh báo vào log; `autoxide doctor` và `autoxide upgrade --dry-run` báo trước các bảng này.
 Cài đặt khách của module đã gỡ vẫn nằm trong database (cả secret); liệt kê bằng
 `autoxide tenant settings prune --dry-run` (`autoxide doctor` cũng cảnh báo) rồi xoá bằng lệnh đó không
 có `--dry-run`.

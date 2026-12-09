@@ -4,7 +4,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::{StaleSetting, StaleTenantSettings};
+use autoxide_kernel::unstable::tenancy::{StaleReport, StaleTenantSettings};
 
 #[derive(Debug, Clone, clap::Subcommand)]
 pub(crate) enum SettingsAction {
@@ -46,11 +46,20 @@ pub(crate) fn turned_off(modules: &Modules) -> Vec<&'static str> {
     modules.inactive().iter().map(|module| module.name).collect()
 }
 
-/// Một dòng mỗi cài đặt, rồi một dòng tổng.
-pub(crate) fn describe(settings: &[StaleSetting], verb: &str, next: &str) -> String {
+/// Một dòng mỗi cài đặt, rồi một dòng tổng; khách không mở được thì nói rõ (không để "không còn gì" che chúng).
+pub(crate) fn describe(report: &StaleReport, verb: &str, next: &str) -> String {
+    let skipped = match report.skipped_tenants {
+        0 => String::new(),
+        count => format!(
+            "\nWARNING: {count} tenant(s) could not be opened (see the log) and were not looked at; run the \
+             command again once they can be."
+        ),
+    };
+    let settings = &report.settings;
     if settings.is_empty() {
-        return "No tenant setting is left over: every stored setting is declared by a module."
-            .to_owned();
+        return format!(
+            "No tenant setting is left over: every stored setting is declared by a module.{skipped}"
+        );
     }
     let mut lines: Vec<String> = settings
         .iter()
@@ -64,7 +73,7 @@ pub(crate) fn describe(settings: &[StaleSetting], verb: &str, next: &str) -> Str
             .trim_end()
             .to_owned(),
     );
-    lines.join("\n")
+    lines.join("\n") + &skipped
 }
 
 #[cfg(test)]

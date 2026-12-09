@@ -18,7 +18,7 @@ use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 const SETTINGS: &str = "organizations_setting";
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait as _, DatabaseBackend};
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 async fn app(test: &TestDatabase) -> TestApp {
@@ -263,6 +263,14 @@ async fn split_and_merge_with_every_module() {
         .keep_parent(false);
         let plan = serde_json::to_value(service.plan(&split, Language::En).await.unwrap()).unwrap();
         assert_eq!(plan["ready"], json!(true), "{plan}");
+        // Mọi bảng của `notes` (module mẫu) có chính sách khai rõ, không phải kernel đoán theo cột.
+        let inferred: Vec<&Value> = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|warning| warning["code"] == "relocation_policy_inferred")
+            .collect();
+        assert!(inferred.is_empty(), "{inferred:?}");
         let started = service.start(Actor::system(), &split, None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");

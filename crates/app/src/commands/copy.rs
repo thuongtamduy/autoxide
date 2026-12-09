@@ -83,6 +83,18 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
             return Err(format!("source database: {error}"));
         }
     };
+    // Bảng có dữ liệu mà không module nào của chương trình này sở hữu: đích không có schema cho nó (không có
+    // migration), nên không chép được. Nguồn vẫn còn nguyên, nên không chặn — nhưng nói rõ bảng nào ở lại. Đọc TRƯỚC
+    // khi đích được migrate: lỗi ở đây không để lại đích đã migrate dở.
+    let mut owners = settings.modules.names();
+    owners.extend(dormant.iter().copied());
+    let unowned = match unowned_tables(&source, &owners).await {
+        Ok(unowned) => unowned,
+        Err(error) => {
+            let _ = source.close().await;
+            return Err(format!("source database: {error}"));
+        }
+    };
     let target = match Database::connect(&target).await {
         Ok(target) => target,
         Err(error) => {
@@ -102,15 +114,8 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
         let with_dormant =
             settings.modules.migrator_with(&dormant).map_err(|error| error.to_string())?;
         with_dormant.up(&target).await.map_err(|error| error.to_string())?;
-        let mut names = settings.modules.names();
-        names.extend(dormant.iter().copied());
-        // Bảng có dữ liệu mà không module nào của chương trình này sở hữu: đích không có schema cho nó (không có
-        // migration), nên không chép được. Nguồn vẫn còn nguyên, nên không chặn — nhưng nói rõ bảng nào ở lại.
-        let unowned = unowned_tables(&source, &names)
-            .await
-            .map_err(|error| error.to_string())?;
-        match copy_modules(&source, &target, &names).await {
-            Ok(copied) => Ok((copied, unowned)),
+        match copy_modules(&source, &target, &owners).await {
+            Ok(copied) => Ok(copied),
             // Lỗi sau khi đích đã migrate: đưa đích về trống (gỡ mọi migration), để chạy lại lệnh là đủ — không kẹt
             // ở "already has Autoxide tables".
             Err(error) => Err(
@@ -129,7 +134,7 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
     .await;
     let _ = source.close().await;
     let _ = target.close().await;
-    let (copied, unowned) = result?;
+    let copied = result?;
     let total: u64 = copied.iter().map(|table| table.rows).sum();
     let mut report = String::new();
     for table in &copied {
