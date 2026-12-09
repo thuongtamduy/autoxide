@@ -207,7 +207,8 @@ fn join_parts(store: Arc<TenantStorage>, session: Uuid, parts: &[PartRow]) -> By
             async move {
                 match store.get(&key).await? {
                     Some(stored) => Ok(stored.content),
-                    None => Err(Error::internal(format!("upload part `{key}` is missing"))),
+                    // Phần bị gửi lại (nội dung cũ đã xoá) giữa lúc ta nối: client hoàn tất lại là xong.
+                    None => Err(session_changed(session)),
                 }
             }
         })

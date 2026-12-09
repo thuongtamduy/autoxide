@@ -590,3 +590,33 @@ async fn hai_lenh_chong_nhau_den_tan_commit() {
     .await
     .unwrap();
 }
+
+/// Một phần biến mất khỏi nơi lưu giữa lúc hoàn tất (bị gửi lại, nội dung cũ đã xoá): báo 409 để client hoàn tất
+/// lại, không phải lỗi máy chủ; không để lại file dở.
+#[tokio::test]
+async fn phan_doi_giua_luc_hoan_tat_bao_409() {
+    TestDatabase::run(async |test| {
+        let (files, storage, database) = memory(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let id = files.start_session(&tenant, &ada, request(None)).await.unwrap().session.id;
+        let mut parts = Vec::new();
+        for number in 1..=3 {
+            parts.push(put(&files, &tenant, &ada, id, number).await.unwrap());
+        }
+        storage.delete(&crate::entity::part_key(id, parts[1].id)).await.unwrap();
+        let error = files.complete_session(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(
+            (error.kind(), error.code()),
+            (ErrorKind::Conflict, "files.upload_session_changed")
+        );
+        assert!(storage.keys_with_prefix("files/").await.unwrap().is_empty());
+        put(&files, &tenant, &ada, id, 2).await.unwrap();
+        assert!(matches!(
+            files.complete_session(&tenant, &ada, id).await.unwrap(),
+            Completed::Created(_)
+        ));
+    })
+    .await
+    .unwrap();
+}
