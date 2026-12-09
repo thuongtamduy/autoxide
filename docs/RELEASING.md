@@ -3,9 +3,8 @@
 Quy trình cho agent và chủ dự án. **Phát hành gom nhiều bước thành một bản lớn**
 : xong một bước thì chỉ merge vào `main` (gate nhanh xanh, PR merge kiểu
 rebase), không phát hành. Gate đầy đủ (SQLite và Postgres) chỉ bắt buộc ở bước phát hành bên dưới
-: đỏ thì sửa trên nhánh làm việc, merge bản sửa, rồi mới phát hành. Agent tự phát hành, không hỏi, khi xong trọn một **giai đoạn** của
-`docs/ROADMAP.md` (A, B, C…: mọi bước của giai đoạn đã `[x]`). Ngoài lúc đó chỉ phát hành khi chủ
-dự án giao. Không phát hành giữa bước, không phát hành khi mục `[Unreleased]` của `CHANGELOG.md`
+: đỏ thì sửa trên nhánh làm việc, merge bản sửa, rồi mới phát hành. Chỉ phát hành khi chủ dự án giao (qua phiên điều phối).
+Chỉ phát hành trên GitHub (chủ dự án, 09/12/2026): trang Release, file đính kèm và image `ghcr.io`. Không phát hành giữa bước, không phát hành khi mục `[Unreleased]` của `CHANGELOG.md`
 trống sau khi gộp mảnh (bước 4).
 
 Cần quyền đẩy lên GitHub: `gh` đã đăng nhập, hoặc biến môi trường `GH_TOKEN` (token
@@ -18,6 +17,8 @@ workflow `Release` đăng bằng `GITHUB_TOKEN` của chính nó.
 Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] version` trong
 `Cargo.toml`, mọi crate dùng chung):
 
+- **Đánh số bắt đầu lại từ `0.0.1`** (chủ dự án, 09/12/2026): bản đầu tiên là `0.0.1`. Các bản `0.1.0`–`0.21.0` trước
+  đó (tag, Release, image, gh-pages) đã bị gỡ; không có đường nâng cấp được hỗ trợ từ chúng.
 - `0.x.y` cho tới khi chủ dự án tuyên bố API ổn định (`1.0.0`).
 - Bản thử trước một bản major: `X.0.0-rc.N` (N từ 1), xem "Bản thử trước bản major" bên dưới. Không dùng dạng
   pre-release khác (`-beta`, `-alpha.1`…): workflow `Release` từ chối.
@@ -36,6 +37,11 @@ Cùng công tắc với `cargo-semver-checks` bên dưới: còn `0.x` thì api-
 phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtask/api-breaking-allow.json` không bắt buộc. **Từ
 `1.0.0` gate tự chặn lại**, không cần sửa gì: phá vỡ cố ý cần dòng trong file đó kèm quyết định. Bản phát hành `1.0.0`
 (so với tag `v0.x`) và bản tăng major chỉ báo.
+
+**Chưa có tag phát hành nào** (trước bản `0.0.1`): `cargo xtask api-diff`, `cargo xtask semver` in "no release tag
+found; nothing to compare" và xanh; `cargo xtask upgrade-test` (cả `--from previous` lẫn `--from oldest`) in
+"nothing to upgrade from, skipped" và xanh. Workflow `Release` coi bản đầu là bản cao nhất (`latest`). Từ bản thứ hai
+mọi công cụ so với tag trước như thường.
 
 ## Kiểm hợp đồng Rust (`cargo-semver-checks`)
 
@@ -118,8 +124,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    Cargo.toml`; quên thì luật `publish-ready` của `cargo xtask check` đỏ); chạy `cargo check` để cập nhật `Cargo.lock`. Đổi
    theo: `"version"` trong `docs/openapi.json`, `"version"` trong `sdk/typescript/package.json` và
    `sdk/typescript/package-lock.json`, `version` trong `sdk/python/pyproject.toml`, image mặc định trong `compose.quickstart.yml` — `cargo xtask sdk --check`
-   của gate kiểm mấy chỗ này; bản phát hành mới
-   nhất ở dòng "Trạng thái" của `docs/ROADMAP.md`.
+   của gate kiểm mấy chỗ này.
 3. Chạy `cargo xtask migration-releases record X.Y.Z` (sau khi đổi `version`): ghi các migration lần đầu có ở bản này
    vào `crates/app/migration-releases.json` — `autoxide rollback --to X.Y.Z` của các bản sau dựa vào đó. Commit file cùng PR phát hành.
 4. Chạy `cargo xtask changelog`: gộp mọi mảnh trong `changelog.d/` vào `## [Unreleased]` (mỗi mảnh vào
@@ -141,7 +146,8 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    workflow, bật `publish-check`. Rồi
    chạy test nâng cấp: `cargo xtask upgrade-test` — bản phát hành trước (image Docker của nó; tải
    không được thì build từ tag, lâu) ghi dữ liệu, bản này đọc lại trên cùng database, cả SQLite lẫn
-   Postgres. Cần Docker; đỏ thì không phát hành. Job `upgrade` của CI chạy cùng lệnh.
+   Postgres. Cần Docker; đỏ thì không phát hành. Job `upgrade` của CI chạy cùng lệnh. Bản đầu tiên (`0.0.1`) không có
+   bản trước: lệnh báo bỏ qua và xanh.
 6. Đẩy nhánh, mở PR vào `main`, merge kiểu rebase để commit `release: vX.Y.Z` nằm nguyên
    trên `main`:
 
@@ -285,6 +291,9 @@ Khi ra `1.0.0`, chủ dự án thêm check **"Rust API compatibility (cargo-semv
 
 Workflow `Release` đăng gói sau job `publish` (trang Release đã có), chỉ khi chạy trên tag `vX.Y.Z` — tức chỉ khi phát
 hành thật. Ba job độc lập, chạy song song:
+
+**Hiện không dùng**: chủ dự án chốt chỉ phát hành trên GitHub (09/12/2026); giữ `PUBLISH_PACKAGES` tắt. Phần dưới
+chỉ áp dụng nếu chủ dự án mở lại việc đăng gói.
 
 **Công tắc `PUBLISH_PACKAGES`**: lần đăng gói đầu tiên là bản 1.0, nên cả ba job chỉ chạy khi biến repository
 `PUBLISH_PACKAGES` bằng `true`. Mặc định **tắt** (chưa đặt): ba job bị bỏ qua (skipped, không đỏ), các bản 0.x và rc
@@ -432,4 +441,4 @@ Trước mỗi bản phát hành (và khi Dependabot mở PR bản lớn) chạy
 `[workspace.dependencies]` còn chậm một bản lớn, crate trùng phiên bản trong `Cargo.lock` (đánh dấu chỗ chính workspace
 ghim bản cũ: nâng phía mình là bớt một bản; còn lại chờ thư viện tầng dưới) và cảnh báo RUSTSEC đang bỏ qua ở
 `deny.toml`. `cargo xtask deps --try <crate>` dựng thử bản lớn mới trong một git worktree tạm và báo số lỗi theo file —
-ít lỗi thì nâng trên một nhánh; nhiều thì ghi một mục riêng vào `docs/ROADMAP.md`.
+ít lỗi thì nâng trên một nhánh; nhiều thì báo phiên điều phối để thành một việc riêng.

@@ -1,1 +1,0 @@
-- Module guide: measured build times of a module workspace outside the repository (first debug build 23 min on 4 cores, release 32 min, 78 s with a filled `sccache`) and when a release build or `sccache` helps.

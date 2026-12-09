@@ -1,1 +1,0 @@
-- The server now gives each async worker thread an 8 MiB stack (was 2 MiB), so debug builds no longer risk a stack overflow on requests that pass through many middleware layers.

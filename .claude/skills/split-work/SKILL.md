@@ -64,9 +64,8 @@ không phải nhiều agent cùng làm.
 
 Không ghi số đo của một máy cụ thể vào repo: nó sai với người dev kế tiếp.
 
-Đặc tả bước (`docs/steps/`) đã xếp thứ tự làm: mục nào chỉ sửa một crate mới hay crate không ai khác sửa trong
-bước thì là ứng viên chạy song song (vd bước 34: module `address` song song với nền kernel). Các mục cùng sửa một crate
-(vd nhiều mục của `auth`) thì một agent làm nối tiếp.
+Mục nào chỉ sửa một crate mới hay crate không ai khác sửa trong đợt thì là ứng viên chạy song song (vd module
+`address` song song với nền kernel). Các mục cùng sửa một crate (vd nhiều mục của `auth`) thì một agent làm nối tiếp.
 
 ## 3. Chia thế nào cho không giẫm nhau
 
@@ -76,7 +75,7 @@ bước thì là ứng viên chạy song song (vd bước 34: module `address` s
 - **Ranh giới chia = ranh giới crate.** Mỗi agent một crate hoặc một module; không
   agent nào sửa file của agent khác.
 - **File dùng chung do agent chính giữ:** `Cargo.toml` gốc, `Cargo.lock`, chỗ đăng
-  ký module, `docs/ROADMAP.md`, `STACK.md`,
+  ký module, `STACK.md`,
   `CLAUDE.md`, `docs/DECISIONS.md`.
   Subagent cần đổi những file này thì báo lại, agent chính sửa.
 - **Migration không chia song song** trong cùng một module: thứ tự là một phần của

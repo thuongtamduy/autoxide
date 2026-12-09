@@ -1,1 +1,0 @@
-- Pushing records from a sandbox to the real tenant records its result with one upsert, so two pushes of the same record at the same time no longer fail with a unique-key error.

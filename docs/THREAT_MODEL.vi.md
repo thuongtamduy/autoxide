@@ -7,16 +7,14 @@
 > đợt kiểm thử xâm nhập (penetration test) do người ngoài dự án thực hiện. Đây **không** phải kiểm toán và không khẳng
 > định Autoxide không có lỗ hổng. Muốn báo lỗi, làm theo [`SECURITY.vi.md`](../SECURITY.vi.md).
 
-- **Ngày:** 2026-12-04, nhánh `develop` của loạt `0.x` trước `1.0.0-rc.1` (bản đầu 2026-11-26)
+- **Ngày:** 2026-12-04, nhánh `develop` trước bản phát hành đầu tiên 0.0.1 (bản đầu của tài liệu này 2026-11-26)
 - **Cập nhật:** 04/12/2026 — sáu dòng Trung bình đã có control và thành Thấp: webhook ra theo nhánh, tự động hoá
   kiểm lại thu hồi, luồng event xét lại mỗi 10 giây, mỗi lệnh ghi của lô đồng bộ đều được đếm, bảng hạn mức có khoá
   và được dọn, `AUTOXIDE_SECRET_KEY` bắt buộc ở production; 09/12/2026 — module nghiệp vụ và bộ nối nhà cung cấp đã
   được gỡ khỏi core: các dòng của chúng (chuỗi sổ cái, callback thanh toán và vận chuyển, tính năng AI, nội dung công
   khai) đã bỏ, và core không còn gọi nhà cung cấp AI nào (B8)
-- **Mục lộ trình:** bước 71, G13 ([`docs/ROADMAP.md`](ROADMAP.md))
-- **Dựa trên:** [đợt rà soát tháng 11/2026](security/review-2026-11.md) (rà code và test hộp đen) và
-  [đợt test bảo mật và hiệu năng tháng 11/2026](security/pentest-2026-11/README.vi.md) (29.566 case trên cả hai
-  database)
+- **Dựa trên:** đợt rà soát nội bộ tháng 11/2026 (rà code và test hộp đen) và đợt test bảo mật và hiệu năng tháng
+  11/2026 (29.566 case trên cả hai database); báo cáo của hai đợt không giữ trong repo
 - **Cách làm:** [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats) theo
   từng ranh giới tin cậy (trust boundary) — **S**poofing (giả danh), **T**ampering (sửa lén), **R**epudiation (chối
   bỏ), **I**nformation disclosure (lộ thông tin), **D**enial of service (làm nghẽn), **E**levation of privilege
@@ -507,8 +505,8 @@ bước.
 
 ## Rủi ro còn lại chưa có control đủ
 
-Các dòng mức **Trung bình** ở trên. Không có mục Cao ở thời điểm viết. Trạng thái từng mục ở
-[`docs/ROADMAP.md`](ROADMAP.md); ở đây chỉ nêu loại — chi tiết của lỗi chưa sửa chỉ chia sẻ riêng, qua kênh trong
+Các dòng mức **Trung bình** ở trên. Không có mục Cao ở thời điểm viết. Người duy trì theo dõi trạng thái từng
+mục; ở đây chỉ nêu loại — chi tiết của lỗi chưa sửa chỉ chia sẻ riêng, qua kênh trong
 [`SECURITY.vi.md`](../SECURITY.vi.md).
 
 | # | Rủi ro | Ranh giới | Vì sao không phải Thấp |
@@ -519,9 +517,8 @@ Các dòng mức **Trung bình** ở trên. Không có mục Cao ở thời đi�
 ## Dùng tài liệu này cho đợt kiểm thử bên ngoài
 
 **Dựng môi trường.** Dùng `AUTOXIDE_TENANCY_MODE=multi`, ít nhất hai khách cộng khách nền tảng, cây tổ chức với nhân sự
-theo đơn vị và điều kiện membership, và cả hai database. Script của đợt tháng 11/2026
-([`docs/security/pentest-2026-11/scripts/`](security/pentest-2026-11/scripts/)) dựng môi trường như vậy và một ma trận
-case; dùng lại làm mốc thay vì lặp lại các nhóm đã sinh. Trỏ mọi nhà cung cấp vào bản giả cục bộ hay tài khoản sandbox
+theo đơn vị và điều kiện membership, và cả hai database. Viết script dựng môi trường và một ma trận case
+(role × khách × đơn vị tổ chức × endpoint) để chạy lại được. Trỏ mọi nhà cung cấp vào bản giả cục bộ hay tài khoản sandbox
 của chính bạn; chỉ test bản cài của chính bạn.
 
 **Trọng tâm gợi ý, giá trị cao trước:**
@@ -545,7 +542,7 @@ của chính bạn; chỉ test bản cài của chính bạn.
 7. **Rủi ro còn lại ở trên:** xác nhận hay bác bỏ từng dòng Trung bình bằng một case cụ thể.
 8. **Từng control ghi (cần kiểm chứng)** dưới đây.
 
-**Báo cáo.** Dùng thang mức độ của [đợt rà soát tháng 11/2026](security/review-2026-11.md#severity) và kênh riêng trong
+**Báo cáo.** Chấm mức độ theo [CVSS v4.0](https://www.first.org/cvss/v4-0/) (Nghiêm trọng, Cao, Trung bình, Thấp) và dùng kênh riêng trong
 [`SECURITY.vi.md`](../SECURITY.vi.md). Nêu ranh giới (B1–B9) và loại STRIDE theo tài liệu này.
 
 ## Control cần kiểm chứng

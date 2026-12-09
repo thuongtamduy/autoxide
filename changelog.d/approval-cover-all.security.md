@@ -1,1 +1,0 @@
-- An agent's command that declares several permissions is approved only by a person who holds every one of them the agent holds, at least as widely as the agent (holding one was enough before).

@@ -202,7 +202,10 @@ fn hint(rule: &str, detail: &str) -> String {
              the default and the optionality; rename with `Setting::renamed_from`; change a \
              default only in a major release."
         }
-        _ => "See docs/steps/31-api-contract.md (A1, A6).",
+        _ => {
+            "Keep the old shape (add, do not change or remove), or make the change in a new endpoint; see \
+             docs/COMPATIBILITY.md."
+        }
     };
     format!("{detail}. {fix}")
 }

@@ -211,15 +211,6 @@ If the rollback refuses, restore the backup the upgrade took: it is in the `back
 `/var/lib/autoxide/backups/upgrade-<from>-to-<to>-<time>/` (see "Back up and restore" below for
 `autoxide restore`). Old backups stay there: delete the folders you no longer need.
 
-**The `backups` volume with the 0.21.0 image:** the image creates `/var/lib/autoxide/backups` for
-the server's user only from the release after 0.21.0. A `backups` volume first created by a 0.21.0
-container is owned by `root`, so a backup into it is refused and the server does not start. Docker
-gives an empty volume the owner of the image's folder when a newer image first uses it, so this only
-happens when the 0.21.0 image itself has migrations to apply (a database from before 0.21.0). Then
-either take your own backup and run `docker compose run --rm upgrade upgrade --no-backup` once, or
-let the server's user own the volume:
-`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
-
 ### 6. Back up and restore
 
 ```bash

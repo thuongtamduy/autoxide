@@ -5,7 +5,7 @@
 
 Với mỗi ngôn ngữ (en, vi) tạo một cuốn mdBook từ các file Markdown sẵn có và chạy `mdbook build`; kết quả ở
 <out-dir>/<version>/<lang>/. Tài liệu cho người ngoài là các file có cặp `X.md` / `X.vi.md` (luật `docs-translation`),
-cộng `docs/ROADMAP.public.md` (chỉ tiếng Anh). Tài liệu nội bộ (tiếng Việt: lộ trình, quyết định, đặc tả bước) không lên site.
+cộng file trong `EN_ONLY` (chỉ tiếng Anh, hiện không có). Tài liệu nội bộ (tiếng Việt: quyết định, luật agent) không lên site.
 Chỉ dùng thư viện chuẩn của Python; cần `mdbook` trong PATH.
 """
 import argparse
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"target", "node_modules", ".git", "examples", "sdk", "fuzz", ".github", "changelog.d"}
 # Chỉ EN (không có bản dịch) nhưng vẫn là tài liệu cho người ngoài.
-EN_ONLY = ["docs/ROADMAP.public.md"]
+EN_ONLY: list[str] = []
 TITLES = {"en": "Autoxide documentation", "vi": "Tài liệu Autoxide"}
 
 

@@ -6,15 +6,12 @@ lưu, migration, Docker Compose, Kubernetes) ở [`docs/DEPLOY.vi.md`](../DEPLOY
 
 English: [`upgrading-modules.md`](upgrading-modules.md).
 
-Đi lên từ **0.21**? Hợp đồng được sắp lại một lần trước 1.0: làm theo
-[`docs/UPGRADING-1.0.vi.md`](../UPGRADING-1.0.vi.md) và để `cargo autoxide upgrade` làm phần sửa máy móc.
-
 ## Cái gì có thể đổi
 
 Module của bạn biên dịch theo **hợp đồng module**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide` và
 `api` của các module core và official ([`docs/COMPATIBILITY.vi.md`](../COMPATIBILITY.vi.md)).
 
-- **Trước 1.0**, thay đổi phá vỡ chỉ đến trong bản minor (`0.21` → `0.22`), không bao giờ trong bản patch. Mỗi
+- **Trước 1.0**, thay đổi phá vỡ chỉ đến trong bản minor (`0.1` → `0.2`), không bao giờ trong bản patch. Mỗi
   thay đổi đều có trong changelog.
 - **Từ 1.0**, chỉ đến trong bản major, và item sắp bỏ được đánh `#[deprecated]` ít nhất một bản minor trước — cảnh
   báo của trình biên dịch nêu thứ thay thế.

@@ -2,7 +2,7 @@
 
 [English](FEATURES.md) · Tiếng Việt
 
-Core đã hoàn chỉnh: **mọi bước của lộ trình đã xong** — khung dự án, nền, đăng nhập
+Core gồm khung dự án, nền, đăng nhập
 cùng role và permission, đăng nhập hai bước, event và audit log, job queue, i18n và
 idempotency, email, lưu file, MCP endpoint, module mẫu, công cụ và deploy, passkey, quản lý phiên, xoá tài khoản và xuất dữ liệu, webhook. Module
 nghiệp vụ không nằm trong đó: bạn tự viết module sản phẩm của bạn cần ([`MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md)). Core có workspace Cargo, gate chất lượng, cấu hình, truy cập database, migration theo
@@ -35,7 +35,7 @@ SMTP từ job queue (đặt lại mật khẩu, xác minh email). File lưu trê
 agent gọi hệ thống như công cụ qua MCP ở `/mcp`, đọc resource (danh sách module, tài liệu
 OpenAPI) và prompt của nó, và tự tìm đường từ `/llms.txt`, trang sinh từ code.
 
-Core gồm những gì, theo thứ tự dựng (xem [`docs/ROADMAP.md`](ROADMAP.md)):
+Core gồm những gì, theo thứ tự dựng:
 
 1. Nền: cấu hình, truy cập database, migration theo module, hợp đồng module, một
    kiểu lỗi chung, HTTP dưới `/api/v1`, OpenAPI, health check, log, metrics,

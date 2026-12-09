@@ -29,7 +29,7 @@
 //! `security_headers`.
 
 // URL của gói Scalar đã ghim: trang tài liệu (`DOCS_HTML`) nạp nó và CSP của trang (`DOCS_CSP`) chỉ cho đúng file
-// này (L-9 của docs/security/review-2026-11.md). Viết bằng `macro_rules!` thay vì `const` vì `concat!` chỉ ghép chữ
+// này (phát hiện của đợt rà soát bảo mật 11/2026). Viết bằng `macro_rules!` thay vì `const` vì `concat!` chỉ ghép chữ
 // viết sẵn (literal), không nhận hằng; macro khai trước các `mod` để module con (`security_headers`) dùng được.
 macro_rules! scalar_script_url {
     () => {

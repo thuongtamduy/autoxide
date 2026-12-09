@@ -2,7 +2,7 @@
 //!
 //! - **Nguồn chắc chắn:** máy chủ nhận từ chối hẳn ĐỊA CHỈ người nhận lúc gửi (SMTP 5xx mã mở rộng 5.1.x / 5.2.x — xem
 //!   `transport.rs`). Job gửi ghi một lần "dội cứng" cho (khách, địa chỉ) trong CÙNG transaction với event
-//!   `mail.delivery_failed`. DSN gửi về sau và webhook của nhà cung cấp chưa nhận (ROADMAP `[ ]`).
+//!   `mail.delivery_failed`. DSN gửi về sau và webhook của nhà cung cấp chưa nhận.
 //! - **Chặn:** đủ `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` lần dội cứng → địa chỉ bị chặn ở khách đó (không xuyên khách).
 //!   `Mailer::send` tới địa chỉ đang chặn không xếp hàng thư, trả `Ok` như thường (không để lộ địa chỉ nào bị chặn
 //!   qua API quên mật khẩu), và ghi dấu vết trên dòng: số thư bị bỏ, lần cuối, nguồn (phần đầu `dedupe_key` của bên

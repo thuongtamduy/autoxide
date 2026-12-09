@@ -267,8 +267,8 @@ pub fn render_baseline(violations: &[Violation], existing: &str) -> Result<Strin
 }
 
 const HEADER: &str = "# Chỗ cũ của luật `stable-surface` (`cargo xtask stable-signatures`): mục `pub` của kernel / testkit / `autoxide` đi\n\
-# tới được bằng đường công khai của bản dựng mặc định nhưng chưa nằm trong `xtask/stable-surface.txt`. Các cụm B–F của\n\
-# G18 (docs/ROADMAP.md) chuyển chúng sang `unstable::` / `host::` / `pub(crate)` dần; mỗi lần xong thì chạy\n\
+# tới được bằng đường công khai của bản dựng mặc định nhưng chưa nằm trong `xtask/stable-surface.txt`. Lý do còn đây: chúng\n\
+# có từ trước luật và được chuyển dần sang `unstable::` / `host::` / `pub(crate)`; mỗi lần chuyển xong thì chạy\n\
 # `cargo xtask stable-signatures --update-baseline` để hạ số. Chỉ giảm: mục `pub` mới thì đừng thêm vào đây — làm nó\n\
 # `pub(crate)`, hay thêm vào danh sách ổn định có chủ ý. Định dạng `<luật> <số mục tối đa> <file khai>`; file do lệnh\n\
 # trên sinh, không sửa tay.\n";

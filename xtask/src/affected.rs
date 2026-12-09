@@ -979,7 +979,7 @@ mod tests {
     #[test]
     fn chi_sua_tai_lieu_thi_khong_chay_gi() {
         assert_eq!(
-            changed(&["docs/ROADMAP.md", "README.md", ".claude/skills/x/SKILL.md"]),
+            changed(&["docs/DEPLOY.md", "README.md", ".claude/skills/x/SKILL.md"]),
             crates(&[])
         );
         assert_eq!(changed(&[]), crates(&[]));
@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn file_dung_chung_thi_chay_het() {
         for file in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml"] {
-            assert_eq!(changed(&["docs/ROADMAP.md", file]), Affected::All, "{file}");
+            assert_eq!(changed(&["docs/DEPLOY.md", file]), Affected::All, "{file}");
         }
         // Manifest của một crate không phải file dùng chung.
         assert_eq!(changed(&["xtask/Cargo.toml"]), crates(&["xtask"]));

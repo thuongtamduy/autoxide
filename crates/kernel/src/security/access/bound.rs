@@ -1,5 +1,4 @@
-//! Narrowing a caller to what a snapshot of earlier permissions also allows — scope included (ROADMAP step 70
-//! P16).
+//! Narrowing a caller to what a snapshot of earlier permissions also allows — scope included.
 //!
 //! [`Principal::only`] keeps the permissions a list names, each with the grants (node, depth) the caller has now.
 //! That is enough for an API key (the key carries names only), but not for something that snapshotted a whole

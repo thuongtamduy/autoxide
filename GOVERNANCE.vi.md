@@ -37,15 +37,16 @@ login GitHub, và login đó cũng là thứ miễn kiểm DCO cho pull request 
 RFC (request for comments) là một tài liệu thiết kế ngắn, được thảo luận trước khi xây.
 
 1. Bàn ý tưởng trước trong một issue hay GitHub Discussion, để khỏi viết RFC cho thứ đã có kế hoạch.
-2. Chép [`docs/rfcs/0000-template.md`](docs/rfcs/0000-template.md) thành `docs/rfcs/NNNN-ten-ngan.md` (số kế tiếp chưa dùng)
-   và điền. RFC viết bằng tiếng Anh.
-3. Mở pull request tiêu đề `rfc: <tên ngắn>`. Pull request chính là nơi thảo luận.
-4. Người duy trì và cộng đồng bình luận. Tác giả cập nhật văn bản. Sau bảy ngày không còn phản đối chưa giải quyết, một người
-   duy trì merge với trạng thái `accepted`, hoặc đóng với trạng thái `rejected` và nêu lý do.
-5. RFC đã chấp nhận được cài đặt ở các pull request sau, có liên kết tới RFC. RFC đổi một luật lâu dài thì cập nhật cả
+2. Mở issue tiêu đề `rfc: <tên ngắn>`, viết bằng tiếng Anh, gồm: vấn đề, đề xuất, các cách khác đã cân nhắc, cách chạy
+   trên cả SQLite và PostgreSQL, và điều nó làm vỡ với người đang dùng.
+3. Người duy trì và cộng đồng bình luận trên issue. Tác giả cập nhật văn bản. Sau bảy ngày không còn phản đối chưa giải
+   quyết, một người duy trì gắn nhãn `accepted`, hoặc đóng với lý do (`rejected`).
+4. RFC đã chấp nhận được cài đặt ở các pull request sau, có liên kết tới issue RFC. RFC đổi một luật lâu dài thì cập nhật cả
    [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
-Xem [`docs/rfcs/README.md`](docs/rfcs/README.md) để biết cái gì cần RFC và cái gì không.
+Cần RFC cho: năng lực mới của core hay đổi hợp đồng công khai (kernel, testkit, `api` của module, REST/MCP, cấu hình);
+đổi quy ước hay thay thư viện; thay đổi khó hoàn tác (mô hình dữ liệu, migration, định dạng truyền); hay đổi cách module
+cắm vào. Sửa lỗi, tài liệu và module nằm trong hợp đồng hiện tại thì không cần. Không chắc thì mở issue hỏi.
 
 ## Nhãn issue và pull request
 

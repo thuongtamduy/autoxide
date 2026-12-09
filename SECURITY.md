@@ -37,8 +37,8 @@ backport process) is described in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.m
 
 Before 1.0, the maintainers reviewed the whole code base for security problems in November 2026.
 It was an **internal review carried out with AI assistance, not an audit by an independent third
-party**. The scope, the method, every finding with its severity and fix, and the parts not yet
-covered are in [`docs/security/review-2026-11.md`](docs/security/review-2026-11.md).
+party**. The findings were fixed in the code; the detailed report is not kept in the repository.
+Classes of issue still open are listed in the threat model below.
 
 The threat model of the core — trust boundaries, the controls at each one, open items and suggested focus areas
 for outside testers — is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).

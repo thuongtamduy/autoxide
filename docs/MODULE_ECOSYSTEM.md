@@ -47,7 +47,7 @@ repository = "https://github.com/example/autoxide-bookmarks"
 tier = "community"                      # official | community  (stable/experimental is the contract tier of the core)
 
 [compatibility]
-autoxide = ">=0.19, <0.21"              # core versions this release was tested with (SemVer range)
+autoxide = ">=0.1, <0.3"                # core versions this release was tested with (SemVer range)
 rust-version = "1.99"                   # minimum Rust version
 databases = ["sqlite", "postgres"]      # both are required for the list below
 
@@ -105,4 +105,4 @@ The list is not an endorsement.
 Official modules are the foundation modules in `modules/` of this repository, maintained by the Autoxide maintainers,
 held to the full gate and labelled by contract tier (stable or experimental). Business modules are community modules:
 maintained by their authors in their own repositories, with no promise from the Autoxide project. A foundation that
-many business modules need can be proposed for the core with an [RFC](rfcs/README.md).
+many business modules need can be proposed for the core with an [RFC](../GOVERNANCE.md#proposing-a-change-the-rfc-process).

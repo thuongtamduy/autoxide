@@ -1,4 +1,4 @@
-//! Hai luật giữ hợp đồng công khai khỏi vỡ khi lớn thêm (bước 71 G1, `docs/research/kernel-contract-1-0.md` §2.2):
+//! Hai luật giữ hợp đồng công khai khỏi vỡ khi lớn thêm (hợp đồng module 1.0, `docs/COMPATIBILITY.md`):
 //!
 //! - `exhaustive`: `pub enum` và `pub struct` có trường công khai trong phần công khai (`crates/kernel/src`,
 //!   `crates/testkit/src`, `modules/<tên>/src/api.rs` và `…/api/`) phải có `#[non_exhaustive]` — thêm biến thể hay

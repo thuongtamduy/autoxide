@@ -61,7 +61,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
                 message: format!(
                     "module depends on `{}` ({section}), which the kernel wraps: use the kernel layer instead \
                      (`autoxide_kernel::db` for queries, `autoxide_kernel::http` for endpoints; see \
-                     docs/research/kernel-contract-1-0.md) and remove the dependency",
+                     docs/MODULE_GUIDE.md) and remove the dependency",
                     dep.name
                 ),
             });
