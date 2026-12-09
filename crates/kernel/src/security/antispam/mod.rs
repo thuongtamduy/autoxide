@@ -38,7 +38,7 @@ use crate::tenancy::TenantContext;
 use crate::throttle::{Outcome, Throttle};
 
 pub(crate) use altcha::Altcha;
-pub use nonce::{Claim, antispam_migration, tenant_table};
+pub use nonce::{Claim, create_table, drop_table};
 
 pub(crate) mod module;
 

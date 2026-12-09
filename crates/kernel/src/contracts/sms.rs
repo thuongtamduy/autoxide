@@ -135,21 +135,6 @@ pub trait SmsSender: Send + Sync {
     async fn send(&self, message: SmsMessage) -> Result<SmsReceipt, Error>;
 }
 
-/// Token issued by a module after the user has passed a one-time code sent to a phone number (e.g. the guest
-/// order lookup token of `orders`). `auth` asks through this trait to create an account from a verified number
-/// (`POST /api/v1/auth/phone-signups`) without depending on the module that issues the token. The module
-/// that issues tokens publishes it with `context.provide::<dyn VerifiedPhoneTokens>(...)`; `auth` (registered
-/// earlier) gets it with `StartContext::later`.
-#[async_trait::async_trait]
-pub trait VerifiedPhoneTokens: Send + Sync {
-    /// The number that passed the one-time code for `token`, when the token is still valid and belongs to tenant `tenant`; otherwise `None`.
-    async fn verified_phone(
-        &self,
-        tenant: &crate::tenancy::TenantContext,
-        token: &str,
-    ) -> Result<Option<PhoneNumber>, Error>;
-}
-
 /// Group of the tenant settings that hold SMS text templates (`GET /api/v1/kernel/settings?group=sms_template`).
 ///
 /// A tenant whose SMS brandname is registered with the carriers can only send texts that match the template it

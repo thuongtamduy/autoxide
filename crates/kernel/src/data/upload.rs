@@ -1,7 +1,7 @@
 //! Uploading large files straight to the store (step 40 P4), shared by every module that accepts files
 //! (`files`, `media`).
 //!
-//! 1. The module records an **upload attempt** in the `<module>_uploads` table ([`uploads_migration`]):
+//! 1. The module records an **upload attempt** in the `<module>_uploads` table ([`create_uploads_table`]):
 //!    size, type, the SHA-256 the client declared, storage key, expiry; then asks the store for a presigned
 //!    link ([`Storage::presign_upload`](crate::storage::Storage::presign_upload)); if the store is a disk
 //!    there is no link, and the client uploads through the server as before.
@@ -175,7 +175,7 @@ const COLUMNS: [&str; 14] = [
 ];
 
 impl DirectUploads {
-    /// The `<module>_uploads` table of module `module` (created with [`uploads_migration`]).
+    /// The `<module>_uploads` table of module `module` (created with [`create_uploads_table`]).
     pub fn new(module: &str) -> Self {
         DirectUploads { table: table_name(module).into() }
     }
@@ -475,57 +475,39 @@ fn table_name(module: &str) -> String {
     format!("{module}_uploads")
 }
 
-/// Migration that creates the `<module>_uploads` table. A module that accepts direct uploads adds it to its
-/// migration list, like [`jobs_migration`](crate::job::jobs_migration).
-pub fn uploads_migration(
-    name: &'static str,
-    module: &'static str,
-) -> Box<dyn crate::migration::Migration> {
-    Box::new(UploadsMigration { name, module })
+/// Adds the steps that create the `<module>_uploads` table to `plan`. A module that accepts direct uploads calls it
+/// in the `up` of its migration, and [`drop_uploads_table`] in its `down`.
+pub fn create_uploads_table(plan: &mut Plan, module: &str) {
+    let table = table_name(module);
+    plan.create_table(
+        Table::new(&table)
+            // `tenant_id` đứng đầu khoá chính: mọi truy vấn của một khách đi theo index (bước 33).
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("id"))
+            .column(schema::uuid_null("org_id"))
+            .column(schema::uuid("owner_id"))
+            .column(schema::string_len("storage_key", 512))
+            .column(schema::string_len("name", 255))
+            .column(schema::string_len("content_type", 255))
+            .column(schema::big_integer("size"))
+            .column(schema::string_len("sha256", 64))
+            // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
+            .column(schema::text("details"))
+            .column(schema::string_len("status", 16))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("expires_at"))
+            .column(schema::timestamp_with_time_zone_null("completed_at"))
+            .primary_key(["tenant_id", "id"]),
+    );
+    // Job dọn quét mọi khách: lượt `pending` hết hạn, lượt `completed` cũ.
+    plan.create_index(
+        Index::new(format!("{table}_sweep_idx")).on(&table, ["status", "expires_at"]),
+    );
 }
 
-struct UploadsMigration {
-    name: &'static str,
-    module: &'static str,
-}
-
-impl crate::migration::Migration for UploadsMigration {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        let table = table_name(self.module);
-        plan.create_table(
-            Table::new(&table)
-                // `tenant_id` đứng đầu khoá chính: mọi truy vấn của một khách đi theo index (bước 33).
-                .column(schema::uuid("tenant_id"))
-                .column(schema::uuid("id"))
-                .column(schema::uuid_null("org_id"))
-                .column(schema::uuid("owner_id"))
-                .column(schema::string_len("storage_key", 512))
-                .column(schema::string_len("name", 255))
-                .column(schema::string_len("content_type", 255))
-                .column(schema::big_integer("size"))
-                .column(schema::string_len("sha256", 64))
-                // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
-                .column(schema::text("details"))
-                .column(schema::string_len("status", 16))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .column(schema::timestamp_with_time_zone("expires_at"))
-                .column(schema::timestamp_with_time_zone_null("completed_at"))
-                .primary_key(["tenant_id", "id"]),
-        );
-        // Job dọn quét mọi khách: lượt `pending` hết hạn, lượt `completed` cũ.
-        plan.create_index(
-            Index::new(format!("{table}_sweep_idx")).on(&table, ["status", "expires_at"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        let table = table_name(self.module);
-        plan.drop_table(&table);
-    }
+/// Adds the step that drops the `<module>_uploads` table to `plan`.
+pub fn drop_uploads_table(plan: &mut Plan, module: &str) {
+    plan.drop_table(table_name(module));
 }
 
 #[cfg(test)]

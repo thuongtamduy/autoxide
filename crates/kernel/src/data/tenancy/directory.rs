@@ -444,8 +444,7 @@ mod tests {
             let config = crate::config::Config::read(&mut reader);
             let (config, _) = reader.finish(config).unwrap();
             let database = Database::connect(&config.database).await.unwrap();
-            let migrations = vec![Box::new(crate::tenancy::schema::CreateTenancy)
-                as Box<dyn crate::migration::Migration>];
+            let migrations = crate::ops::builtin::migrations();
             Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
                 .unwrap()
                 .up(&database)

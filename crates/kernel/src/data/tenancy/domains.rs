@@ -30,13 +30,11 @@
 //!   other servers see it after at most `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 
 mod checks;
-mod claims;
 mod dns;
 mod http;
 mod service;
 
 pub(crate) use checks::{VerifyDomains, schedule};
-pub(crate) use claims::ShareClaims;
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -59,8 +57,6 @@ use crate::db::{Cond, ControlPlane, Queries as _, TenantDb, TenantKey, is_unique
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{JobContext, JobHandler, Schedule};
-use crate::migration::schema;
-use crate::migration::{Alter, Plan};
 use crate::pagination::{Page, PageRequest};
 
 pub(crate) use http::{routes, tools};
@@ -392,27 +388,6 @@ impl std::fmt::Debug for TenantDomains {
 
 fn changed(row: &DomainRow) -> DomainChanged {
     DomainChanged { id: row.id, domain: row.domain.clone(), status: row.status.clone() }
-}
-
-/// The `check_failures` column of `kernel_tenant_domains`: the number of consecutive daily rechecks that
-/// did not find the TXT record of a verified domain.
-pub(crate) struct AddCheckFailures;
-
-impl crate::migration::Migration for AddCheckFailures {
-    fn name(&self) -> &'static str {
-        "m0012_domain_check_failures"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.alter_table(
-            Alter::table("kernel_tenant_domains")
-                .add_column(schema::integer("check_failures").default(0)),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_tenant_domains").drop_column("check_failures"));
-    }
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
-    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,
+    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription,
 };
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
@@ -74,19 +74,23 @@ impl Module for Notes {
     fn manifest(&self) -> Manifest {
         Manifest::new("notes", "")
             .migrations(|| {
-                vec![
-                    outbox_migration("m0001_create_events", "notes"),
-                    autoxide_kernel::event::outbox_actor_migration(
-                        "m0002_add_event_actor",
-                        "notes",
-                    ),
-                    autoxide_kernel::tenancy::migration::adopt(
-                        "m0003_tenancy",
-                        vec![autoxide_kernel::event::tenant_table("notes")],
-                    ),
-                    // Đường người làm vào khách (bước 34).
-                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_create_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
             .events([NOTE_CREATED, NOTE_MOVED, NOTE_SHARED])
     }

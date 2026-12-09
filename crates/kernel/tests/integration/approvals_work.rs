@@ -273,15 +273,15 @@ async fn yeu_cau_duyet_phan_trang_chi_cai_duoc_xem() {
 async fn nguoi_duyet_co_permission_chua_gach_duoi_thay_yeu_cau() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
-            .user("fields", 1, &["kernel.custom_fields.manage"])
+            .user("fields", 1, &["kernel.dual_control.manage"])
             .build()
             .await
             .unwrap();
         let mut visible = Vec::new();
         for _ in 0..3 {
-            visible.push(insert_request(&app, 9, "kernel.custom_fields.manage", "pending").await);
+            visible.push(insert_request(&app, 9, "kernel.dual_control.manage", "pending").await);
         }
-        insert_request(&app, 9, "kernel.customXfields.manage", "pending").await;
+        insert_request(&app, 9, "kernel.dualXcontrol.manage", "pending").await;
         visible.reverse();
         let page = app
             .get("/api/v1/kernel/approvals?status=pending&count=true")
@@ -676,7 +676,7 @@ async fn yeu_cau_moi_khong_quyet_duoc_khong_che_hop_viec() {
             TestApp::builder(test).user("boss", 1, &["kernel.views.share"]).build().await.unwrap();
         let mine = insert_request(&app, 9, "kernel.views.share", "pending").await;
         for _ in 0..510 {
-            insert_request(&app, 8, "kernel.custom_fields.manage", "pending").await;
+            insert_request(&app, 8, "kernel.dual_control.manage", "pending").await;
         }
         let work = app.get("/api/v1/kernel/work").token("boss").send().await.unwrap().json();
         let keys: Vec<&str> = work["data"]["items"]

@@ -5,8 +5,9 @@
 //! trace then shows the request AND the work it caused, even when that work runs seconds later in another
 //! process.
 //!
-//! The column comes from [`trace_context_migration`]. A module whose table does not have it yet keeps
-//! working: the kernel neither writes nor reads `traceparent` there; with trace export off, it never does.
+//! The column `traceparent` is part of the helper tables `<module>_jobs` and `<module>_events`
+//! (`migration::helper_tables`). A table without it keeps working: the kernel neither writes nor reads `traceparent`
+//! there; with trace export off, it never does.
 
 use std::collections::BTreeSet;
 use std::sync::{OnceLock, PoisonError, RwLock};
@@ -15,10 +16,6 @@ use axum::http::HeaderMap;
 use sea_orm::sea_query::Value;
 use sea_orm::{ConnectionTrait as _, DbBackend};
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
-
-use crate::migration::HelperTable;
-use crate::migration::schema;
-use crate::migration::{Alter, Plan};
 
 /// Name of the column that holds the stored trace context.
 pub(crate) const COLUMN: &str = "traceparent";
@@ -112,70 +109,4 @@ pub(crate) async fn register_live_trace_tables(
     }
     register_trace_tables(tables);
     Ok(())
-}
-
-/// Migration that adds the `traceparent` column to the module's helper tables `tables` (job table
-/// `<module>_jobs`, event table `<module>_events`), so jobs and events carry the trace of the request that created
-/// them. A module adds it at the END of its migration list, naming exactly the helper tables it has (a business table
-/// that happens to be called `<module>_events` is never touched):
-///
-/// ```ignore
-/// use autoxide_kernel::migration::HelperTable;
-///
-/// autoxide_kernel::telemetry::trace_context_migration(
-///     "k0002_trace_context",
-///     "notes",
-///     &[HelperTable::Events, HelperTable::Jobs],
-/// ),
-/// ```
-pub fn trace_context_migration(
-    name: &'static str,
-    module: &'static str,
-    tables: &[HelperTable],
-) -> Box<dyn crate::migration::Migration> {
-    Box::new(TraceContextMigration {
-        name,
-        module,
-        events: tables.contains(&HelperTable::Events),
-        jobs: tables.contains(&HelperTable::Jobs),
-    })
-}
-
-struct TraceContextMigration {
-    name: &'static str,
-    module: &'static str,
-    events: bool,
-    jobs: bool,
-}
-
-impl TraceContextMigration {
-    /// The tables this migration covers.
-    fn tables(&self) -> Vec<String> {
-        let mut tables = Vec::new();
-        if self.jobs {
-            tables.push(crate::job::table_name(self.module));
-        }
-        if self.events {
-            tables.push(crate::event::table_name(self.module));
-        }
-        tables
-    }
-}
-
-impl crate::migration::Migration for TraceContextMigration {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        for table in self.tables() {
-            plan.alter_table(Alter::table(&table).add_column(schema::string_len_null(COLUMN, 64)));
-        }
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        for table in self.tables() {
-            plan.alter_table(Alter::table(&table).drop_column(COLUMN));
-        }
-    }
 }

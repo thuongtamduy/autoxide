@@ -1,8 +1,8 @@
 //! Events: side effects of a change (audit, notifications...) travel through events, following the
 //! "transactional outbox" pattern.
 //!
-//! 1. A module declares the events it emits through `Manifest::events` and adds
-//!    [`outbox_migration`] to its migrations: the `<module>_events` table.
+//! 1. A module declares the events it emits through `Manifest::events` and creates the `<module>_events`
+//!    table in its migration ([`helper_tables`](crate::migration::helper_tables) with `HelperTable::Events`).
 //! 2. In the SAME transaction as the data change, the module records the event with
 //!    [`Outbox::record`]. If the transaction fails the event does not exist either; once committed it
 //!    certainly exists - never "changed the data but forgot to notify", nor "notified but the data
@@ -20,7 +20,7 @@ pub(crate) mod catalog;
 pub(crate) mod deliveries;
 // Bộ phát event và luồng SSE: hạng thử nghiệm (`crate::unstable::event`), chỉ binary chạy.
 pub(crate) mod dispatcher;
-mod migration;
+pub(crate) mod migration;
 mod outbox;
 pub(crate) mod signals;
 pub(crate) mod stream;
@@ -35,9 +35,6 @@ use crate::tenancy::TenantContext;
 
 pub(crate) use catalog::EventCatalog;
 pub(crate) use dispatcher::{Dispatcher, MAX_ATTEMPTS};
-pub use migration::{
-    outbox_access_migration, outbox_actor_migration, outbox_migration, tenant_table,
-};
 pub use outbox::Outbox;
 pub(crate) use signals::SignalTopics;
 pub(crate) use stream::StreamHub;
@@ -244,7 +241,7 @@ impl EventInfo {
 
     /// This event also reaches people named in the payload: the payload's `audience` field (an array of user
     /// ids) lists the people who receive the event through the stream even without the `reader` permission of
-    /// [`streamable`](Self::streamable) at tenant-wide depth - e.g. the buyer and the assigned staff of a
+    /// [`streamable`](Self::streamable) at tenant-wide depth - e.g. the end user and the assigned staff of a
     /// conversation (step 61). The `audience` field is removed from the payload sent to the client. Only
     /// effective together with `streamable`.
     pub const fn to_audience(mut self) -> Self {

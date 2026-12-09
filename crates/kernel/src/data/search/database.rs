@@ -22,8 +22,7 @@ use super::index::Kinds;
 use super::text_index::{TextColumn, text_index};
 use crate::db::{Cond, Queries as _, TenantKey, TenantTx};
 use crate::error::Error;
-use crate::migration::prelude::*;
-use crate::migration::{Index, Plan, Table};
+use crate::migration::Plan;
 use crate::pagination::Page;
 use crate::tenancy::{OrgId, OrgTree, TenantContext};
 
@@ -275,70 +274,14 @@ impl SearchBackend for DatabaseSearch {
     }
 }
 
-/// Migration that creates `kernel_search_docs` and `kernel_search_filters` (tenant level, every data database).
-pub(crate) struct CreateSearchDocs;
-
-impl crate::migration::Migration for CreateSearchDocs {
-    fn name(&self) -> &'static str {
-        "m0034_create_search_docs"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_search_docs")
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("kind", 64))
-                .column(schema::uuid("id"))
-                .column(schema::uuid("org_id"))
-                .column(schema::string_len("locale", 16))
-                .column(schema::text("primary_exact"))
-                .column(schema::text("primary_fold"))
-                .column(schema::text("exact_key"))
-                .column(schema::text("fold_key"))
-                .column(schema::text("fields"))
-                .column(schema::timestamp_with_time_zone("updated_at"))
-                .primary_key(["tenant_id", "kind", "id"]),
-        );
-        plan.create_index(
-            Index::new("kernel_search_docs_org_idx")
-                .on("kernel_search_docs", ["tenant_id", "kind", "org_id"]),
-        );
-        plan.create_table(
-            Table::new("kernel_search_filters")
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("kind", 64))
-                .column(schema::uuid("doc_id"))
-                .column(schema::string_len("name", 64))
-                .column(schema::string_len("value", 200))
-                .primary_key(["tenant_id", "kind", "doc_id", "name"]),
-        );
-        plan.create_index(
-            Index::new("kernel_search_filters_value_idx")
-                .on("kernel_search_filters", ["tenant_id", "kind", "name", "value"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_search_filters");
-        plan.drop_table("kernel_search_docs");
-    }
+/// Adds the steps that create the "contains" index of `fold_key` to `plan` (kernel migration).
+pub(crate) fn create_text_index(plan: &mut Plan) {
+    text_index(db_backend(plan.backend())).create(plan, FOLD_TEXT);
 }
 
-/// Migration adding the "contains" index of `fold_key` (tenant level, every data database).
-pub(crate) struct AddSearchTextIndex;
-
-impl crate::migration::Migration for AddSearchTextIndex {
-    fn name(&self) -> &'static str {
-        "k0004_search_text_index"
-    }
-
-    fn up(&self, plan: &mut crate::migration::Plan) {
-        text_index(db_backend(plan.backend())).create(plan, FOLD_TEXT);
-    }
-
-    fn down(&self, plan: &mut crate::migration::Plan) {
-        text_index(db_backend(plan.backend())).drop(plan, FOLD_TEXT);
-    }
+/// Adds the steps that drop the "contains" index of `fold_key` to `plan`.
+pub(crate) fn drop_text_index(plan: &mut Plan) {
+    text_index(db_backend(plan.backend())).drop(plan, FOLD_TEXT);
 }
 
 fn db_backend(backend: crate::config::DatabaseBackend) -> sea_orm::DbBackend {

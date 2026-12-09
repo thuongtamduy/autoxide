@@ -34,7 +34,6 @@ pub(crate) mod errors;
 pub(crate) mod exports;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod link_token;
-pub mod migration;
 pub(crate) mod migration_runs;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod moves;
@@ -52,7 +51,6 @@ pub(crate) mod return_url;
 pub(crate) mod sample;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
-pub(crate) mod schema;
 pub(crate) mod settings;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod site;

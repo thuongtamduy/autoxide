@@ -623,54 +623,6 @@ pub fn root_immutable() -> Error {
     )
 }
 
-/// Migration that creates the two tree tables (internal `kernel` module, tenant level).
-pub(crate) struct CreateOrgTree;
-
-mod migration {
-    use crate::migration::schema;
-    use crate::migration::{Index, Plan, Table};
-
-    impl crate::migration::Migration for super::CreateOrgTree {
-        fn name(&self) -> &'static str {
-            "m0014_create_org_tree"
-        }
-
-        fn up(&self, plan: &mut Plan) {
-            plan.create_table(
-                Table::new("kernel_org_units")
-                    .column(schema::uuid("tenant_id"))
-                    .column(schema::uuid("id"))
-                    .column(schema::uuid_null("parent_id"))
-                    .column(schema::integer("depth"))
-                    .column(schema::boolean("writable"))
-                    .column(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(["tenant_id", "id"]),
-            );
-            plan.create_index(
-                Index::new("kernel_org_units_parent_idx")
-                    .on("kernel_org_units", ["tenant_id", "parent_id"]),
-            );
-            plan.create_table(
-                Table::new("kernel_org_closure")
-                    .column(schema::uuid("tenant_id"))
-                    .column(schema::uuid("ancestor_id"))
-                    .column(schema::uuid("descendant_id"))
-                    .column(schema::integer("depth"))
-                    .primary_key(["tenant_id", "ancestor_id", "descendant_id"]),
-            );
-            plan.create_index(
-                Index::new("kernel_org_closure_descendant_idx")
-                    .on("kernel_org_closure", ["tenant_id", "descendant_id", "depth"]),
-            );
-        }
-
-        fn down(&self, plan: &mut Plan) {
-            plan.drop_table("kernel_org_closure");
-            plan.drop_table("kernel_org_units");
-        }
-    }
-}
-
 /// A tenant's organization tree as the kernel sees it: it only asks "does this node belong to the tenant".
 /// The module that holds the organization tree (step 34) publishes `context.provide::<dyn OrgNodes>(…)` in
 /// `Module::start`; until a module publishes it, the kernel treats the tenant as having no nodes (e.g. a

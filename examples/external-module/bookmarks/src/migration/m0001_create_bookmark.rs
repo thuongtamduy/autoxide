@@ -4,6 +4,11 @@
 //! only record steps in a `Plan`; the kernel runs them in one transaction.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
+
+/// Helper tables the kernel defines and this module owns: `bookmarks_events` (the transactional outbox behind
+/// `Outbox::record`) and `bookmarks_jobs` (the job queue).
+const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
 
 pub(crate) struct Migration;
 
@@ -40,9 +45,11 @@ impl autoxide_kernel::migration::Migration for Migration {
             Index::new("bookmarks_bookmark_created_sweep_idx")
                 .on("bookmarks_bookmark", ["created_at"]),
         );
+        helper_tables(plan, "bookmarks", HELPERS);
     }
 
     fn down(&self, plan: &mut Plan) {
+        drop_helper_tables(plan, "bookmarks", HELPERS);
         plan.drop_table("bookmarks_bookmark");
     }
 }

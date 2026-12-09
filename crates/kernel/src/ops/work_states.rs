@@ -31,8 +31,6 @@ use crate::access::{Authenticator, Principal};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::ops::work::WorkSources;
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
@@ -356,37 +354,4 @@ pub(crate) fn routes(state: WorkStatesState) -> OpenApiRouter {
         .routes(routes!(snooze_work, unsnooze_work))
         .routes(routes!(assign_work))
         .with_state(Arc::new(state))
-}
-
-/// Migration that creates the table `kernel_work_states` (tenant level, every data database).
-pub(crate) struct CreateWorkStates;
-
-impl crate::migration::Migration for CreateWorkStates {
-    fn name(&self) -> &'static str {
-        "m0022_create_work_states"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("key", 300))
-                .column(schema::uuid("user_id"))
-                .column(schema::timestamp_with_time_zone_null("snoozed_until"))
-                .column(schema::uuid_null("assignee_id"))
-                .column(schema::timestamp_with_time_zone("updated_at")),
-        );
-        plan.create_index(
-            Index::unique("kernel_work_states_key").on(TABLE, ["tenant_id", "key", "user_id"]),
-        );
-        // Dọn dòng hoãn hết hạn của một khách.
-        plan.create_index(
-            Index::new("kernel_work_states_snooze_idx").on(TABLE, ["tenant_id", "snoozed_until"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
 }

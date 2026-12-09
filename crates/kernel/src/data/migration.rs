@@ -42,7 +42,7 @@ mod plan;
 #[cfg(feature = "host")]
 pub(crate) mod rollback;
 pub mod schema;
-pub use helpers::{HelperTable, helper_tables};
+pub use helpers::{HelperTable, drop_helper_tables, helper_tables};
 pub(crate) use history::installed as module_installed;
 pub(crate) use lock::MigrationLock;
 use migrator::{Entry, failure};
@@ -156,6 +156,38 @@ impl UpgradeContext {
 pub mod prelude {
     pub use super::schema;
     pub use super::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
+}
+
+/// A migration whose steps come from two functions; for the kernel's own tests.
+#[cfg(test)]
+pub(crate) fn test_migration(
+    name: &'static str,
+    up: impl Fn(&mut Plan) + Send + Sync + 'static,
+    down: impl Fn(&mut Plan) + Send + Sync + 'static,
+) -> Box<dyn Migration> {
+    struct Steps<U, D> {
+        name: &'static str,
+        up: U,
+        down: D,
+    }
+    impl<U, D> Migration for Steps<U, D>
+    where
+        U: Fn(&mut Plan) + Send + Sync,
+        D: Fn(&mut Plan) + Send + Sync,
+    {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        fn up(&self, plan: &mut Plan) {
+            (self.up)(plan);
+        }
+
+        fn down(&self, plan: &mut Plan) {
+            (self.down)(plan);
+        }
+    }
+    Box::new(Steps { name, up, down })
 }
 
 /// The migrations of one module, in the order they are applied.

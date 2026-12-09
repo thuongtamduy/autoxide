@@ -418,8 +418,8 @@ impl StartContext<'_> {
     /// A handle to the trait `T` published by any module - including one registered AFTER.
     /// The kernel fills it after every module has started; read it with
     /// [`Later::get`] while serving, not in `start`. No module publishes it (disabled, not installed) ->
-    /// `None`. Use it when `require` is not possible because of the registration order, e.g. `auth` asking
-    /// `orders`: `let phones = context.later::<dyn VerifiedPhoneTokens>();`
+    /// `None`. Use it when `require` is not possible because of the registration order (a module registered
+    /// earlier asking one registered later).
     pub fn later<T>(&mut self) -> Later<T>
     where
         T: ?Sized + Send + Sync + 'static,

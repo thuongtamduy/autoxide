@@ -1,17 +1,14 @@
 //! Module `auth` theo khách (bước 33 B12): cùng email / tên role ở hai khách, role `admin` gieo cho
-//! khách mới, secret TOTP lưu mã hoá (upgrade `u0001_seal_totp`), không rò rỉ giữa khách qua REST
+//! khách mới, secret TOTP lưu mã hoá, không rò rỉ giữa khách qua REST
 //! và MCP.
 
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
@@ -94,74 +91,26 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
     .unwrap();
 }
 
-/// Secret TOTP bản cũ (chữ thường) được upgrade `u0001_seal_totp` mã hoá: database không còn chữ
-/// thường, mã sinh từ secret cũ vẫn đúng; secret mới bật sau này lưu đã mã hoá; `down` trả về chữ
-/// thường.
+/// Secret TOTP lưu đã mã hoá ngay khi bật: database không có secret ở dạng chữ thường.
 #[tokio::test]
-async fn totp_luu_ma_hoa_va_ma_cu_doc_duoc() {
+async fn totp_luu_ma_hoa() {
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let tenant = services.tenant.clone();
         let database = services.database.clone();
-        let ada =
-            services.users.create(&tenant, Actor::system(), new_user("ada@example.com", PASSWORD));
-        let ada = ada.await.unwrap();
-        // Như bản trước bước 33: secret base32 lưu nguyên văn, đã xác nhận.
-        let plain = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-        let now = Timestamp::now();
-        let row = crate::mfa::entity::TotpRow {
-            id: Uuid::now_v7(),
-            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-            user_id: ada.id,
-            secret: plain.to_owned(),
-            confirmed_at: Some(now),
-            last_used_step: None,
-            created_at: now,
-        };
-        let transaction = tenant.db().begin_write().await.unwrap();
-        transaction.insert(row).exec().await.unwrap();
-        transaction.commit().await.unwrap();
-
-        let stored = async || {
-            let rows: Vec<(String,)> = autoxide_testkit::all_tenants(&database)
-                .read()
-                .sql("SELECT secret FROM auth_totp")
-                .all()
-                .await
-                .unwrap();
-            rows.into_iter().map(|(secret,)| secret).collect::<Vec<_>>()
-        };
-        // Lý do quét của bước nâng lấy từ manifest thật: quên khai thì test đỏ như lúc chạy.
-        let context = UpgradeContext::new(database.clone(), SecretKey::new(database.clone(), None))
-            .declared_by(&crate::testing::manifest());
-        let upgrade = crate::migration::u0001_seal_totp::SealTotp;
-        upgrade.up(&context).await.unwrap();
-        let sealed = stored().await;
-        // Chạy lại không mã hoá chồng.
-        upgrade.up(&context).await.unwrap();
-        assert_eq!(stored().await, sealed);
-        assert!(sealed[0].starts_with("sealed:v1:"), "{sealed:?}");
-        assert!(!sealed[0].contains(plain));
-
-        // Mã của secret cũ vẫn đúng (mở secret đã mã hoá lúc kiểm).
-        let code = crate::mfa::service::tests::code_at(
-            plain,
-            u64::try_from(Timestamp::now().as_unix_seconds()).unwrap(),
-        );
-        assert!(services.mfa.verify_totp(&tenant, ada.id, &code).await.unwrap());
-
-        // `down` trả về chữ thường để bản cũ đọc được.
-        upgrade.down(&context).await.unwrap();
-        assert_eq!(stored().await, [plain]);
-
-        // Bật TOTP mới: lưu đã mã hoá ngay.
         let bob =
             services.users.create(&tenant, Actor::system(), new_user("bob@example.com", PASSWORD));
         let bob = bob.await.unwrap();
         let setup = services.mfa.start_totp(&tenant, bob.id, "bob@example.com").await.unwrap();
-        let all = stored().await;
-        assert!(all.iter().any(|secret| secret.starts_with("sealed:v1:")), "{all:?}");
-        assert!(all.iter().all(|secret| !secret.contains(&setup.secret)));
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql("SELECT secret FROM auth_totp")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].0.starts_with("sealed:v1:"), "{rows:?}");
+        assert!(!rows[0].0.contains(&setup.secret));
     })
     .await
     .unwrap();

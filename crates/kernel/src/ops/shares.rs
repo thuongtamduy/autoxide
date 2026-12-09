@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::access::share::{ShareRow, TABLE};
+use crate::access::share::ShareRow;
 use crate::access::{Decision, Permission, Principal, ShareKind, ShareSubject, ShareTarget};
 use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
@@ -31,9 +31,6 @@ use crate::tenancy::{OrgTree, TenantContext};
 use crate::time::Timestamp;
 
 mod http;
-mod migration;
-
-pub(crate) use migration::CreateShares;
 
 pub(crate) use http::{routes, tools};
 

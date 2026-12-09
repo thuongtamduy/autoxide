@@ -1,7 +1,7 @@
 //! W3C Trace Context (`traceparent`, `tracestate`) in and out: the HTTP layer reads the caller's context and links the
 //! request's span to it, or makes it the parent when the operator trusts callers ([`trust_caller_trace`]); calls to other services carry the current span's
 //! context so their spans join ours ([`propagate`], [`inject`]). Jobs and events carry the context of the request
-//! that created them to the run that handles them (see [`trace_context_migration`]).
+//! that created them to the run that handles them (column `traceparent` of the job and event tables).
 //!
 //! Sending spans to an OpenTelemetry collector is the binary's job (`autoxide-host`): it
 //! installs the propagator this file reads through. Until then the result is always an empty context.
@@ -16,7 +16,6 @@ use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 mod stored;
 
-pub use stored::trace_context_migration;
 pub(crate) use stored::{
     COLUMN as TRACEPARENT, carries_trace, current_traceparent, follow, register_live_trace_tables,
 };

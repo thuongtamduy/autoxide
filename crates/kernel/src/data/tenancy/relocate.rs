@@ -53,7 +53,6 @@ pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
-pub(crate) use store::CreateRelocations;
 pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).
@@ -300,7 +299,7 @@ impl Relocation {
         self.tenant_wide(tables, Split::Copy, Merge::Import)
     }
 
-    /// Whole-tenant data stays with the source tenant on a split and moves on a merge (e.g. buyers, subscribers).
+    /// Whole-tenant data stays with the source tenant on a split and moves on a merge (e.g. end users, subscribers).
     pub fn stay(self, tables: &[&'static str]) -> Self {
         self.tenant_wide(tables, Split::Stay, Merge::Import)
     }

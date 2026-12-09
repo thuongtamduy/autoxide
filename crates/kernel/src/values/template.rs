@@ -65,7 +65,7 @@ pub enum Output {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Variable {
-    /// Path: `buyer.name`. Declaring a parent node (`document`) allows all of its child properties.
+    /// Path: `recipient.name`. Declaring a parent node (`document`) allows all of its child properties.
     pub path: &'static str,
     /// The template must use this variable (e.g. the password-reset link of a mail).
     pub required: bool,
@@ -447,7 +447,7 @@ mod tests {
     fn schema() -> TemplateSchema {
         TemplateSchema::new(vec![
             Variable::required("document.number", "Number"),
-            Variable::optional("buyer", "Buyer"),
+            Variable::optional("recipient", "Recipient"),
             Variable::optional("lines", "Lines"),
             Variable::optional("total", "Total"),
         ])
@@ -463,22 +463,23 @@ mod tests {
     #[test]
     fn thoat_html_moi_gia_tri_va_khong_co_safe() {
         let engine = TemplateEngine::default();
-        let data = json!({"buyer": {"name": "<script>alert(1)</script>"}});
-        let html = engine.render("<b>{{ buyer.name }}</b>", Output::Html, "en", &data).unwrap();
+        let data = json!({"recipient": {"name": "<script>alert(1)</script>"}});
+        let html = engine.render("<b>{{ recipient.name }}</b>", Output::Html, "en", &data).unwrap();
         assert_eq!(html, "<b>&lt;script&gt;alert(1)&lt;&#x2f;script&gt;</b>");
-        let error = engine.render("{{ buyer.name|safe }}", Output::Html, "en", &data).unwrap_err();
+        let error =
+            engine.render("{{ recipient.name|safe }}", Output::Html, "en", &data).unwrap_err();
         assert_eq!(error.code(), "template.render_failed");
-        let text = engine.render("{{ buyer.name }}", Output::Text, "en", &data).unwrap();
+        let text = engine.render("{{ recipient.name }}", Output::Text, "en", &data).unwrap();
         assert_eq!(text, "<script>alert(1)</script>");
     }
 
     #[test]
     fn khong_tat_duoc_thoat_html() {
         let engine = TemplateEngine::default();
-        let data = json!({"buyer": {"name": "<script>alert(1)</script>"}});
+        let data = json!({"recipient": {"name": "<script>alert(1)</script>"}});
         for source in [
-            "{% autoescape false %}{{ buyer.name }}{% endautoescape %}",
-            "{%- autoescape 'none' -%}{{ buyer.name }}{% endautoescape %}",
+            "{% autoescape false %}{{ recipient.name }}{% endautoescape %}",
+            "{%- autoescape 'none' -%}{{ recipient.name }}{% endautoescape %}",
             "{{ document.number }}\n  {%+   autoescape false %}x{% endautoescape %}",
         ] {
             let error = engine.render(source, Output::Html, "en", &data).unwrap_err();
@@ -504,7 +505,7 @@ mod tests {
     #[test]
     fn gom_moi_loi_bien_mot_lan_kem_vi_tri() {
         let engine = TemplateEngine::default();
-        let source = "Hi\n{{ password }} {{ buyer.name }}\n{{ secret.key }}";
+        let source = "Hi\n{{ password }} {{ recipient.name }}\n{{ secret.key }}";
         let error = engine.validate("body", source, &schema()).unwrap_err();
         let codes: Vec<(&str, String)> =
             error.fields().iter().map(|item| (item.code.as_str(), item.message.clone())).collect();

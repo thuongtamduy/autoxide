@@ -27,8 +27,6 @@ use utoipa_axum::routes;
 
 use crate::access::Principal;
 use crate::error::Error;
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::{TenantContext, TenantId};
 
@@ -363,35 +361,6 @@ pub(crate) fn routes(state: ConnectionsState) -> OpenApiRouter {
     OpenApiRouter::new().routes(routes!(test_tenant_connection)).with_state(Arc::new(state))
 }
 
-/// Migration that creates the table `kernel_connection_status` (tenant level, every data database).
-pub(crate) struct CreateConnectionStatus;
-
-impl crate::migration::Migration for CreateConnectionStatus {
-    fn name(&self) -> &'static str {
-        "m0026_create_connection_status"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("connection", 128))
-                .column(schema::timestamp_with_time_zone_null("last_used_at"))
-                .column(schema::string_len_null("last_error", 2000))
-                .column(schema::timestamp_with_time_zone("updated_at")),
-        );
-        plan.create_index(
-            Index::unique("kernel_connection_status_connection")
-                .on(TABLE, ["tenant_id", "connection"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,10 +419,7 @@ mod tests {
         let config = Config::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         let mut database = Database::connect(&config.database).await.unwrap();
-        let migrations = vec![
-            Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn crate::migration::Migration>,
-            Box::new(CreateConnectionStatus),
-        ];
+        let migrations = crate::ops::builtin::migrations();
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)

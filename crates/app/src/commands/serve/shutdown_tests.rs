@@ -179,12 +179,10 @@ mod job_treo {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::error::Error;
     use autoxide_kernel::job::{
-        EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
-        tenant_table,
+        EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
     };
     use autoxide_kernel::module::{Manifest, Module, StartContext};
     use autoxide_kernel::tenancy::TenantContext;
-    use autoxide_kernel::tenancy::migration::adopt;
     use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_kernel::unstable::db::SqlQueries as _;
     use autoxide_testkit::TestDatabase;
@@ -216,10 +214,23 @@ mod job_treo {
     impl Module for StuckModule {
         fn manifest(&self) -> Manifest {
             Manifest::new("stuck", "").migrations(|| {
-                vec![
-                    jobs_migration("m0001_create_jobs", "stuck"),
-                    adopt("m0002_tenancy", vec![tenant_table("stuck")]),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_create_jobs",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "stuck",
+                            &[autoxide_kernel::migration::HelperTable::Jobs],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "stuck",
+                            &[autoxide_kernel::migration::HelperTable::Jobs],
+                        );
+                    },
+                )]
             })
         }
 

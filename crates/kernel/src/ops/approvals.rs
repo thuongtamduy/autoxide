@@ -43,13 +43,11 @@ use crate::access::{ActorKind, Principal};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
-use crate::migration::schema;
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 use sea_orm::sea_query::*;
 
 mod dual;
-mod migration;
 mod raise;
 mod rest;
 mod store;
@@ -59,10 +57,6 @@ mod work;
 pub(crate) use dual::THRESHOLD_SET;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use dual::{SecondPerson, SecondPersonCheck, second_person};
-pub(crate) use migration::{
-    AddApprovalDecider, AddApprovalKind, AddApprovalRequester, CreateApprovalRequests,
-    CreateDualControlThresholds,
-};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};

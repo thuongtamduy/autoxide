@@ -160,10 +160,23 @@ impl Module for Accounts {
     fn manifest(&self) -> Manifest {
         Manifest::new("auth", "")
             .migrations(|| {
-                autoxide_kernel::migration::helper_tables(
-                    "auth",
-                    &[autoxide_kernel::migration::HelperTable::Events],
-                )
+                vec![autoxide_testkit::migration(
+                    "m0001_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "auth",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "auth",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
             .events([USER_DELETED_INFO, EventInfo::new(SIGNED_UP, "An account was created.")])
     }

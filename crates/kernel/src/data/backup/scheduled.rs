@@ -16,8 +16,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use sea_orm::{ConnectionTrait, SqlErr};
 use uuid::Uuid;
@@ -101,43 +99,6 @@ impl BackupConfig {
             Schedule::new(BACKUP_JOB, BACKUP_JOB, Duration::from_secs(self.interval_hours * 3600))
                 .on_control_only()
         })
-    }
-}
-
-/// The `kernel_backups` table (control plane).
-pub(crate) struct CreateBackups;
-
-impl crate::migration::Migration for CreateBackups {
-    fn name(&self) -> &'static str {
-        "m0036_create_backups"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(TABLE)
-                .column(schema::pk_uuid("id"))
-                .column(schema::string_len("database_key", 64))
-                .column(schema::string_len("status", 16))
-                .column(schema::string_len_null("active_key", 80))
-                .column(schema::string_len("storage_prefix", 255))
-                .column(schema::timestamp_with_time_zone("started_at"))
-                .column(schema::timestamp_with_time_zone("heartbeat_at"))
-                .column(schema::timestamp_with_time_zone_null("finished_at"))
-                .column(schema::big_integer_null("size_bytes"))
-                .column(schema::big_integer_null("rows"))
-                .column(schema::big_integer_null("files"))
-                .column(schema::integer_null("tables"))
-                .column(schema::string_len("autoxide_version", 32))
-                .column(schema::text_null("error")),
-        );
-        plan.create_index(Index::unique("kernel_backups_active_key").on(TABLE, ["active_key"]));
-        plan.create_index(
-            Index::new("kernel_backups_database_started").on(TABLE, ["database_key", "started_at"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(TABLE);
     }
 }
 
@@ -588,7 +549,7 @@ pub async fn newest_good(control: &Database) -> Result<Vec<GoodBackup>, Error> {
 }
 
 /// Keeps the backups `ids` until `until` whatever `AUTOXIDE_BACKUP_KEEP` says (an upgrade relies on them as
-/// its way back). Needs migration `m0045_upgrade_records`.
+/// its way back).
 pub async fn pin(control: &Database, ids: &[Uuid], until: Timestamp) -> Result<(), Error> {
     if ids.is_empty() {
         return Ok(());

@@ -5,9 +5,6 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, leak_check};
 use serde_json::{Value, json};
@@ -123,54 +120,6 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
             (status, problem["code"].as_str()),
             (StatusCode::CONFLICT, Some("notes.title_taken"))
         );
-    })
-    .await
-    .unwrap();
-}
-
-/// Bản cài cũ (ghi chú trước bước 33) nâng cấp: ghi chú thuộc khách mặc định, đọc lại được.
-#[tokio::test]
-async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
-    TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .user("ada", ADA, &["notes.read"])
-            .module(crate::module())
-            .build()
-            .await
-            .unwrap();
-        let migrator: Migrator = app.modules().migrator().unwrap();
-        // Về schema trước bước 33 (bỏ `k0003_trace_context`, `k0002_sync_changes`, `k0001_event_access`,
-        // `m0006_org` và `m0005_tenancy`), ghi một ghi chú kiểu cũ, rồi nâng lại.
-        migrator.down(app.database(), "notes", 5).await.unwrap();
-        let database = app.database();
-        let id = Uuid::now_v7();
-        let at = Timestamp::now();
-        // Dòng kiểu cũ (chưa có `tenant_id`), ghi thẳng vào bảng; kernel đổi UUID, thời gian sang dạng lưu
-        // của từng database như khi service ghi.
-        let insert = "INSERT INTO notes_note (id, owner_id, title, body, created_at, updated_at) \
-                      VALUES (:id, :owner, :title, :body, :at, :at)";
-        let tx = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
-        tx.sql(insert)
-            .bind("id", id)
-            .bind("owner", Uuid::from_u128(ADA))
-            .bind("title", "Old".to_owned())
-            .bind("body", "from before".to_owned())
-            .bind("at", at)
-            .execute()
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        migrator.up(app.database()).await.unwrap();
-
-        let answer = app.get(&format!("/api/v1/notes/{id}")).token("ada").send().await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        assert_eq!(answer.json()["data"]["title"], "Old");
-        // Bước 34: ghi chú cũ thuộc nút gốc (= ID của khách).
-        assert_eq!(answer.json()["data"]["org_id"], DEFAULT_TENANT.as_uuid().to_string());
-        let select = "SELECT tenant_id FROM notes_note";
-        let owners: Vec<(Uuid,)> =
-            autoxide_testkit::all_tenants(database).read().sql(select).all().await.unwrap();
-        assert_eq!(owners, [(DEFAULT_TENANT.as_uuid(),)]);
     })
     .await
     .unwrap();

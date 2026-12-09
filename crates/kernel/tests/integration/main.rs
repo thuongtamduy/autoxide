@@ -105,7 +105,6 @@ mod sync_feed;
 mod sync_rate_limit;
 mod sync_timeout;
 mod tenancy;
-mod tenancy_adopt;
 mod tenancy_jobs;
 mod tenancy_outside_tables;
 mod tenant_access;

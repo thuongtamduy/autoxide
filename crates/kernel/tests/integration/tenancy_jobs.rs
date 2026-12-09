@@ -15,15 +15,13 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
-    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,
+    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription,
 };
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, Schedule,
-    jobs_migration,
 };
 use autoxide_kernel::migration::Plan;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{Config, ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
@@ -118,25 +116,30 @@ impl Module for Reports {
         Manifest::new("reports", "")
             .migrations(|| {
                 vec![
-                    jobs_migration("m0001_create_jobs", "reports"),
-                    outbox_migration("m0002_create_events", "reports"),
+                    autoxide_testkit::migration(
+                        "m0001_create_jobs",
+                        |plan| {
+                            autoxide_kernel::migration::helper_tables(
+                                plan,
+                                "reports",
+                                &[
+                                    autoxide_kernel::migration::HelperTable::Events,
+                                    autoxide_kernel::migration::HelperTable::Jobs,
+                                ],
+                            );
+                        },
+                        |plan| {
+                            autoxide_kernel::migration::drop_helper_tables(
+                                plan,
+                                "reports",
+                                &[
+                                    autoxide_kernel::migration::HelperTable::Events,
+                                    autoxide_kernel::migration::HelperTable::Jobs,
+                                ],
+                            );
+                        },
+                    ),
                     Box::new(CreateMark),
-                    autoxide_kernel::event::outbox_actor_migration(
-                        "m0004_add_event_actor",
-                        "reports",
-                    ),
-                    adopt(
-                        "m0005_tenancy",
-                        vec![
-                            autoxide_kernel::job::tenant_table("reports"),
-                            autoxide_kernel::event::tenant_table("reports"),
-                        ],
-                    ),
-                    // Đường người làm vào khách (bước 34).
-                    autoxide_kernel::event::outbox_access_migration(
-                        "k0001_event_access",
-                        "reports",
-                    ),
                 ]
             })
             .events([EventInfo::new("reports.made", "A report was made.")])

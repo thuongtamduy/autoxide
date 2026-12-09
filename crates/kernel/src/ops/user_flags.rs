@@ -29,8 +29,6 @@ use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Delivered, EventHandler};
-use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use crate::privacy::{PersonalData, deleted_user};
 use crate::response::{Data, Problem};
@@ -435,46 +433,6 @@ pub(crate) fn routes(service: Arc<UserFlags>) -> OpenApiRouter {
         .with_state(service)
 }
 
-// --- Migration ------------------------------------------------------------------------------
-
-/// The table `kernel_user_flags`.
-pub(crate) struct CreateUserFlags;
-
-impl crate::migration::Migration for CreateUserFlags {
-    fn name(&self) -> &'static str {
-        "m0002_create_user_flags"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_user_flags")
-                .column(schema::uuid("id").primary_key())
-                .column(schema::uuid("user_id"))
-                .column(schema::string_len("key", 100))
-                .column(schema::string_len("value", 200))
-                .column(schema::timestamp_with_time_zone("updated_at")),
-        );
-        plan.create_index(
-            Index::unique("kernel_user_flags_user_key").on("kernel_user_flags", ["user_id", "key"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_user_flags");
-    }
-}
-
-/// `kernel_user_flags` per tenant (step 33): unique key `(tenant_id, user_id, key)`.
-pub(crate) fn adopt_tenancy() -> Box<dyn crate::migration::Migration> {
-    crate::tenancy::migration::adopt(
-        "m0004_tenancy_user_flags",
-        vec![
-            crate::tenancy::migration::TenantTable::new("kernel_user_flags")
-                .unique("kernel_user_flags_user_key", ["tenant_id", "user_id", "key"]),
-        ],
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,14 +447,7 @@ mod tests {
         let config = Config::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
-        let migrations = vec![
-            Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn crate::migration::Migration>,
-            Box::new(CreateUserFlags),
-            adopt_tenancy(),
-            Box::new(crate::ops::views::CreateSavedViews),
-            Box::new(crate::ops::pins::CreatePins),
-            Box::new(crate::ops::shares::CreateShares),
-        ];
+        let migrations = crate::ops::builtin::migrations();
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)

@@ -220,7 +220,7 @@ enum Reach {
     /// records. Events declaring `to_audience`: also events naming the caller in `audience`.
     Own,
     /// No permission for the event, but the event declares `to_audience`: only events naming the caller
-    /// in `audience` (e.g. a buyer receiving replies in their own conversation).
+    /// in `audience` (e.g. an end user receiving replies in their own conversation).
     Audience,
 }
 

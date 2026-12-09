@@ -1,6 +1,7 @@
 //! Job queue: background work, stored in the database (no Redis needed).
 //!
-//! 1. A module adds [`jobs_migration`] to its own migrations: the `<module>_jobs` table.
+//! 1. A module creates the `<module>_jobs` table in its migration
+//!    ([`helper_tables`](crate::migration::helper_tables) with `HelperTable::Jobs`).
 //! 2. A module puts a job on the queue with [`JobQueue::enqueue`] - inside the transaction of the data
 //!    change if there is one, so the job exists only when the change is saved.
 //! 3. A module declares the runner for each job kind (`StartContext::job`) and the periodic schedules
@@ -24,7 +25,7 @@ pub(crate) mod backlog_api;
 pub(crate) mod backoff;
 pub(crate) mod claim;
 mod execute;
-mod migration;
+pub(crate) mod migration;
 pub(crate) mod queue;
 mod running;
 pub(crate) mod runs;
@@ -45,7 +46,6 @@ use crate::tenancy::directory::DeclaredReasons;
 
 pub(crate) use claim::ClaimedJob;
 pub(crate) use claim::{ClaimRequest, claim_for};
-pub use migration::{jobs_migration, tenant_table};
 pub(crate) use queue::JobRecord;
 pub use queue::{EnqueueOptions, JobQueue, JobStatus};
 pub(crate) use worker::{DEFAULT_MAX_ATTEMPTS, Worker};

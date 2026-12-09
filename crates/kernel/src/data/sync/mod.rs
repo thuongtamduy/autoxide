@@ -5,7 +5,7 @@
 //! The standard approach of sync systems: a **change feed with a cursor** plus **conditional writes**.
 //!
 //! - A module declares its syncable record kinds through `UnstableManifest::sync_resources` ([`SyncResource`]) and adds
-//!   [`changes_migration`] to its migrations: the `<module>_changes` table.
+//!   creates the `<module>_changes` table in its migration with [`create_table`].
 //! - Every write of a syncable record also writes a change row with [`SyncLog::changed`] /
 //!   [`SyncLog::deleted`] in the SAME transaction (like `Outbox::record`): the change and its row
 //!   either both exist or neither does.
@@ -42,7 +42,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::pagination::{Page, Pagination};
 use crate::tenancy::TenantContext;
 
-pub use migration::changes_migration;
+pub use migration::{create_table, drop_table};
 
 /// Number of days the change feed is kept.
 pub const RETENTION_DAYS: Setting = Setting::new(
@@ -590,7 +590,11 @@ mod tests {
             let migrator =
                 crate::migration::Migrator::new(vec![crate::migration::ModuleMigrations::new(
                     "notes",
-                    vec![changes_migration("m0001_changes", "notes")],
+                    vec![crate::migration::test_migration(
+                        "m0001_changes",
+                        |plan| create_table(plan, "notes"),
+                        |plan| drop_table(plan, "notes"),
+                    )],
                 )])
                 .unwrap();
             migrator.up(&database).await.unwrap();

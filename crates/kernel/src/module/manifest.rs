@@ -359,7 +359,7 @@ impl Manifest {
         self
     }
 
-    /// The events the module emits. A module with events adds `event::outbox_migration` to its migrations and
+    /// The events the module emits. A module with events creates its `<module>_events` table (`migration::helper_tables`) and
     /// records events with the `Outbox` from [`StartContext::kernel`](super::StartContext::kernel).
     pub fn events(mut self, events: impl IntoIterator<Item = EventInfo>) -> Self {
         self.events.extend(events);
@@ -464,8 +464,8 @@ pub struct UnstableManifest {
 // Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
 #[cfg(feature = "unstable")]
 impl UnstableManifest {
-    /// Record kinds an offline app can sync (step 69 P2): the module adds `sync::changes_migration` to its
-    /// migrations and records changes with the `SyncLog` in the write transaction.
+    /// Record kinds an offline app can sync (step 69 P2): the module creates its `<module>_changes` table
+    /// (`sync::create_table`) in its migration and records changes with the `SyncLog` in the write transaction.
     pub fn sync_resources(
         mut self,
         resources: impl IntoIterator<Item = crate::sync::SyncResource>,

@@ -50,10 +50,23 @@ impl Module for Notes {
     fn manifest(&self) -> Manifest {
         Manifest::new("notes", "")
             .migrations(|| {
-                autoxide_kernel::migration::helper_tables(
-                    "notes",
-                    &[autoxide_kernel::migration::HelperTable::Events],
-                )
+                vec![autoxide_testkit::migration(
+                    "m0001_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "notes",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
             .permissions([NOTES_READ, SECRETS_READ])
             .events([

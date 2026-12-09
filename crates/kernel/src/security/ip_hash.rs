@@ -49,7 +49,7 @@ pub fn prefix(ip: IpAddr) -> IpAddr {
 
 /// The client that `ip` stands for when counting requests: one IPv4 address, or the /64 block of an IPv6 address
 /// (an IPv4 address written as IPv6 counts as IPv4). An IPv6 client usually owns a whole /64 and can change
-/// address on every request; an IPv4 address is a real resource, and grouping by /24 would make customers behind
+/// address on every request; an IPv4 address is a real resource, and grouping by /24 would make end users behind
 /// a mobile carrier's shared NAT block each other. Used by
 /// [`crate::throttle::address_key`] and [`client_fingerprint`].
 pub(crate) fn client(ip: IpAddr) -> IpAddr {

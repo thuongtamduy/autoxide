@@ -18,11 +18,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::host::job::{ClaimRequest, claim_for};
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, JobStatus, Schedule,
-    jobs_migration, tenant_table,
 };
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
@@ -83,10 +81,23 @@ impl Module for Reports {
     fn manifest(&self) -> Manifest {
         Manifest::new("reports", "")
             .migrations(|| {
-                vec![
-                    jobs_migration("m0001_create_jobs", "reports"),
-                    adopt("m0002_tenancy", vec![tenant_table("reports")]),
-                ]
+                vec![autoxide_testkit::migration(
+                    "m0001_create_jobs",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "reports",
+                            &[autoxide_kernel::migration::HelperTable::Jobs],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "reports",
+                            &[autoxide_kernel::migration::HelperTable::Jobs],
+                        );
+                    },
+                )]
             })
             .schedules(self.schedules.clone())
     }

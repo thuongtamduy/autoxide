@@ -2,7 +2,7 @@
 //!
 //! - A module declares [`SandboxCopy`] through `contribute::<dyn SandboxCopy>`: the `kernel.sandbox_copy` job calls them
 //!   in registration order, after seeding the new tenant's data for the sandbox and before staff can enter. It
-//!   copies CONFIGURATION only; never users, buyers, orders, accounting documents, notifications, private
+//!   copies CONFIGURATION only; never users, end users, business records, documents, notifications, private
 //!   files, or secrets. A copy gets a new ID; it is linked to the original by [`link_copy`] (table
 //!   `kernel_sandbox_links`), so a rerun creates no duplicate and references between records follow the
 //!   original ([`copied`]).
@@ -16,7 +16,7 @@ use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
-/// A row of the table `kernel_sandbox_links` (migration `m0038_create_sandbox_tables`).
+/// A row of the table `kernel_sandbox_links`.
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "kernel_sandbox_links", scope = tenant)]
 pub(crate) struct LinkRow {

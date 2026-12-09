@@ -57,8 +57,6 @@ mod login_link;
 mod login_policy_tests;
 mod mfa;
 mod migration;
-#[cfg(test)]
-mod migration_data_tests;
 mod oauth;
 mod oidc;
 #[cfg(test)]
@@ -155,7 +153,6 @@ impl Module for AuthModule {
         .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
-        .upgrades(migration::upgrades)
         .records(records())
         .org_settings(settings::all())
         .tenant_settings(tenant_settings())

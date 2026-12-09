@@ -11,8 +11,6 @@
 //!
 //! Both columns are control plane; country codes are ISO 3166-1 alpha-2, uppercase.
 
-use crate::migration::{Alter, Plan};
-
 use super::admin::{PlacementRow, TenantRow, plane};
 use super::{DatabaseRegistry, Placements, TenantId, errors};
 use crate::db::Queries as _;
@@ -202,32 +200,6 @@ impl Placements {
 }
 
 // --- Migration ------------------------------------------------------------------------------
-
-/// `kernel_placements.country_code`, `kernel_tenants.data_residency` (TEXT NULL). Does not edit the migration
-/// of step 33.
-pub(crate) struct AddDataResidency;
-
-impl crate::migration::Migration for AddDataResidency {
-    fn name(&self) -> &'static str {
-        "m0021_data_residency"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        use crate::migration::schema;
-        plan.alter_table(
-            Alter::table("kernel_placements")
-                .add_column(schema::string_len_null("country_code", 2)),
-        );
-        plan.alter_table(
-            Alter::table("kernel_tenants").add_column(schema::string_len_null("data_residency", 2)),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_tenants").drop_column("data_residency"));
-        plan.alter_table(Alter::table("kernel_placements").drop_column("country_code"));
-    }
-}
 
 #[cfg(test)]
 mod tests {

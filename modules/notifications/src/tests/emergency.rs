@@ -16,10 +16,23 @@ impl Module for Auth {
             .events([EventInfo::new("auth.emergency_sign_in", "An emergency account signed in.")
                 .about_tenant()])
             .migrations(|| {
-                autoxide_kernel::migration::helper_tables(
-                    "auth",
-                    &[autoxide_kernel::migration::HelperTable::Events],
-                )
+                vec![autoxide_testkit::migration(
+                    "m0001_events",
+                    |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            "auth",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            "auth",
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
             })
     }
 }

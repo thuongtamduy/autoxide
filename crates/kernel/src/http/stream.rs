@@ -53,7 +53,7 @@ pub(crate) struct StreamQuery {
 /// `stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record
 /// over REST. Only events of your tenant are sent; with a permission narrower than the whole
 /// tenant you receive only the events you caused yourself. Events marked `stream_audience` also
-/// reach, without the permission, the users they name (e.g. the customer and the assigned agent of
+/// reach, without the permission, the users they name (e.g. the end user and the assigned agent of
 /// a conversation). Only events a module declares streamable are sent — never raw table changes.
 ///
 /// Each event is one frame: `id: <event id>`, `event: <event name>`, `data: {"id", "name",

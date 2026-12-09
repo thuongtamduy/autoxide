@@ -16,8 +16,8 @@
 //!   removed" ([`ResourceChange::Removed`]). A module that attaches data to another module's objects (e.g.
 //!   `comments`) listens to those events without needing to know who the owning module is.
 //! - **Author badges** ([`BadgeResolver`]): a module registers a badge computer for a kind of object
-//!   (`context.badge_source(...)`), e.g. `seller` for the person managing a product, `verified_buyer` for
-//!   someone who received the goods. The asker receives stable badge codes and does not know which module
+//!   (`context.badge_source(...)`), e.g. `owner` for the person managing a record, `verified_member` for
+//!   someone the owning module has verified. The asker receives stable badge codes and does not know which module
 //!   computed them.
 
 use crate::time::Timestamp;
@@ -237,7 +237,7 @@ impl std::fmt::Debug for ResourceDirectory {
     }
 }
 
-/// Badge code: lowercase letters, digits, `_`, starting with a letter, at most 32 characters (e.g. `verified_buyer`).
+/// Badge code: lowercase letters, digits, `_`, starting with a letter, at most 32 characters (e.g. `verified_member`).
 fn is_badge(code: &str) -> bool {
     code.len() <= 32
         && code.starts_with(|c: char| c.is_ascii_lowercase())
@@ -354,7 +354,7 @@ impl ResourceDirectory {
     }
 
     /// Registers the badge computer of module `module` for kind `kind`; any module's kind is allowed
-    /// (e.g. `orders` computes `verified_buyer` for `catalog.product`). `codes`: every badge this
+    /// (e.g. `members` computes `verified_member` for `forum.post`). `codes`: every badge this
     /// computer can return. A badge of a kind is computed by only one module. Modules use
     /// [`StartContext::badge_source`](crate::module::StartContext::badge_source).
     pub fn register_badges(
@@ -615,17 +615,17 @@ mod tests {
         }
     }
 
-    struct Buyer;
+    struct Member;
 
     #[async_trait::async_trait]
-    impl BadgeResolver for Buyer {
+    impl BadgeResolver for Member {
         async fn badges(
             &self,
             _tenant: &crate::tenancy::TenantContext,
             _: &str,
             _: &Principal,
         ) -> Result<Vec<&'static str>, Error> {
-            Ok(vec!["verified_buyer", "verified_buyer"])
+            Ok(vec!["verified_member", "verified_member"])
         }
     }
 
@@ -636,7 +636,7 @@ mod tests {
             .register_badges("catalog", "catalog.product", &["seller"], Arc::new(Seller))
             .unwrap();
         directory
-            .register_badges("orders", "catalog.product", &["verified_buyer"], Arc::new(Buyer))
+            .register_badges("members", "catalog.product", &["verified_member"], Arc::new(Member))
             .unwrap();
         assert!(
             directory
@@ -648,21 +648,21 @@ mod tests {
             directory.register_badges("shop", "shop.item", &["Bad"], Arc::new(Seller)).is_err()
         );
         assert!(directory.register_badges("shop", "shop.item", &[], Arc::new(Seller)).is_err());
-        assert_eq!(directory.badge_codes("catalog.product"), ["seller", "verified_buyer"]);
+        assert_eq!(directory.badge_codes("catalog.product"), ["seller", "verified_member"]);
 
         let manager = Principal::new(Uuid::now_v7(), ["catalog.manage".to_owned()]);
-        let buyer = Principal::new(Uuid::now_v7(), Vec::<String>::new());
+        let member = Principal::new(Uuid::now_v7(), Vec::<String>::new());
         let found = directory
             .badges(&crate::tenancy::test_tenant(), "catalog.product", "1", &manager)
             .await
             .unwrap();
-        assert_eq!(found, ["seller", "verified_buyer"], "undeclared badges are dropped");
+        assert_eq!(found, ["seller", "verified_member"], "undeclared badges are dropped");
         assert_eq!(
             directory
-                .badges(&crate::tenancy::test_tenant(), "catalog.product", "1", &buyer)
+                .badges(&crate::tenancy::test_tenant(), "catalog.product", "1", &member)
                 .await
                 .unwrap(),
-            ["verified_buyer"]
+            ["verified_member"]
         );
         assert!(
             directory

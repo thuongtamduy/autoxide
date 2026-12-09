@@ -73,8 +73,8 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// A runner for one of the module's job kinds (`<module>.<action>`). With jobs the module adds
-    /// `job::jobs_migration` to its migrations.
+    /// A runner for one of the module's job kinds (`<module>.<action>`). With jobs the module creates its
+    /// `<module>_jobs` table (`migration::helper_tables`).
     pub fn job(&mut self, job: JobRegistration) -> Result<(), Error> {
         self.registered.jobs.push(job);
         Ok(())

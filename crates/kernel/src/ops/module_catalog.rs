@@ -300,7 +300,7 @@ pub(crate) struct ModuleEvent {
     #[schema(example = "notes.read")]
     stream_permission: Option<String>,
     /// The event also reaches, without `stream_permission`, the users it names as its audience
-    /// (e.g. the customer and the assigned agent of a conversation).
+    /// (e.g. the end user and the assigned agent of a conversation).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stream_audience: bool,
     /// The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,

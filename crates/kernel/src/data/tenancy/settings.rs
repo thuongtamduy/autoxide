@@ -43,8 +43,6 @@ use crate::access::{Permission, Principal, Risk};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
-use crate::migration::schema;
-use crate::migration::{Plan, Table};
 use crate::response::{Data, Problem};
 use crate::secret::SecretKey;
 use uuid::Uuid;
@@ -747,29 +745,3 @@ pub(crate) use rest::routes;
 pub use stale::{StaleReport, StaleSetting, StaleTenantSettings};
 pub(crate) use system::SettingSystem;
 pub(crate) use tools::tools;
-
-/// The `kernel_tenant_settings` table (tenant level, has `tenant_id` from the start).
-pub(crate) struct CreateTenantSettings;
-
-impl crate::migration::Migration for CreateTenantSettings {
-    fn name(&self) -> &'static str {
-        "m0005_create_tenant_settings"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_tenant_settings")
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("name", 100))
-                .column(schema::text("value"))
-                .column(schema::boolean("secret"))
-                .column(schema::uuid_null("updated_by"))
-                .column(schema::timestamp_with_time_zone("updated_at"))
-                .primary_key(["tenant_id", "name"]),
-        );
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table("kernel_tenant_settings");
-    }
-}

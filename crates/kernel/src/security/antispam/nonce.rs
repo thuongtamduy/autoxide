@@ -99,48 +99,23 @@ pub(crate) async fn purge<C: ConnectionTrait>(
     Ok(connection.execute(&delete).await?.rows_affected())
 }
 
-/// Migration that creates the table `<module>_antispam_nonces`. A module that receives public submissions
-/// through [`super::SpamGuard`] adds it to its migration list.
-pub fn antispam_migration(
-    name: &'static str,
-    module: &'static str,
-) -> Box<dyn crate::migration::Migration> {
-    Box::new(NoncesMigration { name, module })
-}
-
-struct NoncesMigration {
-    name: &'static str,
-    module: &'static str,
-}
-
-impl crate::migration::Migration for NoncesMigration {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        let table = table_name(self.module);
-        plan.create_table(
-            Table::new(&table)
-                .column(schema::string_len("nonce_hash", 64).primary_key())
-                .column(schema::string_len_null("result", 255))
-                .column(schema::timestamp_with_time_zone("expires_at")),
-        );
-        plan.create_index(Index::new(format!("{table}_expires_idx")).on(&table, ["expires_at"]));
-    }
-
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(table_name(self.module));
-    }
-}
-
-/// The table `<module>_antispam_nonces` after the per-tenant upgrade (step 33 A4): primary key `(tenant_id,
-/// nonce_hash)`; cleanup index (all tenants) `..._expires_sweep_idx`. Add it to the module's migration
-/// like [`event::tenant_table`](crate::event::tenant_table).
-pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
+/// Adds the steps that create the table `<module>_antispam_nonces` to `plan`. A module that receives public
+/// submissions through [`super::SpamGuard`] calls it in the `up` of its migration, and [`drop_table`] in its `down`.
+pub fn create_table(plan: &mut Plan, module: &str) {
     let table = table_name(module);
-    crate::tenancy::migration::TenantTable::new(&table)
-        .primary_key(["tenant_id", "nonce_hash"])
-        .sweep_index(format!("{table}_expires_sweep_idx"), ["expires_at"])
-        .drop_index(format!("{table}_expires_idx"))
+    plan.create_table(
+        Table::new(&table)
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("nonce_hash", 64))
+            .column(schema::string_len_null("result", 255))
+            .column(schema::timestamp_with_time_zone("expires_at"))
+            .primary_key(["tenant_id", "nonce_hash"]),
+    );
+    // Job dọn quét mọi khách theo hạn.
+    plan.create_index(Index::new(format!("{table}_expires_sweep_idx")).on(&table, ["expires_at"]));
+}
+
+/// Adds the step that drops the table `<module>_antispam_nonces` to `plan`.
+pub fn drop_table(plan: &mut Plan, module: &str) {
+    plan.drop_table(table_name(module));
 }

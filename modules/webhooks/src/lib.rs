@@ -68,7 +68,6 @@ impl Module for WebhooksModule {
         // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .migrations(migration::all)
-        .upgrades(migration::upgrades)
         .records([RecordInfo::of::<entity::EndpointRow>(), RecordInfo::of::<entity::DeliveryRow>()])
         .permissions(permissions::all())
         .events(events::all())
