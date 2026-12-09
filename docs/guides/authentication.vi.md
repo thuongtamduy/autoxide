@@ -27,40 +27,23 @@ Khi máy chủ bật (`AUTOXIDE_AUTH_LOGIN_LINK=true`), `POST /api/v1/auth/login
 
 ## Người mua: đăng nhập bằng số điện thoại
 
-Người mua đăng nhập, hay tạo tài khoản, bằng mã gửi qua SMS. Máy chủ cần có nhà cung cấp SMS; không có
-thì các endpoint này trả 503 `auth.phone_sign_in_unavailable`.
+Tài khoản người mua đăng nhập, hay được tạo, bằng mã gửi qua SMS. Core không tự gửi hay kiểm mã này: một
+module của bạn cắm bộ mã vào `auth` (`autoxide_auth::api::PhoneCodes`) và gửi SMS qua một nhà cung cấp.
+Chưa cắm thì các endpoint này trả 503 `auth.phone_sign_in_unavailable`.
 
 1. `POST /api/v1/auth/phone/codes` với `{"phone": "0912345678"}` trả 202 kèm `challenge_id`. Câu trả
    lời giống nhau dù số đã có tài khoản hay chưa.
 2. `POST /api/v1/auth/phone/login` với `{"challenge_id": "…", "code": "123456", "name": "Lan"}`. Số đã
    có tài khoản người mua thì đăng nhập vào đó (200). Số mới thì tạo tài khoản người mua không email,
-   không mật khẩu (201) khi cửa hàng cho người mua tự tạo tài khoản; `name` chỉ dùng lúc đó. Cả hai trả
+   không mật khẩu (201) khi khách cho người mua tự tạo tài khoản; `name` chỉ dùng lúc đó. Cả hai trả
    cùng token như `/login`, hoặc 202 khi tài khoản bật đăng nhập hai bước.
 
 Tài khoản như vậy có `email` là `""` cho tới khi người mua thêm email. Để xác nhận một thay đổi nhạy cảm
 (`POST /api/v1/auth/me/reauth`), dùng `"method": "phone_code"` với `phone_challenge_id` và `phone_code`
 mới gửi tới chính số của mình; sau đó thêm được passkey và đăng nhập bằng passkey.
 
-**Giới hạn chống đoán mã** (NIST SP 800-63B-4). Mã sống tối đa 10 phút
-(`AUTOXIDE_COMPLIANCE_OTP_TTL_SECONDS`, 60 tới 600) và chỉ cho nhập sai vài lần. Theo từng số:
-
-- số mã mỗi giờ từ một client (một địa chỉ IPv4, hay một khối IPv6 /64) và từ mọi client cộng lại, và số mã mỗi
-  ngày — mã đăng nhập và mã xác minh số đếm riêng, nên xin mã đăng nhập không bao giờ làm chủ số hết đường xác minh
-  lại số (`429 compliance.otp_throttled`);
-- số mã sai mỗi ngày (`429 compliance.otp_daily_limit`): với mã đăng nhập, từ một client và từ mọi client cộng
-  lại; với mã xác minh số, chỉ trên mã của chính người dùng với số đó (không có trần "mọi client", nên lần sai của
-  người khác không chặn được);
-- số mã sai liên tiếp, không theo cửa sổ thời gian: từ 90 lần thì số bị khoá với client chưa từng đăng nhập bằng số,
-  từ 100 lần thì khoá với mọi client (`403 compliance.otp_locked`).
-
-Client đã đăng nhập bằng số trong 90 ngày không bị tính vào các giới hạn "mọi client" và giữ 10 lượt cuối của 100,
-nên người lạ không khoá được chủ số ở mạng họ hay dùng. Nhập đúng thì bộ đếm về 0. Số bị khoá được mở khi chủ số đăng
-nhập bằng cách khác và xác thực lại số trong tài khoản, hay khi cửa hàng mở khoá — việc này cũng tính lại từ đầu số mã
-sai mỗi ngày, còn giới hạn gửi mã vẫn áp như thường
-(`POST /api/v1/compliance/phone-locks/unlock`, permission `compliance.phone_locks.manage`; tool MCP
-`compliance.unlock_phone`; `autoxide task compliance.unlock_phone phone=…`) — đường lấy lại tài khoản cho người chỉ
-đăng nhập bằng số. **Rủi ro còn lại:** mạng di động sau NAT của nhà mạng đổi địa chỉ thường xuyên; ở mạng chủ số chưa
-từng đăng nhập, họ có thể bị khoá khi người lạ chạm các giới hạn đó. Hãy cho người mua thêm một cách đăng nhập (mật khẩu
+Module cắm bộ mã quyết mã sống bao lâu và giới hạn số lần thử chống đoán mã (NIST SP 800-63B-4: mã sống
+ngắn, ít lần sai, giới hạn theo số và theo client). Hãy cho người mua thêm một cách đăng nhập (mật khẩu
 hay passkey) — NIST đòi điều này với mã SMS.
 
 ## Làm mới trước khi access token hết hạn
@@ -167,5 +150,5 @@ const api = createClient({
 });
 
 const me = await api.get("/api/v1/auth/me");
-console.log(me.all_permissions || me.permissions.includes("content.write"));
+console.log(me.all_permissions || me.permissions.includes("auth.users.manage"));
 ```

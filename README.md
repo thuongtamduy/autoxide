@@ -2,29 +2,27 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Autoxide is an open-source backend core written in Rust. The core is built first;
-business modules plug in on top of it. It runs on **both SQLite and PostgreSQL**
-from a single code base, exposes a REST API described by OpenAPI, and is designed
+Autoxide is an open-source backend core written in Rust: the core and a set of foundation
+modules. You write the business modules of your product on top of it. It runs on **both SQLite and
+PostgreSQL** from a single code base, exposes a REST API described by OpenAPI, and is designed
 to be used by AI agents as well as by people.
 
 It is a foundation for new products. It is not tied to any company or industry:
-the core contains no business concepts — those belong to modules.
+the core contains no business concepts — those belong to your modules.
 
-**What you get.** A multi-tenant core (tenants, organisation trees, plans and limits), accounts and
-permissions (passwords, two-step sign-in, passkeys, API keys), a REST API with its OpenAPI contract, an
-MCP endpoint so AI agents work with the same permissions as people, and a job queue, events, webhooks,
-files, mail, audit, backup and restore. Business modules (catalog, orders, bookings, content…) are
-examples on top of the core: most of them are **experimental**, off by default and not covered by the
-1.0 compatibility promise ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)). One example ships ready:
-a compliance pack for Vietnam (a dated tax data pack, invoices and accounting documents, the official
-list of administrative units, data-protection rules). Payment, SMS, shipping and e-invoice providers
-sit behind interfaces; the five connectors that exist are experimental and not yet tried with real
-accounts.
+**What you get.** A multi-tenant core (tenants, organisation trees, settings per tenant and per unit),
+accounts and permissions (passwords, two-step sign-in, passkeys, API keys, OpenID Connect, SCIM), a REST
+API with its OpenAPI contract, an MCP endpoint so AI agents work with the same permissions as people, a
+GraphQL view of the same API, and a job queue, events, webhooks, files, mail, security and transactional
+notifications, audit, backup and restore — plus the official list of Vietnamese administrative units.
+There is no business module (no catalog, orders, posts or payments): the core gives you the contracts
+and the tools to write them ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md),
+[`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md)).
 
 ## Try it in one command
 
 Just looking around? `autoxide demo` needs no setup: it creates a folder, a SQLite database, random
-secrets and an administrator, loads the reference data and a little sample data, and prints the administrator's password on
+secrets and an administrator, loads the reference data (the Vietnamese administrative units), and prints the administrator's password on
 screen. The API reference opens at `/api/docs`. Not for production.
 
 ```bash
@@ -90,28 +88,20 @@ PostgreSQL, several servers and HTTPS, see
 
 ### What the quickstart contains
 
-The released image contains every module of the `autoxide` binary (all of `modules/` except the
-sample `notes`). The server runs the core and official ones by default; the experimental ones
-(marked \* below) are off until you name them in `AUTOXIDE_MODULES` — see
-[`docs/MODULES.md`](docs/MODULES.md) for the tiers and how to choose. The quickstart turns on the
-commerce modules, `tax`, `ledger` and `invoices` for you (`AUTOXIDE_MODULES` in `compose.quickstart.yml`).
-`GET /api/v1/kernel/modules` lists what runs on your server. Each module answers under
-`/api/v1/<module>`.
+The released image contains the core and every foundation module (all of `modules/` except the
+sample `notes`), and the server runs them all by default — see [`docs/MODULES.md`](docs/MODULES.md)
+for the tiers and how to leave one out with `AUTOXIDE_MODULES`. `GET /api/v1/kernel/modules` lists
+what runs on your server. Each module answers under `/api/v1/<module>`.
 
 | Area | Modules |
 | --- | --- |
-| Accounts and access | `auth` (sign-in, roles, API keys, two-step sign-in, passkeys), `organizations` (tenants, units, stores), `audit`, `idempotency` |
-| Platform | `files`, `mail`, `notifications`, `webhooks`, `ai` (off until you configure a provider), `address` (Vietnamese administrative units), `compliance`, `plans` (plans and subscriptions), `reporting`\*, `automations`\* |
-| Website | `content` (posts, pages), `media`, `menus`, `forms`, `newsletter`\*, `comments`\*, `analytics`\* |
-| Commerce | `catalog`\*, `inventory`\*, `promotions`\*, `shipping`\*, `orders`\*, `customers`\*, `tax`\*, `ledger`\* (money), `invoices`\* |
-| Service | `bookings`\*, `support`\*, `conversations`\* |
+| Accounts and access | `auth` (sign-in, roles, API keys, two-step sign-in, passkeys), `organizations` (organization units, stores, settings), `audit`, `idempotency` |
+| Platform | `files`, `mail`, `notifications` (security and transactional messages), `webhooks`, `address` (Vietnamese administrative units) |
 
-Nothing has to be turned on to try the core and official modules, and a module whose data you
-never write costs nothing. Modules that talk to outside services (an AI provider, payment or
-shipping partners, SMTP) send nothing out until you configure them. Which modules each tenant may
-use is set by its plan ([`docs/PLANS.md`](docs/PLANS.md)); the set the server runs is chosen with
-`AUTOXIDE_MODULES` ([`docs/MODULES.md`](docs/MODULES.md)), and listing it needs the
-`kernel.modules.read` permission (the administrator has it).
+Nothing has to be turned on to try them, and a module whose data you never write costs nothing.
+Modules that talk to outside services (SMTP, S3, SMS or push providers) send nothing out until you
+configure them. Listing the modules needs the `kernel.modules.read` permission (the administrator
+has it).
 
 ### Changing a record: `If-Match`
 
@@ -120,12 +110,12 @@ change the record, so two people never overwrite each other: a stale version get
 endpoints that require the header answer `428` without it.
 
 ```bash
-# Read the post and keep its ETag header (a quoted number, such as "1763700000000000")
-curl -sS -i http://127.0.0.1:8080/api/v1/content/entries/<id> -H 'Authorization: Bearer <access token>'
+# Read an organization unit and keep its ETag header (a quoted number, such as "1763700000000000")
+curl -sS -i http://127.0.0.1:8080/api/v1/organizations/units/<id> -H 'Authorization: Bearer <access token>'
 # Change it with that ETag
-curl -sS -X PATCH http://127.0.0.1:8080/api/v1/content/entries/<id> \
+curl -sS -X PATCH http://127.0.0.1:8080/api/v1/organizations/units/<id> \
   -H 'Authorization: Bearer <access token>' -H 'If-Match: <the ETag>' \
-  -H 'Content-Type: application/json' -d '{"title":"A new title"}'
+  -H 'Content-Type: application/json' -d '{"name":"A new name"}'
 ```
 
 [`docs/guides/errors.md`](docs/guides/errors.md) shows each answer (`428`, `412`) as a run
@@ -150,10 +140,8 @@ RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/
 $RUN $IMAGE migrate up
 # 2. The first administrator: a strong password is printed once
 $RUN $IMAGE user create --email you@example.com --name "Your Name" --admin
-# 3. Reference data (addresses, taxes, promotion limits); each is safe to run again
+# 3. Reference data (the administrative units); safe to run again
 $RUN $IMAGE task address.import
-$RUN $IMAGE task tax.import_pack
-$RUN $IMAGE task promotions.load_legal_data
 # 4. Start the server (it listens inside the container; this publishes it on this machine only)
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
   -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
@@ -191,7 +179,7 @@ No checkout of Autoxide needed: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED
 | `crates/kernel`  | The foundation every module builds on. Knows no module.                 |
 | `crates/app`     | The `autoxide` binary: the one place where modules are registered.      |
 | `crates/testkit` | Test support: an isolated database per test, on SQLite or PostgreSQL.   |
-| `modules/<name>` | One crate per module, each owning its tables (`auth` accounts and sign-in, `audit`, `files`, `mail`, `webhooks`, `content`, `media`, `catalog`, `orders`… — about thirty; `ls modules` lists them, the sections above say what each does). |
+| `modules/<name>` | One crate per foundation module, each owning its tables (`auth`, `organizations`, `address`, `audit`, `files`, `mail`, `notifications`, `webhooks`, `idempotency`), and the sample module `notes` for module authors. |
 | `crates/cli`     | The `cargo autoxide` command: create (`new`) and check (`check`) a module in a repository of your own. |
 | `xtask`          | Developer tooling: `cargo xtask check` enforces the workspace boundaries. |
 | `gate.sh`        | The quality gate. A change is done only when this is green.             |
@@ -213,7 +201,7 @@ never share foreign keys. These rules are checked automatically by the gate.
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — what stays stable from 1.0 (API, error codes,
   settings, migrations, the Rust API for modules) and what may change
 - [`docs/guides/`](docs/guides/README.md) — task-by-task guides to the API, with `curl` and
-  TypeScript examples that run as tests: a website, signing in, API keys, retries,
+  TypeScript examples that run as tests: a web or mobile app, signing in, API keys, retries,
   pagination, errors, connecting an AI agent over MCP, querying with GraphQL
 - [`sdk/typescript/`](sdk/typescript/README.md) — a typed TypeScript client generated from
   `docs/openapi.json` (building a web app with it: [`docs/guides/web-app.md`](docs/guides/web-app.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — the contract of every MCP tool; [`docs/schema.graphql`](docs/schema.graphql) — the GraphQL schema projected from `docs/openapi.json`
@@ -221,44 +209,16 @@ never share foreign keys. These rules are checked automatically by the gate.
   `docs/openapi.json`: one method per operation
 - [`docs/DEPLOY.md`](docs/DEPLOY.md) — installing and deploying: Docker Compose with
   PostgreSQL or one binary with SQLite, reverse proxy, updates, backups
-- [`docs/MEDIA.md`](docs/MEDIA.md) — using the media library: upload, folders, public
-  links, caching, trash
-- [`docs/CONTENT.md`](docs/CONTENT.md) — using the content module: drafts, publishing,
-  pages and addresses, languages, public endpoints for the website, preview
-- [`docs/AI.md`](docs/AI.md) — the AI features: turning them on with each provider,
-  embeddings, costs and limits, what is sent, limits for AI agents
-- [`docs/FORMS.md`](docs/FORMS.md) — using the forms module: defining a form, showing it
-  on a website, anti-spam, the inbox, data requests by email
-- [`docs/NEWSLETTER.md`](docs/NEWSLETTER.md) — using the newsletter module: lists, the
-  website's sign-up, confirmation and preferences pages, campaigns, bounces, legal notes
-- [`docs/COMMENTS.md`](docs/COMMENTS.md) — using the comments module: targets, the
-  website's thread and comment box, moderation, reports and bans, reply mails, legal notes
-- [`docs/MENUS.md`](docs/MENUS.md) — using the menus module: items, objects of other modules,
-  badges, the public endpoint and its caching, moving from the content module's menus
-- [`docs/BOOKINGS.md`](docs/BOOKINGS.md) — bookings: services, staff and rooms, weekly schedules in
-  the unit's time zone, free times, deposits through the payment partner, cancellation policy,
-  reminders, guests with a phone code
-- [`docs/CUSTOMERS.md`](docs/CUSTOMERS.md) — customers: profiles by account or phone number, purchase
-  history from orders, masked contact details with audited reveal, manual and rule groups
-- [`docs/SUPPORT.md`](docs/SUPPORT.md) — customer support tickets: guests with a ticket token, staff
-  scope by unit, teams and routing, business-hour deadlines, hand-over to consumer complaints, AI drafts
-- [`docs/ANALYTICS.md`](docs/ANALYTICS.md) — cookieless website analytics: sending events from a
-  website, reports, funnels, consent for per-person tracking, legal notes
+- [`docs/MODULES.md`](docs/MODULES.md) — the modules shipped with the core, their tiers, and how to choose
+  which run (`AUTOXIDE_MODULES`)
 - [`docs/ADDRESS.md`](docs/ADDRESS.md) — administrative units and addresses: reading the list,
   importing the official list
-- [`docs/CATALOG.md`](docs/CATALOG.md) — products: variants, categories, price lists with history,
-  price floors
-- [`docs/PROMOTIONS.md`](docs/PROMOTIONS.md) — promotions: automatic discounts, coupons, vouchers,
-  stacking, usage holds for orders, legal limits as dated data
-- [`docs/TAX.md`](docs/TAX.md) — taxes: the Vietnam tax data pack, computing taxes, tax profiles
-- [`docs/MONEY.md`](docs/MONEY.md) — money: the ledger, payments and flow modes, VietQR, accounting
-  documents, exchange rates, printing, accounting exports, keeping records 10 years
-- [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) — notifications: kinds and categories, channels,
-  consent and allowed hours for advertising, inbox and preferences, declaring a kind in a module
+- [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) — notifications: security and transactional kinds,
+  channels, inbox and preferences, declaring a kind in a module
 - [`docs/ACCESS.md`](docs/ACCESS.md) — access control: permissions, roles, API keys and agents, step-up,
   support access and view-as for platform staff, and how a module declares its permissions
-- [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) — how to write a module, starting
-  from the sample module [`modules/notes`](modules/notes) (not registered by default)
+- [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) — how to write the business modules of your product,
+  starting from the sample module [`modules/notes`](modules/notes) (not registered by default)
 
 The first four documents steer the project and are written in Vietnamese, with
 technical terms kept in English. User-facing documentation (this README, the

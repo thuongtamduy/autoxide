@@ -1,9 +1,10 @@
 # Thêm khối cho trang dựng từ khối
 
 Trang dựng từ khối (bước 67) là cây khối: phần, tiêu đề, ảnh, lưới sản phẩm, form. Người dùng kéo thả
-trong giao diện, hoặc trình tạo trang bằng AI ghép từ một đoạn mô tả; cả hai sửa cùng một bố cục JSON. Mọi
-khối do một module khai. Hướng dẫn này cho người phát triển thêm khối vào một module, để chủ cửa hàng đặt
-được tính năng của module lên bất kỳ trang nào.
+trong giao diện, hoặc AI ghép từ một đoạn mô tả; cả hai sửa cùng một bố cục JSON. Mọi khối do một module
+khai. Kernel giữ danh sách loại khối (`GET /api/v1/kernel/blocks`), kiểm bố cục và đọc dữ liệu của khối;
+module lưu và trả trang là module của bạn (core không kèm module trang nào). Hướng dẫn này cho người phát
+triển thêm khối vào một module, để khách đặt được tính năng của module lên bất kỳ trang nào.
 
 English: [`page-blocks.md`](page-blocks.md).
 
@@ -11,7 +12,7 @@ English: [`page-blocks.md`](page-blocks.md).
 
 1. **Khối là dữ liệu, không phải code.** Khối có tên, nhóm, nhãn, một câu cho AI và JSON Schema của props.
    Website vẽ khối; máy chủ kiểm khối. Không có đường nào để khối mang HTML, CSS hay script.
-2. **Tên là `<module>.<khối>`**, vd `catalog.product_grid`, `forms.embed`. Nhãn và gợi ý cho AI là câu tiếng
+2. **Tên là `<module>.<khối>`**, vd `shop.product_grid`, `events.signup_form`. Nhãn và gợi ý cho AI là câu tiếng
    Anh, dịch trong `locales/vi.json` của module dưới khoá `text:<câu>`; `cargo xtask check` chặn câu chưa dịch.
 3. **Schema props là chỗ kiểm duy nhất.** Schema dùng một phần nhỏ của JSON Schema mà máy chủ tự kiểm (xem
    "Props" dưới đây). Object nào cũng đóng (`additionalProperties: false`), nên trang không giấu được gì
@@ -71,7 +72,7 @@ Schema nhận `type`, `properties`, `required`, `additionalProperties`, `items`,
 | Từ khoá | Nghĩa |
 |---|---|
 | `x-responsive: true` | Giá trị là một giá trị, hay `{"base": …, "md": …, "lg": …}` theo cỡ màn hình. |
-| `x-media: true` | Chuỗi là ID của một mục media (ảnh hay video của module `media`), không bao giờ là URL. |
+| `x-media: true` | Chuỗi là ID (một UUID) của ảnh hay video do một module của máy chủ giữ, không bao giờ là URL. |
 | `x-link: true` | Link theo luật của thân bài viết: `https://`, `http://`, `mailto:`, `tel:` hay đường dẫn trong site (`/…`); không bao giờ `javascript:`. |
 
 Từ khoá khác là lỗi lúc khởi động. Chuỗi có dạng thẻ HTML bị từ chối. Màu là token của theme (`"primary"`),
@@ -129,11 +130,11 @@ fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
 - Chỉ trả dữ liệu công khai, lọc theo `request.site` (website đang đọc) và `request.locale`. Bản ghi không còn
   công khai là `None`: website ẩn khối đó, trang vẫn hiện.
 - Lỗi hay trả lời chậm (quá 2 giây) chỉ làm khối của bạn thành `null`; trang vẫn trả.
-- Trang được đọc qua `GET /api/v1/content/public/resolve`; dữ liệu của bạn nằm ở `blocks_data`, theo `id` của khối.
+- Module trả trang gọi `Blocks::resolve` của kernel rồi trả dữ liệu cạnh bố cục (vd trong `blocks_data`, theo `id` của khối).
 
 ## 4. AI thấy gì
 
-Trình tạo trang bằng AI nhận danh sách khối khách dùng được: tên, gợi ý cho AI và schema props của từng khối.
+AI dựng trang nhận danh sách khối khách dùng được: tên, gợi ý cho AI và schema props của từng khối.
 Viết gợi ý thành một câu nói **khi nào** dùng khối và không được dùng nó vào việc gì. Giữ props ít, đặt tên dễ
 hiểu; thêm `description` cho props không rõ nghĩa. Mọi thứ AI trả lời đều qua cùng bộ kiểm với bố cục của người.
 

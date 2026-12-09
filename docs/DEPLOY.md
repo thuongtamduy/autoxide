@@ -220,16 +220,10 @@ either take your own backup and run `docker compose run --rm upgrade upgrade --n
 let the server's user own the volume:
 `docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
-**Updating from 0.17 or earlier:** experimental modules (bookings, newsletter, comments, support,
-conversations, analytics, reporting, automations) no longer run unless `AUTOXIDE_MODULES` names
-them. Nothing is deleted, and the startup log and `autoxide doctor` tell you when the database
-holds data of a module that is off, with the line to add — see
-[MODULES.md](MODULES.md#upgrading-from-017-or-earlier). This applies to setups B and C too.
-
-**Updating to the release with the content word index** (migration `content.m0036_word_index`): the
-migration fills the new table `content_published_words` with the words of every published entry, in
-batches, then builds its index and one more index on `content_published`. On a large site it takes longer and holds the migration lock meanwhile:
-update in a quiet hour. This applies to setups B and C too.
+**Updating from a release with the business modules** (catalog, orders, content, media, plans,
+compliance…): the new binary no longer contains them; back up first — see
+[MODULES.md](MODULES.md#upgrading-from-a-release-with-the-business-modules). This applies to setups B
+and C too.
 
 ### 6. Back up and restore
 
@@ -569,7 +563,7 @@ into a new database.
 | `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` | Old values of `AUTOXIDE_AUTH_TOKEN_SECRET`, separated by commas, while rotating it; only used to check tokens, remove after the access token lifetime |
 | `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` | How many of your proxies a request passes (default `1`) |
 | `AUTOXIDE_HTTP_TRUSTED_PROXIES` | Instead of a count: the addresses and ranges of your proxies, e.g. `10.0.0.0/8, 192.0.2.7` |
-| `AUTOXIDE_HTTP_PUBLIC_URL` | The address the internet reaches the API at, e.g. `https://api.example.com`; needed for links back to the API in mail (newsletter unsubscribe) |
+| `AUTOXIDE_HTTP_PUBLIC_URL` | The address the internet reaches the API at, e.g. `https://api.example.com`; needed for links back to the API in mail |
 | `AUTOXIDE_HTTP_CORS_ORIGINS` | Web pages on other origins allowed to call the API; tenants' verified domains are allowed for their own tenant without being listed, see [Custom domains of tenants](#custom-domains-of-tenants) |
 | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` | Send mail (password reset, email verification) |
 | `AUTOXIDE_FILES_S3_BUCKET` and `AWS_…` | Store files in S3 or an S3-compatible service; also add a bucket lifecycle rule that aborts incomplete multipart uploads after a day |
@@ -616,21 +610,20 @@ A tenant's administrator (or platform staff entering the tenant):
 Records are deleted `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (default 365) after the last bounce or
 skipped mail. Metrics: `mail_bounces_total{kind}`, `mail_suppressed_total`,
 `mail_skipped_suppressed_total`. Bounces that arrive later as a delivery report (DSN), and
-bounce webhooks of mail providers, are not read yet; the newsletter keeps its own suppression list
-(`POST /api/v1/newsletter/bounces`).
+bounce webhooks of mail providers, are not read yet.
 
 ## A CDN in front of Autoxide
 
-Public reads of a website (`/api/v1/content/public/…`, `/api/v1/catalog/public/…`) answer with
+Public reads (`/api/v1/address/…`, `/api/v1/organizations/public/…`, and those of your modules that use the
+kernel's public cache) answer with
 `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`, an `ETag` and
 `Vary: Accept-Language, Accept-Encoding, Origin, autoxide-tenant`. A CDN (Cloudflare, CloudFront, Fastly…) keeps
 such a response for `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` seconds (default `60`; `0` makes it ask every time);
-browsers always ask again and get `304 Not Modified` when nothing changed. A changed post reaches visitors
-within that many seconds. Media files with `?v=` in the address never change and are kept for a year
-(`immutable`).
+browsers always ask again and get `304 Not Modified` when nothing changed. A change reaches visitors
+within that many seconds.
 
 Autoxide never lets a shared cache keep anything personal: a request with `Authorization` or a cookie gets
-`private` (or `no-store`), and draft previews get `no-store`; writes are never cached. Set the CDN to:
+`private` (or `no-store`); writes are never cached. Set the CDN to:
 
 - **respect the origin's cache headers** (Cloudflare: Cache Rules → "Use cache-control header if present";
   CloudFront: a cache policy with minimum TTL `0`, honouring `Cache-Control`);
@@ -650,18 +643,8 @@ tenant only:
 | --- | --- |
 | `kernel.public_url` | `AUTOXIDE_HTTP_PUBLIC_URL` in links sent by mail |
 | `mail.connection.smtp.url`, `mail.connection.smtp.from` | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
-| `ai.connection.text.api_key`, `ai.connection.text.model` | the key and model of the server's AI provider (`AUTOXIDE_AI_API_KEY`, `AUTOXIDE_AI_MODEL`) |
-| `comments.banned_words`, `comments.suspect_words`, `comments.max_links`, `comments.guest_moderation`, `comments.user_moderation` | the same `AUTOXIDE_COMMENTS_…` settings ([comments](COMMENTS.md#per-tenant)) |
-| `forms.retention_days` | `AUTOXIDE_FORMS_RETENTION_DAYS` ([forms](FORMS.md#settings)) |
-| `content.locales`, `content.default_locale` | `AUTOXIDE_CONTENT_LOCALES`, `AUTOXIDE_CONTENT_DEFAULT_LOCALE` ([content](CONTENT.md#languages)) |
-| `media.alt_locales` | `AUTOXIDE_MEDIA_ALT_LOCALES` ([media](MEDIA.md)) |
-| `content.embed_hosts` | `AUTOXIDE_CONTENT_EMBED_HOSTS` |
-| `analytics.allowed_hosts` | `AUTOXIDE_ANALYTICS_ALLOWED_HOSTS` (the tenant's verified domains are always accepted) |
-| `catalog.locales` | `AUTOXIDE_CATALOG_LOCALES` |
-| `menus.locales`, `menus.default_locale` | `AUTOXIDE_MENUS_LOCALES`, `AUTOXIDE_MENUS_DEFAULT_LOCALE` |
 | `auth.passkey_rp_id` | `AUTOXIDE_AUTH_PASSKEY_RP_ID` (only one of the tenant's own verified domains; checked when set and at every use — if the domain is lost or moves to another tenant, the server's setting applies again and passkeys registered on it stop working) |
-| `newsletter.postal_address` | `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`; when unset, the owner's name and address in the tenant's legal profile (module `compliance`) come first |
-| `<module>.link.<page>` (group `link`, see below) | the `AUTOXIDE_…_URL` page addresses in mail: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report`, `support.link.guest_ticket`, `compliance.link.case_tracking`, `inventory.link.restock_confirm`, `notifications.link.unsubscribe`, `comments.link.verify`, `comments.link.unsubscribe`, `newsletter.link.confirm`, `newsletter.link.preferences` |
+| `<module>.link.<page>` (group `link`, see below) | the `AUTOXIDE_…_URL` page addresses in mail: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report` |
 
 `GET /api/v1/kernel/settings` lists them with what the current tenant set. A tenant's
 administrator (permission `kernel.settings.manage`) sets one with
@@ -671,7 +654,7 @@ value) with `DELETE`. Platform staff do the same for any tenant under
 change). Values are checked when they are set; secret ones are stored encrypted and never shown
 again. Other servers use a new value within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 
-Settings that connect a tenant to a partner service (its mail server, its AI provider account…)
+Settings that connect a tenant to a partner service (its mail server, its account at a provider…)
 are in the group `connection` and are named `<module>.connection.<kind>.<field>`:
 `GET /api/v1/kernel/settings?group=connection` lists only those, which is what a "partner
 connections" screen needs. Every setting in the list carries its `group` (`null` when it has
@@ -719,7 +702,7 @@ A tenant can be stopped in two ways, independent of each other:
   included, answers `403 tenant_suspended`, and its domains get no new certificates.
 - **Read-only** — `autoxide tenant read-only <tenant>` (back with `writable`), or `{"read_only":
   true}`: reads work, its users can still sign in, reset their password, export their data and use
-  the links in mails (confirm an address, unsubscribe); every other change answers `403
+  the links in mails (confirm an address); every other change answers `403
   tenant_read_only`, and so do MCP tools that are not read-only. Use it, for example, while a
   customer has not paid.
 
@@ -729,7 +712,7 @@ be neither suspended nor read-only.
 
 `GET /api/v1/kernel/tenants` (platform staff) takes filters for a control panel — `status`,
 `read_only`, `placement_kind`, `schema_state`, and `subscription_status` / `near_limit`, which
-match no tenant until the plans module (subscriptions and limits) is installed — and
+match no tenant until a module of yours provides plans (subscriptions and limits) — and
 `expand=placement` to get each tenant's placement in the same answer.
 
 ## Custom domains of tenants
@@ -993,10 +976,10 @@ after it, the tenant works from the new placement and only the old copy waits to
   one is running answers `tenant_move_running`.
 
 **Data residency.** Record where each placement's servers are with `autoxide placement country
-<name> VN` (`-` for unknown; `autoxide placement list` shows it). A tenant that must keep its data in
-one country (set by platform staff with `PUT /api/v1/compliance/residency`) cannot move to a placement
-in another country or of unknown country: the move answers `tenant_residency_violation`. See
-[COMPLIANCE.md](COMPLIANCE.md#data-residency).
+<name> VN` (`-` for unknown; `autoxide placement list` shows it). The kernel keeps, per tenant, the
+country where its data must stay; a tenant with such a requirement cannot move to a placement in another
+country or of unknown country: the move answers `tenant_residency_violation`. The core has no endpoint to
+set the requirement any more (it belonged to the removed `compliance` module).
 
 ## Splitting a branch into its own tenant, and merging tenants
 
@@ -1031,10 +1014,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   transaction (domains attached to units of the branch go with it; a merged tenant becomes
   `merged`), and the rows that left are deleted from the source. Files of what moved are copied
   under the new tenant's prefix. The audit log of what moved is written again into the target's
-  hash chain; the source keeps its own chain untouched. Ledger books move with their unit, and their
-  seal chain still verifies. The report store of the tree follows (`reporting.rehome`).
+  hash chain; the source keeps its own chain untouched.
 - **What stays.** Each module declares how its tables move (`Manifest::relocation`): personal data of
-  the tenant (subscribers, consents, identity checks, comments) stays with the source when
+  the tenant that is not tied to a unit stays with the source when
   splitting and moves when merging; staff accounts with a role in the branch are copied (they sign in
   again); roles and similar settings are copied; subscriptions, sessions and counters stay.
 - **Legal basis.** Moving data between two tenants can transfer personal data between two
@@ -1063,10 +1045,9 @@ autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note --tabl
 ```
 
 The list covers every table whose rows name a unit (the same tables a split moves by unit), except tables
-where the unit decides what someone may do (memberships, API key fences, invitations, delegations, automation
-rules): re-attaching those would grant access, so fix them through the module's own API. Name each table to
-fix with `--table`: a unit can mean more than a label (a promotion, a bank account, a tax profile, a ledger
-book) — fix those through their module's API, where the change is checked and recorded. The target unit must
+where the unit decides what someone may do (memberships, API key fences, invitations, delegations): re-attaching those would grant access, so fix them through the module's own API. Name each table to
+fix with `--table`: a unit can mean more than a label (a price list, a bank account, a tax profile in a
+module of yours) — fix those through their module's API, where the change is checked and recorded. The target unit must
 be open to changes, and the tenant active or suspended. Attaching
 runs one transaction per table; if a table refuses (the unit is part of a unique key and the target
 unit already has its row), the command names it: fix those rows by hand, then run it again.
@@ -1074,10 +1055,9 @@ unit already has its row), the command names it: fix those rows by hand, then ru
 ## Personal data breaches
 
 When personal data may have leaked (a stolen backup, an exposed database, a wrong mail sent), the report
-to the authority is due **72 hours after detection** in Vietnam. Record the breach in the API at once
-(`POST /api/v1/compliance/incidents`), set the tenant policy `incident.alert_emails` so reminders reach
-people, and follow the runbook in [COMPLIANCE.md](COMPLIANCE.md#personal-data-breaches-the-72-hour-runbook).
-`autoxide doctor` warns when a breach is past its deadline.
+to the authority is due **72 hours after detection** in Vietnam. The core keeps no register of breaches:
+record it in your own process at once, and use the audit log (`GET /api/v1/audit`), the request log
+(`GET /api/v1/kernel/devtools/requests`) and the server logs to find what was reached.
 
 ## Running several servers
 
@@ -1271,8 +1251,8 @@ and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, the stored files under `files/`.
 - A backup holds personal data. Data erased on someone's request stays in the backups made before,
   until they are rotated out (`AUTOXIDE_BACKUP_KEEP` × interval): say so in your privacy notice.
   Keep the storage private, in the country where the tenants' data must stay, and keep
-  `AUTOXIDE_SECRET_KEY` apart from it. Accounting records that must be kept for 10 years live in the
-  `invoices` and `ledger` modules, not in rotated backups. (Legal details: check the original texts
+  `AUTOXIDE_SECRET_KEY` apart from it. Accounting records that must be kept for 10 years belong in
+  the tables of the modules that keep them, not in rotated backups. (Legal details: check the original texts
   or someone qualified.)
 - While a backup of a SQLite database runs, its `-wal` file grows until the backup ends: plan disk
   space for it.
@@ -1468,8 +1448,6 @@ without bound). To look into one tenant:
   The resource carries `service.name` and `service.version`.
   `traceparent` holds only random trace and span ids, never data; it also reaches addresses tenants choose
   (webhook targets, OAuth client metadata), as W3C Trace Context intends.
-- **Usage.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) gives the tenant's use of
-  each limit.
 - **Backlog.** `GET /api/v1/kernel/ops/backlog` (platform staff, `kernel.ops.read`) counts the waiting
   jobs and events of each database and module; a tenant with its own database is its own line.
 
@@ -1550,10 +1528,7 @@ mass revocation, restoring one tenant, lost data) are in [`RUNBOOK.md`](RUNBOOK.
 - **Fix:** end what holds connections (a slow query, a stuck job), then raise
   `AUTOXIDE_DATABASE_READ_CONNECTIONS` / `AUTOXIDE_DATABASE_WRITE_CONNECTIONS` — every process opens
   that many, so keep the total under the server's `max_connections`. SQLite has one write connection
-  by design. Public text search (content posts with `q`, `/public/search`, suggestions) never takes
-  more than the read pool minus 2 per database (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY`, lowered
-  automatically and logged once; a read pool of 2 or 3 allows a single search, a pool of 1 keeps nothing free, so give
-  the read pool at least 4 connections when public search matters), and gives up after 2 seconds, waiting for a connection included.
+  by design.
 
 ### Database full
 
@@ -1628,10 +1603,6 @@ changes the database in two steps ("expand, then contract"):
 before starting the new servers, then replace the old ones as in
 "Updating without dropping requests".
 
-Exception: the release that adds the yearly withholding totals of `ledger` (the 30% PIT reduction, see
-[`TAX.md`](TAX.md)). Old servers book `TaxWithheld` entries without adding them to the seller's yearly
-revenue, so a rolling update can under-count it and reduce a payment that should be withheld in full.
-Stop every server of the old version before starting the new one for this release.
 
 ### Upgrading with one command
 

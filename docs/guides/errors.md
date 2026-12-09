@@ -4,8 +4,8 @@ Vietnamese: [`errors.vi.md`](errors.vi.md). Examples use `curl` with `API` set t
 
 Every error is RFC 9457 Problem Details (`application/problem+json`):
 
-- `code` — stable, for programs: **branch on it**, never on the text. A module's codes start with its name (`content.not_found`).
-- `type` — a stable URI built from `code`: the row of the code in the [error catalog](../error-codes.md) (`…/docs/error-codes.md#content.not_found`), with the HTTP status, the message and what to do. Same code, same `type`, on every server; codes of a module from outside this repository have no row there.
+- `code` — stable, for programs: **branch on it**, never on the text. A module's codes start with its name (`auth.role_not_found`).
+- `type` — a stable URI built from `code`: the row of the code in the [error catalog](../error-codes.md) (`…/docs/error-codes.md#auth.role_not_found`), with the HTTP status, the message and what to do. Same code, same `type`, on every server; codes of a module from outside this repository have no row there.
 - `detail` — a sentence for people, in the language of `Accept-Language` (`en` by default, or `vi`).
 - `errors` — on `422`, one entry per invalid input field: `field` (e.g. `items[0].url`), `code`, `detail`. Every problem of the request is listed at once.
 - the `X-Request-Id` header — quote it when you report a problem.
@@ -23,7 +23,7 @@ Not signed in:
 
 <!-- example: not-signed-in -->
 ```bash
-curl -sS "$API/api/v1/content/entries"
+curl -sS "$API/api/v1/auth/roles"
 # expect: 401
 ```
 
@@ -31,8 +31,8 @@ Invalid input, with the details in Vietnamese:
 
 <!-- example: invalid-input -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
-  --json '{"kind":"essay","title":"x"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
+  --json '{"name":"Not A Name","permissions":["nobody.knows"]}'
 # expect: 422
 ```
 
@@ -49,55 +49,48 @@ A record that does not exist:
 
 <!-- example: not-found -->
 ```bash
-curl -sS "$API/api/v1/content/entries/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/auth/roles/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "Authorization: Bearer $TOKEN"
 # expect: 404
 ```
 
 ## Changing a record: `If-Match`, `428` and `412`
 
-Reading one record returns its version in the `ETag` header. Endpoints that change a record take it back in `If-Match`, so two people never overwrite each other. Endpoints whose description says `If-Match` is required answer `428` (code `precondition_required`) without it; a version that is no longer current gets `412` (code `precondition_failed`): read the record again, apply your change to what you read, and send the new `ETag`.
+Reading one record returns its version in the `ETag` header. Endpoints that change a record take it back in `If-Match`, so two people never overwrite each other. Endpoints whose description says `If-Match` is required answer `428` (code `precondition_required`) without it; a version that is no longer current gets `412` (code `precondition_failed`): read the record again, apply your change to what you read, and send the new `ETag`. The example below changes a role (`PUT /api/v1/auth/roles/{id}`, where `If-Match` is optional).
 
 A compressed answer is another representation, so its `ETag` names the encoding (`"1732…-gzip"`, `"1732…-br"`); send whichever `ETag` you received — the server reads them all as the same version. `If-Match` also takes a list (`"a", "b"`), compared with the newest version listed; weak `ETag`s (`W/…`) never match `If-Match`.
 
-<!-- example: create-entry -->
+<!-- example: create-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"kind":"post","title":"First title"}'
+curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"name":"editor","description":"First description"}'
 # expect: 201
-# save: ENTRY=.data.id
+# save: ROLE=.data.id
 ```
 
-<!-- example: read-entry -->
+<!-- example: read-role -->
 ```bash
-curl -sS "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN"
-# save: ENTRY_ETAG=header:etag
-```
-
-<!-- example: change-without-version -->
-```bash
-curl -sS -X PATCH "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN" \
-  --json '{"title":"Second title"}'
-# expect: 428
+curl -sS "$API/api/v1/auth/roles/$ROLE" -H "Authorization: Bearer $TOKEN"
+# save: ROLE_ETAG=header:etag
 ```
 
 <!-- example: change-with-version -->
 ```bash
-curl -sS -X PATCH "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN" \
-  -H "If-Match: $ENTRY_ETAG" --json '{"title":"Second title"}'
+curl -sS -X PUT "$API/api/v1/auth/roles/$ROLE" -H "Authorization: Bearer $TOKEN" \
+  -H "If-Match: $ROLE_ETAG" --json '{"name":"editor","description":"Second description"}'
 # expect: 200
 ```
 
 <!-- example: change-with-old-version -->
 ```bash
-curl -sS -X PATCH "$API/api/v1/content/entries/$ENTRY" -H "Authorization: Bearer $TOKEN" \
-  -H "If-Match: $ENTRY_ETAG" --json '{"title":"Third title"}'
+curl -sS -X PUT "$API/api/v1/auth/roles/$ROLE" -H "Authorization: Bearer $TOKEN" \
+  -H "If-Match: $ROLE_ETAG" --json '{"name":"editor","description":"Third description"}'
 # expect: 412
 ```
 
 ## What your app should do
 
 The codes a web or mobile app meets most, and what to do with each. Branch on `code`; show `detail` to the
-user (it is already in their language). Codes of a module start with its name (`content.not_found`,
+user (it is already in their language). Codes of a module start with its name (`auth.role_not_found`,
 `auth.email_taken`): treat them by their status when you have no special case.
 
 | Status | `code` | What it means | What the app does |
@@ -140,7 +133,7 @@ import { AutoxideError, createClient } from "@autoxide/sdk";
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */, language: "vi" });
 
 try {
-  await api.post("/api/v1/content/entries", { body: { kind: "post", title: "" } });
+  await api.post("/api/v1/auth/roles", { body: { name: "" } });
 } catch (error) {
   if (!(error instanceof AutoxideError)) throw error;
   switch (error.code) {

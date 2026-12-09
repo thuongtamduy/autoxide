@@ -28,7 +28,7 @@ module. Mọi thứ khác có thể đổi ở bản minor.
 | Hạng | Gồm | Cam kết |
 | ---- | --- | ------- |
 | **Ổn định** | Của core và module official: REST API `/api/v1` và `docs/openapi.json` (kèm phần mở rộng và SDK sinh từ nó), mã lỗi, tool MCP, event và webhook, dòng lệnh (`docs/cli.json`), file sao lưu và file xuất, migration không phá bản đang chạy, [biến cấu hình ổn định](#cấu-hình), và [Rust API ổn định cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major |
-| **Thử nghiệm** | Module thử nghiệm (các module nghiệp vụ như catalog, orders, tax, bookings, và năm bộ nối nhà cung cấp; xem [`docs/MODULES.vi.md`](MODULES.vi.md)), operation / tool / event gắn experimental, GraphQL | Đổi được ở bản minor; mọi thay đổi có trong changelog |
+| **Thử nghiệm** | Module thử nghiệm (hiện không module nào đi kèm core; xem [`docs/MODULES.vi.md`](MODULES.vi.md)), operation / tool / event gắn experimental, GraphQL | Đổi được ở bản minor; mọi thay đổi có trong changelog |
 | **Không ổn định** | Phần còn lại của kernel và testkit (`autoxide_kernel::unstable::…`), `api` Rust của mọi module, biến cấu hình nâng cao | Đổi được ở bản minor; thay đổi người dùng thấy có trong changelog |
 | **Nội bộ** | Crate `autoxide-host`, bảng database, dòng log, chữ cho người đọc | Không cam kết |
 
@@ -69,7 +69,7 @@ Trường `code` của lỗi (`notes.title_taken`, `validation_failed`…) là h
 ### Cấu hình
 
 Các **biến cấu hình ổn định** dưới đây: tên, nghĩa và giá trị mặc định. Đó là những gì một bản cài cần
-(database, secret, HTTP sau proxy, mail, file, sao lưu, log và trace, đa khách, đăng nhập, AI), và là những
+(database, secret, HTTP sau proxy, mail, file, sao lưu, log và trace, đa khách, đăng nhập), và là những
 biến [hướng dẫn triển khai](DEPLOY.vi.md) mô tả.
 
 | Nhóm | Biến ổn định |
@@ -85,7 +85,6 @@ biến [hướng dẫn triển khai](DEPLOY.vi.md) mô tả.
 | Sao lưu | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
 | Đa khách | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
 | Đăng nhập | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
-| AI | `AUTOXIDE_AI_PROVIDER`, `AUTOXIDE_AI_API_KEY` |
 
 Mọi biến khác trong `.env.example` là biến **nâng cao**: tinh chỉnh giới hạn và thời gian, tính năng tuỳ
 chọn, cấu hình của từng module. Biến nâng cao có thể đổi tên, bị bỏ hay đổi mặc định ở bản minor; mọi
@@ -453,11 +452,10 @@ Bản build mặc định có đủ mọi feature mà một máy chủ productio
 
 | Crate                | Feature            | Làm gì                                                              | Trong bản phát hành | Hợp đồng |
 | -------------------- | ------------------ | ------------------------------------------------------------------- | ------------------- | -------- |
-| `autoxide`           | `avif`             | Ảnh thu nhỏ AVIF (`AUTOXIDE_MEDIA_AVIF`); kéo bộ mã hoá `rav1e`      | Tắt                 | Ổn định  |
 | `autoxide`           | `bench-seed`       | `task <module>.bench_seed` sinh dữ liệu mẫu để đo                    | Tắt                 | Không    |
 | `autoxide-kernel`    | `permission-audit` | Chỉ cho test: dựng route không có lớp permission để rà soát          | Tắt                 | Không    |
 | các crate module     | `testing`          | Đồ phụ trợ test module dùng chung với `autoxide-testkit`             | Tắt                 | Không    |
-| các crate module     | `bench-seed`, `avif` | Chuyển tiếp từ các feature của `autoxide` ở trên                   | Tắt                 | Như trên |
+| các crate module     | `bench-seed`       | Chuyển tiếp từ feature của `autoxide` ở trên                         | Tắt                 | Như trên |
 
 "Không" nghĩa là nằm ngoài cam kết tương thích: không bao giờ bật trong ứng dụng. Feature chỉ cộng thêm; feature mới
 không bao giờ đổi bản build mặc định.

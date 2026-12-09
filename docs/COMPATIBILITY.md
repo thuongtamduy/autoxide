@@ -28,7 +28,7 @@ small Rust API for writing modules. Everything else may change in a minor releas
 | Tier | What | Promise |
 | ---- | ---- | ------- |
 | **Stable** | Of the core and the official modules: the REST API `/api/v1` and `docs/openapi.json` (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (`docs/cli.json`), backup and export files, migrations that never break a running installation, the [stable settings](#configuration), and the [stable Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release |
-| **Experimental** | Experimental modules (the business modules such as catalog, orders, tax or bookings, and the five provider connectors; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
+| **Experimental** | Experimental modules (none ships with the core today; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
 | **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; changes that users can see are in the changelog |
 | **Internal** | The `autoxide-host` crate, database tables, log lines, text for people | No promise |
 
@@ -73,8 +73,8 @@ The `code` field of an error (`notes.title_taken`, `validation_failed`…) is a 
 ### Configuration
 
 The **stable settings** below: their names, meaning and default values. They are what an installation
-needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in,
-AI), and they are the ones the [deployment guide](DEPLOY.md) describes.
+needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in),
+and they are the ones the [deployment guide](DEPLOY.md) describes.
 
 | Group | Stable settings |
 | ----- | --------------- |
@@ -89,7 +89,6 @@ AI), and they are the ones the [deployment guide](DEPLOY.md) describes.
 | Backups | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
 | Tenancy | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
 | Sign-in | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
-| AI | `AUTOXIDE_AI_PROVIDER`, `AUTOXIDE_AI_API_KEY` |
 
 Every other variable in `.env.example` is an **advanced** setting: tuning limits and timeouts, optional
 features, the settings of each module. Advanced settings may be renamed, removed or get another default
@@ -494,11 +493,10 @@ The default build has every feature a production server needs. These optional fe
 
 | Crate                | Feature            | What it does                                                        | In releases | Contract |
 | -------------------- | ------------------ | ------------------------------------------------------------------- | ----------- | -------- |
-| `autoxide`           | `avif`             | AVIF thumbnails (`AUTOXIDE_MEDIA_AVIF`); pulls the `rav1e` encoder   | Off         | Stable   |
 | `autoxide`           | `bench-seed`       | `task <module>.bench_seed` generates sample data for measurements    | Off         | None     |
 | `autoxide-kernel`    | `permission-audit` | Test-only: builds routes without the permission layer for audits     | Off         | None     |
 | module crates        | `testing`          | Test helpers a module shares with `autoxide-testkit`                 | Off         | None     |
-| module crates        | `bench-seed`, `avif` | Forwarded from the `autoxide` features above                       | Off         | As above |
+| module crates        | `bench-seed`       | Forwarded from the `autoxide` feature above                         | Off         | As above |
 
 "None" means not part of the compatibility promise: never enable these in an application. Features are additive; a
 new feature never changes the default build.

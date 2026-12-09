@@ -16,18 +16,18 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: first-try -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"kind":"post","title":"Written once"}'
+  --json '{"name":"Written once"}'
 # expect: 201
 # save: ID=.data.id
 ```
 
 <!-- example: retry-gets-the-first-result -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"kind":"post","title":"Written once"}'
+  --json '{"name":"Written once"}'
 # expect: 201
 # expect-header: idempotent-replayed: true
 ```
@@ -36,9 +36,9 @@ Using the same key for a **different** request is a mistake the server refuses (
 
 <!-- example: same-key-other-request -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/kernel/tags" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"kind":"post","title":"Something else"}'
+  --json '{"name":"Something else"}'
 # expect: 422
 ```
 
@@ -46,11 +46,10 @@ Notes:
 
 - A request still running answers `409 idempotency_key_in_progress` with `Retry-After`; retry after that many seconds.
 - A result that holds a secret shown once (a new API key) is not kept: a repeat answers `409 idempotency_result_not_kept`. Read the key list to see whether it was created.
-- Business commands that move goods or money also take a reference of your own (`reference`), unique per operation, so even a retry after 24 hours is not done twice.
 
 ## Rate limits
 
-Requests are limited per client address, per API key and per tenant (from its plan). While limits are on, responses carry two headers from the IETF draft `draft-ietf-httpapi-ratelimit-headers-12`:
+Requests are limited per client address, per API key and per tenant (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE`). While limits are on, responses carry two headers from the IETF draft `draft-ietf-httpapi-ratelimit-headers-12`:
 
 - `RateLimit-Policy: "address";q=60;w=6` — the policy: `q` requests per window of `w` seconds.
 - `RateLimit: "address";a=59;w=1` — what is left: `a` requests available now, the whole quota back in `w` seconds.
@@ -68,11 +67,11 @@ const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…"
 const key = crypto.randomUUID();
 for (let attempt = 1; ; attempt++) {
   try {
-    const entry = await api.post("/api/v1/content/entries", {
-      body: { kind: "post", title: "Written once" },
+    const tag = await api.post("/api/v1/kernel/tags", {
+      body: { name: "Written once" },
       idempotencyKey: key,
     });
-    console.log(entry.id);
+    console.log(tag.id);
     break;
   } catch (error) {
     const retryable = error instanceof TypeError || (error instanceof AutoxideError && error.status >= 500);

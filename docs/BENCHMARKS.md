@@ -1,5 +1,8 @@
 # Đo hiệu năng
 
+> **Ghi chú 09/12/2026:** các module nghiệp vụ (`content`, `media`, `comments`, `forms`, `plans`, `promotions`, `orders`…) đã
+> được gỡ khỏi repo. Các mục đo chúng dưới đây giữ làm lịch sử; số đo của core (`notes`, `files`, `auth`, kernel) vẫn áp dụng.
+
 Bộ đo của core nằm ở `modules/notes/benches/core.rs`. Nó đi qua toàn bộ đường
 của một request thật — các lớp HTTP của kernel (request id, log, CORS, idempotency, ngôn
 ngữ, giới hạn thân request…) → handler → service → database — bằng module mẫu `notes`.

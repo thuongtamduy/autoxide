@@ -89,22 +89,14 @@ to choose your own, pipe it in and add `--password-stdin`:
 cargo run -p autoxide -- user create --email you@example.com --name "Your Name" --admin
 ```
 
-Import the reference data the server ships with. No step changes your own
-data, and running one again changes nothing:
+Import the reference data the server ships with. It does not change your own
+data, and running it again changes nothing:
 
 ```bash
 # The Vietnamese administrative units (provinces, communes), used to check addresses.
 # Nothing imports it for you: run it once per installation, and again when an update
 # ships a newer list (`doctor` says so). See docs/ADDRESS.md.
 cargo run -p autoxide -- task address.import
-
-# The tax data pack (rates, withholding rules). A running server imports it by itself
-# within an hour; run this to have it at once. See docs/TAX.md.
-cargo run -p autoxide -- task tax.import_pack
-
-# The legal limits on promotions (Vietnam). Without them promotions cannot be turned on
-# (`doctor` warns). See docs/PROMOTIONS.md.
-cargo run -p autoxide -- task promotions.load_legal_data
 ```
 
 Check the installation. `doctor` goes through the configuration, the database,

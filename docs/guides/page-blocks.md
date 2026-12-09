@@ -1,9 +1,11 @@
 # Adding blocks for pages built from blocks
 
 Pages built from blocks (step 67) are trees of blocks: sections, headings, images, a product grid, a
-form. A person drags them in an interface, or the AI page builder assembles them from a description;
-both edit the same JSON layout. Every block is declared by a module. This guide is for developers who
-add blocks to a module, so that a shop owner can put the module's features on any page.
+form. A person drags them in an interface, or an AI assembles them from a description; both edit the
+same JSON layout. Every block is declared by a module. The kernel keeps the list of block types
+(`GET /api/v1/kernel/blocks`), checks layouts and reads the data of blocks; the module that stores and
+serves pages is one of yours (the core ships no page module). This guide is for developers who add
+blocks to a module, so that a tenant can put the module's features on any page.
 
 Vietnamese: [`page-blocks.vi.md`](page-blocks.vi.md).
 
@@ -12,7 +14,7 @@ Vietnamese: [`page-blocks.vi.md`](page-blocks.vi.md).
 1. **A block is data, not code.** It has a name, a group, a label, one sentence for the AI and a JSON
    Schema of its props. The website draws it; the server checks it. There is no way for a block to
    carry HTML, CSS or a script.
-2. **The name is `<module>.<block>`**, e.g. `catalog.product_grid`, `forms.embed`. The label and the AI
+2. **The name is `<module>.<block>`**, e.g. `shop.product_grid`, `events.signup_form`. The label and the AI
    hint are English sentences, translated in the module's `locales/vi.json` under `text:<sentence>`;
    `cargo xtask check` refuses a sentence without a translation.
 3. **The props schema is the only check.** It uses a small part of JSON Schema that the server checks
@@ -74,7 +76,7 @@ The schema accepts `type`, `properties`, `required`, `additionalProperties`, `it
 | Keyword | Meaning |
 |---|---|
 | `x-responsive: true` | The value is one value, or `{"base": …, "md": …, "lg": …}` by screen size. |
-| `x-media: true` | The string is the id of a media item (an image or a video of the `media` module), never a URL. |
+| `x-media: true` | The string is the id (a UUID) of an image or a video kept by a module of the server, never a URL. |
 | `x-link: true` | A link with the rules of post bodies: `https://`, `http://`, `mailto:`, `tel:` or a path on the site (`/…`); never `javascript:`. |
 
 Any other keyword is an error at start. Strings that look like HTML tags are refused. Colors are theme
@@ -132,12 +134,12 @@ fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
 - Return only public data, filtered by `request.site` (the website being read) and `request.locale`.
   A record that is no longer public is `None`: the website hides that block and the page still shows.
 - An error or a slow answer (over 2 seconds) turns only your blocks into `null`; the page still answers.
-- The page is read through `GET /api/v1/content/public/resolve`; your data is in `blocks_data`, by
-  block `id`.
+- The module that serves the page calls the kernel's `Blocks::resolve` and returns the data next to the
+  layout (for example in `blocks_data`, by block `id`).
 
 ## 4. What the AI sees
 
-The AI page builder receives the list of blocks the tenant can use: each name, the AI hint and the
+An AI that builds pages receives the list of blocks the tenant can use: each name, the AI hint and the
 props schema. Write the hint as one sentence saying **when** to use the block and what it must not be
 used for. Keep props few and named plainly; give `description` to props whose meaning is not obvious.
 Whatever the AI answers goes through the same checks as a person's layout.
