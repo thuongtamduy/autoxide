@@ -54881,7 +54881,7 @@
             }
           },
           {
-            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module (step 35);\nwithout it no tenant has one, so the page is empty.",
+            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module;\nwithout it no tenant has one, so the page is empty.",
             "example": "past_due",
             "in": "query",
             "name": "subscription_status",
@@ -54891,7 +54891,7 @@
             }
           },
           {
-            "description": "`true`: only tenants close to a limit of their plan. Limits come with the plans module\n(step 35); without it no tenant has limits, so the page is empty. `false` filters nothing.",
+            "description": " `true`: only tenants close to a limit of their plan. Limits come with the plans module\n; without it no tenant has limits, so the page is empty. `false` filters nothing.",
             "in": "query",
             "name": "near_limit",
             "required": false,
@@ -55020,13 +55020,13 @@
             "operator": "eq"
           },
           {
-            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module (step 35);\nwithout it no tenant has one, so the page is empty.",
+            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,\n`suspended`, `canceled` or `deleted`. Subscriptions come with the plans module;\nwithout it no tenant has one, so the page is empty.",
             "kind": "string",
             "name": "subscription_status",
             "operator": "eq"
           },
           {
-            "description": "`true`: only tenants close to a limit of their plan. Limits come with the plans module\n(step 35); without it no tenant has limits, so the page is empty. `false` filters nothing.",
+            "description": " `true`: only tenants close to a limit of their plan. Limits come with the plans module\n; without it no tenant has limits, so the page is empty. `false` filters nothing.",
             "kind": "boolean",
             "name": "near_limit",
             "operator": "eq"

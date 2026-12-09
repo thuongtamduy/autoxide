@@ -38,8 +38,8 @@ pub(crate) async fn grant_admin(
     Ok(())
 }
 
-/// Người dùng CÒN HOẠT ĐỘNG giữ một role mang mọi permission và không giữ role nào có permission cấm (
-/// người giữ role cấm không còn đủ mọi permission nên không tính là quản trị viên).
+/// Người dùng CÒN HOẠT ĐỘNG giữ một role mang mọi permission và không giữ role nào có permission cấm
+/// (người giữ role cấm không còn đủ mọi permission nên không tính là quản trị viên).
 fn active_admins<'h, H: Handle<Access = InTenant>>(
     handle: &'h H,
 ) -> autoxide_kernel::db::Find<'h, H, UserRoleRow> {

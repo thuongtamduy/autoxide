@@ -55,8 +55,8 @@ impl Job for Send {
     const KIND: &'static str = SEND_KIND;
 }
 
-/// Nhận mọi event, tạo lần gửi cho các endpoint muốn nó — **chỉ endpoint cùng khách với event**
-///: event của khách này không bao giờ tới địa chỉ của khách khác.
+/// Nhận mọi event, tạo lần gửi cho các endpoint muốn nó — **chỉ endpoint cùng khách với event**:
+/// event của khách này không bao giờ tới địa chỉ của khách khác.
 pub(crate) struct Fanout {
     pub jobs: JobQueue,
     /// Kiểm lại chủ của endpoint nhánh.

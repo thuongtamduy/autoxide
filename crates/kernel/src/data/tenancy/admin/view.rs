@@ -297,8 +297,8 @@ pub struct TenantFilter {
     /// without it no tenant has one, so the page is empty.
     #[param(example = "past_due")]
     pub subscription_status: Option<String>,
-    /// `true`: only tenants close to a limit of their plan. Limits come with the plans module
-    ///; without it no tenant has limits, so the page is empty. `false` filters nothing.
+    /// `true`: only tenants close to a limit of their plan. Limits come with the plans module;
+    /// without it no tenant has limits, so the page is empty. `false` filters nothing.
     pub near_limit: Option<bool>,
     /// Related records to add to each tenant under `expanded`, comma-separated: `placement`,
     /// `subscription`, `usage`. Fetched for the whole page at once.

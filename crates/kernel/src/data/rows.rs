@@ -55,8 +55,8 @@ pub async fn lock_one<E: EntityTrait, C: ConnectionTrait>(
     select.lock_exclusive().one(transaction).await
 }
 
-/// Reads the row that `select` picks (at most one) and holds a **shared lock** until the end of `transaction`
-///: several transactions can hold a shared lock on one row, but a party that wants [`lock_one`]
+/// Reads the row that `select` picks (at most one) and holds a **shared lock** until the end of `transaction`:
+/// several transactions can hold a shared lock on one row, but a party that wants [`lock_one`]
 /// (exclusive lock) or to edit that row waits for them to finish. For example every journal entry holds a
 /// shared lock on the accounting period row while closing the books takes an exclusive lock: closing waits
 /// for entries being written, and a new entry waits for the close to finish, then sees the period locked.
