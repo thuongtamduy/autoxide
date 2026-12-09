@@ -2,7 +2,7 @@
 //! phiên đăng nhập chỉ dùng được permission `destructive` / `money` (và permission khách đánh dấu ở
 //! `auth.step_up_permissions`) trong `AUTOXIDE_AUTH_STEP_UP_MINUTES` phút sau lần đăng nhập hay `POST /me/reauth`
 //! gần nhất. Bật mặc định; khách đòi thêm "lần đó phải có passkey / mã MFA" (`auth.step_up = multi_factor`, `acr`
-//! của RFC 9470) hay tắt (`false`) — có audit như mọi cấu hình theo khách. API key không bị đòi (theo đặc tả 54:
+//! của RFC 9470) hay tắt (`false`) — có audit như mọi cấu hình theo khách. API key không bị đòi (
 //! việc nhạy cảm của agent đi đường duyệt).
 
 use autoxide_kernel::time::Duration;

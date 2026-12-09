@@ -35,7 +35,7 @@ pub(crate) enum Mode {
     Disabled,
     /// Chỉ qua yêu cầu vào được khách duyệt.
     PerRequest,
-    /// Cấp thẳng có thời hạn như bước 34; yêu cầu vào vẫn dùng được.
+    /// Cấp thẳng có thời hạn; yêu cầu vào vẫn dùng được.
     Standing,
 }
 

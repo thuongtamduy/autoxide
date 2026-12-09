@@ -1,5 +1,4 @@
-//! Per-API-key rate limit counting SHARED across all servers, through the `kernel_throttle` table (step 40
-//! P6).
+//! Per-API-key rate limit counting SHARED across all servers, through the `kernel_throttle` table.
 //!
 //! Enabled with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`. To avoid adding a write for every request,
 //! counting is **in batches**: each process takes a batch of `k = max(1, burst / 4)` units for a key with

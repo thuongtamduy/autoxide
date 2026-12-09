@@ -118,7 +118,7 @@ async fn thanh_vien_do_token_quyen_thap_dua_vao_cho_duyet() {
             assert!(!is_admin(&services, &x).await);
         }
 
-        // Người quyền thấp không duyệt được (thiếu `auth.read_personal` — người duyệt bảo lãnh email, bước 54 P8 — và
+        // Người quyền thấp không duyệt được (thiếu `auth.read_personal` — người duyệt bảo lãnh email — và
         // không cấp được `admin`); người lạ / nhóm lạ: 404.
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
         let (status, _, refused) = call(&app, "POST", &approve, Some(&low), Some(approval(&services, &approve).await)).await;

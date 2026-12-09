@@ -393,7 +393,7 @@ impl<C: crate::db::Executor + ?Sized> PurgeTarget for C {
 }
 
 // Đường cũ (module chưa chuyển sang `sweep_all_tenants`, vd `auth`): xoá thẳng trên kết nối ghi, mỗi lô tự commit. Gỡ
-// ở G20 C cùng `JobContext.database` công khai.
+// cùng `JobContext.database` công khai.
 impl purge_target::Sealed for Database {}
 
 impl PurgeTarget for Database {

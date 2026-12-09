@@ -14,7 +14,7 @@ use crate::tenancy::{TenantContext, TenantHint};
 #[async_trait::async_trait]
 pub trait Authenticator: Send + Sync {
     /// `authorization` is the whole header value (`None` when absent); `hint` is the tenant the request
-    /// targets (domain, `Autoxide-Tenant` header) — credentials issued before step 33 do not carry a tenant,
+    /// targets (domain, `Autoxide-Tenant` header) — credentials issued before tenancy existed do not carry a tenant,
     /// and the authenticator uses it to know which database to look in. The returned error is usually 401
     /// (missing, wrong, expired) or 403 (account locked).
     async fn authenticate(

@@ -366,9 +366,9 @@ pub struct HttpConfig {
     pub metrics: bool,
     /// Dedicated port for `/metrics`; `None`: served on the API port.
     pub metrics_address: Option<SocketAddr>,
-    /// Compresses text responses (gzip, brotli) - step 39.
+    /// Compresses text responses (gzip, brotli).
     pub compression: bool,
-    /// `s-maxage` for public reads - step 39.
+    /// `s-maxage` for public reads.
     pub public_cache_seconds: u32,
     pub rate_limit: RateLimit,
     /// Number of trusted proxies in front of the API (reads the address that many positions from the end of

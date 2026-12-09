@@ -145,7 +145,7 @@ impl<'a> TestAppBuilder<'a> {
     }
 
     /// Adds tenant `slug` as a child of tenant `parent` (declared before it, or `default`) — the tenant tree
-    /// of step 34; `dedicated`: on its own database like [`tenant_dedicated`](Self::tenant_dedicated).
+    /// of the organization tree; `dedicated`: on its own database like [`tenant_dedicated`](Self::tenant_dedicated).
     /// Turns on multi-tenant mode.
     pub fn child_tenant(mut self, slug: &str, parent: &str, dedicated: bool) -> Self {
         self.multi = true;

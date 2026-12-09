@@ -190,7 +190,7 @@ async fn pending_members(
         if !crate::role::grantable(&transaction, tenant, authority, pair, true).await? {
             continue;
         }
-        // Dòng cũ (trước bước 34) để `org_id` NULL nghĩa là nút gốc.
+        // `org_id` NULL nghĩa là nút gốc.
         let at_node = if rule.org_id == root {
             Cond::any()
                 .with(UserRoleRow::ORG_ID.eq(Some(rule.org_id)))

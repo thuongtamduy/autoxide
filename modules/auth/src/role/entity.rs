@@ -33,7 +33,7 @@ pub(crate) struct RolePermissionRow {
     pub permission: String,
     /// Độ sâu: `own`, `unit`, `subtree`, `tenant`.
     pub scope: String,
-    /// `allow` (cấp) hay `deny` (cấm, bước 54: thắng mọi `allow`; độ sâu luôn `tenant`).
+    /// `allow` (cấp) hay `deny` (cấm: thắng mọi `allow`; độ sâu luôn `tenant`).
     pub effect: String,
 }
 

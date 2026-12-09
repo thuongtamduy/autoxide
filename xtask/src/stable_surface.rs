@@ -7,7 +7,7 @@
 //! - Chữ ký (kiểu thư viện bọc, kiểu thử nghiệm) chỉ kiểm cho mục thuộc danh sách: [`Surface::covered_ids`].
 //! - Luật `stable-surface` ([`check`]): mọi **đường công khai** của bản dựng mặc định (kể cả đường do `pub use`) phải
 //!   nằm trong danh sách, nếu không là vi phạm — bề mặt không âm thầm phình lại khi ai đó thêm `pub`. Mục `pub` cũ
-//!   chưa gỡ nằm ở `xtask/stable-surface-baseline.txt` (theo số mục mỗi file, chỉ giảm) cho tới khi các cụm B–F của G18
+//!   chưa gỡ nằm ở `xtask/stable-surface-baseline.txt` (theo số mục mỗi file, chỉ giảm) cho tới khi
 //!   đưa chúng sang `unstable::` / `host::` / `pub(crate)`. Luật `stable-surface-list`: dòng của danh sách không khớp
 //!   đường nào (gõ sai, hay mục ổn định đã bị xoá / đổi tên) cũng là vi phạm.
 //!

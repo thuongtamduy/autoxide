@@ -1,7 +1,7 @@
 //! Assembling the whole HTTP application: the modules' routes, every shared layer, the kernel's own endpoints.
 //! Experimental tier (`autoxide_kernel::unstable::http`): the test kit and the binary build the app with it.
 
-// Chuyển từ `http/mod.rs` (G18 cụm E): phần dựng app không thuộc hợp đồng ổn định; module chỉ khai route.
+// Tách khỏi `http/mod.rs`: phần dựng app không thuộc hợp đồng ổn định; module chỉ khai route.
 
 use std::sync::Arc;
 

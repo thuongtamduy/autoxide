@@ -1,4 +1,4 @@
-//! Module `address` (bước 34 mục 5–6): danh mục đơn vị hành chính dùng chung mọi
+//! Module `address`: danh mục đơn vị hành chính dùng chung mọi
 //! khách (Việt Nam sau sáp nhập 2025: tỉnh → xã / phường / đặc khu, không cấp huyện), nhập từ
 //! nguồn chính thức bằng lệnh `autoxide task address.import`, tra công khai qua REST / MCP, và
 //! kiểm địa chỉ cho module khác qua [`api::AdministrativeUnits`].

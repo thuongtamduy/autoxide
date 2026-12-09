@@ -1,7 +1,5 @@
 //! Database access: read / write connections, migrations, pagination, row locks, references, versions
 //! (ETag), accent-insensitive search, data transfer.
-//!
-//! Step 33+ adds `tenancy` here; step 36 adds `numbering` (gap-free sequential numbering).
 
 // Hạng nội bộ: công khai chỉ khi bật feature `host` (xem `lib.rs`, `host.rs`).
 #[cfg_attr(not(feature = "host"), allow(unreachable_pub, dead_code))]

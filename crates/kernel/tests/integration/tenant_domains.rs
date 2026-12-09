@@ -567,7 +567,7 @@ impl OrgNodes for Orgs {
     }
 }
 
-/// Module thử công bố cây tổ chức giả, như module `organizations` của bước 34 sẽ làm.
+/// Module thử công bố cây tổ chức giả, như module `organizations` làm.
 struct OrgsModule(Vec<(&'static str, Uuid)>);
 
 impl Module for OrgsModule {

@@ -202,9 +202,9 @@ trong phút đầu (bộ nhớ đệm, pool ấm lên) rồi gần như phẳng 
 SQLite, +0,4% PostgreSQL); số kết nối PostgreSQL giữ nguyên 21 suốt bài. Máy chủ vẫn sẵn
 sàng sau tải.
 
-## Mốc trước bước 33 (đa khách) — 15/11/2026
+## Trước khi thêm đa khách — 15/11/2026
 
-Đo trên `main` ngay trước phần A của bước 33 (commit `b5435c7`), để so sau khi thêm ngữ cảnh khách vào mọi
+Đo trên `main` ngay trước khi thêm đa khách (commit `b5435c7`), để so sau khi thêm ngữ cảnh khách vào mọi
 truy vấn (mục C4). Cùng máy 4 CPU, máy tạo tải chạy chung, 6 giây mỗi bài
 (`LOADTEST_DURATION=6s scripts/loadtest.sh`). Số 429 của bài đăng nhập là login throttling làm đúng việc.
 
@@ -274,7 +274,7 @@ Dòng ERROR trong log máy chủ: 0
 Máy chủ vẫn sẵn sàng sau tải.
 Dòng ERROR trong log máy chủ: 0
 
-## Sau bước 33 (đa khách) — 16/11/2026
+## Sau khi thêm đa khách — 16/11/2026
 
 Đo lại để so với mốc ở trên (mục C4). Máy khác mốc cũ nên **đo lại cả bản trước** trên cùng máy: bản
 `b5435c7` (trước phần A) và bản sau phần C kèm index `(tenant_id, id)`, cùng máy 4 CPU, máy tạo tải chạy chung,
@@ -332,11 +332,11 @@ Dòng ERROR trong log máy chủ: 0
   index cho 20 bảng có danh sách như vậy.
 - `GET /auth/me`, `auth.whoami` và `GET /auth/users` chậm 35–46%: các endpoint này giờ trả thêm `has_password`,
   `mfa_enabled`, `pending_email`, `last_sign_in_at` (đề bài giao diện, không phải đa khách) — thêm 2–3 câu SQL mỗi
-  request (đếm bằng `log_statement` của Postgres: 3 → 6 câu cho một `GET /auth/me`). Ghi thành việc ở bước 39.
+  request (đếm bằng `log_statement` của Postgres: 3 → 6 câu cho một `GET /auth/me`). Ghi thành việc cần sửa.
 - `POST /auth/login` ở bài đo này gần như toàn 429 (login throttling làm đúng việc). Trên Postgres lượt bị chặn chậm đi
   nhiều (8500 → 232 request/s): bộ đếm lượt thử giờ cập nhật cùng một dòng bằng nhiều câu `UPDATE` nối tiếp, 16 kết
   nối dồn vào một email thì xếp hàng trên khoá dòng. Chỉ ảnh hưởng lúc có người dò mật khẩu dồn dập một tài khoản;
-  ghi thành việc ở bước 39.
+  ghi thành việc cần sửa.
 
 ### Chế độ nhiều khách: 100 khách chung + 10 khách SQLite riêng
 
@@ -367,13 +367,13 @@ một khách, chọn khách bằng credential; database chính có 111 khách.
 
 Khách riêng (database SQLite của riêng nó) chạy ngang khách chung; máy chủ không lỗi dòng nào trong cả hai lượt.
 
-## Sau bước 34 (tổ chức, danh tính) — 16/11/2026
+## Sau khi thêm cây tổ chức, danh tính — 16/11/2026
 
-So bản `15a6de4` (đóng bước 33) với bản cuối bước 34, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ
+So bản `15a6de4` (xong đa khách) với bản xong cây tổ chức, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ
 `single`, 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị (dao động ±20%). `scripts/loadtest.sh` với
 `LOADTEST_BINARY`, `LOADTEST_RAMP=64`.
 
-| Bài đo | Kết nối | Trước bước 34 (req/s) | Sau bước 34 (req/s) | Đổi | p50 trước → sau (ms) |
+| Bài đo | Kết nối | Trước (req/s) | Sau (req/s) | Đổi | p50 trước → sau (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | GET /health/ready | 64 | 22486 | 22766 | +1% | 3.13 → 3.08 |
 | GET /auth/me (access token) | 64 | 4269 | 3200 | -25% | 14.61 → 19.34 |
@@ -390,11 +390,11 @@ So bản `15a6de4` (đóng bước 33) với bản cuối bước 34, cùng máy
 
 `GET /auth/me` (và `auth.whoami`, bài "đọc") thêm một câu: role bắt buộc MFA chưa bật — lần đo đầu là -35%
 vì `GET /me` còn đọc lại dòng người dùng và kiểm MFA bằng hai câu; gộp lại còn -25%. Phần còn lại thuộc mục
-"Rút số câu SQL của `GET /auth/me`" của bước 39. Đường ghi, file, audit trong khoảng dao động.
+"Rút số câu SQL của `GET /auth/me`". Đường ghi, file, audit trong khoảng dao động.
 
 ## Rút số câu SQL của đường đã đăng nhập — 16/11/2026
 
-So bản `e5576e0` (cuối bước 34) với bản sửa, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ `single`,
+So bản `e5576e0` (xong cây tổ chức) với bản sửa, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ `single`,
 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị. `scripts/loadtest.sh` với `LOADTEST_BINARY`, `LOADTEST_RAMP=64`.
 Hôm đo máy ồn hơn các lần trước (bản cũ `GET /auth/me` 2048–2972 req/s, lần trước 3200): so tương đối giữa hai bản
 cùng lúc, không so với bảng cũ.
@@ -414,12 +414,12 @@ cùng lúc, không so với bảng cũ.
 | đọc | 64 | 2249 | 4672 | +108% | 28.20 → 13.59 |
 | ghi | 64 | 1129 | 1138 | +1% | 55.37 → 55.79 |
 
-`GET /auth/me` bằng access token: 7 → 3 câu SQL (xác thực 2 → 1, thân 5 → 2), về lại mức trước bước 33 (5315–5724
+`GET /auth/me` bằng access token: 7 → 3 câu SQL (xác thực 2 → 1, thân 5 → 2), về lại mức trước đa khách (5315–5724
 req/s ở hai lần đo mốc). Mọi request đã đăng nhập bớt một câu (file, audit +10–25%); đường ghi và đăng nhập không đổi.
 
-## Sau bước 35 (gói, chặn theo gói, hạn mức) — 16/11/2026
+## Sau khi thêm gói, chặn theo gói, hạn mức — 16/11/2026
 
-So bản `4344086` (trước bước 35) với bản `ed1a700` (bước 35 phần A–F), cùng máy 4 CPU, máy tạo tải chạy chung, SQLite,
+So bản `4344086` (trước) với bản `ed1a700` (sau), cùng máy 4 CPU, máy tạo tải chạy chung, SQLite,
 chế độ `multi` (`LOADTEST_TENANCY=multi LOADTEST_TENANTS=20 LOADTEST_DEDICATED=2 LOADTEST_PLAN=1`), 6 giây mỗi bài, mỗi
 bản 3 lần xen kẽ, lấy trung vị. Bản mới: khách s1 có thuê bao gói bật mọi module (không giới hạn), s2 không có thuê
 bao (không có gói mặc định); bản cũ không có module `plans` nên hai khách giống nhau — so cùng đường đi.
@@ -747,7 +747,7 @@ archive nextest); `rust-cache` luôn bật, cache ấm; chạy bằng `workflow_
 
 ## Khung website `GET /api/v1/content/public/site` — 22/11/2026
 
-Bước 67: website có 50 bản chủ đề đang bật, đầu trang và chân trang đã đăng; đo trong
+Website có 50 bản chủ đề đang bật, đầu trang và chân trang đã đăng; đo trong
 test `public_site_p99_nong_va_nguoi` (router thật, bản debug, máy phát triển, 100 lượt). "Nguội": lần đọc đầu sau
 khi sửa theme (cache bị xoá); "nóng": lần đọc ngay sau đó (không câu truy vấn nào của `content`).
 

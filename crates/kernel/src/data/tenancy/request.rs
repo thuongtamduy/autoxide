@@ -229,7 +229,7 @@ async fn check(
         if target.id() == principal.tenant_id() {
             return Ok(principal);
         }
-        // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ — bước 34).
+        // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ).
         if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(
                 user_id = %principal.user_id(),

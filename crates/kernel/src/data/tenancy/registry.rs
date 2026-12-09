@@ -2,7 +2,7 @@
 //! and the other placements, opened lazily, at most `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pools at once.
 //!
 //! - `single` mode: everything is the default tenant on the control database; no extra queries, so the hot
-//!   path is as before step 33.
+//!   path is as in a single-tenant install.
 //! - `multi` mode: looks up a tenant by ID / slug / domain through control-plane tables, keeping results in a
 //!   cache with a TTL (`AUTOXIDE_TENANCY_CACHE_SECONDS`); when a tenant is edited on this server,
 //!   [`DatabaseRegistry::invalidate`] runs at once, and other servers see it after at most the TTL.

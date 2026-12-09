@@ -17,7 +17,7 @@
 
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{provider, push, sms};
-// Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng (cụm F của G18).
+// Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
 pub use crate::contracts::{accounts, mail, resource, storage};
 pub use crate::data::{search, upload};
 pub use crate::ops::{doctor, task};

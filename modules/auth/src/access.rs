@@ -7,7 +7,7 @@
 //! - **access token** của phiên đăng nhập: quyền = permission các role của người dùng.
 //!
 //! **Khách lấy từ chính credential:** access token mang claim `tid`, API key mang
-//! ID khách trong chuỗi (`axk1_<ID khách>_…`); credential cấp trước bước 33 (không mang khách)
+//! ID khách trong chuỗi (`axk1_<ID khách>_…`); credential cấp trước khi có đa khách (không mang khách)
 //! thuộc khách mặc định. Bộ xác thực tìm khách đó qua sổ database rồi mới tra người dùng / bản băm
 //! của key ở database của khách — không cần header `Autoxide-Tenant` hay tên miền. Kernel so khách
 //! của credential với header / tên miền của request (`tenant_mismatch`, nhân sự nền tảng).

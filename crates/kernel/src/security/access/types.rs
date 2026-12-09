@@ -154,7 +154,7 @@ pub enum ActorKind {
 }
 
 impl ActorKind {
-    /// Value of the `actor_kind` column of events / audit. `Human` is `user` (the value that existed before step 51).
+    /// Value of the `actor_kind` column of events / audit. `Human` is `user` (the original value).
     pub const fn as_str(self) -> &'static str {
         match self {
             ActorKind::Human => "user",

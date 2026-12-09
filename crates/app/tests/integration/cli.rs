@@ -199,7 +199,7 @@ fn migrate_down_module_khong_ton_tai_thoat_ma_1() {
     let directory = WorkDir::new("migrate-unknown");
 
     // Không đặt `AUTOXIDE_MODULES`: module chính thức chạy; module thử nghiệm đang tắt vẫn có
-    // migration ("nghỉ", bước 70 P9 — `migrate down` gỡ được bảng của nó mà không phải bật lại).
+    // migration ("nghỉ" — `migrate down` gỡ được bảng của nó mà không phải bật lại).
     let output = autoxide(directory.path(), &["migrate", "down", "nope"], &[]);
 
     assert_eq!(output.status.code(), Some(1));

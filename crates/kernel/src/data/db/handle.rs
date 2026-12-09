@@ -280,7 +280,7 @@ enum Inner<'a> {
 }
 
 impl<'a> Connection<'a> {
-    // Kết nối thô của chính kernel, không gắn khách (như `Raw`): cho đường cũ còn nhận `&Database` (gỡ ở G20 C).
+    // Kết nối thô của chính kernel, không gắn khách (như `Raw`): cho đường cũ còn nhận `&Database`.
     pub(crate) fn legacy(connection: &'a DatabaseConnection) -> Self {
         Connection(Inner::Legacy(connection), None, false)
     }

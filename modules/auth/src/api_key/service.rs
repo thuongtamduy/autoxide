@@ -29,10 +29,10 @@ use uuid::fmt::Simple;
 ///
 /// Dạng key: `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
 /// được theo độ dài cố định để chọn database TRƯỚC khi tra bản băm (phần ngẫu nhiên là base64url,
-/// có thể chứa `_`, nên không tách theo `_`). Key cấp trước bước 33 có dạng `axk_<phần ngẫu nhiên>`
+/// có thể chứa `_`, nên không tách theo `_`). Key cấp trước khi có đa khách có dạng `axk_<phần ngẫu nhiên>`
 /// ([`LEGACY_API_KEY_PREFIX`]) và thuộc khách mặc định.
 pub(crate) const API_KEY_PREFIX: &str = "axk1_";
-/// Tiền tố của key cấp trước bước 33 (không mang khách).
+/// Tiền tố của key cấp trước khi có đa khách (không mang khách).
 pub(crate) const LEGACY_API_KEY_PREFIX: &str = "axk_";
 
 /// Số byte ngẫu nhiên của một key: 256 bit.

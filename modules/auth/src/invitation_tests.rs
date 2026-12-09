@@ -409,7 +409,7 @@ async fn nhan_loi_moi_kiem_lai_quyen_nguoi_moi() {
     .unwrap();
 }
 
-/// Bước 54 P8 (rủi ro còn lại): email người được mời là dữ liệu cá nhân — người quản lý lời mời thiếu
+/// Email người được mời là dữ liệu cá nhân — người quản lý lời mời thiếu
 /// `auth.read_personal` thấy bản che (danh sách, thu hồi); tài khoản tạo từ lời mời không đặt tên hiển thị (không che)
 /// bằng email đầy đủ.
 #[tokio::test]

@@ -53,7 +53,7 @@ pub(crate) struct SupportGrantRow {
     /// Khách tự thu hồi.
     pub revoked_by_tenant: bool,
     pub created_at: Timestamp,
-    /// `read` (chỉ permission `risk = read`) hay `write` (đủ quyền của role) — bước 54 P12.
+    /// `read` (chỉ permission `risk = read`) hay `write` (đủ quyền của role).
     pub scope: String,
     /// Yêu cầu vào đã được khách duyệt sinh ra lần cấp này; `None`: cấp thẳng.
     pub request_id: Option<Uuid>,

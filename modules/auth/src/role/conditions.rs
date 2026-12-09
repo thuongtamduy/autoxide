@@ -308,7 +308,7 @@ pub(crate) fn self_loosens(
     })
 }
 
-/// Người `user_id` có membership giới hạn (điều kiện, role đủ điều kiện — bước 54) VÀ đang giữ role `role_id`: người
+/// Người `user_id` có membership giới hạn (điều kiện, role đủ điều kiện) VÀ đang giữ role `role_id`: người
 /// đó không sửa role này — nới nó là giữ lại quyền của lần kích hoạt có hạn sau khi hết hạn, hay ra ngoài điều kiện.
 pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
     connection: &H,

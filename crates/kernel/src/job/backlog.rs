@@ -29,7 +29,7 @@ pub(crate) const OTHER_DATABASE: &str = "other";
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BacklogSnapshot {
-    /// Database (placement) name: `main`, or a step 33 placement name.
+    /// Database (placement) name: `main`, or a placement name.
     pub database: String,
     pub modules: Vec<ModuleBacklog>,
     pub pools: Vec<PoolUsage>,

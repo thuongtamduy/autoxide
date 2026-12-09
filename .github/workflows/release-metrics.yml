@@ -62,7 +62,7 @@ jobs:
         run: |
           scripts/release-time-to-first-request.sh "$VERSION" "$GH_REPO" > first-request.json || : > first-request.json
           cat first-request.json
-      # Bộ eval agent của G4: file kết quả `docs/quality/agent-eval.json` (định dạng agent-eval.schema.json) nếu bản này có.
+      # Bộ eval agent: file kết quả `docs/quality/agent-eval.json` (định dạng agent-eval.schema.json) nếu bản này có.
       - name: Table
         id: table
         continue-on-error: true

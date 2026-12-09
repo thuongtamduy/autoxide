@@ -42,7 +42,7 @@ pub(crate) mod share;
 pub(crate) mod step_up;
 mod types;
 
-// Phần ngoài tập ổn định (G18 cụm E): trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
+// Phần ngoài tập ổn định: trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
 // `autoxide_kernel::unstable::access::…` (feature `unstable`). Tắt feature thì phần chỉ module dùng thành "không ai
 // gọi": `allow` là vì thế, không phải mã chết.
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
@@ -121,7 +121,7 @@ enum Grants {
     Only(Arc<BTreeMap<String, Vec<Grant>>>),
 }
 
-/// Snapshot of a [`Principal`] to write into a job's payload (step 51 P15–P16): the job runs later, with no
+/// Snapshot of a [`Principal`] to write into a job's payload: the job runs later, with no
 /// request, but must check permissions exactly as the person who requested it — the same grants at the same
 /// nodes, the same API key fence. If permissions are revoked after the job is enqueued, the job still runs
 /// with the permissions at request time (like every job queue): jobs are short and audited.

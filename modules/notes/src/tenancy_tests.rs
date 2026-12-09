@@ -128,7 +128,7 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
     .unwrap();
 }
 
-/// Bản cài cũ (ghi chú trước bước 33) nâng cấp: ghi chú thuộc khách mặc định, đọc lại được.
+/// Bản cài cũ (ghi chú trước khi có đa khách) nâng cấp: ghi chú thuộc khách mặc định, đọc lại được.
 #[tokio::test]
 async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
     TestDatabase::run(async |test| {
@@ -139,7 +139,7 @@ async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
             .await
             .unwrap();
         let migrator: Migrator = app.modules().migrator().unwrap();
-        // Về schema trước bước 33 (bỏ `k0003_trace_context`, `k0002_sync_changes`, `k0001_event_access`,
+        // Về schema trước khi có đa khách (bỏ `k0003_trace_context`, `k0002_sync_changes`, `k0001_event_access`,
         // `m0006_org` và `m0005_tenancy`), ghi một ghi chú kiểu cũ, rồi nâng lại.
         migrator.down(app.database(), "notes", 5).await.unwrap();
         let database = app.database();

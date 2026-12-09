@@ -1,5 +1,5 @@
-//! Lệnh `autoxide graphql-schema`: in schema GraphQL (SDL) chiếu từ tài liệu OpenAPI của cả chương trình (bước 71
-//! G7). Giữ ở `docs/schema.graphql` (sinh bằng `cargo xtask regen`) để mọi thay đổi schema hiện ra khi xem lại.
+//! Lệnh `autoxide graphql-schema`: in schema GraphQL (SDL) chiếu từ tài liệu OpenAPI của cả chương trình.
+//! Giữ ở `docs/schema.graphql` (sinh bằng `cargo xtask regen`) để mọi thay đổi schema hiện ra khi xem lại.
 
 use std::process::ExitCode;
 

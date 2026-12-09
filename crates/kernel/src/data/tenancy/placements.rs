@@ -1,5 +1,5 @@
-//! Placement: where a tenant's data lives (spec 33 "Connection registry, jobs, events, migrations across
-//! many databases"): add (the connection URL is stored encrypted), list, check migrations
+//! Placement: where a tenant's data lives (connection registry, jobs, events, migrations across many
+//! databases): add (the connection URL is stored encrypted), list, check migrations
 //! (`schema_state`), migrate every placement.
 //!
 //! - Every database has the same schema: a placement runs exactly the migration set of the

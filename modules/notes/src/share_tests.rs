@@ -623,8 +623,8 @@ async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
     .unwrap();
 }
 
-/// Chia sẻ trao permission nhạy cảm (`destructive` / `money` / khách đánh dấu) đòi người chia vừa xác nhận lại (step-up,
-/// bước 54 P5): phiên cũ ở khách đánh dấu `notes.read` không chia `viewer` được, dù quản lý được chia sẻ của ghi chú.
+/// Chia sẻ trao permission nhạy cảm (`destructive` / `money` / khách đánh dấu) đòi người chia vừa xác nhận lại (step-up):
+/// phiên cũ ở khách đánh dấu `notes.read` không chia `viewer` được, dù quản lý được chia sẻ của ghi chú.
 #[tokio::test]
 async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
     TestDatabase::run(async |test| {

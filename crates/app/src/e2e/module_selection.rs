@@ -1,4 +1,4 @@
-//! Bật / tắt module bằng `AUTOXIDE_MODULES` (bước 70 P1 và P3), trên chương trình thật và cả hai
+//! Bật / tắt module bằng `AUTOXIDE_MODULES`, trên chương trình thật và cả hai
 //! database: tập tối thiểu chạy được; mỗi module khởi động được với đúng những module nó khai là
 //! cần; database còn bảng của module đang tắt vẫn khởi động và dữ liệu còn nguyên.
 //!
@@ -493,7 +493,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan_nhu_khi_bat() {
     .unwrap();
 }
 
-/// Ca nâng cấp của bước 71 G1: một module từng là module chính thức, bản mới đổi nó sang thử nghiệm nên không bật mặc
+/// Ca nâng cấp: một module từng là module chính thức, bản mới đổi nó sang thử nghiệm nên không bật mặc
 /// định (ở đây: `notes` — [`old_program`] rồi [`program`]). Database có ghi chú, người cài không đặt
 /// `AUTOXIDE_MODULES`: `serve` và `doctor` báo LỖI kèm đúng dòng cần thêm, không tắt trong im lặng; thêm đúng dòng đó
 /// thì ghi chú còn nguyên.

@@ -66,7 +66,7 @@ def upgrade(repo: str, sha: str):
     jobs = gh_json("run", "view", str(done[0]["databaseId"]), "--repo", repo, "--json", "jobs")["jobs"]
     ups = [job for job in jobs if job["name"].lower().startswith("upgrade")]
     if not ups:
-        return "chờ G3 (không thấy job `upgrade`)", None
+        return "chưa có (không thấy job `upgrade`)", None
     passed = sum(1 for job in ups if job["conclusion"] == "success")
     failed = sum(1 for job in ups if job["conclusion"] == "failure")
     # Job bị bỏ qua (PR không chạm dữ liệu đã lưu), bị huỷ hay chưa có kết luận không phải một lần chạy xong: "chưa đo",
@@ -78,7 +78,7 @@ def upgrade(repo: str, sha: str):
 
 def agent_eval(path: str | None):
     if not path or not Path(path).exists():
-        return "chờ G4 (chưa có file kết quả eval)", None
+        return "chưa có (chưa có file kết quả eval)", None
     data = json.loads(Path(path).read_text())
     # Định dạng: docs/quality/agent-eval.schema.json. Thiếu trường bắt buộc là lỗi (không đoán).
     for key in ("model", "date", "tasks", "passed", "failed"):

@@ -554,7 +554,7 @@ async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
     .unwrap();
 }
 
-/// Lần kích hoạt không sống lâu hơn thứ cho phép nó (rủi ro 2a của bước 54): gỡ membership đủ điều kiện thì lần đang
+/// Lần kích hoạt không sống lâu hơn thứ cho phép nó: gỡ membership đủ điều kiện thì lần đang
 /// chạy kết thúc (`ended`) và thêm lại membership không làm nó sống lại; bỏ luật kích hoạt của role cũng vậy; huỷ lần
 /// đang chờ duyệt thì yêu cầu duyệt của kernel không còn duyệt được.
 #[tokio::test]
@@ -647,7 +647,7 @@ async fn ket_thuc_kich_hoat_khi_go_membership_bo_luat_hay_huy() {
     .unwrap();
 }
 
-/// Kích hoạt và bỏ luật kích hoạt chạy cùng lúc (kiểm độc lập bước 54): luật đọc lại trong transaction có khoá, nên
+/// Kích hoạt và bỏ luật kích hoạt chạy cùng lúc: luật đọc lại trong transaction có khoá, nên
 /// sau cả hai không bao giờ còn lần kích hoạt sống — hoặc kích hoạt bị từ chối, hoặc lệnh bỏ luật kết thúc nó.
 #[tokio::test]
 async fn kich_hoat_va_bo_luat_dong_thoi_khong_de_lai_lan_song() {
@@ -689,7 +689,7 @@ async fn kich_hoat_va_bo_luat_dong_thoi_khong_de_lai_lan_song() {
     .unwrap();
 }
 
-/// Xoá tài khoản đang chờ duyệt kích hoạt role (kiểm độc lập bước 54): lần kích hoạt kết thúc cùng tài khoản, yêu cầu
+/// Xoá tài khoản đang chờ duyệt kích hoạt role: lần kích hoạt kết thúc cùng tài khoản, yêu cầu
 /// duyệt của kernel không còn duyệt được.
 #[tokio::test]
 async fn xoa_tai_khoan_rut_yeu_cau_kich_hoat_dang_cho() {

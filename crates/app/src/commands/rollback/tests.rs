@@ -129,7 +129,7 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
             dry.output
         );
         // `kind` chỉ có giá trị mặc định (`placements`), hai cột phiên bản toàn NULL, bảng mới của các migration
-        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng) — trừ đúng phần G16: chữ ký
+        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng) — trừ đúng phần khoá dữ liệu: chữ ký
         // đầu chuỗi audit và khoá chuỗi (`u0001` ký đầu chuỗi của khách mặc định lúc migrate). Mất chúng là mất khả năng
         // kiểm chuỗi, nên lùi thật đòi `--accept-data-loss`.
         let keyed_chain = [

@@ -1,5 +1,5 @@
-//! Uỷ quyền vào sandbox: nhân viên của khách gốc vào sandbox bằng đường uỷ quyền của
-//! bước 34 (header `Autoxide-Tenant`), không có tài khoản riêng trong sandbox.
+//! Uỷ quyền vào sandbox: nhân viên của khách gốc vào sandbox bằng đường uỷ quyền
+//! (header `Autoxide-Tenant`), không có tài khoản riêng trong sandbox.
 //!
 //! Nghe event của kernel ghi ở khách gốc:
 //! - `kernel.sandbox_created` → một dòng `auth_delegation` (khách gốc → sandbox) cho role đã chọn

@@ -106,7 +106,7 @@ async fn totp_luu_ma_hoa_va_ma_cu_doc_duoc() {
         let ada =
             services.users.create(&tenant, Actor::system(), new_user("ada@example.com", PASSWORD));
         let ada = ada.await.unwrap();
-        // Như bản trước bước 33: secret base32 lưu nguyên văn, đã xác nhận.
+        // Như bản một khách cũ: secret base32 lưu nguyên văn, đã xác nhận.
         let plain = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
         let now = Timestamp::now();
         let row = crate::mfa::entity::TotpRow {
@@ -439,7 +439,7 @@ async fn api_key_dinh_tuyen_dung_database() {
             assert_eq!(body["code"], "auth.invalid_api_key");
         }
 
-        // Key cấp trước bước 33: `axk_<ngẫu nhiên>`, bản băm của cả chuỗi, ở khách mặc định.
+        // Key cấp trước khi có đa khách: `axk_<ngẫu nhiên>`, bản băm của cả chuỗi, ở khách mặc định.
         let default = app.default_tenant();
         let user =
             services.users.create(&default, Actor::system(), new_user("old@example.com", PASSWORD));

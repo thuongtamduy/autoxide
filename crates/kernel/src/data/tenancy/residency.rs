@@ -204,7 +204,7 @@ impl Placements {
 // --- Migration ------------------------------------------------------------------------------
 
 /// `kernel_placements.country_code`, `kernel_tenants.data_residency` (TEXT NULL). Does not edit the migration
-/// of step 33.
+/// that created those tables.
 pub(crate) struct AddDataResidency;
 
 impl crate::migration::Migration for AddDataResidency {

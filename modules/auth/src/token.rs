@@ -384,7 +384,7 @@ mod tests {
         );
     }
 
-    /// Ký `claims` (JSON) bằng `key` như bản trước bước 33 (khoá cấu hình, không theo khách).
+    /// Ký `claims` (JSON) bằng `key` như bản một khách cũ (khoá cấu hình, không theo khách).
     fn sign_with(key: &[u8], claims: &str) -> String {
         let payload = URL_SAFE_NO_PAD.encode(claims.as_bytes());
         let signing_input = format!("{HEADER}.{payload}");

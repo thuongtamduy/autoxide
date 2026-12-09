@@ -210,8 +210,8 @@ cả năm đều đã đo và đạt (chủ dự án duyệt lúc chốt).
 | ------ | ---------- | ---------- | -------- |
 | Tải về → request đầu tiên | dưới 5 phút | `scripts/release-time-to-first-request.sh`: máy sạch làm đúng Quickstart của README (tải `compose.quickstart.yml` của tag, tạo `.env`, `docker compose up`, đọc mật khẩu admin, đăng nhập, `GET /auth/me`), tính giây | Có. Chỉ là **phần máy** (tải image, khởi động, một request): thời gian người đọc tài liệu không nằm ở đây |
 | Người mới xong module đầu tiên | dưới 30 phút | Hai số **riêng, không gộp** (bên dưới): người thật có bấm giờ; agent context sạch | Một phần: bảng đọc `docs/quality/first-module-timing.json`; việc đo thì làm tay mỗi bản |
-| Nâng cấp trong CI | 100% thành công | Job `upgrade` của `ci.yml` trên đúng commit phát hành (ma trận nhiều khách, bản cũ nhất, rollback do G3 dựng): báo cáo chỉ **đọc** kết quả, không dựng job riêng | Có |
-| Agent thật xong việc mẫu | trên 90% | Bộ eval agent của G4: báo cáo chỉ đọc file kết quả của một lần chạy (`docs/quality/agent-eval.json` tại commit phát hành, định dạng `docs/quality/agent-eval.schema.json`: model, ngày, số việc, số xong, chi phí, danh sách việc fail); chưa có thì "chờ G4" | Có, khi G4 xuất file |
+| Nâng cấp trong CI | 100% thành công | Job `upgrade` của `ci.yml` trên đúng commit phát hành (ma trận nhiều khách, bản cũ nhất, rollback): báo cáo chỉ **đọc** kết quả, không dựng job riêng | Có |
+| Agent thật xong việc mẫu | trên 90% | Bộ eval agent: báo cáo chỉ đọc file kết quả của một lần chạy (`docs/quality/agent-eval.json` tại commit phát hành, định dạng `docs/quality/agent-eval.schema.json`: model, ngày, số việc, số xong, chi phí, danh sách việc fail); chưa có thì "chưa có" | Có, khi có file kết quả |
 | p95 đường nóng không tệ đi | không vượt số gốc × 1.5 + 2 ms | Lần chạy gần nhất của `load.yml` trên `main` (đo tải hằng tuần, số gốc ở `docs/quality/load-baseline.json`) | Có |
 
 ### Đo "người mới xong module đầu tiên" cho trung thực
@@ -273,10 +273,10 @@ hay nâng cấp hỏng trên SQLite hoặc PostgreSQL; máy chủ không khởi 
 2. Gate đầy đủ (`./gate.sh`, SQLite và PostgreSQL) xanh trên commit sẽ phát hành, và CI trên `main` của commit đó xanh
    — kể cả test nâng cấp từ bản thử trước (job `upgrade`). Đã chạy `cargo xtask upgrade-test --from <tag 0.x cuối>`
    trên cả hai database: người dùng `0.x` nâng thẳng lên bản chính thức được.
-3. Độ phủ end-to-end đạt mục tiêu của P11 bước 70: mọi endpoint trong `docs/openapi.json` và mọi tool trong
+3. Độ phủ end-to-end đạt mục tiêu: mọi endpoint trong `docs/openapi.json` và mọi tool trong
    `docs/mcp-tools.json` được gọi thành công ít nhất một lần (`cargo xtask coverage-api --run` không còn mục chưa phủ),
    trên cả hai database.
-4. Báo cáo rà soát bảo mật của P6 bước 70 đã đăng, và không còn phát hiện mức cao hay nghiêm trọng nào chưa sửa.
+4. Báo cáo rà soát bảo mật đã đăng, và không còn phát hiện mức cao hay nghiêm trọng nào chưa sửa.
 5. `cargo xtask semver` không thấy phá vỡ nào so với bản thử cuối; `cargo deny check` xanh; không có cảnh báo
    Dependabot mức cao trở lên đang mở.
 6. Chữ ký và chứng thực của bản thử cuối kiểm được bằng đúng các lệnh của [`docs/VERIFYING.md`](VERIFYING.md).

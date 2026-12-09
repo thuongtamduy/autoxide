@@ -569,8 +569,8 @@ jobs:
         if: always()
 
   upgrade:
-    # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to` (đặc tả 31
-    # B1). Ma trận nâng cấp: từ bản trước (thêm kịch bản bản cũ và mới
+    # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to`. Ma
+    # trận nâng cấp: từ bản trước (thêm kịch bản bản cũ và mới
     # chạy song song, nhiều khách có database riêng) và từ bản cũ nhất còn hỗ trợ (`OLDEST_UPGRADE_FROM`), trên cả hai
     # database. Không trong `./gate.sh`: cần tải hay build image của tag cũ.
     name: upgrade from the ${{ matrix.from }} release (${{ matrix.database }})

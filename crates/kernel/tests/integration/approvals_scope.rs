@@ -1,4 +1,4 @@
-//! Lệnh agent đã duyệt chạy trong phạm vi agent có LÚC XIN (kiểm độc lập G4): chủ key được nới quyền trong lúc chờ
+//! Lệnh agent đã duyệt chạy trong phạm vi agent có LÚC XIN: chủ key được nới quyền trong lúc chờ
 //! duyệt (một nhánh → cả khách) thì lần gửi lại với `Autoxide-Approval` vẫn chỉ với tới nhánh đã được duyệt; permission
 //! khác của lệnh giữ nguyên như hiện tại.
 

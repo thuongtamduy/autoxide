@@ -167,7 +167,7 @@ impl DelegationService {
             created_at: now,
         };
         let transaction = parent.db().begin_write().await?;
-        // Người có membership giới hạn (điều kiện, role đủ điều kiện — bước 54) không uỷ quyền role chính mình giữ:
+        // Người có membership giới hạn (điều kiện, role đủ điều kiện) không uỷ quyền role chính mình giữ:
         // uỷ quyền mở cho người giữ role đó (kể cả mình) quyền ở khách con, còn mãi sau lần kích hoạt có hạn.
         if crate::role::conditions::restricted_holder(
             &transaction,
