@@ -870,6 +870,55 @@
     index compliance_kyc_attempts_profile_idx (tenant_id, profile_id, id)
     FOREIGN KEY (profile_id) REFERENCES compliance_kyc_profiles(id) ON DELETE NO ACTION
 
+## m0029_cross_border
++ table compliance_processor_declarations
+    column tenant_id uuid_text NOT NULL
+    column key varchar(100) NOT NULL
+    column processor_name varchar(200) NOT NULL
+    column module_country varchar(2) NULL
+    column country varchar(2) NULL
+    column exemption varchar(64) NULL
+    column first_transfer_at timestamp_with_timezone_text NULL
+    column note text NULL
+    column updated_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, key)
++ table compliance_processor_sources
+    column tenant_id uuid_text NOT NULL
+    column module varchar(64) NOT NULL
+    column first_seen_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, module)
++ table compliance_processors
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column key varchar(100) NOT NULL
+    column name varchar(200) NOT NULL
+    column service varchar(16) NOT NULL
+    column data text NOT NULL
+    column subjects text NOT NULL
+    column country varchar(2) NULL
+    column first_seen_at timestamp_with_timezone_text NOT NULL
+    column changed_at timestamp_with_timezone_text NOT NULL
+    column last_seen_at timestamp_with_timezone_text NOT NULL
+    column removed_at timestamp_with_timezone_text NULL
+    column baseline boolean NOT NULL DEFAULT FALSE
+    column abroad_since timestamp_with_timezone_text NULL
+    column replaced_by varchar(100) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, key)
++ table compliance_transfer_filings
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column kind varchar(16) NOT NULL
+    column submitted_at timestamp_with_timezone_text NOT NULL
+    column reference varchar(200) NULL
+    column processor_keys text NOT NULL
+    column note text NULL
+    column recorded_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    index compliance_transfer_filings_page_idx (tenant_id, id)
+
 ## k0002_trace_context
 ~ table compliance_events
     column tenant_id uuid_text NOT NULL

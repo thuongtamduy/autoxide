@@ -13276,12 +13276,16 @@
             ]
           },
           "first_transfer_at": {
-            "description": "When the first transfer happened, as the tenant declared; the filing is due from it.",
+            "description": "When the first transfer happened, as the tenant declared; the filing is due from it or from when the register\nfirst saw the party abroad, whichever is earlier.",
             "format": "date-time",
             "type": [
               "string",
               "null"
             ]
+          },
+          "first_transfer_late": {
+            "description": "Whether the declared first transfer is later than when the register first saw the party abroad: it does not\nexplain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.",
+            "type": "boolean"
           },
           "first_transfer_unknown": {
             "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
@@ -13320,6 +13324,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "removed_at": {
+            "description": "When the modules stopped sending data to it; set only for a party that stopped after data went abroad without\na filing naming it — the duty to file stays.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "service": {
             "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
             "type": "string",
@@ -13350,6 +13362,7 @@
           "subjects",
           "abroad",
           "declaration_stale",
+          "first_transfer_late",
           "first_transfer_unknown",
           "filed"
         ],
@@ -26055,12 +26068,16 @@
                 ]
               },
               "first_transfer_at": {
-                "description": "When the first transfer happened, as the tenant declared; the filing is due from it.",
+                "description": "When the first transfer happened, as the tenant declared; the filing is due from it or from when the register\nfirst saw the party abroad, whichever is earlier.",
                 "format": "date-time",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "first_transfer_late": {
+                "description": "Whether the declared first transfer is later than when the register first saw the party abroad: it does not\nexplain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.",
+                "type": "boolean"
               },
               "first_transfer_unknown": {
                 "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
@@ -26099,6 +26116,14 @@
                 ],
                 "x-autoxide-untrusted": true
               },
+              "removed_at": {
+                "description": "When the modules stopped sending data to it; set only for a party that stopped after data went abroad without\na filing naming it — the duty to file stays.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "service": {
                 "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
                 "type": "string",
@@ -26129,6 +26154,7 @@
               "subjects",
               "abroad",
               "declaration_stale",
+              "first_transfer_late",
               "first_transfer_unknown",
               "filed"
             ],
@@ -72344,12 +72370,16 @@
                   ]
                 },
                 "first_transfer_at": {
-                  "description": "When the first transfer happened, as the tenant declared; the filing is due from it.",
+                  "description": "When the first transfer happened, as the tenant declared; the filing is due from it or from when the register\nfirst saw the party abroad, whichever is earlier.",
                   "format": "date-time",
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "first_transfer_late": {
+                  "description": "Whether the declared first transfer is later than when the register first saw the party abroad: it does not\nexplain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.",
+                  "type": "boolean"
                 },
                 "first_transfer_unknown": {
                   "description": "Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data\nmay have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record\nthe filing.",
@@ -72388,6 +72418,14 @@
                   ],
                   "x-autoxide-untrusted": true
                 },
+                "removed_at": {
+                  "description": "When the modules stopped sending data to it; set only for a party that stopped after data went abroad without\na filing naming it — the duty to file stays.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "service": {
                   "description": "`ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.",
                   "type": "string",
@@ -72418,6 +72456,7 @@
                 "subjects",
                 "abroad",
                 "declaration_stale",
+                "first_transfer_late",
                 "first_transfer_unknown",
                 "filed"
               ],

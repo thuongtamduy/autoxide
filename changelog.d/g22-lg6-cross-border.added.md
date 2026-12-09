@@ -24,3 +24,8 @@
 - Merging tenants joins their registers of processors by key (the earlier first sighting wins, declarations of the
   merged tenant are kept in the receiving tenant's note when both declared); splitting leaves the register with the
   source. When a processor first went abroad is set once and never moves.
+- A declared `first_transfer_at` later than when the snapshot first saw the processor abroad needs a `note`. It
+  does not move the due date later (`first_transfer_late`; the doctor names it).
+- A processor that stopped after going abroad stays in the register with `removed_at` until a filing names it. The
+  same recipient under a new key of the same module (same name and country) keeps the old dates.
+- A shared SMTP server whose host has no dot appears as "SMTP server".

@@ -5601,8 +5601,13 @@ class ComplianceProcessor(TypedDict):
     #: When the register first saw it (the daily snapshot); `null`: not recorded yet. Not the first transfer.
     first_seen_at: NotRequired[str | None]
 
-    #: When the first transfer happened, as the tenant declared; the filing is due from it.
+    #: When the first transfer happened, as the tenant declared; the filing is due from it or from when the register
+    #: first saw the party abroad, whichever is earlier.
     first_transfer_at: NotRequired[str | None]
+
+    #: Whether the declared first transfer is later than when the register first saw the party abroad: it does not
+    #: explain the earlier transfers, so it neither moves the due date nor clears `first_transfer_unknown`.
+    first_transfer_late: bool
 
     #: Whether the first transfer is unknown: the register saw this party at the tenant's first snapshot, so data
     #: may have been sent long before and the filing may already be overdue. Declare `first_transfer_at` or record
@@ -5622,6 +5627,10 @@ class ComplianceProcessor(TypedDict):
 
     #: What the data is sent for, as the module states it; `null`: not stated.
     purpose: NotRequired[str | None]
+
+    #: When the modules stopped sending data to it; set only for a party that stopped after data went abroad without
+    #: a filing naming it — the duty to file stays.
+    removed_at: NotRequired[str | None]
 
     #: `ai`, `mail`, `sms`, `storage`, `payment`, `shipping`, `invoicing`, `webhook`, `tracking` or `other`.
     service: str

@@ -802,11 +802,14 @@ async fn lan_chuyen_dau_khai_muon_khong_lui_han() {
         .to_rfc3339();
         // Khai lần chuyển đầu muộn hơn lúc sổ thấy: phải có ghi chú.
         let body = json!({"first_transfer_at": yesterday});
-        let (status, problem) = call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
+        let (status, problem) =
+            call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["errors"][0]["field"], "note", "{problem}");
-        let body = json!({"first_transfer_at": yesterday, "note": "We think nothing went out before."});
-        let (status, declared) = call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
+        let body =
+            json!({"first_transfer_at": yesterday, "note": "We think nothing went out before."});
+        let (status, declared) =
+            call(&app, "PUT", "/processors/vendor.ai", "admin", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{declared}");
         let found = &declared["data"];
         // Hạn vẫn tính từ mốc sớm hơn; cờ "không biết" giữ; doctor nêu.
@@ -821,7 +824,10 @@ async fn lan_chuyen_dau_khai_muon_khong_lui_han() {
             "{found}"
         );
         let finding = doctor(&app).await;
-        assert!(finding.message.contains("later than when the register first saw it abroad"), "{finding:?}");
+        assert!(
+            finding.message.contains("later than when the register first saw it abroad"),
+            "{finding:?}"
+        );
     })
     .await
     .unwrap();

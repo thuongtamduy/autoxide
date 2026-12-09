@@ -95,8 +95,10 @@ fn merged(mut kept: declaration::Model, other: &declaration::Model) -> declarati
         differences.push(format!("note: {note}"));
     }
     // Kernel chạy lại bước chép (bị ngắt sau khi commit): ghi chú đã có dòng của khách này thì thôi, không nhân đôi.
-    let prefix = format!("Merged tenant {} declared ({})", other.tenant_id.as_uuid(), other.processor_name);
-    let already = kept.note.as_deref().is_some_and(|note| note.lines().any(|line| line.starts_with(&prefix)));
+    let prefix =
+        format!("Merged tenant {} declared ({})", other.tenant_id.as_uuid(), other.processor_name);
+    let already =
+        kept.note.as_deref().is_some_and(|note| note.lines().any(|line| line.starts_with(&prefix)));
     if !differences.is_empty() && !already {
         let line = format!("{prefix}: {}", differences.join("; "));
         kept.note = Some(match kept.note.take() {

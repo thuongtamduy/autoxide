@@ -101,7 +101,8 @@ impl ComplianceService {
         // Bên đã thôi mà đã chuyển ra nước ngoài, chưa có hồ sơ nêu nó: nghĩa vụ nộp (Luật 91/2025 Điều 20 khoản 2)
         // không mất khi thôi gửi — vẫn nằm trong sổ và doctor ("đã chuyển, chưa nộp").
         for row in seen.values() {
-            if live_keys.contains(&row.key) || row.removed_at.is_none() || row.replaced_by.is_some() {
+            if live_keys.contains(&row.key) || row.removed_at.is_none() || row.replaced_by.is_some()
+            {
                 continue;
             }
             let Some(rule) = rule.as_ref() else { continue };
@@ -296,6 +297,9 @@ impl ComplianceService {
             .collect();
         let known: BTreeMap<String, processor::Model> =
             rows.into_iter().map(|row| (row.key.clone(), row)).collect();
+        let live_keys: BTreeSet<&str> = live.iter().map(|item| item.key.as_str()).collect();
+        // Dòng cũ đã được một khoá mới trong lần chụp này nhận kế thừa: không cho khoá mới thứ hai nhận lại.
+        let mut claimed: BTreeSet<&str> = BTreeSet::new();
         for item in &live {
             let data = json!(item.data).to_string();
             let subjects = json!(item.subjects).to_string();
@@ -304,14 +308,18 @@ impl ComplianceService {
                 let module = module_of(&item.key);
                 // Cùng bên nhận dưới khoá mới (xoá rồi tạo lại địa chỉ webhook, đổi khoá trong module): kế thừa các mốc
                 // của dòng đã thôi — đổi khoá không được làm mới hạn nộp hồ sơ.
+                // Dòng cũ đã thôi từ trước, hay thôi đúng lần chụp này (không còn trong danh sách sống — dấu thôi
+                // ghi sau vòng lặp này).
                 let previous = known.values().find(|old| {
-                    old.removed_at.is_some()
+                    (old.removed_at.is_some() || !live_keys.contains(old.key.as_str()))
                         && old.replaced_by.is_none()
+                        && !claimed.contains(old.key.as_str())
                         && module_of(&old.key) == module
                         && old.name == item.name
                         && old.country == item.country
                 });
                 if let Some(old) = previous {
+                    claimed.insert(old.key.as_str());
                     transaction
                         .update::<processor::Model>()
                         .set(processor::Model::REPLACED_BY, Some(item.key.clone()))
@@ -369,6 +377,7 @@ impl ComplianceService {
                     .set(processor::Model::SUBJECTS, subjects)
                     .set(processor::Model::COUNTRY, item.country.clone())
                     .set(processor::Model::REMOVED_AT, None::<Timestamp>)
+                    .set(processor::Model::REPLACED_BY, None::<String>)
                     .set(processor::Model::CHANGED_AT, at);
             }
             // Ra nước ngoài lần đầu từ lần chụp này (trong nước → nước ngoài): hạn tính từ đây. Mốc chỉ đặt MỘT lần,
@@ -379,7 +388,6 @@ impl ComplianceService {
             }
             update.exec().await?;
         }
-        let live_keys: BTreeSet<&str> = live.iter().map(|item| item.key.as_str()).collect();
         for row in known.values().filter(|row| row.removed_at.is_none()) {
             if !live_keys.contains(row.key.as_str()) {
                 transaction
@@ -495,16 +503,16 @@ pub(super) fn view(
     // Lần chuyển đầu khách khai muộn hơn lúc sổ thấy bên này ở nước ngoài: không giải thích được lần chuyển trước đó —
     // không bỏ cờ, không lùi hạn, doctor nêu.
     let seen_abroad = seen.and_then(|row| row.abroad_since);
-    let first_transfer_late = first_transfer_at
-        .zip(seen_abroad)
-        .is_some_and(|(declared, seen)| declared > seen);
+    let first_transfer_late =
+        first_transfer_at.zip(seen_abroad).is_some_and(|(declared, seen)| declared > seen);
     let first_transfer_unknown = needs_filing
         && (first_transfer_at.is_none() || first_transfer_late)
         && seen.is_some_and(|row| row.baseline)
         && abroad_from_start;
     // Mốc tính hạn: lần chuyển đầu khách khai; không thì lần đầu bản chụp thấy bên này ra nước ngoài; không thì lần
     // thấy đầu. Chưa chụp lần nào (và không khai) thì chưa có hạn — không tính trôi theo bây giờ.
-    let start = match (first_transfer_at, seen_abroad.or_else(|| seen.map(|row| row.first_seen_at))) {
+    let start = match (first_transfer_at, seen_abroad.or_else(|| seen.map(|row| row.first_seen_at)))
+    {
         (Some(declared), Some(seen)) => Some(declared.min(seen)),
         (declared, seen) => declared.or(seen),
     };
@@ -575,7 +583,8 @@ fn stopped(
     // Đã ra nước ngoài lúc còn gửi: nghĩa vụ còn, dù khai báo bây giờ nói gì về nước.
     found.abroad = true;
     if found.filing_due_at.is_none() {
-        let start = found.first_transfer_at.or(row.abroad_since).unwrap_or(row.first_seen_at);
+        let seen = row.abroad_since.unwrap_or(row.first_seen_at);
+        let start = found.first_transfer_at.map_or(seen, |declared| declared.min(seen));
         found.filing_due_at = due_at(rule, start, None, filings);
     }
     found.removed_at = row.removed_at;

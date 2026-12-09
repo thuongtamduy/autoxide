@@ -283,9 +283,14 @@ not handle yet. Until they are done, the deployer covers them:
   Public Security within 60 days of the first transfer, once for its whole operation; it updates it with Form 03a
   every six months when a purpose or a processor is added or changes, within 10 days on a reorganisation or a change
   of business line (Decree 356 Articles 18 and 20, amended by Decree 392/2026/ND-CP from 15 November 2026: the
-  answer comes within 11 working days). There is **no** exemption for small businesses, start-ups or household
-  businesses (Law Article 38 and Decree Article 41 cover only the processing impact assessment, its updates and
-  the data protection staff). Exceptions: state agencies, an organisation's own staff data on a cloud service, a
+  answer comes within 11 working days). Small businesses, start-ups and household businesses must still file the first time
+  (Law Article 38 and Decree Article 41 cover only the processing impact assessment, the updates and the data
+  protection staff). For the six-monthly update (Law Article 22), the rules differ by size. Household businesses
+  and micro businesses do not have to update. Small businesses and start-ups may choose not to, until
+  31 December 2030. Neither exemption applies to a business that sells data processing services, processes
+  sensitive data itself, or has processed data of 100,000 people or more. The server cannot know a tenant's size, so
+  the doctor reminds every tenant of the update date; a tenant that is exempt can ignore that reminder (read by AI
+  on 2026-12-09 from the Law's own text). Exceptions: state agencies, an organisation's own staff data on a cloud service, a
   person sending their own data (Law Article 20.6); the press, transfers made public by law, emergencies, managing
   staff across borders, and data given to sign contracts or carry out cross-border shipping, logistics, money
   transfer, payment, hotel, visa or scholarship procedures (Decree Article 17.3).
@@ -319,9 +324,15 @@ not handle yet. Until they are done, the deployer covers them:
     after an upgrade) may have received data long before, so it is marked `first_transfer_unknown` — the filing may
     already be overdue, and any earlier filing that names it counts. A processor configured later counts from when it
     was first seen (a filing older than that does not cover it). Declare `first_transfer_at` when you know it: the due
-    date then counts from it; otherwise from when it first went abroad, or was first seen. When it first went abroad
+    date then counts from it, or from when the snapshot first saw the processor abroad if that is earlier. A
+    `first_transfer_at` later than that needs a `note` saying why. It keeps `first_transfer_unknown` and sets
+    `first_transfer_late`, and the doctor names it. Without a declaration, the due date counts from when the
+    processor first went abroad, or was first seen. When it first went abroad
     is set once and never moves: declaring a country for a while and then removing the declaration neither resets
-    the due date nor clears `first_transfer_unknown` (only `first_transfer_at` does). Before the first snapshot there
+    the due date nor clears `first_transfer_unknown` (only `first_transfer_at` does). A processor that stops after it
+    went abroad stays in the list with `removed_at` until a filing names it: the duty to file does not end when the
+    data stops flowing. The same recipient under a new key of the same module (same name and country, e.g. a webhook
+    endpoint deleted and created again) keeps the old dates, and a filing that names the old key still counts. Before the first snapshot there
     is no due date. Splitting a tenant leaves the register with the source; the new tenant builds its own (every
     processor there starts as `first_transfer_unknown`). Merging joins the registers by processor: the earlier first
     sighting wins, and the merged tenant's declarations are kept (where both declared one, the receiving tenant's
