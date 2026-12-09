@@ -203,7 +203,8 @@ pub(crate) mod tests {
             let settings = crate::settings::read(&source).unwrap();
             let runtime = runtime::start(settings, Migrations::Ignore).await.unwrap();
             let listed = execute(&runtime.modules, None, &[]).await.unwrap();
-            assert!(listed.contains("media.refresh_variants [dry_run=<…>]"), "{listed}");
+            assert!(listed.contains("address.import [path=<…>]"), "{listed}");
+            assert!(listed.contains("audit.verify_anchors"), "{listed}");
             runtime.database.close().await.unwrap();
         })
         .await

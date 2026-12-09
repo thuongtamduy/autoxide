@@ -482,7 +482,7 @@ mod tests {
                 ]
             );
             // Module đang chạy và đang tắt (bước 70 P1); test đọc cấu hình với mọi module.
-            assert!(lines[1].message.contains("modules run: mail, ai,"), "{}", lines[1].message);
+            assert!(lines[1].message.contains("modules run: mail, files,"), "{}", lines[1].message);
             assert!(lines[1].message.ends_with("No module is turned off."), "{}", lines[1].message);
             assert_eq!(lines[4].hint.as_deref(), Some("Run `autoxide migrate up`."));
             assert!(lines[4].message.contains(" more"), "{}", lines[4].message);
@@ -519,7 +519,7 @@ mod tests {
             assert!(text.contains("→ Run `autoxide user create"), "{text}");
             assert!(text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
             assert!(
-                text.ends_with("No failed checks; 10 warning(s) to look at before going live.\n"),
+                text.ends_with("No failed checks; 6 warning(s) to look at before going live.\n"),
                 "{text}"
             );
 

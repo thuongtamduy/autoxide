@@ -177,7 +177,7 @@ mod tests {
     #[tokio::test]
     async fn liet_ke_module_bat_tat_phu_thuoc_va_du_lieu() {
         TestDatabase::run(async |test| {
-            let settings = settings_with(test, "official,-newsletter");
+            let settings = settings_with(test, "official,-webhooks");
             let database = Database::connect(&settings.config.database).await.unwrap();
             let data = dormant_data(&settings.modules, &database).await;
             let rows = rows(&settings.modules, data.as_ref());
@@ -185,11 +185,11 @@ mod tests {
             let auth = rows.iter().find(|row| row.name == "auth").unwrap();
             assert!(auth.enabled && auth.essential && auth.data.is_none(), "{auth:?}");
             assert_eq!(auth.tier, "official");
-            let newsletter = rows.iter().find(|row| row.name == "newsletter").unwrap();
-            assert!(!newsletter.enabled, "{newsletter:?}");
+            assert!(auth.depends_on.contains(&"mail"), "{auth:?}");
+            let webhooks = rows.iter().find(|row| row.name == "webhooks").unwrap();
+            assert!(!webhooks.enabled && !webhooks.essential, "{webhooks:?}");
             // Database trống: module tắt không có bảng nào, tức không còn dữ liệu.
-            assert_eq!(newsletter.data, Some(Vec::new()));
-            assert!(newsletter.depends_on.contains(&"mail"), "{newsletter:?}");
+            assert_eq!(webhooks.data, Some(Vec::new()));
             // Mỗi module của binary đúng một dòng, theo thứ tự đăng ký.
             let names: Vec<&str> = rows.iter().map(|row| row.name).collect();
             let registered: Vec<&str> =
@@ -198,7 +198,7 @@ mod tests {
 
             let printed = table(&rows);
             assert!(printed.starts_with("MODULE"), "{printed}");
-            assert!(printed.contains("newsletter"), "{printed}");
+            assert!(printed.contains("webhooks"), "{printed}");
             let json = serde_json::to_value(&rows).unwrap();
             assert_eq!(json[0]["name"], names[0]);
             assert!(json[0]["depends_on"].is_array());
