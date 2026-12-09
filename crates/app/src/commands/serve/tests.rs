@@ -181,7 +181,7 @@ async fn con_migration_chua_ap_dung_thi_tu_choi_chay() {
         let error = serve(settings(database), std::future::ready(())).await.unwrap_err();
 
         assert!(error.contains("migration(s) have not been applied"), "{error}");
-        assert!(error.contains("first: kernel/m0001_create_secrets"), "{error}");
+        assert!(error.contains("first: kernel/m0001_create_kernel"), "{error}");
         assert!(error.contains("and ") && error.contains(" more"), "{error}");
         assert!(error.contains("`autoxide migrate up`"), "{error}");
         assert!(error.len() < 400, "thông báo phải ngắn: {} byte", error.len());

@@ -758,13 +758,18 @@ impl Module for BookmarksModule {
     }
 }
 
-file: bookmarks/src/migration/m0001_create_bookmark.rs 2037
+file: bookmarks/src/migration/m0001_create_bookmark.rs 2473
 //! Table `bookmarks_bookmark`. Every table of the module `bookmarks` is named `bookmarks_…`.
 //!
 //! Written with the schema builder, not SQL: the same migration runs on SQLite and PostgreSQL. `up` and `down`
 //! only record steps in a `Plan`; the kernel runs them in one transaction.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
+
+/// Helper tables the kernel defines and this module owns: `bookmarks_events` (the transactional outbox behind
+/// `Outbox::record`) and `bookmarks_jobs` (the job queue).
+const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
 
 pub(crate) struct Migration;
 
@@ -801,28 +806,25 @@ impl autoxide_kernel::migration::Migration for Migration {
             Index::new("bookmarks_bookmark_created_sweep_idx")
                 .on("bookmarks_bookmark", ["created_at"]),
         );
+        helper_tables(plan, "bookmarks", HELPERS);
     }
 
     fn down(&self, plan: &mut Plan) {
+        drop_helper_tables(plan, "bookmarks", HELPERS);
         plan.drop_table("bookmarks_bookmark");
     }
 }
 
-file: bookmarks/src/migration/mod.rs 735
+file: bookmarks/src/migration/mod.rs 340
 //! Migrations of the module, in the order they are applied. A migration that was released is
 //! never edited: add a new file and one line at the end of [`all`].
 
 mod m0001_create_bookmark;
 
 use autoxide_kernel::migration::Migration;
-use autoxide_kernel::migration::{HelperTable, helper_tables};
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-    let mut migrations: Vec<Box<dyn Migration>> = vec![Box::new(m0001_create_bookmark::Migration)];
-    // Helper tables the kernel defines and this module owns: `bookmarks_events` (the
-    // transactional outbox behind `Outbox::record`) and `bookmarks_jobs` (the job queue).
-    migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
-    migrations
+    vec![Box::new(m0001_create_bookmark::Migration)]
 }
 
 file: bookmarks/src/permissions.rs 561

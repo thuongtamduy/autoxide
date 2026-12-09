@@ -1,5 +1,5 @@
-//! Bảng cấp khách của kernel: có ở mọi database dữ liệu, mọi khoá và index của khách bắt đầu bằng `tenant_id` (index
-//! quét mọi khách có tên `…_sweep_idx`).
+//! Tenant-level tables of the kernel, on every database of data: every key and index of a tenant starts with
+//! `tenant_id` (an index that scans every tenant is named `…_sweep_idx`).
 
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};

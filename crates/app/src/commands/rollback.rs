@@ -240,23 +240,10 @@ async fn rollback_locked(
     }
 
     let current = env!("CARGO_PKG_VERSION");
-    // Sổ lượt cần các cột của m0043 trên database chính. Lần lùi trước đã gỡ m0043 rồi dừng giữa chừng (vd một `down` cũ
-    // từ chối): không ghi lượt lần này, vẫn lùi (khoá migration vẫn loại trừ mọi lượt khác).
-    let ledger = context.placements.has_run_ledger().await.map_err(describe)?;
-    let run = if ledger {
-        Some(context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?)
-    } else {
-        output.push_str(
-            "The main database no longer has the migration-run ledger (an earlier rollback removed it): this \
-             rollback is not recorded as a run.\n",
-        );
-        None
-    };
+    // Sổ lượt (`kernel_migration_runs`) có ở mọi bản phát hành: lượt lùi luôn được ghi.
+    let run = context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?;
     let finish = async |error: Option<String>| -> Result<(), String> {
-        match run {
-            Some(run) => context.placements.finish_run(run, error).await.map_err(describe),
-            None => Ok(()),
-        }
+        context.placements.finish_run(run, error).await.map_err(describe)
     };
     let mut failures = Vec::new();
     for (name, database) in &placements {

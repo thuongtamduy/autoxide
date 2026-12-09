@@ -13,29 +13,9 @@ use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::ExprTrait as _;
 
-/// Migration cũ nhất của kernel có ở bản "mới" của bảng phiên bản giả; mọi migration kernel sau nó cũng thuộc bản
-/// mới (migration sau thêm vào không làm bài này đỏ).
-const NEWEST: &str = "kernel/m0043_migration_run_kind";
-
-/// Chuỗi audit có khoá (bước 71 G16) phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
-/// `v2` là trạng thái không có ở bản phát hành thật nào, nên bản giả cũng đặt chúng cùng một bản.
-/// Migration đầu tiên của phần đó; mọi migration `audit` sau nó cũng thuộc cùng bản.
-const RELEASED_WITH_KEYS: &str = "audit/m0008_keyed_chain";
-
-/// Các migration kernel từ [`NEWEST`] trở đi, theo thứ tự chạy, cùng các migration `audit` từ [`RELEASED_WITH_KEYS`].
-fn newest(names: &[String]) -> Vec<String> {
-    let audit: Vec<&String> = names
-        .iter()
-        .filter(|name| name.starts_with("audit/"))
-        .skip_while(|name| name.as_str() != RELEASED_WITH_KEYS)
-        .collect();
-    names
-        .iter()
-        .skip_while(|name| name.as_str() != NEWEST)
-        .filter(|name| name.starts_with("kernel/") || audit.contains(name))
-        .cloned()
-        .collect()
-}
+/// Migration của bản "mới" trong bảng phiên bản giả: module `audit` (migration và upgrade dữ liệu ký đầu chuỗi). Lùi
+/// nó bỏ đầu chuỗi đã ký của khách mặc định: một dòng dữ liệu bị mất, nên lùi thật đòi `--accept-data-loss`.
+const NEWER: [&str; 2] = ["audit/m0001_create_audit", "audit/u0001_sign_chain_heads"];
 
 fn arguments(dry_run: bool, accept: bool, yes: bool) -> Arguments {
     Arguments {
@@ -109,10 +89,8 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let settings = crate::settings::read(&source).unwrap();
         let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
-        let newer = newest(&migrator.names());
-        assert_eq!(newer.first().map(String::as_str), Some(NEWEST));
-        let releases =
-            releases(migrator.names(), &newer.iter().map(String::as_str).collect::<Vec<_>>());
+        let newer: Vec<String> = NEWER.iter().map(|name| (*name).to_owned()).collect();
+        let releases = releases(migrator.names(), &NEWER);
         let context = Context {
             releases: &releases,
             migrator: &migrator,
@@ -122,22 +100,15 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
         let mut main_lock = setup.placements.lock_main(LOCK_WAIT).await.unwrap();
 
         let dry = execute(&arguments(true, false, false), &context, &mut main_lock).await.unwrap();
-        assert_eq!(dry.output.matches(&format!("Revert {NEWEST}\n")).count(), 2, "{}", dry.output);
+        assert_eq!(dry.output.matches(&format!("Revert {}\n", NEWER[0])).count(), 2, "{}", dry.output);
         assert!(
             dry.output.contains("== p1 ==") && dry.output.contains("Dry run"),
             "{}",
             dry.output
         );
-        // `kind` chỉ có giá trị mặc định (`placements`), hai cột phiên bản toàn NULL, bảng mới của các migration
-        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng) — trừ đúng phần G16: chữ ký
-        // đầu chuỗi audit và khoá chuỗi (`u0001` ký đầu chuỗi của khách mặc định lúc migrate). Mất chúng là mất khả năng
-        // kiểm chuỗi, nên lùi thật đòi `--accept-data-loss`.
-        let keyed_chain = [
-            "Drops column audit_chain.key_id (1 value(s))",
-            "Drops column audit_chain.mac (1 value(s))",
-            "Drops column audit_chain.v2_from (1 value(s))",
-            "Drops table kernel_data_keys (1 row(s))",
-        ];
+        // Bảng của `audit` còn trống (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng), trừ đầu chuỗi băm của khách mặc
+        // định (gieo lúc migrate). Mất nó là mất khả năng kiểm chuỗi, nên lùi thật đòi `--accept-data-loss`.
+        let keyed_chain = ["Drops table audit_chain (1 row(s))"];
         assert!(
             dry.output.lines().filter(|line| line.starts_with("Drops")).all(|line| {
                 keyed_chain.contains(&line)
@@ -390,80 +361,6 @@ async fn down_hong_trong_chay_thu_thi_tu_choi_sach() {
     .unwrap();
 }
 
-/// Bản đích còn `m0043` (lượt đóng SAU khi lùi database chính) mà migration bị gỡ bỏ cột của sổ lượt (`backup`,
-/// m0045): đóng lượt không được đọc lại cột đã mất — job nâng cấp của CI (`rollback --to 0.21.0`) từng hỏng ở đây
-/// trên Postgres.
-#[tokio::test]
-async fn lui_bo_cot_cua_so_luot_van_dong_duoc_luot() {
-    const RECORDS: &str = "kernel/m0045_upgrade_records";
-    TestDatabase::run(async |test| {
-        let setup = setup(test).await;
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let settings = crate::settings::read(&source).unwrap();
-        let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
-        let names = migrator.names();
-        assert!(names.iter().any(|name| name == RECORDS), "{names:?}");
-        let newer: Vec<String> = names
-            .iter()
-            .skip_while(|name| name.as_str() != RECORDS)
-            .filter(|name| name.starts_with("kernel/"))
-            .cloned()
-            .collect();
-        let releases =
-            releases(names.clone(), &newer.iter().map(String::as_str).collect::<Vec<_>>());
-        let context = Context {
-            releases: &releases,
-            migrator: &migrator,
-            registry: &setup.registry,
-            placements: &setup.placements,
-        };
-        let mut main_lock = setup.placements.lock_main(LOCK_WAIT).await.unwrap();
-        let done = execute(&arguments(false, true, true), &context, &mut main_lock).await.unwrap();
-        assert!(!done.failed && done.output.contains("Rolled back to 0.0.1"), "{}", done.output);
-        for target in [&setup.database, &setup.p1] {
-            assert_eq!(pending(&migrator, target).await, newer);
-        }
-        main_lock.release().await.unwrap();
-        migrator.up(&setup.database).await.unwrap();
-        setup.database.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Database chính đã lùi qua m0045 (cột `kernel_migration_runs.backup` mất) mà lượt chưa xong, vd một `down` cũ từ
-/// chối giữa chừng: sổ lượt vẫn dùng được — mở, nhận, dọn và đóng lượt không chạm cột đó (chạy lại `rollback --to`
-/// từng hỏng `no such column`).
-#[tokio::test]
-async fn so_luot_dung_duoc_khi_da_lui_qua_cot_moi() {
-    TestDatabase::run(async |test| {
-        let setup = setup(test).await;
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let settings = crate::settings::read(&source).unwrap();
-        let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
-        // Lùi từng bước tới hết m0045 (sau nó còn migration khác của kernel, vd `k0002_trace_context`).
-        let mut names = Vec::new();
-        while names.last().map(String::as_str) != Some("m0045_upgrade_records") {
-            let reverted = migrator.down(&setup.database, "kernel", 1).await.unwrap();
-            assert_eq!(reverted.len(), 1, "đã lùi hết mà chưa gặp m0045: {names:?}");
-            names.push(reverted[0].name.clone());
-        }
-        let lock = setup.placements.lock(LOCK_WAIT).await.unwrap();
-        // Lượt bỏ dở của một tiến trình đã dừng: lượt sau dọn nó (đọc + đóng), rồi mở lượt mới.
-        let stale = setup.placements.begin_rollback_run(&lock, "0.0.2", "0.0.1").await.unwrap();
-        let run = setup.placements.begin_rollback_run(&lock, "0.0.2", "0.0.1").await.unwrap();
-        assert_ne!(stale, run);
-        setup.placements.finish_run(run, None).await.unwrap();
-        lock.release().await.unwrap();
-        // Lượt migrate placement thường (claim, chạy, đóng) cũng vậy.
-        setup.placements.up_placements(None).await.unwrap();
-        migrator.up(&setup.database).await.unwrap();
-        setup.database.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
 // Module `sealed`: m0002 bỏ unique index (`down` tạo lại); upgrade `u0001` (sau m0002) làm mọi giá trị trùng nhau, `down`
 // trả lại giá trị riêng — như `webhooks/m0007` + `u0001_seal_secrets`: chạy thử không đo được `down` của m0002.
 struct SealedTable;
@@ -583,39 +480,3 @@ async fn buoc_khong_do_duoc_doi_accept_data_loss() {
     .unwrap();
 }
 
-/// Lần lùi trước đã gỡ m0043 (sổ lượt) trên database chính rồi dừng: lần sau vẫn lùi được, chỉ không ghi lượt.
-#[tokio::test]
-async fn lui_khi_database_chinh_da_mat_so_luot() {
-    TestDatabase::run(async |test| {
-        let setup = setup(test).await;
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let settings = crate::settings::read(&source).unwrap();
-        let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
-        let names = migrator.names();
-        let newer = newest(&names);
-        // Như `rollback` lùi thật: `audit` (đăng ký sau) lùi trước `kernel`.
-        for module in ["audit", "kernel"] {
-            let prefix = format!("{module}/");
-            let steps = newer.iter().filter(|name| name.starts_with(&prefix)).count();
-            let count = <u32 as TryFrom<usize>>::try_from(steps).unwrap();
-            migrator.down(&setup.database, module, count).await.unwrap();
-        }
-        let releases = releases(names, &newer.iter().map(String::as_str).collect::<Vec<_>>());
-        let context = Context {
-            releases: &releases,
-            migrator: &migrator,
-            registry: &setup.registry,
-            placements: &setup.placements,
-        };
-        let mut main_lock = setup.placements.lock_main(LOCK_WAIT).await.unwrap();
-        let done = execute(&arguments(false, true, true), &context, &mut main_lock).await.unwrap();
-        assert!(!done.failed, "{}", done.output);
-        assert!(done.output.contains("not recorded as a run"), "{}", done.output);
-        assert_eq!(pending(&migrator, &setup.p1).await, newer);
-        main_lock.release().await.unwrap();
-        migrator.up(&setup.database).await.unwrap();
-        setup.database.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}

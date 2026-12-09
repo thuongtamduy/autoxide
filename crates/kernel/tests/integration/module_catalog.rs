@@ -318,7 +318,7 @@ async fn mot_module_kem_trang_thai_migration_doc_tu_database() {
         let (status, body) = get(app, "/api/v1/kernel/modules/kernel", Some("admin")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         // Database của test chưa có bảng của `kernel`: đọc trạng thái không tạo bảng, chỉ báo.
-        assert_eq!(body["data"]["migrations"][0]["name"], "m0001_create_secrets");
+        assert_eq!(body["data"]["migrations"][0]["name"], "m0001_create_kernel");
         assert!(body["data"]["migrations"][0]["applied"].is_boolean());
     })
     .await

@@ -1,5 +1,5 @@
-//! Bảng mặt điều khiển (control plane) của kernel: mô tả khách và database, không thuộc khách nào, không có
-//! `tenant_id` cấp khách. Mọi database có cùng schema, chỉ database chính có dữ liệu.
+//! Control-plane tables of the kernel: they describe the tenants and their databases and belong to no tenant. Every
+//! database has the same schema; only the control database has data.
 
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};

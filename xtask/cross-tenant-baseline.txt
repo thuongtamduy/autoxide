@@ -15,7 +15,6 @@ auth.home_tenant
 auth.platform
 auth.role_activations
 auth.sandbox
-auth.seal_totp
 auth.support
 idempotency.cleanup
 mail.bounces_retention
