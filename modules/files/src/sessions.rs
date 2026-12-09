@@ -6,22 +6,19 @@
 //! phần cũ. Không dùng tus 1.0: tus nối theo offset (không gửi song song được), trả lời bằng header không theo
 //! envelope / `Problem` chung, và không có bước hoàn tất riêng để kiểm hạn mức.
 //!
-//! - **Bắt đầu**: kiểm tên, loại, cỡ, cỡ phần, SHA-256 cả file nếu khai (mọi lỗi báo một lần); thử giữ chỗ hạn mức
-//!   dung lượng rồi trả lại ngay (báo sớm khi chắc chắn không đủ chỗ, chưa giữ gì); ghi dòng phiên.
+//! - **Bắt đầu**: kiểm tên, loại, cỡ, cỡ phần, SHA-256 cả file nếu khai (mọi lỗi báo một lần); GIỮ CHỖ hạn mức
+//!   dung lượng theo cỡ khai (mã `files.file:<id phiên>`: file sẽ thành mang đúng ID của phiên) — phần đang tải dở
+//!   cũng chiếm chỗ, không ai mở vô số phiên để chiếm nơi lưu ngoài hạn mức; ghi dòng phiên.
 //! - **Gửi phần**: ghi nội dung vào khoá RIÊNG của lần gửi (`files-parts/<phiên>/<id phần>`), vừa ghi vừa đo cỡ và
 //!   băm; sai cỡ hay sai SHA-256 thì xoá và báo. Đạt thì một transaction khoá dòng phiên, thay dòng phần cùng số
-//!   (nếu có), gia hạn phiên; xong mới xoá nội dung của phần cũ. Hai lần gửi cùng một phần chồng nhau: khoá dòng
-//!   phiên xếp chúng nối tiếp, lần sau thay lần trước, không bao giờ mất hay lẫn nội dung.
-//! - **Hoàn tất**: đọc danh sách phần (đủ mọi số thứ tự), nối nội dung các phần theo thứ tự vào chỗ cuối của MỘT
-//!   file mới (`files/<id mới>`), vừa ghi vừa băm; khớp SHA-256 đã khai; giữ chỗ hạn mức theo cỡ thật (như upload
-//!   thường). Rồi một transaction khoá dòng phiên, kiểm phiên còn `pending` và danh sách phần không đổi, tạo bản
-//!   ghi `files_file` + event `files.file_uploaded`, đánh dấu phiên xong, xoá dòng phần; sau đó xoá nội dung phần.
-//!   Hai lệnh hoàn tất chồng nhau: mỗi lệnh ghi vào file mới của riêng nó, chỉ lệnh commit trước thắng; lệnh sau
-//!   xoá bản của nó, trả hạn mức và trả cùng file của lệnh thắng. Không có trạng thái "đang hoàn tất" nào có thể
-//!   kẹt lại khi máy chủ chết giữa chừng.
-//! - **Huỷ**: xoá dòng phiên và phần, rồi nội dung phần.
-//! - **Dọn**: job mỗi giờ xoá phiên `pending` quá hạn (mỗi phần nhận được gia hạn phiên) cùng phần của nó, và dòng
-//!   của phiên đã xong sau một tuần.
+//!   (nếu có), gia hạn phiên (không quá [`LIFETIME_FACTOR`] lần hạn kể từ lúc tạo); xong mới xoá nội dung của phần
+//!   cũ. Hai lần gửi cùng một phần chồng nhau: khoá dòng phiên xếp chúng nối tiếp, lần sau thay lần trước.
+//! - **Hoàn tất** (`complete.rs`): request chỉ kiểm đủ phần, đổi phiên sang `completing` và đẩy job hoàn tất
+//!   trong cùng transaction (trả 202) — nối hàng GiB không vừa thời gian của một request. Job nối phần vào chỗ
+//!   cuối `files/<id phiên>`, tạo bản ghi + event, xác nhận chỗ đã giữ, đẩy job xoá nội dung phần theo lô.
+//! - **Huỷ**: xoá dòng phiên và phần, trả chỗ đã giữ, đẩy job xoá nội dung phần (`cleanup.rs`).
+//! - **Dọn** (`cleanup.rs`): job mỗi giờ dọn phiên `pending` quá hạn như huỷ; dòng của phiên đã kết thúc xoá sau
+//!   một tuần; nội dung phần không còn phiên sống nào (sót do lỗi giữa chừng) do job dọn mồ côi hằng ngày xoá.
 //!
 //! Theo khách: dòng ở database của khách, handle `tenant.db()` tự lọc `tenant_id`; nội dung ở nơi lưu của khách
 //! (`TenantStorage`, khoá có tiền tố khách).
@@ -29,40 +26,41 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, count, sum};
+use autoxide_kernel::db::{Queries as _, TenantKey, count, sum};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::storage::{ByteStream, Storage as _, TenantStorage};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::upload::{hex, parse_sha256};
 use futures_util::StreamExt as _;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::entity::{
-    PartRow, SESSION_COMPLETED, SESSION_PENDING, SessionRow, part_key, parts_prefix,
+    PartRow, SESSION_COMPLETED, SESSION_COMPLETING, SESSION_FAILED, SESSION_PENDING, SessionRow,
+    part_key,
 };
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
-use crate::service::{FileService, STORAGE_LIMIT, check_name, now};
+use crate::service::{FileService, STORAGE_LIMIT, check_name, now, storage_reference};
 use crate::uploads::forget;
 
+mod cleanup;
 mod complete;
 pub(crate) mod http;
 pub(crate) mod tools;
 
-/// Job dọn phiên bỏ dở (mỗi giờ, trên mọi database: bảng nằm ở database của từng khách).
-pub(crate) const PURGE_SESSIONS: &str = "files.purge_upload_sessions";
+pub(crate) use cleanup::{
+    PURGE_SESSIONS, PurgeSessions, REMOVE_PARTS, RemoveParts, erase_user_sessions, export_sessions,
+};
+pub(crate) use complete::{COMPLETE_SESSION, CompleteSession};
 /// Số phần tối đa của một phiên (như S3 multipart).
 pub(crate) const MAX_PARTS: u64 = 10_000;
 /// Cỡ phần khi client không chọn (nhỏ hơn cỡ phần lớn nhất của cấu hình thì lấy cỡ đó).
 const DEFAULT_PART_SIZE: u64 = 8 * 1024 * 1024;
-/// Dòng của phiên đã xong được giữ chừng này (hoàn tất gọi lại trả cùng file).
-const KEEP_COMPLETED: Duration = Duration::from_hours(24 * 7);
-/// Số phiên dọn mỗi lần chạy.
-const PURGE_BATCH: u64 = 100;
+/// Phiên sống tối đa chừng này lần hạn chờ phần (`AUTOXIDE_FILES_SESSION_HOURS`) kể từ lúc tạo, dù phần vẫn tới:
+/// chỗ giữ trong hạn mức không bị gia hạn mãi bằng cách gửi lại một phần.
+pub(crate) const LIFETIME_FACTOR: i64 = 7;
 
 /// Phiên xin bắt đầu.
 #[derive(Debug, Clone)]
@@ -82,9 +80,11 @@ pub(crate) struct SessionState {
     pub received_bytes: u64,
 }
 
-/// Mã thử giữ chỗ hạn mức lúc bắt đầu phiên `id` (giữ rồi trả ngay).
-fn session_reference(id: Uuid) -> String {
-    format!("files.upload_session:{id}")
+/// Hạn mới của phiên tạo lúc `created_at` khi nhận một phần lúc `now`: thêm một hạn chờ, không quá
+/// [`LIFETIME_FACTOR`] lần hạn kể từ lúc tạo.
+fn deadline(created_at: Timestamp, now: Timestamp, ttl: Duration) -> Timestamp {
+    let cap = created_at + ttl.checked_mul(LIFETIME_FACTOR).unwrap_or(ttl);
+    (now + ttl).min(cap)
 }
 
 /// Cỡ đúng của phần `number` (từ 1) trong phiên: phần cuối nhận phần còn lại.
@@ -155,12 +155,12 @@ impl FileService {
         };
 
         let id = Uuid::now_v7();
-        // Hạn mức dung lượng: chỉ thử (giữ rồi trả ngay) — báo sớm khi chắc chắn không đủ chỗ, không giữ chỗ suốt
-        // phiên (có thể kéo dài nhiều ngày). Giữ thật khi hoàn tất, theo cỡ thật, như upload thường.
-        let reference = session_reference(id);
+        // Hạn mức dung lượng: giữ chỗ theo cỡ khai suốt phiên (phần tải dở cũng chiếm nơi lưu), dưới mã của file sẽ
+        // thành — xác nhận khi hoàn tất, trả khi huỷ, dọn hay hỏng. Bộ đếm đối soát (`StorageCounter`) cũng cộng phiên
+        // chưa xong, nên chỗ giữ sót (máy chủ chết giữa chừng) được sửa lại.
+        let reference = storage_reference(id);
         let amount = as_i64(input.size)?;
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, amount, &reference).await?;
-        self.entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await?;
 
         let created_at = now();
         let session = SessionRow {
@@ -175,13 +175,20 @@ impl FileService {
             sha256,
             status: SESSION_PENDING.to_owned(),
             file_id: None,
+            error: None,
             created_at,
-            expires_at: created_at + self.sessions.ttl,
+            expires_at: deadline(created_at, created_at, self.sessions.ttl),
             completed_at: None,
         };
-        let transaction = tenant.db().begin_write().await?;
-        transaction.insert(session.clone()).exec().await?;
-        transaction.commit().await?;
+        let inserted = async {
+            let transaction = tenant.db().begin_write().await?;
+            transaction.insert(session.clone()).exec().await?;
+            transaction.commit().await
+        };
+        if let Err(error) = inserted.await {
+            self.release_hold(tenant, id).await;
+            return Err(error);
+        }
         tracing::info!(session_id = %id, size = input.size, part_size, "upload session started");
         metrics::counter!("files_upload_sessions_started_total").increment(1);
         Ok(SessionState { session, received_parts: 0, received_bytes: 0 })
@@ -317,11 +324,14 @@ impl FileService {
             .filter(SessionRow::ID.eq(part.session_id))
             .one()
             .await?;
-        // Phiên có thể vừa hoàn tất, bị huỷ hay hết hạn trong lúc ta ghi nội dung.
-        if let Err(error) = still_open(locked, part.session_id) {
-            transaction.rollback().await?;
-            return Err(error);
-        }
+        // Phiên có thể vừa sang hoàn tất, bị huỷ hay hết hạn trong lúc ta ghi nội dung.
+        let session = match still_open(locked, part.session_id) {
+            Ok(session) => session,
+            Err(error) => {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        };
         let old = transaction
             .find::<PartRow>()
             .filter(PartRow::SESSION_ID.eq(part.session_id))
@@ -334,7 +344,7 @@ impl FileService {
         transaction.insert(part.clone()).exec().await?;
         transaction
             .update::<SessionRow>()
-            .set(SessionRow::EXPIRES_AT, now() + self.sessions.ttl)
+            .set(SessionRow::EXPIRES_AT, deadline(session.created_at, now(), self.sessions.ttl))
             .filter(SessionRow::ID.eq(part.session_id))
             .exec()
             .await?;
@@ -342,17 +352,14 @@ impl FileService {
         Ok(old.map(|old| old.id))
     }
 
-    /// Huỷ phiên `id`: xoá phiên và mọi phần đã nhận.
+    /// Huỷ phiên `id`: xoá phiên và dòng phần, trả chỗ đã giữ; nội dung phần do job xoá theo lô.
     pub(crate) async fn cancel_session(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let session = self.visible_session(tenant, principal, id).await?;
-        if session.status == SESSION_COMPLETED {
-            return Err(session_completed(id));
-        }
+        self.visible_session(tenant, principal, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let locked = transaction
             .find::<SessionRow>()
@@ -360,21 +367,22 @@ impl FileService {
             .filter(SessionRow::ID.eq(id))
             .one()
             .await?;
-        match locked {
-            None => {
-                transaction.rollback().await?;
-                return Err(session_not_found(id));
-            }
-            Some(locked) if locked.status == SESSION_COMPLETED => {
-                transaction.rollback().await?;
-                return Err(session_completed(id));
-            }
-            Some(_) => {}
+        let refused = match locked.as_ref().map(|session| session.status.as_str()) {
+            None => Some(session_not_found(id)),
+            Some(SESSION_COMPLETED) => Some(session_completed(id)),
+            Some(SESSION_COMPLETING) => Some(session_completing(id)),
+            Some(_) => None,
+        };
+        if let Some(error) = refused {
+            transaction.rollback().await?;
+            return Err(error);
         }
-        transaction.delete::<PartRow>().filter(PartRow::SESSION_ID.eq(id)).exec().await?;
-        transaction.delete::<SessionRow>().filter(SessionRow::ID.eq(id)).exec().await?;
+        let held = locked.is_some_and(|session| session.status == SESSION_PENDING);
+        self.end_session(&transaction, tenant, id).await?;
         transaction.commit().await?;
-        remove_parts(&self.store(tenant), id).await?;
+        if held {
+            self.release_hold(tenant, id).await;
+        }
         tracing::info!(session_id = %id, "upload session cancelled");
         Ok(())
     }
@@ -412,73 +420,16 @@ impl FileService {
     ) -> Result<SessionRow, Error> {
         still_open(Some(self.visible_session(tenant, principal, id).await?), id)
     }
-
-    /// Dọn phiên `pending` quá hạn trên database của `sweep` (mọi khách): xoá dòng phiên, dòng phần, rồi nội dung
-    /// phần; xoá dòng của phiên đã xong cũ. Chạy lại được. Trả số phiên bỏ dở đã dọn.
-    pub(crate) async fn purge_sessions(
-        &self,
-        databases: &DatabaseRegistry,
-        sweep: AllTenants<'_>,
-        now: Timestamp,
-    ) -> Result<u64, Error> {
-        let mut removed = 0;
-        // tenant-scope: job dọn quét phiên quá hạn của mọi khách trên database này.
-        let expired: Vec<(TenantKey, Uuid)> = sweep
-            .read_latest()
-            .find::<SessionRow>()
-            .filter(SessionRow::STATUS.eq(SESSION_PENDING.to_owned()))
-            .filter(SessionRow::EXPIRES_AT.lt(now))
-            .order_asc(SessionRow::EXPIRES_AT)
-            .select((SessionRow::TENANT_ID, SessionRow::ID))
-            .limit(PURGE_BATCH)
-            .all()
-            .await?;
-        for (tenant_id, id) in expired {
-            let Ok(tenant) = databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await
-            else {
-                // Khách không còn trong sổ: để nguyên, không đoán.
-                continue;
-            };
-            let transaction = tenant.db().begin_write().await?;
-            // Khoá rồi kiểm lại: một phần vừa tới có thể đã gia hạn phiên.
-            let locked = transaction
-                .find::<SessionRow>()
-                .for_update()
-                .filter(SessionRow::ID.eq(id))
-                .one()
-                .await?;
-            if !locked.is_some_and(|session| {
-                session.status == SESSION_PENDING && session.expires_at < now
-            }) {
-                transaction.rollback().await?;
-                continue;
-            }
-            transaction.delete::<PartRow>().filter(PartRow::SESSION_ID.eq(id)).exec().await?;
-            transaction.delete::<SessionRow>().filter(SessionRow::ID.eq(id)).exec().await?;
-            transaction.commit().await?;
-            remove_parts(&self.store(&tenant), id).await?;
-            removed += 1;
-        }
-        let transaction = sweep.begin_write().await?;
-        transaction
-            .delete::<SessionRow>()
-            .filter(SessionRow::STATUS.eq(SESSION_COMPLETED.to_owned()))
-            .filter(SessionRow::EXPIRES_AT.lt(now - KEEP_COMPLETED))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        if removed > 0 {
-            tracing::info!(sessions = removed, "abandoned upload sessions removed");
-        }
-        Ok(removed)
-    }
 }
 
-/// `session` còn nhận phần: có, chưa xong, chưa hết hạn.
+/// `session` còn nhận phần: có, đang `pending`, chưa hết hạn.
 fn still_open(session: Option<SessionRow>, id: Uuid) -> Result<SessionRow, Error> {
     let session = session.ok_or_else(|| session_not_found(id))?;
-    if session.status == SESSION_COMPLETED {
-        return Err(session_completed(id));
+    match session.status.as_str() {
+        SESSION_COMPLETED => return Err(session_completed(id)),
+        SESSION_COMPLETING => return Err(session_completing(id)),
+        SESSION_FAILED => return Err(session_failed(id)),
+        _ => {}
     }
     if Timestamp::now() > session.expires_at {
         return Err(session_expired(id));
@@ -516,33 +467,6 @@ async fn write_measured(
         Err(_) => return (Err(Error::internal("upload hash lock")), 0, String::new()),
     };
     (written, size, hex(&hasher.finalize()))
-}
-
-/// Xoá nội dung mọi phần của phiên `session` (cả phần không còn dòng nào trỏ tới).
-async fn remove_parts(store: &TenantStorage, session: Uuid) -> Result<(), Error> {
-    for key in store.keys_with_prefix(&parts_prefix(session)).await? {
-        store.delete(&key).await?;
-    }
-    Ok(())
-}
-
-pub(crate) struct PurgeSessions {
-    pub service: Arc<FileService>,
-    pub databases: DatabaseRegistry,
-}
-
-#[autoxide_kernel::async_trait]
-impl JobHandler for PurgeSessions {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.service
-            .purge_sessions(
-                &self.databases,
-                job.all_tenants("abandoned upload sessions of every tenant"),
-                Timestamp::now(),
-            )
-            .await
-            .map(drop)
-    }
 }
 
 fn sha256_invalid() -> FieldError {
@@ -585,10 +509,20 @@ fn session_incomplete(id: Uuid, missing: u64, first: u64) -> Error {
     .with_param("first", first)
 }
 
-fn session_changed(id: Uuid) -> Error {
+fn session_completing(id: Uuid) -> Error {
     Error::conflict(
-        "files.upload_session_changed",
-        "A part of upload session `{id}` was sent again while it was being completed. Complete again.",
+        "files.upload_session_completing",
+        "Upload session `{id}` is being completed: it takes no more parts and cannot be cancelled. \
+         Follow it with `GET /api/v1/files/upload-sessions/{id}`.",
+    )
+    .with_param("id", id)
+}
+
+fn session_failed(id: Uuid) -> Error {
+    Error::conflict(
+        "files.upload_session_failed",
+        "Upload session `{id}` could not be completed because the storage kept failing; its parts were \
+         removed. Start a new session.",
     )
     .with_param("id", id)
 }

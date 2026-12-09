@@ -65,7 +65,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         insert(&tenant, row).await;
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
-        assert_eq!(exported["files"][0]["name"], "notes.txt", "{exported:?}");
+        assert_eq!(exported["files"]["files"][0]["name"], "notes.txt", "{exported:?}");
 
         // Không có kho (module tắt không mở được kho): không xoá dở — lỗi để event được thử lại, dòng còn.
         let deleted = user_deleted(&tenant, user);
@@ -89,7 +89,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         assert!(find(&tenant, id).await.unwrap().is_none());
         assert!(store.get(&key).await.unwrap().is_none(), "the stored content is deleted too");
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
-        assert_eq!(exported["files"], json!([]));
+        assert_eq!(exported["files"], json!({"files": [], "upload_sessions": []}));
     })
     .await
     .unwrap();

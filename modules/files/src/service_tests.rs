@@ -80,8 +80,8 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
         files.upload(&tenant, &bob, "c.txt", None, body("c")).await.unwrap();
 
         let exported = files.export(&tenant, ada.user_id()).await.unwrap();
-        assert_eq!(exported.as_array().unwrap().len(), 2);
-        assert_eq!(exported[0]["name"], "a.txt");
+        assert_eq!(exported["files"].as_array().unwrap().len(), 2);
+        assert_eq!(exported["files"][0]["name"], "a.txt");
 
         let deleted = Delivered::new(
             tenant.clone(),
@@ -91,10 +91,13 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
         );
         files.handle(&deleted).await.unwrap();
         files.handle(&deleted).await.unwrap();
-        assert_eq!(files.export(&tenant, ada.user_id()).await.unwrap(), json!([]));
+        assert_eq!(
+            files.export(&tenant, ada.user_id()).await.unwrap(),
+            json!({"files": [], "upload_sessions": []})
+        );
         assert!(files.storage.get(&mine.storage_key()).await.unwrap().is_none());
         assert_eq!(
-            files.export(&tenant, bob.user_id()).await.unwrap().as_array().unwrap().len(),
+            files.export(&tenant, bob.user_id()).await.unwrap()["files"].as_array().unwrap().len(),
             1
         );
     })

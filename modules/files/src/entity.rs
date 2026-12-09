@@ -50,17 +50,25 @@ pub(crate) struct SessionRow {
     pub part_count: i64,
     /// SHA-256 (hex) của cả file nếu client khai lúc bắt đầu.
     pub sha256: Option<String>,
-    /// [`SESSION_PENDING`] hay [`SESSION_COMPLETED`].
+    /// [`SESSION_PENDING`], [`SESSION_COMPLETING`], [`SESSION_COMPLETED`] hay [`SESSION_FAILED`].
     pub status: String,
-    /// File đã tạo khi hoàn tất.
+    /// File đã tạo khi hoàn tất (cùng ID với phiên).
     pub file_id: Option<Uuid>,
+    /// `code` của lỗi lần hoàn tất gần nhất (phiên quay lại `pending` hay thành `failed`).
+    pub error: Option<String>,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     pub completed_at: Option<Timestamp>,
 }
 
+/// Đang nhận phần.
 pub(crate) const SESSION_PENDING: &str = "pending";
+/// Đã đủ phần, job đang nối thành file; không nhận phần, không huỷ được.
+pub(crate) const SESSION_COMPLETING: &str = "completing";
+/// File đã tạo (`file_id`).
 pub(crate) const SESSION_COMPLETED: &str = "completed";
+/// Job hoàn tất hỏng hẳn (lỗi nơi lưu kéo dài): phần đã xoá, hạn mức đã trả; bắt đầu phiên mới.
+pub(crate) const SESSION_FAILED: &str = "failed";
 
 /// Một phần đã nhận của upload session. Nội dung ở khoá [`part_key`]`(session_id, id)`.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]

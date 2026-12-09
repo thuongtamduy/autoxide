@@ -1,6 +1,8 @@
 //! Job dọn hằng ngày: nội dung dưới `files/` mà không còn dòng nào trong `files_file` trỏ tới
 //! — request bị huỷ giữa lúc ghi nội dung và lúc lưu dòng, xoá nội dung hỏng sau khi
-//! dòng đã xoá, upload kết thúc sau khi tài khoản đã bị xoá.
+//! dòng đã xoá, upload kết thúc sau khi tài khoản đã bị xoá; và nội dung phần dưới `files-parts/<phiên>/` mà
+//! phiên không còn sống (`pending` / `completing`) — sót lại khi xoá nội dung lỗi giữa chừng. `files/<id>` của
+//! một phiên đang nối (`completing`, cùng ID) chưa có dòng file nhưng không bị đụng tới.
 //!
 //! Theo khách (bước 33): nội dung của khách mặc định ở `files/<id>`, của khách khác ở
 //! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
@@ -24,7 +26,7 @@ use uuid::Uuid;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, FileStore};
 
-use crate::entity::FileRow;
+use crate::entity::{FileRow, SESSION_COMPLETING, SESSION_PENDING, SessionRow};
 use crate::service::FileService;
 
 pub(crate) const CLEAN_ORPHANS: &str = "files.clean_orphans";
@@ -33,6 +35,24 @@ const GRACE_HOURS: i64 = 24;
 /// Số khoá kiểm mỗi câu truy vấn.
 const BATCH: usize = 200;
 const PREFIX: &str = "files/";
+/// Nội dung phần của upload session (`sessions.rs`).
+const PARTS_PREFIX: &str = "files-parts/";
+
+/// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<phiên>/<id phần>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Candidate {
+    File(Uuid),
+    Part { session: Uuid, part: Uuid },
+}
+
+impl Candidate {
+    /// ID mang thời điểm tạo của nội dung.
+    fn created_id(self) -> Uuid {
+        match self {
+            Candidate::File(id) | Candidate::Part { part: id, .. } => id,
+        }
+    }
+}
 
 pub(crate) struct CleanOrphans {
     pub service: Arc<FileService>,
@@ -46,18 +66,21 @@ impl JobHandler for CleanOrphans {
     }
 }
 
-/// Khách và ID file của khoá `key` ở nơi lưu chung; `None` khi không phải khoá nội dung file.
-fn parse_key(key: &str) -> Option<(TenantId, Uuid)> {
-    if let Some(id) = key.strip_prefix(PREFIX) {
-        return Some((
-            autoxide_kernel::unstable::tenancy::DEFAULT_TENANT,
-            Uuid::parse_str(id).ok()?,
-        ));
+/// Khách và nội dung của khoá `key` ở nơi lưu chung; `None` khi không phải khoá nội dung file hay phần.
+fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
+    let (tenant, own) = match key.strip_prefix("tenants/") {
+        Some(rest) => {
+            let (tenant, own) = rest.split_once('/')?;
+            (TenantId::from_uuid(Uuid::parse_str(tenant).ok()?), own)
+        }
+        None => (autoxide_kernel::unstable::tenancy::DEFAULT_TENANT, key),
+    };
+    if let Some(id) = own.strip_prefix(PREFIX) {
+        return Some((tenant, Candidate::File(Uuid::parse_str(id).ok()?)));
     }
-    let rest = key.strip_prefix("tenants/")?;
-    let (tenant, id) = rest.split_once('/')?;
-    let id = id.strip_prefix(PREFIX)?;
-    Some((TenantId::from_uuid(Uuid::parse_str(tenant).ok()?), Uuid::parse_str(id).ok()?))
+    let (session, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;
+    let (session, part) = (Uuid::parse_str(session).ok()?, Uuid::parse_str(part).ok()?);
+    Some((tenant, Candidate::Part { session, part }))
 }
 
 impl FileService {
@@ -92,15 +115,18 @@ impl FileService {
                 .keys_with_prefix("tenants/")
                 .await?
                 .into_iter()
-                .filter(|key| key.contains("/files/")),
+                .filter(|key| key.contains("/files/") || key.contains("/files-parts/")),
         );
-        // Theo khách: (khoá, ID file) của nội dung đủ cũ.
-        let mut by_tenant: std::collections::BTreeMap<TenantId, Vec<(String, Uuid)>> =
+        keys.extend(storage.keys_with_prefix(PARTS_PREFIX).await?);
+        // Theo khách: (khoá, nội dung) đủ cũ.
+        let mut by_tenant: std::collections::BTreeMap<TenantId, Vec<(String, Candidate)>> =
             std::collections::BTreeMap::new();
         for key in keys {
             match parse_key(&key) {
-                Some((tenant, id)) if created_at(id).is_some_and(|time| time < cutoff) => {
-                    by_tenant.entry(tenant).or_default().push((key, id));
+                Some((tenant, candidate))
+                    if created_at(candidate.created_id()).is_some_and(|time| time < cutoff) =>
+                {
+                    by_tenant.entry(tenant).or_default().push((key, candidate));
                 }
                 Some(_) => {}
                 None => tracing::warn!(key, "unexpected key under files/; left alone"),
@@ -116,19 +142,42 @@ impl FileService {
                 continue;
             }
             for chunk in candidates.chunks(BATCH) {
-                let ids: Vec<Uuid> = chunk.iter().map(|(_, id)| *id).collect();
+                let ids: Vec<Uuid> = chunk
+                    .iter()
+                    .map(|(_, candidate)| match candidate {
+                        Candidate::File(id) | Candidate::Part { session: id, .. } => *id,
+                    })
+                    .collect();
                 // `read_latest()`: dòng vừa lưu chưa tới read replica thì vẫn thấy, không chiếm khoá ghi.
                 let rows: Vec<(Uuid,)> = tenant
                     .db()
                     .read_latest()
                     .find::<FileRow>()
-                    .filter(FileRow::ID.is_in(ids))
+                    .filter(FileRow::ID.is_in(ids.clone()))
                     .select((FileRow::ID,))
                     .all()
                     .await?;
-                let known: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
-                for (key, id) in chunk {
-                    if known.contains(id) {
+                let files: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                // Phiên còn sống: phần của nó, và file nó đang nối (cùng ID), chưa phải mồ côi.
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<SessionRow>()
+                    .filter(SessionRow::ID.is_in(ids))
+                    .filter(
+                        SessionRow::STATUS
+                            .is_in([SESSION_PENDING.to_owned(), SESSION_COMPLETING.to_owned()]),
+                    )
+                    .select((SessionRow::ID,))
+                    .all()
+                    .await?;
+                let live: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                for (key, candidate) in chunk {
+                    let kept = match candidate {
+                        Candidate::File(id) => files.contains(id) || live.contains(id),
+                        Candidate::Part { session, .. } => live.contains(session),
+                    };
+                    if kept {
                         continue;
                     }
                     storage.delete(key).await?;

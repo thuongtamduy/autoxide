@@ -27,19 +27,26 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::big_integer("part_count"))
                 // SHA-256 của cả file nếu client khai lúc bắt đầu; kiểm khi hoàn tất.
                 .column(schema::string_len_null("sha256", 64))
-                // `pending` hay `completed`.
+                // `pending`, `completing`, `completed` hay `failed`.
                 .column(schema::string_len("status", 16))
-                // File đã tạo khi hoàn tất (ID của `files_file`, cùng module).
+                // File đã tạo khi hoàn tất (ID của `files_file`, cùng module; bằng ID phiên).
                 .column(schema::uuid_null("file_id"))
+                // `code` của lỗi lần hoàn tất gần nhất.
+                .column(schema::string_len_null("error", 64))
                 .column(schema::timestamp_with_time_zone("created_at"))
                 .column(schema::timestamp_with_time_zone("expires_at"))
                 .column(schema::timestamp_with_time_zone_null("completed_at"))
                 .primary_key(["tenant_id", "id"]),
         );
-        // Job dọn quét mọi khách: phiên `pending` hết hạn, phiên `completed` cũ.
+        // Job dọn quét mọi khách: phiên `pending` hết hạn (theo `expires_at` rồi `id`), phiên đã kết thúc cũ.
         plan.create_index(
             Index::new("files_upload_sessions_sweep_idx")
-                .on("files_upload_sessions", ["status", "expires_at"]),
+                .on("files_upload_sessions", ["status", "expires_at", "id"]),
+        );
+        // Phiên của một người (xoá tài khoản, xuất dữ liệu cá nhân).
+        plan.create_index(
+            Index::new("files_upload_sessions_owner_idx")
+                .on("files_upload_sessions", ["tenant_id", "owner_id", "id"]),
         );
         plan.create_table(
             Table::new("files_upload_parts")

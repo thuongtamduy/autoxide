@@ -135,6 +135,7 @@ impl Module for FilesModule {
         service.entitlements = context.kernel()?;
         service.direct = config.direct;
         service.sessions = config.sessions;
+        service.jobs = context.kernel()?;
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         let service = Arc::new(service);
         context.contribute::<dyn PersonalData>(service.clone())?;
@@ -162,6 +163,18 @@ impl Module for FilesModule {
         context.job(JobRegistration::new(
             sessions::PURGE_SESSIONS,
             Arc::new(sessions::PurgeSessions { service: service.clone(), databases }),
+        ))?;
+        // Nối hàng GiB có thể lâu: job được chạy tới 6 giờ (worker tự gia hạn giữ job, không ai chạy trùng).
+        context.job(
+            JobRegistration::new(
+                sessions::COMPLETE_SESSION,
+                Arc::new(sessions::CompleteSession { service: service.clone() }),
+            )
+            .timeout(std::time::Duration::from_secs(6 * 3600)),
+        )?;
+        context.job(JobRegistration::new(
+            sessions::REMOVE_PARTS,
+            Arc::new(sessions::RemoveParts { service: service.clone() }),
         ))?;
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
         context.provide::<dyn api::Files>(service)?;

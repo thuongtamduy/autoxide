@@ -84,6 +84,16 @@ async fn app(test: &TestDatabase) -> (TestApp, Arc<Storage>) {
     (app, plan)
 }
 
+/// Chạy worker tới khi hàng đợi hết job tới hạn.
+async fn drain(app: &TestApp) {
+    for _ in 0..20 {
+        if app.run_jobs().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the job queue did not empty");
+}
+
 fn part_path(id: &str, number: u64, content: &[u8]) -> String {
     format!("/api/v1/files/upload-sessions/{id}/parts/{number}?sha256={}", sha(content))
 }
@@ -200,14 +210,33 @@ async fn tai_len_tung_phan_qua_rest() {
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
 
         let answer = app.post(&complete).token("ada").send().await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-        let file = answer.json()["data"].clone();
-        assert_eq!(file["sha256"].as_str(), Some(sha(content).as_str()));
-        let file_id = file["id"].as_str().unwrap();
-        assert_eq!(answer.header("location"), format!("/api/v1/files/{file_id}"));
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.text());
+        assert_eq!(answer.json()["data"]["status"], "completing");
+        assert_eq!(answer.header("location"), format!("/api/v1/files/upload-sessions/{id}"));
+        // Phiên đứng yên trong lúc nối: không nhận phần.
+        let answer = app
+            .put(&part_path(&id, 2, chunk))
+            .token("ada")
+            .bytes(chunk.to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::CONFLICT);
+        assert_eq!(answer.json()["code"], "files.upload_session_completing");
+        // Worker thật chạy job hoàn tất rồi job xoá nội dung phần.
+        drain(&app).await;
+        let session_path = format!("/api/v1/files/upload-sessions/{id}");
+        let answer = app.get(&session_path).token("ada").send().await.unwrap();
+        let state = answer.json()["data"].clone();
+        assert_eq!(state["status"], "completed", "{state}");
+        let file_id = state["file_id"].as_str().unwrap().to_owned();
+        assert_eq!(file_id, id);
+        let answer =
+            app.get(&format!("/api/v1/files/{file_id}")).token("ada").send().await.unwrap();
+        assert_eq!(answer.json()["data"]["sha256"].as_str(), Some(sha(content).as_str()));
         let answer = app.post(&complete).token("ada").send().await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::OK);
-        assert_eq!(answer.json()["data"]["id"], file["id"]);
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED);
+        assert_eq!(answer.json()["data"]["status"], "completed");
         let answer =
             app.get(&format!("/api/v1/files/{file_id}/content")).token("ada").send().await.unwrap();
         assert_eq!(answer.body(), content);
@@ -241,7 +270,8 @@ async fn tai_len_tung_phan_qua_rest() {
     .unwrap();
 }
 
-/// Hạn mức dung lượng của khách: báo sớm khi bắt đầu phiên lớn hơn chỗ còn lại; giữ chỗ thật khi hoàn tất.
+/// Hạn mức dung lượng của khách: phiên giữ chỗ theo cỡ khai ngay khi bắt đầu, nên phần tải dở không vượt được
+/// hạn mức (phiên thứ hai không còn chỗ thì 403); huỷ trả chỗ; hoàn tất xác nhận chỗ dưới mã của file.
 #[tokio::test]
 async fn han_muc_dung_luong_cua_khach() {
     TestDatabase::run(async |test| {
@@ -250,16 +280,33 @@ async fn han_muc_dung_luong_cua_khach() {
             json!({"name": "a.bin", "content_type": "application/octet-stream", "size": size, "part_size": 8})
         };
         let sessions = "/api/v1/files/upload-sessions";
-        let answer = app.post(sessions).token("eve").header("autoxide-tenant", "alpha").json(start(17)).send().await.unwrap();
+        let post = async |body: Value| {
+            app.post(sessions).token("eve").header("autoxide-tenant", "alpha").json(body).send().await.unwrap()
+        };
+        let answer = post(start(17)).await;
         assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
         assert_eq!(answer.json()["code"], "limit_exceeded");
         assert!(plan.held.lock().unwrap().is_empty());
 
-        let answer = app.post(sessions).token("eve").header("autoxide-tenant", "alpha").json(start(12)).send().await.unwrap();
+        // Hạn mức 16 byte: một phiên 12 byte giữ chỗ; phiên thứ hai (dù chưa gửi phần nào) không còn chỗ.
+        let answer = post(start(12)).await;
         assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-        // Bắt đầu phiên không giữ chỗ: chỗ chỉ thử rồi trả.
-        assert!(plan.held.lock().unwrap().is_empty());
         let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+        let reference = format!("files.file:{id}");
+        assert_eq!(plan.held.lock().unwrap().get(&reference), Some(&12));
+        for _ in 0..3 {
+            let answer = post(start(12)).await;
+            assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
+        }
+        // Huỷ trả chỗ.
+        let answer = post(start(4)).await;
+        let small = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("{sessions}/{small}");
+        let answer =
+            app.delete(&path).token("eve").header("autoxide-tenant", "alpha").send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT);
+        assert_eq!(plan.held.lock().unwrap().len(), 1);
+
         let content = [7u8; 12];
         for (number, chunk) in content.chunks(8).enumerate() {
             let answer = app
@@ -272,18 +319,21 @@ async fn han_muc_dung_luong_cua_khach() {
                 .unwrap();
             assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         }
-        // Chỗ đã bị file khác chiếm giữa chừng: hoàn tất bị từ chối, phiên còn nguyên, không thừa file.
-        plan.held.lock().unwrap().insert("other".to_owned(), 10);
         let complete = format!("{sessions}/{id}/complete");
-        let answer = app.post(&complete).token("eve").header("autoxide-tenant", "alpha").send().await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
-        assert_eq!(answer.json()["code"], "limit_exceeded");
-        plan.held.lock().unwrap().remove("other");
-        let answer = app.post(&complete).token("eve").header("autoxide-tenant", "alpha").send().await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-        let file_id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+        let answer =
+            app.post(&complete).token("eve").header("autoxide-tenant", "alpha").send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.text());
+        drain(&app).await;
+        let answer = app
+            .get(&format!("/api/v1/files/{id}"))
+            .token("eve")
+            .header("autoxide-tenant", "alpha")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let held: Vec<(String, i64)> = plan.held.lock().unwrap().clone().into_iter().collect();
-        assert_eq!(held, [(format!("files.file:{file_id}"), 12)]);
+        assert_eq!(held, [(reference, 12)]);
     })
     .await
     .unwrap();
@@ -320,8 +370,11 @@ async fn tai_len_tung_phan_qua_mcp() {
         let parts = call("files.list_upload_parts", json!({"id": id, "limit": 1})).await;
         assert_eq!(parts["data"][0]["number"].as_u64(), Some(1));
         assert!(parts["pagination"]["next_cursor"].is_string());
-        let file = call("files.complete_upload_session", json!({"id": id})).await;
-        assert_eq!(file["data"]["sha256"].as_str(), Some(sha(content).as_str()));
+        let state = call("files.complete_upload_session", json!({"id": id})).await;
+        assert_eq!(state["data"]["status"], "completing", "{state}");
+        drain(&app).await;
+        let state = call("files.get_upload_session", json!({"id": id})).await;
+        assert_eq!(state["data"]["file_id"], id, "{state}");
 
         let other = call(
             "files.start_upload_session",

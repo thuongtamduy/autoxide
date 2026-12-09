@@ -17,10 +17,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::http::{StartUploadSessionRequest, UploadPartResponse, UploadSessionResponse};
-use crate::http::FileResponse;
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
 use crate::service::FileService;
-use crate::uploads::Completed;
 
 /// An upload session to act on.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -70,7 +68,8 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "Start uploading a file in parts (works whether files are stored on disk or on S3): give its \
              name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts \
              travel as base64) and the SHA-256 of the whole file. Then send every part with \
-             `files.upload_part` and finish with `files.complete_upload_session`.",
+             `files.upload_part` and finish with `files.complete_upload_session`. The tenant's storage quota \
+             holds the whole size from now on.",
             move |tenant: TenantContext, principal: Principal, input: StartUploadSessionRequest| {
                 let service = start.clone();
                 async move {
@@ -149,16 +148,16 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .or_requires(FILES_MANAGE),
         Tool::new(
             "complete_upload_session",
-            "Complete an upload session once every part arrived: the parts become one file (the size \
-             and type limits and the storage quota apply). Calling it again returns the same file. \
+            "Complete an upload session once every part arrived: the server puts the parts together into one \
+             file in the background and answers with the session (`status` `completing`). Call \
+             `files.get_upload_session` until `status` is `completed` (the file is `file_id`), `pending` with \
+             `error` (fix the parts, complete again) or `failed`. Calling it again does not start it twice. \
              Same access as `files.get_upload_session`.",
             move |tenant: TenantContext, principal: Principal, input: UploadSessionId| {
                 let service = complete.clone();
                 async move {
-                    let file = match service.complete_session(&tenant, &principal, input.id).await? {
-                        Completed::Created(file) | Completed::Existing(file) => file,
-                    };
-                    Ok::<_, Error>(FileResponse::from(file))
+                    let state = service.request_completion(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(UploadSessionResponse::from(state))
                 }
             },
         )

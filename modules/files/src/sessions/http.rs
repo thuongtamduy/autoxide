@@ -9,7 +9,7 @@ use autoxide_kernel::http::{
     NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::response::{AcceptedAt, Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{Upload, UploadFailure};
@@ -19,9 +19,7 @@ use uuid::Uuid;
 
 use super::{NewSession, SessionState};
 use crate::entity::PartRow;
-use crate::http::FileResponse;
 use crate::service::FileService;
-use crate::uploads::Completed;
 
 /// Đường của phần trong module, cho `BodyLimit` (khớp `path` của `put_upload_part`).
 pub(crate) const PART_PATH: &str = "/upload-sessions/{id}/parts/{number}";
@@ -81,11 +79,15 @@ pub(crate) struct UploadSessionResponse {
     part_count: u64,
     /// SHA-256 of the whole file declared at the start, if any.
     sha256: Option<String>,
-    /// `pending` (takes parts) or `completed` (the file exists: `file_id`).
+    /// `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
+    /// `file_id`) or `failed` (completing failed for good; start a new session).
     #[schema(example = "pending")]
     status: String,
     /// The file the session became once completed.
     file_id: Option<Uuid>,
+    /// `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
+    /// parts and complete again) or `files.upload_session_failed`.
+    error: Option<String>,
     /// Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
     #[schema(example = 40)]
     received_parts: u64,
@@ -111,6 +113,7 @@ impl From<SessionState> for UploadSessionResponse {
             sha256: session.sha256,
             status: session.status,
             file_id: session.file_id,
+            error: session.error,
             received_parts: state.received_parts,
             received_bytes: state.received_bytes,
             created_at: session.created_at,
@@ -269,7 +272,7 @@ async fn list_upload_parts(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload session of yours has this id; code `files.upload_session_not_found`.", body = Problem),
-        (status = 409, description = "The session is completed (code `files.upload_session_completed`) or expired (code `files.upload_session_expired`).", body = Problem),
+        (status = 409, description = "The session takes no more parts: it is being completed (code `files.upload_session_completing`), completed (code `files.upload_session_completed`), failed (code `files.upload_session_failed`) or expired (code `files.upload_session_expired`).", body = Problem),
         (status = 413, description = "The body is larger than the largest part this server takes; code `files.part_too_large` (or `payload_too_large` when `Content-Length` already says so).", body = Problem),
         (status = 422, description = "The number or SHA-256 is invalid (see `errors`), or the bytes do not have this part's size or SHA-256 (code `files.part_mismatch`; the part was not kept).", body = Problem),
     )
@@ -302,8 +305,12 @@ async fn put_upload_part(
 /// Complete an upload session: put the parts together into the file.
 ///
 /// Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
-/// file is created like `POST /api/v1/files` (same checks, storage quota, event). Calling it again after it
-/// succeeded returns the same file with `200`.
+/// server puts the parts together in the background (a large file takes a while): the answer is `202` with the
+/// session in `status` `completing`, and `Location` points to it. Follow it with
+/// `GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
+/// `POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
+/// `files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
+/// complete again) or `failed`. Calling it again answers the same way, without starting it twice.
 #[endpoint(
     post,
     path = "/upload-sessions/{id}/complete",
@@ -311,13 +318,11 @@ async fn put_upload_part(
     operation_id = "complete_upload_session",
     params(("id" = Uuid, Path, description = "Id of the upload session.")),
     responses(
-        (status = 200, description = "Already completed: the same file.", body = Data<FileResponse>),
-        (status = 201, description = "The file was created.", body = Data<FileResponse>),
+        (status = 202, description = "Accepted: the session as it stands (`completing`, or `completed` with `file_id` when called again). `Location` is the session.", body = Data<UploadSessionResponse>, headers(("Location" = String, description = "The upload session to follow."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `files.upload` (code `permission_denied`), or the tenant's storage quota has no room for the file (code `limit_exceeded`).", body = Problem),
-        (status = 404, description = "No upload session of yours has this id (code `files.upload_session_not_found`), or its file was deleted since (code `files.file_not_found`).", body = Problem),
-        (status = 409, description = "Parts are missing (code `files.upload_session_incomplete`, the message names the first), a part was sent again meanwhile (code `files.upload_session_changed`), or the session expired (code `files.upload_session_expired`).", body = Problem),
-        (status = 422, description = "The parts put together do not have the SHA-256 declared at the start; code `files.upload_session_mismatch`.", body = Problem),
+        (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No upload session of yours has this id; code `files.upload_session_not_found`.", body = Problem),
+        (status = 409, description = "Parts are missing (code `files.upload_session_incomplete`, the message names the first), the session expired (code `files.upload_session_expired`), or completing it failed for good (code `files.upload_session_failed`).", body = Problem),
     )
 )]
 async fn complete_upload_session(
@@ -325,13 +330,9 @@ async fn complete_upload_session(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Saved<FileResponse>, Error> {
-    Ok(match service.complete_session(&tenant, &principal, id).await? {
-        Completed::Created(file) => {
-            Saved::Created(Created::new(format!("/files/{}", file.id), FileResponse::from(file)))
-        }
-        Completed::Existing(file) => Saved::Existing(FileResponse::from(file)),
-    })
+) -> Result<AcceptedAt<UploadSessionResponse>, Error> {
+    let state = service.request_completion(&tenant, &principal, id).await?;
+    Ok(AcceptedAt::new(format!("/files/upload-sessions/{id}"), state.into()))
 }
 
 /// Cancel an upload session.
@@ -348,7 +349,7 @@ async fn complete_upload_session(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No upload session of yours has this id; code `files.upload_session_not_found`.", body = Problem),
-        (status = 409, description = "The session is completed: delete its file instead; code `files.upload_session_completed`.", body = Problem),
+        (status = 409, description = "The session is being completed (code `files.upload_session_completing`) or completed (code `files.upload_session_completed`; delete its file instead).", body = Problem),
     )
 )]
 async fn cancel_upload_session(
