@@ -64,6 +64,15 @@
       "tier": "stable"
     },
     {
+      "default": "false",
+      "description": "Require a form token on the public account endpoints — creating an account, asking for a password reset or a sign-in link, accepting an invitation without signing in (`true` or `false`). The interface gets one from `GET /api/v1/antispam/token?scope=auth:…` when it shows the form and sends it as `form_token`, with the `challenge` solution when AUTOXIDE_ANTISPAM_CHALLENGE asks for one. Each token works once.",
+      "name": "AUTOXIDE_AUTH_ANTISPAM",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "365",
       "description": "Longest lifetime of an API key (1 to 3650 days). Every key expires: a key created without `expires_at` gets this lifetime.",
       "name": "AUTOXIDE_AUTH_API_KEY_MAX_DAYS",

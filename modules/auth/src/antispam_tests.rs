@@ -63,12 +63,17 @@ async fn dang_ky_can_token_form_dung_mot_lan() {
         let find = async |email: &str| services.users.find_by_email_in(tenant, Realm::EndUser, email).await.unwrap();
         assert!(find("ann@example.com").await.is_none(), "bị chặn thì không tạo gì");
 
-        // Đầu vào sai: token chưa bị giữ, gửi lại được sau khi sửa.
-        let token = form_token(&app, Form::Registration.scope()).await;
-        let mut weak = with_token(body("ann@example.com"), Some(&token));
+        // Token được giữ trước khi kiểm mật khẩu (không hash lại cho mỗi lần gửi lại): đầu vào sai cũng tiêu
+        // token, lần sửa sau gửi kèm token mới.
+        let used = form_token(&app, Form::Registration.scope()).await;
+        let mut weak = with_token(body("ann@example.com"), Some(&used));
         weak["password"] = json!("short");
         let (status, _, _) = call(&app, "POST", "/registrations", None, Some(weak)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let (status, _, _) = call(&app, "POST", "/registrations", None, Some(with_token(body("ann@example.com"), Some(&used)))).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert!(find("ann@example.com").await.is_none(), "token đã tiêu ở lần sai");
+        let token = form_token(&app, Form::Registration.scope()).await;
         let (status, _, _) = call(&app, "POST", "/registrations", None, Some(with_token(body("ann@example.com"), Some(&token)))).await;
         assert_eq!(status, StatusCode::ACCEPTED);
         assert!(find("ann@example.com").await.is_some());
@@ -114,6 +119,24 @@ async fn quen_mat_khau_va_link_dang_nhap_can_token_form() {
             assert_eq!(status, StatusCode::ACCEPTED, "{path}");
             assert!(take_jobs(&services, kind).await.is_empty(), "{path}: token đã dùng");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai request cùng lúc với cùng một token: đúng một request được làm (một mail), bên kia trả lời như đã nhận.
+#[tokio::test]
+async fn cung_token_gui_dong_thoi_chi_mot_lan() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let token = form_token(&app, Form::PasswordReset.scope()).await;
+        let body = with_token(json!({"email": "ada@example.com"}), Some(&token));
+        let send = || call(&app, "POST", "/password-reset", None, Some(body.clone()));
+        let (a, b, c, d) = tokio::join!(send(), send(), send(), send());
+        for (status, _, answer) in [a, b, c, d] {
+            assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        }
+        assert_eq!(take_jobs(&services, crate::reset::SEND_RESET).await.len(), 1);
     })
     .await
     .unwrap();

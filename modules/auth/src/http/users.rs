@@ -515,14 +515,16 @@ async fn request_registration(
     };
     let pass = state.forms.check(&tenant, Form::Registration, proof, None).await?;
     let email = autoxide_kernel::unstable::email::normalize(&input.email);
-    let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
-    // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh: thời gian trả lời không cho biết email đã có
-    // tài khoản hay chưa. Đầu vào sai: token form chưa bị giữ, gửi lại được.
-    let prepared = state.users.prepare_new(&tenant, input, realm).await?;
-    // Token form đã dùng: trả lời như lần đầu, không làm gì thêm.
+    // Giữ token form TRƯỚC khi hash mật khẩu: gửi lại một token hợp lệ nghìn lần không đổi được nghìn lần
+    // Argon2. Token đã dùng: trả lời như lần đầu, không làm gì thêm. Đổi lại, đầu vào sai cũng tiêu token —
+    // giao diện lấy token mới cho mỗi lần gửi.
     if !pass.claim(&tenant).await? {
         return Ok(Accepted(RegistrationResponse { email }));
     }
+    let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
+    // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh: thời gian trả lời không cho biết email đã có
+    // tài khoản hay chưa.
+    let prepared = state.users.prepare_new(&tenant, input, realm).await?;
     let created = state.users.insert_new(&tenant, Actor::system(), prepared).await;
     match created {
         Ok(user) => {

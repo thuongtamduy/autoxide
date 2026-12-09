@@ -960,17 +960,17 @@ class Operations:
             self._call('post', '/api/v1/auth/oidc/{slug}/callback', path_params={'slug': slug}, body=body, content_type='application/json'),
         )
 
-    def auth_get_customer(
+    def auth_get_end_user(
         self,
         id: str,
-    ) -> CustomerResponse:
-        """`GET /api/v1/auth/customers/{id}`: Get a customer account.
+    ) -> EndUserResponse:
+        """`GET /api/v1/auth/end-users/{id}`: Get an end-user account.
 
-        Requires `auth.customers.read`.
+        Requires `auth.end_users.read`.
         """
         return cast(
-            'CustomerResponse',
-            self._call('get', '/api/v1/auth/customers/{id}', path_params={'id': id}),
+            'EndUserResponse',
+            self._call('get', '/api/v1/auth/end-users/{id}', path_params={'id': id}),
         )
 
     def auth_get_mfa(
@@ -1194,7 +1194,7 @@ class Operations:
         *,
         idempotency_key: str | None = None,
     ) -> ViewAsConsentResponse:
-        """`POST /api/v1/auth/me/view-as-consent`: Allow support to view your account, read-only (customers).
+        """`POST /api/v1/auth/me/view-as-consent`: Allow support to view your account, read-only (end users).
 
         Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the
         old one.
@@ -1262,25 +1262,6 @@ class Operations:
             self._call('get', '/api/v1/auth/delegations/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def auth_list_customers(
-        self,
-        *,
-        q: str | None = None,
-        status: Literal["active", "disabled"] | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_CustomerResponse:
-        """`GET /api/v1/auth/customers`: List or search the customer accounts of the shop.
-
-        Requires `auth.customers.read`. Newest first unless `order=asc`.
-        """
-        return cast(
-            'Page_CustomerResponse',
-            self._call('get', '/api/v1/auth/customers', query={'q': q, 'status': status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def auth_list_delegations(
         self,
         *,
@@ -1315,6 +1296,25 @@ class Operations:
         return cast(
             'Page_EmergencyAccountResponse',
             self._call('get', '/api/v1/auth/emergency-accounts', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_end_users(
+        self,
+        *,
+        q: str | None = None,
+        status: Literal["active", "disabled"] | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_EndUserResponse:
+        """`GET /api/v1/auth/end-users`: List or search the end-user accounts of the tenant.
+
+        Requires `auth.end_users.read`. Newest first unless `order=asc`.
+        """
+        return cast(
+            'Page_EndUserResponse',
+            self._call('get', '/api/v1/auth/end-users', query={'q': q, 'status': status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_guardrails(
@@ -1917,7 +1917,7 @@ class Operations:
 
         Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you
         must hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).
-        Customers: only with the code they made. Platform staff: only under a running `support` grant. The returned
+        End users: only with the code they made. Platform staff: only under a running `support` grant. The returned
         token shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in
         the audit log.
         """
@@ -1939,41 +1939,6 @@ class Operations:
         return cast(
             'TokenResponse',
             self._call('post', '/api/v1/auth/login/passkey', body=body, content_type='application/json'),
-        )
-
-    def auth_phone_login(
-        self,
-        *,
-        body: PhoneLoginRequest,
-    ) -> TokenResponse | MfaChallengeResponse:
-        """`POST /api/v1/auth/phone/login`: Sign in, or create a buyer account, with a code sent by SMS.
-
-        Public, for buyers. A number that already has a buyer account signs in to it; a new number
-        creates an account without email or password when the shop lets buyers create accounts (201).
-        When the account has two-step sign-in on, answers 202: continue with
-        `POST /api/v1/auth/login/mfa`. Each code works once and allows a few wrong tries.
-        """
-        return cast(
-            'TokenResponse | MfaChallengeResponse',
-            self._call('post', '/api/v1/auth/phone/login', body=body, content_type='application/json'),
-        )
-
-    def auth_phone_signup(
-        self,
-        *,
-        body: PhoneSignupRequest,
-    ) -> TokenResponse:
-        """`POST /api/v1/auth/phone-signups`: Create a buyer account from a verified order lookup.
-
-        Public, for guest buyers who looked an order up with a code sent by SMS. Creates a buyer account
-        for that phone number, with no email and no password, and signs in. Later sign-ins use a code
-        sent by SMS (`POST /api/v1/auth/phone/codes`) or a passkey added to the account. Next, call
-        `POST /api/v1/orders/me/orders/claim` with the same token to move the guest orders to the
-        account. Limited per address per hour.
-        """
-        return cast(
-            'TokenResponse',
-            self._call('post', '/api/v1/auth/phone-signups', body=body, content_type='application/json'),
         )
 
     def auth_reauthenticate(
@@ -2231,8 +2196,8 @@ class Operations:
     ) -> RegistrationResponse:
         """`POST /api/v1/auth/registrations`: Create your own account, without telling whether the email already has one.
 
-        Open only when the server enables self-registration (or, for `customer`, when the tenant
-        lets customers create accounts); otherwise answers 403. Always answers 202 with the same
+        Open only when the server enables self-registration (or, for `end_user`, when the tenant
+        lets end users create accounts); otherwise answers 403. Always answers 202 with the same
         body for a valid request: a new account (without any role) gets a mail to confirm the
         address; an email that already has an account gets a notice instead, and nothing changes.
         Then sign in with `POST /api/v1/auth/login`.
@@ -2477,7 +2442,7 @@ class Operations:
         *,
         idempotency_key: str | None = None,
     ) -> None:
-        """`DELETE /api/v1/auth/me/view-as-consent`: Withdraw your consent (customers).
+        """`DELETE /api/v1/auth/me/view-as-consent`: Withdraw your consent (end users).
 
         The unused code stops working and any session viewing your account ends at once.
         """
@@ -2750,23 +2715,6 @@ class Operations:
             self._call('get', '/api/v1/auth/scim/v2/ServiceProviderConfig'),
         )
 
-    def auth_send_phone_sign_in_code(
-        self,
-        *,
-        body: PhoneCodeRequest,
-    ) -> PhoneCodeResponse:
-        """`POST /api/v1/auth/phone/codes`: Send a sign-in code to a phone number.
-
-        Public, for buyers. The answer is the same whether the number already has an account or not. Which
-        numbers are accepted and how many codes may be sent are decided by the code sender a module plugs in
-        (`PhoneCodes`), which also gives the error codes of the 403, 422 and 429 answers; with none plugged in
-        this answers 503 `auth.phone_sign_in_unavailable`.
-        """
-        return cast(
-            'PhoneCodeResponse',
-            self._call('post', '/api/v1/auth/phone/codes', body=body, content_type='application/json'),
-        )
-
     def auth_set_guardrail(
         self,
         tenant_id: str,
@@ -2777,7 +2725,7 @@ class Operations:
         """`PUT /api/v1/auth/guardrails/{tenant_id}`: Set the most permissions a tenant below this one can use.
 
         Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
-        tenant). The tenant must be below this one in the customer tree. Takes effect for that tenant
+        tenant). The tenant must be below this one in the tenant tree. Takes effect for that tenant
         and every tenant below it, for every role including administrators, within 30 seconds on every
         server. Guardrails set by several tenants above all apply: a tenant cannot widen what a tenant
         above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the
@@ -2942,20 +2890,20 @@ class Operations:
             self._call('delete', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def auth_update_customer(
+    def auth_update_end_user(
         self,
         id: str,
         *,
-        body: UpdateCustomerRequest,
+        body: UpdateEndUserRequest,
         idempotency_key: str | None = None,
-    ) -> CustomerResponse:
-        """`PATCH /api/v1/auth/customers/{id}`: Rename, disable or enable a customer account.
+    ) -> EndUserResponse:
+        """`PATCH /api/v1/auth/end-users/{id}`: Rename, disable or enable an end-user account.
 
-        Requires `auth.customers.manage`. Disabling signs the customer out everywhere.
+        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
         """
         return cast(
-            'CustomerResponse',
-            self._call('patch', '/api/v1/auth/customers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'EndUserResponse',
+            self._call('patch', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_update_me(
@@ -4490,7 +4438,7 @@ class Operations:
     ) -> Page_TagView:
         """`GET /api/v1/kernel/tags`: List the tags.
 
-        Any signed-in staff account; customer accounts get 403 `kernel.tags_staff_only`. Every tag of
+        Any signed-in staff account; end-user accounts get 403 `kernel.tags_staff_only`. Every tag of
         the tenant, by name ignoring case and accents (`order=desc` reverses it; paged with `limit` /
         `cursor`), with how many records carry it.
         """

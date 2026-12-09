@@ -212,7 +212,7 @@ impl Principal {
         let (methods, acr_values) = if step_up.require_multi_factor {
             ("passkey, totp", format!(", acr_values=\"{ACR_MULTI_FACTOR}\""))
         } else {
-            ("passkey, totp, password, phone_code", String::new())
+            ("passkey, totp, password, email_link", String::new())
         };
         Err(Error::unauthenticated(
             "step_up_required",

@@ -3,6 +3,17 @@ Accept an invitation.
 """
 input AcceptInvitationRequestInput {
 	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
+	"""
+	Form token from `GET /api/v1/antispam/token?scope=auth:invitation`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`) and you are not signed in. Ask for it on the
+	tenant's domain or with its `Autoxide-Tenant` header. Works once.
+	"""
+	form_token: String
+	"""
 	For a new account: display name (default: the one in the invitation).
 	"""
 	name: String
@@ -1717,52 +1728,6 @@ type CustomFieldViewEdge {
 }
 
 """
-A customer account of the tenant's shop.
-"""
-type CustomerResponse {
-	created_at: String
-	"""
-	When the account was disabled; `null` while active.
-	"""
-	disabled_at: String
-	"""
-	Masked (`b•••@example.com`) without `auth.read_personal`.
-	"""
-	email: String
-	"""
-	When the email was confirmed; `null` while not verified.
-	"""
-	email_verified_at: String
-	id: ID
-	name: String
-	updated_at: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type CustomerResponseConnection {
-	edges: [CustomerResponseEdge!]!
-	nodes: [CustomerResponse]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type CustomerResponseEdge {
-	node: CustomerResponse
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 Backlog of one database.
 """
 type DatabaseBacklog {
@@ -2026,6 +1991,52 @@ One item of a page, with where to continue after it.
 """
 type EmergencyAccountResponseEdge {
 	node: EmergencyAccountResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+An end-user account of the tenant.
+"""
+type EndUserResponse {
+	created_at: String
+	"""
+	When the account was disabled; `null` while active.
+	"""
+	disabled_at: String
+	"""
+	Masked (`b•••@example.com`) without `auth.read_personal`.
+	"""
+	email: String
+	"""
+	When the email was confirmed; `null` while not verified.
+	"""
+	email_verified_at: String
+	id: ID
+	name: String
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type EndUserResponseConnection {
+	edges: [EndUserResponseEdge!]!
+	nodes: [EndUserResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type EndUserResponseEdge {
+	node: EndUserResponse
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
@@ -2830,9 +2841,19 @@ input LoginLinkRequestInput {
 	opened on another device (or intercepted) is useless. Keep the secret on this device.
 	"""
 	bind_device: Boolean
+	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
 	email: String!
 	"""
-	`staff` (default) or `customer`.
+	Form token from `GET /api/v1/antispam/token?scope=auth:login-link`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+	"""
+	form_token: String
+	"""
+	`staff` (default) or `end_user`.
 	"""
 	realm: String
 }
@@ -2872,7 +2893,7 @@ input LoginRequestInput {
 	email: String!
 	password: String!
 	"""
-	`staff` (default) or `customer`: a customer account of this tenant's shop is separate
+	`staff` (default) or `end_user`: an end-user account of this tenant is separate
 	from a staff account with the same email.
 	"""
 	realm: String
@@ -4409,7 +4430,7 @@ type Mutation {
 		approval: ID,		input: SupportGrantRequestInput!
 	): SupportGrantResponse
 	"""
-	Allow support to view your account, read-only (customers).
+	Allow support to view your account, read-only (end users).
 	
 	Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the
 	old one.
@@ -4516,7 +4537,7 @@ type Mutation {
 	
 	Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you
 	must hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).
-	Customers: only with the code they made. Platform staff: only under a running `support` grant. The returned
+	End users: only with the code they made. Platform staff: only under a running `support` grant. The returned
 	token shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in
 	the audit log.
 	
@@ -4541,39 +4562,6 @@ type Mutation {
 		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
 		"""
 		idempotency_key: String,		input: PasskeyLoginRequestInput!
-	): TokenResponse
-	"""
-	Sign in, or create a buyer account, with a code sent by SMS.
-	
-	Public, for buyers. A number that already has a buyer account signs in to it; a new number
-	creates an account without email or password when the shop lets buyers create accounts (201).
-	When the account has two-step sign-in on, answers 202: continue with
-	`POST /api/v1/auth/login/mfa`. Each code works once and allows a few wrong tries.
-	
-	REST: `POST /api/v1/auth/phone/login`.
-	"""
-	auth_phone_login(
-		"""
-		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
-		"""
-		idempotency_key: String,		input: PhoneLoginRequestInput!
-	): TokenResponse
-	"""
-	Create a buyer account from a verified order lookup.
-	
-	Public, for guest buyers who looked an order up with a code sent by SMS. Creates a buyer account
-	for that phone number, with no email and no password, and signs in. Later sign-ins use a code
-	sent by SMS (`POST /api/v1/auth/phone/codes`) or a passkey added to the account. Next, call
-	`POST /api/v1/orders/me/orders/claim` with the same token to move the guest orders to the
-	account. Limited per address per hour.
-	
-	REST: `POST /api/v1/auth/phone-signups`.
-	"""
-	auth_phone_signup(
-		"""
-		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
-		"""
-		idempotency_key: String,		input: PhoneSignupRequestInput!
 	): TokenResponse
 	"""
 	Confirm it is you, for a sensitive change.
@@ -4863,8 +4851,8 @@ type Mutation {
 	"""
 	Create your own account, without telling whether the email already has one.
 	
-	Open only when the server enables self-registration (or, for `customer`, when the tenant
-	lets customers create accounts); otherwise answers 403. Always answers 202 with the same
+	Open only when the server enables self-registration (or, for `end_user`, when the tenant
+	lets end users create accounts); otherwise answers 403. Always answers 202 with the same
 	body for a valid request: a new account (without any role) gets a mail to confirm the
 	address; an email that already has an account gets a notice instead, and nothing changes.
 	Then sign in with `POST /api/v1/auth/login`.
@@ -5136,7 +5124,7 @@ type Mutation {
 		idempotency_key: String
 	): SupportGrantResponse
 	"""
-	Withdraw your consent (customers).
+	Withdraw your consent (end users).
 	
 	The unused code stops working and any session viewing your account ends at once.
 	
@@ -5207,26 +5195,10 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Send a sign-in code to a phone number.
-	
-	Public, for buyers. The answer is the same whether the number already has an account or not. Which
-	numbers are accepted and how many codes may be sent are decided by the code sender a module plugs in
-	(`PhoneCodes`), which also gives the error codes of the 403, 422 and 429 answers; with none plugged in
-	this answers 503 `auth.phone_sign_in_unavailable`.
-	
-	REST: `POST /api/v1/auth/phone/codes`.
-	"""
-	auth_send_phone_sign_in_code(
-		"""
-		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
-		"""
-		idempotency_key: String,		input: PhoneCodeRequestInput!
-	): PhoneCodeResponse
-	"""
 	Set the most permissions a tenant below this one can use.
 	
 	Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
-	tenant). The tenant must be below this one in the customer tree. Takes effect for that tenant
+	tenant). The tenant must be below this one in the tenant tree. Takes effect for that tenant
 	and every tenant below it, for every role including administrators, within 30 seconds on every
 	server. Guardrails set by several tenants above all apply: a tenant cannot widen what a tenant
 	above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the
@@ -5417,22 +5389,22 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
-	Rename, disable or enable a customer account.
+	Rename, disable or enable an end-user account.
 	
-	Requires `auth.customers.manage`. Disabling signs the customer out everywhere.
+	Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
 	
-	REST: `PATCH /api/v1/auth/customers/{id}`. Permission: `auth.customers.manage`.
+	REST: `PATCH /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.manage`.
 	"""
-	auth_update_customer(
+	auth_update_end_user(
 		"""
-		Id of the customer account.
+		Id of the end-user account.
 		"""
 		id: ID!,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
-		idempotency_key: String,		input: UpdateCustomerRequestInput!
-	): CustomerResponse
+		idempotency_key: String,		input: UpdateEndUserRequestInput!
+	): EndUserResponse
 	"""
 	Change your display name, preferred language or time zone.
 	
@@ -8904,65 +8876,6 @@ type PermissionResponseEdge {
 }
 
 """
-A phone number to send a sign-in code to.
-"""
-input PhoneCodeRequestInput {
-	"""
-	Mobile number, e.g. `0912345678` or `+84912345678`.
-	"""
-	phone: String!
-}
-
-"""
-A sign-in code was sent.
-"""
-type PhoneCodeResponse {
-	"""
-	Send this with the code to `POST /api/v1/auth/phone/login`.
-	"""
-	challenge_id: ID
-	"""
-	The code stops working at this time.
-	"""
-	expires_at: String
-}
-
-"""
-A sign-in code to check.
-"""
-input PhoneLoginRequestInput {
-	"""
-	The `challenge_id` from `POST /api/v1/auth/phone/codes`.
-	"""
-	challenge_id: ID!
-	"""
-	The 6-digit code from the SMS.
-	"""
-	code: String!
-	"""
-	Display name when this creates a new account (1 to 100 characters); otherwise ignored. Without
-	it the account is named after the masked number.
-	"""
-	name: String
-}
-
-"""
-A verified phone token to create an account from.
-"""
-input PhoneSignupRequestInput {
-	"""
-	The order lookup token from `POST /api/v1/orders/public/orders/lookup/{id}/confirm` (the buyer
-	already proved the number with a one-time code).
-	"""
-	lookup_token: String!
-	"""
-	Display name for the new account (1 to 100 characters). Without it the account is named after
-	the masked number.
-	"""
-	name: String
-}
-
-"""
 A shortcut the signed-in user pinned: a screen of the navigation or a record.
 """
 type Pin {
@@ -9298,7 +9211,7 @@ input ProviderPatchInput {
 }
 
 """
-A new sign-in provider. `realm` is `staff` (default) or `customer`.
+A new sign-in provider. `realm` is `staff` (default) or `end_user`.
 """
 input ProviderRequestInput {
 	"""
@@ -9347,8 +9260,8 @@ input ProviderRequestInput {
 	"""
 	name: String!
 	"""
-	The kind of account: `staff` (has the permissions of their roles) or `customer` (an account of
-	one tenant's shop, without permissions).
+	The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of
+	one tenant's own users, without permissions).
 	"""
 	realm: String
 	"""
@@ -9403,7 +9316,7 @@ type ProviderResponse {
 	kind: String
 	name: String
 	"""
-	`staff` or `customer`: which accounts sign in with it.
+	`staff` or `end_user`: which accounts sign in with it.
 	"""
 	realm: String
 	"""
@@ -9982,18 +9895,18 @@ type Query {
 	"""
 	auth_export_personal_data: JSON
 	"""
-	Get a customer account.
+	Get an end-user account.
 	
-	Requires `auth.customers.read`.
+	Requires `auth.end_users.read`.
 	
-	REST: `GET /api/v1/auth/customers/{id}`. Permission: `auth.customers.read`.
+	REST: `GET /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.read`.
 	"""
-	auth_get_customer(
+	auth_get_end_user(
 		"""
-		Id of the customer account.
+		Id of the end-user account.
 		"""
 		id: ID!
-	): CustomerResponse
+	): EndUserResponse
 	"""
 	Get your two-step sign-in settings.
 	
@@ -10279,39 +10192,6 @@ type Query {
 		count: Boolean
 	): ChildTenantResponseConnection
 	"""
-	List or search the customer accounts of the shop.
-	
-	Requires `auth.customers.read`. Newest first unless `order=asc`.
-	
-	REST: `GET /api/v1/auth/customers`. Permission: `auth.customers.read`.
-	"""
-	auth_list_customers(
-		"""
-		Only customers whose email or name contains this text, without regard to case or accents.
-		"""
-		q: String,
-		"""
-		Only `active` or only `disabled` accounts.
-		"""
-		status: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): CustomerResponseConnection
-	"""
 	List the delegations of this tenant.
 	
 	Requires `auth.delegations.read`. `outgoing`: given to child tenants; `incoming`: received
@@ -10366,6 +10246,39 @@ type Query {
 		"""
 		count: Boolean
 	): EmergencyAccountResponseConnection
+	"""
+	List or search the end-user accounts of the tenant.
+	
+	Requires `auth.end_users.read`. Newest first unless `order=asc`.
+	
+	REST: `GET /api/v1/auth/end-users`. Permission: `auth.end_users.read`.
+	"""
+	auth_list_end_users(
+		"""
+		Only end users whose email or name contains this text, without regard to case or accents.
+		"""
+		q: String,
+		"""
+		Only `active` or only `disabled` accounts.
+		"""
+		status: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): EndUserResponseConnection
 	"""
 	List the guardrails this tenant set for tenants below it.
 	
@@ -12155,7 +12068,7 @@ type Query {
 	"""
 	List the tags.
 	
-	Any signed-in staff account; customer accounts get 403 `kernel.tags_staff_only`. Every tag of
+	Any signed-in staff account; end-user accounts get 403 `kernel.tags_staff_only`. Every tag of
 	the tenant, by name ignoring case and accents (`order=desc` reverses it; paged with `limit` /
 	`cursor`), with how many records carry it.
 	
@@ -13434,14 +13347,6 @@ input ReauthRequestInput {
 	"""
 	password: String
 	"""
-	With `phone_code`.
-	"""
-	phone_challenge_id: ID
-	"""
-	With `phone_code`: the 6-digit code from the SMS.
-	"""
-	phone_code: String
-	"""
 	With `totp`.
 	"""
 	totp_code: String
@@ -13674,9 +13579,19 @@ A new account created by its owner.
 """
 input RegisterRequestInput {
 	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
+	"""
 	Email; also the sign-in name.
 	"""
 	email: String!
+	"""
+	Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+	"""
+	form_token: String
 	"""
 	Display name, 1 to 200 characters.
 	"""
@@ -13686,9 +13601,9 @@ input RegisterRequestInput {
 	"""
 	password: String!
 	"""
-	`staff` (default; needs self-registration on the server) or `customer`: a customer
-	account of this tenant's shop, without any permission (open unless the tenant turns off
-	the setting `auth.customer_registration`).
+	`staff` (default; needs self-registration on the server) or `end_user`: an end-user
+	account of this tenant, without any permission (open unless the tenant turns off
+	the setting `auth.end_user_registration`).
 	"""
 	realm: String
 }
@@ -14012,9 +13927,19 @@ input ResetConfirmationInput {
 The account whose password to reset.
 """
 input ResetRequestInput {
+	"""
+	The solution of the challenge that came with the form token (the ALTCHA widget's
+	payload), when there was one.
+	"""
+	challenge: String
 	email: String!
 	"""
-	`staff` (default) or `customer`: a customer account of this tenant's shop is separate
+	Form token from `GET /api/v1/antispam/token?scope=auth:password-reset`, when the server asks for one
+	(`antispam` in `GET /api/v1/kernel/client-config`). Works once.
+	"""
+	form_token: String
+	"""
+	`staff` (default) or `end_user`: an end-user account of this tenant is separate
 	from a staff account with the same email.
 	"""
 	realm: String
@@ -16195,9 +16120,9 @@ type UnitTypeResponseEdge {
 }
 
 """
-Changes to a customer account. Omitted fields stay as they are.
+Changes to an end-user account. Omitted fields stay as they are.
 """
-input UpdateCustomerRequestInput {
+input UpdateEndUserRequestInput {
 	"""
 	`true` disables the account and signs it out everywhere; `false` enables it.
 	"""
@@ -16469,7 +16394,7 @@ input VerificationConfirmationInput {
 }
 
 """
-A customer's consent code.
+An end user's consent code.
 """
 type ViewAsConsentResponse {
 	"""
@@ -16484,7 +16409,7 @@ Whom to view as.
 """
 input ViewAsRequestInput {
 	"""
-	For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
+	For an end user: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
 	"""
 	consent_code: String
 	"""
@@ -16517,7 +16442,7 @@ type ViewAsTarget {
 	id: ID
 	name: String
 	"""
-	`staff` or `customer`.
+	`staff` or `end_user`.
 	"""
 	realm: String
 }
