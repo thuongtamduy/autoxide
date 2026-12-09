@@ -21,7 +21,7 @@
 //!    có tài liệu OpenAPI; không dùng `.route(…)` trần.
 //! 8. `handler-database` — handler (`src/http…`) và tool MCP (`src/tools…`) không tự
 //!    đọc hay ghi database: việc đó thuộc service (luật kiến trúc 5 và 8 của CLAUDE.md).
-//! 9. `entity-tenant` — entity là bảng cấp khách hàng, có `tenant_id` (bước 33; ở `tenancy.rs`).
+//! 9. `entity-tenant` — entity là bảng cấp khách hàng, có `tenant_id` (ở `tenancy.rs`).
 //! 10. `raw-statement` — câu SQL viết tay dựng bằng `autoxide_kernel::database::statement` (ở
 //!     `raw_statement.rs`): nó thêm kiểu cho giá trị thời gian mà Postgres cần.
 //! 11. `tenant-context` — code module ngoài test không dựng hay sửa `TenantContext` (`new`, `default_on`,

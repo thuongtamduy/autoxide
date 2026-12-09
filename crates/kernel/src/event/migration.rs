@@ -9,7 +9,7 @@ pub(crate) fn create_table(plan: &mut Plan, module: &str) {
     let table = super::table_name(module);
     plan.create_table(
         Table::new(&table)
-            // `tenant_id` đứng đầu: mọi truy vấn của một khách đi theo index (bước 33).
+            // `tenant_id` đứng đầu: mọi truy vấn của một khách đi theo index.
             .column(schema::uuid("tenant_id"))
             .column(schema::pk_uuid("id"))
             .column(schema::string_len("name", 128))

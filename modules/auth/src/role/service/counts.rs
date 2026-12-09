@@ -111,7 +111,7 @@ impl RoleService {
     }
 }
 
-/// Hạn mức số nhân sự của một khách (bước 35): người khác nhau có ít nhất một role ở khách.
+/// Hạn mức số nhân sự của một khách: người khác nhau có ít nhất một role ở khách.
 pub(crate) const MEMBERS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
     autoxide_kernel::unstable::entitlement::Limit::count(
         "auth.members",

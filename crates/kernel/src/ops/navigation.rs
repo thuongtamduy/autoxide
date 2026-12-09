@@ -1,4 +1,4 @@
-//! `GET /api/v1/kernel/navigation` (step 51 P1): the navigation registry filtered for the caller in the
+//! `GET /api/v1/kernel/navigation`: the navigation registry filtered for the caller in the
 //! tenant and the selected node. An item is hidden when its module is not enabled for the tenant or the
 //! caller has none of the item's permissions at the node; an item is **locked** (still shown, with
 //! `required_feature`) when the module is enabled but the plan lacks the feature. A group left with no items

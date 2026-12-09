@@ -96,7 +96,7 @@ impl UserResponse {
         facts: AccountFacts,
         roles: Option<Vec<UserRole>>,
     ) -> Self {
-        // Che ở bước dựng câu trả lời dùng chung cho REST và tool MCP (bước 54 P8).
+        // Che ở bước dựng câu trả lời dùng chung cho REST và tool MCP.
         let email = email_for(principal, personal, user.id, user.email);
         UserResponse {
             id: user.id,
@@ -152,7 +152,7 @@ pub(crate) async fn describe(
     Ok(UserResponse::new(principal, personal, user, facts, None))
 }
 
-/// Người xem `principal` có thấy dữ liệu cá nhân của `auth` không che không (bước 54 P8): `false` khi thiếu
+/// Người xem `principal` có thấy dữ liệu cá nhân của `auth` không che không: `false` khi thiếu
 /// `auth.read_personal`; có quyền mà phiên cần xác nhận lại (step-up) thì trả lỗi `step_up_required`, không che lặng lẽ.
 pub(crate) fn sees_personal(principal: &Principal) -> Result<bool, Error> {
     principal.sees_personal(&crate::permissions::READ_PERSONAL)
@@ -178,7 +178,7 @@ pub(crate) fn email_for(
     }
 }
 
-/// Tìm người dùng theo chữ khớp cả email, nên làm lộ email (bước 54 P8): đòi `auth.read_personal`. Một chỗ cho REST và
+/// Tìm người dùng theo chữ khớp cả email, nên làm lộ email: đòi `auth.read_personal`. Một chỗ cho REST và
 /// tool MCP.
 pub(crate) fn require_search(principal: &Principal, search: Option<&str>) -> Result<(), Error> {
     if search.is_some_and(|search| !search.trim().is_empty()) {

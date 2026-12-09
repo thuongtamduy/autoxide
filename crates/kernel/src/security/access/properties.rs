@@ -1,4 +1,4 @@
-// Bất biến của phân quyền (mục 71-G9): thử phá bằng property test.
+// Bất biến của phân quyền: thử phá bằng property test.
 //
 // Chỉ thử phần thuần (không database): các phép thu hẹp quyền không bao giờ được CẤP THÊM, "cấm thắng
 // cho phép" ở mọi thứ tự áp, quyền còn lại giữ đúng phạm vi (nút, độ sâu), và bản chụp người gọi (job chạy

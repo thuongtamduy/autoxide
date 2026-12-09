@@ -1,9 +1,9 @@
-//! Thông tin cửa hàng công khai (bước 55 mục 4).
+//! Thông tin cửa hàng công khai.
 //!
 //! - **Thương hiệu** là cài đặt kế thừa theo cây (chuỗi đặt, cửa hàng ghi đè): tên, logo, biểu
 //!   tượng trang, điện thoại, email, mạng xã hội. Sửa qua endpoint cài đặt sẵn có
 //!   (`PUT /units/{id}/settings/{key}`), không thêm bảng.
-//! - **Địa điểm** (địa chỉ, giờ mở cửa, ngày đặc biệt) lấy từ hồ sơ công khai của nút (bước 34),
+//! - **Địa điểm** (địa chỉ, giờ mở cửa, ngày đặc biệt) lấy từ hồ sơ công khai của nút,
 //!   không lưu hai chỗ.
 //! - "Đang mở cửa" tính theo múi giờ của nút (`organizations.timezone`): ngày đặc biệt thắng giờ
 //!   thường; giờ UTC và giờ địa phương khác ngày (qua nửa đêm) vẫn đúng ngày địa phương.

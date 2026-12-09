@@ -1,4 +1,4 @@
-//! The catalog of every permission of the program, with the separation-of-duties rules modules declare (step 54 P7):
+//! The catalog of every permission of the program, with the separation-of-duties rules modules declare:
 //! pairs of permissions one person should not hold together, and commands that need a second person.
 
 use std::collections::BTreeSet;
@@ -12,7 +12,7 @@ use crate::module::is_identifier;
 pub struct PermissionCatalog {
     // `Arc`: danh mục dựng một lần lúc khởi động rồi chia cho nhiều module đọc.
     permissions: Arc<Vec<Permission>>,
-    // Luật tách nhiệm vụ module khai (bước 54 P7).
+    // Luật tách nhiệm vụ module khai.
     duties: Arc<Duties>,
 }
 

@@ -1,4 +1,4 @@
-//! Lệnh `autoxide mcp-manifest`: in hợp đồng tool MCP của cả chương trình (đặc tả 31 A6).
+//! Lệnh `autoxide mcp-manifest`: in hợp đồng tool MCP của cả chương trình.
 //!
 //! `docs/mcp-tools.json` (sinh bằng lệnh này) với tool như `docs/openapi.json` với endpoint: agent
 //! viết cho bản cũ gọi tool theo tên và tham số đã biết, nên `cargo xtask api-diff` so file này với
@@ -14,7 +14,7 @@ use crate::runtime;
 use crate::settings::{self, Settings};
 
 pub fn run() -> ExitCode {
-    // Hợp đồng đầy đủ: mọi module, kể cả module bản cài này đang tắt (bước 70 P1).
+    // Hợp đồng đầy đủ: mọi module, kể cả module bản cài này đang tắt.
     let settings = match settings::load_everything() {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
@@ -41,7 +41,7 @@ pub async fn render(settings: Settings) -> Result<String, String> {
     tools.sort_by(|a, b| a.name().cmp(b.name()));
     resources.sort_by(|a, b| a.uri().cmp(b.uri()));
     prompts.sort_by(|a, b| a.name().cmp(b.name()));
-    // Resource và prompt (bước 40 P2): hai resource của kernel (`llms.txt`, `openapi.json`) do lớp
+    // Resource và prompt: hai resource của kernel (`llms.txt`, `openapi.json`) do lớp
     // HTTP thêm, không nằm ở đây.
     let manifest = json!({
         "manifest_version": 1,
@@ -101,7 +101,7 @@ fn describe(tool: &Tool) -> Value {
                 "cancel_tool": background.cancel_tool().map(|cancel| format!("{module}.{cancel}")),
             })
         }),
-        // `experimental`: tool của module thử nghiệm, có thể đổi giữa các bản (bước 70 P3).
+        // `experimental`: tool của module thử nghiệm, có thể đổi giữa các bản.
         "stability": if tool.is_experimental() { "experimental" } else { "official" },
         "deprecation": tool.deprecation().map(|deprecation| json!({
             "since": deprecation.since,

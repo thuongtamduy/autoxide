@@ -7,7 +7,7 @@ use utoipa::openapi::{OpenApi, RefOr};
 
 use super::{OpenApiDocument, operations};
 
-/// The machine-readable permission contract (spec 54 P1): each operation declares exactly one
+/// The machine-readable permission contract: each operation declares exactly one
 /// of:
 ///
 /// - `x-public: true` - callable without signing in;
@@ -107,7 +107,7 @@ pub fn lint(document: &OpenApiDocument) -> Vec<String> {
                 }
             }
             let responses = &operation.responses.responses;
-            // `101`: bắt tay WebSocket thành công (bước 69 P3) cũng là trả lời thành công.
+            // `101`: bắt tay WebSocket thành công cũng là trả lời thành công.
             if !responses
                 .keys()
                 .any(|status| status.starts_with('2') || status.starts_with('3') || status == "101")

@@ -34,7 +34,7 @@ pub(crate) struct KernelModule {
     catalog: ModuleCatalog,
     /// The kernel's outbox; available after `start` (event `kernel.job_retried`).
     outbox: Option<crate::event::Outbox>,
-    /// Plan-based entitlements (step 35); available after `start` (the navigation registry filters by it).
+    /// Plan-based entitlements; available after `start` (the navigation registry filters by it).
     entitlements: Option<crate::entitlement::EntitlementsHandle>,
     /// Operational alerts (the checks of all modules, results kept for one minute).
     alerts: Arc<crate::ops::alerts::Alerts>,
@@ -54,7 +54,7 @@ pub(crate) struct KernelModule {
     settings: Option<Arc<crate::tenancy::settings::SettingsService>>,
     /// Database registry; available after `start` (platform staff set the settings of other tenants).
     registry: Option<crate::tenancy::DatabaseRegistry>,
-    /// Per-tenant provider accounts (step 70 P7): read connection settings, route webhooks.
+    /// Per-tenant provider accounts: read connection settings, route webhooks.
     accounts: Option<crate::provider::ProviderAccounts>,
     /// Seeder for new tenants, covering all modules.
     seeds: crate::tenancy::admin::Seeds,
@@ -62,7 +62,7 @@ pub(crate) struct KernelModule {
     admin: Option<Arc<crate::tenancy::TenantAdmin>>,
     /// DNS resolver for custom domains (filled after all modules have started).
     dns: crate::tenancy::domains::DnsSlot,
-    /// Organization tree (step 34) for attaching domains to nodes (filled after all modules have started).
+    /// Organization tree for attaching domains to nodes (filled after all modules have started).
     orgs: crate::tenancy::domains::OrgSlot,
     /// Service for a tenant's custom domains; available after `start`.
     domains: Option<Arc<crate::tenancy::TenantDomains>>,
@@ -70,11 +70,11 @@ pub(crate) struct KernelModule {
     move_setup: crate::tenancy::moves::MoveSetup,
     /// Service that moves tenants between placements; available after `start`.
     moves: Option<Arc<crate::tenancy::TenantMoves>>,
-    /// Split / merge tenants (step 38): settings, service, routes, jobs.
+    /// Split / merge tenants: settings, service, routes, jobs.
     relocations: crate::tenancy::relocate::Wiring,
-    /// Test tenants (sandbox, step 38).
+    /// Test tenants (sandbox).
     sandboxes: crate::tenancy::sandbox::Wiring,
-    /// Tenant data export (step 35); available after `start`.
+    /// Tenant data export; available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
     /// Placement migration through the API; available after `start`.
     migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
@@ -82,33 +82,33 @@ pub(crate) struct KernelModule {
     export_days: i64,
     /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find).
     source_timeout: std::time::Duration,
-    /// Event stream settings (step 40 P5); filled at `configure`.
+    /// Event stream settings; filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
-    /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
+    /// `AUTOXIDE_GRAPHQL_*`; filled at `configure`, published at `start` for the HTTP layer.
     graphql: crate::graphql::GraphqlConfig,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
-    /// `AUTOXIDE_SEARCH_BACKEND` (step 40 P7); filled at `configure`.
+    /// `AUTOXIDE_SEARCH_BACKEND`; filled at `configure`.
     search_backend: String,
     /// Registry of searchable document types and the search engine; available after `start`.
     search: Option<crate::search::SearchIndex>,
-    /// Object registry and permission registry (notes on records, step 51 P13); available after `start`.
+    /// Object registry and permission registry (notes on records); available after `start`.
     resources: Option<(crate::resource::ResourceDirectory, crate::access::PermissionCatalog)>,
     /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` (read in the kernel settings): moving a tenant waits this long
     /// for running requests to finish.
     request_timeout: std::time::Duration,
     /// Translations of all modules (translating permission and event descriptions in the module registry); available after `start`.
     translations: crate::i18n::Translations,
-    /// Scheduled backup (step 39): settings, and the runner available after `start`.
+    /// Scheduled backup: settings, and the runner available after `start`.
     backup_config: crate::backup::scheduled::BackupConfig,
     backups: Option<Arc<crate::backup::scheduled::ScheduledBackups>>,
-    /// Modules that have job / event tables, for `GET /kernel/ops/backlog` (step 39).
+    /// Modules that have job / event tables, for `GET /kernel/ops/backlog`.
     backlog: crate::job::backlog::BacklogModules,
-    /// `AUTOXIDE_KEY_STORE`: directory of the tenant keys (step 71 G16); filled at `configure`.
+    /// `AUTOXIDE_KEY_STORE`: directory of the tenant keys; filled at `configure`.
     key_store: Option<std::path::PathBuf>,
     /// Data keys of every tenant; available after `start`.
     data_keys: Option<crate::security::keys::DataKeys>,
-    /// Record shares (step 54 P3); available after `start`.
+    /// Record shares; available after `start`.
     shares: Option<crate::access::Shares>,
 }
 
@@ -314,7 +314,7 @@ impl Module for KernelModule {
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         let secret = match crate::secret::read_setting(reader) {
-            // Chế độ `multi` bắt buộc khoá gốc ngoài database (bước 33): nhiều khách chung một bản
+            // Chế độ `multi` bắt buộc khoá gốc ngoài database: nhiều khách chung một bản
             // cài thì khoá nằm trong database không bảo vệ được bản backup của khách nào.
             Ok(None) if multi_tenant(reader) => reader.reject(
                 &crate::secret::SECRET_KEY,
@@ -390,20 +390,20 @@ impl Module for KernelModule {
         let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
         context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
         self.shares = Some(shares);
-        // Đọc dữ liệu nhạy cảm có audit (bước 54 P8).
+        // Đọc dữ liệu nhạy cảm có audit.
         context.provide::<crate::privacy::SensitiveReads>(Arc::new(
             crate::privacy::SensitiveReads::new(context.outbox()?),
         ))?;
-        // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
+        // Stream event SSE: một hub mỗi tiến trình; `serve` đóng nó khi tắt.
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.event_catalog());
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
-        // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
+        // Chỉ mục tìm kiếm thay được: module khai loại tài liệu, bộ máy theo cấu hình.
         let search = crate::search::SearchIndex::new(&self.search_backend);
         self.search = Some(search.clone());
         context.provide::<crate::search::SearchIndex>(Arc::new(search))?;
-        // Yêu cầu duyệt của agent vào hộp việc của người quyết được (bước 51 P12).
+        // Yêu cầu duyệt của agent vào hộp việc của người quyết được.
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
             crate::ops::approvals::ApprovalsWork,
         ))?;
@@ -411,7 +411,7 @@ impl Module for KernelModule {
         context.contribute::<dyn crate::privacy::PersonalData>(flags.clone())?;
         self.flags.fill(flags);
         let key = self.keys.key_for(context.database());
-        // Khoá dữ liệu của mọi khách (bước 71 G16): audit ký chuỗi băm, trường nhạy cảm mã hoá.
+        // Khoá dữ liệu của mọi khách: audit ký chuỗi băm, trường nhạy cảm mã hoá.
         let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
         self.data_keys = Some(data_keys.clone());
         context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
@@ -527,7 +527,7 @@ impl Module for KernelModule {
     }
 }
 
-/// The menu of the kernel module (step 51 P1).
+/// The menu of the kernel module.
 fn navigation() -> crate::module::navigation::Navigation {
     use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
     use crate::tenancy::{PLACEMENTS_READ, TENANTS_READ};
@@ -567,7 +567,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
     vec![Box::new(schema::CreateKernel)]
 }
 
-/// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header (step 33). Permissions
+/// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header. Permissions
 /// keep the same permission names they already have in the target tenant.
 pub(crate) const TENANTS_OPERATE: Permission = Permission::new(
     "kernel.tenants.operate",

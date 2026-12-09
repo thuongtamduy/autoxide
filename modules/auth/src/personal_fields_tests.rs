@@ -1,4 +1,4 @@
-//! Quyền theo trường dữ liệu ở `auth` (bước 54 P8): email của người khác bị che khi thiếu `auth.read_personal`, email
+//! Quyền theo trường dữ liệu ở `auth`: email của người khác bị che khi thiếu `auth.read_personal`, email
 //! của chính mình luôn thấy, tìm người dùng theo chữ (khớp cả email) đòi quyền đó. Câu trả lời dựng ở một chỗ dùng
 //! chung cho REST và tool MCP. Chạy trên SQLite và Postgres.
 

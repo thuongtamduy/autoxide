@@ -1,4 +1,4 @@
-//! Ghi chú theo nút của cây tổ chức (bước 34 mục 2) — ví dụ mẫu của "dữ liệu theo nút": độ sâu
+//! Ghi chú theo nút của cây tổ chức — ví dụ mẫu của "dữ liệu theo nút": độ sâu
 //! `own` / `unit` / `subtree` / `tenant` quyết ai thấy gì, nhánh anh em không thấy nhau, nút đang
 //! khoá không ghi được, người làm ở nhiều nút phải chọn nút. Chạy trên SQLite và Postgres.
 
@@ -262,7 +262,7 @@ async fn lam_o_nhieu_nut_thi_phai_chon_nut() {
     .unwrap();
 }
 
-/// P17: ghi chú gắn đơn vị không có trong cây (ghi trước khi quyết định quyền đòi đơn vị có thật) vẫn hiện trong danh
+/// ghi chú gắn đơn vị không có trong cây (ghi trước khi quyết định quyền đòi đơn vị có thật) vẫn hiện trong danh
 /// sách của người có quyền toàn khách nhưng mở theo ID bị 404. `TenantRelocations::stray_units` liệt kê nó (đúng bảng,
 /// đúng đơn vị, không đụng ghi chú trong cây); `attach_stray_units` gắn nó về gốc thì mở được, lần liệt kê sau rỗng;
 /// đích không có trong cây bị 404 `org_not_found` và không đổi gì.

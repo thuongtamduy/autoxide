@@ -1,4 +1,4 @@
-//! Số đo tồn đọng (bước 39, A3) trên database gate đang chọn: đếm job đang chờ, tuổi của job tới
+//! Số đo tồn đọng trên database gate đang chọn: đếm job đang chờ, tuổi của job tới
 //! hạn chờ lâu nhất, dead-letter queue, event chưa giao — cùng câu truy vấn trên SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

@@ -1,4 +1,4 @@
-//! Core of the backup (step 39): the `autoxide backup` command and the scheduled backup job share THIS
+//! Core of the backup: the `autoxide backup` command and the scheduled backup job share THIS
 //! path — one task, one way to do it.
 //!
 //! A backup is a file tree, readable on any machine and for every installation:

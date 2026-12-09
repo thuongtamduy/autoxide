@@ -17,7 +17,7 @@
 
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{provider, push, sms};
-// Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng (cụm F của G18).
+// Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
 pub use crate::contracts::{accounts, mail, resource, storage};
 pub use crate::data::{search, upload};
 pub use crate::ops::{doctor, task};
@@ -27,7 +27,7 @@ pub use crate::values::{email, phone, public_url, template};
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, suggest, work};
 
-/// Approval requests a module raises itself (step 54): activating an eligible role, a command that needs two people.
+/// Approval requests a module raises itself: activating an eligible role, a command that needs two people.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
 pub mod approvals {

@@ -1,4 +1,4 @@
-//! Dữ liệu cá nhân (bước 37) trên chương trình thật, cả SQLite và Postgres:
+//! Dữ liệu cá nhân trên chương trình thật, cả SQLite và Postgres:
 //!
 //! - bản xuất dữ liệu cá nhân (`GET /api/v1/auth/me/export`) có phần của mọi module giữ dữ liệu của người đó; xoá tài
 //!   khoản (`auth`) thì module khác (`notes`, thêm cạnh mọi module của binary) xoá phần của người đó;

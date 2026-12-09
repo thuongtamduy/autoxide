@@ -30,7 +30,7 @@ pub(super) async fn log_requests(
     next: Next,
 ) -> Response {
     let method = request.method().clone();
-    // Ô người gọi: extractor `Principal` / `TenantContext` điền khi giải ra (bước 52).
+    // Ô người gọi: extractor `Principal` / `TenantContext` điền khi giải ra.
     let caller = CallerSlot::default();
     if request_log.is_some() {
         request.extensions_mut().insert(caller.clone());
@@ -71,7 +71,7 @@ pub(super) async fn log_requests(
         "otel.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
-        // Khách của request (bước 39 B7): biết khi extractor tìm ra khách / người gọi, ghi
+        // Khách của request: biết khi extractor tìm ra khách / người gọi, ghi
         // qua `RequestSpan`. Để tra một khách bằng log và trace — KHÔNG làm nhãn số đo.
         tenant_id = tracing::field::Empty,
     );
@@ -142,7 +142,7 @@ pub(super) async fn log_requests(
 }
 
 /// The `request` span of the log layer, kept in extensions so the tenant lookup can record `tenant_id` on
-/// it (step 39 B7).
+/// it.
 #[derive(Clone)]
 pub(crate) struct RequestSpan(
     pub(crate) tracing::Span,

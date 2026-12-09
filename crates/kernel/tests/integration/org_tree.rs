@@ -1,4 +1,4 @@
-//! Cây tổ chức và quyền theo độ sâu (bước 34 mục 1, đặc tả "Test bắt buộc" phần kernel): bảng tổ
+//! Cây tổ chức và quyền theo độ sâu (đặc tả "Test bắt buộc" phần kernel): bảng tổ
 //! tiên – con cháu luôn khớp với cây, không tạo được vòng, độ sâu có giới hạn, khoá một nút thì cả
 //! nhánh ngừng ghi, và `Principal` lọc đúng theo `own` / `unit` / `subtree` / `tenant`. Chạy trên
 //! cả SQLite và Postgres.

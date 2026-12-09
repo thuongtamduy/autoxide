@@ -126,7 +126,7 @@ async fn tao_key_roi_xac_thuc_bang_no() {
     .unwrap();
 }
 
-/// Loại key (bước 51 P12): key `agent` xác thực thành bên làm `Agent`, giữ qua danh sách.
+/// Loại key: key `agent` xác thực thành bên làm `Agent`, giữ qua danh sách.
 #[tokio::test]
 async fn key_agent_la_ben_lam_agent() {
     TestDatabase::run(async |test| {
@@ -312,7 +312,7 @@ async fn thu_hoi_va_het_han() {
     .unwrap();
 }
 
-// Bước 54: mọi key có hạn (mặc định là trần), không vượt trần; key khai dải IP chỉ dùng được
+// mọi key có hạn (mặc định là trần), không vượt trần; key khai dải IP chỉ dùng được
 // từ các dải đó.
 #[tokio::test]
 async fn key_co_han_bat_buoc_va_gioi_han_dai_ip() {

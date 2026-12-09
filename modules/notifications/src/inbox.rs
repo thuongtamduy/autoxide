@@ -1,4 +1,4 @@
-//! Hộp thư trong ứng dụng của chính người dùng (bước 52 mục 4): đọc theo bộ lọc (trạng thái, chưa đọc, loại,
+//! Hộp thư trong ứng dụng của chính người dùng: đọc theo bộ lọc (trạng thái, chưa đọc, loại,
 //! nhóm, lý do nhận), đánh dấu đã đọc / xong / lưu. Bộ lọc đã lưu là saved view chung của kernel
 //! (`/api/v1/me/views`, resource `notifications.list_my_notifications`): không có bảng riêng.
 //!

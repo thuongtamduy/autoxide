@@ -1,4 +1,4 @@
-//! Record shares (step 54 P3): one-step relations between a record and a person, a role, an organization unit or
+//! Record shares: one-step relations between a record and a person, a role, an organization unit or
 //! an API key, like sharing a file in Google Drive.
 //!
 //! - A module declares, for one kind of its records, the relations a share can carry and the permissions each

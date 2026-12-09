@@ -59,8 +59,9 @@ mod tests {
     /// `backup-v1` làm bằng binary 0.0.1 (sau khi gộp migration), mọi module mặc định: `autoxide migrate up`,
     /// `autoxide user create --email owner@example.com --name Owner --admin` (mật khẩu `fixture-password-1234`), một
     /// file `fixture/hello.txt`, rồi `autoxide backup`. (Chỉ các module `core` thì không được: restore thêm bảng của
-    /// module vắng mặt vào bản sao, upgrade dữ liệu của `audit` ghi khoá vào `kernel_secrets`, lệch số dòng đã ghi.) Trước 1.0 (migration chưa phát hành còn được đổi tên) mà test này đỏ
-    /// vì "migration(s) this Autoxide does not know" thì làm lại thư mục đúng các bước trên.
+    /// module vắng mặt vào bản sao, upgrade dữ liệu của `audit` ghi khoá vào `kernel_secrets`, lệch số dòng đã ghi.)
+    /// Migration chưa phát hành đổi tên mà test này đỏ vì "migration(s) this Autoxide does not know" thì làm lại thư
+    /// mục đúng các bước trên.
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name)
     }

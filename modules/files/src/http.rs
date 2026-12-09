@@ -514,7 +514,7 @@ mod tests {
         );
     }
 
-    /// Bước 33: file của khách nằm dưới tiền tố của khách ở nơi lưu (`tenants/<id>/files/…`);
+    /// file của khách nằm dưới tiền tố của khách ở nơi lưu (`tenants/<id>/files/…`);
     /// người của khách khác không thấy; job dọn mồ côi (chạy trên mọi database) không xoá nhầm nội
     /// dung còn dòng ở database của đúng khách.
     #[tokio::test]
@@ -574,7 +574,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Bước 33: placement có nơi lưu riêng (`autoxide placement storage`): file của khách trên đó
+    /// placement có nơi lưu riêng (`autoxide placement storage`): file của khách trên đó
     /// nằm ở nơi lưu riêng, không ở nơi lưu chung; đọc lại được. Job dọn mồ côi quét cả nơi lưu riêng
     /// và ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót ở nơi lưu chung để nguyên).
     #[tokio::test]

@@ -42,11 +42,11 @@ use crate::verify::EmailVerifications;
 /// Các service mà handler dùng.
 #[derive(Clone)]
 pub(crate) struct HttpState {
-    /// Máy chủ uỷ quyền OAuth cho client MCP (bước 71 G4); `None`: tắt.
+    /// Máy chủ uỷ quyền OAuth cho client MCP; `None`: tắt.
     pub oauth: Option<Arc<crate::oauth::OAuthService>>,
-    /// Đăng nhập qua nhà cung cấp danh tính (bước 40 P3).
+    /// Đăng nhập qua nhà cung cấp danh tính.
     pub oidc: Arc<crate::oidc::OidcService>,
-    /// Đồng bộ nhân viên qua SCIM 2.0 (bước 66).
+    /// Đồng bộ nhân viên qua SCIM 2.0.
     pub scim: Arc<crate::scim::ScimService>,
     pub sessions: Arc<SessionService>,
     pub users: Arc<UserService>,
@@ -68,7 +68,7 @@ pub(crate) struct HttpState {
     pub login_links: Arc<crate::login_link::LoginLinks>,
     /// Uỷ quyền theo cây khách hàng.
     pub delegations: Arc<crate::delegation::DelegationService>,
-    /// Rào quyền tối đa cho khách con (bước 54).
+    /// Rào quyền tối đa cho khách con.
     pub guardrails: Arc<crate::guardrail::GuardrailService>,
     /// Xác nhận lại danh tính (`POST /me/reauth`).
     pub reauth: Arc<crate::reauth::Reauthentication>,

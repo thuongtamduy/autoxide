@@ -1,4 +1,4 @@
-//! Hợp đồng tool MCP đủ cho agent (bước 71 G4), kiểm trên `docs/mcp-tools.json` — luật `mcp-tool-contract`:
+//! Hợp đồng tool MCP đủ cho agent, kiểm trên `docs/mcp-tools.json` — luật `mcp-tool-contract`:
 //!
 //! - mỗi tool có `title` (tên ngắn cho giao diện), `output_schema` là object, và gợi ý `idempotent` / `open_world`
 //!   (kernel luôn sinh; thiếu nghĩa là manifest cũ hay sinh tay — chạy `cargo xtask regen`);

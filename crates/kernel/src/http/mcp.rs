@@ -11,7 +11,7 @@
 //!   as nonexistent.
 //! - A tool error is returned as a tool error result (`isError`), with a stable `code` and a `message`
 //!   translated per `Accept-Language` - an agent can read it and fix the call itself.
-//! - `resources/list` and `prompts/list` filter by permission exactly like `tools/list` (step 40 P2);
+//! - `resources/list` and `prompts/list` filter by permission exactly like `tools/list`;
 //!   `resources/read` / `prompts/get` with a URI / name that does not exist or is not allowed return the
 //!   same error.
 //! - `/mcp/<module>` is the dedicated endpoint of one module: same
@@ -66,9 +66,9 @@ struct McpServer {
     /// The MCP prompts of modules, with full names.
     prompts: Arc<Vec<Prompt>>,
     translations: Arc<Translations>,
-    /// Per-tenant entitlements (step 35): tools of a module outside the plan are hidden and blocked.
+    /// Per-tenant entitlements: tools of a module outside the plan are hidden and blocked.
     entitlements: crate::entitlement::EntitlementsHandle,
-    /// The per-tenant request log (step 52); `None` when disabled.
+    /// The per-tenant request log; `None` when disabled.
     request_log: Option<crate::ops::request_log::RequestLog>,
     /// Rate limit per tenant; `None` without a database registry.
     tenant_limiter: Option<Arc<super::tenant_rate_limit::TenantLimiter>>,
@@ -277,7 +277,7 @@ impl McpServer {
     }
 
     /// Whether the tool's module (`<module>.<name>`) may be used by tenant `tenant`, and whether the tenant
-    /// is read-only due to its subscription (step 35). `(true, false)` when no plan applies.
+    /// is read-only due to its subscription. `(true, false)` when no plan applies.
     async fn plan_allows(
         &self,
         tool: &Tool,
@@ -717,7 +717,7 @@ pub(crate) async fn call_tool(
     precheck(entitlements, tool, &tenant, &principal).await?;
     let module = tool.name().split('.').next().unwrap_or_default();
     charge_quota(entitlements, module, budget)?;
-    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
+    // Span của tool mang khách; tên tool là tập cố định do code khai.
     let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
     tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
 }
@@ -778,7 +778,7 @@ pub(crate) async fn precheck(
 }
 
 /// Whether the tool's module (`<module>.<name>`) may be used by tenant `tenant`, and whether the tenant is
-/// read-only due to its subscription (step 35). `(true, false)` when no plan applies.
+/// read-only due to its subscription. `(true, false)` when no plan applies.
 pub(crate) async fn tool_allowed(
     entitlements: &crate::entitlement::EntitlementsHandle,
     tool: &Tool,

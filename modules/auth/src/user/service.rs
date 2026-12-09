@@ -53,7 +53,7 @@ pub(crate) struct NewUser {
 
 /// Tên hiển thị cho tài khoản tạo không qua người dùng tự gõ (lời mời, đăng nhập OIDC): tên được đưa (`given`) nếu có
 /// và không phải một địa chỉ email; không thì phần trước `@` của `email`. Tên hiển thị ai trong khách cũng thấy (không
-/// che), nên không bao giờ được là email đầy đủ — email chỉ người có `auth.read_personal` thấy (bước 54 P8).
+/// che), nên không bao giờ được là email đầy đủ — email chỉ người có `auth.read_personal` thấy.
 pub(crate) fn display_name(given: Option<&str>, email: &str) -> String {
     let given = given.map(str::trim).filter(|name| !name.is_empty() && !name.contains('@'));
     match given {
@@ -102,7 +102,7 @@ pub(crate) struct AccountFacts {
 }
 
 // Service không giữ database: mỗi hàm nhận khách của request (`TenantContext`) và làm việc trên
-// database của khách đó, chỉ với dòng của khách đó (bước 33).
+// database của khách đó, chỉ với dòng của khách đó.
 pub(crate) struct UserService {
     passwords: Passwords,
     outbox: Outbox,
@@ -160,7 +160,7 @@ impl UserService {
     /// mọi nơi; không khoá được admin cuối cùng còn hoạt động.
     /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì lỗi 412.
     /// Mở lại tài khoản đang bị khoá (`disabled: false`) là trả cửa vào cho ai giữ credential của nó (có thể là quản trị
-    /// viên đã nghỉ): người mở vừa xác nhận lại (step-up, bước 54 P5). Khoá, đổi tên, hay gửi lại `false` cho tài khoản
+    /// viên đã nghỉ): người mở vừa xác nhận lại (step-up). Khoá, đổi tên, hay gửi lại `false` cho tài khoản
     /// đang mở thì không đòi. REST và tool MCP gọi chung.
     pub(crate) async fn require_fresh_to_enable(
         &self,
@@ -331,12 +331,12 @@ impl UserService {
         autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;
-        // Lần kích hoạt role (bước 54): không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
+        // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
         crate::role::activation::end_all_of_user(&transaction, tenant, &self.outbox, actor, id)
             .await?;
-        // Liên kết đăng nhập ngoài (bước 40 P3): không có foreign key, xoá cùng transaction.
+        // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
         crate::oidc::identity::delete_for_user(&transaction, id).await?;
-        // Liên kết SCIM (bước 66): không có foreign key, xoá cùng transaction.
+        // Liên kết SCIM: không có foreign key, xoá cùng transaction.
         crate::scim::forget_user(&transaction, id).await?;
         // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
         revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;

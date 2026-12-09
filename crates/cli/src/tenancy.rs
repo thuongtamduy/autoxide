@@ -1,4 +1,4 @@
-//! Luật `entity-tenant` (bước 33): entity SeaORM trong `src/` của kernel và của module là
+//! Luật `entity-tenant`: entity SeaORM trong `src/` của kernel và của module là
 //! bảng cấp khách hàng — có trường `tenant_id` — trừ bảng mặt điều khiển (module khai trong
 //! `fn control_plane_tables`).
 //!

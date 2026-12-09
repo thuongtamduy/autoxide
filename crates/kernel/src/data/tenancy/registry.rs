@@ -1,8 +1,8 @@
-//! Database registry (spec 33 "Connection registry"): the control database (`DATABASE_URL`, placement `main`)
+//! Database registry: the control database (`DATABASE_URL`, placement `main`)
 //! and the other placements, opened lazily, at most `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pools at once.
 //!
 //! - `single` mode: everything is the default tenant on the control database; no extra queries, so the hot
-//!   path is as before step 33.
+//!   path is as in a single-tenant install.
 //! - `multi` mode: looks up a tenant by ID / slug / domain through control-plane tables, keeping results in a
 //!   cache with a TTL (`AUTOXIDE_TENANCY_CACHE_SECONDS`); when a tenant is edited on this server,
 //!   [`DatabaseRegistry::invalidate`] runs at once, and other servers see it after at most the TTL.
@@ -10,7 +10,7 @@
 //!   placement ID); the registry opens with the program root key, which the `kernel` module supplies at
 //!   startup ([`DatabaseRegistry::use_secret_key`]).
 //! - A tenant on a placement whose `schema_state` is not `ready` carries `schema_ready = false` and receives
-//!   `tenant_maintenance` (spec 33); tenants elsewhere run normally.
+//!   `tenant_maintenance`; tenants elsewhere run normally.
 //! - A placement with its own file storage (`storage_sealed`, encrypted, purpose [`PLACEMENT_STORAGE`]): the
 //!   tenant context carries that storage ([`TenantContext::own_storage`]); the storage client is cached per
 //!   placement and rebuilt when the stored value changes. The storage opener (`dyn StorageOpener`) and the
@@ -322,7 +322,7 @@ impl DatabaseRegistry {
         }
     }
 
-    /// The tenant and node (website) of the verified domain `host` (step 34): a domain bound to a node is the
+    /// The tenant and node (website) of the verified domain `host`: a domain bound to a node is the
     /// website of that node; unbound → `None` (the website of the whole tenant). `single` mode: always `None`.
     pub async fn domain_site(
         &self,

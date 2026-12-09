@@ -49,7 +49,7 @@ impl MigrationError {
 /// leaves modules the release table does not track as they are) or restoring the backup taken before the
 /// upgrade. [`DatabaseNewer::error`] gives the error, code `kernel.database_newer`.
 //
-// Kiểu riêng (bước 71 G3): trước đây lỗi này chung chuỗi với lỗi migration, nên `serve`, `doctor`, `upgrade` không
+// Kiểu riêng: trước đây lỗi này chung chuỗi với lỗi migration, nên `serve`, `doctor`, `upgrade` không
 // báo được đúng cách sửa.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseNewer {

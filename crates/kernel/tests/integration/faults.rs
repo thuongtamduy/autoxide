@@ -1,4 +1,4 @@
-//! Thử hỏng có chủ đích (bước 71 G14), trên database gate đang chọn: mất kết nối database giữa
+//! Thử hỏng có chủ đích, trên database gate đang chọn: mất kết nối database giữa
 //! transaction, database khởi động lại / chuyển máy dự phòng (mọi kết nối bị cắt), đầy ổ đĩa, tiến trình bị giết giữa
 //! job và giữa lúc giao event. Sau mỗi sự cố hệ thống tự hồi phục — không cần khởi động lại máy chủ, không ai sửa tay —
 //! và không mất, không nhân đôi event hay job đã xong, không để lại dữ liệu dở.

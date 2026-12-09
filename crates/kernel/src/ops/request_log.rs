@@ -1,4 +1,4 @@
-//! Per-tenant request log (step 52 item 1): a technical desk for developers and operators to see who
+//! Per-tenant request log: a technical desk for developers and operators to see who
 //! (a person, an API key, an agent) called what, and with what result.
 //!
 //! - Table `kernel_request_log`, tenant level. Each row: time, user, API key, `actor_kind`, method, **route
@@ -98,7 +98,7 @@ struct Caller {
     tenant_of_user: Option<TenantId>,
     api_key_id: Option<Uuid>,
     actor_kind: Option<ActorKind>,
-    /// Access kept from the tenant (step 54): not logged.
+    /// Access kept from the tenant: not logged.
     concealed: bool,
 }
 
@@ -112,7 +112,7 @@ impl CallerSlot {
     /// Records the authenticated caller.
     pub(crate) fn note_principal(&self, principal: &Principal) {
         if let Ok(mut caller) = self.0.lock() {
-            // "Xem như" (bước 54 P13): người dùng của dòng nhật ký là người xem (người thật).
+            // "Xem như": người dùng của dòng nhật ký là người xem (người thật).
             caller.user_id = Some(principal.viewer().unwrap_or_else(|| principal.user_id()));
             caller.tenant_of_user = Some(principal.tenant_id());
             // Credential uỷ quyền (API key hay grant OAuth; loại người gọi phân biệt).

@@ -33,7 +33,7 @@ impl Principal {
 
     /// "Has at least one of `names`", by name, for the HTTP permission layer only. It does not ask for the step-up of
     /// high-risk permissions — the service's own `require` of the permission it uses does — but it does for the
-    /// permissions the tenant marked sensitive (`auth.step_up_permissions`, step 54 P5), since services often decide
+    /// permissions the tenant marked sensitive (`auth.step_up_permissions`), since services often decide
     /// those with `has`: refused only when every listed permission the caller has is marked and the sign-in is old.
     pub(crate) fn require_any_named(&self, names: &[String]) -> Result<(), Error> {
         let mut refusal = None;

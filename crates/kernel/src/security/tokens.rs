@@ -10,7 +10,7 @@
 //!   databases.
 //! - Flood protection (using the API as a tool to spam other people's inboxes): the caller checks
 //!   [`OneTimeTokens::recent`] before issuing a new token.
-//! - Per tenant (step 33): a token carries its tenant; using a token in another tenant is like an unknown token.
+//! - Per tenant: a token carries its tenant; using a token in another tenant is like an unknown token.
 
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};

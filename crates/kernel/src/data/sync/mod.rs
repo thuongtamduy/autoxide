@@ -1,4 +1,4 @@
-//! Offline sync (step 69 P2): apps on phones, computers and point-of-sale machines keep
+//! Offline sync: apps on phones, computers and point-of-sale machines keep
 //! a local copy of the data, write while offline, and on reconnecting upload their changes and download what
 //! changed.
 //!

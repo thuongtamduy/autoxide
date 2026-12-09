@@ -1,4 +1,4 @@
-//! Copying configuration into a sandbox (step 38).
+//! Copying configuration into a sandbox.
 //!
 //! - A module declares [`SandboxCopy`] through `contribute::<dyn SandboxCopy>`: the `kernel.sandbox_copy` job calls them
 //!   in registration order, after seeding the new tenant's data for the sandbox and before staff can enter. It

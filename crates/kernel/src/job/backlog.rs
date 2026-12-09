@@ -1,4 +1,4 @@
-//! Backlog measurements (step 39, item A3): pending jobs, the age of the longest-waiting due job, jobs in the
+//! Backlog measurements (item A3): pending jobs, the age of the longest-waiting due job, jobs in the
 //! dead-letter queue, undelivered events and the age of the oldest event, database connections in use / idle
 //! — per database and module. Cumulative counters (`jobs_failed_total`…) do not show that a queue is STUCK;
 //! these gauges do.
@@ -29,7 +29,7 @@ pub(crate) const OTHER_DATABASE: &str = "other";
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BacklogSnapshot {
-    /// Database (placement) name: `main`, or a step 33 placement name.
+    /// Database (placement) name: `main`, or a placement name.
     pub database: String,
     pub modules: Vec<ModuleBacklog>,
     pub pools: Vec<PoolUsage>,

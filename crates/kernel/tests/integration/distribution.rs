@@ -1,4 +1,4 @@
-//! Phân phối dữ liệu khách cha → khách con (bước 38, `tenancy::distribution`) với một module mẫu
+//! Phân phối dữ liệu khách cha → khách con (`tenancy::distribution`) với một module mẫu
 //! khai trong test: khách cha ở database chính, khách con ở database riêng và database chung. Chạy
 //! trên cả SQLite và Postgres.
 

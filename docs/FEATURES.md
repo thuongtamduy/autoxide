@@ -67,9 +67,9 @@ What the core contains, in build order:
     push and an in-app inbox, with templates, branding and per-user preferences
     ([`docs/NOTIFICATIONS.md`](NOTIFICATIONS.md))
 
-The business modules that were built on this core before 1.0 (catalog, orders, content, media,
-plans…) are no longer shipped, nor are the contracts only they used (payments, e-invoices, page blocks…):
-a module of yours declares such a contract itself. The core keeps the general ones (SMS, push, mail, file
+Business modules (catalog, orders, content, media, plans…) are not part of the core, nor are the
+contracts only they would use (payments, e-invoices, page blocks…): a module of yours declares such a
+contract itself. The core keeps the general ones (SMS, push, mail, file
 storage). The core calls no AI provider: AI agents work with it as API and MCP
 clients.
 

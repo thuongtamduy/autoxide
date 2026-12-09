@@ -11,9 +11,9 @@ pub(crate) struct Note {
     // UUIDv7 sinh trong ứng dụng, không để database tự tăng.
     #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu ghi chú (bước 33): handle `tenant.db()` tự lọc theo cột này.
+    /// Khách sở hữu ghi chú: handle `tenant.db()` tự lọc theo cột này.
     pub tenant_id: TenantKey,
-    /// Nút sở hữu ghi chú (bước 34); nút gốc = ID của khách. Luôn có giá trị (cột NULL được).
+    /// Nút sở hữu ghi chú; nút gốc = ID của khách. Luôn có giá trị (cột NULL được).
     pub org_id: Option<Uuid>,
     pub owner_id: Uuid,
     pub title: String,

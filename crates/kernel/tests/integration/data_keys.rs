@@ -1,4 +1,4 @@
-//! Cây khoá cho dữ liệu lưu trữ (bước 71 G16): khoá dữ liệu tạo một lần dù nhiều máy chủ cùng tạo, xoay giữ
+//! Cây khoá cho dữ liệu lưu trữ: khoá dữ liệu tạo một lần dù nhiều máy chủ cùng tạo, xoay giữ
 //! khoá cũ để mở dữ liệu cũ, khoá của khách nằm ngoài database và không bao giờ bị sinh lại, huỷ khoá của khách
 //! làm khoá dữ liệu bọc bằng nó không mở được, xoay khoá của bản cài bọc lại mà không đổi khoá. Chạy trên cả
 //! SQLite và Postgres.
@@ -323,7 +323,7 @@ async fn kho_khoa_nguoi_khac_doc_duoc_thi_khong_khoi_dong() {
     .unwrap();
 }
 
-/// `DataKeysOn` gắn với đúng một khách (G20): mọi lời gọi qua nó chỉ chạm khoá của khách đó — khoá của khách khác cùng
+/// `DataKeysOn` gắn với đúng một khách: mọi lời gọi qua nó chỉ chạm khoá của khách đó — khoá của khách khác cùng
 /// database không lộ ra, xoay / nghỉ khoá không lan sang khách khác. Cùng một khách lấy qua `for_tenant` hay qua handle
 /// quét mọi khách (`in_sweep`) là cùng một khoá.
 #[tokio::test]

@@ -75,7 +75,7 @@ fn count<'a>(
 // - chuỗi thường dừng ở `"` hay ở xuống dòng (chuỗi thường không được chứa xuống dòng; parser báo lỗi ở đó).
 pub(crate) struct Scan {
     // Độ lồng lớn nhất của `{`, `[`, `(`: parser của `async-graphql` đệ quy theo độ lồng của giá trị (list / object
-    // viết trong đối số) không giới hạn — vài nghìn tầng làm tràn stack, cả tiến trình chết (kiểm độc lập G7).
+    // viết trong đối số) không giới hạn — vài nghìn tầng làm tràn stack, cả tiến trình chết (phát hiện khi kiểm độc lập).
     pub(crate) deepest: usize,
     // Tên dài nhất (chuỗi liền chữ / số / `_`: tên operation, fragment, biến, kiểu, field, alias, directive; số cũng
     // tính — đếm thừa vô hại): câu lỗi kiểm hợp lệ lặp lại tên (tên operation trong mỗi lỗi "biến không dùng"…), nên

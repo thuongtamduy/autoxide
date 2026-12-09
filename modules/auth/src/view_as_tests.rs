@@ -1,4 +1,4 @@
-//! Xem như người dùng, chỉ đọc (bước 54 P13), qua REST với module `auth` thật, trên cả SQLite và Postgres: thấy
+//! Xem như người dùng, chỉ đọc, qua REST với module `auth` thật, trên cả SQLite và Postgres: thấy
 //! đúng quyền của người bị xem, mọi lệnh ghi bị chặn; không xem chính mình, chủ khách hay người quyền cao hơn mình;
 //! người mua phải cấp mã; kết thúc và mất quyền có hiệu lực ở request kế.
 

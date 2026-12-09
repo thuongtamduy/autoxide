@@ -1,4 +1,4 @@
-//! The write batch of an offline app (step 69 P2): `POST /api/v1/kernel/sync/batch`
+//! The write batch of an offline app: `POST /api/v1/kernel/sync/batch`
 //! takes the write commands queued on the device and runs EACH command like a real REST request - through
 //! the module's router (authentication, plan-based permissions, agent approval), the idempotency layer,
 //! error normalization and translation - so each command goes through exactly the same handler and service
@@ -401,7 +401,7 @@ fn failed(id: String, error: &Error) -> BatchResult {
     }
 }
 
-/// Sub-router for the sync write batch (step 69 P2): the routes of modules that have syncable records under
+/// Sub-router for the sync write batch: the routes of modules that have syncable records under
 /// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
 /// language, error normalization, panic catching, the command's deadline (inside idempotency: a command cut
 /// midway is stored as "outcome unknown"), body limit, and the limit per client address. The authenticator and

@@ -60,9 +60,9 @@ pub(crate) struct Role {
     pub requires_mfa: bool,
     /// Theo thứ tự tên, mọi độ sâu.
     pub permissions: Vec<String>,
-    /// Permission kèm độ sâu (bước 34), theo thứ tự tên.
+    /// Permission kèm độ sâu, theo thứ tự tên.
     pub grants: Vec<(String, Scope)>,
-    /// Permission role cấm (bước 54), theo thứ tự tên: thắng mọi role khác của người dùng.
+    /// Permission role cấm, theo thứ tự tên: thắng mọi role khác của người dùng.
     pub denies: Vec<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -75,11 +75,11 @@ pub(crate) struct RoleInput {
     pub description: String,
     /// Permission ở độ sâu `tenant`.
     pub permissions: Vec<String>,
-    /// Permission kèm độ sâu (bước 34); một permission chỉ được nêu một lần trong cả hai danh sách.
+    /// Permission kèm độ sâu; một permission chỉ được nêu một lần trong cả hai danh sách.
     pub grants: Vec<(String, Scope)>,
     /// Xem [`Role::requires_mfa`].
     pub requires_mfa: bool,
-    /// Permission cấm (bước 54); không trùng permission cấp của chính role.
+    /// Permission cấm; không trùng permission cấp của chính role.
     pub denies: Vec<String>,
 }
 
@@ -119,9 +119,9 @@ pub(crate) struct Membership {
     pub user_id: Uuid,
     pub org_id: Uuid,
     pub roles: Vec<Role>,
-    /// Điều kiện theo ngữ cảnh của các role ở nút này (bước 54 P5); `None`: không điều kiện.
+    /// Điều kiện theo ngữ cảnh của các role ở nút này; `None`: không điều kiện.
     pub conditions: Option<crate::role::conditions::Conditions>,
-    /// Role ở nút này chỉ "đủ điều kiện" (bước 54 P6): có hiệu lực khi người đó kích hoạt.
+    /// Role ở nút này chỉ "đủ điều kiện": có hiệu lực khi người đó kích hoạt.
     pub eligible_role_ids: Vec<Uuid>,
 }
 
@@ -130,7 +130,7 @@ pub(crate) struct RoleService {
     outbox: Outbox,
     /// Bản dịch mô tả permission; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
-    /// Hạn mức số nhân sự theo gói (bước 35).
+    /// Hạn mức số nhân sự theo gói.
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
@@ -144,7 +144,7 @@ impl RoleService {
         }
     }
 
-    /// Hạn mức số nhân sự theo gói (bước 35).
+    /// Hạn mức số nhân sự theo gói.
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
@@ -203,7 +203,7 @@ impl RoleService {
     /// nhận, không giữ thì trả chỗ; rồi đọc lại — trạng thái đổi giữa chừng (lần đổi role đồng thời khác của cùng
     /// người đã commit) thì làm lại theo trạng thái mới. Hành động cuối cùng của mọi lượt luôn đi sau mọi commit và
     /// được một lần đọc sau nó xác nhận, nên hai lần đổi đồng thời (một gỡ hết, một gán) không còn để chỗ lệch với
-    /// role thật (P16). Còn lệch sau [`SETTLE_ROUNDS`] lượt (đổi liên tục) thì job
+    /// role thật. Còn lệch sau [`SETTLE_ROUNDS`] lượt (đổi liên tục) thì job
     /// đối soát của `plans` (`MemberCounter`) sửa số đếm.
     async fn settle_member(&self, tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
         let reference = member_reference(user_id);
@@ -444,7 +444,7 @@ impl RoleService {
         }
         let before = role_snapshot(&transaction, &current).await?;
         // Thêm permission cấm cho role đang được quản trị viên cuối cùng giữ thì không còn ai đủ
-        // mọi permission (bước 54): chặn như bỏ role `admin` của họ.
+        // mọi permission: chặn như bỏ role `admin` của họ.
         let admins_before = if permissions.denies.is_empty() {
             0
         } else {
@@ -539,10 +539,10 @@ impl RoleService {
         }
         let before = role_snapshot(&transaction, &current).await?;
         transaction.delete::<RoleRow>().filter(RoleRow::ID.eq(id)).exec().await?;
-        // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó (bước 66): không có
+        // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó: không có
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
-        // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
+        // Chia sẻ bản ghi cho role này đi cùng role.
         let role = autoxide_kernel::unstable::access::ShareSubject::Role(id);
         autoxide_kernel::unstable::access::Shares::forget_subject(&transaction, tenant, role)
             .await?;

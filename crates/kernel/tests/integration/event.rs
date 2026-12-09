@@ -496,7 +496,7 @@ async fn ben_nhan_panic_hay_dong_hong_khong_chan_event_sau() {
     .unwrap();
 }
 
-/// Module nghe event của module có thể chưa cài (`Subscription::optional`, bước 41).
+/// Module nghe event của module có thể chưa cài (`Subscription::optional`).
 struct OptionalListener {
     recorder: Arc<Recorder>,
 }

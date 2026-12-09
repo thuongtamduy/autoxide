@@ -111,24 +111,13 @@ impl UpgradeContext {
     /// `reason` is one the upgrade's module declares in
     /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant); another reason is refused
     /// (`internal_error`, nothing is swept). Each use is counted in
-    /// `kernel_cross_tenant_access_total{module, kind = "sweep"}` and `kernel_all_tenant_queries{module}`. Replaces
-    /// [`all_tenants`](Self::all_tenants), which goes before 1.0.
+    /// `kernel_cross_tenant_access_total{module, kind = "sweep"}` and `kernel_all_tenant_queries{module}`.
     pub fn sweep_all_tenants(
         &self,
         reason: &CrossTenant,
     ) -> Result<crate::db::AllTenants<'_>, Error> {
         self.reasons.admit(self.module, reason, Kind::Sweep)?;
         Ok(crate::db::AllTenants::counted(&self.database, self.module, reason.key()))
-    }
-
-    /// Handles of `db` that read and write tenant records of **every** tenant on the database being upgraded,
-    /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
-    /// `reason` says why, in a few words; each use is counted in `kernel_all_tenant_queries{module}` like
-    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Only data upgrades the `Migrator` runs get
-    /// one, labelled with their module. Being replaced by [`sweep_all_tenants`](Self::sweep_all_tenants), which takes
-    /// a declared reason; removed before 1.0.
-    pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
-        crate::db::AllTenants::counted(&self.database, self.module, reason)
     }
 
     pub fn database(&self) -> &Database {

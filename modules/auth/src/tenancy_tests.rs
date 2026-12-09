@@ -1,4 +1,4 @@
-//! Module `auth` theo khách (bước 33 B12): cùng email / tên role ở hai khách, role `admin` gieo cho
+//! Module `auth` theo khách: cùng email / tên role ở hai khách, role `admin` gieo cho
 //! khách mới, secret TOTP lưu mã hoá, không rò rỉ giữa khách qua REST
 //! và MCP.
 
@@ -388,7 +388,7 @@ async fn api_key_dinh_tuyen_dung_database() {
             assert_eq!(body["code"], "auth.invalid_api_key");
         }
 
-        // Key cấp trước bước 33: `axk_<ngẫu nhiên>`, bản băm của cả chuỗi, ở khách mặc định.
+        // Key cấp trước khi có đa khách: `axk_<ngẫu nhiên>`, bản băm của cả chuỗi, ở khách mặc định.
         let default = app.default_tenant();
         let user =
             services.users.create(&default, Actor::system(), new_user("old@example.com", PASSWORD));

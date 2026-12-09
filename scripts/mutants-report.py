@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gộp kết quả mutation testing của các shard và so với ngưỡng (71-G9).
+"""Gộp kết quả mutation testing của các shard và so với ngưỡng.
 
     scripts/mutants-report.py <thư mục chứa các mutants-<nhóm>-<k> đã tải về> [docs/quality/mutation.json] [--only <nhóm>]
 

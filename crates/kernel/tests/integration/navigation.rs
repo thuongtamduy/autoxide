@@ -1,4 +1,4 @@
-//! Sổ điều hướng (bước 51 P1): lọc theo module đã bật, permission ở nút, tính năng của gói
+//! Sổ điều hướng: lọc theo module đã bật, permission ở nút, tính năng của gói
 //! (thiếu thì khoá, không ẩn); nhóm nền tảng chỉ cho nhân sự nền tảng; nhãn theo ngôn ngữ; ETag.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

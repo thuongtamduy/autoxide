@@ -1,4 +1,4 @@
-//! Per-tenant configuration and secrets (spec 33 "Per-tenant configuration and secrets").
+//! Per-tenant configuration and secrets.
 //!
 //! - A module declares the per-tenant configuration it accepts through `Manifest::tenant_settings`
 //!   ([`TenantSetting`], name `<module>.<key>`, e.g. `comments.max_links`); the kernel declares
@@ -94,7 +94,7 @@ fn origin_of(url: &str) -> Option<&str> {
 }
 
 /// Business model of a tenant: the UI picks the setup steps and default screen accordingly.
-/// What may be used is still decided by the plan (step 35); `marketplace` also turns on the seller
+/// What may be used is still decided by the plan; `marketplace` also turns on the seller
 /// identity check before listing.
 pub const BUSINESS_MODEL: TenantSetting = TenantSetting::new(
     "kernel.business_model",

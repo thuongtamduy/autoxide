@@ -50,7 +50,7 @@ pub trait PersonalData: Send + Sync {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error>;
 }
 
-/// Part of a module: (module name, exporter, the module is turned off — dormant mode, step 70 P9).
+/// Part of a module: (module name, exporter, the module is turned off — dormant mode).
 type Exporter = (&'static str, Arc<dyn PersonalData>, bool);
 
 /// Registry of the registered [`PersonalData`] exporters, shared by all modules. Cloning is cheap: every
@@ -145,7 +145,7 @@ fn poisoned() -> Error {
     Error::internal("the personal data registry is unusable after a panic")
 }
 
-// --- Thời hạn lưu theo loại dữ liệu (bước 37) -------------------------------------------
+// --- Thời hạn lưu theo loại dữ liệu -------------------------------------------
 
 // Loại dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (cần đối chiếu văn bản gốc).
 /// Kind of personal data (Vietnam, Personal Data Protection Law 91/2025/QH15).

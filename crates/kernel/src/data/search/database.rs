@@ -1,4 +1,4 @@
-//! [`DatabaseSearch`]: the default search engine, with the index inside the tenant's own database (step 40 P7).
+//! [`DatabaseSearch`]: the default search engine, with the index inside the tenant's own database.
 //!
 //! - `kernel_search_docs`: one row per document, keyed `(tenant_id, kind, id)`. Four search key columns like
 //!   the module search box: `primary_*` is the highest-weight field (the "title"), `*_key` is every

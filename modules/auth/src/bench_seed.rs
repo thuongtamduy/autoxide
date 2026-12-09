@@ -1,4 +1,4 @@
-//! `autoxide task auth.bench_seed` (bước 39 B1): sinh người dùng cho bài đo trên dữ liệu cỡ thật.
+//! `autoxide task auth.bench_seed`: sinh người dùng cho bài đo trên dữ liệu cỡ thật.
 //!
 //! Chỉ biên dịch khi bật cargo feature `bench-seed` (và trong test). Ghi thẳng bảng `auth_user`
 //! của chính module theo lô, đúng định dạng như `UserService::create` (email chuẩn hoá,

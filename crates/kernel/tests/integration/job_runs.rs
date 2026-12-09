@@ -1,4 +1,4 @@
-//! Job theo dõi được (bước 51 P15): job hỏng hẳn hiện `failed` kèm lỗi; chạy lại cần
+//! Job theo dõi được: job hỏng hẳn hiện `failed` kèm lỗi; chạy lại cần
 //! `kernel.jobs.manage`, ghi event, đưa job về hàng đợi.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

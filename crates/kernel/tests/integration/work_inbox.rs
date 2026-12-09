@@ -1,4 +1,4 @@
-//! Hộp việc (bước 51 P2): gom từ các nguồn người gọi có permission, sắp theo mức gấp rồi hạn; nguồn
+//! Hộp việc: gom từ các nguồn người gọi có permission, sắp theo mức gấp rồi hạn; nguồn
 //! chậm bị bỏ qua và ghi vào `incomplete`; số đếm theo nguồn kèm tổng `work`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

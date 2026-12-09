@@ -13,7 +13,7 @@
 //! dùng và kẻ đã đánh cắp. Không biết bên nào là thật, nên thu hồi cả họ: cả hai
 //! đều phải đăng nhập lại.
 //!
-//! **Khách của token (bước 33):** access token mang claim `tid` (xem `token.rs`); refresh token
+//! **Khách của token:** access token mang claim `tid` (xem `token.rs`); refresh token
 //! và `mfa_token` mang khách theo `autoxide_kernel::unstable::tenancy::link_token` (khách mặc định giữ dạng
 //! cũ, khách khác `t<ID khách>.<phần thô>`) — đổi, đăng xuất, nhập mã MFA chạy được trên tên miền
 //! chính không header: khách lấy từ chính token ([`token::resolve`]). Database chỉ giữ bản băm
@@ -471,7 +471,7 @@ impl SessionService {
             .filter(|agent| !agent.is_empty())
             .map(|agent| agent.chars().take(USER_AGENT_MAX_CHARS).collect());
         let family_id = Uuid::now_v7();
-        // Đăng nhập có yếu tố thứ hai hay bằng passkey: `acr` = `mfa` (bước 54 P5).
+        // Đăng nhập có yếu tố thứ hai hay bằng passkey: `acr` = `mfa`.
         let multi_factor = matches!(method, "password_and_mfa" | "passkey");
         let session = SessionDetails {
             started_at: now,
@@ -517,7 +517,7 @@ impl SessionService {
         let event = events::SignedIn { after: events::SignInMethod { method: method.to_owned() } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
-        // Tài khoản khẩn cấp (bước 54 P6): mỗi lần đăng nhập có event riêng để báo mọi quản trị viên.
+        // Tài khoản khẩn cấp: mỗi lần đăng nhập có event riêng để báo mọi quản trị viên.
         crate::role::emergency::record_emergency_sign_in(
             &transaction,
             tenant,
@@ -532,7 +532,7 @@ impl SessionService {
         self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
     }
 
-    /// Token "xem như" (bước 54 P13), xem [`token::AccessTokens::issue_view_as`].
+    /// Token "xem như", xem [`token::AccessTokens::issue_view_as`].
     pub(crate) fn issue_view_as(
         &self,
         tenant: autoxide_kernel::tenancy::TenantId,

@@ -55,8 +55,8 @@ impl Job for Send {
     const KIND: &'static str = SEND_KIND;
 }
 
-/// Nhận mọi event, tạo lần gửi cho các endpoint muốn nó — **chỉ endpoint cùng khách với event**
-/// (bước 33): event của khách này không bao giờ tới địa chỉ của khách khác.
+/// Nhận mọi event, tạo lần gửi cho các endpoint muốn nó — **chỉ endpoint cùng khách với event**:
+/// event của khách này không bao giờ tới địa chỉ của khách khác.
 pub(crate) struct Fanout {
     pub jobs: JobQueue,
     /// Kiểm lại chủ của endpoint nhánh.
@@ -367,7 +367,7 @@ impl JobHandler for Sender {
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())
             .header("webhook-signature", signature);
-        // Gửi từ sandbox (G15): bên nhận phân biệt được dữ liệu thử (vd thanh toán giả lập) với dữ liệu thật mà không
+        // Gửi từ sandbox: bên nhận phân biệt được dữ liệu thử (vd thanh toán giả lập) với dữ liệu thật mà không
         // phải đoán từ URL. Header không nằm trong phần ký — chỉ để tiện lọc; điều đáng tin là trường `sandbox` của
         // thân (đã ký).
         if tenant.is_sandbox() {

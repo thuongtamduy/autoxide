@@ -1,4 +1,4 @@
-//! WebSocket của event thời gian thực (bước 69 P3): cùng event, quyền và cách nối lại như SSE; nối
+//! WebSocket của event thời gian thực: cùng event, quyền và cách nối lại như SSE; nối
 //! lại không mất event; hai máy chủ chung một database; token hết hạn thì máy chủ đóng (4401); máy
 //! khách chỉ gửi được lệnh điều khiển, không ghi được dữ liệu; tín hiệu "đang gõ" / "online" chỉ
 //! trong chủ đề module cho vào. Chạy trên cả SQLite và Postgres.
@@ -482,7 +482,7 @@ async fn may_chu_tat_stream_tra_404_ca_khi_khong_phai_ban_tay() {
     .unwrap();
 }
 
-/// P16: WebSocket không qua CORS nên máy chủ tự kiểm `Origin` (chống cross-site WebSocket hijacking), cùng nguồn với
+/// WebSocket không qua CORS nên máy chủ tự kiểm `Origin` (chống cross-site WebSocket hijacking), cùng nguồn với
 /// CORS và MCP: origin trong `AUTOXIDE_HTTP_CORS_ORIGINS` qua (tới lỗi "không phải bắt tay"), origin lạ bị 403;
 /// máy gọi máy không gửi `Origin` thì không bị chặn.
 #[tokio::test]

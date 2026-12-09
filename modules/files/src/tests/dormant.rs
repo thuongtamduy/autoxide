@@ -1,4 +1,4 @@
-//! Chế độ nghỉ (bước 70 P9): `files` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
+//! Chế độ nghỉ: `files` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
 //! liệu cá nhân và vẫn xoá file của người đó khi tài khoản bị xoá — bảng của nó còn từ hồi module chạy.
 
 use autoxide_kernel::db::{Queries as _, TenantKey};

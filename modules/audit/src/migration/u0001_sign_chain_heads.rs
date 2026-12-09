@@ -1,4 +1,4 @@
-//! Ký đầu chuỗi băm của mọi khách bằng khoá chuỗi (bước 71 G16), ngay sau `m0001_create_audit`: từ đây mọi đầu
+//! Ký đầu chuỗi băm của mọi khách bằng khoá chuỗi, ngay sau `m0001_create_audit`: từ đây mọi đầu
 //! chuỗi đều có chữ ký, nên đầu chuỗi không chữ ký là dấu hiệu bị sửa (`crate::chain::verify`). Điểm chuyển
 //! `v2_from` = số thứ tự kế tiếp; dòng cũ giữ cách băm `v1`. Chạy lại được: đầu chuỗi đã ký thì bỏ qua.
 //!

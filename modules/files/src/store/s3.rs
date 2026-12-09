@@ -221,7 +221,7 @@ impl S3Store {
         Ok((keys, more))
     }
 
-    /// Link `PUT` ký SigV4 (bước 40 P4), ký kèm `content-type` và `x-amz-checksum-sha256`: S3 từ chối request
+    /// Link `PUT` ký SigV4, ký kèm `content-type` và `x-amz-checksum-sha256`: S3 từ chối request
     /// thiếu hay sai một trong hai, và từ chối nội dung khác hash — tức khác cả cỡ. `content-length` không ký
     /// (như trước); nó vẫn được trả để client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh xác
     /// nhận luôn đọc lại, đo cỡ và băm.

@@ -1,4 +1,4 @@
-//! Luật chi tiết của API key (bước 54 P4, như token chi tiết của GitHub): hạn bắt buộc có trần cấu
+//! Luật chi tiết của API key (như token chi tiết của GitHub): hạn bắt buộc có trần cấu
 //! hình, và dải IP được gọi.
 
 use autoxide_kernel::error::FieldError;

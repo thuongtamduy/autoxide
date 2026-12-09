@@ -1,4 +1,4 @@
-//! Ghi chú theo khách (bước 33): không rò rỉ giữa khách (một khách trên database chung, một khách
+//! Ghi chú theo khách: không rò rỉ giữa khách (một khách trên database chung, một khách
 //! trên database riêng), trùng tên ở hai khách được phép, dữ liệu cũ thuộc khách mặc định, event
 //! ghi và giao đúng khách. Chạy trên cả SQLite và Postgres.
 

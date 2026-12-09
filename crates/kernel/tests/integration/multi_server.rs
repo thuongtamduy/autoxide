@@ -1,4 +1,4 @@
-//! Nhiều máy chủ cùng một database (bước 71 G13 "Chạy nhiều máy chủ cùng lúc"), trên
+//! Nhiều máy chủ cùng một database, trên
 //! database gate đang chọn: ba "máy chủ" — mỗi cái một pool kết nối riêng (`Database::connect`), một bộ module riêng,
 //! một worker và một bộ phát event riêng, như ba tiến trình — khởi động cùng lúc trên database trống rồi cùng làm việc
 //! nền thật song song (runtime nhiều thread):

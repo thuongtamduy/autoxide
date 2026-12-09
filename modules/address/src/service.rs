@@ -12,7 +12,7 @@ use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use crate::api::{Address, AddressInput, AdministrativeUnit};
 use crate::entity::{Dataset, Unit};
 
-/// Quốc gia có danh mục (đặc tả 34: chỉ Việt Nam).
+/// Quốc gia có danh mục (chỉ Việt Nam).
 pub(crate) const COUNTRIES: [&str; 1] = ["VN"];
 const LINE_MAX: usize = 300;
 

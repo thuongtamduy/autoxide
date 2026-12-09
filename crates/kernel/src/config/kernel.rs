@@ -5,7 +5,7 @@ use super::{
     trace::TraceConfig,
 };
 
-/// The kernel configuration. Each roadmap item adds its own group here.
+/// The kernel configuration, one group per area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Config {
@@ -14,7 +14,7 @@ pub struct Config {
     pub log: LogConfig,
     pub trace: TraceConfig,
     pub process: ProcessConfig,
-    /// Multi-tenancy (`AUTOXIDE_TENANCY_*`, step 33).
+    /// Multi-tenancy (`AUTOXIDE_TENANCY_*`).
     pub tenancy: crate::tenancy::TenancyConfig,
 }
 

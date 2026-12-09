@@ -1,4 +1,4 @@
-//! Commands that need approval when an agent calls them (step 51 P12).
+//! Commands that need approval when an agent calls them.
 //!
 //! A module marks a risky command with the OpenAPI extension `x-approval: "agent"` on `#[utoipa::path]`. When
 //! the caller is an agent (an API key of kind `agent`), the [`gate`] layer does not let the command run: it

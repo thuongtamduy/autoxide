@@ -1,4 +1,4 @@
-//! Kiểm `id_token` của nhà cung cấp OIDC (bước 40 P3): JWT ký bất đối xứng, tự viết như token của
+//! Kiểm `id_token` của nhà cung cấp OIDC: JWT ký bất đối xứng, tự viết như token của
 //! Autoxide — thư viện JWT kéo thêm `rsa` (lỗ hổng RUSTSEC còn mở) hay cả một bộ
 //! OIDC. Chỉ nhận hai thuật toán nhà cung cấp lớn dùng:
 //!

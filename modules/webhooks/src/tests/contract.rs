@@ -72,7 +72,7 @@ async fn dang_ky_event_can_quyen_xem_event() {
 }
 
 /// Thân gửi đi dựng từ kiểu `WebhookEvent` (cũng là schema trong mục `webhooks` của OpenAPI) đúng từng byte như bản
-/// dựng bằng `json!` (chữ ký và bên nhận dựa vào nó; G17 thêm `sandbox`), và tài liệu chung có mục `webhooks.event`.
+/// dựng bằng `json!` (chữ ký và bên nhận dựa vào nó; kể cả `sandbox`), và tài liệu chung có mục `webhooks.event`.
 #[tokio::test]
 async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
     TestDatabase::run(async |test| {

@@ -1,7 +1,7 @@
 //! Blocks outbound calls into internal networks (SSRF): when a user or tenant admin chooses an address
 //! the server calls (webhook, OIDC issuer), without filtering the server becomes a probing tool and calls
 //! services that are only open on the private network (e.g. the cloud provider's `169.254.169.254`, the
-//! database, internal admin pages). Moved from `webhooks` (step 40) so every module uses one approach.
+//! database, internal admin pages). Moved from `webhooks` so every module uses one approach.
 //!
 //! Filtering happens in two places:
 //! - when the address is received: an IP (or `localhost`) that is not public is rejected immediately

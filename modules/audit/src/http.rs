@@ -436,7 +436,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Bước 33: mỗi khách một chuỗi băm (khách trên database chung và khách có database
+    /// mỗi khách một chuỗi băm (khách trên database chung và khách có database
     /// riêng), `doctor` kiểm từng chuỗi; người của khách này không đọc được audit của khách kia.
     #[tokio::test]
     async fn chuoi_rieng_moi_khach_va_doctor_kiem_tung_khach() {
@@ -540,7 +540,7 @@ mod tests {
         }
     }
 
-    /// Bước 51 P5: hoạt động gần đây chỉ có event khai câu hoạt động, chỉ cho người có permission
+    /// hoạt động gần đây chỉ có event khai câu hoạt động, chỉ cho người có permission
     /// đọc của event, câu điền tên người làm và trường của dữ liệu.
     #[tokio::test]
     async fn hoat_dong_gan_day_theo_cau_cua_event() {
@@ -583,7 +583,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Bước 54 P8: event có payload mang dữ liệu cá nhân (`EventInfo::personal`) — người đọc audit thiếu quyền đọc
+    /// event có payload mang dữ liệu cá nhân (`EventInfo::personal`) — người đọc audit thiếu quyền đọc
     /// không che của module thấy dòng (tên event, người làm, bản ghi) nhưng không thấy `before` / `after`.
     #[tokio::test]
     async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
@@ -622,7 +622,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Hoạt động gần đây phân trang (bước 70 P9): mới nhất trước, theo `next_cursor`
+    /// Hoạt động gần đây phân trang: mới nhất trước, theo `next_cursor`
     /// tới hết không trùng không sót, `order=asc` ngược lại; dòng không có câu hoạt động không chen vào trang.
     #[tokio::test]
     async fn hoat_dong_gan_day_phan_trang() {
@@ -681,7 +681,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Bàn kỹ thuật (bước 52): event theo bản ghi đọc từ audit, cần `kernel.devtools.read`.
+    /// Bàn kỹ thuật: event theo bản ghi đọc từ audit, cần `kernel.devtools.read`.
     #[tokio::test]
     async fn ban_ky_thuat_xem_event_theo_ban_ghi() {
         TestDatabase::run(async |test| {
@@ -754,7 +754,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Lịch sử theo bản ghi (bước 51 P13): chỉ event có đúng chủ thể, mới trước, kèm người làm.
+    /// Lịch sử theo bản ghi: chỉ event có đúng chủ thể, mới trước, kèm người làm.
     #[tokio::test]
     async fn lich_su_theo_ban_ghi() {
         TestDatabase::run(async |test| {

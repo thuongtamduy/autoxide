@@ -1,4 +1,4 @@
-//! Đối chiếu thiết kế 2 của bước 33: khách tạm khoá (chặn mọi route, kể cả đọc) khác khách chỉ đọc
+//! Khách tạm khoá (chặn mọi route, kể cả đọc) khác khách chỉ đọc
 //! (đọc được, lệnh ghi qua REST và tool MCP ghi bị chặn, route đánh dấu như xuất dữ liệu vẫn chạy)
 //! — A-3.11; danh sách khách có lọc và `expand` — A-c7; nhân sự nền tảng đặt cấu hình của một khách
 //! — A-b7. Chạy trên cả SQLite và Postgres.
@@ -278,7 +278,7 @@ async fn danh_sach_khach_loc_va_expand() {
         assert_eq!(slugs(&app, "placement_kind=shared&schema_state=ready").await, all);
         assert!(slugs(&app, "placement_kind=dedicated").await.is_empty());
         assert!(slugs(&app, "schema_state=behind").await.is_empty());
-        // Chưa có module thuê bao (bước 35): không khách nào có thuê bao hay gần hạn mức.
+        // Chưa có module thuê bao: không khách nào có thuê bao hay gần hạn mức.
         assert!(slugs(&app, "subscription_status=past_due").await.is_empty());
         assert!(slugs(&app, "near_limit=true").await.is_empty());
         assert_eq!(slugs(&app, "near_limit=false").await, all);

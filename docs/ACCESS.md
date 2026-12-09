@@ -355,7 +355,7 @@ up a code).
 
 - Simulating a role, "who can access this record", unused-permission report, periodic access reviews, the
   OpenID AuthZEN endpoint, `on_behalf_of` for agents, a permission-decision cache and the
-  `access_denied_total` metric (all after 1.0). `POST /api/v1/me/can` exists but explains only
+  `access_denied_total` metric (none planned yet). `POST /api/v1/me/can` exists but explains only
   `missing_permission`, module off, plan and quota.
 - `Autoxide-View-As` response header, dropping `secret` fields in view-as, notifying the viewed user or the
   tenant's admins of a support request or an emergency sign-in (the events exist; no listener yet).

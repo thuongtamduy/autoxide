@@ -6,8 +6,8 @@
 //!   tại của chủ key;
 //! - **access token** của phiên đăng nhập: quyền = permission các role của người dùng.
 //!
-//! **Khách lấy từ chính credential (bước 33):** access token mang claim `tid`, API key mang
-//! ID khách trong chuỗi (`axk1_<ID khách>_…`); credential cấp trước bước 33 (không mang khách)
+//! **Khách lấy từ chính credential:** access token mang claim `tid`, API key mang
+//! ID khách trong chuỗi (`axk1_<ID khách>_…`); credential cấp trước khi có đa khách (không mang khách)
 //! thuộc khách mặc định. Bộ xác thực tìm khách đó qua sổ database rồi mới tra người dùng / bản băm
 //! của key ở database của khách — không cần header `Autoxide-Tenant` hay tên miền. Kernel so khách
 //! của credential với header / tên miền của request (`tenant_mismatch`, nhân sự nền tảng).
@@ -50,11 +50,11 @@ pub(crate) struct RequestAuthenticator {
     pub delegations: Arc<crate::delegation::DelegationService>,
     /// Quyền vào hỗ trợ của nhân sự nền tảng.
     pub support: Arc<crate::support::SupportService>,
-    /// Rào quyền tối đa khách cấp trên đặt (bước 54): áp cho mọi đường vào.
+    /// Rào quyền tối đa khách cấp trên đặt: áp cho mọi đường vào.
     pub guardrails: Arc<crate::guardrail::GuardrailService>,
-    /// Xác nhận lại cho việc nhạy cảm (bước 54 P5): chỉ phiên đăng nhập.
+    /// Xác nhận lại cho việc nhạy cảm: chỉ phiên đăng nhập.
     pub step_up: crate::step_up::StepUpPolicy,
-    /// Token "xem như" (bước 54 P13).
+    /// Token "xem như".
     pub view_as: Arc<crate::view_as::ViewAsService>,
 }
 
@@ -68,7 +68,7 @@ impl Authenticator for RequestAuthenticator {
         hint: &TenantHint,
     ) -> Result<Principal, Error> {
         let token = bearer_token(authorization)?;
-        // Địa chỉ và giờ của request: điều kiện trên membership (bước 54 P5).
+        // Địa chỉ và giờ của request: điều kiện trên membership.
         let facts = RequestFacts::new(hint.client());
         // Access token OAuth của client MCP: phân luồng theo tiền tố, không bao giờ lẫn với
         // API key hay access token của phiên.

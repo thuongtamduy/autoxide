@@ -1,4 +1,4 @@
-//! Đăng nhập bằng link qua email (bước 34 mục 11): không cần mật khẩu.
+//! Đăng nhập bằng link qua email: không cần mật khẩu.
 //!
 //! - `request`: chỉ sinh `device_secret` ngẫu nhiên (khi xin gắn thiết bị) và xếp job — KHÔNG tra
 //!   tài khoản trong request: trả lời như nhau, cùng thời gian, dù email có hay không.

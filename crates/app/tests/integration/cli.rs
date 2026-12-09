@@ -191,8 +191,8 @@ fn migrate_voi_cau_hinh_mac_dinh_tu_tao_file_sqlite() {
 fn migrate_down_module_khong_ton_tai_thoat_ma_1() {
     let directory = WorkDir::new("migrate-unknown");
 
-    // Không đặt `AUTOXIDE_MODULES`: module chính thức chạy (bước 70 P3); module thử nghiệm đang tắt vẫn có
-    // migration ("nghỉ", bước 70 P9 — `migrate down` gỡ được bảng của nó mà không phải bật lại).
+    // Không đặt `AUTOXIDE_MODULES`: module chính thức chạy; module thử nghiệm đang tắt vẫn có
+    // migration ("nghỉ" — `migrate down` gỡ được bảng của nó mà không phải bật lại).
     let output = autoxide(directory.path(), &["migrate", "down", "nope"], &[]);
 
     assert_eq!(output.status.code(), Some(1));
@@ -313,7 +313,7 @@ fn serve_phuc_vu_roi_dung_em_khi_nhan_sigterm() {
     }
     let address = address.unwrap();
     // Đọc tiếp log ở thread riêng: máy chủ ghi nhiều log sau khi khởi động (vd backup theo lịch
-    // đầu tiên, bước 39); không ai đọc thì ống dẫn đầy và tiến trình đứng chờ khi ghi log.
+    // đầu tiên); không ai đọc thì ống dẫn đầy và tiến trình đứng chờ khi ghi log.
     let rest = std::thread::spawn(move || {
         let mut rest = String::new();
         log.read_to_string(&mut rest).unwrap();
@@ -395,7 +395,7 @@ async fn user_create_tao_admin_va_bao_loi_ro() {
         let short = create("bob@example.com", "short\n");
         assert_eq!(short.status.code(), Some(1));
         assert!(stderr(&short).contains("  - password: must be between 15"), "{}", stderr(&short));
-        // Mật khẩu đã lộ bị chặn cả khi tạo bằng dòng lệnh (bước 71 G7), và không bị in lại.
+        // Mật khẩu đã lộ bị chặn cả khi tạo bằng dòng lệnh, và không bị in lại.
         let breached = create("bob@example.com", "Password123456789\n");
         assert_eq!(breached.status.code(), Some(1));
         let message = stderr(&breached);
@@ -417,7 +417,7 @@ async fn user_create_tao_admin_va_bao_loi_ro() {
         assert_eq!(missing.status.code(), Some(1));
         assert!(stderr(&missing).contains("(auth.account_not_found)"), "{}", stderr(&missing));
 
-        // Gỡ mọi passkey (đặc tả 32 B2): như trên.
+        // Gỡ mọi passkey: như trên.
         let remove = |email: &str| {
             autoxide(directory.path(), &["user", "remove-passkeys", "--email", email], &environment)
         };

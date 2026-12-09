@@ -4,7 +4,7 @@
 //! phiên không còn sống (`pending` / `completing`) — sót lại khi xoá nội dung lỗi giữa chừng. `files/<id>` của
 //! một phiên đang nối (`completing`, cùng ID) chưa có dòng file nhưng không bị đụng tới.
 //!
-//! Theo khách (bước 33): nội dung của khách mặc định ở `files/<id>`, của khách khác ở
+//! Theo khách: nội dung của khách mặc định ở `files/<id>`, của khách khác ở
 //! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
 //! (tra qua sổ database): một khoá không bao giờ bị coi là mồ côi chỉ vì job đang chạy trên database
 //! khác. Khoá của khách không còn trong sổ thì để nguyên.

@@ -1,11 +1,11 @@
 //! Access token: JWT (RFC 7519) ký bằng HMAC-SHA256 (`HS256`).
 //!
-//! Token mang ID người dùng (`sub`), khách của người dùng (`tid`, bước 33), phiên (`sid`), thời điểm
+//! Token mang ID người dùng (`sub`), khách của người dùng (`tid`), phiên (`sid`), thời điểm
 //! cấp (`iat`) và hết hạn (`exp`), bên cấp (`iss`). Thiếu `tid` hay `sid` (token "xem như" thì `vas` +
 //! `act`, không `sid`) là token hỏng. Máy chủ kiểm chữ ký bằng khoá bí mật, không cần
 //! hỏi database — nên token phải sống ngắn: nó không thu hồi được trước khi hết hạn.
 //!
-//! **Khoá ký theo khách (bước 33):** khách mặc định ký bằng đúng khoá cấu hình
+//! **Khoá ký theo khách:** khách mặc định ký bằng đúng khoá cấu hình
 //! (`AUTOXIDE_AUTH_TOKEN_SECRET`); khách
 //! khác ký bằng khoá dẫn xuất `HMAC-SHA256(khoá cấu hình, "auth.access_token\0tenant\0<id>")`,
 //! cùng cách nhãn với `SecretKey::derive_for` của kernel. Khoá cấu hình không lấy từ `SecretKey`
@@ -55,7 +55,7 @@ struct Claims {
     iat: i64,
     exp: i64,
     /// Lần đăng nhập hay xác nhận lại gần nhất của phiên (giây Unix, như `auth_time` của OpenID
-    /// Connect): việc nhạy cảm đòi nó còn mới (bước 54 P5). Token cũ không có.
+    /// Connect): việc nhạy cảm đòi nó còn mới. Token cũ không có.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auth_time: Option<i64>,
     /// Phiên (họ refresh token) cấp token này: `POST /me/reauth` làm mới đúng phiên đó.
@@ -65,7 +65,7 @@ struct Claims {
     /// và RFC 9470. Token cũ không có: đọc là `pwd`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     acr: Option<String>,
-    /// Token "xem như" (bước 54 P13): người thật đang xem (`act` của RFC 8693); `sub` là người bị xem.
+    /// Token "xem như": người thật đang xem (`act` của RFC 8693); `sub` là người bị xem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     act: Option<ActClaim>,
     /// Token "xem như": phiên trong `auth_view_as_sessions`.
@@ -96,7 +96,7 @@ pub(crate) struct Verified {
     pub authenticated_at: Option<Timestamp>,
     /// Lần đó có yếu tố thứ hai hay passkey (`acr` = `mfa`).
     pub multi_factor: bool,
-    /// Token "xem như" (bước 54 P13); `None`: access token thường.
+    /// Token "xem như"; `None`: access token thường.
     pub view_as: Option<ViewAsClaim>,
 }
 
@@ -126,7 +126,7 @@ impl AccessTokens {
         AccessTokens { key, previous: Vec::new(), ttl }
     }
 
-    /// Nhận thêm token ký bằng các khoá cũ `previous` trong lúc đổi khoá (bước 39): token mới vẫn
+    /// Nhận thêm token ký bằng các khoá cũ `previous` trong lúc đổi khoá: token mới vẫn
     /// ký bằng khoá hiện tại, nên đổi khoá không đăng xuất ai. Định dạng token không đổi (không
     /// thêm `kid`): token đang nằm ở client vẫn đọc được.
     pub(crate) fn with_previous(mut self, previous: Vec<Vec<u8>>) -> Self {
@@ -165,7 +165,7 @@ impl AccessTokens {
         self.sign(tenant, &claims)
     }
 
-    /// Token "xem như" (bước 54 P13): `sub` = người bị xem `target`, `act.sub` = người xem `actor`, `vas` = phiên
+    /// Token "xem như": `sub` = người bị xem `target`, `act.sub` = người xem `actor`, `vas` = phiên
     /// `session`, hết hạn lúc `expires_at` (không refresh token, không gia hạn).
     pub(crate) fn issue_view_as(
         &self,
@@ -220,7 +220,7 @@ impl AccessTokens {
         let signature = URL_SAFE_NO_PAD.decode(signature).map_err(|_| invalid_token())?;
         // Nội dung chưa được tin: chỉ đọc `tid` để chọn khoá kiểm chữ ký.
         let claims: Claims = decode_json(payload)?;
-        // Mọi token đang cấp đều mang `tid`; thiếu là token hỏng (trước 1.0 không giữ đường token cũ).
+        // Mọi token đang cấp đều mang `tid`; thiếu là token hỏng (phiên bản 0.x không giữ đường token cũ).
         let tenant = claims.tid.map(TenantId::from_uuid).ok_or_else(invalid_token)?;
         // `verify_slice` so sánh trong thời gian không đổi: không lộ dần chữ ký đúng
         // qua thời gian trả lời. Thử khoá hiện tại rồi từng khoá cũ (đang đổi khoá).
@@ -267,7 +267,7 @@ impl AccessTokens {
 }
 
 /// HMAC đã nạp `signing_input`, với khoá ký của khách `tenant` dẫn từ `key` (xem đầu file).
-/// Mục đích của khoá ký token "xem như" (bước 54 P13): khoá riêng, dẫn xuất cả với khách mặc định — bản cũ của
+/// Mục đích của khoá ký token "xem như": khoá riêng, dẫn xuất cả với khách mặc định — bản cũ của
 /// chương trình (chạy song song lúc nâng cấp, hay quay về) kiểm bằng khoá access token nên không nhận nó, không bao
 /// giờ đọc nó thành access token thường của người bị xem (ghi được).
 const VIEW_AS_PURPOSE: &str = "auth.view_as_token";
@@ -384,7 +384,7 @@ mod tests {
         );
     }
 
-    /// Ký `claims` (JSON) bằng `key` như bản trước bước 33 (khoá cấu hình, không theo khách).
+    /// Ký `claims` (JSON) bằng `key` như bản một khách cũ (khoá cấu hình, không theo khách).
     fn sign_with(key: &[u8], claims: &str) -> String {
         let payload = URL_SAFE_NO_PAD.encode(claims.as_bytes());
         let signing_input = format!("{HEADER}.{payload}");
@@ -435,7 +435,7 @@ mod tests {
         }
 
         // Token không `tid` (ký bằng khoá cấu hình), hay không `sid` (không kiểm được phiên): bị từ chối,
-        // trước 1.0 không giữ đường token cũ.
+        // phiên bản 0.x không giữ đường token cũ.
         let legacy = sign_with(
             b"0123456789abcdef0123456789abcdef",
             &format!(

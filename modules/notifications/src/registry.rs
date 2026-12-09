@@ -15,7 +15,7 @@ pub(crate) const PLATFORM_NOTICE: NotificationKind = NotificationKind::new(
     NotificationTemplate::new("notifications.platform_notice", "{title}", "{body}", "{title}"),
 );
 
-/// Job người dùng yêu cầu (bản xuất, thao tác hàng loạt…) đã xong hay hỏng (bước 51).
+/// Job người dùng yêu cầu (bản xuất, thao tác hàng loạt…) đã xong hay hỏng.
 pub(crate) const JOB_FINISHED: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &[Channel::InApp],
@@ -27,7 +27,7 @@ pub(crate) const JOB_FINISHED: NotificationKind = NotificationKind::new(
     ),
 );
 
-/// Ai đó nhắc bạn trong ghi chú nội bộ trên một bản ghi (bước 51 P13).
+/// Ai đó nhắc bạn trong ghi chú nội bộ trên một bản ghi.
 pub(crate) const MENTIONED: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &[Channel::InApp],

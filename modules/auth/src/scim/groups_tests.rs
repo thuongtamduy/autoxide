@@ -1,4 +1,4 @@
-//! Nhóm SCIM → role ở nút (bước 66) qua REST, cả SQLite và Postgres.
+//! Nhóm SCIM → role ở nút qua REST, cả SQLite và Postgres.
 
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;

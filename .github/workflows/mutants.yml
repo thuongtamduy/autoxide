@@ -1,4 +1,4 @@
-# Mutation testing hằng tuần (71-G9): `cargo-mutants` sửa từng chỗ trong code giá trị, quyền của kernel và gửi
+# Mutation testing hằng tuần: `cargo-mutants` sửa từng chỗ trong code giá trị, quyền của kernel và gửi
 # thông báo rồi chạy lại unit test; mutant mà test không bắt ("sống") nghĩa là chỗ đó chưa có test thật sự kiểm.
 # Phạm vi, số shard và ngưỡng nằm ở `docs/quality/mutation.json` (một nguồn); job `plan` dựng matrix từ đó. Không chặn PR;
 # đỏ khi (a) số mutant sống của một nhóm tệ hơn ngưỡng, hoặc (b) thiếu shard (quá giờ / bị huỷ không được tính là đạt).
@@ -9,7 +9,7 @@
 # GIỚI HẠN CẦN BIẾT: chỉ chạy `--lib` (unit test) trên SQLite. Mutant mà chỉ test tích hợp (thư mục `tests/`) hay đường
 # riêng của PostgreSQL mới bắt được sẽ hiện là "sống" sai; ngược lại mutant sống ở đây không có nghĩa là hai database
 # đều thiếu test. Đọc danh sách mutant sống như danh sách chỗ cần xem, không phải kết luận. Chạy thêm trên Postgres và
-# test tích hợp là việc để sau (ghi ở docs/ROADMAP.md, 71-G9).
+# test tích hợp là việc để sau.
 name: Mutation testing
 
 on:

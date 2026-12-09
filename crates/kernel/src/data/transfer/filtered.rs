@@ -1,4 +1,4 @@
-//! Copy **with row filtering and column overrides** (step 38, split / merge of tenants,
+//! Copy **with row filtering and column overrides** (split / merge of tenants,
 //! `tenancy::relocate`): the same way of reading by the source's column type and writing by the target's
 //! column type as [`TenantTables::copy`], but
 //!

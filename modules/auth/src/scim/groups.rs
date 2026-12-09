@@ -615,7 +615,7 @@ impl ScimService {
         user_id: Uuid,
         email: &str,
     ) -> Result<super::group_sync::SyncReport, autoxide_kernel::error::Error> {
-        // Người duyệt bảo lãnh đúng email của tài khoản: phải xem được email đầy đủ (bước 54 P8), không thì 409 / 200
+        // Người duyệt bảo lãnh đúng email của tài khoản: phải xem được email đầy đủ, không thì 409 / 200
         // thành cách dò email.
         principal.require(&crate::permissions::READ_PERSONAL)?;
         let transaction = tenant.db().begin_write().await?;
@@ -630,7 +630,7 @@ impl ScimService {
             transaction.rollback().await?;
             return Err(super::mappings::group_not_found(group_id));
         }
-        // Tự duyệt mình vào nhóm cấp role mà đang có membership có điều kiện (bước 54 P5): như tự cấp role.
+        // Tự duyệt mình vào nhóm cấp role mà đang có membership có điều kiện: như tự cấp role.
         if principal.user_id() == user_id
             && crate::role::conditions::holds_conditions(&transaction, user_id).await?
         {

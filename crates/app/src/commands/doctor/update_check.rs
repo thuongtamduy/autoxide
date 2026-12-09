@@ -1,4 +1,4 @@
-//! Bước `update` của `autoxide doctor` (bước 71 G3 phần d): có bản phát hành mới hơn binary này không.
+//! Bước `update` của `autoxide doctor`: có bản phát hành mới hơn binary này không.
 //!
 //! Chỉ hỏi MỘT câu, không gửi gì về bản cài: `GET https://github.com/<repo>/releases/latest` (HTTPS, không cookie, không
 //! tham số, `User-Agent` chỉ là `autoxide` — không kèm phiên bản, tên máy hay ID nào). GitHub trả chuyển hướng tới trang

@@ -1,4 +1,4 @@
-//! So phần mở rộng `x-*` của operation OpenAPI (G13): những dấu mà client và agent dựa vào ngoài schema.
+//! So phần mở rộng `x-*` của operation OpenAPI: những dấu mà client và agent dựa vào ngoài schema.
 //!
 //! Hợp đồng:
 //! - `x-public: true` (gọi không cần đăng nhập), `x-end-users: true` (người dùng cuối gọi được): mất là phá vỡ.

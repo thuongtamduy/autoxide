@@ -1,4 +1,4 @@
-//! Lõi backup của kernel (bước 39, A1) trên database gate đang chọn: ghi bản backup vào nơi lưu
+//! Lõi backup của kernel trên database gate đang chọn: ghi bản backup vào nơi lưu
 //! file, không chép chính các bản backup theo lịch (`kernel/backups/`).
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

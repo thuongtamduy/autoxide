@@ -72,7 +72,7 @@ impl TenantMoves {
                 let schema_ok = schema.is_empty();
                 blockers.extend(schema);
                 if schema_ok {
-                    // Kiểm (cả dry run) không đổi schema (bước 70 P9): module đang tắt có bảng ở cả hai đầu thì
+                    // Kiểm (cả dry run) không đổi schema: module đang tắt có bảng ở cả hai đầu thì
                     // đọc như module bật; chỉ có ở nguồn thì đếm dòng ở nguồn — lượt chạy thật tạo bảng ở đích
                     // trước khi chép.
                     let (_, control_plane) = self.setup.tenant_tables()?;

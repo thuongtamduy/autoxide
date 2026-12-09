@@ -1,4 +1,4 @@
-//! Lệnh `autoxide keys` (bước 71 G16): khoá của khách cho dữ liệu lưu trữ.
+//! Lệnh `autoxide keys`: khoá của khách cho dữ liệu lưu trữ.
 //!
 //! - `init`: tạo khoá cho mọi khách chưa có (trong kho `AUTOXIDE_KEY_STORE`) và ghi dấu vân tay vào database của
 //!   khách. Không bao giờ thay khoá đã ghi nhận; chạy lại được.

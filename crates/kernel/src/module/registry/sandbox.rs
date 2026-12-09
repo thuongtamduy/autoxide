@@ -1,4 +1,4 @@
-//! Fills the sandbox copy registry (step 38) after every module has started.
+//! Fills the sandbox copy registry after every module has started.
 
 use std::sync::Arc;
 

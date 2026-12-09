@@ -1,4 +1,4 @@
-//! Quản trị duyệt API key (bước 54 P4, như GitHub cho chủ tổ chức duyệt token chi tiết): khách bật
+//! Quản trị duyệt API key (như GitHub cho chủ tổ chức duyệt token chi tiết): khách bật
 //! cấu hình `auth.api_keys.require_approval` thì key mới ở trạng thái `pending` — chưa dùng được —
 //! tới khi người có `auth.api_keys.approve` duyệt. Người giữ quyền duyệt tạo key trong phiên vừa xác nhận lại thì key
 //! chạy ngay; key xoay vòng giữ trạng thái của key nó thay (cấu hình y hệt). Từ chối là thu hồi key.

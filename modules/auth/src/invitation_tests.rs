@@ -1,4 +1,4 @@
-//! Test của lời mời (bước 34).
+//! Test của lời mời.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -78,7 +78,7 @@ pub(crate) async fn deliver(services: &Services, invitations: &Invitations) -> S
     last_token(services)
 }
 
-/// Bước 71 G7: tài khoản mới tạo từ lời mời không nhận mật khẩu đã lộ; lời mời vẫn dùng được.
+/// tài khoản mới tạo từ lời mời không nhận mật khẩu đã lộ; lời mời vẫn dùng được.
 #[tokio::test]
 async fn nhan_loi_moi_chan_mat_khau_da_lo() {
     TestDatabase::run(async |test| {
@@ -409,7 +409,7 @@ async fn nhan_loi_moi_kiem_lai_quyen_nguoi_moi() {
     .unwrap();
 }
 
-/// Bước 54 P8 (rủi ro còn lại): email người được mời là dữ liệu cá nhân — người quản lý lời mời thiếu
+/// Email người được mời là dữ liệu cá nhân — người quản lý lời mời thiếu
 /// `auth.read_personal` thấy bản che (danh sách, thu hồi); tài khoản tạo từ lời mời không đặt tên hiển thị (không che)
 /// bằng email đầy đủ.
 #[tokio::test]

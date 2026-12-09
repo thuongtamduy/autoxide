@@ -4,7 +4,7 @@
 //! `Cargo.toml` của crate này). Không chỗ nào khác trong core phải sửa.
 
 //!
-//! Module nào CHẠY ở một bản cài là việc của `AUTOXIDE_MODULES` (bước 70 P1): `settings.rs` đưa
+//! Module nào CHẠY ở một bản cài là việc của `AUTOXIDE_MODULES`: `settings.rs` đưa
 //! danh sách này qua `Modules::select`. Nửa sau file là các câu báo cho người cài về lựa chọn đó
 //! (log khởi động, `autoxide doctor`).
 
@@ -21,10 +21,10 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(autoxide_mail::module()),
         // Lưu file: các module lưu file cần nó, nên đứng trước chúng.
         Box::new(autoxide_files::module()),
-        // Đơn vị hành chính dùng chung (bước 34): `organizations` cần
+        // Đơn vị hành chính dùng chung: `organizations` cần
         // `dyn AdministrativeUnits` để kiểm địa chỉ của nút, nên đứng trước nó.
         Box::new(autoxide_address::module()),
-        // Cây tổ chức của mỗi khách (bước 34): `auth` cần `dyn OrgDirectory` để kiểm nút khi cấp
+        // Cây tổ chức của mỗi khách: `auth` cần `dyn OrgDirectory` để kiểm nút khi cấp
         // membership, nên đứng trước `auth`; không cần gì của `auth`.
         Box::new(autoxide_organizations::module()),
         // Người dùng, mật khẩu, đăng nhập, role, permission: mọi module khác có thể cần.
@@ -35,7 +35,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(autoxide_idempotency::module()),
         // Webhook: gửi event của mọi module ra ngoài; không module nào cần trait của nó.
         Box::new(autoxide_webhooks::module()),
-        // Thông báo (bước 37): email, SMS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer` và
+        // Thông báo: email, SMS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer` và
         // `dyn Users` / `dyn TenantAdmins` của `auth` (đều đứng trước); module sau khai loại thông báo và gửi
         // qua `dyn Notifier`.
         Box::new(autoxide_notifications::module()),
@@ -387,7 +387,7 @@ mod tests {
 
             let violations = schema_ownership_violations(&db, &names).await.unwrap();
             assert_eq!(violations, Vec::<String>::new());
-            // Bảng cấp khách hàng có `tenant_id`, khoá và index bắt đầu bằng nó (bước 33).
+            // Bảng cấp khách hàng có `tenant_id`, khoá và index bắt đầu bằng nó.
             let snapshot = schema_snapshot(&db).await.unwrap();
             let control_plane = settings.modules.control_plane_tables();
             let violations = schema_tenancy_violations(&snapshot, &control_plane);

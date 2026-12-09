@@ -15,7 +15,7 @@
 //!
 //! Besides tools, a module declares **resources** ([`McpResource`]: read-only documents, e.g. a guide or the
 //! JSON Schema of a record kind) and **prompts** ([`Prompt`]: prompt templates for common tasks) through
-//! `StartContext::mcp_resource` and `StartContext::prompt` (step 40 P2). Both are filtered by permission like tools.
+//! `StartContext::mcp_resource` and `StartContext::prompt`. Both are filtered by permission like tools.
 //!
 //! ```
 //! use autoxide_kernel::access::{Permission, Principal};
@@ -185,7 +185,7 @@ pub struct Tool {
     untrusted: Arc<[String]>,
     handler: Arc<dyn ToolHandler>,
     deprecation: Option<ToolDeprecation>,
-    /// Tool of an experimental module (set by `Modules::tools`, step 70 P3).
+    /// Tool of an experimental module (set by `Modules::tools`).
     experimental: bool,
     /// Declared explicitly: anyone signed in may call it (the service limits itself to their own data).
     any_signed_in: bool,
@@ -276,7 +276,7 @@ impl Tool {
         self.background.as_ref()
     }
 
-    /// Risky command (step 51 P12): the corresponding REST declares `x-approval: "agent"`. When an agent
+    /// Risky command: the corresponding REST declares `x-approval: "agent"`. When an agent
     /// calls this tool it is rejected (`approval_required`) and pointed to the REST endpoint to ask a person
     /// to approve - MCP cannot do what REST forbids.
     pub fn requires_approval_for_agent(mut self) -> Self {
@@ -479,7 +479,7 @@ impl Tool {
     /// sensitive permission through [`Principal::require`]. The tool runner calls this before running -
     /// `allows` is only for filtering the tool list.
     pub fn authorize(&self, principal: &Principal) -> Result<(), Error> {
-        // Quyền chỉ đọc (bước 54): tool ghi bị từ chối như lệnh ghi qua REST.
+        // Quyền chỉ đọc: tool ghi bị từ chối như lệnh ghi qua REST.
         if principal.is_read_only() && !self.is_read_only() {
             return Err(crate::access::read_only_access());
         }

@@ -1,4 +1,4 @@
-//! Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12), qua REST với module `auth` thật (khách nền tảng
+//! Khách duyệt từng lần khi nhân sự nền tảng xin vào, qua REST với module `auth` thật (khách nền tảng
 //! và khách `shop`), cả SQLite và Postgres: chế độ mặc định `per_request` chặn cấp thẳng; xin → khách duyệt → vào được;
 //! từ chối, huỷ, tắt hẳn; lần cấp chỉ đọc; lần cấp giữ kín theo văn bản của cơ quan có thẩm quyền; nhận lại kết quả
 //! duyệt đồng thời chỉ cấp một lần.
@@ -554,7 +554,7 @@ async fn khong_xin_vuot_quyen_va_nguoi_duyet_phai_co_quyen_o_goc() {
     .unwrap();
 }
 
-/// Nhân sự nền tảng "xem như" một người của khách (bước 54 P13): chỉ khi đang vào bằng lần cấp `support` có
+/// Nhân sự nền tảng "xem như" một người của khách: chỉ khi đang vào bằng lần cấp `support` có
 /// `auth.view_as`; thu hồi lần cấp thì phiên xem thôi dùng được ngay; lần cấp `legal_request` không mở được.
 #[tokio::test]
 async fn nhan_su_nen_tang_xem_nhu_bang_lan_cap_ho_tro() {

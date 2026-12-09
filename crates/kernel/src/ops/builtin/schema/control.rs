@@ -40,7 +40,7 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::string_len("slug", 63))
             .column(schema::string_len("name", 200))
             .column(schema::string_len("status", 16))
-            // Khách cha (bước 38); không foreign key.
+            // Khách cha; không foreign key.
             .column(schema::uuid_null("parent_id"))
             .column(schema::uuid("placement_id"))
             .column(schema::timestamp_with_time_zone("created_at"))
@@ -69,7 +69,7 @@ pub(super) fn create(plan: &mut Plan) {
         Table::new("kernel_tenant_domains")
             .column(schema::pk_uuid("id"))
             .column(schema::uuid("tenant_id"))
-            // Nút trong cây tổ chức (bước 34).
+            // Nút trong cây tổ chức.
             .column(schema::uuid_null("org_id"))
             .column(schema::string_len("domain", 253))
             .column(schema::string_len("status", 16))

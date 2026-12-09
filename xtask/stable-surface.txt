@@ -1,4 +1,4 @@
-# Bề mặt Rust ổn định của 1.0: nguồn duy nhất của tập đường Rust có cam kết SemVer (bảng "Rust API for modules" của
+# Bề mặt Rust ổn định: nguồn duy nhất của tập đường Rust có cam kết SemVer (bảng "Rust API for modules" của
 # docs/COMPATIBILITY.md). Đọc bởi `cargo xtask stable-signatures`:
 #
 #   - chữ ký của mục ở đây không được nhắc kiểu thư viện kernel bọc hay kiểu thử nghiệm (`unstable::`);

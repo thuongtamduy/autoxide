@@ -153,7 +153,7 @@ pub(super) async fn dead_letter_stranded(
 }
 
 /// What happens once job `job` (held on `database`, placement `placement`) is in the dead-letter queue: the runner's
-/// [`JobHandler::gave_up`] marks the work as failed, then its tracking row (step 51 P15) is finished as failed and the
+/// [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed and the
 /// requester is told. Nothing is retried once the job is in the dead-letter queue, so the hook runs at most once
 /// (not at all if the process stops right before it): errors are only logged. A left-over copy of a job of a tenant
 /// now on another placement ends quietly (the real job lives there); while the tenant is being moved only the hook
@@ -203,7 +203,7 @@ async fn failed_for_good(
     }
 }
 
-/// Finishes the tracking row of job `job` (step 51 P15), if any, and tells the requester: `error` is `None` when it
+/// Finishes the tracking row of job `job`, if any, and tells the requester: `error` is `None` when it
 /// succeeded. A failure to record the event does not run the job again: the job is over.
 async fn finished(
     database: &Database,
@@ -295,7 +295,7 @@ pub(super) async fn run_job(
                 );
                 // Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
                 // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
-                // chạy (bước 39). Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách / gói chậm (database
+                // chạy. Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách / gói chậm (database
                 // bận) đã ăn bớt phần của nó.
                 let held = (*claimed_at + *lease).saturating_duration_since(Instant::now());
                 if held <= hold_margin(*lease) {
@@ -310,7 +310,7 @@ pub(super) async fn run_job(
                 let limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
                 // Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
                 // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
-                // Span của job mang khách (bước 39 B7): mọi log trong lúc chạy tra được theo khách.
+                // Span của job mang khách: mọi log trong lúc chạy tra được theo khách.
                 // Tên theo semantic conventions của messaging (`process <đích>`): mỗi loại job là một đích.
                 let span_name = format!("process {}", job.kind);
                 let span = tracing::info_span!(

@@ -9,7 +9,7 @@
 //! - xoá: xoá dòng (kèm event) trước, rồi nội dung; xoá nội dung hỏng thì chỉ còn một
 //!   file mồ côi ở nơi lưu (ghi log), người dùng không thấy gì sai.
 //!
-//! Theo khách (bước 33): mọi hàm nhận `&TenantContext`; dòng ở database của khách, lọc `.scoped`;
+//! Theo khách: mọi hàm nhận `&TenantContext`; dòng ở database của khách, lọc `.scoped`;
 //! nội dung ở nơi lưu của khách (`TenantStorage`: khoá có tiền tố khách).
 
 use autoxide_kernel::time::Timestamp;
@@ -59,9 +59,9 @@ pub(crate) struct FileService {
     storage: Arc<dyn Storage>,
     pub(crate) outbox: Outbox,
     limits: Limits,
-    /// Hạn mức dung lượng theo gói (bước 35).
+    /// Hạn mức dung lượng theo gói.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
-    /// Tải thẳng lên S3 (bước 40 P4): giới hạn và bảng `files_uploads`.
+    /// Tải thẳng lên S3: giới hạn và bảng `files_uploads`.
     pub(crate) direct: crate::config::Direct,
     pub(crate) uploads: autoxide_kernel::unstable::upload::DirectUploads,
     /// Upload chia phần nối lại được (`sessions.rs`).
@@ -70,7 +70,7 @@ pub(crate) struct FileService {
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
 }
 
-/// Hạn mức dung lượng lưu file của một khách (bước 35), theo byte.
+/// Hạn mức dung lượng lưu file của một khách, theo byte.
 pub(crate) const STORAGE_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
     autoxide_kernel::unstable::entitlement::Limit::amount(
         "files.storage_bytes",
@@ -136,7 +136,7 @@ impl FileService {
             hex(&hasher.clone().finalize())
         };
 
-        // Hạn mức dung lượng (bước 35): cỡ chỉ biết sau khi ghi nội dung; giữ chỗ trước khi lưu bản
+        // Hạn mức dung lượng: cỡ chỉ biết sau khi ghi nội dung; giữ chỗ trước khi lưu bản
         // ghi, ngoài transaction của module.
         let reference = storage_reference(id);
         let amount = i64::try_from(size).map_err(Error::internal)?;
@@ -447,7 +447,7 @@ impl EventHandler for FileService {
     }
 }
 
-/// Phần dữ liệu cá nhân của `files` khi module đang tắt (chế độ nghỉ, bước 70 P9): cùng hàm với
+/// Phần dữ liệu cá nhân của `files` khi module đang tắt (chế độ nghỉ): cùng hàm với
 /// lúc bật, không cần service. Kho mở từ cấu hình của chính module (`Module::dormant`); không có kho thì bên
 /// nghe trả lỗi và event xoá tài khoản được thử lại — không xoá dòng khi nội dung còn nằm lại.
 pub(crate) struct DormantPrivacy {

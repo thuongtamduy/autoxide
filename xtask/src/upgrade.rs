@@ -1,5 +1,5 @@
 //! `cargo xtask upgrade-test [--from <tag>] [--image <image>] [--database sqlite|postgres|both]`:
-//! chạy test nâng cấp (`crates/app/tests/upgrade.rs`, đặc tả 31 B1) — bản phát hành trước
+//! chạy test nâng cấp (`crates/app/tests/upgrade.rs`) — bản phát hành trước
 //! ghi dữ liệu, bản hiện tại đọc lại trên cùng database.
 //!
 //! 1. Tag cũ: `--from`, không có (hay `previous`) thì tag phát hành gần nhất trước HEAD (như `api-diff`; HEAD chính

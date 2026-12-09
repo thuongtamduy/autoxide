@@ -48,7 +48,7 @@ pub(crate) struct TotpSetup {
 }
 
 pub(crate) struct MfaService {
-    /// Khoá gốc: mã hoá secret TOTP khi lưu (bước 33).
+    /// Khoá gốc: mã hoá secret TOTP khi lưu.
     secrets: SecretKey,
     issuer: String,
     // Đếm mã sai khi tắt TOTP / tạo lại recovery code, theo người dùng: người

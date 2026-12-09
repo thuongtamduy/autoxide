@@ -1,4 +1,4 @@
-//! Lệnh `autoxide rollback --to X.Y.Z` (bước 71 G3): lùi database chính và mọi placement
+//! Lệnh `autoxide rollback --to X.Y.Z`: lùi database chính và mọi placement
 //! về đúng các migration của bản X.Y.Z, để binary X.Y.Z chạy lại được.
 //!
 //! - Chạy bằng binary MỚI: chỉ nó có `down` của các migration mới.

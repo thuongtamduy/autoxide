@@ -1,4 +1,4 @@
-//! Đồ dùng chung cho các luồng e2e "dùng được mọi thứ đã dựng" (P11 của bước 70):
+//! Đồ dùng chung cho các luồng e2e "dùng được mọi thứ đã dựng":
 //! dựng app với mọi module của binary và một quản trị viên có mọi permission của module, gọi REST và
 //! tool MCP rồi đòi trả lời thành công kèm thông báo rõ khi hỏng.
 

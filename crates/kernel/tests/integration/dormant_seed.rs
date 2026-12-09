@@ -1,4 +1,4 @@
-//! Khách tạo trong lúc một module tắt nhận dữ liệu khởi đầu của module đó khi nó được bật lại (bước 70 P9):
+//! Khách tạo trong lúc một module tắt nhận dữ liệu khởi đầu của module đó khi nó được bật lại:
 //! tạo khách qua REST ở bản cài có module tắt, rồi bật module (dựng lại app trên cùng database) và chạy worker.
 //! Chạy trên cả SQLite và Postgres.
 

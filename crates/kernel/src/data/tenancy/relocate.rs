@@ -1,4 +1,4 @@
-//! Splitting / merging tenants (step 38 item 3): split an organization branch of
+//! Splitting / merging tenants: split an organization branch of
 //! tenant T into a separate tenant T' in another database, or merge tenant T' into tenant T under a node,
 //! **keeping primary keys and history unchanged**.
 //!

@@ -1,4 +1,4 @@
-//! Rào quyền tối đa cho khách con (bước 54), qua REST với module
+//! Rào quyền tối đa cho khách con, qua REST với module
 //! `auth` thật trên ba khách ông – cha – cháu (cả SQLite và Postgres).
 
 use autoxide_kernel::unstable::db::SqlQueries as _;

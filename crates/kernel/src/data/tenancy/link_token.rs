@@ -1,4 +1,4 @@
-//! A token in an email link (unsubscribe, confirm, verify email...) carries its tenant (step 33). One way for every module that sends links with tokens: `newsletter`, `comments`, later `auth`.
+//! A token in an email link (unsubscribe, confirm, verify email...) carries its tenant. One way for every module that sends links with tokens: `newsletter`, `comments`, later `auth`.
 //!
 //! The recipient clicks the link from a mailbox: the request may arrive at the main domain, with no
 //! `Autoxide-Tenant` header, so the tenant is unknown. So a token of a tenant other than the default writes
@@ -47,7 +47,7 @@ pub fn split_link_token(token: &str) -> Option<(Option<TenantId>, &str)> {
 }
 
 /// The tenant and raw part of a token in a link, through the module's [`TenantDirectory`] (see
-/// [`TenantDirectory::resolve_link_token`]). The old path, taking the whole registry; goes in G20 C.
+/// [`TenantDirectory::resolve_link_token`]). The old path, taking the whole registry.
 pub async fn resolve_link_token<'t>(
     registry: &DatabaseRegistry,
     request: Option<&TenantContext>,
@@ -65,7 +65,7 @@ impl TenantDirectory {
     ///   (suspended, maintenance), a tenant other than the request's when the request came from a page on the
     ///   request tenant's own domain (CORS), or a malformed token → `Ok(None)`, like a wrong token: it does not
     ///   reveal which tenant exists.
-    /// - Token without a prefix: the request's tenant, else the default tenant (tokens issued before step 33
+    /// - Token without a prefix: the request's tenant, else the default tenant (tokens issued before tenancy existed
     ///   belong to the default tenant).
     ///
     /// A `reason` the module does not declare is refused (`internal_error`) before the token is looked at, whatever

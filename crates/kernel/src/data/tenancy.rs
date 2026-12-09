@@ -1,4 +1,4 @@
-//! Multi-tenancy foundation (step 33): one installation serves many **customers** (tenants) whose
+//! Multi-tenancy foundation: one installation serves many **customers** (tenants) whose
 //! data never mixes.
 //!
 //! - [`TenantId`]: the tenant's ID. [`DEFAULT_TENANT`] is the default tenant, which is also the platform tenant
@@ -155,7 +155,7 @@ impl From<TenantId> for Uuid {
     }
 }
 
-/// The ID of a node in a tenant's organization tree (step 34). A domain can be attached to a node (see
+/// The ID of a node in a tenant's organization tree. A domain can be attached to a node (see
 /// the wave 2 design).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -177,7 +177,7 @@ impl fmt::Display for OrgId {
     }
 }
 
-/// `true` since every module has moved to per-tenant data (step 33 B14): the `multi` mode can be
+/// `true` since every module has moved to per-tenant data: the `multi` mode can be
 /// enabled with `AUTOXIDE_TENANCY_MODE`.
 pub(crate) const MULTI_TENANT_READY: bool = true;
 

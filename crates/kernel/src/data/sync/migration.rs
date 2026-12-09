@@ -3,7 +3,7 @@
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 
-/// Adds the steps that create the `<module>_changes` table (step 69 P2) to `plan`. A module that declares
+/// Adds the steps that create the `<module>_changes` table to `plan`. A module that declares
 /// `sync_resources` calls it in the `up` of its migration, and [`drop_table`] in its `down`.
 pub fn create_table(plan: &mut Plan, module: &str) {
     let table = super::table_name(module);

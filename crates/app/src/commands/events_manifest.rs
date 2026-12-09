@@ -1,4 +1,4 @@
-//! Lệnh `autoxide events-manifest`: in danh mục event của cả chương trình (G13), dạng JSON máy đọc được.
+//! Lệnh `autoxide events-manifest`: in danh mục event của cả chương trình, dạng JSON máy đọc được.
 //!
 //! `docs/events.json` (sinh bằng lệnh này qua `cargo xtask regen`) là hợp đồng event: module khác nghe event theo
 //! tên, webhook gửi tên event trong trường `type`. `cargo xtask api-diff` so file này với bản ở tag phát hành trước:

@@ -91,7 +91,7 @@ impl TenantAdmin {
                 .collect();
             select = select.filter(TenantRow::PLACEMENT_ID.is_in(ids));
         }
-        // Thuê bao và hạn mức là của module `plans` (bước 35), hỏi qua tay cầm quyền dùng: chưa cài
+        // Thuê bao và hạn mức là của module `plans`, hỏi qua tay cầm quyền dùng: chưa cài
         // `plans` thì không khách nào có thuê bao hay gần hạn mức — trang rỗng.
         if let Some(status) = &filter.subscription_status {
             let ids = self.entitlements.tenants_with_status(status).await?;

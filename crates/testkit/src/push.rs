@@ -1,4 +1,4 @@
-//! Fake senders for web push and mobile push (step 37): keep every message in memory; mark
+//! Fake senders for web push and mobile push: keep every message in memory; mark
 //! an endpoint / token as "gone" to exercise the branch where the provider returns 404 / 410.
 
 use std::collections::HashSet;

@@ -65,7 +65,7 @@ RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hb
     -o /usr/local/share/THIRD-PARTY-LICENSES.html
 
 # --- chạy ----------------------------------------------------------------------
-# Image distroless (G7): chỉ glibc, libgcc, chứng chỉ gốc và múi giờ — không shell, không trình quản lý gói, không curl — nên bề mặt
+# Image distroless: chỉ glibc, libgcc, chứng chỉ gốc và múi giờ — không shell, không trình quản lý gói, không curl — nên bề mặt
 # tấn công và số thành phần cần vá nhỏ hơn nhiều so với một bản Debian đầy đủ. Binary build trên Debian 13 và dùng glibc nên chọn
 # biến thể `cc` của Debian 13 (cùng phiên bản glibc), không phải `static` (dành cho binary tĩnh). Kiểm sức khoẻ bằng chính binary
 # (`autoxide healthcheck`) vì không có shell hay curl. Ghim theo digest như mọi image nền; Dependabot đề xuất digest mới mỗi tuần.

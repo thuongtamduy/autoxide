@@ -1,4 +1,4 @@
-//! `GET /api/v1/kernel/placements`: one page of the placements (step 70 P9), split from `admin.rs` by
+//! `GET /api/v1/kernel/placements`: one page of the placements, split from `admin.rs` by
 //! responsibility.
 
 use std::sync::Arc;

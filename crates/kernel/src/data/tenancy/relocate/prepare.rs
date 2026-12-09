@@ -138,7 +138,7 @@ impl TenantRelocations {
         if let Some(row) = rows.into_iter().find(|row| Some(row.id) != except) {
             return Ok(Some(row.id));
         }
-        // Lượt dời khách giữa placement (bước 33) đang dở cũng chặn.
+        // Lượt dời khách giữa placement đang dở cũng chặn.
         let select = Query::select()
             .column(Alias::new("id"))
             .from(Alias::new("kernel_tenant_moves"))
@@ -312,7 +312,7 @@ impl TenantRelocations {
         target: &Database,
         run: bool,
     ) -> Result<(TenantTables, Vec<Resolved>), Error> {
-        // Module đang tắt cũng đi theo nhánh (chế độ "nghỉ", bước 70 P9). Lượt chạy thật đưa bảng của nó ở hai
+        // Module đang tắt cũng đi theo nhánh (chế độ "nghỉ"). Lượt chạy thật đưa bảng của nó ở hai
         // đầu về cùng migration; kế hoạch (dry run) không đổi schema, chỉ đọc module tắt có bảng ở cả hai đầu.
         let (modules, control_plane) = if run {
             self.setup.prepare_dormant(source, target).await?;

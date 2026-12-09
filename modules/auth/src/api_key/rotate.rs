@@ -1,4 +1,4 @@
-//! Xoay vòng API key không gián đoạn (bước 54 P4): tạo key mới cùng tên, permission, nút, dải IP và
+//! Xoay vòng API key không gián đoạn: tạo key mới cùng tên, permission, nút, dải IP và
 //! loại với key cũ; key cũ còn chạy thêm `overlap_hours` giờ (mặc định 24) rồi hết hạn, đủ để máy
 //! đổi sang key mới mà không có lúc nào không gọi được.
 

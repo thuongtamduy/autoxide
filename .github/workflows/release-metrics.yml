@@ -1,10 +1,10 @@
-# Bảng chỉ số của một bản phát hành (71-G9; mô tả và ngưỡng ở docs/RELEASING.md, "Chỉ số của mỗi bản phát hành"): đo thời
+# Bảng chỉ số của một bản phát hành (mô tả và ngưỡng ở docs/RELEASING.md, "Chỉ số của mỗi bản phát hành"): đo thời
 # gian từ tải về tới request đầu tiên trên máy sạch rồi gộp với kết quả đã có của CI (nâng cấp, p95, eval agent), ghi bảng
 # vào trang tóm tắt và ghi chú bản phát hành. Workflow dùng lại (reusable): `release.yml` gọi nó như một job SAU khi đã
 # đăng bản phát hành (không dùng trigger `workflow_run`: zizmor xếp nó là không an toàn); chạy tay cho một tag đã có bằng
 # `workflow_dispatch`. Mọi bước đo và bước ghi chú đều `continue-on-error`: lỗi đo (docker, `gh`, mạng) chỉ làm chỉ số đó thành "chưa đo"
 # và KHÔNG làm đỏ workflow Release (bản đã đăng rồi, đỏ cũng không rút lại được); chỉ số ĐÃ ĐO mà không đạt thì bảng ghi
-# KHÔNG ĐẠT và có một cảnh báo (::warning::); bản 1.0 chỉ phát hành khi cả năm chỉ số đạt, kiểm tay lúc chốt.
+# KHÔNG ĐẠT và có một cảnh báo (::warning::); bản major chỉ phát hành khi cả năm chỉ số đạt, kiểm tay lúc chốt.
 name: Release metrics
 
 on:
@@ -62,7 +62,7 @@ jobs:
         run: |
           scripts/release-time-to-first-request.sh "$VERSION" "$GH_REPO" > first-request.json || : > first-request.json
           cat first-request.json
-      # Bộ eval agent của G4: file kết quả `docs/quality/agent-eval.json` (định dạng agent-eval.schema.json) nếu bản này có.
+      # Bộ eval agent: file kết quả `docs/quality/agent-eval.json` (định dạng agent-eval.schema.json) nếu bản này có.
       - name: Table
         id: table
         continue-on-error: true
@@ -86,7 +86,7 @@ jobs:
       # Mã thoát 3 = có chỉ số đã đo mà không đạt (mã khác = script hỏng: không cảnh báo sai).
       - name: Warn when a measured metric misses its limit
         if: ${{ steps.table.outputs.status == '3' }}
-        run: echo "::warning::at least one measured release metric misses its 1.0 limit; see the table in the job summary and the release notes"
+        run: echo "::warning::at least one measured release metric misses its limit; see the table in the job summary and the release notes"
     outputs:
       tag: ${{ steps.release.outputs.tag }}
 

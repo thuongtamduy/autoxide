@@ -1,4 +1,4 @@
-//! Nhập bộ dữ liệu đơn vị hành chính (bước 34 mục 5–6): `autoxide task address.import
+//! Nhập bộ dữ liệu đơn vị hành chính: `autoxide task address.import
 //! path=<thư mục>`. Khi nhà nước đổi danh mục, người vận hành nhập bộ mới — không sửa code.
 //!
 //! Thư mục có hai file:

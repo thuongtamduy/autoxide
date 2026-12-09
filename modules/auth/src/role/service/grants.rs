@@ -92,7 +92,7 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
 pub(crate) const GRANT_ACTION: &str = "auth.roles.grant";
 
 impl RoleService {
-    /// Chỗ kiểm chung "trao quyền rủi ro cao đòi người trao vừa xác nhận lại danh tính" (bước 54 P5) cho các đường
+    /// Chỗ kiểm chung "trao quyền rủi ro cao đòi người trao vừa xác nhận lại danh tính" cho các đường
     /// một NGƯỜI trao role dưới permission không rủi ro cao (`auth.roles.manage`, `auth.invitations.manage`):
     /// `PUT /users/{id}/roles`, membership (kể cả role đủ điều kiện, đổi điều kiện), lời mời, luật kích hoạt, sửa / xoá
     /// role. Đường dưới permission `destructive` (luật nhóm SCIM, duyệt thành viên SCIM, role mặc định OIDC, uỷ quyền
@@ -330,8 +330,8 @@ pub(crate) fn covers_at_root(
 
 /// `actor` bỏ được lệnh cấm `permission` không. Cấm có hiệu lực ở cả khách (thắng mọi role, mọi nút), nên
 /// bỏ cấm mở lại `permission` ở mọi nút người giữ có grant: người bỏ phải có nó ở độ sâu `tenant`, không bị
-/// rào — không chỉ có TÊN permission ở một nhánh (P16). Permission nằm ngoài rào của
-/// khách (guardrail, bước 54) thì không ai trong khách có được, bỏ cấm không mở thêm gì: ai gỡ được role cũng bỏ được
+/// rào — không chỉ có TÊN permission ở một nhánh. Permission nằm ngoài rào của
+/// khách (guardrail) thì không ai trong khách có được, bỏ cấm không mở thêm gì: ai gỡ được role cũng bỏ được
 /// cấm đó — không thì không ai trong khách gỡ được role ấy.
 fn lifts_ban(actor: &Principal, root: OrgId, permission: &str) -> bool {
     actor.outside_guardrail(permission)

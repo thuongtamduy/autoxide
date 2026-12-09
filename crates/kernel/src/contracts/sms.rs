@@ -1,4 +1,4 @@
-//! Sending SMS (step 37): E.164 phone numbers and a neutral sending trait (SMS brandname). A provider
+//! Sending SMS: E.164 phone numbers and a neutral sending trait (SMS brandname). A provider
 //! adapter is its own module that publishes `context.provide::<dyn SmsSender>(...)`. Tests use
 //! `FakeSmsSender` from the testkit.
 

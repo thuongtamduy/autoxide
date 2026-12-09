@@ -1,4 +1,4 @@
-//! OAuth 2.1 protected resource (step 71 G4): the discovery documents of RFC 9728 and
+//! OAuth 2.1 protected resource: the discovery documents of RFC 9728 and
 //! RFC 8414, the `resource_metadata` parameter of `WWW-Authenticate` (MCP authorization 2026-07-28), and the
 //! audience check of OAuth access tokens (RFC 8707).
 //!

@@ -1,4 +1,4 @@
-//! Cài đặt kế thừa theo cây (bước 34 mục 4): nút gần nhất có đặt thắng, xoá thì kế thừa lại, giá
+//! Cài đặt kế thừa theo cây: nút gần nhất có đặt thắng, xoá thì kế thừa lại, giá
 //! trị sai bị từ chối, người ở nhánh khác không đặt được. Chạy trên SQLite và Postgres.
 
 use super::*;
@@ -234,7 +234,7 @@ async fn khong_dat_cai_dat_ngoai_nhanh_va_nut_khoa() {
     .unwrap();
 }
 
-/// Thông tin cửa hàng công khai (bước 55): chuỗi đặt thương hiệu, cửa hàng ghi đè tên; cửa hàng
+/// Thông tin cửa hàng công khai: chuỗi đặt thương hiệu, cửa hàng ghi đè tên; cửa hàng
 /// không đặt số điện thoại thì lấy của chuỗi; giờ mở cửa theo hồ sơ của nút; "đang mở cửa" có mặt
 /// khi đã khai giờ.
 #[tokio::test]
@@ -321,7 +321,7 @@ impl autoxide_kernel::module::Module for Controls {
 }
 
 /// Cài đặt khai `needs_step_up` (nới kiểm soát hai người): phiên cũ bị đòi xác nhận lại, luật tự động không đổi được,
-/// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi (bước 54 P5).
+/// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi.
 #[tokio::test]
 async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
     use autoxide_kernel::access::{AccessPath, Principal};

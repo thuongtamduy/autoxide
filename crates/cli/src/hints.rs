@@ -1,5 +1,5 @@
-//! Mỗi luật của `cargo xtask check` / `cargo autoxide check` có một dòng "cách sửa", in ngay dưới vi phạm
-//! (bước 71, G6): người mới và AI agent thấy phải làm gì mà không phải đọc mã của xtask. Tra theo tên
+//! Mỗi luật của `cargo xtask check` / `cargo autoxide check` có một dòng "cách sửa", in ngay dưới vi phạm:
+//! người mới và AI agent thấy phải làm gì mà không phải đọc mã của xtask. Tra theo tên
 //! luật (phần trong `[ngoặc]` đầu dòng). Thêm luật mới thì thêm dòng ở đây — test dưới chặn quên.
 
 /// (tên luật, cách sửa). Viết tiếng Anh: người ngoài đọc kết quả của lệnh.

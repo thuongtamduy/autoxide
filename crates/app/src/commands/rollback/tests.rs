@@ -1,4 +1,4 @@
-//! `autoxide rollback --to` trên cả SQLite và Postgres (bước 71 G3).
+//! `autoxide rollback --to` trên cả SQLite và Postgres.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
