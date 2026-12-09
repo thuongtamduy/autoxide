@@ -8,7 +8,7 @@ use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
 use serde_json::json;
 
-use crate::e2e::media::{admin_token, call, raw};
+use crate::e2e::serve::{admin_token, call, raw};
 use crate::runtime::{self, Migrations, Runtime};
 use crate::settings::Settings;
 

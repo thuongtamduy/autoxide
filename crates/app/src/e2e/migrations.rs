@@ -10,7 +10,7 @@ use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
 use serde_json::json;
 
-use crate::e2e::media::{admin_token, call, start};
+use crate::e2e::serve::{admin_token, call, start};
 
 /// Mọi module của binary cộng module mẫu `notes` (không đăng ký mặc định).
 pub(super) fn modules() -> Modules {
@@ -88,7 +88,7 @@ async fn sample_data(url: &str) {
             call(&runtime, "POST", path, &json_headers, body.to_string().into_bytes()).await;
         assert!(status.is_success(), "POST {path}: {status} {answer}");
     }
-    let png = crate::e2e::media::png(40, 30);
+    let png = crate::e2e::serve::png(40, 30);
     let media_headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
     let (status, _, answer) =
         call(&runtime, "POST", "/api/v1/media?name=a.png", &media_headers, png).await;

@@ -19,9 +19,6 @@ pub fn all() -> Vec<Box<dyn Module>> {
     vec![
         // Gửi mail: các module gửi mail cần nó, nên đứng trước chúng.
         Box::new(autoxide_mail::module()),
-        // AI: công bố `dyn TextModel` và `dyn Embedder` (bản "đã tắt" khi chưa cấu
-        // hình); `media` và `content` cần, nên đứng trước chúng.
-        Box::new(autoxide_ai::module()),
         // Lưu file: các module lưu file cần nó, nên đứng trước chúng.
         Box::new(autoxide_files::module()),
         // Đơn vị hành chính dùng chung (bước 34): `organizations` cần
@@ -30,8 +27,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // Cây tổ chức của mỗi khách (bước 34): `auth` cần `dyn OrgDirectory` để kiểm nút khi cấp
         // membership, nên đứng trước `auth`; không cần gì của `auth`.
         Box::new(autoxide_organizations::module()),
-        // Người dùng, mật khẩu (và sau này đăng nhập, role, permission): mọi module
-        // khác có thể cần, nên đứng đầu.
+        // Người dùng, mật khẩu, đăng nhập, role, permission: mọi module khác có thể cần.
         Box::new(autoxide_auth::module()),
         // Audit log: nhận event của mọi module; không module nào cần trait của nó.
         Box::new(autoxide_audit::module()),
@@ -39,107 +35,15 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(autoxide_idempotency::module()),
         // Webhook: gửi event của mọi module ra ngoài; không module nào cần trait của nó.
         Box::new(autoxide_webhooks::module()),
-        // Thuế (bước 36): sổ cái và chứng từ (sau) cần `dyn TaxEngine`, nên đứng trước chúng.
-        Box::new(autoxide_tax::module()),
-        // Bộ nối SePay (bước 70 P7, thử nghiệm): góp `dyn BankFeed` cho `ledger`, nên đứng trước nó.
-        Box::new(autoxide_sepay::module()),
-        // Bộ nối MoMo (bước 70 P7, thử nghiệm): góp `dyn PaymentGateway` cho `ledger`, nên đứng trước nó.
-        Box::new(autoxide_momo::module()),
-        // Sổ cái kép (bước 36): cần `dyn OrgDirectory` (múi giờ, tiền tệ của nút); chứng từ, thanh
-        // toán và module thương mại (sau) ghi sổ qua `dyn Ledger`.
-        Box::new(autoxide_ledger::module()),
-        // Bộ nối SePay eInvoice (bước 70 P7, thử nghiệm): góp `dyn EInvoiceProvider` cho `invoices`,
-        // nên đứng trước nó.
-        Box::new(autoxide_einvoice_sepay::module()),
-        // Chứng từ (bước 36): cần `dyn TaxEngine` và `dyn Ledger`; `plans` (tính tiền thuê bao) và module
-        // thương mại lập chứng từ qua `dyn Invoices`.
-        Box::new(autoxide_invoices::module()),
-        // Bộ nối SMS eSMS (bước 70 P7, thử nghiệm): công bố `dyn SmsSender` cho `compliance`, `notifications`,
-        // `bookings`, `orders` (đều đứng sau); tài khoản eSMS là của từng khách.
-        Box::new(autoxide_esms::module()),
-        // Tuân thủ (bước 37): định danh (KYC), quy tắc pháp lý, văn bản pháp lý, sổ đồng ý. Dùng
-        // `dyn IdentityVerifier` nếu có module cung cấp (đứng trước); `plans` (khách tự đăng ký) và module
-        // thương mại chặn qua `dyn KycGate` / `dyn AcceptanceGate`.
-        Box::new(autoxide_compliance::module()),
-        // Thông báo (bước 37): email, SMS, ZNS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer`,
-        // `dyn Users` / `dyn TenantAdmins` của `auth`, sổ đồng ý và quy tắc của `compliance` (đều
-        // đứng trước); `plans` (thông báo thuê bao tới quản trị khách) và module sau khai loại thông
-        // báo và gửi qua `dyn Notifier`.
+        // Thông báo (bước 37): email, SMS, ZNS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer` và
+        // `dyn Users` / `dyn TenantAdmins` của `auth` (đều đứng trước); module sau khai loại thông báo và gửi
+        // qua `dyn Notifier`.
         Box::new(autoxide_notifications::module()),
-        // Đặt lịch dịch vụ (bước 60): múi giờ và chính sách theo nút qua `dyn OrgDirectory`, cọc qua
-        // `dyn Ledger`, nhắc lịch qua `dyn Notifier` — đều đứng trước; không module nào cần nó.
-        Box::new(autoxide_bookings::module()),
-        // Gói, thuê bao, quyền dùng (bước 35): sau mọi module nền nó cần — `invoices` (hoá đơn thuê
-        // bao), `ledger` (thu tiền) — và (bước 37) `compliance`. Module đăng ký trước vẫn hỏi quyền
-        // dùng được qua tay cầm của kernel, gắn sau khi mọi module khởi động.
-        Box::new(autoxide_plans::module()),
-        // Thư viện media: cần nơi lưu của `files` (đứng sau nó); module nội dung sau này
-        // cần trait `Media` của nó.
-        Box::new(autoxide_media::module()),
-        // Sau `media`: `content` cần `dyn Media` mà `media` công bố.
-        Box::new(autoxide_content::module()),
-        // Biểu mẫu: cần `dyn Mailer` (mail báo quản trị viên) và `dyn Storage` (file xuất CSV lớn),
-        // nên đứng sau `mail` và `files`.
-        Box::new(autoxide_forms::module()),
-        // Bản tin: cần `dyn Mailer` (sau `mail`), sổ đồng ý chung `dyn ConsentLedger` của
-        // `compliance` (sau `compliance`), nghe bài mới của `content` qua sổ đối tượng của
-        // kernel (sau `content`).
-        Box::new(autoxide_newsletter::module()),
-        // Bình luận: cần `dyn Mailer` (sau `mail`), kiểm đích qua sổ đối tượng của kernel và nghe
-        // event lưu trữ / xoá của `content` (sau `content`).
-        Box::new(autoxide_comments::module()),
-        Box::new(autoxide_support::module()),
-        // Chat chăm sóc khách (bước 61): chuyển phiếu và trả lời tự động qua `dyn SupportIntake`,
-        // `dyn AutoResponder` của `support` (đứng trước); chính sách theo nút qua `dyn OrgDirectory`,
-        // thông báo qua `dyn Notifier`, ảnh qua `dyn Media` — đều đứng trước.
-        Box::new(autoxide_conversations::module()),
-        // Phân tích truy cập (bước 57): đọc sổ đồng ý `dyn ConsentLedger` của `compliance` (sau
-        // `compliance`); loại sự kiện và phễu của mọi module đọc từ kernel, nên module đăng ký sau
-        // vẫn khai được.
-        Box::new(autoxide_analytics::module()),
-        // Menu của website: cần `dyn Media` (ảnh của ô gợi ý), nên đứng sau `media`. Đối
-        // tượng đích tra qua sổ đối tượng của kernel, nên module đăng ký sau vẫn được menu trỏ tới.
-        Box::new(autoxide_menus::module()),
-        // Sản phẩm (bước 41): cần `dyn Media` (ảnh sản phẩm) và `dyn TaxEngine` (luật giá bán cho
-        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm
-        // dùng được. Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
-        Box::new(autoxide_catalog::module()),
-        // Kho (bước 42): cần `dyn Catalog` (biến thể, combo, chế độ bán) nên đứng sau `catalog`;
-        // dùng `dyn OrgDirectory` (loại nút) và `dyn Ledger` (công nợ nhà cung cấp) nếu có. `orders`
-        // (bước 45) giữ chỗ qua `dyn Inventory`, nên đăng ký SAU nó.
-        Box::new(autoxide_inventory::module()),
-        // Vận chuyển (bước 44): cần `dyn AdministrativeUnits` (kiểm địa chỉ), đứng sau `catalog`
-        // (cạnh `inventory`, `promotions`) và trước `orders`. Bộ nối hãng đăng ký SAU nó.
-        Box::new(autoxide_shipping::module()),
-        // Bộ nối hãng Giao Hàng Nhanh (bước 70 P7): ghi tên vào sổ hãng của `shipping`, nên đứng SAU nó.
-        Box::new(autoxide_ghn::module()),
-        // Khuyến mại (bước 43): cần `dyn Catalog` (biến thể, giá ngay trước khuyến mại, sàn giá),
-        // nên đứng sau `catalog`; đọc cài đặt kế thừa qua `dyn OrgDirectory` nếu có. `orders`
-        // (bước 45) đăng ký SAU nó để gọi `dyn Promotions`.
-        Box::new(autoxide_promotions::module()),
-        // Giỏ hàng, đặt hàng, đơn hàng (bước 45): gọi `catalog`, `inventory`, `shipping`, `promotions`,
-        // `tax`, `ledger` qua `api` của chúng nên đứng sau cả sáu. Module sau (`marketplace`,
-        // `customers`, `channels`, `affiliate`) cắm vào `dyn OrderExtensions` của nó.
-        Box::new(autoxide_orders::module()),
-        // Khách hàng và giữ chân khách (bước 47): nghe event của `orders` (hồ sơ, lịch sử mua) và cắm
-        // nhóm khách vào `dyn OrderExtensions`, nên đứng SAU `orders`.
-        Box::new(autoxide_customers::module()),
-        // Báo cáo gộp của cây khách hàng (bước 38): nghe event mà mọi module khai số liệu
-        // (`UnstableManifest::facts`), cần `dyn Ledger` (tỉ giá) và `dyn OrgDirectory` (múi giờ), nên đứng
-        // CUỐI CÙNG.
-        Box::new(autoxide_reporting::module()),
-        // Tự động hoá quy trình (bước 58): nghe event của mọi module và gọi tool MCP của mọi module
-        // qua sổ tool của kernel, nên đứng CUỐI CÙNG (sau cả `reporting`).
-        Box::new(autoxide_automations::module()),
     ]
 }
 
-/// Bộ module của cấu hình mẫu (`autoxide demo`, `compose.yml`, `compose.quickstart.yml`): module chính thức cộng
-/// thuế, sổ, chứng từ và module thương mại — thử nghiệm từ bước 71 G1, nhưng người
-/// mới chạy thử không được mất tính năng, và dữ liệu tham chiếu nạp lúc khởi động (`tax.import_pack`,
-/// `promotions.load_legal_data`) cần chúng.
-pub const SAMPLE_MODULES: &str =
-    "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers";
+/// Bộ module của cấu hình mẫu (`autoxide demo`, `compose.yml`, `compose.quickstart.yml`): mọi module chính thức.
+pub const SAMPLE_MODULES: &str = "official";
 
 /// Hai module nội bộ của kernel luôn chạy; không liệt kê cho người cài.
 const BUILT_IN: [&str; 2] = ["kernel", "antispam"];

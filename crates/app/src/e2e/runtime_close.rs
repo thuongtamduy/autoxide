@@ -10,7 +10,7 @@ use autoxide_kernel::database::{Database, statement};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::{ConnectionTrait as _, DbBackend};
 
-use crate::e2e::media::start;
+use crate::e2e::serve::start;
 
 /// Chờ tới khi không còn ai giữ sổ database. Task ghi nhật ký request kết thúc bất đồng bộ (khi bản sao cuối của
 /// hàng đợi bị bỏ), nên không đòi giải phóng ngay tức khắc — nhưng có hạn: vòng tham chiếu thì không bao giờ về 0.

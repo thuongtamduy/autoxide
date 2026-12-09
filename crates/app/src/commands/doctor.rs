@@ -511,16 +511,6 @@ mod tests {
                 ("mail.smtp", "warning"),
                 // Chưa nhập danh mục đơn vị hành chính.
                 ("address.administrative_units", "warning"),
-                // Gói thuế chưa nhập (job nhập trong vòng một giờ).
-                ("tax.tax_rates", "warning"),
-                ("ledger.chain", "ok"),
-                ("ledger.balances", "ok"),
-                // Chưa có website nào có hồ sơ Bộ Công Thương: cảnh báo, không hỏng.
-                ("compliance.moit_readiness", "warning"),
-                // Chưa nạp dữ liệu luật khuyến mại (bước 43): cảnh báo, không hỏng.
-                ("promotions.promotion_limits", "warning"),
-                // Khách theo luật Việt Nam chưa đặt nơi lưu `VN` (Luật 116/2025, NĐ 333/2026): cảnh báo.
-                ("compliance.data_residency", "warning"),
             ] {
                 assert!(found.contains(&expected), "{expected:?} not in {found:?}");
             }

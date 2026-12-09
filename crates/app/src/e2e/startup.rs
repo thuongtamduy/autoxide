@@ -9,7 +9,7 @@ use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
 use crate::commands::serve::serve;
-use crate::e2e::media::call;
+use crate::e2e::serve::call;
 use crate::runtime::{self, Migrations};
 use crate::settings::Settings;
 

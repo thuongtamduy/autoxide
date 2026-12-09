@@ -1,10 +1,3 @@
-- Module `content`: the old website menus are gone — `GET /api/v1/content/menus`, `GET`/`PUT
-  /api/v1/content/menus/{key}`, `GET /api/v1/content/public/menus/{key}`, the event `content.menu_changed`, the
-  trait `autoxide_content::api::LegacyMenus` with `LegacyMenu`, `LegacyMenuItem` and `LegacyTarget`, and the tables
-  `content_menus` and `content_menu_items` (migration `m0037_drop_old_menus` drops them with their rows). Website
-  menus are the `menus` module.
-- Module `menus`: the import of the old `content` menus is gone — `POST /api/v1/menus/import-content`, the task
-  `menus.import_content_menus` and the error code `menus.import_source_missing`.
 - Module `notifications`: the old replacement texts are gone — `GET /api/v1/notifications/templates`, `PUT`/`DELETE
   /api/v1/notifications/templates/{kind}/{channel}/{locale}`, the event `notifications.template_deleted`, the error
   codes `notifications.template_not_found` and `notifications.template_invalid`, and the table

@@ -17,10 +17,9 @@ x-autoxide: &autoxide
     # Bắt buộc ở bản chạy thật: thiếu thì khoá gốc nằm trong database, bản sao lưu database mở được
     # mọi secret đã mã hoá. (Bản chạy thử `compose.quickstart.yml` không bắt buộc.)
     AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:?set AUTOXIDE_SECRET_KEY in .env}
-    # Module nào chạy (docs/MODULES.md): mẫu này bật module chính thức cùng thuế, sổ, chứng từ và module thương
-    # mại (thử nghiệm, chương trình không tự bật); module thử nghiệm khác phải nêu tên, vd thêm `,newsletter` vào
-    # AUTOXIDE_MODULES trong .env. Bản cài từ 0.17 trở về trước: xem mục nâng cấp.
-    AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers}
+    # Module nào chạy (docs/MODULES.md): mẫu này bật mọi module chính thức; module thử nghiệm (của bạn) phải nêu
+    # tên, vd `official,my_module` trong .env. Bản cài từ 0.17 trở về trước: xem mục nâng cấp.
+    AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
     AUTOXIDE_MAIL_SMTP_URL: ${AUTOXIDE_MAIL_SMTP_URL:-}
     AUTOXIDE_MAIL_FROM: ${AUTOXIDE_MAIL_FROM:-Autoxide <noreply@localhost>}
   volumes:

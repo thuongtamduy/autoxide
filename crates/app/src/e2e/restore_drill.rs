@@ -9,7 +9,7 @@ use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::media::{admin_token, call, png, raw, start};
+use super::serve::{admin_token, call, png, raw, start};
 use crate::commands::backup::{run_backup, run_restore};
 use crate::runtime::{self, Migrations};
 
