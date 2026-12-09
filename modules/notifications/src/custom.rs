@@ -7,7 +7,6 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::Mail;
 use autoxide_kernel::unstable::template::{Output, TemplateSchema, Variable};
@@ -15,10 +14,9 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind, Reason};
-use crate::delivery::UNSUBSCRIBE_FOOTER;
 use crate::entity::{Inbox, Message, TemplateDraft, TemplateLive, TemplateVersion};
 use crate::events;
-use crate::layout::{escape, mail_html, text_to_html};
+use crate::layout::{mail_html, text_to_html};
 use crate::permissions::{TEMPLATES_MANAGE, TEMPLATES_READ};
 use crate::service::{NotificationsService, now};
 
@@ -54,17 +52,15 @@ pub(crate) fn template_locked() -> Error {
     Error::new(
         ErrorKind::Validation,
         "notifications.template_locked",
-        "This message always uses its default text and cannot be replaced with a custom template: the opt-out \
-         confirmation is fixed by law, and a security message carries a secret code or link.",
+        "This message always uses its default text and cannot be replaced with a custom template: a security \
+         message carries a secret code or link.",
     )
 }
 
-/// Loại tin khách không thay mẫu được: tin xác nhận từ chối quảng cáo (nội dung do pháp luật định, mẫu khách có thể
-/// chèn quảng cáo) và tin bảo mật (mã xác minh, cảnh báo đăng nhập — mẫu tự soạn đặt được `{{ code }}` / `{{ link }}`
-/// vào ảnh ngoài hay link tới máy chủ lạ, lộ mã khi thư được mở hay link được bấm).
+/// Loại tin khách không thay mẫu được: tin bảo mật (mã xác minh, cảnh báo đăng nhập — mẫu tự soạn đặt được
+/// `{{ code }}` / `{{ link }}` vào ảnh ngoài hay link tới máy chủ lạ, lộ mã khi thư được mở hay link được bấm).
 pub(crate) fn locked(kind: &NotificationKind) -> bool {
-    kind.template.key == crate::registry::OPT_OUT_CONFIRMED.template.key
-        || kind.category == Category::Security
+    kind.category == Category::Security
 }
 
 pub(crate) fn test_send_unsupported() -> Error {
@@ -348,12 +344,10 @@ impl NotificationsService {
     }
 
     /// Dựng `content` với dữ liệu `context` cho `channel`. Email: HTML hoàn chỉnh trong khung có
-    /// thương hiệu của khách, chân thư huỷ nhận cho tin quảng cáo
-    /// (xem trước: link `#` — link thật chỉ sinh lúc gửi).
+    /// thương hiệu của khách.
     pub(crate) async fn render_content(
         &self,
         tenant: &TenantContext,
-        kind: &NotificationKind,
         channel: Channel,
         locale: &str,
         content: &Content,
@@ -368,34 +362,12 @@ impl NotificationsService {
                 Some(source) => engine.render(source, Output::Html, locale, context)?,
                 None => text_to_html(&text),
             };
-            let footer = self.unsubscribe_footer_html(kind, locale, None);
             let brand = self.brand(tenant).await?;
-            Some(mail_html(&brand, &subject, &body, footer.as_deref())?)
+            Some(mail_html(&brand, &subject, &body)?)
         } else {
             None
         };
         Ok(Preview { subject, text, html, short })
-    }
-
-    /// Chân thư huỷ nhận (HTML) của tin quảng cáo; tin khác: `None`.
-    pub(crate) fn unsubscribe_footer_html(
-        &self,
-        kind: &NotificationKind,
-        locale: &str,
-        url: Option<&str>,
-    ) -> Option<String> {
-        if kind.category != Category::Marketing {
-            return None;
-        }
-        let url = url.unwrap_or("#");
-        let language = Language::from_tag(locale).unwrap_or(Language::En);
-        let footer = UNSUBSCRIBE_FOOTER.render(&self.translations, language, &[("url", url)]);
-        Some(format!(
-            "<p>{}</p><p><a href=\"{}\">{}</a></p>",
-            escape(&footer.text),
-            escape(url),
-            escape(&footer.subject)
-        ))
     }
 
     /// Bản đang dùng của (loại, kênh, ngôn ngữ), nếu khách đã xuất bản.
@@ -762,7 +734,7 @@ impl NotificationsService {
             }
         };
         let content = self.content_of(tenant, &kind, channel, locale, source).await?;
-        self.render_content(tenant, &kind, channel, locale, &content, &context).await
+        self.render_content(tenant, channel, locale, &content, &context).await
     }
 
     /// Gửi thử bản `source` (dữ liệu mẫu) tới CHÍNH người gọi: email đã xác minh của họ, hay hộp
@@ -797,7 +769,7 @@ impl NotificationsService {
             return Err(test_send_throttled());
         }
         let rendered = self
-            .render_content(tenant, &kind, channel, locale, &content, &sample_of(&kind))
+            .render_content(tenant, channel, locale, &content, &sample_of(&kind))
             .await?;
         let subject = format!("[Test] {}", rendered.subject);
         match email {

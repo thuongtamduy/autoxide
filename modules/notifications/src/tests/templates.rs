@@ -1,7 +1,6 @@
 //! Mẫu khách tự soạn, cả SQLite và Postgres: kiểm biến theo schema khi lưu (gom lỗi một
 //! lần), nháp → xuất bản → quay lại, giá trị chèn vào HTML luôn được thoát, mail HTML trong khung MJML
-//! có thương hiệu kèm bản chữ thuần, tin quảng cáo luôn có chân thư huỷ nhận, gửi thử chỉ tới chính
-//! người gọi, mẫu hỏng lúc gửi thì dùng mẫu mặc định, giới hạn chạy, permission kiểm trước.
+//! có thương hiệu kèm bản chữ thuần, gửi thử chỉ tới chính người gọi, mẫu hỏng lúc gửi thì dùng mẫu mặc định, giới hạn chạy, permission kiểm trước.
 
 use super::*;
 use autoxide_kernel::unstable::template::Variable;
@@ -164,24 +163,9 @@ async fn xuat_ban_va_quay_lai_phien_ban_mail_html_trong_khung() {
 }
 
 #[tokio::test]
-async fn mau_quang_cao_luon_co_chan_thu_huy_nhan_va_mau_hong_dung_mac_dinh() {
+async fn mau_hong_luc_gui_thi_dung_mau_mac_dinh() {
     TestDatabase::run(async |test| {
         let fx = templates_fixture(test).await;
-        fx.ledger
-            .allow(ConsentSubject::User(Uuid::from_u128(2)), ConsentKey::new("marketing", "", ""));
-        let promo =
-            json!({"subject": "Giảm {{ percent }}%", "body_text": "Mọi thứ giảm {{ percent }}%."});
-        call(&fx.app, "PUT", "/templates/shop.promo/email/en/draft", "admin", Some(promo)).await;
-        let (status, _) =
-            call(&fx.app, "POST", "/templates/shop.promo/email/en/publish", "admin", None).await;
-        assert_eq!(status, StatusCode::OK);
-        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PROMO, "p-1")).await.unwrap();
-        run_jobs(&fx.app).await;
-        let mail = fx.mails.sent().pop().unwrap();
-        assert_eq!(mail.subject, "[QC] Giảm 30%");
-        assert!(mail.text.contains("https://shop.example/unsubscribe?token="), "{}", mail.text);
-        assert!(mail.html.as_deref().unwrap().contains("https://shop.example/unsubscribe?token="));
-
         // Mẫu lưu được (cú pháp, biến đúng) nhưng không dựng được với dữ liệu thật → mẫu mặc định,
         // tin vẫn gửi, ghi `template_fallback`.
         let broken = json!({"subject": "{{ code // 0 }}", "body_text": "x"});

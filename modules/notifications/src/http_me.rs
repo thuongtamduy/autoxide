@@ -1,5 +1,5 @@
 //! Route REST của chính người dùng (dưới `/api/v1/notifications`): loại thông báo, hộp thư, tuỳ chọn
-//! nhận, đăng ký đẩy; và hai route công khai (khoá web push, rút đồng ý bằng link).
+//! nhận, đăng ký đẩy; và route công khai khoá web push.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
@@ -15,7 +15,6 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRe
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -38,7 +37,6 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
         add_device_token,
         remove_device_token,
         web_push_key,
-        unsubscribe,
     ]
     .with_state(service)
 }
@@ -56,10 +54,6 @@ pub(crate) struct KindResponse {
     channels: Vec<Channel>,
     /// `true` for security notifications: they cannot be turned off.
     locked: bool,
-    /// Advertising: the consent purpose it needs (in `compliance`).
-    purpose: Option<String>,
-    /// Advertising invitation: sent at most once per address and channel.
-    invitation: bool,
 }
 
 pub(crate) fn describe_kind(kind: &NotificationKind) -> KindResponse {
@@ -68,8 +62,6 @@ pub(crate) fn describe_kind(kind: &NotificationKind) -> KindResponse {
         category: kind.category,
         channels: kind.channels.to_vec(),
         locked: kind.category == Category::Security,
-        purpose: (kind.category == Category::Marketing).then(|| kind.consent_purpose().to_owned()),
-        invitation: kind.invitation,
     }
 }
 
@@ -161,8 +153,8 @@ fn effective(kinds: &[NotificationKind], rows: &[Preference]) -> Vec<KindPrefere
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationPreferenceChange)]
 pub(crate) struct PreferenceItem {
-    /// `kind:<key>` (one kind) or `category:<security|transactional|marketing>` (every kind of it).
-    #[schema(example = "category:marketing")]
+    /// `kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it).
+    #[schema(example = "category:transactional")]
     target: String,
     #[schema(example = "email")]
     channel: String,
@@ -208,8 +200,7 @@ async fn my_preferences(
 
 /// Choose which notifications you get.
 ///
-/// Any signed-in user. Advertising also needs your consent (`PUT /api/v1/compliance/me/consents`);
-/// turning it off here stops it even with a consent.
+/// Any signed-in user. Security notifications cannot be turned off.
 #[endpoint(
     put,
     path = "/me/preferences",
@@ -520,36 +511,4 @@ async fn web_push_key(
     let sender =
         service.web_push.as_ref().ok_or_else(autoxide_kernel::unstable::push::web_push_disabled)?;
     Ok(Data { data: WebPushKey { public_key: sender.public_key() } })
-}
-
-/// The token from an advertising email.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-#[schema(as = NotificationUnsubscribeRequest)]
-pub(crate) struct UnsubscribeRequest {
-    token: String,
-}
-
-/// Stop advertising with the link of an email.
-///
-/// No sign-in: the token of the link is the proof. Withdraws the consent the email was sent with
-/// (same purpose and channel) and cancels advertising still waiting. Calling again changes nothing.
-#[endpoint(
-    post,
-    path = "/public/unsubscribe",
-    public,
-    operation_id = "unsubscribe_from_notifications",
-    request_body = UnsubscribeRequest,
-    responses(
-        (status = 204, description = "Consent withdrawn."),
-        (status = 400, description = "Unknown or expired link; code `notifications.link_invalid`.", body = Problem),
-    )
-)]
-async fn unsubscribe(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: OptionalTenant,
-    ValidJson(input): ValidJson<UnsubscribeRequest>,
-) -> Result<NoContent, Error> {
-    service.unsubscribe(tenant.get(), &input.token).await?;
-    Ok(NoContent)
 }

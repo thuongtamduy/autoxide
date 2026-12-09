@@ -115,7 +115,7 @@ impl NotificationsService {
                 None => problems.push(FieldError::new(
                     format!("items[{index}].target"),
                     "invalid",
-                    "must be `kind:<a declared kind>` or `category:<security|transactional|marketing>`",
+                    "must be `kind:<a declared kind>` or `category:<security|transactional>`",
                 )),
                 Some(Category::Security) if !change.enabled => locked = true,
                 Some(_) => {}

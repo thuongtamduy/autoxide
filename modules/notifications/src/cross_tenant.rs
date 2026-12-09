@@ -11,13 +11,6 @@ pub(crate) const PURGE: CrossTenant = CrossTenant::new(
      old sent messages and deletes the expired inbox rows of every tenant on that database.",
 );
 
-/// Link rút đồng ý trong email: token mang khách của tin, request có thể tới từ tên miền chính.
-pub(crate) const UNSUBSCRIBE_LINK: CrossTenant = CrossTenant::new(
-    "notifications.unsubscribe_link",
-    "The unsubscribe link in an email carries the tenant of the message in its token: a click that does not name \
-     the tenant opens the tenant written in the token, where the token is then checked.",
-);
-
 /// Thông báo của nền tảng: ghi ở khách nền tảng rồi gửi tới quản trị viên của mọi khách đang hoạt động.
 pub(crate) const PLATFORM_NOTICE: CrossTenant = CrossTenant::new(
     "notifications.platform_notice",
@@ -35,4 +28,4 @@ pub(crate) const NOTIFIER: CrossTenant = CrossTenant::new(
 );
 
 /// Mọi lý do của module, cho `Manifest::cross_tenant`.
-pub(crate) const ALL: [CrossTenant; 4] = [PURGE, UNSUBSCRIBE_LINK, PLATFORM_NOTICE, NOTIFIER];
+pub(crate) const ALL: [CrossTenant; 3] = [PURGE, PLATFORM_NOTICE, NOTIFIER];

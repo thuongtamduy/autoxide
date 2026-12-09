@@ -98,8 +98,8 @@ pub(crate) struct SendRequest {
 
 /// Send a notification.
 ///
-/// Requires `notifications.send`; advertising also `notifications.send_marketing`. Channels without
-/// consent, preference, address or provider are skipped and listed in `skipped`. Delivery runs in
+/// Requires `notifications.send`. Channels without
+/// preference, address or provider are skipped and listed in `skipped`. Delivery runs in
 /// the background; follow it with `GET /messages/{id}`.
 #[endpoint(
     post,
@@ -110,7 +110,7 @@ pub(crate) struct SendRequest {
     responses(
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.send` (or `notifications.send_marketing` for advertising); code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
         (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), or an invalid value (every problem in `errors`).", body = Problem),
     )
 )]
@@ -148,16 +148,14 @@ pub(crate) struct MessageResponse {
     /// Email or phone number; `null` for push and in-app, and after the retention time.
     address: Option<String>,
     locale: String,
-    /// `queued`, `deferred` (waiting for the allowed hours), `sent`, `failed`, `skipped` or
-    /// `canceled` (consent withdrawn before sending).
+    /// `queued`, `sent`, `failed`, `skipped` or `canceled` (the recipient's account was deleted before
+    /// sending).
     status: String,
     /// Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.
     skip_reason: String,
-    /// Deferred until then.
-    not_before: Option<Timestamp>,
     attempts: i32,
     provider_reference: Option<String>,
-    /// Why it failed (error code of the provider, `unsubscribe_url_missing`, `zns_template_missing`…).
+    /// Why it failed (error code of the provider, `zns_template_missing`…).
     error_code: Option<String>,
     dedupe_key: String,
     created_at: Timestamp,
@@ -177,7 +175,6 @@ impl From<Message> for MessageResponse {
             locale: row.locale,
             status: row.status,
             skip_reason: row.skip_reason,
-            not_before: row.not_before,
             attempts: row.attempts,
             provider_reference: row.provider_reference,
             error_code: row.error_code,
@@ -194,7 +191,7 @@ impl From<Message> for MessageResponse {
 pub(crate) struct MessageQuery {
     /// Only messages of this notification kind, e.g. `orders.order_shipped`.
     kind: Option<String>,
-    /// `queued`, `deferred`, `sent`, `failed`, `skipped` or `canceled`.
+    /// `queued`, `sent`, `failed`, `skipped` or `canceled`.
     status: Option<String>,
     /// e.g. `email`.
     channel: Option<String>,
