@@ -32,3 +32,4 @@ crates/kernel/src/config/reader.rs Origin # closed by nature: where a setting's 
 crates/kernel/src/ops/doctor.rs Status # closed by nature: the three severities of a doctor finding (ok, warning, failed); each sets the exit code
 crates/kernel/src/security/antispam/mod.rs Verdict # exhaustive on purpose: a new variant must break the code that decides whether a submission is accepted, held or dropped (never a default)
 crates/kernel/src/security/access/types.rs ActorKind # exhaustive on purpose: a new variant must break the code that decides what a caller may do: human, agent or key; a new kind must not be stored or treated as another
+crates/kernel/src/http/upload.rs IsHead # closed by nature: one yes / no, whether the request is a HEAD

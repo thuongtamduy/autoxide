@@ -6516,7 +6516,7 @@
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
-        "returns_secret": false
+        "returns_secret": true
       },
       "background": null,
       "deprecation": null,
@@ -6708,7 +6708,7 @@
         "open_world": false,
         "read_only": true,
         "requires_approval_for_agent": false,
-        "returns_secret": false
+        "returns_secret": true
       },
       "background": null,
       "deprecation": null,
