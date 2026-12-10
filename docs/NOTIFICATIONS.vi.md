@@ -152,6 +152,10 @@ giờ yên lặng giữ lại, để không lỡ hạn luật định hay yêu c
 "Mọi admin" là người dùng đang hoạt động giữ role `admin` (mọi permission), nên có cả `privacy.*` và
 `auth.support_access.approve`; người chỉ giữ các permission đó mà không là admin chưa nhận được.
 
+Các loại trên, `notifications.digest` và `notifications.platform_security_notice` chỉ máy chủ gửi: `POST /messages` và
+tool MCP từ chối (422, lỗi `automatic` ở `kind`), để người được gửi thông báo không giả được mail "mật khẩu của bạn vừa
+đổi" kèm link của họ.
+
 ## Mẫu do khách tự soạn
 
 Khách tự soạn mẫu cho từng loại, kênh và ngôn ngữ, theo cú pháp của bộ dựng mẫu dùng chung: `{{ code }}`,

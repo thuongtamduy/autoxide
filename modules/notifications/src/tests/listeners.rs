@@ -234,7 +234,12 @@ async fn doi_mat_khau_gui_mail_bao_mat_cho_chinh_chu() {
         let event = Delivered::new(tenant.clone(), "auth", "auth.password_changed", json!({}))
             .subject(Some(format!("auth.user:{alice}")));
         twice(&app, &event).await;
-        assert_eq!(mails.sent().len(), 2, "one more mail for the new event only: {:?}", mails.sent());
+        assert_eq!(
+            mails.sent().len(),
+            2,
+            "one more mail for the new event only: {:?}",
+            mails.sent()
+        );
     })
     .await
     .unwrap();
@@ -338,9 +343,9 @@ async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {
             "role_id": Uuid::now_v7(),
             "scope": "read",
             "hours": 4,
-            "reason": "Customer reported a broken invoice",
+            "reason": "Customer reported\n\na broken invoice",
             "ticket_reference": "T-42",
-            "expires_at": "2026-12-11T09:00:00Z",
+            "expires_at": "2999-12-11T09:00:00Z",
         }});
         // `auth` có thể ghi event hai lần cho cùng một yêu cầu (hai ID event khác nhau).
         record(&tenant, "auth", None, &Raw::<1>(payload.clone())).await;
@@ -352,9 +357,14 @@ async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {
         assert_eq!(rows[0]["title"], "Platform support asks to enter your workspace");
         assert_eq!(rows[0]["reason"], "role");
         let body = rows[0]["body"].as_str().unwrap();
-        for part in
-            ["Sam Support", "`read`", "4 hours", "broken invoice", "T-42", "2026-12-11 09:00"]
-        {
+        for part in [
+            "Sam Support",
+            "`read`",
+            "4 hours",
+            "reported a broken invoice",
+            "T-42",
+            "2999-12-11 09:00",
+        ] {
             assert!(body.contains(part), "{part}: {body}");
         }
         assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
@@ -371,6 +381,66 @@ async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {
         twice(&app, &event).await;
         assert_eq!(inbox(&app, "admin").await.len(), 1);
         assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn yeu_cau_ho_tro_da_het_han_khong_bao() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails } = setup(test).await;
+        let tenant = app.default_tenant();
+        let payload = json!({"after": {
+            "request_id": Uuid::now_v7(),
+            "staff_name": "Sam Support",
+            "scope": "read",
+            "hours": 4,
+            "reason": "Late event",
+            "expires_at": "2020-01-01T00:00:00Z",
+        }});
+        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
+        deliver(&app).await;
+        assert!(inbox(&app, "admin").await.is_empty());
+        assert!(mails.sent().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+// Loại máy chủ tự gửi nói như hệ thống: gửi tay (REST hay MCP, cùng service) bị từ chối, để người giữ
+// `notifications.send` không giả được "mật khẩu vừa đổi" kèm link lừa đảo.
+#[tokio::test]
+async fn loai_tu_dong_khong_gui_tay_duoc() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("sender", 1, &["notifications.send"])
+            .provide::<dyn Mailer>(Arc::new(FakeMailer::new()) as Arc<dyn Mailer>)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        for kind in crate::registry::AUTOMATIC {
+            let body = json!({
+                "kind": kind.key(),
+                "recipient": {"email": "victim@example.com"},
+                "params": {"account": "victim@example.com"},
+                "link": "https://phish.example",
+                "dedupe_key": "spoof",
+            });
+            let (status, problem) = call(&app, "POST", "/messages", "sender", Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{}: {problem}", kind.key());
+            assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
+        }
+        // Thông báo của nền tảng (giao dịch) vẫn gửi tay được.
+        let body = json!({
+            "kind": "notifications.platform_notice",
+            "recipient": {"email": "x@example.com"},
+            "params": {"title": "Hi", "body": "Hello"},
+            "dedupe_key": "ok",
+        });
+        let (status, answer) = call(&app, "POST", "/messages", "sender", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
     })
     .await
     .unwrap();

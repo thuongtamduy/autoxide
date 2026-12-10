@@ -66914,7 +66914,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), or an invalid value (every problem in `errors`)."
+            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

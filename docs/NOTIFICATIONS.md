@@ -159,6 +159,10 @@ token or password. "Every admin" means the active users holding the `admin` role
 the `privacy.*` and `auth.support_access.approve` permissions; a person who holds only those permissions, without
 being an admin, does not get them yet.
 
+These kinds, `notifications.digest` and `notifications.platform_security_notice` are sent by the server only:
+`POST /messages` and the MCP tool refuse them (422, error `automatic` on `kind`), so a person allowed to send
+notifications cannot fake a "your password was changed" email with a link of their own.
+
 ## Templates written by the tenant
 
 A tenant can write its own template for each kind, channel and language, in the syntax of the shared

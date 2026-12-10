@@ -111,7 +111,7 @@ pub(crate) struct SendRequest {
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), or an invalid value (every problem in `errors`).", body = Problem),
+        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`).", body = Problem),
     )
 )]
 async fn send_notification(

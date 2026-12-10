@@ -38,6 +38,17 @@ fn readable(value: &Value) -> String {
     Timestamp::parse_rfc3339(raw).map_or_else(|_| raw.to_owned(), |at| at.format("%Y-%m-%d %H:%M"))
 }
 
+/// Chữ tự do người khác gõ (lý do, tên) viết trên một dòng, tối đa `max` ký tự: xuống dòng hay ký tự điều khiển thành
+/// dấu cách, để chữ đó không tách thành đoạn riêng trông như câu của hệ thống trong mail.
+fn one_line(value: &Value, max: usize) -> String {
+    let raw = value.as_str().unwrap_or_default();
+    let words: Vec<&str> = raw
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.join(" ").chars().take(max).collect()
+}
+
 /// Mật khẩu đổi: mail bảo mật tới chính chủ tài khoản (kể cả khi quản trị viên đặt lại giúp). Tài khoản đã xoá
 /// (không còn tìm thấy) thì bỏ qua; tài khoản bị khoá không có địa chỉ mail nên không gửi.
 pub(crate) struct PasswordChangedListener(pub Arc<NotificationsService>);
@@ -112,21 +123,29 @@ pub(crate) struct SupportRequestListener(pub Arc<NotificationsService>);
 impl EventHandler for SupportRequestListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let request = &event.payload["after"];
+        // Yêu cầu đã hết hạn (event tới muộn): không còn gì để duyệt.
+        let expires_at =
+            request["expires_at"].as_str().and_then(|raw| Timestamp::parse_rfc3339(raw).ok());
+        if expires_at.is_some_and(|at| at <= Timestamp::now()) {
+            return Ok(());
+        }
         let key = request["request_id"]
             .as_str()
             .and_then(|id| id.parse::<Uuid>().ok())
             .map_or_else(|| event.id.to_string(), |id| id.to_string());
-        let text = |field: &str| request[field].as_str().unwrap_or_default().to_owned();
-        let ticket = request["ticket_reference"].as_str().filter(|ticket| !ticket.is_empty());
+        let mut ticket = one_line(&request["ticket_reference"], 100);
+        if ticket.is_empty() {
+            "-".clone_into(&mut ticket);
+        }
         let notification = Notification::new(
             registry::SUPPORT_ACCESS_REQUESTED.key(),
             Recipient::TenantAdmins,
             json!({
-                "staff": text("staff_name"),
-                "scope": text("scope"),
+                "staff": one_line(&request["staff_name"], 200),
+                "scope": one_line(&request["scope"], 20),
                 "hours": request["hours"].as_i64().unwrap_or_default(),
-                "reason": text("reason"),
-                "ticket": ticket.unwrap_or("-"),
+                "reason": one_line(&request["reason"], 500),
+                "ticket": ticket,
                 "expires_at": readable(&request["expires_at"]),
             }),
             format!("support_access_requested:{key}"),

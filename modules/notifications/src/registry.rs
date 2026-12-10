@@ -153,6 +153,27 @@ pub(crate) const DIGEST: NotificationKind = NotificationKind::new(
 )
 .sample(r#"{"count": "2", "items": "- Order DH001 shipped\n- Invoice INV-7 is ready"}"#);
 
+/// Loại máy chủ tự gửi khi việc xảy ra (job xong, đăng nhập khẩn cấp, mật khẩu đổi, hạn luật định, yêu cầu hỗ trợ, mail
+/// tổng hợp): không gửi tay được (`POST /messages`, tool MCP). Câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa
+/// đổi…"), nên người giữ `notifications.send` gửi tay được thì giả được tin bảo mật kèm link lừa đảo tới bất kỳ ai.
+pub(crate) const AUTOMATIC: [NotificationKind; 10] = [
+    JOB_FINISHED,
+    EMERGENCY_SIGN_IN,
+    DIGEST,
+    PASSWORD_CHANGED,
+    PRIVACY_REQUEST_DUE_SOON,
+    PRIVACY_REQUEST_OVERDUE,
+    PRIVACY_BREACH_DUE_SOON,
+    PRIVACY_BREACH_OVERDUE,
+    SUPPORT_ACCESS_REQUESTED,
+    PLATFORM_SECURITY_NOTICE,
+];
+
+/// `true` khi `key` là loại máy chủ tự gửi ([`AUTOMATIC`]).
+pub(crate) fn is_automatic(key: &str) -> bool {
+    AUTOMATIC.iter().any(|kind| kind.key() == key)
+}
+
 #[derive(Default)]
 pub(crate) struct Kinds(RwLock<BTreeMap<&'static str, NotificationKind>>);
 
