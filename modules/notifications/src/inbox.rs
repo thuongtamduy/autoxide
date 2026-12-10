@@ -127,6 +127,11 @@ fn check_view(view: &InboxView, problems: &mut Vec<FieldError>) -> CheckedView {
     CheckedView { state, unread: view.unread, kind: kind.map(str::to_owned), category, reason }
 }
 
+/// Trạng thái của một tin mà người dùng thấy: (đã đọc, xong, lưu).
+fn state(row: &Inbox) -> (bool, bool, bool) {
+    (row.read_at.is_some(), row.done, row.saved)
+}
+
 /// Chủ thể (`subject`) của event một tin trong hộp thư.
 fn subject(id: Uuid) -> Option<String> {
     Some(format!("notifications.inbox:{id}"))
@@ -302,13 +307,19 @@ impl NotificationsService {
         let user = principal.user_id();
         let at = now();
         let transaction = tenant.db().begin_write().await?;
-        // Số dòng thật sự đổi trạng thái (đọc / xong / lưu) qua mọi bước — mỗi bước chỉ chạm dòng khác giá trị đích:
-        // 0 (gọi lại cùng giá trị) thì không phát event.
-        let mut changed = 0;
+        // Trạng thái người dùng thấy (đọc / xong / lưu) trước khi đổi: không đổi gì (gọi lại cùng giá trị, hay
+        // `read=false` rồi `done=true` trên tin đã đọc và xong) thì không phát event.
+        let before = transaction
+            .find::<Inbox>()
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(user))
+            .one()
+            .await?
+            .ok_or_else(inbox_not_found)?;
         // Đã đọc / chưa đọc trước: `done = true` vẫn đánh dấu đã đọc bên dưới.
         match read {
             Some(true) => {
-                changed += transaction
+                transaction
                     .update::<Inbox>()
                     .set(Inbox::READ_AT, Some(at))
                     .filter(Inbox::ID.eq(id))
@@ -318,7 +329,7 @@ impl NotificationsService {
                     .await?;
             }
             Some(false) => {
-                changed += transaction
+                transaction
                     .update::<Inbox>()
                     .set(Inbox::READ_AT, None)
                     .filter(Inbox::ID.eq(id))
@@ -332,7 +343,7 @@ impl NotificationsService {
         match done {
             // Chỉ đổi dòng chưa xong: gọi lại không dời `done_at` (hạn dọn tính từ lần đánh dấu đầu).
             Some(true) => {
-                changed += transaction
+                transaction
                     .update::<Inbox>()
                     .set(Inbox::DONE, true)
                     .set(Inbox::DONE_AT, Some(at))
@@ -341,7 +352,7 @@ impl NotificationsService {
                     .filter(Inbox::DONE.eq(false))
                     .exec()
                     .await?;
-                changed += transaction
+                transaction
                     .update::<Inbox>()
                     .set(Inbox::READ_AT, Some(at))
                     .filter(Inbox::ID.eq(id))
@@ -351,7 +362,7 @@ impl NotificationsService {
                     .await?;
             }
             Some(false) => {
-                changed += transaction
+                transaction
                     .update::<Inbox>()
                     .set(Inbox::DONE, false)
                     .set(Inbox::DONE_AT, None)
@@ -364,7 +375,7 @@ impl NotificationsService {
             None => {}
         }
         if let Some(saved) = saved {
-            changed += transaction
+            transaction
                 .update::<Inbox>()
                 .set(Inbox::SAVED, saved)
                 .filter(Inbox::ID.eq(id))
@@ -373,7 +384,6 @@ impl NotificationsService {
                 .exec()
                 .await?;
             // Bỏ lưu một tin đã xong: hạn 90 ngày tính lại từ lúc bỏ lưu, để tin không bị xoá ngay ở lần dọn kế.
-            // Chỉ là hạn dọn, không phải trạng thái người dùng thấy: không tính vào `changed`.
             if !saved && done != Some(true) {
                 transaction
                     .update::<Inbox>()
@@ -392,7 +402,7 @@ impl NotificationsService {
             .one()
             .await?
             .ok_or_else(inbox_not_found)?;
-        if changed > 0 {
+        if state(&before) != state(&row) {
             self.record_updated(&transaction, tenant, principal, &row).await?;
         }
         transaction.commit().await?;

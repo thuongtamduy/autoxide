@@ -337,7 +337,16 @@ async fn hop_thu_ghi_event_cho_nguoi_nhan() {
         let all_read = ("notifications.inbox_all_read".to_owned(), alice.clone(), "all".to_owned());
         assert_eq!(
             inbox_events(&fx).await,
-            [received, updated.clone(), updated.clone(), updated, all_read]
+            [received.clone(), updated.clone(), updated.clone(), updated.clone(), all_read.clone()]
+        );
+        // Xong (một event); rồi bỏ đọc kèm xong trên tin đã đọc và xong: trạng thái cuối như cũ, không event.
+        call(&fx.app, "PATCH", &uri, "alice", Some(json!({"done": true}))).await;
+        let (status, _) =
+            call(&fx.app, "PATCH", &uri, "alice", Some(json!({"read": false, "done": true}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            inbox_events(&fx).await,
+            [received, updated.clone(), updated.clone(), updated.clone(), all_read, updated]
         );
     })
     .await

@@ -372,9 +372,13 @@ async fn event_chi_toi_nguoi_nhan() {
         let query = "names=notes.note_for_you";
         let (status, mut nobody) = server.open("nobody", query, None).await;
         assert_eq!(status, StatusCode::OK);
-        let (_, mut bob) = server.open("bob", query, None).await;
-        let (_, mut ada) = server.open("ada", query, None).await;
-        let (_, mut eve) = server.open("eve", query, None).await;
+        let (status, mut bob) = server.open("bob", query, None).await;
+        assert_eq!(status, StatusCode::OK);
+        // Người có mọi quyền ở cả khách mở được (kiểm dưới đây có nghĩa), nhưng không nhận tin của ai.
+        let (status, mut ada) = server.open("ada", query, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, mut eve) = server.open("eve", query, None).await;
+        assert_eq!(status, StatusCode::OK);
         let tenant = server.app.default_tenant();
         let other = server.app.tenant("other").await.unwrap();
         let note = |recipient: u128, title: &str| NoteForYou {

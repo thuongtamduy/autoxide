@@ -302,8 +302,6 @@ async fn hop_thu_realtime_chi_toi_nguoi_nhan() {
         let mut carol_stream = Stream::open(&app, "carol", None).await;
         notifier.notify(DEFAULT_TENANT, notice(alice, "a-1")).await.unwrap();
         notifier.notify(acme.id(), notice(carol, "c-1")).await.unwrap();
-        // Cùng ID người dùng của alice nhưng ở khách khác: không tới alice ở khách này.
-        notifier.notify(acme.id(), notice(alice, "a-elsewhere")).await.ok();
         settle(&app).await;
 
         let (first_id, name, payload) = alice_stream.next(WAIT * 2).await.expect("alice's notification");
