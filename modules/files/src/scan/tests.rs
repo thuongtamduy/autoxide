@@ -130,7 +130,7 @@ async fn download_error(
     id: Uuid,
 ) -> Error {
     match files
-        .download(tenant, who, id, None, &crate::range::RangeRequest::default(), false, |_| false)
+        .download(tenant, who, id, None, &crate::range::RangeRequest::default(), |_| false)
         .await
     {
         Ok(_) => panic!("the download must be refused"),
@@ -163,7 +163,6 @@ async fn khong_co_may_quet_thi_dung_nhu_cu() {
                     file.id,
                     None,
                     &crate::range::RangeRequest::default(),
-                    false,
                     |_| false
                 )
                 .await
@@ -215,7 +214,6 @@ async fn quet_sach_roi_moi_tai_duoc() {
                 file.id,
                 None,
                 &crate::range::RangeRequest::default(),
-                false,
                 |seen| seen == etag,
             )
             .await
@@ -237,7 +235,6 @@ async fn quet_sach_roi_moi_tai_duoc() {
                     file.id,
                     None,
                     &crate::range::RangeRequest::default(),
-                    false,
                     |_| false
                 )
                 .await
@@ -428,15 +425,9 @@ async fn luot_nhieu_phan_quet_sau_khi_ghep() {
         run(&files, &tenant, id).await.unwrap();
         assert!(
             files
-                .download(
-                    &tenant,
-                    &ada,
-                    id,
-                    None,
-                    &crate::range::RangeRequest::default(),
-                    false,
-                    |_| { false }
-                )
+                .download(&tenant, &ada, id, None, &crate::range::RangeRequest::default(), |_| {
+                    false
+                })
                 .await
                 .unwrap()
                 .is_some()
@@ -525,7 +516,7 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         let created = files.create_share_link(&tenant, &ada, file.id, input).await.unwrap();
         let raw = created.url.rsplit('/').next().unwrap().to_owned();
         let whole = crate::range::RangeRequest::default();
-        assert!(files.download_shared(&tenant, &raw, &whole, false, |_| false).await.is_ok());
+        assert!(files.download_shared(&tenant, &raw, &whole, |_| false).await.is_ok());
 
         files.rescan(&tenant, &manager(), file.id).await.unwrap();
         fake.set(Mode::Infected);
@@ -533,8 +524,7 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         let read = tenant.db().read_latest();
         let link = read.find::<crate::entity::ShareLinkRow>().one().await.unwrap().unwrap();
         assert!(link.revoked_at.is_some() && link.revoked_by.is_none(), "{link:?}");
-        let error =
-            files.download_shared(&tenant, &raw, &whole, false, |_| false).await.err().unwrap();
+        let error = files.download_shared(&tenant, &raw, &whole, |_| false).await.err().unwrap();
         assert_eq!(error.code(), "files.share_link_revoked");
         // Cũng không tạo link mới được cho file nhiễm.
         let input = crate::share::NewShareLink { expires_at, max_downloads: None };

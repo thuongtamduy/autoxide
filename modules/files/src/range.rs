@@ -13,18 +13,20 @@ pub(crate) enum Wanted {
     Unsatisfiable,
 }
 
-/// Header `Range` và `If-Range` của một request tải xuống.
+/// Phần client xin nhận của một request tải xuống: header `Range` và `If-Range`, và request có phải `HEAD` không.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RangeRequest {
     pub range: Option<String>,
     pub if_range: Option<String>,
+    /// Request `HEAD`: kiểm và chọn phần gửi như `GET` nhưng chỉ trả header, không mở nội dung ở nơi lưu.
+    pub head: bool,
 }
 
 impl RangeRequest {
-    /// Đọc hai header từ request.
-    pub(crate) fn from_headers(headers: &autoxide_kernel::http::Headers) -> Self {
+    /// Đọc hai header từ request; `head`: request là `HEAD`.
+    pub(crate) fn from_headers(headers: &autoxide_kernel::http::Headers, head: bool) -> Self {
         let text = |name: &str| headers.get(name).map(str::to_owned);
-        RangeRequest { range: text("range"), if_range: text("if-range") }
+        RangeRequest { range: text("range"), if_range: text("if-range"), head }
     }
 
     /// Phần cần gửi của một nội dung `size` byte có `ETag` là `etag`.
@@ -96,7 +98,7 @@ mod tests {
     use super::*;
 
     fn range(header: &str) -> RangeRequest {
-        RangeRequest { range: Some(header.to_owned()), if_range: None }
+        RangeRequest { range: Some(header.to_owned()), ..RangeRequest::default() }
     }
 
     #[test]
@@ -137,13 +139,23 @@ mod tests {
             assert_eq!(range(header).resolve(etag, 10), Wanted::Whole, "{header:?}");
         }
         assert_eq!(RangeRequest::default().resolve(etag, 10), Wanted::Whole);
-        let stale =
-            RangeRequest { range: Some("bytes=0-1".into()), if_range: Some("\"y\"".into()) };
+        let stale = RangeRequest {
+            range: Some("bytes=0-1".into()),
+            if_range: Some("\"y\"".into()),
+            head: false,
+        };
         assert_eq!(stale.resolve(etag, 10), Wanted::Whole);
-        let weak =
-            RangeRequest { range: Some("bytes=0-1".into()), if_range: Some("W/\"x\"".into()) };
+        let weak = RangeRequest {
+            range: Some("bytes=0-1".into()),
+            if_range: Some("W/\"x\"".into()),
+            head: false,
+        };
         assert_eq!(weak.resolve(etag, 10), Wanted::Whole);
-        let same = RangeRequest { range: Some("bytes=0-1".into()), if_range: Some(etag.into()) };
+        let same = RangeRequest {
+            range: Some("bytes=0-1".into()),
+            if_range: Some(etag.into()),
+            head: false,
+        };
         assert_eq!(same.resolve(etag, 10), Wanted::Part { start: 0, end: 2 });
     }
 }

@@ -301,20 +301,8 @@ impl SessionService {
         self.login_proven(tenant, user_id, "email_link", user_agent, proof).await
     }
 
-    /// Người dùng `user_id` vừa chứng minh qua kênh `method` (`email_link`, `oidc`): bật MFA thì
-    /// vẫn cần mã như `/login`, không thì mở phiên. Tài khoản bị khoá thì từ chối.
-    pub(crate) async fn login_verified(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-        method: &str,
-        user_agent: Option<&str>,
-    ) -> Result<LoginOutcome, Error> {
-        self.login_proven(tenant, user_id, method, user_agent, Proof::Active).await
-    }
-
     /// Người dùng `user_id` vừa đăng nhập bằng nhà cung cấp ngoài: danh tính `subject` ở nhà cung cấp `provider_id` đã
-    /// liên kết với tài khoản. Như [`login_verified`](Self::login_verified), và liên kết phải còn lúc cấp (lượt chờ mã
+    /// liên kết với tài khoản. Như [`login_with_link`](Self::login_with_link), và liên kết phải còn lúc cấp (lượt chờ mã
     /// hay phiên): đặt lại mật khẩu, khoá tài khoản chen giữa gỡ liên kết thì không cấp.
     pub(crate) async fn login_with_identity(
         &self,
@@ -328,7 +316,8 @@ impl SessionService {
         self.login_proven(tenant, user_id, "oidc", user_agent, proof).await
     }
 
-    /// Như [`login_verified`](Self::login_verified), với điều đã chứng minh `proof` kiểm lại khi cấp phiên.
+    /// Người dùng `user_id` vừa chứng minh qua kênh `method` (`email_link`, `oidc`): bật MFA thì vẫn cần mã như
+    /// `/login`, không thì mở phiên; tài khoản bị khoá thì từ chối. Điều đã chứng minh `proof` kiểm lại khi cấp.
     async fn login_proven(
         &self,
         tenant: &TenantContext,

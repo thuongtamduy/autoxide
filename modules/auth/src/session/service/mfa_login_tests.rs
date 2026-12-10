@@ -194,11 +194,9 @@ async fn role_doi_mfa_chi_co_passkey_thi_khong_dang_nhap_bang_mat_khau() {
             services.sessions.login(&tenant, "bob@example.com", PASSWORD, None).await.unwrap_err();
         assert_eq!(refused.code(), "auth.passkey_required");
         assert_eq!(refused.kind(), ErrorKind::Forbidden);
-        let refused = services
-            .sessions
-            .login_verified(&tenant, bob.id, "login_link", None)
-            .await
-            .unwrap_err();
+        let hash = password_hash_of(&services, bob.id).await;
+        let refused =
+            services.sessions.login_with_link(&tenant, bob.id, hash, None).await.unwrap_err();
         assert_eq!(refused.code(), "auth.passkey_required");
 
         // Bật TOTP: mật khẩu rồi mã, như mọi tài khoản có MFA.
@@ -462,4 +460,12 @@ async fn bat_totp_dong_thoi_voi_refresh_cua_phien_khac() {
     })
     .await
     .unwrap();
+}
+
+async fn password_hash_of(services: &crate::testing::Services, user: Uuid) -> Option<String> {
+    use crate::user::entity::UserRow;
+    use autoxide_kernel::db::Queries as _;
+    let read = services.tenant.db().read_latest();
+    let row = read.find::<UserRow>().filter(UserRow::ID.eq(user)).one().await.unwrap().unwrap();
+    row.password_hash
 }

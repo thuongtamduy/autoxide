@@ -169,7 +169,7 @@ async fn link_het_han_va_link_cua_noi_luu() {
         let raw = files.signed_download_raw(&tenant, file.id, None, past).await.unwrap();
         let whole = RangeRequest::default();
         let error = files
-            .download_by_link(&tenant, file.id, None, &raw, &whole, false, |_| false)
+            .download_by_link(&tenant, file.id, None, &raw, &whole, |_| false)
             .await
             .err()
             .unwrap();
@@ -177,7 +177,7 @@ async fn link_het_han_va_link_cua_noi_luu() {
         let future = past + 600;
         let raw = files.signed_download_raw(&tenant, file.id, None, future).await.unwrap();
         let download =
-            files.download_by_link(&tenant, file.id, None, &raw, &whole, false, |_| false).await;
+            files.download_by_link(&tenant, file.id, None, &raw, &whole, |_| false).await;
         assert!(download.unwrap().unwrap().content.is_some());
 
         memory.presign(true);

@@ -45,15 +45,9 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
             files.list(&tenant, &ada, &PageRequest::first(10, Default::default())).await.unwrap();
         assert_eq!(page.data, vec![file.clone()]);
         let download = files
-            .download(
-                &tenant,
-                &ada,
-                file.id,
-                None,
-                &crate::range::RangeRequest::default(),
-                false,
-                |_| false,
-            )
+            .download(&tenant, &ada, file.id, None, &crate::range::RangeRequest::default(), |_| {
+                false
+            })
             .await
             .unwrap()
             .unwrap();
@@ -67,7 +61,6 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
                 file.id,
                 None,
                 &crate::range::RangeRequest::default(),
-                false,
                 |current| current == etag,
             )
             .await
@@ -86,7 +79,6 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
                     file.id,
                     None,
                     &crate::range::RangeRequest::default(),
-                    false,
                     |_| false
                 )
                 .await
@@ -111,15 +103,9 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         // Khôi phục: tải được lại; file sống thì không xoá vĩnh viễn được.
         files.restore(&tenant, &ada, file.id).await.unwrap();
         let download = files
-            .download(
-                &tenant,
-                &ada,
-                file.id,
-                None,
-                &crate::range::RangeRequest::default(),
-                false,
-                |_| false,
-            )
+            .download(&tenant, &ada, file.id, None, &crate::range::RangeRequest::default(), |_| {
+                false
+            })
             .await
             .unwrap()
             .unwrap();
@@ -476,7 +462,7 @@ async fn hai_job_anh_thu_nho_cung_luc() {
         for size in [256u32, 1024] {
             let whole = crate::range::RangeRequest::default();
             let download = files
-                .download(&tenant, &ada, image.id, Some(size), &whole, false, |_| false)
+                .download(&tenant, &ada, image.id, Some(size), &whole, |_| false)
                 .await
                 .unwrap()
                 .unwrap();

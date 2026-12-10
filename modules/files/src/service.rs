@@ -313,7 +313,7 @@ impl crate::api::Files for FileService {
         id: Uuid,
     ) -> Result<crate::api::OpenedFile, Error> {
         let whole = crate::range::RangeRequest::default();
-        let download = self.download(tenant, principal, id, None, &whole, false, |_| false).await?;
+        let download = self.download(tenant, principal, id, None, &whole, |_| false).await?;
         let download = download.ok_or_else(|| file_not_found(id))?;
         let content = download.content.ok_or_else(|| file_not_found(id))?;
         Ok(crate::api::OpenedFile::new(info(&download.file), content))

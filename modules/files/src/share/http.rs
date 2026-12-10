@@ -242,10 +242,10 @@ async fn download_shared(
         &public.service.entitlements,
     )
     .await?;
-    let range = RangeRequest::from_headers(&request_headers);
+    let range = RangeRequest::from_headers(&request_headers, head);
     let mut matched = None;
     let unchanged = crate::http::none_match(&request_headers, &mut matched);
-    let shared = public.service.download_shared(&tenant, raw, &range, head, unchanged).await?;
+    let shared = public.service.download_shared(&tenant, raw, &range, unchanged).await?;
     // Người nhận link không đăng nhập: cache dùng chung (proxy) không được giữ (lượt tải phải tới máy chủ để được đếm).
     crate::http::reply(shared.download, matched, "private, no-store", shared.ranges)
 }

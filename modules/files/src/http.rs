@@ -262,11 +262,11 @@ async fn download_file(
     IsHead(head): IsHead,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
-    let range = RangeRequest::from_headers(&request_headers);
+    let range = RangeRequest::from_headers(&request_headers, head);
     let mut matched = None;
     let unchanged = none_match(&request_headers, &mut matched);
     let download =
-        service.download(&tenant, &principal, id, query.variant, &range, head, unchanged).await?;
+        service.download(&tenant, &principal, id, query.variant, &range, unchanged).await?;
     reply(download, matched, "private, no-cache", true)
 }
 
@@ -336,11 +336,11 @@ async fn download_by_link(
     let resolved =
         public.tenants.resolve_link_token(reason, request.as_ref(), &query.token).await?;
     let (tenant, raw) = resolved.ok_or_else(|| crate::downloads::link_invalid(id))?;
-    let range = RangeRequest::from_headers(&request_headers);
+    let range = RangeRequest::from_headers(&request_headers, head);
     let mut matched = None;
     let unchanged = none_match(&request_headers, &mut matched);
     let download =
-        public.service.download_by_link(&tenant, id, query.variant, raw, &range, head, unchanged);
+        public.service.download_by_link(&tenant, id, query.variant, raw, &range, unchanged);
     let download = download.await?;
     // Ai có link cũng tải được: bản trong cache dùng chung (proxy) không được giữ.
     reply(download, matched, "private, no-cache", true)
