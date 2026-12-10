@@ -20,7 +20,7 @@ pub(crate) struct SettingInput {
 #[into_params(parameter_in = Query)]
 pub(crate) struct SettingFilter {
     /// Only settings of this group, e.g. `connection` (connections to partner services: mail
-    /// server, AI provider…). Omit for every setting; a group no setting is in gives an empty
+    /// server, SMS gateway…). Omit for every setting; a group no setting is in gives an empty
     /// list.
     #[param(example = "connection")]
     group: Option<String>,
@@ -196,7 +196,7 @@ async fn list_tenant_settings(
     security(("bearer" = [])),
     params(
         ("id" = String, Path, description = "Id or slug of the tenant."),
-        ("name" = String, Path, description = "Name of the setting, `<module>.<key>`, e.g. `comments.max_links`."),
+        ("name" = String, Path, description = "Name of the setting, `<module>.<key>`, e.g. `mail.connection.smtp.url`."),
     ),
     request_body = SettingInput,
     responses(

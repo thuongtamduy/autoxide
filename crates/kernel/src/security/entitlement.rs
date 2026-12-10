@@ -64,7 +64,7 @@ pub enum LimitKind {
     Count,
     /// Amount currently in use, in `unit` (e.g. `bytes`).
     Amount { unit: &'static str },
-    /// Usage within a period, resetting to 0 at the start of the period (requests, AI tokens).
+    /// Usage within a period, resetting to 0 at the start of the period (requests, messages sent).
     Metered { period: Period },
 }
 

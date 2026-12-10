@@ -57,8 +57,8 @@ pub struct BackupManifest {
     pub file_bytes: u64,
     /// Migrations applied to the source when it was backed up (`<module>/<name>`, in run order): the schema of
     /// `database.sqlite` is exactly this one, not the one of the program that wrote the backup, so the program
-    /// the source ran on can restore it (an upgrade backs up before migrating). Empty in backups of format 1
-    /// written before 0.20.
+    /// the source ran on can restore it (an upgrade backs up before migrating). Empty in a backup that did not
+    /// record them.
     #[serde(default)]
     pub migrations: Vec<String>,
     /// The placement (tenant database) this is the backup of; `None`: the main database. A restore refuses a

@@ -106,7 +106,7 @@ async fn send(app: &TestApp, action: &Value) -> Value {
         return json!({"error": format!("`{method}` is not an HTTP method")});
     };
     if !path.starts_with('/') {
-        return json!({"error": "`path` must start with `/`, e.g. `/api/v1/menus`"});
+        return json!({"error": "`path` must start with `/`, e.g. `/api/v1/notes`"});
     }
     let body = match parse_json(&action["body_json"]) {
         Ok(body) => body,

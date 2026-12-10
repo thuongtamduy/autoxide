@@ -3935,8 +3935,8 @@ class Operations:
         No sign-in needed. Values the server's operator set (or the defaults), by module: languages,
         path prefixes, upload limits, the public address… — so an interface does not guess the
         server's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header
-        or a credential), values that tenant set for itself replace the server's (e.g. the languages
-        of `content` and of `media` alt texts, see `GET /api/v1/kernel/settings`).
+        or a credential), values that tenant set for itself replace the server's (e.g. a default
+        language, see `GET /api/v1/kernel/settings`).
         """
         return cast(
             'dict[str, Any]',
@@ -4209,7 +4209,7 @@ class Operations:
         """`GET /api/v1/kernel/connections/webhooks`: List the webhook addresses of this tenant.
 
         Requires `kernel.settings.manage`. One line per webhook an installed partner connection
-        receives (bank transactions, payment results, delivery updates…), by path (`order=desc`
+        receives (delivery reports, status updates…), by path (`order=desc`
         reverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into
         the partner's settings page. The partner's notifications are still checked with this tenant's
         secret (signature or API key) before anything is stored.
@@ -4437,7 +4437,7 @@ class Operations:
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
     ) -> Page_RecordType:
-        """`GET /api/v1/kernel/records/types`: List the types of record that menus and embeds can point to.
+        """`GET /api/v1/kernel/records/types`: List the types of record that links and embeds can point to.
 
         Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
         tenant (the types whose activity you can open). To find records of

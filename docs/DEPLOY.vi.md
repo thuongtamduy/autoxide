@@ -997,7 +997,7 @@ Liệt kê chúng, rồi gắn về một đơn vị có thật (gốc của kh�
 
 ```sh
 autoxide tenant stray-units acme
-autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note --table content_entries
+autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note
 ```
 
 Danh sách xét mọi bảng có dòng mang đơn vị (cùng các bảng mà lệnh tách khách dời theo đơn vị), trừ bảng mà

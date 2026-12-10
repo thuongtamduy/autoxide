@@ -113,7 +113,7 @@ impl<'a> TestAppBuilder<'a> {
     }
 
     /// Also publishes the fake users (declared with [`user`](Self::user), [`principal`](Self::principal),
-    /// [`user_in`](Self::user_in)…) to the modules as `dyn Authenticator`, so work that runs later as a user (an AI job,
+    /// [`user_in`](Self::user_in)…) to the modules as `dyn Authenticator`, so work that runs later as a user (a scheduled job,
     /// an automation rule) finds them — and finds them gone, demoted or with a revoked key once the test changes them
     /// through [`TestApp::users`](crate::TestApp::users). Not with a module that publishes its own (`auth`), nor with
     /// `provide::<dyn Authenticator>`: a trait has one provider.

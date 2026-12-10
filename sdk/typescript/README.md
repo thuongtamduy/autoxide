@@ -32,21 +32,21 @@ import { AutoxideError, createClient } from "./autoxide/src/index"; // the folde
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk_…", language: "en" });
 
 // Path and query parameters, bodies and results are typed from the API contract.
-const role = await api.get("/api/v1/auth/roles/{id}", { path: { id: "0190…" } });
+const unit = await api.get("/api/v1/organizations/units/{id}", { path: { id: unitId } });
 
 // Writes can be retried safely with an idempotency key.
-await api.post("/api/v1/auth/roles", {
-  body: { name: "editor", grants: [{ permission: "notes.read", scope: "tenant" }] },
+await api.post("/api/v1/organizations/units", {
+  body: { parent_id: unitId, unit_type: "branch", name: "Hanoi" },
   idempotencyKey: crypto.randomUUID(),
 });
 
 // Every item of a list, page after page.
-for await (const item of api.paginate("/api/v1/auth/roles")) console.log(item.name);
+for await (const item of api.paginate("/api/v1/organizations/units")) console.log(item.name);
 
 try {
-  await api.delete("/api/v1/auth/roles/{id}", { path: { id: "…" } });
+  await api.delete("/api/v1/organizations/groups/{id}", { path: { id: "…" } });
 } catch (error) {
-  if (error instanceof AutoxideError && error.code === "auth.role_builtin") {
+  if (error instanceof AutoxideError && error.code === "organizations.group_not_found") {
     // Branch on `code`; show `detail`; `errors` lists invalid fields; `retryAfter` for 429 / 503.
   }
 }
@@ -74,12 +74,12 @@ const api = createClient({
 `requestWithHeaders` gives what `request` gives, plus the status and the headers:
 
 ```ts
-const { data: entry, etag, status, headers } = await api.requestWithHeaders("get", "/api/v1/content/entries/{id}", {
+const { data: unit, etag, status, headers } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", {
   path: { id },
 });
 
 // Change it only if nobody changed it since: `If-Match`. Otherwise 412 `precondition_failed`.
-await api.patch("/api/v1/content/entries/{id}", { path: { id }, ifMatch: etag, body: { title: "New title" } });
+await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name: "New name" } });
 ```
 
 `data` can be `{ notModified: true }` only when you pass `ifNoneMatch`.

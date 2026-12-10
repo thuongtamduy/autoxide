@@ -14,7 +14,7 @@ use crate::tenancy::TenantContext;
 /// Event emitted when the receiving server flatly rejects a mail. Payload:
 /// `{"to": "<address>", "dedupe_key": "<sender key>" | null, "code": "<SMTP code>",
 /// "enhanced": "<enhanced status>" | null, "hard": <bool>}`. `hard` is true only when the address itself does
-/// not work (enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10); a mailing-list module (e.g. newsletters)
+/// not work (enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10); a mailing-list module of your own
 /// stops sending to the address only then. Events written before `hard` existed lack it: treat a missing
 /// `hard` as false (mark that one mail failed, do not stop sending to the address).
 pub const DELIVERY_FAILED: &str = "mail.delivery_failed";
@@ -37,10 +37,10 @@ pub struct Mail {
     pub html: Option<String>,
     /// Replies go to this address (e.g. the form submitter) instead of the sending address.
     pub reply_to: Option<String>,
-    /// Extra headers, only those in [`ALLOWED_HEADERS`] (e.g. `List-Unsubscribe` of a newsletter).
+    /// Extra headers, only those in [`ALLOWED_HEADERS`] (e.g. `List-Unsubscribe` of a mailing list).
     pub headers: Vec<(String, String)>,
     /// Dedupe key: a later mail with the same key as one already queued is dropped (e.g. the ID of a
-    /// newsletter send, so a rerun does not send twice). Included in the [`DELIVERY_FAILED`] event.
+    /// mailing-list send, so a rerun does not send twice). Included in the [`DELIVERY_FAILED`] event.
     pub dedupe_key: Option<String>,
 }
 

@@ -1,5 +1,5 @@
 //! Settings that connect to external services: a tenant's own mail server, SMS provider,
-//! payment gateway, ... - the `connection` settings group, named `<module>.connection.<kind>.<field>`.
+//! storage service, ... - the `connection` settings group, named `<module>.connection.<kind>.<field>`.
 //!
 //! - A module reports each use of a connection with [`ConnectionStatus::record`] (last use, last error);
 //!   `GET /api/v1/kernel/settings` returns `last_used_at` and `last_error` for each setting of a connection. A use
@@ -36,7 +36,7 @@ const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// The last error is kept to at most this many characters.
 const ERROR_MAX: usize = 500;
 /// A use with the same outcome as the last one written is written again only after this long: a busy connection (a
-/// mail per order, a webhook per payment) does not write a row per use on the hot path.
+/// mail per sign-up, a webhook per event) does not write a row per use on the hot path.
 const UNCHANGED_EVERY: Duration = Duration::from_secs(60);
 /// More connections than this remembered: the stale ones are forgotten (at worst one extra write each).
 const REMEMBERED_MAX: usize = 10_000;

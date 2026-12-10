@@ -4,7 +4,7 @@
 //! automatically via the `request` span - look up one request id to get the whole trace of that request.
 //!
 //! Only the matched route PATTERN is recorded (e.g. `/api/v1/notes/{id}`), NOT the raw path, query string
-//! or request body: these may contain a token (digital download links, payment status, partner webhooks
+//! or request body: these may contain a token (download links, partner webhooks
 //! with a key in the path) or personal data. A request that matches no route is recorded as `unmatched`.
 
 use std::sync::Arc;

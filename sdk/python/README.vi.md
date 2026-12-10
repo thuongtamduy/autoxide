@@ -36,23 +36,23 @@ from autoxide_sdk import AutoxideError, Client
 api = Client("https://api.example.com", token="axk_…", language="vi")
 
 # Tham số, thân request và kết quả có kiểu theo hợp đồng API (`TypedDict`: lúc chạy là dict thường).
-role = api.auth_get_role("0190…")
-print(role["name"], [grant["permission"] for grant in role["grants"]])
+unit = api.organizations_get_unit(unit_id)
+print(unit["name"], unit["status"])
 
 # Lệnh ghi gửi lại an toàn nhờ idempotency key.
-api.auth_create_role(
-    body={"name": "editor", "grants": [{"permission": "notes.read", "scope": "tenant"}]},
+api.organizations_create_unit(
+    body={"parent_id": unit_id, "unit_type": "branch", "name": "Hanoi"},
     idempotency_key=str(uuid.uuid4()),
 )
 
 # Mọi phần tử của một danh sách, hết trang này sang trang khác.
-for summary in api.paginate(api.auth_list_roles, limit=50):
+for summary in api.paginate(api.organizations_list_units, limit=50):
     print(summary["name"])
 
 try:
-    api.auth_delete_role("…")
+    api.organizations_delete_unit_group("…")
 except AutoxideError as error:
-    if error.code == "auth.role_builtin":
+    if error.code == "organizations.group_not_found":
         ...  # Rẽ nhánh theo `code`; hiện `detail`; `errors` liệt kê trường sai; `retry_after` cho 429 / 503.
 ```
 
@@ -60,7 +60,7 @@ except AutoxideError as error:
 - Câu trả lời dạng chữ (CSV, lịch) cho `str`; file cho `bytes`. Thân request `bytes` được gửi nguyên.
 - `token` có thể là hàm, để đọc access token mới cho mỗi request.
 - Một client dùng chung được giữa các thread. Client chạy đồng bộ; trong `asyncio` thì gọi bằng
-  `await asyncio.to_thread(api.auth_get_role, role_id)`.
+  `await asyncio.to_thread(api.organizations_get_unit, unit_id)`.
 - `transport=` thay cách gửi request (mặc định `urllib`, `timeout=30` giây): thêm retry hay proxy, hoặc trả lời
   bằng bản giả trong test.
 
@@ -69,14 +69,14 @@ except AutoxideError as error:
 `request` gọi bất kỳ operation nào theo method và đường dẫn, trả thêm status và header:
 
 ```python
-answer = api.request("get", "/api/v1/content/entries/{id}", path_params={"id": entry_id})
-entry, etag = answer.data, answer.etag  # còn answer.status, answer.headers.get("X-Request-Id")
+answer = api.request("get", "/api/v1/organizations/units/{id}", path_params={"id": unit_id})
+unit, etag = answer.data, answer.etag  # còn answer.status, answer.headers.get("X-Request-Id")
 
 # Chỉ đổi khi chưa ai đổi từ lúc đọc: `If-Match`. Không thì 412 `precondition_failed`.
-api.content_update_content_entry(entry_id, body={"title": "New title"}, if_match=etag)
+api.organizations_update_unit(unit_id, body={"name": "New name"}, if_match=etag)
 
 # Chỉ đọc lại khi có đổi: `If-None-Match` trả `{"not_modified": True}` (status 304).
-again = api.request("get", "/api/v1/content/entries/{id}", path_params={"id": entry_id}, if_none_match=etag)
+again = api.request("get", "/api/v1/organizations/units/{id}", path_params={"id": unit_id}, if_none_match=etag)
 ```
 
 ### Tự làm mới access token: `refresh`

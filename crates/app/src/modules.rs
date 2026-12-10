@@ -72,7 +72,7 @@ pub fn summary(modules: &Modules) -> String {
 }
 
 /// Module đang tắt mà `database` còn DỮ LIỆU của nó (bảng có dòng), cùng các placement không kết nối được (chưa xem
-/// được). Bảng trống không tính: bản cài trước 0.18 tạo bảng cho mọi module, kể cả module chưa ai dùng.
+/// được). Bảng trống không tính: bảng có mà chưa có dòng nào không giữ dữ liệu gì.
 async fn dormant_and_unreachable(
     modules: &Modules,
     database: &Database,
@@ -442,7 +442,7 @@ mod tests {
         snapshot: &autoxide_testkit::SchemaSnapshot,
         names: &[&'static str],
     ) -> Vec<String> {
-        // Bảng `x_…` thuộc module `x`; tên dài nhất khớp thắng (vd `einvoice_sepay` trước `einvoice`).
+        // Bảng `x_…` thuộc module `x`; tên dài nhất khớp thắng (vd `notes_extra` trước `notes`).
         let owner = |table: &str| {
             names
                 .iter()

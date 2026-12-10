@@ -92,7 +92,7 @@ pub(crate) async fn open_checked(
 }
 
 /// Bản backup do một bản Autoxide MỚI hơn làm (module chương trình này biết — bật hay tắt — mà có migration nó không
-/// biết): từ chối. Bản backup trước khi có danh sách migration (trước 0.20) không có gì để kiểm.
+/// biết): từ chối. Bản backup không ghi danh sách migration thì không có gì để kiểm.
 pub(crate) fn refuse_newer_backup(manifest: &Value, migrator: &Migrator) -> Result<(), String> {
     let known: BTreeSet<String> = migrator.names().into_iter().collect();
     let modules = module_names(migrator);
