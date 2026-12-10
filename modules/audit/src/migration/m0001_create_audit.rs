@@ -29,7 +29,7 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn down(&self, plan: &mut Plan) {
         drop_helper_tables(plan, MODULE, HELPERS);
-        for table in ["audit_entry", "audit_chain"] {
+        for table in ["audit_forgotten", "audit_entry", "audit_chain"] {
             plan.drop_table(table);
         }
     }
@@ -111,6 +111,16 @@ fn create_tables(plan: &mut Plan) {
     );
     plan.create_index(
         Index::new("audit_entry_tenant_list_idx").on("audit_entry", ["tenant_id", "id"]),
+    );
+    // Bằng chứng tài khoản đã bị xoá (`crate::entity::ForgottenSubject`): không bị dọn theo thời hạn lưu.
+    plan.create_table(
+        Table::new("audit_forgotten")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("subject", 200))
+            .column(schema::uuid("key_id"))
+            .column(schema::string_len("mac", 64))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .primary_key(["tenant_id", "subject"]),
     );
 }
 

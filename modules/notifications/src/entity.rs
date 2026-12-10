@@ -202,7 +202,19 @@ pub(crate) struct Branding {
 }
 
 /// Mọi record của module, cho `Manifest::records`.
-pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 10] {
+/// Bảng event của module (`notifications_events`, bảng phụ kernel dựng trong migration của module): chỉ các cột cần để
+/// xoá event hộp thư của người dùng đã bị xoá. Không insert qua nó (outbox ghi event).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "notifications_events", scope = tenant)]
+pub(crate) struct OwnEvent {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub name: String,
+    pub payload: String,
+}
+
+pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 11] {
     use autoxide_kernel::db::RecordInfo;
     [
         RecordInfo::of::<Message>(),
@@ -215,5 +227,6 @@ pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 10] {
         RecordInfo::of::<TemplateLive>(),
         RecordInfo::of::<Branding>(),
         RecordInfo::of::<DeliverySetting>(),
+        RecordInfo::of::<OwnEvent>(),
     ]
 }

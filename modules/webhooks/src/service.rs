@@ -28,6 +28,8 @@ mod examples;
 mod validate;
 
 pub(crate) use attempts::Attempt;
+#[cfg(test)]
+pub(crate) use deliveries::REDELIVERS_PER_MINUTE;
 pub(crate) use deliveries::Recovered;
 #[cfg(test)]
 pub(crate) use deliveries::{RECOVER_BATCH, TESTS_PER_MINUTE};
@@ -421,6 +423,9 @@ impl WebhookService {
         if let Some(events) = events {
             update = update.set(EndpointRow::EVENTS, Value::from(events).to_string());
         }
+        // Giá trị header không bao giờ vào event: lần thay header ghi `headers_replaced` để event không trông như
+        // "không đổi gì" khi chỉ giá trị đổi.
+        let headers_replaced = headers.is_some();
         if let Some((names, sealed)) = headers {
             update = update.set(EndpointRow::HEADER_NAMES, names).set(EndpointRow::HEADERS, sealed);
         }
@@ -449,7 +454,7 @@ impl WebhookService {
         let after = Endpoint::from_row(updated)?;
         let change = Change::updated(
             EndpointChange::Endpoint(snapshot(&before)),
-            EndpointChange::Endpoint(snapshot(&after)),
+            EndpointChange::Endpoint(EndpointSnapshot { headers_replaced, ..snapshot(&after) }),
         );
         let event = events::EndpointUpdated(change);
         self.outbox
@@ -602,6 +607,7 @@ pub(crate) fn snapshot(endpoint: &Endpoint) -> EndpointSnapshot {
         org_id: endpoint.org_id,
         paused_reason: endpoint.paused_reason.clone(),
         header_names: endpoint.header_names.clone(),
+        headers_replaced: false,
     }
 }
 

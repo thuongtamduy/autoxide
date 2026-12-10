@@ -602,6 +602,61 @@ async fn xoa_khach_chay_hook_cua_module_nghi_truoc() {
     .unwrap();
 }
 
+/// Khách chưa dựng xong bị bỏ dở để xoá hẳn (`abandoned`) mà lần xoá dừng giữa chừng (hook báo lỗi): không mở lại
+/// được bằng `PATCH`, không dựng lại được — chỉ còn đường xoá tiếp.
+#[tokio::test]
+async fn khach_bo_do_xoa_dung_giua_chung_khong_mo_lai_duoc() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        install_legacy(&app).await;
+        let b = app.tenant("b").await.unwrap();
+        add_note(&b, BLOCKER).await;
+        let id = b.id().as_uuid();
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        // Lượt dựng dừng từ lâu (dấu cũ hơn lease).
+        let old = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(11);
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_tenants SET status = 'provisioning', updated_at = :at WHERE slug = 'b'")
+            .bind("at", old)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (status, body) = erase(&app, id, "b").await;
+        assert_eq!((status, body["code"].as_str()), (503, Some("legacy.outside_copy")), "{body}");
+        let admin = app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        assert_eq!(admin.get("b").await.unwrap().status, "abandoned");
+
+        for change in [json!({"status": "active"}), json!({"status": "suspended"})] {
+            let answer = app
+                .patch(&format!("/api/v1/kernel/tenants/{id}"))
+                .token("platform")
+                .json(change.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), 409, "{change}: {}", answer.json());
+            assert_eq!(answer.json()["code"], "tenant_status_locked", "{change}");
+        }
+        let refused = admin.provision(Actor::system(), "b").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_status_locked");
+        assert_eq!(admin.get("b").await.unwrap().status, "abandoned");
+
+        // Thứ ở ngoài đã dọn: xoá tiếp được.
+        let delete = Query::delete()
+            .from_table(Alias::new("legacy_notes"))
+            .and_where(Expr::col(Alias::new("user_id")).eq(BLOCKER))
+            .to_owned();
+        app.database().write().execute(&delete).await.unwrap();
+        let (status, body) = erase(&app, id, "b").await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(admin.get("b").await.unwrap().status, "deleted");
+    })
+    .await
+    .unwrap();
+}
+
 /// Bảng của module tắt có dòng mà lịch sử migration không ghi gì (bảng lịch sử bị xoá tay): `dormant_installed`
 /// báo lỗi nêu tên bảng thay vì coi module "chưa cài" — `copy` / `backup` không bỏ lại dữ liệu mà không nói.
 #[tokio::test]

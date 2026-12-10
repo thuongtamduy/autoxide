@@ -52,6 +52,10 @@ pub(crate) struct EndpointSnapshot {
     /// Names of the extra headers sent with each request (never their values); absent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub header_names: Vec<String>,
+    /// `true` in `after` when the change replaced the extra headers (their values are never shown, so a change of
+    /// values alone would otherwise look like no change); absent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub headers_replaced: bool,
 }
 
 /// What changed on a webhook endpoint: the endpoint itself, or only its secret.
@@ -200,6 +204,7 @@ mod tests {
             org_id: None,
             paused_reason: None,
             header_names: Vec::new(),
+            headers_replaced: false,
         };
         let old = json!({"url": "https://example.com", "description": "CRM", "events": ["*"], "disabled": false, "org_id": null});
         let created = EndpointCreated(Change::created(endpoint()));

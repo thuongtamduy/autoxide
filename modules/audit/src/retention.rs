@@ -10,8 +10,10 @@
 //! transaction xoá đoạn đó và dời mốc neo (`audit_chain.pruned_to` / `pruned_hash`, nằm trong chữ ký đầu chuỗi). Kiểm
 //! chuỗi (`audit.verify`, doctor) bắt đầu từ mốc neo nên phần còn lại vẫn kiểm được.
 //!
-//! Dòng xoá tài khoản (`USER_DELETED`) là bằng chứng cho phép các dòng cùng tài khoản đã bỏ dữ liệu: không xoá nó khi
-//! còn dòng sau nó đã bỏ dữ liệu cùng tài khoản mà chưa tới hạn — xoá cả hai cùng một lô, hay chờ.
+//! Dòng xoá tài khoản (`USER_DELETED`) là bằng chứng cho phép các dòng cùng tài khoản đã bỏ dữ liệu: trước khi xoá nó,
+//! lô ghi (nếu chưa có) bằng chứng đã ký ở `audit_forgotten` — bảng không bị dọn — nên dòng đã bỏ dữ liệu nằm sau nó
+//! vẫn kiểm được, và event tới rất muộn về tài khoản đó vẫn được ghi như đã bỏ dữ liệu. Đoạn dọn không phải chờ hay kéo
+//! dài vì dòng xoá tài khoản.
 
 use std::time::Duration;
 
@@ -42,10 +44,6 @@ const DAYS_PER_MONTH: u32 = 31;
 
 /// Số dòng xoá mỗi transaction.
 const BATCH: u64 = 1000;
-
-/// Số dòng tối đa một lô được kéo dài thêm để giữ dòng xoá tài khoản cùng các dòng đã bỏ dữ liệu sau nó: xa hơn thì dừng
-/// trước dòng xoá và báo trong log (event tới muộn thường chỉ sau vài phút; trần giữ transaction ghi ngắn).
-const MAX_EXTEND: i64 = 50_000;
 
 pub(crate) const RETENTION_MONTHS: Setting = Setting::new(
     "AUTOXIDE_AUDIT_RETENTION_MONTHS",
@@ -153,8 +151,8 @@ impl JobHandler for PurgeJob {
     }
 }
 
-/// Xoá mọi dòng ghi trước `cutoff` ở đầu chuỗi của khách `tenant`, mỗi transaction tối đa `batch` dòng (lô có thể dài
-/// hơn để không tách dòng xoá tài khoản khỏi dòng đã bỏ dữ liệu sau nó). Trả số dòng đã xoá. Chạy lại vô hại.
+/// Xoá mọi dòng ghi trước `cutoff` ở đầu chuỗi của khách `tenant`, mỗi transaction tối đa `batch` dòng. Trả số dòng đã
+/// xoá. Chạy lại vô hại.
 pub(crate) async fn prune(
     tenant: &TenantContext,
     keys: &DataKeysOn,
@@ -162,11 +160,42 @@ pub(crate) async fn prune(
     batch: u64,
 ) -> Result<u64, Error> {
     // Khoá lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
-    let key = chain::active_key(keys).await?;
     let known = chain::keys_of(keys).await?;
+    let key = signing_key(keys, &known).await?;
+    prune_from(tenant, keys, key, known, cutoff, batch).await
+}
+
+/// Khoá ký đầu chuỗi và bằng chứng: khoá đang hoạt động trong danh sách `known` vừa nạp — bản nhớ đệm của
+/// `active_key` có thể vẫn là khoá vừa nghỉ (ký bằng nó thì đầu chuỗi thành "ký bằng khoá đã nghỉ").
+async fn signing_key(keys: &DataKeysOn, known: &ChainKeys) -> Result<DataKey, Error> {
+    match known.values().find(|key| !key.is_retired()) {
+        Some(active) => Ok(active.clone()),
+        None => chain::active_key(keys).await,
+    }
+}
+
+/// [`prune`] với khoá đã nạp (`key`, `known`). Khoá bị xoay giữa hai lô (đầu chuỗi ký bằng khoá chưa nạp): nạp lại mọi
+/// khoá từ `keys` rồi chạy lại lô đó một lần, như bộ ghi.
+async fn prune_from(
+    tenant: &TenantContext,
+    keys: &DataKeysOn,
+    mut key: DataKey,
+    mut known: ChainKeys,
+    cutoff: Timestamp,
+    batch: u64,
+) -> Result<u64, Error> {
     let mut removed = 0;
     loop {
-        let done = prune_batch(tenant, &key, &known, cutoff, batch).await?;
+        let done = match prune_batch(tenant, &key, &known, cutoff, batch).await? {
+            Some(done) => done,
+            None => {
+                known = chain::keys_of(keys).await?;
+                key = signing_key(keys, &known).await?;
+                prune_batch(tenant, &key, &known, cutoff, batch)
+                    .await?
+                    .ok_or_else(|| chain::head_refused(chain::HeadState::UnknownKey))?
+            }
+        };
         removed += done;
         if done == 0 {
             return Ok(removed);
@@ -174,21 +203,27 @@ pub(crate) async fn prune(
     }
 }
 
-/// Một lô của [`prune`]: một transaction, khoá đầu chuỗi suốt lô (bộ ghi chờ, không chen vào giữa).
+/// Một lô của [`prune`]: một transaction, khoá đầu chuỗi suốt lô (bộ ghi chờ, không chen vào giữa). `None`: đầu chuỗi
+/// ký bằng khoá không có trong `known` (khoá vừa xoay; chưa xoá gì).
 async fn prune_batch(
     tenant: &TenantContext,
     key: &DataKey,
     known: &ChainKeys,
     cutoff: Timestamp,
     batch: u64,
-) -> Result<u64, Error> {
+) -> Result<Option<u64>, Error> {
     let id = TenantKey::new(tenant.id());
     let db = tenant.db();
     db.write_with_retry(move || async move {
         let transaction = db.begin_write().await?;
         let head = chain::lock_head(&transaction, id).await?;
-        let chain::HeadState::Signed(v2_from) = chain::head_state(&head, id, known) else {
-            return Err(chain::head_refused(chain::head_state(&head, id, known)));
+        let v2_from = match chain::head_state(&head, id, known) {
+            chain::HeadState::Signed(v2_from) => v2_from,
+            chain::HeadState::UnknownKey => {
+                transaction.rollback().await?;
+                return Ok(None);
+            }
+            state => return Err(chain::head_refused(state)),
         };
         let pruned = chain::pruned_of(&head).map_err(|()| chain::head_refused(chain::HeadState::Forged))?;
         let start = pruned.as_ref().map_or(0, |pruned| pruned.sequence);
@@ -217,7 +252,7 @@ async fn prune_batch(
             .limit(batch)
             .all()
             .await?;
-        let mut segment: Vec<ChainedEntry> = rows
+        let segment: Vec<ChainedEntry> = rows
             .into_iter()
             .enumerate()
             .take_while(|(index, row)| {
@@ -225,10 +260,9 @@ async fn prune_batch(
             })
             .map(|(_, row)| row)
             .collect();
-        keep_deletion_proof(&transaction, id, &mut segment, cutoff).await?;
         let Some(last) = segment.last() else {
             transaction.rollback().await?;
-            return Ok(0);
+            return Ok(Some(0));
         };
         let (end, hash) = (last.sequence.unwrap_or(start), last.chain_hash.clone().unwrap_or_default());
         // Đọc danh sách tài khoản đã xoá SAU các dòng: dòng đã bỏ dữ liệu mình thấy thì event xoá của nó đã commit trước.
@@ -240,7 +274,7 @@ async fn prune_batch(
             .collect();
         cleared.sort_unstable();
         cleared.dedup();
-        let forgotten = chain::forgotten_subjects(&transaction, id, Some(cleared)).await?;
+        let forgotten = chain::forgotten_subjects(&transaction, id, known, Some(cleared)).await?;
         let mut walker = Walker::new(id, known, v2_from, forgotten, pruned.as_ref());
         for row in &segment {
             if let Err(Verdict::Broken { sequence, reason, .. }) = walker.step(row) {
@@ -252,6 +286,13 @@ async fn prune_batch(
                 )));
             }
         }
+        // Dòng xoá tài khoản sắp bị xoá (đã kiểm ở trên): giữ bằng chứng của nó ở `audit_forgotten`.
+        let erased: Vec<String> = segment
+            .iter()
+            .filter(|row| row.action == USER_DELETED)
+            .filter_map(|row| row.subject.clone())
+            .collect();
+        chain::remember_forgotten(&transaction, id, key, erased).await?;
         let deleted = transaction
             .delete::<ChainedEntry>()
             .filter(ChainedEntry::TENANT_ID.eq(id))
@@ -265,87 +306,9 @@ async fn prune_batch(
         }
         chain::move_pruned(&transaction, id, key, known, &head, &Pruned { sequence: end, hash }).await?;
         transaction.commit().await?;
-        Ok(deleted)
+        Ok(Some(deleted))
     })
     .await
-}
-
-/// Không tách dòng xoá tài khoản khỏi các dòng đã bỏ dữ liệu cùng tài khoản nằm SAU đoạn: kiểm chuỗi cần nó để nhận các
-/// dòng đó. Kéo dài đoạn tới dòng cuối như vậy khi mọi dòng tới đó đều quá hạn; không thì cắt đoạn trước dòng xoá.
-async fn keep_deletion_proof(
-    transaction: &autoxide_kernel::db::TenantTx,
-    tenant: TenantKey,
-    segment: &mut Vec<ChainedEntry>,
-    cutoff: Timestamp,
-) -> Result<(), Error> {
-    // Đoạn không được vượt qua dòng xoá tài khoản đã phải cắt bỏ (kéo dài lại qua nó sẽ lặp mãi).
-    let mut ceiling = i64::MAX;
-    loop {
-        let Some(last) = segment.last().and_then(|row| row.sequence) else { return Ok(()) };
-        let mut needed = None;
-        for (index, row) in segment.iter().enumerate() {
-            let Some(subject) = row.subject.clone().filter(|_| row.action == USER_DELETED) else {
-                continue;
-            };
-            let later = transaction
-                .find::<ChainedEntry>()
-                .filter(ChainedEntry::TENANT_ID.eq(tenant))
-                .filter(ChainedEntry::SUBJECT.eq(Some(subject)))
-                .filter(ChainedEntry::SEQUENCE.gt(Some(last)))
-                .filter(ChainedEntry::BEFORE.is_null())
-                .filter(ChainedEntry::AFTER.is_null())
-                .filter(ChainedEntry::DETAILS.is_null())
-                .order_desc(ChainedEntry::SEQUENCE)
-                .limit(1)
-                .one()
-                .await?;
-            if let Some(sequence) = later.and_then(|row| row.sequence) {
-                needed = Some((index, sequence));
-                break;
-            }
-        }
-        let Some((index, through)) = needed else { return Ok(()) };
-        // Trước khi nạp: dòng cuối cần kéo tới phải quá hạn (một lần tra theo index) và không quá xa.
-        let reachable = through < ceiling
-            && through - last <= MAX_EXTEND
-            && transaction
-                .find::<ChainedEntry>()
-                .filter(ChainedEntry::TENANT_ID.eq(tenant))
-                .filter(ChainedEntry::SEQUENCE.eq(Some(through)))
-                .filter(ChainedEntry::RECORDED_AT.lt(cutoff))
-                .exists()
-                .await?;
-        if !reachable {
-            if through - last > MAX_EXTEND {
-                tracing::warn!(
-                    tenant_id = %tenant.as_uuid(),
-                    through,
-                    "an account deletion entry waits for an erased entry far after it; old audit entries stay"
-                );
-            }
-            ceiling = segment[index].sequence.unwrap_or(last);
-            segment.truncate(index);
-            continue;
-        }
-        let more = transaction
-            .find::<ChainedEntry>()
-            .filter(ChainedEntry::TENANT_ID.eq(tenant))
-            .filter(ChainedEntry::SEQUENCE.gt(Some(last)))
-            .filter(ChainedEntry::SEQUENCE.lte(Some(through)))
-            .order_asc(ChainedEntry::SEQUENCE)
-            .all()
-            .await?;
-        let whole = more.len() as i64 == through - last
-            && more.iter().enumerate().all(|(offset, row)| {
-                row.recorded_at < cutoff && row.sequence == Some(last + 1 + offset as i64)
-            });
-        if whole {
-            segment.extend(more);
-        } else {
-            ceiling = segment[index].sequence.unwrap_or(last);
-            segment.truncate(index);
-        }
-    }
 }
 
 #[cfg(test)]

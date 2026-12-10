@@ -57,7 +57,7 @@ const event = wh.verify(rawBody, {
 
 ## 3. Send a test event
 
-`POST /api/v1/webhooks/{id}/test` sends an event of type `webhooks.test` to this endpoint only, signed and retried like any other; its payload carries no data. Follow the delivery it returns. Each test is recorded in the audit log (`webhooks.test_sent`); at most 10 per minute for one endpoint, then `429 webhooks.rate_limited` with `Retry-After`.
+`POST /api/v1/webhooks/{id}/test` sends an event of type `webhooks.test` to this endpoint only, signed and retried like any other; its payload carries no data. Follow the delivery it returns. Each test is recorded in the audit log (`webhooks.test_sent`); at most 10 per minute for the endpoints sending to one address (`scheme://host:port`), then `429 webhooks.rate_limited` with `Retry-After`.
 
 <!-- example: send-test -->
 ```bash
@@ -87,7 +87,7 @@ curl -sS "$API/api/v1/webhooks/deliveries?status=failed" -H "Authorization: Bear
 
 ## 5. Retries, pausing and sending again
 
-A delivery that does not get a `2xx` is retried with growing delays, 13 attempts over about two hours, then it is `failed`. When no delivery to an endpoint has succeeded for **5 days** after one failed for good (a tenant changes it with the setting `webhooks.pause_after_days`, 1 to 90), the next one that fails for good turns the endpoint off: `paused_reason` is `delivery_failing` and the event `webhooks.endpoint_paused` is recorded. Once the receiver works again, turn the endpoint on (`PATCH` with `"disabled": false`) and send what it missed with `POST /api/v1/webhooks/{id}/recover`: it queues again the failed deliveries created since `since`, 100 per call (`more: true` means call again), at most 60 calls per hour for one endpoint. One delivery is sent again with `POST /api/v1/webhooks/deliveries/{id}/redeliver`. Both keep the original body and `webhook-id`.
+A delivery that does not get a `2xx` is retried with growing delays, 13 attempts over about two hours, then it is `failed`. When no delivery to an endpoint has succeeded for **5 days** after one failed for good (a tenant changes it with the setting `webhooks.pause_after_days`, 1 to 90), the next one that fails for good turns the endpoint off: `paused_reason` is `delivery_failing` and the event `webhooks.endpoint_paused` is recorded. Once the receiver works again, turn the endpoint on (`PATCH` with `"disabled": false`) and send what it missed with `POST /api/v1/webhooks/{id}/recover`: it queues again the failed deliveries created since `since`, 100 per call (`more: true` means call again), at most 60 calls per hour for the endpoints sending to one address. One delivery is sent again with `POST /api/v1/webhooks/deliveries/{id}/redeliver`, at most 60 times per minute per address. Both keep the original body and `webhook-id`.
 
 <!-- example: recover -->
 ```bash

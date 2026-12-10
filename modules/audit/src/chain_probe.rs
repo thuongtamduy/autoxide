@@ -149,7 +149,10 @@ impl ChainProbe {
                     Some(TenantStatus::Moving | TenantStatus::Provisioning) => {
                         Some(crate::anchor::LATE_WHILE_MOVING)
                     }
-                    Some(TenantStatus::Deleted | TenantStatus::Merged) => None,
+                    // Khách bỏ dở chờ xoá hẳn (`abandoned`): như khách đã xoá, không còn ai neo chuỗi của nó.
+                    Some(
+                        TenantStatus::Deleted | TenantStatus::Merged | TenantStatus::Abandoned,
+                    ) => None,
                     _ => Some(self.late),
                 };
                 if let Some(first) = first

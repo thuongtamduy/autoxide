@@ -77,6 +77,7 @@ impl Module for AuditModule {
             RecordInfo::of::<entity::AuditEntry>(),
             RecordInfo::of::<entity::ChainedEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
+            RecordInfo::of::<entity::ForgottenSubject>(),
         ])
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
@@ -99,7 +100,8 @@ impl Module for AuditModule {
             "audit.entries",
             "Who did what and when. The personal details of an entry (before / after values) are \
              erased when the account they describe is deleted; the entry itself is removed once it \
-             is older than the retention period (at least 12 months).",
+             is older than the retention period (at least 12 months). The id of a deleted account is \
+             kept (with no other data) as proof that its entries were erased on purpose.",
             DataCategory::Security,
             Keep::Days(retention::days(self.retention_months)),
         )

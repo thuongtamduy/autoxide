@@ -8091,7 +8091,7 @@
                 "x-autoxide-untrusted": true
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -8698,7 +8698,7 @@
                 "x-autoxide-untrusted": true
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -11688,6 +11688,10 @@
                     },
                     "type": "array"
                   },
+                  "headers_replaced": {
+                    "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                    "type": "boolean"
+                  },
                   "org_id": {
                     "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
                     "format": "uuid",
@@ -11743,6 +11747,10 @@
                       "x-autoxide-untrusted": true
                     },
                     "type": "array"
+                  },
+                  "headers_replaced": {
+                    "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                    "type": "boolean"
                   },
                   "org_id": {
                     "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
@@ -11825,6 +11833,10 @@
                     },
                     "type": "array"
                   },
+                  "headers_replaced": {
+                    "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                    "type": "boolean"
+                  },
                   "org_id": {
                     "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
                     "format": "uuid",
@@ -11880,6 +11892,10 @@
                       "x-autoxide-untrusted": true
                     },
                     "type": "array"
+                  },
+                  "headers_replaced": {
+                    "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                    "type": "boolean"
                   },
                   "org_id": {
                     "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
@@ -11962,6 +11978,10 @@
                     },
                     "type": "array"
                   },
+                  "headers_replaced": {
+                    "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                    "type": "boolean"
+                  },
                   "org_id": {
                     "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
                     "format": "uuid",
@@ -12017,6 +12037,10 @@
                       "x-autoxide-untrusted": true
                     },
                     "type": "array"
+                  },
+                  "headers_replaced": {
+                    "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                    "type": "boolean"
                   },
                   "org_id": {
                     "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
@@ -12127,6 +12151,10 @@
                   "x-autoxide-untrusted": true
                 },
                 "type": "array"
+              },
+              "headers_replaced": {
+                "description": "`true` in `after` when the change replaced the extra headers (their values are never shown, so a change of\nvalues alone would otherwise look like no change); absent otherwise.",
+                "type": "boolean"
               },
               "org_id": {
                 "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",

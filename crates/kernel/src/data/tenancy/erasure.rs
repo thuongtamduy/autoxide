@@ -4,7 +4,8 @@
 //! - Only a tenant that is **suspended** (`suspended`) can be erased: the earlier suspension makes every
 //!   server stop serving the tenant (tenant cache TTL) and is the moment for a final data export. A tenant merged
 //!   into another (`merged`, its leftovers and keys) and a tenant never provisioned (`provisioning`, e.g. a sandbox
-//!   whose copy failed) can be erased as they are: neither serves requests. A platform
+//!   whose copy failed) can be erased as they are: neither serves requests. A never-provisioned tenant is first set
+//!   aside as `abandoned` (never reopened nor provisioned again; an erasure that stops midway leaves it so). A platform
 //!   tenant is never erased, nor a tenant with an unfinished move or split / merge (`tenant_erase_moving`).
 //! - The copies of the tenant's data at other placements (a move with `keep_source`, an aborted move) are deleted
 //!   first: every placement a move of the tenant used. One that cannot be reached stops the erasure before
@@ -123,13 +124,44 @@ pub(crate) fn tenant_not_suspended() -> Error {
     )
 }
 
-/// Deletes every file under `prefix` in `store`; returns the file count.
-async fn delete_files(store: &dyn Storage, prefix: &str) -> Result<u64, Error> {
-    let keys = store.keys_with_prefix(prefix).await?;
-    for key in &keys {
-        store.delete(key).await?;
+/// Deletes every file under `prefix` in `store` except the keys in `keep`; returns the file count.
+async fn delete_files(
+    store: &dyn Storage,
+    prefix: &str,
+    keep: &std::collections::HashSet<String>,
+) -> Result<u64, Error> {
+    let mut deleted = 0;
+    for key in store.keys_with_prefix(prefix).await? {
+        if !keep.contains(&key) {
+            store.delete(&key).await?;
+            deleted += 1;
+        }
     }
-    Ok(keys.len() as u64)
+    Ok(deleted)
+}
+
+/// Deletes every file of tenant `tenant` (under `tenants/<id>/`) in the shared storage and the own storage of
+/// placement `placement`, except the keys in `keep`; returns the file count. Used when a tenant is erased (nothing
+/// kept) and when it was merged into another (files whose copy the receiving tenant lacks are kept).
+pub(super) async fn delete_tenant_files(
+    registry: &super::DatabaseRegistry,
+    tenant: Uuid,
+    placement: Uuid,
+    keep: &std::collections::HashSet<String>,
+) -> Result<u64, Error> {
+    let prefix = format!("tenants/{tenant}/");
+    let mut stores: Vec<Arc<dyn Storage>> = Vec::new();
+    if let Some(shared) = registry.shared_storage() {
+        stores.push(shared);
+    }
+    if let Some(own) = registry.placement_storage(PlacementId::from_uuid(placement)).await? {
+        stores.push(own);
+    }
+    let mut files = 0;
+    for store in &stores {
+        files += delete_files(&**store, &prefix, keep).await?;
+    }
+    Ok(files)
 }
 
 impl TenantAdmin {
@@ -163,7 +195,12 @@ impl TenantAdmin {
         }
         // Khách không phục vụ request: tạm khoá, đã gộp (phần còn lại và khoá của nó), chưa dựng xong (sandbox sao hỏng).
         // Trạng thái đọc lúc đầu phải còn nguyên tới lúc ghi bia mộ.
-        let erasable = [TenantStatus::Suspended, TenantStatus::Merged, TenantStatus::Provisioning];
+        let erasable = [
+            TenantStatus::Suspended,
+            TenantStatus::Merged,
+            TenantStatus::Provisioning,
+            TenantStatus::Abandoned,
+        ];
         if !erasable.iter().any(|status| row.status == status.as_str()) {
             return Err(tenant_not_suspended());
         }
@@ -173,9 +210,11 @@ impl TenantAdmin {
             return Err(copies::tenant_erase_moving(run));
         }
         // Khách chưa dựng xong: lượt dựng có thể đang gieo dữ liệu. Sandbox: job sao của nó còn dở thì chờ (job thấy
-        // sandbox bị bỏ dở thì dừng). Khách khác: lượt dựng đóng dấu `updated_at` lúc bắt đầu và trước khi tạo khoá —
-        // dấu còn mới (`PROVISION_LEASE`) thì chờ. Rồi đổi sang `suspended` bằng so-và-đổi trên ĐÚNG dấu đã xem: lượt
-        // dựng chen vào giữa làm lần đổi hỏng; lượt dựng sau đó không đóng dấu, không kích hoạt được khách nữa.
+        // sandbox bị bỏ dở thì dừng). Khách khác: lượt dựng đóng dấu `updated_at` lúc bắt đầu, định kỳ trong lúc gieo và
+        // trước khi tạo khoá — dấu còn mới (`PROVISION_LEASE`) thì chờ. Rồi đổi sang `abandoned` bằng so-và-đổi trên
+        // ĐÚNG dấu đã xem: lượt dựng chen vào giữa làm lần đổi hỏng; lượt dựng sau đó không đóng dấu, không kích hoạt
+        // được khách nữa. `abandoned` (khác `suspended`) không mở lại bằng `PATCH` được: lần xoá dừng giữa chừng thì
+        // khách chỉ còn đường xoá tiếp.
         let sandbox = self.sandbox_source(row.id).await?;
         if row.status == TenantStatus::Provisioning.as_str() && sandbox.is_none() {
             let since = std::time::Duration::try_from(now() - row.updated_at).unwrap_or_default();
@@ -255,20 +294,9 @@ impl TenantAdmin {
             .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))
             .to_owned();
         self.registry().control().write().execute(&exports).await?;
-        let prefix = format!("tenants/{}/", row.id);
-        let mut files = 0;
-        let mut stores: Vec<Arc<dyn Storage>> = Vec::new();
-        if let Some(shared) = self.registry().shared_storage() {
-            stores.push(shared);
-        }
-        if let Some(own) =
-            self.registry().placement_storage(PlacementId::from_uuid(row.placement_id)).await?
-        {
-            stores.push(own);
-        }
-        for store in &stores {
-            files += delete_files(&**store, &prefix).await?;
-        }
+        let files =
+            delete_tenant_files(self.registry(), row.id, row.placement_id, &Default::default())
+                .await?;
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {

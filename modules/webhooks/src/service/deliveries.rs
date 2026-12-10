@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     Delivery, WebhookService, delivery_not_found, endpoint_disabled, endpoint_not_found, in_scope,
-    now, visible,
+    now, origin, visible,
 };
 use crate::delivery::{STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SUCCEEDED};
 use crate::entity::{DeliveryRow, EndpointRow};
@@ -27,32 +27,40 @@ pub(crate) const TEST_EVENT: &str = "webhooks.test";
 /// Số lần gửi hỏng tối đa một lời gọi `recover` xếp lại: transaction ghi ngắn; còn nữa thì gọi lại.
 pub(crate) const RECOVER_BATCH: usize = 100;
 
-/// Gửi thử: tối đa ngần này lần mỗi phút cho một endpoint — mỗi lần là một request thật tới địa chỉ của người khác.
+// Các giới hạn dưới đây đếm theo (khách, địa chỉ của endpoint — `scheme://host:port`), không theo endpoint: nhiều
+// endpoint cùng trỏ một địa chỉ không nhân được số lần máy chủ gửi tới đó.
+
+/// Gửi thử: tối đa ngần này lần mỗi phút tới một địa chỉ — mỗi lần là một request thật tới địa chỉ của người khác.
 pub(crate) const TESTS_PER_MINUTE: u32 = 10;
 
-/// Gửi lại hàng loạt: tối đa ngần này lời gọi mỗi giờ cho một endpoint (mỗi lời gọi tối đa [`RECOVER_BATCH`] lần gửi):
+/// Gửi lại một lần gửi bằng tay: tối đa ngần này lần mỗi phút tới một địa chỉ.
+pub(crate) const REDELIVERS_PER_MINUTE: u32 = 60;
+
+/// Gửi lại hàng loạt: tối đa ngần này lời gọi mỗi giờ tới một địa chỉ (mỗi lời gọi tối đa [`RECOVER_BATCH`] lần gửi):
 /// đủ đưa lại 6000 lần gửi mỗi giờ sau một lần sự cố, không đủ để dùng máy chủ dội một địa chỉ.
 pub(crate) const RECOVERS_PER_HOUR: u32 = 60;
 
-/// Đếm một lời gọi `action` cho endpoint `id` (bảng `webhooks_throttle`, chung mọi máy chủ); quá `limit` lần trong
-/// `window` thì 429 kèm `Retry-After`. Gọi ngoài transaction ghi (bộ đếm tự ghi).
+/// Đếm một lời gọi `action` tới địa chỉ `url` (chỉ phần `scheme://host:port`; bảng `webhooks_throttle`, chung mọi máy
+/// chủ); quá `limit` lần trong `window` thì 429 kèm `Retry-After`. Gọi ngoài transaction ghi (bộ đếm tự ghi).
 async fn throttle(
     tenant: &TenantContext,
     action: &'static str,
-    id: Uuid,
+    url: &str,
     limit: u32,
     window: std::time::Duration,
 ) -> Result<(), Error> {
     let throttle = Throttle::new("webhooks", limit, window)?;
+    let address = origin(url);
     if let Outcome::Limited { retry_after } =
-        throttle.hit(tenant, &format!("{action}:{id}")).await?
+        throttle.hit(tenant, &format!("{action}:{address}")).await?
     {
         return Err(Error::too_many_requests(
             "webhooks.rate_limited",
-            "Too many `{action}` calls for webhook `{id}`. Wait {seconds} seconds, then try again.",
+            "Too many `{action}` calls for webhooks sending to `{address}`. Wait {seconds} seconds, then try \
+             again.",
         )
         .with_param("action", action)
-        .with_param("id", id)
+        .with_param("address", address)
         .with_param("seconds", retry_after)
         .with_retry_after(retry_after));
     }
@@ -69,26 +77,27 @@ pub(crate) struct Recovered {
 }
 
 impl WebhookService {
-    /// Người gọi quản lý endpoint `id` (404 khi không). `read_latest`: dẫn tới một lần ghi, không đọc bản sao trễ —
-    /// endpoint vừa tạo gửi thử được ngay.
+    /// Người gọi quản lý endpoint `id` (404 khi không); trả địa chỉ của endpoint (để đếm giới hạn). `read_latest`: dẫn
+    /// tới một lần ghi, không đọc bản sao trễ — endpoint vừa tạo gửi thử được ngay.
     async fn check_manages(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<(), Error> {
+    ) -> Result<String, Error> {
         let read = tenant.db().read_latest();
-        let org: Option<(Option<Uuid>,)> = read
+        let found: Option<(Option<Uuid>, String)> = read
             .find::<EndpointRow>()
             .filter(EndpointRow::ID.eq(id))
-            .select((EndpointRow::ORG_ID,))
+            .select((EndpointRow::ORG_ID, EndpointRow::URL))
             .all()
             .await?
             .into_iter()
             .next();
-        let (org,) = org.ok_or_else(|| endpoint_not_found(id))?;
+        let (org, url) = found.ok_or_else(|| endpoint_not_found(id))?;
         // Quyền theo cây tổ chức: bản đọc thường đủ (cây ít đổi; transaction ghi kiểm lại).
-        visible(&tenant.db().read(), tenant, principal, org, || endpoint_not_found(id)).await
+        visible(&tenant.db().read(), tenant, principal, org, || endpoint_not_found(id)).await?;
+        Ok(url)
     }
 
     /// Một trang lần gửi của endpoint `id`, mới trước (mặc định).
@@ -186,6 +195,36 @@ impl WebhookService {
         id: Uuid,
     ) -> Result<Delivery, Error> {
         principal.require(&WEBHOOKS_MANAGE)?;
+        // Người không quản lý endpoint của lần gửi không làm cạn lượt của người khác: kiểm phạm vi trước khi đếm
+        // (kiểm lại trong transaction). Lần gửi không có thì 404 như ngoài phạm vi.
+        let endpoint_id = tenant
+            .db()
+            .read_latest()
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ID.eq(id))
+            .select((DeliveryRow::ENDPOINT_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .next()
+            .map(|(endpoint,)| endpoint)
+            .ok_or_else(|| delivery_not_found(id))?;
+        // Endpoint ngoài phạm vi: 404 của lần gửi (không lộ endpoint); lỗi khác (database, quyền) giữ nguyên.
+        let url = self.check_manages(tenant, principal, endpoint_id).await.map_err(|error| {
+            if error.code() == "webhooks.endpoint_not_found" {
+                delivery_not_found(id)
+            } else {
+                error
+            }
+        })?;
+        throttle(
+            tenant,
+            "redeliver",
+            &url,
+            REDELIVERS_PER_MINUTE,
+            std::time::Duration::from_secs(60),
+        )
+        .await?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<DeliveryRow>()
@@ -269,8 +308,8 @@ impl WebhookService {
         }
         // Người không quản lý endpoint này không làm cạn lượt của người khác: kiểm phạm vi trước khi đếm (kiểm lại
         // trong transaction).
-        self.check_manages(tenant, principal, id).await?;
-        throttle(tenant, "recover", id, RECOVERS_PER_HOUR, std::time::Duration::from_secs(3600))
+        let url = self.check_manages(tenant, principal, id).await?;
+        throttle(tenant, "recover", &url, RECOVERS_PER_HOUR, std::time::Duration::from_secs(3600))
             .await?;
         let transaction = tenant.db().begin_write().await?;
         let endpoint = transaction
@@ -343,7 +382,7 @@ impl WebhookService {
 
     /// Gửi một event thử `webhooks.test` tới endpoint `id` (chỉ endpoint này), qua đúng đường gửi thật: chữ ký, thử
     /// lại, lịch sử gửi. Thân không mang dữ liệu nào của khách. Endpoint đang tắt thì từ chối. Ghi event
-    /// `webhooks.test_sent` (audit) cùng transaction; tối đa [`TESTS_PER_MINUTE`] lần mỗi phút cho một endpoint.
+    /// `webhooks.test_sent` (audit) cùng transaction; tối đa [`TESTS_PER_MINUTE`] lần mỗi phút tới một địa chỉ.
     pub(crate) async fn send_test(
         &self,
         tenant: &TenantContext,
@@ -351,8 +390,9 @@ impl WebhookService {
         id: Uuid,
     ) -> Result<Delivery, Error> {
         principal.require(&WEBHOOKS_MANAGE)?;
-        self.check_manages(tenant, principal, id).await?;
-        throttle(tenant, "test", id, TESTS_PER_MINUTE, std::time::Duration::from_secs(60)).await?;
+        let url = self.check_manages(tenant, principal, id).await?;
+        throttle(tenant, "test", &url, TESTS_PER_MINUTE, std::time::Duration::from_secs(60))
+            .await?;
         let transaction = tenant.db().begin_write().await?;
         let endpoint = transaction
             .find::<EndpointRow>()

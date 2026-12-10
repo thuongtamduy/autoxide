@@ -117,6 +117,28 @@ async fn header_tuy_bien_toi_ben_nhan_khong_lo_gia_tri() {
         };
         let back = setup.service.update(&setup.tenant, &admin(), id, back, None).await.unwrap();
         assert_eq!(back.header_names, ["x-tenant"]);
+        // Chỉ đổi giá trị header (tên như cũ): event ghi rõ header đã thay, không lộ giá trị.
+        let rotated = EndpointChanges {
+            headers: Some(headers(&[("X-Tenant", "rotated-value")])),
+            ..Default::default()
+        };
+        setup.service.update(&setup.tenant, &admin(), id, rotated, None).await.unwrap();
+        let replaced = count_rows(
+            &setup.database,
+            "SELECT COUNT(*) FROM webhooks_events WHERE name = 'webhooks.endpoint_updated' \
+             AND payload LIKE '%\"headers_replaced\":true%'",
+        )
+        .await;
+        assert_eq!(
+            replaced, 3,
+            "dropped by the move, set again on the way back, then the new value"
+        );
+        let leaked = count_rows(
+            &setup.database,
+            "SELECT COUNT(*) FROM webhooks_events WHERE payload LIKE '%rotated-value%'",
+        )
+        .await;
+        assert_eq!(leaked, 0);
 
         // Bỏ hết header: lần gửi sau không còn.
         let clear = EndpointChanges { headers: Some(BTreeMap::new()), ..Default::default() };
@@ -205,6 +227,33 @@ async fn lich_su_tung_lan_thu() {
     .unwrap();
 }
 
+/// Hai worker cùng thử một lần gửi (job chạy lại khi lần trước còn chạy): mỗi lần thử một số thứ tự riêng (1, 2 — lấy
+/// từ `attempts` sau khi cộng trong cùng câu `UPDATE … RETURNING`), không trùng, không mất dòng lịch sử.
+#[tokio::test]
+async fn hai_worker_cung_thu_so_thu_tu_lan_thu_khong_trung() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let receiver = Receiver::default();
+        let url = receiver.start().await;
+        endpoint_with(&setup, url, BTreeMap::new()).await.unwrap();
+        receiver.answers.lock().unwrap().extend([503, 503]);
+        setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
+        let delivery = deliveries(&setup.database).await.pop().unwrap();
+        let (one, two) =
+            (job(&setup.database, delivery.id, 1), job(&setup.database, delivery.id, 2));
+        let (first, second) = tokio::join!(setup.sender.run(&one), setup.sender.run(&two));
+        assert!(first.is_err() && second.is_err(), "both got 503");
+        let mut numbers: Vec<i32> =
+            attempts(&setup.database).await.iter().map(|row| row.attempt).collect();
+        numbers.sort_unstable();
+        assert_eq!(numbers, [1, 2]);
+        let row = find_delivery(&setup.database, delivery.id).await.unwrap().unwrap();
+        assert_eq!(row.attempts, 2);
+    })
+    .await
+    .unwrap();
+}
+
 /// Khách đặt `webhooks.pause_after_days` = 2: hỏng từ 3 ngày trước đã đủ tạm dừng (mặc định 5 ngày thì chưa).
 #[tokio::test]
 async fn nguong_tam_dung_theo_cai_dat_khach() {
@@ -251,14 +300,17 @@ async fn nguong_tam_dung_theo_cai_dat_khach() {
     .unwrap();
 }
 
-/// Gửi thử: tối đa `TESTS_PER_MINUTE` lần mỗi phút cho một endpoint, rồi 429 kèm `Retry-After`; endpoint khác không bị
-/// ảnh hưởng; mỗi lần gửi thử ghi event audit `webhooks.test_sent`. Người không thấy endpoint không làm cạn lượt.
+/// Gửi thử: tối đa `TESTS_PER_MINUTE` lần mỗi phút tới một địa chỉ, rồi 429 kèm `Retry-After` — cả với endpoint khác
+/// cùng địa chỉ (không lách bằng nhiều endpoint); endpoint ở địa chỉ khác không bị ảnh hưởng; mỗi lần gửi thử ghi event
+/// audit `webhooks.test_sent`. Người không thấy endpoint không làm cạn lượt.
 #[tokio::test]
-async fn gioi_han_tan_suat_gui_thu_theo_endpoint() {
+async fn gioi_han_tan_suat_gui_thu_theo_dia_chi() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
-        let new = || endpoint_with(&setup, "https://example.com/h".to_owned(), BTreeMap::new());
-        let (first, second) = (new().await.unwrap().endpoint.id, new().await.unwrap().endpoint.id);
+        let new = |url: &str| endpoint_with(&setup, url.to_owned(), BTreeMap::new());
+        let first = new("https://example.com/h").await.unwrap().endpoint.id;
+        let same_address = new("https://example.com/other").await.unwrap().endpoint.id;
+        let elsewhere = new("https://example.org/h").await.unwrap().endpoint.id;
         let stranger = Uuid::now_v7();
         let missing = setup.service.send_test(&setup.tenant, &admin(), stranger).await.unwrap_err();
         assert_eq!(missing.code(), "webhooks.endpoint_not_found");
@@ -268,7 +320,10 @@ async fn gioi_han_tan_suat_gui_thu_theo_endpoint() {
         let limited = setup.service.send_test(&setup.tenant, &admin(), first).await.unwrap_err();
         assert_eq!(limited.code(), "webhooks.rate_limited");
         assert!(limited.retry_after().is_some_and(|seconds| (1..=60).contains(&seconds)));
-        setup.service.send_test(&setup.tenant, &admin(), second).await.unwrap();
+        let limited =
+            setup.service.send_test(&setup.tenant, &admin(), same_address).await.unwrap_err();
+        assert_eq!(limited.code(), "webhooks.rate_limited");
+        setup.service.send_test(&setup.tenant, &admin(), elsewhere).await.unwrap();
         let audited = count_rows(
             &setup.database,
             "SELECT COUNT(*) FROM webhooks_events WHERE name = 'webhooks.test_sent'",
@@ -280,7 +335,34 @@ async fn gioi_han_tan_suat_gui_thu_theo_endpoint() {
     .unwrap();
 }
 
-/// Gửi lại hàng loạt: tối đa 60 lời gọi mỗi giờ cho một endpoint.
+/// Gửi lại một lần gửi bằng tay: tối đa `REDELIVERS_PER_MINUTE` lời gọi mỗi phút tới một địa chỉ, rồi 429.
+#[tokio::test]
+async fn gioi_han_tan_suat_gui_lai_mot_lan_gui() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let id = endpoint_with(&setup, "https://example.com/h".to_owned(), BTreeMap::new())
+            .await
+            .unwrap()
+            .endpoint
+            .id;
+        let delivery = setup.service.send_test(&setup.tenant, &admin(), id).await.unwrap().id;
+        let missing =
+            setup.service.redeliver(&setup.tenant, &admin(), Uuid::now_v7()).await.unwrap_err();
+        assert_eq!(missing.code(), "webhooks.delivery_not_found");
+        for _ in 0..crate::service::REDELIVERS_PER_MINUTE {
+            // Lần gửi còn đang chờ: 409, nhưng lời gọi vẫn được đếm.
+            let refused =
+                setup.service.redeliver(&setup.tenant, &admin(), delivery).await.unwrap_err();
+            assert_eq!(refused.code(), "webhooks.delivery_in_progress");
+        }
+        let limited = setup.service.redeliver(&setup.tenant, &admin(), delivery).await.unwrap_err();
+        assert_eq!(limited.code(), "webhooks.rate_limited");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gửi lại hàng loạt: tối đa 60 lời gọi mỗi giờ tới một địa chỉ.
 #[tokio::test]
 async fn gioi_han_tan_suat_gui_lai_hang_loat() {
     TestDatabase::run(async |test| {

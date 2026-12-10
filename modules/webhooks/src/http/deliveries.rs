@@ -236,7 +236,8 @@ async fn list_all_deliveries(
 ///
 /// Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
 /// again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-/// retrying as usual. Recorded in the audit log.
+/// retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
+/// address (`scheme://host:port`).
 #[endpoint(
     post,
     path = "/deliveries/{id}/redeliver",
@@ -249,6 +250,7 @@ async fn list_all_deliveries(
         (status = 403, description = "Missing permission `webhooks.manage` at the endpoint's unit, code `permission_denied`; or the unit is not active, code `org_frozen`.", body = Problem),
         (status = 404, description = "No delivery to an endpoint you manage has this id; code `webhooks.delivery_not_found`.", body = Problem),
         (status = 409, description = "The delivery is still being sent or retried; code `webhooks.delivery_in_progress`.", body = Problem),
+        (status = 429, description = "More than 60 calls in a minute for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
     )
 )]
 async fn redeliver(
@@ -322,7 +324,7 @@ async fn list_attempts(
 /// Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
 /// `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
 /// Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
-/// for one endpoint.
+/// for the endpoints sending to one address (`scheme://host:port`).
 #[endpoint(
     post,
     path = "/{id}/recover",
@@ -337,7 +339,7 @@ async fn list_attempts(
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
         (status = 409, description = "The endpoint is turned off; code `webhooks.endpoint_disabled`.", body = Problem),
         (status = 422, description = "`since` is missing, invalid or in the future; see `errors`.", body = Problem),
-        (status = 429, description = "More than 60 calls in an hour for this endpoint; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
+        (status = 429, description = "More than 60 calls in an hour for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
     )
 )]
 async fn recover_deliveries(
@@ -356,7 +358,8 @@ async fn recover_deliveries(
 /// Requires `webhooks.manage` at the endpoint's unit. Sends an event of type `webhooks.test` to this endpoint only,
 /// signed and retried like any other, whatever events it subscribes to; its payload carries no data
 /// (`endpoint_id`, `message`). Follow it with `GET /api/v1/webhooks/deliveries/{id}`. Recorded in the audit log
-/// (`webhooks.test_sent`). At most 10 tests per minute for one endpoint.
+/// (`webhooks.test_sent`). At most 10 tests per minute for the endpoints sending to one address
+/// (`scheme://host:port`).
 #[endpoint(
     post,
     path = "/{id}/test",
@@ -369,7 +372,7 @@ async fn recover_deliveries(
         (status = 403, description = "Missing permission `webhooks.manage` at the endpoint's unit, code `permission_denied`; or the unit is not active, code `org_frozen`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
         (status = 409, description = "The endpoint is turned off; code `webhooks.endpoint_disabled`.", body = Problem),
-        (status = 429, description = "More than 10 tests in a minute for this endpoint; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
+        (status = 429, description = "More than 10 tests in a minute for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
     )
 )]
 async fn send_test_event(

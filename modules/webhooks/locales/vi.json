@@ -41,5 +41,5 @@
   "webhooks.endpoint_not_found": "Không có webhook `{id}`.",
   "webhooks.event_not_found": "Không có event tên `{name}`; xem `GET /api/v1/webhooks/events`.",
   "webhooks.owner_outside_tenant": "Webhook của một nút do một người của khách này chịu trách nhiệm, mà bạn vào từ khách khác. Hãy nhờ một người của khách này quản lý webhook ở nút đó tạo hay sửa nó, hoặc dùng webhook cho cả khách.",
-  "webhooks.rate_limited": "Quá nhiều lời gọi `{action}` cho webhook `{id}`. Đợi {seconds} giây rồi thử lại."
+  "webhooks.rate_limited": "Quá nhiều lời gọi `{action}` cho các webhook gửi tới `{address}`. Đợi {seconds} giây rồi thử lại."
 }

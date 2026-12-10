@@ -385,7 +385,10 @@ export type AuditEntryResponse = {
    * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
    */
   before?: unknown;
-  /** Other facts about the change. */
+  /**
+   * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+   * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+   */
   details?: unknown;
   /** Id of the event that recorded the change; ids sort by time. */
   id: string;
@@ -1414,7 +1417,10 @@ export type Data_AuditEntryResponse = {
      * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
      */
     before?: unknown;
-    /** Other facts about the change. */
+    /**
+     * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+     * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+     */
     details?: unknown;
     /** Id of the event that recorded the change; ids sort by time. */
     id: string;
@@ -3236,7 +3242,8 @@ export type Data_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -6077,7 +6084,10 @@ export type Page_AuditEntryResponse = {
      * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
      */
     before?: unknown;
-    /** Other facts about the change. */
+    /**
+     * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+     * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+     */
     details?: unknown;
     /** Id of the event that recorded the change; ids sort by time. */
     id: string;
@@ -7740,7 +7750,8 @@ export type Page_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -9548,7 +9559,8 @@ export type Tenant = {
   slug: string;
   /**
    * `provisioning`, `active`, `suspended` (every request is refused with
-   * `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+   * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+   * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
    * request answers `404 tenant_not_found`).
    */
   status: string;

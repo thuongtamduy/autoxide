@@ -1122,7 +1122,7 @@
             "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
           },
           "details": {
-            "description": "Other facts about the change."
+            "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
           },
           "id": {
             "description": "Id of the event that recorded the change; ids sort by time.",
@@ -3770,7 +3770,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -9043,7 +9043,7 @@
                 "x-autoxide-untrusted": true
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -17216,7 +17216,7 @@
                   "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
                 },
                 "details": {
-                  "description": "Other facts about the change."
+                  "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
                 },
                 "id": {
                   "description": "Id of the event that recorded the change; ids sort by time.",
@@ -22621,7 +22621,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "status": {
-                  "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                  "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                   "example": "active",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -27522,7 +27522,7 @@
             "x-autoxide-untrusted": true
           },
           "status": {
-            "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+            "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
             "example": "active",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -60198,7 +60198,7 @@
             }
           },
           {
-            "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance` or\n`moving`.",
+            "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`,\n`abandoned`, `merged` or `deleted`.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -75867,7 +75867,7 @@
     },
     "/api/v1/webhooks/deliveries/{id}/redeliver": {
       "post": {
-        "description": "Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it\nagain with the same body and `webhook-id` (receivers can drop it if they already handled it),\nretrying as usual. Recorded in the audit log.",
+        "description": "Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it\nagain with the same body and `webhook-id` (receivers can drop it if they already handled it),\nretrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one\naddress (`scheme://host:port`).",
         "operationId": "webhooks_redeliver_webhook",
         "parameters": [
           {
@@ -75958,7 +75958,25 @@
             "description": "The delivery is still being sent or retried; code `webhooks.delivery_in_progress`."
           },
           "429": {
-            "$ref": "#/components/responses/TooManyRequests"
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "More than 60 calls in a minute for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -76705,7 +76723,7 @@
     },
     "/api/v1/webhooks/{id}/recover": {
       "post": {
-        "description": "Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since\n`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.\nTurn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour\nfor one endpoint.",
+        "description": "Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since\n`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.\nTurn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour\nfor the endpoints sending to one address (`scheme://host:port`).",
         "operationId": "webhooks_recover_webhook_deliveries",
         "parameters": [
           {
@@ -76823,7 +76841,7 @@
                 }
               }
             },
-            "description": "More than 60 calls in an hour for this endpoint; code `webhooks.rate_limited`, wait `Retry-After` seconds.",
+            "description": "More than 60 calls in an hour for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -76992,7 +77010,7 @@
     },
     "/api/v1/webhooks/{id}/test": {
       "post": {
-        "description": "Requires `webhooks.manage` at the endpoint's unit. Sends an event of type `webhooks.test` to this endpoint only,\nsigned and retried like any other, whatever events it subscribes to; its payload carries no data\n(`endpoint_id`, `message`). Follow it with `GET /api/v1/webhooks/deliveries/{id}`. Recorded in the audit log\n(`webhooks.test_sent`). At most 10 tests per minute for one endpoint.",
+        "description": "Requires `webhooks.manage` at the endpoint's unit. Sends an event of type `webhooks.test` to this endpoint only,\nsigned and retried like any other, whatever events it subscribes to; its payload carries no data\n(`endpoint_id`, `message`). Follow it with `GET /api/v1/webhooks/deliveries/{id}`. Recorded in the audit log\n(`webhooks.test_sent`). At most 10 tests per minute for the endpoints sending to one address\n(`scheme://host:port`).",
         "operationId": "webhooks_send_webhook_test",
         "parameters": [
           {
@@ -77090,7 +77108,7 @@
                 }
               }
             },
-            "description": "More than 10 tests in a minute for this endpoint; code `webhooks.rate_limited`, wait `Retry-After` seconds.",
+            "description": "More than 10 tests in a minute for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

@@ -239,10 +239,11 @@ async fn sua_moc_neo_hay_dong_quanh_no_deu_bi_bao() {
     .unwrap();
 }
 
-/// Dòng xoá tài khoản không bị xoá khi còn dòng đã bỏ dữ liệu cùng tài khoản sau nó chưa tới hạn (kiểm chuỗi cần nó);
-/// tới hạn cả hai thì xoá cùng một lô, kể cả khi lô nhỏ hơn.
+/// Dòng xoá tài khoản bị dọn theo hạn như mọi dòng (không chờ, không kéo dài lô vì dòng đã bỏ dữ liệu sau nó, dù xa bao
+/// nhiêu): bằng chứng đã ký của nó ở `audit_forgotten` còn lại, nên dòng đã bỏ dữ liệu sau nó vẫn kiểm được, và event tới
+/// rất muộn về tài khoản đó (sau khi dòng xoá đã bị dọn) vẫn được ghi như đã bỏ dữ liệu.
 #[tokio::test]
-async fn giu_dong_xoa_tai_khoan_cho_dong_da_bo_du_lieu_sau_no() {
+async fn don_dong_xoa_tai_khoan_van_giu_bang_chung_da_xoa() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let recorder = recorder(&database);
@@ -261,19 +262,90 @@ async fn giu_dong_xoa_tai_khoan_cho_dong_da_bo_du_lieu_sau_no() {
         recorder.handle(&late).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
 
-        assert_eq!(
-            run(&database, cutoff, BATCH).await.unwrap(),
-            1,
-            "dừng trước dòng xoá tài khoản"
-        );
-        assert_eq!(sequences(&database).await, [2, 3]);
+        assert_eq!(run(&database, cutoff, 1).await.unwrap(), 2, "the deletion entry goes too");
+        assert_eq!(sequences(&database).await, [3]);
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
 
-        assert_eq!(
-            run(&database, later(), 1).await.unwrap(),
-            2,
-            "lô kéo dài qua dòng đã bỏ dữ liệu"
-        );
+        // Rất muộn, sau khi dòng xoá đã bị dọn: vẫn ghi như đã bỏ dữ liệu.
+        let later_still =
+            happened(&database, "auth.user_updated", &user, json!({"after": {"name": "Ada 3"}}));
+        recorder.handle(&later_still).await.unwrap();
+        let rows = all_tenants(&database).read().find::<AuditEntry>().all().await.unwrap();
+        assert!(rows.iter().all(|row| row.after.is_none()), "{rows:?}");
+        assert_eq!(verdict(&database).await, Verdict::Intact(4));
+
+        assert_eq!(run(&database, later(), BATCH).await.unwrap(), 2);
+        assert!(sequences(&database).await.is_empty());
+        assert_eq!(verdict(&database).await, Verdict::Intact(4));
+    })
+    .await
+    .unwrap();
+}
+
+/// Bằng chứng đã xoá ký sai (kẻ chỉ ghi được database tự thêm, hay sửa subject) không làm bằng chứng: bỏ dữ liệu một
+/// dòng rồi thêm bằng chứng giả cho subject của nó — kiểm chuỗi vẫn báo đúng dòng, bước dọn không xoá.
+#[tokio::test]
+async fn bang_chung_da_xoa_gia_khong_hop_thuc_hoa_dong_bi_sua() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 3).await;
+        let rows = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .order_asc(AuditEntry::SEQUENCE)
+            .all()
+            .await
+            .unwrap();
+        let subject = rows[1].subject.clone().unwrap();
+        sql(
+            &database,
+            "UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE sequence = 2",
+        )
+        .await;
+        let key = rows[1].chain_key_id.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.insert(crate::entity::ForgottenSubject {
+            tenant_id: TenantKey::new(DEFAULT_TENANT),
+            subject,
+            key_id: key,
+            mac: "0".repeat(64),
+            created_at: Timestamp::now(),
+        })
+        .exec()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(matches!(verdict(&database).await, Verdict::Broken { sequence: 2, .. }));
+        assert!(run(&database, later(), BATCH).await.is_err());
+        assert_eq!(sequences(&database).await, [1, 2, 3]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khoá chuỗi bị xoay giữa hai lô dọn (đầu chuỗi ký bằng khoá job chưa nạp): job nạp lại khoá rồi dọn tiếp, không báo
+/// `UnknownKey`.
+#[tokio::test]
+async fn xoay_khoa_giua_hai_lo_don_thi_nap_lai_khoa() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        let tenant = tenant(&database);
+        let keys = keys(&database).for_tenant(&tenant);
+        // Khoá job đã nạp trước khi khoá bị xoay.
+        let (key, known) =
+            (chain::active_key(&keys).await.unwrap(), chain::keys_of(&keys).await.unwrap());
+        crate::chain::tests::tenant_keys(&database)
+            .rotate(
+                crate::chain::KEY_PURPOSE,
+                autoxide_kernel::unstable::security::KeyKind::Chain,
+                Some(2),
+            )
+            .await
+            .unwrap();
+        record(&database, 1).await;
+        let cutoff = now_cutoff().await;
+        assert_eq!(prune_from(&tenant, &keys, key, known, cutoff, 1).await.unwrap(), 3);
         assert!(sequences(&database).await.is_empty());
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
     })

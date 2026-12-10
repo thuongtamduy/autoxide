@@ -28,6 +28,9 @@ async fn app(test: &TestDatabase) -> TestApp {
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+        // Máy nhận webhook của bài tách / gộp chạy trên 127.0.0.1, giao thức http.
+        .setting("AUTOXIDE_WEBHOOKS_ALLOW_HTTP", "true")
+        .setting("AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS", "true")
         .tenant("a")
         .placement("spare")
         .user("platform", 1, &["kernel.tenants.relocate", "kernel.tenants.read"])
@@ -490,6 +493,27 @@ async fn split_and_merge_with_every_module() {
         // Mọi bảng mang đơn vị của mọi module đọc được, không dòng nào bị báo là ngoài cây.
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");
+        // Endpoint webhook của cả khách `a`, có header tuỳ biến (giá trị niêm phong bằng khoá của khách).
+        let receiver = autoxide_testkit::FakeProviderServer::start().await.unwrap();
+        receiver.reply("POST", "/hook", 200, json!({}));
+        let body = json!({
+            "url": format!("{}/hook", receiver.url()),
+            "events": ["webhooks.endpoint_created"],
+            "headers": {"X-Api-Key": "receiver-key"},
+        });
+        let answer = app
+            .post("/api/v1/webhooks")
+            .token("owner")
+            .header("autoxide-tenant", "a")
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), 201, "{}", answer.text());
+        let hook = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+        settle(&app).await;
+        receiver.take_requests();
+
         let before = dump(&main, a.id()).await;
         let audit_before = count(&main, "audit_entry", ("tenant_id", root)).await;
         assert_eq!(count(&main, SETTINGS, ("tenant_id", root)).await, 3);
@@ -547,6 +571,9 @@ async fn split_and_merge_with_every_module() {
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");
         checks_pass(&app).await;
+        // Endpoint webhook là cấu hình của khách nguồn: ở lại, không sang khách mới (không có bản niêm phong sai khoá).
+        assert_eq!(count(&spare, "webhooks_endpoint", ("tenant_id", north)).await, 0);
+        assert_eq!(count(&main, "webhooks_endpoint", ("tenant_id", root)).await, 1);
         // Audit về nhánh được ghi lại ở khách mới; nguồn giữ nguyên mọi dòng cũ. Chuỗi niêm phong của audit kiểm được
         // ở cả hai database (`checks_pass` ở trên).
         assert!(count(&spare, "audit_entry", ("tenant_id", north)).await > 0);
@@ -636,6 +663,19 @@ async fn split_and_merge_with_every_module() {
         }
         assert!(missing.is_empty() && extra.is_empty(), "missing: {missing:#?}\nextra: {extra:#?}");
         checks_pass(&app).await;
+        // Header tuỳ biến của endpoint còn mở được sau tách và gộp: lần gửi thử tới máy nhận mang đúng giá trị.
+        let answer = app
+            .post(&format!("/api/v1/webhooks/{hook}/test"))
+            .token("owner")
+            .header("autoxide-tenant", "a")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), 202, "{}", answer.text());
+        settle(&app).await;
+        let sent = receiver.take_requests();
+        assert!(!sent.is_empty(), "the test event reached the receiver");
+        assert!(sent.iter().all(|request| request.header("x-api-key") == Some("receiver-key")));
         let status = app
             .get(&format!("/api/v1/kernel/relocations/{}", started.id))
             .token("platform")

@@ -139,6 +139,8 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
 
 mod list;
 mod placement_list;
+#[cfg(test)]
+mod provision_tests;
 mod rest;
 pub(crate) mod view;
 pub(crate) use rest::{routes, tools};
@@ -235,6 +237,8 @@ pub struct TenantAdmin {
     setup: Option<super::moves::MoveSetup>,
     /// Tenant keys: erasing a tenant destroys its key; `None` when not attached.
     data_keys: Option<crate::security::keys::DataKeys>,
+    /// How often a running provisioning renews its stamp ([`PROVISION_RENEW`]; shorter in tests).
+    provision_renew: std::time::Duration,
 }
 
 impl std::fmt::Debug for TenantAdmin {
@@ -250,6 +254,20 @@ fn now() -> Timestamp {
 /// How long a provisioning stamp (`updated_at` of a `provisioning` tenant) keeps an erasure away: longer than any
 /// seeding; a provisioning that stopped can be erased once it has passed.
 pub(crate) const PROVISION_LEASE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// How often a provisioning renews its stamp while seeding: well under [`PROVISION_LEASE`], so a live provisioning
+/// never looks stopped however long its seeding takes.
+const PROVISION_RENEW: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// What renewing a provisioning lease found.
+enum Renewed {
+    /// Still provisioning: stamped again.
+    Held,
+    /// Provisioned meanwhile (another provisioning finished).
+    Active,
+    /// Set aside or otherwise no longer provisioning: the refusal.
+    Refused(Error),
+}
 
 pub(super) fn is_slug(slug: &str) -> bool {
     (1..=63).contains(&slug.len())
@@ -267,7 +285,14 @@ impl TenantAdmin {
             entitlements: Default::default(),
             setup: None,
             data_keys: None,
+            provision_renew: PROVISION_RENEW,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_provision_renew(mut self, every: std::time::Duration) -> Self {
+        self.provision_renew = every;
+        self
     }
 
     /// Tenant keys: erasing a tenant destroys its key (crypto-shredding).
@@ -349,7 +374,8 @@ impl TenantAdmin {
         if held == 0 {
             let now = self.latest(row.id).await?;
             if now.status == TenantStatus::Provisioning.as_str() {
-                // Một lượt dựng khác vừa đóng dấu: hai lượt không chạy chồng.
+                // Một lượt dựng khác vừa đóng dấu cùng lúc: lượt này không bắt đầu (lượt bắt đầu sau lúc đó vẫn có thể
+                // chạy chồng — gieo chạy lại an toàn).
                 return Err(errors::tenant_status_locked(
                     &now.status,
                     TenantStatus::Active.as_str(),
@@ -359,6 +385,60 @@ impl TenantAdmin {
             return Err(Error::internal("tenant provisioned meanwhile"));
         }
         Ok(TenantRow { updated_at: at, ..row.clone() })
+    }
+
+    /// Runs `work` while renewing the provisioning stamp of tenant `id` every `provision_renew`: an erasure waits for
+    /// a live provisioning however long it takes. A renewal that finds the tenant set aside (to be erased) stops
+    /// `work` and returns the refusal of [`Self::provisioned`]; one that fails for another reason (database busy) is
+    /// retried at the next tick — the lease lasts several ticks.
+    //
+    // `select!` chạy song song cả hai: `work` vẫn được chạy tiếp trong lúc lần làm mới chờ kết nối ghi (SQLite chỉ có
+    // một kết nối ghi — dừng `work` lúc nó đang giữ transaction thì lần làm mới chờ mãi). `work` xong thì trả kết quả;
+    // lần làm mới thấy khách bị bỏ dở thì bỏ (drop) `work` — huỷ nó, transaction đang mở của nó tự rollback.
+    async fn renewing<T>(
+        &self,
+        id: Uuid,
+        work: impl Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let renew = async {
+            loop {
+                tokio::time::sleep(self.provision_renew).await;
+                match self.renew_provisioning(id).await {
+                    Ok(Renewed::Held) => {}
+                    // Lượt dựng khác vừa xong: không còn gì để giữ; chờ `work` xong (gieo chạy lại an toàn).
+                    Ok(Renewed::Active) => std::future::pending::<()>().await,
+                    Ok(Renewed::Refused(error)) => return Err::<T, Error>(error),
+                    Err(error) => {
+                        tracing::warn!(tenant_id = %id, code = error.code(), "renewing a provisioning lease failed; retrying");
+                    }
+                }
+            }
+        };
+        tokio::select! {
+            done = work => done,
+            failed = renew => failed,
+        }
+    }
+
+    /// Stamps `updated_at` of tenant `id` again while it is still `provisioning` (whoever stamped it last: a `PATCH`
+    /// of its name, or another provisioning of it, does not stop this one — seeding is safe to run again).
+    async fn renew_provisioning(&self, id: Uuid) -> Result<Renewed, Error> {
+        let tx = plane(self.control()).begin_write().await?;
+        let held = tx
+            .update::<TenantRow>()
+            .set(TenantRow::UPDATED_AT, now())
+            .filter(TenantRow::ID.eq(id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
+            .exec()
+            .await?;
+        tx.commit().await?;
+        if held > 0 {
+            return Ok(Renewed::Held);
+        }
+        Ok(match self.provisioned(self.latest(id).await?).await {
+            Ok(_) => Renewed::Active,
+            Err(refused) => Renewed::Refused(refused),
+        })
     }
 
     /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
@@ -497,13 +577,19 @@ impl TenantAdmin {
         // Khách đã dựng xong (`active`) thì gieo lại được (seed chạy lại an toàn), như trước.
         let before = self.latest(id).await?;
         self.provisioned(before.clone()).await?;
-        // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`) — xoá hẳn không bỏ dở khách vừa được đóng dấu
-        // (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
-        if before.status == TenantStatus::Provisioning.as_str() {
+        // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`, làm mới định kỳ trong lúc gieo) — xoá hẳn không bỏ
+        // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
+        let provisioning = before.status == TenantStatus::Provisioning.as_str();
+        if provisioning {
             self.hold_provisioning(&before).await?;
         }
         let context = self.registry.tenant(tenant_id).await?;
-        self.seeds.seed_tenant(&self.registry, &context, |_, error| error).await?;
+        let seeding = self.seeds.seed_tenant(&self.registry, &context, |_, error| error);
+        if provisioning {
+            self.renewing(id, seeding).await?;
+        } else {
+            seeding.await?;
+        }
         let row = self.latest(id).await?;
         let row = match self.provisioned(row.clone()).await? {
             Some(done) => return Ok(done),
