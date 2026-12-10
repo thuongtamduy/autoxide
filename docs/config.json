@@ -803,7 +803,7 @@
     },
     {
       "default": null,
-      "description": "Address at which the internet reaches this API, without a trailing slash, e.g. `https://api.example.com`. Needed for absolute links back to the API, such as the one-click unsubscribe link in newsletters; features that need it say so when it is unset.",
+      "description": "Address at which the internet reaches this API, without a trailing slash, e.g. `https://api.example.com`. Needed for absolute links back to the API, such as the one-click unsubscribe link in mails; features that need it say so when it is unset.",
       "name": "AUTOXIDE_HTTP_PUBLIC_URL",
       "old_names": [],
       "required": false,
@@ -1208,7 +1208,7 @@
     },
     {
       "default": "16777216",
-      "description": "Largest response body, in bytes, read from an outside provider (AI, payment, shipping, SMS, e-invoice). A larger answer is dropped and the call fails as if the provider were unreachable, so a broken or hostile provider cannot fill the server's memory. Raise it only if a provider legitimately answers more (for example large embedding batches).",
+      "description": "Largest response body, in bytes, read from an outside provider (SMS gateway, partner API of a module). A larger answer is dropped and the call fails as if the provider were unreachable, so a broken or hostile provider cannot fill the server's memory. Raise it only if a provider legitimately answers more (for example large embedding batches).",
       "name": "AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES",
       "old_names": [],
       "required": false,
