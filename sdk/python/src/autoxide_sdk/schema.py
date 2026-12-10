@@ -518,7 +518,7 @@ class AuditEntryResponse(TypedDict):
     #: Unit of the organization tree the record belonged to when it changed (the tenant's root unit
     #: for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
     #: unit and the units below it.
-    org_id: NotRequired[str | None]
+    org_id: str
 
     #: When the audit log recorded it (shortly after).
     recorded_at: str
@@ -4964,10 +4964,6 @@ Page_PurposeResponse: TypeAlias = 'Page[PurposeResponse]'
 
 
 # One page of a list.
-Page_RecordEvent: TypeAlias = 'Page[RecordEvent]'
-
-
-# One page of a list.
 Page_RecordType: TypeAlias = 'Page[RecordType]'
 
 
@@ -5588,25 +5584,6 @@ class ReauthResponse(TypedDict):
     #: email, turning on two-step sign-in, adding a passkey, deleting your account). Used once.
     #: `null` with `email_link`: the token is in the mail.
     reauth_token: NotRequired[str | None]
-
-
-class RecordEvent(TypedDict):
-    """An event recorded about a record."""
-
-    actor_id: NotRequired[str | None]
-
-    actor_name: NotRequired[str | None]
-
-    at: str
-
-    id: str
-
-    #: Name of the event, e.g. `notes.note_created`.
-    name: str
-
-    #: What happened, in the language of `Accept-Language`, when the event has a readable
-    #: sentence.
-    text: NotRequired[str | None]
 
 
 class RecordRequestBody(TypedDict):
@@ -7728,12 +7705,17 @@ class VerificationResponse(TypedDict):
     #: none is configured or none was written yet.
     checkpoint_sequence: NotRequired[int | None]
 
-    #: Entries found intact, from the first: all of them when `intact`, those before
+    #: Entries found intact, from the first one kept: all of them when `intact`, those before
     #: `broken_sequence` when `broken`.
     entries: int
 
     #: Why it is `broken`, in English, e.g. `its data was changed`.
     reason: NotRequired[str | None]
+
+    #: Position of the last entry removed by the retention period
+    #: (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+    #: was removed.
+    removed_before: NotRequired[int | None]
 
     #: `intact` (nothing was changed, removed or inserted) or `broken`.
     status: str

@@ -45,6 +45,10 @@ fn create_tables(plan: &mut Plan) {
             .column(schema::big_integer_null("v2_from"))
             .column(schema::uuid_null("key_id"))
             .column(schema::string_len_null("mac", 64))
+            // Mốc neo của đoạn đầu chuỗi đã xoá theo thời hạn lưu: số thứ tự và mã băm của dòng cuối đã xoá (trống: chưa
+            // xoá dòng nào). Nằm trong chữ ký đầu chuỗi; kiểm chuỗi bắt đầu từ đây.
+            .column(schema::big_integer_null("pruned_to"))
+            .column(schema::string_len_null("pruned_hash", 64))
             .primary_key(["tenant_id", "name"]),
     );
     plan.create_table(
@@ -69,7 +73,8 @@ fn create_tables(plan: &mut Plan) {
             .column(schema::string_len_null("payload_hash", 64))
             .column(schema::string_len_null("chain_hash", 64))
             .column(schema::uuid_null("chain_key_id"))
-            .column(schema::uuid_null("org_id")),
+            // Nút của bản ghi lúc ghi event (không thuộc nút nào: nút gốc của khách) — mọi đường ghi đều có.
+            .column(schema::uuid("org_id")),
     );
     plan.create_index(
         Index::new("audit_entry_action_idx").on("audit_entry", ["tenant_id", "action", "id"]),

@@ -44,10 +44,10 @@ use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::Problem;
 use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 
-/// Reading the technical desk: the request log, events by record.
+/// Reading the technical desk: the request log.
 pub const DEVTOOLS_READ: Permission = Permission::new(
     "kernel.devtools.read",
-    "See the developer tools of the tenant: the log of API and MCP calls, the events of a record.",
+    "See the developer tools of the tenant: the log of API and MCP calls.",
 );
 
 /// Actions on the technical desk: resending a webhook delivery, rerunning a failed job.

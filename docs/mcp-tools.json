@@ -726,10 +726,7 @@
               "org_id": {
                 "description": "Unit of the organization tree the record belonged to when it changed (the tenant's root unit\nfor records that belong to no unit). `audit.read` granted at a unit shows the entries of that\nunit and the units below it.",
                 "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
@@ -750,6 +747,7 @@
               "module",
               "action",
               "actor_kind",
+              "org_id",
               "occurred_at",
               "recorded_at"
             ],
@@ -942,10 +940,7 @@
               "org_id": {
                 "description": "Unit of the organization tree the record belonged to when it changed (the tenant's root unit\nfor records that belong to no unit). `audit.read` granted at a unit shows the entries of that\nunit and the units below it.",
                 "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
@@ -966,6 +961,7 @@
               "module",
               "action",
               "actor_kind",
+              "org_id",
               "occurred_at",
               "recorded_at"
             ],
@@ -1083,7 +1079,7 @@
                 ]
               },
               "entries": {
-                "description": "Entries found intact, from the first: all of them when `intact`, those before\n`broken_sequence` when `broken`.",
+                "description": "Entries found intact, from the first one kept: all of them when `intact`, those before\n`broken_sequence` when `broken`.",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -1092,6 +1088,14 @@
                 "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "removed_before": {
+                "description": "Position of the last entry removed by the retention period\n(`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry\nwas removed.",
+                "format": "int64",
+                "type": [
+                  "integer",
                   "null"
                 ]
               },

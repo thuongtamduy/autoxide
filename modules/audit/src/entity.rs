@@ -19,14 +19,14 @@ pub(crate) struct AuditEntry {
     pub actor_kind: Option<String>,
     pub subject: Option<String>,
     /// Nút tổ chức của bản ghi event nói tới (`org_id` của payload; không có: nút gốc của khách). "Hoạt động gần đây"
-    /// lọc theo cột này bằng quy tắc phạm vi của permission đọc. Trống thì chỉ người có quyền toàn khách thấy dòng.
-    pub org_id: Option<Uuid>,
+    /// và `audit.read` lọc theo cột này bằng quy tắc phạm vi của permission đọc.
+    pub org_id: Uuid,
     pub before: Option<String>,
     pub after: Option<String>,
     pub details: Option<String>,
     pub occurred_at: Timestamp,
     pub recorded_at: Timestamp,
-    /// Vị trí trong chuỗi băm. Có ở mọi dòng sau migration `m0004`.
+    /// Vị trí trong chuỗi băm (1, 2, 3…): bộ ghi điền khi nối dòng vào chuỗi.
     pub sequence: Option<i64>,
     pub payload_hash: Option<String>,
     pub chain_hash: Option<String>,
@@ -75,6 +75,10 @@ pub(crate) struct ChainHead {
     pub v2_from: Option<i64>,
     /// Khoá đã ký đầu chuỗi.
     pub key_id: Option<Uuid>,
-    /// Chữ ký của đầu chuỗi: khách, số thứ tự, mã băm, điểm chuyển.
+    /// Chữ ký của đầu chuỗi: khách, số thứ tự, mã băm, điểm chuyển, mốc neo của đoạn đã xoá.
     pub mac: Option<String>,
+    /// Số thứ tự của dòng cuối đã xoá theo thời hạn lưu (`crate::retention`); trống: chưa xoá dòng nào.
+    pub pruned_to: Option<i64>,
+    /// Mã băm chuỗi (`chain_hash`) của dòng đó: dòng kế tiếp nối sau mã này.
+    pub pruned_hash: Option<String>,
 }

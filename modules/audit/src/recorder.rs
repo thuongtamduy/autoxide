@@ -42,12 +42,10 @@ impl EventHandler for Recorder {
             subject: event.subject.clone(),
             // Bản ghi không thuộc nút nào (hay event cấp khách) thuộc nút gốc — cách module đọc bản ghi coi `org_id`
             // trống. Nút gốc có id bằng id khách.
-            org_id: Some(
-                event
-                    .org_id()
-                    .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(event.tenant.id()))
-                    .as_uuid(),
-            ),
+            org_id: event
+                .org_id()
+                .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(event.tenant.id()))
+                .as_uuid(),
             before,
             after,
             details,

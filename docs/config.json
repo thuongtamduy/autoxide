@@ -55,6 +55,15 @@
       "tier": "advanced"
     },
     {
+      "default": "12",
+      "description": "Months an audit log entry is kept before a daily job removes it (12 to 1200; a month counts as 31 days). At least 12: Vietnam's Decree 333/2026/ND-CP (Article 16(6)(c), Article 20(3)) requires keeping system logs for 12 months; set more when another law asks for longer. Removing old entries keeps the rest of the hash chain verifiable.",
+      "name": "AUTOXIDE_AUDIT_RETENTION_MONTHS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "900",
       "description": "How long an access token stays valid, in seconds (60 to 86400). Short is safer: a stolen token works only until it expires.",
       "name": "AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS",
