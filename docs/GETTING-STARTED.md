@@ -1,7 +1,8 @@
 # Getting started
 
-Three ways to try Autoxide, from least to most work. All three give you the same server: the REST API,
-the OpenAPI document, the MCP endpoint for AI agents, and an administrator account.
+Four ways to start with Autoxide, from least to most work. The first three give you the same server: the REST API,
+the OpenAPI document, the MCP endpoint for AI agents, and an administrator account. The fourth is for working on
+Autoxide itself.
 
 ## 1. The demo (about two minutes)
 

@@ -36,7 +36,7 @@ Tiếng Anh: [`module-recipes.md`](module-recipes.md).
 
 1. Một `JobHandler` (chạy hai lần vẫn đúng: job được retry) đăng ký trong `start` bằng
    `context.job(JobRegistration::new(NAME, handler))`; việc lặp lại thì khai thêm trong `Manifest::schedules` —
-   `usage::PRUNE` trong [`modules/ai/src/lib.rs`](../../modules/ai/src/lib.rs).
+   `purge::PURGE` trong [`modules/notifications/src/lib.rs`](../../modules/notifications/src/lib.rs).
 2. Service xếp job khi việc chờ được, để request trả lời nhanh. Module ở repo riêng:
    [`examples/external-module/bookmarks/src/retention.rs`](../../examples/external-module/bookmarks/src/retention.rs).
 

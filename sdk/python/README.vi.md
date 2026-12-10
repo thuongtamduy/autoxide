@@ -19,7 +19,7 @@ trên PyPI thì chọn một trong hai:
 
 - chép thư mục `sdk/python/src/autoxide_sdk` vào dự án, hoặc
 - cài từ repo ở tag ứng với phiên bản máy chủ:
-  `pip install "autoxide-sdk @ git+https://github.com/<owner>/autoxide@vX.Y.Z#subdirectory=sdk/python"`.
+  `pip install "autoxide-sdk @ git+https://github.com/thuongtamduy/autoxide@vX.Y.Z#subdirectory=sdk/python"`.
 
 Dùng SDK cùng phiên bản với máy chủ.
 
@@ -33,7 +33,7 @@ import uuid
 
 from autoxide_sdk import AutoxideError, Client
 
-api = Client("https://api.example.com", token="axk_…", language="vi")
+api = Client("https://api.example.com", token="axk1_…", language="vi")
 
 # Tham số, thân request và kết quả có kiểu theo hợp đồng API (`TypedDict`: lúc chạy là dict thường).
 unit = api.organizations_get_unit(unit_id)

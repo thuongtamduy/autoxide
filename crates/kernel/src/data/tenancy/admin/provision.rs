@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::{Tenant, TenantAdmin, TenantChanged, TenantCreated, TenantRow, now, plane, subject};
 use crate::data::tenancy::{TenantId, TenantStatus, errors};
+use crate::db::Queries as _;
 use crate::error::Error;
 use crate::event::Actor;
 
@@ -29,7 +30,9 @@ enum Renewed {
 impl TenantAdmin {
     /// Reprovisions tenant `id_or_slug` that is `provisioning` (safe to rerun; an `active` tenant is seeded again
     /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged, abandoned) or
-    /// `tenant_status_locked`.
+    /// `tenant_status_locked`; so is a tenant taking part in an unfinished split / merge
+    /// (`tenancy.relocation_in_progress`; the new tenant of a split is provisioned by the split) or move
+    /// (`tenant_moving`).
     pub async fn provision(&self, actor: Actor, id_or_slug: &str) -> Result<Tenant, Error> {
         let row = match id_or_slug.parse::<Uuid>() {
             Ok(id) => self.latest(id).await?,
@@ -44,16 +47,14 @@ impl TenantAdmin {
         // Chỉ khách đang dựng hay đã dựng xong mới gieo dữ liệu: khách đã xoá / đã gộp / bị
         // bỏ dở (tạm khoá để xoá hẳn) thì dòng mới của nó không còn ai xoá. Đọc bản vừa commit (quyết định một lần ghi).
         // Khách đã dựng xong (`active`) thì gieo lại được (seed chạy lại an toàn), như trước.
-        let before = self.latest(id).await?;
-        self.provisioned(before.clone()).await?;
+        self.provisioned(self.latest(id).await?).await?;
         // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`, làm mới định kỳ trong lúc gieo) — xoá hẳn không bỏ
-        // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
-        if before.status == TenantStatus::Provisioning.as_str() {
-            match self.renew_provisioning(id).await? {
-                // Lượt dựng khác vừa xong: khách đã `active`, gieo lại như khách đã dựng xong.
-                Renewed::Held | Renewed::Active(_) => {}
-                Renewed::Refused(refused) => return Err(refused),
-            }
+        // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở. Khách nào cũng
+        // qua lần này trước khi gieo: nó kiểm (trong transaction ghi) khách không là đích của lượt tách / gộp còn dở.
+        match self.renew_provisioning(id).await? {
+            // Lượt dựng khác vừa xong (hay khách đã dựng xong từ trước): khách `active`, gieo lại như khách đã dựng xong.
+            Renewed::Held | Renewed::Active(_) => {}
+            Renewed::Refused(refused) => return Err(refused),
         }
         // Gieo trong lúc giữ lease (khách `active` thì lần làm mới chỉ kiểm trạng thái): khách bị tạm khoá / bỏ dở để
         // xoá hẳn giữa lúc gieo thì dừng gieo ngay, không ghi tiếp dữ liệu vào khách sắp xoá.
@@ -76,6 +77,10 @@ impl TenantAdmin {
             self.renewing(id, keys.init_tenant(context.database(), tenant_id)).await?;
         }
         let tx = plane(self.control()).begin_write().await?;
+        // Lớp phòng thủ thêm (lần đóng dấu ngay trước đã kiểm): giữa hai lần, lúc tạo khoá có thể gọi mạng lâu.
+        if let Some(refused) = taken_by_run(&tx, id).await? {
+            return Err(refused);
+        }
         // Chỉ khi khách vẫn `provisioning`: bị tạm khoá rồi xoá hẳn trong lúc tạo khoá thì không ghi đè thành `active`.
         let activated = tx
             .update::<TenantRow>()
@@ -85,19 +90,28 @@ impl TenantAdmin {
             .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
             .exec()
             .await?;
-        tx.commit().await?;
-        self.registry.invalidate(tenant_id);
-        // Đọc lại sau khi kích hoạt: tên đổi giữa chừng (`PATCH` lúc đang dựng) có mặt trong kết quả và event.
-        let now = self.latest(id).await?;
         if activated == 0 {
-            // Trạng thái đổi giữa chừng (khách bị bỏ dở để xoá hẳn): báo lỗi, không coi là đã dựng xong.
-            return match self.provisioned(now).await? {
+            drop(tx);
+            self.registry.invalidate(tenant_id);
+            // Trạng thái đổi giữa chừng (khách bị bỏ dở để xoá hẳn, hay lượt dựng khác vừa kích hoạt): báo lỗi, hay trả
+            // khách như hiện tại — không ghi event lần nữa.
+            return match self.provisioned(self.latest(id).await?).await? {
                 Some(done) => Ok(done),
                 None => Err(Error::internal("tenant still provisioning after activation")),
             };
         }
-        let tenant = self.describe(now).await?;
-        let context = self.registry.tenant(tenant_id).await?;
+        // Event cùng transaction với lần kích hoạt (outbox của khách nền tảng, ở database điều khiển — database của
+        // khách mới có thể là database khác): tiến trình chết giữa chừng thì cả hai cùng không có, chạy lại `provision`
+        // kích hoạt và ghi event đúng một lần (chỉ lượt đổi được `provisioning` → `active` ghi). Đọc dòng qua chính
+        // transaction (trên SQLite đọc qua kết nối ghi khác thì chờ mãi): tên đổi giữa chừng (`PATCH` lúc đang dựng) có
+        // mặt trong kết quả và event.
+        let row = tx
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
+        let tenant = self.describe(row).await?;
         let event = TenantCreated(TenantChanged {
             before: None,
             after: Some(tenant.clone()),
@@ -105,13 +119,15 @@ impl TenantAdmin {
         });
         self.outbox
             .record(
-                &crate::db::Raw::of(context.database().write()),
-                &context,
+                &crate::db::Raw::of(&tx.transaction),
+                &self.registry.default_tenant(),
                 actor,
                 Some(subject(id)),
                 &event,
             )
             .await?;
+        tx.commit().await?;
+        self.registry.invalidate(tenant_id);
         tracing::info!(tenant_id = %id, "tenant provisioned");
         Ok(tenant)
     }
@@ -161,6 +177,12 @@ impl TenantAdmin {
     // đọc và lúc ghi không được làm hỏng một lượt dựng hợp lệ.
     async fn renew_provisioning(&self, id: Uuid) -> Result<Renewed, Error> {
         let tx = plane(self.control()).begin_write().await?;
+        // Khách của lượt dời / tách / gộp còn dở (khách mới của lượt tách: lượt đó tự gieo và kích hoạt): gieo chen vào
+        // làm lượt chép hỏng (dòng gieo trùng dòng chép sang, hay rơi vào placement sắp dọn), kích hoạt sớm thì khách mở
+        // với dữ liệu chép dở.
+        if let Some(refused) = taken_by_run(&tx, id).await? {
+            return Ok(Renewed::Refused(refused));
+        }
         let held = tx
             .update::<TenantRow>()
             .set(TenantRow::UPDATED_AT, now())
@@ -192,4 +214,22 @@ impl TenantAdmin {
             _ => Err(errors::tenant_status_locked(&row.status, TenantStatus::Active.as_str())),
         }
     }
+}
+
+/// Why tenant `id` cannot be provisioned now: it takes part in an unfinished move or split / merge, read in the write
+/// transaction `tx` that is about to stamp or activate it.
+//
+// Đọc trong chính transaction ghi, không dựa vào lần đọc trước. SQLite chỉ có một người ghi: không gì chen vào giữa lần
+// đọc và lần ghi. Postgres (READ COMMITTED): khách mới của lượt tách được tạo ở bước chép, sau khi dòng lượt đã có, và
+// lượt chỉ rời trạng thái dở khi đã chuyển xong (khách đã `active`) — lần đọc này không lỡ lượt nào của khách đang dựng.
+// Khách đã `active` (gieo lại) thì khác: lượt gộp / dời có thể bắt đầu ngay sau lần kiểm; lần kiểm định kỳ
+// (`renewing`) thấy nó sau tối đa `PROVISION_RENEW` và dừng gieo — xem `docs/DECISIONS.md`.
+async fn taken_by_run(tx: &crate::db::GlobalTx, id: Uuid) -> Result<Option<Error>, Error> {
+    use crate::data::tenancy::erasure::{UnfinishedRun, unfinished_run};
+    Ok(unfinished_run(&tx.transaction, id).await?.map(|run| match run {
+        UnfinishedRun::Move(_) => errors::tenant_moving(),
+        UnfinishedRun::Relocation(run) => {
+            crate::tenancy::relocate::errors::in_progress(&run.to_string())
+        }
+    }))
 }

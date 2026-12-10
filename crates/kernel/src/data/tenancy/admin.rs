@@ -4,7 +4,9 @@
 //! - Creating a tenant: writes `kernel_tenants` with status `provisioning` → calls the `TenantSeed` of
 //!   every module in registration order (seeds the `admin` role, lock rows, the head of the audit chain...)
 //!   → `active`. If it fails midway the tenant stays `provisioning`; `autoxide tenant provision <slug>`
-//!   reruns it (every step is safe to rerun).
+//!   reruns it (every step is safe to rerun). The new tenant of a split that is not finished is provisioned by the
+//!   split itself: provisioning it by hand is refused (`tenancy.relocation_in_progress`). `kernel.tenant_created`
+//!   is recorded at the platform tenant, in the transaction that activates the tenant.
 //! - Managing tenants is the job of the **platform tenant's staff** (the default tenant), not of the admin
 //!   of an ordinary tenant: the `admin` role of every tenant has every permission, so checking permission
 //!   alone is a hole; it also checks the caller's tenant ([`require_platform`]), and does not let platform
@@ -52,8 +54,9 @@ pub const PLACEMENTS_READ: Permission = Permission::new(
     "See where tenants' data is kept (platform staff only); connection URLs are never shown.",
 );
 
-pub(crate) const TENANT_CREATED: EventInfo =
-    EventInfo::of::<TenantCreated>("A tenant was created and is ready to use.");
+pub(crate) const TENANT_CREATED: EventInfo = EventInfo::of::<TenantCreated>(
+    "A tenant was created and is ready to use (recorded at the platform tenant).",
+);
 pub(crate) const TENANT_UPDATED: EventInfo =
     EventInfo::of::<TenantUpdated>("A tenant was renamed, suspended or resumed.");
 

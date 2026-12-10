@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod late_work;
+mod provision_target;
 mod sealed;
 mod shop;
 mod trash;

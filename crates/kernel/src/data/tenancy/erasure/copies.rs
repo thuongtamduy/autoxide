@@ -5,7 +5,7 @@
 //! tenant's current placement would leave those copies behind, so an erasure deletes them too (every placement a
 //! move of the tenant ever touched) and refuses to run while a move or a split / merge of the tenant is unfinished.
 
-use sea_orm::ConnectionTrait as _;
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -76,38 +76,60 @@ pub(super) struct CopyAt {
     store: Option<std::sync::Arc<dyn crate::storage::Storage>>,
 }
 
-impl TenantAdmin {
-    /// The unfinished move or split / merge of `tenant`, if any (read from the latest committed rows).
-    pub(super) async fn unfinished_run(&self, tenant: Uuid) -> Result<Option<Uuid>, Error> {
-        let control = self.registry().control().write();
-        let moves = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new("kernel_tenant_moves"))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
-            .and_where(Expr::col(Alias::new("state")).is_in(crate::tenancy::moves::UNFINISHED))
-            .to_owned();
-        if let Some(row) = control.query_one(&moves).await? {
-            return Ok(Some(row.try_get::<Uuid>("", "id")?));
-        }
-        let relocations = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new("kernel_relocations"))
-            .cond_where(
-                sea_orm::Condition::any()
-                    .add(Expr::col(Alias::new("source_tenant_id")).eq(tenant))
-                    .add(Expr::col(Alias::new("target_tenant_id")).eq(tenant)),
-            )
-            .and_where(
-                Expr::col(Alias::new("state"))
-                    .is_in(crate::tenancy::relocate::RELOCATION_UNFINISHED),
-            )
-            .to_owned();
-        match control.query_one(&relocations).await? {
-            Some(row) => Ok(Some(row.try_get::<Uuid>("", "id")?)),
-            None => Ok(None),
+/// An unfinished run that tenant takes part in.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum UnfinishedRun {
+    /// A move between placements (`kernel_tenant_moves`).
+    Move(Uuid),
+    /// A split / merge, as source or target (`kernel_relocations`).
+    Relocation(Uuid),
+}
+
+impl UnfinishedRun {
+    pub(crate) fn id(self) -> Uuid {
+        match self {
+            UnfinishedRun::Move(id) | UnfinishedRun::Relocation(id) => id,
         }
     }
+}
 
+/// The unfinished move, or split / merge (as source or target), of `tenant`, read through `connection` on the control
+/// database: a connection that sees every committed row, or the write transaction that is about to act on the tenant
+/// (erasing, provisioning), so the check and the write are one.
+pub(crate) async fn unfinished_run<C: ConnectionTrait>(
+    connection: &C,
+    tenant: Uuid,
+) -> Result<Option<UnfinishedRun>, Error> {
+    let moves = Query::select()
+        .column(Alias::new("id"))
+        .from(Alias::new("kernel_tenant_moves"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+        .and_where(Expr::col(Alias::new("state")).is_in(crate::tenancy::moves::UNFINISHED))
+        .limit(1)
+        .to_owned();
+    if let Some(row) = connection.query_one(&moves).await? {
+        return Ok(Some(UnfinishedRun::Move(row.try_get::<Uuid>("", "id")?)));
+    }
+    let relocations = Query::select()
+        .column(Alias::new("id"))
+        .from(Alias::new("kernel_relocations"))
+        .cond_where(
+            sea_orm::Condition::any()
+                .add(Expr::col(Alias::new("source_tenant_id")).eq(tenant))
+                .add(Expr::col(Alias::new("target_tenant_id")).eq(tenant)),
+        )
+        .and_where(
+            Expr::col(Alias::new("state")).is_in(crate::tenancy::relocate::RELOCATION_UNFINISHED),
+        )
+        .limit(1)
+        .to_owned();
+    match connection.query_one(&relocations).await? {
+        Some(row) => Ok(Some(UnfinishedRun::Relocation(row.try_get::<Uuid>("", "id")?))),
+        None => Ok(None),
+    }
+}
+
+impl TenantAdmin {
     /// Tenant `row` (still `provisioning`) becomes `abandoned`, only if nobody changed its status meanwhile; returns
     /// the row as it is now. Provisioning activates a tenant only from `provisioning`, so it can never activate it
     /// again; `abandoned` cannot be reopened by hand either (an erasure that stops midway leaves it erasable only).

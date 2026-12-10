@@ -16,7 +16,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
 - Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
-  `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres` (máy cloud có sẵn, xem `docs/CLOUD-SESSIONS.md`).
+  `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres` (máy cloud có sẵn, xem `.claude/CLOUD-SESSIONS.md`).
 - Đổi cấu hình hay API: `cargo xtask regen` sinh lại `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`, SDK.
 - Lệnh cargo gõ tay: `export CARGO_INCREMENTAL=0` (như gate; cache incremental tốn thêm ~11 GB).
 - Lời nhắc "chưa commit / chưa push" lúc dừng lượt đến từ nền tảng, không vượt luật gate: chưa xanh thì chưa push (commit
@@ -70,8 +70,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 
 ## Xong một việc
 
-- Xong một việc: commit, gộp theo mục trên, báo phiên điều phối (danh sách việc còn lại do điều phối giữ ở nhánh
-  `claude/lo-trinh`, không nằm trên `main`).
+- Xong một việc: commit, gộp theo mục trên, báo phiên điều phối (không ghi danh sách việc hay báo cáo rà lên repo, ở
+  nhánh nào cũng vậy: repo công khai).
 - Gộp vào `main` **không** có nghĩa là phát hành.
 - Phát hành khi chủ dự án bảo, theo `docs/RELEASING.md`: merge PR phát hành là đủ,
   tag và Release tự chạy, dùng lại CI xanh của đúng commit trên `main`.

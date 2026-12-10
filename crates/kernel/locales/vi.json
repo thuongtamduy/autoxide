@@ -317,7 +317,7 @@
   "text:A split or merge of tenants stopped before changing anything; the tenant works again.": "Một lần tách / gộp khách hàng đã dừng trước khi đổi gì; khách hoạt động lại.",
   "text:A tenant and its data were deleted for good (`tenant_id`, `slug`, `reason`, `rows`, `files`, `retained_tables`).": "Một khách và dữ liệu của nó đã bị xoá hẳn (`tenant_id`, `slug`, `reason`, `rows`, `files`, `retained_tables`).",
   "text:A tenant asks for a split or merge of tenants": "Một khách hàng yêu cầu tách / gộp khách",
-  "text:A tenant was created and is ready to use.": "Một khách hàng được tạo và sẵn sàng dùng.",
+  "text:A tenant was created and is ready to use (recorded at the platform tenant).": "Một khách hàng được tạo và sẵn sàng dùng (ghi ở khách nền tảng).",
   "text:A tenant was put on a plan, its own limit levels changed, or it was taken off its plan.": "Một khách được gán gói, đổi mức hạn mức riêng, hay bị bỏ gói.",
   "text:A tenant was renamed, suspended or resumed.": "Một khách hàng được đổi tên, tạm khoá hay mở lại.",
   "text:Act from the developer tools: redeliver webhooks and run failed jobs again.": "Thao tác từ bàn kỹ thuật: gửi lại webhook và chạy lại job thất bại.",

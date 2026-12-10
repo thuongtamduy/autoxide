@@ -195,6 +195,9 @@ pub const CLIENT_IP_HEADER: Setting = Setting::new(
      clients can forge the header otherwise. When unset, the address of the connection is \
      used.",
 )
+// Ổn định như hai biến dựa vào nó (`TRUSTED_PROXY_COUNT`, `TRUSTED_PROXIES`): ba biến nằm cạnh nhau trong
+// `.env.example` và cùng cam kết ổn định.
+.stable()
 .with_example("X-Forwarded-For");
 
 pub const TRUSTED_PROXY_COUNT: Setting = Setting::new(
@@ -465,8 +468,6 @@ impl HttpConfig {
         let per_minute =
             reader.get_with(&RATE_LIMIT_PER_MINUTE, |raw| parse_in_range(raw, 0u32, 1_000_000));
         let burst = reader.get_with(&RATE_LIMIT_BURST, |raw| parse_in_range(raw, 1u32, 1_000_000));
-        let trusted_proxy_count =
-            reader.get_with(&TRUSTED_PROXY_COUNT, |raw| parse_in_range(raw, 1usize, 10));
         let key_per_minute = reader
             .get_with(&API_KEY_RATE_LIMIT_PER_MINUTE, |raw| parse_in_range(raw, 0u32, 1_000_000));
         let key_burst =
@@ -485,6 +486,9 @@ impl HttpConfig {
                 .map(|name| name.as_str().to_owned())
                 .map_err(|_| "must be an HTTP header name, like `X-Forwarded-For`".to_owned())
         });
+        // Đọc ngay sau header của nó: thứ tự đọc là thứ tự trong `.env.example`, nên ba biến proxy nằm cạnh nhau.
+        let trusted_proxy_count =
+            reader.get_with(&TRUSTED_PROXY_COUNT, |raw| parse_in_range(raw, 1usize, 10));
         let security_enabled = reader.get_with(&SECURITY_HEADERS, parse_bool);
         let referrer_policy = reader.get_with(&REFERRER_POLICY, |raw| {
             let raw = raw.trim();

@@ -18,7 +18,7 @@ chưa có trên npm thì chọn một trong hai:
 
 - chép thư mục `sdk/typescript/src` vào dự án của bạn, hoặc
 - cài gói đính kèm mỗi bản phát hành, vd
-  `npm install https://github.com/<owner>/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
+  `npm install https://github.com/thuongtamduy/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
   (đúng file được đăng lên npm).
 
 Đây là mã nguồn TypeScript (`.ts`), cho dự án có biên dịch TypeScript (Vite, Next.js, `tsc`, Bun, Deno).
@@ -29,7 +29,7 @@ Dùng SDK cùng phiên bản với máy chủ.
 ```ts
 import { AutoxideError, createClient } from "./autoxide/src/index"; // thư mục bạn đã chép; với gói phát hành: "@autoxide/sdk"
 
-const api = createClient({ baseUrl: "https://api.example.com", token: "axk_…", language: "en" });
+const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…", language: "en" });
 
 // Path and query parameters, bodies and results are typed from the API contract.
 const unit = await api.get("/api/v1/organizations/units/{id}", { path: { id: unitId } });
@@ -59,7 +59,7 @@ try {
 ```ts
 const api = createClient({
   baseUrl: "https://api.example.com",
-  token: "axk_…",
+  token: "axk1_…",
   fetch: (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set("Autoxide-Tenant", "acme");

@@ -193,7 +193,7 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)
 - [`CLAUDE.md`](CLAUDE.md) — luật cho người đóng góp, là người hay AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — thay đổi của từng bản phát hành (tiếng Anh); image
-  Docker đã phát hành ở `ghcr.io/<owner>/autoxide`
+  Docker đã phát hành ở `ghcr.io/thuongtamduy/autoxide`
 - [`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md) — thứ giữ ổn định từ phiên bản chính ổn định đầu tiên (API, mã lỗi, cấu hình,
   migration, Rust API cho module) và thứ có thể đổi
 - [`docs/guides/`](docs/guides/README.vi.md) — hướng dẫn API theo tình huống, có ví dụ `curl` và
@@ -220,9 +220,9 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 - [`docs/MODULE_GUIDE.vi.md`](docs/MODULE_GUIDE.vi.md) — cách viết module nghiệp vụ của sản phẩm bạn,
   bắt đầu từ module mẫu [`modules/notes`](modules/notes) (mặc định không đăng ký)
 
-Bốn tài liệu đầu điều hành dự án và được viết bằng tiếng Việt, thuật ngữ kỹ thuật
-giữ nguyên tiếng Anh. Tài liệu cho người dùng (README này, hướng dẫn cài đặt và sử
-dụng, mô tả API) viết bằng tiếng Anh, kèm bản dịch tiếng Việt song song.
+Ba tài liệu điều hành dự án — `docs/STACK.md`, `docs/DECISIONS.md` và `CLAUDE.md` — viết bằng tiếng Việt, thuật ngữ
+kỹ thuật giữ nguyên tiếng Anh; [`AGENTS.md`](AGENTS.md) là bản tóm tắt luật bằng tiếng Anh. Tài liệu cho người dùng
+(README này, hướng dẫn cài đặt và sử dụng, mô tả API) viết bằng tiếng Anh, kèm bản dịch tiếng Việt song song.
 
 ## Đóng góp
 

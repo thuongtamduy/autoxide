@@ -198,7 +198,7 @@ never share foreign keys. These rules are checked automatically by the gate.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — the decisions in force, by topic (no history; git keeps it)
 - [`CLAUDE.md`](CLAUDE.md) — the rules for contributors, human or AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — what changed in each release; released Docker images
-  are at `ghcr.io/<owner>/autoxide`
+  are at `ghcr.io/thuongtamduy/autoxide`
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — what stays stable from the first stable major version (API, error codes,
   settings, migrations, the Rust API for modules) and what may change
 - [`docs/guides/`](docs/guides/README.md) — task-by-task guides to the API, with `curl` and
@@ -225,10 +225,10 @@ never share foreign keys. These rules are checked automatically by the gate.
 - [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) — how to write the business modules of your product,
   starting from the sample module [`modules/notes`](modules/notes) (not registered by default)
 
-The first four documents steer the project and are written in Vietnamese, with
-technical terms kept in English. User-facing documentation (this README, the
-installation and usage guides, API descriptions) is written in English with a
-Vietnamese translation alongside.
+Three documents that steer the project — `docs/STACK.md`, `docs/DECISIONS.md` and `CLAUDE.md` — are written in
+Vietnamese, with technical terms kept in English; [`AGENTS.md`](AGENTS.md) is a short English summary of the rules.
+User-facing documentation (this README, the installation and usage guides, API descriptions) is written in English
+with a Vietnamese translation alongside.
 
 ## Contributing
 

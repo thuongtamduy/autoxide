@@ -21,12 +21,12 @@ curl -sS "$API/api/v1/auth/login" \
 curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Reading agent","permissions":["organizations.units.read","auth.roles.read"],"current_password":"correct horse battery staple"}'
 # expect: 201
-# save: AGENT_KEY=.data.key
+# save: AUTOXIDE_AGENT_KEY=.data.key
 ```
 
 <!-- example: agent-sees-its-permissions -->
 ```bash
-curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $AGENT_KEY"
+curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $AUTOXIDE_AGENT_KEY"
 ```
 
 ## 2. Nối client

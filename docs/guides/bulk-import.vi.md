@@ -7,6 +7,14 @@ và lỗi của từng dòng.
 
 Tiếng Anh: [`bulk-import.md`](bulk-import.md).
 
+> **Trước khi bắt đầu: cần một module có importer.** Lõi đọc file, còn importer do module khai. Chưa module chính thức
+> nào của binary và image phát hành khai importer, nên trên máy chủ chuẩn `GET /api/v1/kernel/imports/importers` trả
+> `"data": []`. Ví dụ dưới đây dùng importer `notes.notes` của module mẫu `notes`, mặc định không đăng ký. Muốn thử thì
+> build từ mã nguồn ([`BUILD-FROM-SOURCE.vi.md`](../BUILD-FROM-SOURCE.vi.md)) có đăng ký `notes`: thêm
+> `Box::new(autoxide_notes::module())` vào cuối `all()` trong `crates/app/src/modules.rs`, và chuyển dòng
+> `autoxide-notes.workspace = true` trong `crates/app/Cargo.toml` từ `[dev-dependencies]` sang `[dependencies]`. Module
+> của bạn có importer theo cùng cách: xem [Cho module có importer](#cho-module-có-importer-cho-người-phát-triển).
+
 ## Một lượt nhập chạy thế nào
 
 1. Bạn gửi file kèm key của importer. Chưa có gì được ghi: máy chủ giữ file và trả `201` cùng lượt nhập, trạng thái
@@ -52,6 +60,12 @@ Kiểu cột: `text`, `integer` (số nguyên; tiền là số nguyên theo đơ
 
 ```bash
 curl -sS "$API/api/v1/kernel/imports/importers/notes.notes/template" -H "Authorization: Bearer $TOKEN" -o notes.csv
+```
+
+Hay tự viết một file nhỏ để thử (`org_id` để trống: đơn vị tổ chức duy nhất của bạn):
+
+```bash
+printf 'title,body,org_id\nFirst note,Imported from a file,\nSecond note,,\n' > notes.csv
 ```
 
 ## Bắt đầu một lượt nhập

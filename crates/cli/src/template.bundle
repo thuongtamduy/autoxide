@@ -82,9 +82,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: ./check.sh
 
-file: .gitignore 156
+file: .gitignore 177
 /target/
-# `./check.sh` copies the lock file of the core here, so both resolve the same versions.
+# Inside the Autoxide repository, `./check.sh` copies the core's Cargo.lock here (same versions as the core).
 /Cargo.lock
 data/
 *.sqlite
@@ -1562,9 +1562,9 @@ pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
     ]
 }
 
-file: check.sh 2247
+file: check.sh 2443
 #!/usr/bin/env bash
-# Checks the example the way the gate of Autoxide checks the core: format, lints, then every test
+# Checks this workspace the way the gate of Autoxide checks the core: format, lints, then every test
 # on SQLite and — when a PostgreSQL server is given — on PostgreSQL.
 #
 #   ./check.sh                                         SQLite only
@@ -1576,11 +1576,12 @@ file: check.sh 2247
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Inside the Autoxide repository only: resolve the same library versions as the core, so that this
-# example is tested against exactly what the core is tested with. (In your own repository, commit
-# your `Cargo.lock`; to start from the versions a release was tested with, copy the `Cargo.lock`
-# of its tag and let cargo trim it.)
-if [ -f ../../Cargo.lock ]; then
+# Inside a checkout of the Autoxide repository only (`examples/external-module`, next to the core's
+# `crates/kernel`): resolve the same library versions as the core, so that this example is tested
+# against exactly what the core is tested with. Anywhere else your own `Cargo.lock` is left alone:
+# commit it. To start from the versions a release was tested with, copy the `Cargo.lock` of its tag
+# once, then run `cargo update --workspace`.
+if [ -f ../../Cargo.lock ] && [ -f ../../crates/kernel/Cargo.toml ] && [ -f ../../examples/external-module/check.sh ]; then
   cp ../../Cargo.lock Cargo.lock
 fi
 
@@ -1611,7 +1612,7 @@ if [ -n "${POSTGRES_URL:-}" ]; then
 else
   echo "== tests on PostgreSQL: skipped (set POSTGRES_URL to run them)"
 fi
-echo "example: all checks passed"
+echo "all checks passed"
 
 file: clippy.toml 237
 # Luật "không unwrap / expect / panic ngoài test": trong test thì được phép, vì
