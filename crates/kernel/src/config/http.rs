@@ -195,6 +195,9 @@ pub const CLIENT_IP_HEADER: Setting = Setting::new(
      clients can forge the header otherwise. When unset, the address of the connection is \
      used.",
 )
+// Ổn định như hai biến dựa vào nó (`TRUSTED_PROXY_COUNT`, `TRUSTED_PROXIES`): ba biến nằm cạnh nhau trong
+// `.env.example` và cùng cam kết ổn định.
+.stable()
 .with_example("X-Forwarded-For");
 
 pub const TRUSTED_PROXY_COUNT: Setting = Setting::new(

@@ -3,7 +3,7 @@ import { createClient } from "@autoxide/sdk";
 
 export const api = createClient({
   baseUrl: "https://api.example.com",
-  token: "axk_example",
+  token: "axk1_example",
   fetch: (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set("Autoxide-Tenant", "acme");

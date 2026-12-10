@@ -19,7 +19,7 @@ on PyPI, either:
 
 - copy the `sdk/python/src/autoxide_sdk` folder into your project, or
 - install from the repository at the tag of your server's version:
-  `pip install "autoxide-sdk @ git+https://github.com/<owner>/autoxide@vX.Y.Z#subdirectory=sdk/python"`.
+  `pip install "autoxide-sdk @ git+https://github.com/thuongtamduy/autoxide@vX.Y.Z#subdirectory=sdk/python"`.
 
 Use the SDK of the same version as your server.
 
@@ -33,7 +33,7 @@ import uuid
 
 from autoxide_sdk import AutoxideError, Client
 
-api = Client("https://api.example.com", token="axk_…", language="en")
+api = Client("https://api.example.com", token="axk1_…", language="en")
 
 # Parameters, bodies and results are typed from the API contract (`TypedDict`s: plain dicts at run time).
 unit = api.organizations_get_unit(unit_id)

@@ -1,5 +1,5 @@
 /target/
-# `./check.sh` copies the lock file of the core here, so both resolve the same versions.
+# Inside the Autoxide repository, `./check.sh` copies the core's Cargo.lock here (same versions as the core).
 /Cargo.lock
 data/
 *.sqlite

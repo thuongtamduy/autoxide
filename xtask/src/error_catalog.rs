@@ -61,7 +61,35 @@ pub fn generate(workspace: &Workspace) -> Result<String, String> {
             }
         }
     }
+    // Mỗi trạng thái có link tới dòng "việc nên làm" của nó: thiếu dòng thì link hỏng, nên chặn ở đây.
+    for (code, entry) in &entries {
+        if let Some(status) = entry.statuses.iter().find(|status| action(**status).is_none()) {
+            return Err(format!(
+                "error code `{code}` answers HTTP {status}, which has no line in ACTIONS of xtask/src/error_catalog.rs: add one"
+            ));
+        }
+    }
     Ok(render(&entries))
+}
+
+/// Dòng "việc nên làm" của một trạng thái.
+fn action(status: u16) -> Option<&'static str> {
+    ACTIONS.iter().find(|(known, _)| *known == status).map(|(_, text)| *text)
+}
+
+/// Câu cho mã không có câu cố định trong mã nguồn (câu đến từ thư viện hay tuỳ chỗ): câu đầu của việc nên làm.
+fn varying_message(entry: &Entry) -> String {
+    let summary = entry
+        .statuses
+        .iter()
+        .next()
+        .and_then(|status| action(*status))
+        .and_then(|text| text.split(". ").next())
+        .map(|sentence| sentence.trim_end_matches('.'));
+    match summary {
+        Some(sentence) => format!("_Varies with the cause._ {sentence}."),
+        None => "_Varies with the cause._".to_owned(),
+    }
 }
 
 /// Một chỗ tạo lỗi trong mã nguồn.
@@ -87,18 +115,96 @@ pub fn sites(text: &str) -> Vec<Site> {
         if i18n::is_code(literal) && i18n::is_error_site(&source[..start]) {
             let (status, call) = status_of(&source[..start]);
             // Câu tiếng Anh: tham số ngay sau `code` của một lời gọi (không có ở bảng `404 =>`).
-            let message = if call {
-                i18n::split_arguments(&source[end + 1..])
-                    .get(1)
-                    .and_then(|argument| i18n::string_literal(argument.trim()))
-            } else {
-                None
-            };
-            found.push(Site { code: literal.to_owned(), status, message });
+            let message = if call { message_after(&source, end + 1) } else { None };
+            match const_name(&source[..start]) {
+                // `…_CODE: &str = "…"`: trạng thái và câu nằm ở chỗ dùng hằng trong cùng file.
+                Some(name) if status.is_none() => {
+                    let uses = const_uses(&source, name);
+                    if uses.is_empty() {
+                        found.push(Site { code: literal.to_owned(), status, message });
+                    }
+                    found.extend(uses.into_iter().map(|(status, message)| Site {
+                        code: literal.to_owned(),
+                        status,
+                        message,
+                    }));
+                }
+                _ => found.push(Site { code: literal.to_owned(), status, message }),
+            }
         }
         index = end + 1;
     }
     found
+}
+
+/// Câu tiếng Anh là tham số thứ hai của lời gọi bắt đầu ở `from` (ngay sau `code`): một chuỗi, hay tên một hằng
+/// `const TÊN: &str = "…";` khai trong cùng file.
+fn message_after(source: &str, from: usize) -> Option<String> {
+    let arguments = i18n::split_arguments(&source[from..]);
+    let argument = arguments.get(1)?.trim();
+    i18n::string_literal(argument).or_else(|| const_value(source, argument))
+}
+
+/// Giá trị của `const <name>: &str = "…";` trong `source`; `None` nếu `name` không phải tên hằng như vậy.
+fn const_value(source: &str, name: &str) -> Option<String> {
+    if name.is_empty()
+        || !name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    {
+        return None;
+    }
+    let declaration = format!("const {name}: &str =");
+    let start = source.find(&declaration)? + declaration.len();
+    let rest = &source[start..];
+    let end = rest.find("\";")? + 1;
+    i18n::string_literal(rest[..end].trim())
+}
+
+/// Tên hằng khi chuỗi `code` là giá trị của `const <TÊN>_CODE: &str =` (đoạn `before` kết thúc ngay trước chuỗi).
+fn const_name(before: &str) -> Option<&str> {
+    let rest = before.trim_end().strip_suffix('=')?.trim_end().strip_suffix("&str")?.trim_end();
+    let rest = rest.strip_suffix(':')?.trim_end();
+    let name_start =
+        rest.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+    let name = &rest[name_start..];
+    name.ends_with("_CODE").then_some(name)
+}
+
+/// Mỗi chỗ dùng hằng `name` làm `code` trong cùng file: trạng thái và câu như một chỗ tạo lỗi thường; lỗi của một
+/// trường (`FieldError::new(field, NAME, "…")`) nằm trong câu trả lời 422.
+fn const_uses(source: &str, name: &str) -> Vec<(Option<u16>, Option<String>)> {
+    let mut uses = Vec::new();
+    let mut index = 0;
+    while let Some(offset) = source[index..].find(name) {
+        let start = index + offset;
+        let end = start + name.len();
+        index = end;
+        let boundary = |c: Option<char>| !c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !boundary(source[..start].chars().next_back()) || !boundary(source[end..].chars().next())
+        {
+            continue;
+        }
+        let before = &source[..start];
+        if let Some(open) = before.rfind("FieldError::new(") {
+            let call_start = open + "FieldError::new(".len();
+            let arguments = i18n::split_arguments(&source[call_start..]);
+            // Hằng là tham số thứ hai của ĐÚNG lời gọi này (không phải một lời gọi `FieldError::new` ở xa hơn).
+            if arguments.len() > 2
+                && arguments[1].trim() == name
+                && call_start + arguments[0].len() + 1 + arguments[1].len() >= start
+            {
+                let message = i18n::string_literal(arguments[2].trim());
+                uses.push((Some(422), message));
+                continue;
+            }
+        }
+        if i18n::is_error_site(before) {
+            let (status, call) = status_of(before);
+            if call {
+                uses.push((status, message_after(source, end)));
+            }
+        }
+    }
+    uses
 }
 
 /// Trạng thái HTTP của chỗ tạo lỗi kết thúc `before`, và chỗ đó có phải một lời gọi (có câu theo sau) không.
@@ -176,6 +282,15 @@ const ACTIONS: &[(u16, &str)] = &[
         "The id or path is wrong, or the record is not visible to this caller. List the collection again to find the right id.",
     ),
     (
+        405,
+        "This path does not take this HTTP method. The `Allow` header lists the methods it takes.",
+    ),
+    (
+        406,
+        "The server cannot answer in a type the `Accept` header allows. Accept `application/json` (or the type the operation documents).",
+    ),
+    (408, "The request took too long to arrive. Retry; send the body without long pauses."),
+    (
         409,
         "The request conflicts with the current state. Read the record again, decide from what you read, then send a new request.",
     ),
@@ -184,7 +299,12 @@ const ACTIONS: &[(u16, &str)] = &[
         412,
         "The record changed since you read it. Read it again (the `ETag`), reapply your change, send the new `If-Match`.",
     ),
+    (411, "The request has a body but no `Content-Length`. Send the length of the body."),
     (413, "The body is too large. Send less data (split it, or upload files directly)."),
+    (
+        414,
+        "The URL is too long. Send fewer or shorter query parameters, or use an operation that takes a body.",
+    ),
     (415, "Send `content-type: application/json` (or the type the operation documents)."),
     (416, "The `Range` lies outside the content. Ask for a range within the size."),
     (
@@ -196,9 +316,15 @@ const ACTIONS: &[(u16, &str)] = &[
         429,
         "Too many calls, or a quota is used up. Wait the seconds in `Retry-After` before retrying; a quota resets at the time the message gives.",
     ),
+    (
+        431,
+        "The request headers are too large. Send fewer or smaller headers (for example fewer cookies).",
+    ),
     (451, "Hidden for legal reasons while a case is reviewed. Nothing to fix on the client side."),
     (500, "A server error. Retry later; if it persists, report the `X-Request-Id`."),
+    (501, "The server does not implement this. Check the operation against the OpenAPI document."),
     (503, "Temporarily unavailable. Retry after `Retry-After` (or with backoff)."),
+    (504, "A server behind this one did not answer in time. Retry later, with backoff."),
 ];
 
 /// Neo của trang cho một trạng thái.
@@ -218,7 +344,9 @@ fn render(entries: &BTreeMap<String, Entry>) -> String {
          Tiếng Việt: mỗi mã có câu tiếng Việt ở cột cuối (server trả câu này khi request gửi `Accept-Language: vi`). \
          Cách đọc lỗi: [`guides/errors.vi.md`](guides/errors.vi.md).\n\n\
          A code that is not listed comes from a module outside this repository: see that module's documentation. \
-         The message of a row is the English text the server sends; `{name}` is filled from the request.\n\n\
+         The message of a row is the English text the server sends; `{name}` is filled from the request. \
+         _Varies with the cause_ marks a code whose text depends on where the error happened (often a library's \
+         own text); the sentence after it says what the status means.\n\n\
          ## What to do, by HTTP status\n\n",
     );
     for (status, action) in ACTIONS {
@@ -251,7 +379,7 @@ fn render(entries: &BTreeMap<String, Entry>) -> String {
                     .join(", ")
             };
             let message = if entry.messages.is_empty() {
-                "—".to_owned()
+                varying_message(entry)
             } else {
                 entry.messages.iter().map(|text| cell(text)).collect::<Vec<_>>().join("<br>")
             };
@@ -343,6 +471,41 @@ mod tests { fn t() -> Error { Error::forbidden("notes.test_only", "x") } }
             "| <a id=\"notes.missing\"></a>`notes.missing` | [404](#status-404) | a \\| b | Không có. |"
         ));
         assert!(page.contains("<a id=\"status-404\"></a>"));
+    }
+
+    #[test]
+    fn ma_khai_bang_hang_lay_trang_thai_va_cau_tu_cho_dung() {
+        let text = r#"
+const STALE: &str = "The record changed.";
+const LINK_CODE: &str = "kernel.link_bad";
+fn a() -> Error { Error::new(ErrorKind::PreconditionFailed, "kernel.stale", STALE) }
+fn b() -> FieldError { FieldError::new("value", LINK_CODE, "must start with `https://`") }
+"#;
+        assert_eq!(
+            sites(text),
+            vec![
+                Site {
+                    code: "kernel.link_bad".into(),
+                    status: Some(422),
+                    message: Some("must start with `https://`".into())
+                },
+                Site {
+                    code: "kernel.stale".into(),
+                    status: Some(412),
+                    message: Some("The record changed.".into())
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn ma_khong_co_cau_co_dinh_noi_ro() {
+        let entry = Entry { statuses: BTreeSet::from([409]), ..Entry::default() };
+        assert_eq!(
+            varying_message(&entry),
+            "_Varies with the cause._ The request conflicts with the current state."
+        );
+        assert_eq!(varying_message(&Entry::default()), "_Varies with the cause._");
     }
 
     /// Mọi trạng thái của `ErrorKind` có dòng "việc nên làm".

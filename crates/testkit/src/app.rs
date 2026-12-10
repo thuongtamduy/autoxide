@@ -275,7 +275,9 @@ impl TestApp {
         self.placements()?.set_storage(name, location, force).await.map(|_| ())
     }
 
-    // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hai hàm trên.
+    // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hàm trên. Chỉ hàm đó
+    // (sau feature `unstable`) dùng, nên cùng cfg: build không bật `unstable` không có hàm thừa.
+    #[cfg(feature = "unstable")]
     fn placements(&self) -> Result<host_bridge::Placements, Error> {
         host_bridge::placements(&self.modules, &self.registry)
             .map_err(|error| Error::internal(error.to_string()))

@@ -8,7 +8,8 @@
 # Chạy tay: Actions → "Release image (existing tag)" → Run workflow trên nhánh `main`, nhập tag
 # (vd `v0.14.0`). Workflow lấy file từ `main` và build mã nguồn của tag, nên sửa ở đây dùng được cho
 # tag cũ. Không chạy gate (tag đã qua gate lúc phát hành), không tạo bản phát hành GitHub, không đổi
-# tag. Tên và thẻ image giống hệt workflow Release: `X.Y.Z` và `X.Y`, cho `linux/amd64` và `linux/arm64`.
+# tag. Tên và thẻ image giống hệt workflow Release: `X.Y.Z`, `X.Y` và `latest` (chỉ khi tag là bản chính thức cao
+# nhất, cùng luật với release.yml), cho `linux/amd64` và `linux/arm64`.
 name: Release image (existing tag)
 
 on:
@@ -30,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       minor: ${{ steps.version.outputs.minor }}
+      latest: ${{ steps.latest.outputs.latest }}
     steps:
       - id: version
         name: The tag is a release tag
@@ -55,6 +57,30 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           [ "$version" = "$VERSION" ] || { echo "Cargo.toml at the tag says $version" >&2; exit 1; }
+      # Như job `verify` của release.yml: bản thử không bao giờ là `latest`; bản chính thức chỉ là `latest` khi nó là
+      # bản chính thức cao nhất đã có (bản vá của dòng cũ không giành `latest` của dòng mới).
+      - id: latest
+        name: Whether the image becomes latest
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ "$VERSION" == *-* ]]; then
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+            echo "$VERSION is a release candidate: not latest."
+            exit 0
+          fi
+          # Repo công khai (workflow chỉ chạy khi đó) nên đọc tag không cần token.
+          highest="$(
+            { git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##'; echo "$VERSION"; } \
+              | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1
+          )"
+          if [ "$highest" = "$VERSION" ]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+            echo "$VERSION is the highest stable release: latest."
+          else
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+            echo "$VERSION is older than $highest (a patch for an older line): not latest."
+          fi
 
   # Như job `image` của release.yml: mỗi kiến trúc build trên máy cùng kiến trúc, đẩy theo digest.
   image:
@@ -146,16 +172,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Cùng hai thẻ như release.yml (`{{version}}`, `{{major}}.{{minor}}`; bản thử chỉ `{{version}}`); `X.Y.Z` là
-      # thẻ mà `cargo xtask upgrade-test` kéo.
+      # Cùng bộ thẻ như release.yml (`{{version}}`, `{{major}}.{{minor}}`, `latest` khi job `tag` quyết; bản thử chỉ
+      # `{{version}}`); `X.Y.Z` là thẻ mà `cargo xtask upgrade-test` kéo.
       - name: Create the multi-platform image with its tags
         working-directory: digests
         env:
           VERSION: ${{ needs.tag.outputs.version }}
           MINOR: ${{ needs.tag.outputs.minor }}
+          LATEST: ${{ needs.tag.outputs.latest }}
         run: |
           tags=(-t "$IMAGE:$VERSION")
           if [ -n "$MINOR" ]; then tags+=(-t "$IMAGE:$MINOR"); fi
+          if [ "$LATEST" = true ]; then tags+=(-t "$IMAGE:latest"); fi
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
           docker buildx imagetools create "${tags[@]}" "${sources[@]}"

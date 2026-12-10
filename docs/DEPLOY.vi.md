@@ -68,7 +68,7 @@ cho Docker. Sau proxy của công ty thì cấu hình proxy cho Docker trước 
 Hoặc khỏi build, dùng image đã phát hành (xem các bản phát hành trên GitHub của dự án):
 
 ```bash
-echo 'AUTOXIDE_IMAGE=ghcr.io/<owner>/autoxide:<version>' >> .env
+echo 'AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version>' >> .env
 docker compose up -d --no-build
 ```
 
@@ -79,7 +79,7 @@ nguồn gốc build đã ký và danh sách thành phần (SBOM) đã ký. Trư�
 được build từ đúng repo này bằng [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner>
+gh attestation verify oci://ghcr.io/thuongtamduy/autoxide:<version> --owner thuongtamduy
 ```
 
 Lệnh in ra workflow, commit và tag đã build image, và báo lỗi nếu image không do repo này
@@ -87,7 +87,7 @@ build. SBOM (SPDX) được đính vào mỗi bản phát hành trên GitHub v�
 nó thuộc đúng image và đọc nó bằng:
 
 ```bash
-gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner> \
+gh attestation verify oci://ghcr.io/thuongtamduy/autoxide:<version> --owner thuongtamduy \
   --predicate-type https://spdx.dev/Document/v2.3 --format json \
   | jq '.[0].verificationResult.statement.predicate.packages[].name'
 ```
@@ -338,7 +338,7 @@ sudo -u autoxide autoxide user create --tenant acme --email owner@acme.example -
 ### 3b. Chạy thử bằng tay
 
 Trước khi dựng service, chạy ở foreground và đọc lại một thứ gì đó. Thứ tự quan trọng: `migrate up` (bước 3) tạo bảng,
-và `serve` từ chối khởi động khi còn migration chưa áp dụng (lần đầu có khoảng bốn trăm migration, đo được 2–7 giây).
+và `serve` từ chối khởi động khi còn migration chưa áp dụng (các module nền có mười hai migration, đo được dưới một giây).
 
 ```bash
 cd /var/lib/autoxide

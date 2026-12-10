@@ -1,7 +1,7 @@
 # Bắt đầu
 
-Ba cách thử Autoxide, từ ít việc nhất đến nhiều việc nhất. Cả ba cho cùng một máy chủ: REST API, tài liệu
-OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị.
+Bốn cách bắt đầu với Autoxide, từ ít việc nhất đến nhiều việc nhất. Ba cách đầu cho cùng một máy chủ: REST API, tài
+liệu OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị. Cách thứ tư dành cho việc phát triển chính Autoxide.
 
 ## 1. Demo (khoảng hai phút)
 

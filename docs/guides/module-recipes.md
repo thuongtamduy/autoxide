@@ -36,7 +36,7 @@ Vietnamese: [`module-recipes.vi.md`](module-recipes.vi.md).
 
 1. A `JobHandler` (safe to run twice: jobs are retried) registered in `start` with
    `context.job(JobRegistration::new(NAME, handler))`; a repeating one also in `Manifest::schedules` —
-   `usage::PRUNE` in [`modules/ai/src/lib.rs`](../../modules/ai/src/lib.rs).
+   `purge::PURGE` in [`modules/notifications/src/lib.rs`](../../modules/notifications/src/lib.rs).
 2. Queue it from the service when work can wait, so the request answers fast. A module in its own repository:
    [`examples/external-module/bookmarks/src/retention.rs`](../../examples/external-module/bookmarks/src/retention.rs).
 

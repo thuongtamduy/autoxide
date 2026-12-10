@@ -1,6 +1,6 @@
 """Checked by `mypy --strict` in CI: the types of the SDK follow docs/openapi.json.
 
-Run against a server: `AUTOXIDE_URL=http://localhost:8080 AUTOXIDE_TOKEN=axk_… python examples/smoke.py`.
+Run against a server: `AUTOXIDE_URL=http://localhost:8080 AUTOXIDE_TOKEN=axk1_… python examples/smoke.py`.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from autoxide_sdk.schema import RoleResponse
 
 api = Client(
     os.environ.get("AUTOXIDE_URL", "https://api.example.com"),
-    token=os.environ.get("AUTOXIDE_TOKEN", "axk_example"),
+    token=os.environ.get("AUTOXIDE_TOKEN", "axk1_example"),
     language="vi",
 )
 

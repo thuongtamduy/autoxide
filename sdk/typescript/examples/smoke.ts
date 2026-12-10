@@ -1,7 +1,7 @@
 // Checked by `tsc --noEmit` in CI: the types of the SDK follow docs/openapi.json.
 import { AutoxideError, createClient } from "@autoxide/sdk";
 
-const api = createClient({ baseUrl: "https://api.example.com", token: "axk_example", language: "vi" });
+const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_example", language: "vi" });
 
 export async function example(): Promise<void> {
   // A read: query typed from the operation.

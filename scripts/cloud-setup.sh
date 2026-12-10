@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Chuẩn bị máy mới (phiên agent trên cloud, container dùng xong bỏ) để chạy được `./gate.sh --quick`
-# ngay: toolchain Rust đúng bản ghim và các công cụ ngoài mà gate cần. Xem docs/CLOUD-SESSIONS.md.
+# ngay: toolchain Rust đúng bản ghim và các công cụ ngoài mà gate cần. Xem .claude/CLOUD-SESSIONS.md.
 #
 #   scripts/cloud-setup.sh           toolchain + công cụ (cargo-deny, gitleaks, cargo-nextest, cargo-semver-checks) + lịch sử git đầy đủ
 #   scripts/cloud-setup.sh --warm    thêm `cargo fetch` và build sẵn `xtask` (làm nóng cache; vài chục giây)
@@ -83,7 +83,7 @@ die() {
 }
 
 [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] ||
-  die "script này ghim binary Linux x86_64; máy này là $(uname -s)-$(uname -m). Cài công cụ theo tay (xem docs/CLOUD-SESSIONS.md)."
+  die "script này ghim binary Linux x86_64; máy này là $(uname -s)-$(uname -m). Cài công cụ theo tay (xem .claude/CLOUD-SESSIONS.md)."
 for tool in curl tar sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || die "thiếu '$tool'."
 done
@@ -173,10 +173,10 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2
       fi
       log "postgres $pg_version: đang chạy. Chạy test trên Postgres: export TEST_DATABASE_URL=$POSTGRES_TEST_URL"
     else
-      log "postgres $pg_version: đã bật nhưng không đặt được mật khẩu / kết nối qua 127.0.0.1 (xem docs/CLOUD-SESSIONS.md)"
+      log "postgres $pg_version: đã bật nhưng không đặt được mật khẩu / kết nối qua 127.0.0.1 (xem .claude/CLOUD-SESSIONS.md)"
     fi
   else
-    log "postgres $pg_version: không bật được cụm (xem docs/CLOUD-SESSIONS.md)"
+    log "postgres $pg_version: không bật được cụm (xem .claude/CLOUD-SESSIONS.md)"
   fi
 fi
 
@@ -196,7 +196,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
       log "không ghi được CLAUDE_ENV_FILE: tự đặt 'export CARGO_INCREMENTAL=0' trước khi gõ cargo"
     fi
   else
-    log "nhắc: chạy cargo tay thì đặt 'export CARGO_INCREMENTAL=0' (cache incremental thêm ~11 GB đĩa, xem docs/CLOUD-SESSIONS.md)"
+    log "nhắc: chạy cargo tay thì đặt 'export CARGO_INCREMENTAL=0' (cache incremental thêm ~11 GB đĩa, xem .claude/CLOUD-SESSIONS.md)"
   fi
   disk_free_gb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
   if [ -n "$disk_free_gb" ] && [ "$disk_free_gb" -lt 20 ]; then
