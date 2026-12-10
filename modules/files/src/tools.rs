@@ -97,7 +97,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                     }
                     let whole = crate::range::RangeRequest::default();
                     let download = service
-                        .download(&tenant, &principal, input.id, None, &whole, |_| false)
+                        .download(&tenant, &principal, input.id, None, &whole, false, |_| false)
                         .await?
                         .and_then(|download| download.content.map(|content| (download.file, content)))
                         .ok_or_else(|| Error::internal("a download without a known version"))?;

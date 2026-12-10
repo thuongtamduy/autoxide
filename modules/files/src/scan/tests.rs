@@ -130,7 +130,7 @@ async fn download_error(
     id: Uuid,
 ) -> Error {
     match files
-        .download(tenant, who, id, None, &crate::range::RangeRequest::default(), |_| false)
+        .download(tenant, who, id, None, &crate::range::RangeRequest::default(), false, |_| false)
         .await
     {
         Ok(_) => panic!("the download must be refused"),
@@ -163,6 +163,7 @@ async fn khong_co_may_quet_thi_dung_nhu_cu() {
                     file.id,
                     None,
                     &crate::range::RangeRequest::default(),
+                    false,
                     |_| false
                 )
                 .await
@@ -214,6 +215,7 @@ async fn quet_sach_roi_moi_tai_duoc() {
                 file.id,
                 None,
                 &crate::range::RangeRequest::default(),
+                false,
                 |seen| seen == etag,
             )
             .await
@@ -235,6 +237,7 @@ async fn quet_sach_roi_moi_tai_duoc() {
                     file.id,
                     None,
                     &crate::range::RangeRequest::default(),
+                    false,
                     |_| false
                 )
                 .await
@@ -425,9 +428,15 @@ async fn luot_nhieu_phan_quet_sau_khi_ghep() {
         run(&files, &tenant, id).await.unwrap();
         assert!(
             files
-                .download(&tenant, &ada, id, None, &crate::range::RangeRequest::default(), |_| {
-                    false
-                })
+                .download(
+                    &tenant,
+                    &ada,
+                    id,
+                    None,
+                    &crate::range::RangeRequest::default(),
+                    false,
+                    |_| { false }
+                )
                 .await
                 .unwrap()
                 .is_some()

@@ -13,7 +13,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::http::{NoStore, StreamedDownload};
+use autoxide_kernel::unstable::http::{IsHead, NoStore, StreamedDownload};
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -259,13 +259,14 @@ async fn download_file(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<ContentQuery>,
+    IsHead(head): IsHead,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
     let range = RangeRequest::from_headers(&request_headers);
     let mut matched = None;
     let unchanged = none_match(&request_headers, &mut matched);
     let download =
-        service.download(&tenant, &principal, id, query.variant, &range, unchanged).await?;
+        service.download(&tenant, &principal, id, query.variant, &range, head, unchanged).await?;
     reply(download, matched, "private, no-cache", true)
 }
 
@@ -327,6 +328,7 @@ async fn download_by_link(
     OptionalTenant(request): OptionalTenant,
     Path(id): Path<Uuid>,
     Query(query): Query<DownloadLinkQuery>,
+    IsHead(head): IsHead,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
     // Khách là khách ghi trong token (link mở từ đâu cũng đúng khách); token sai dạng hay nêu khách không có: như sai.
@@ -338,7 +340,8 @@ async fn download_by_link(
     let mut matched = None;
     let unchanged = none_match(&request_headers, &mut matched);
     let download =
-        public.service.download_by_link(&tenant, id, query.variant, raw, &range, unchanged).await?;
+        public.service.download_by_link(&tenant, id, query.variant, raw, &range, head, unchanged);
+    let download = download.await?;
     // Ai có link cũng tải được: bản trong cache dùng chung (proxy) không được giữ.
     reply(download, matched, "private, no-cache", true)
 }

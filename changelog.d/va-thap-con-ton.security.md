@@ -7,3 +7,5 @@
   settles the staff-seat count against the roles actually held afterwards.
 - Module `auth`: creating an API key and linking an outside sign-in provider check, inside the write, that the
   caller's session is still live; approving a pending API key checks the tenant's plan like creating one.
+- Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
+  reading the content from storage.
