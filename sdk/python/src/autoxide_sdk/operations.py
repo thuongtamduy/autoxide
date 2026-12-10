@@ -3716,7 +3716,8 @@ class Operations:
         """`POST /api/v1/kernel/tenants/{id}/erase`: Delete a tenant and its data for good.
 
         Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-        tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data
+        tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
+        into another or never provisioned can be deleted as it is); export its data
         before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
         and every file of it is deleted, except the tables modules must keep (accounting records); the
         copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it

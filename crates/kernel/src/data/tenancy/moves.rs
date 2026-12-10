@@ -210,6 +210,8 @@ pub struct TenantMove {
     pub from: String,
     #[schema(example = "acme-db")]
     pub to: String,
+    /// The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+    /// deleted (`purge`, or a later move away from `from`).
     pub keep_source: bool,
     /// `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
     /// the old placement is being cleaned), `done` or `aborted`.

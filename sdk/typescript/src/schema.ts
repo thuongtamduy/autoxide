@@ -3211,6 +3211,10 @@ export type Data_TenantMove = {
      */
     gave_up: boolean;
     id: string;
+    /**
+     * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+     * deleted (`purge`, or a later move away from `from`).
+     */
     keep_source: boolean;
     /** Sum of `tables[].rows`. */
     rows: number;
@@ -9290,6 +9294,10 @@ export type TenantMove = {
    */
   gave_up: boolean;
   id: string;
+  /**
+   * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+   * deleted (`purge`, or a later move away from `from`).
+   */
   keep_source: boolean;
   /** Sum of `tables[].rows`. */
   rows: number;

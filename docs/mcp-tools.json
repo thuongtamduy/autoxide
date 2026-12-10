@@ -11015,6 +11015,7 @@
                 "type": "string"
               },
               "keep_source": {
+                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
                 "type": "boolean"
               },
               "rows": {
@@ -13775,6 +13776,7 @@
                 "type": "string"
               },
               "keep_source": {
+                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
                 "type": "boolean"
               },
               "rows": {

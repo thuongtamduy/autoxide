@@ -7090,6 +7090,8 @@ TenantMove = TypedDict(
         #: or aborted.
         'gave_up': 'bool',
         'id': 'str',
+        #: The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+        #: deleted (`purge`, or a later move away from `from`).
         'keep_source': 'bool',
         #: Sum of `tables[].rows`.
         'rows': 'int',

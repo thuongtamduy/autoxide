@@ -23,6 +23,8 @@ use crate::tenancy::admin::{TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
 
+mod freeze;
+
 fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
 }
@@ -138,123 +140,6 @@ impl TenantRelocations {
                 event,
             )
             .await
-    }
-
-    /// `planned` → `frozen`: the tenant becomes `maintenance` (requests get 503, workers keep running), waits
-    /// for the tenant's due outbox / jobs to finish, then `moving` (workers and the dispatcher stop the
-    /// tenant's work), then waits for other servers to notice and for work in progress to finish.
-    pub(super) async fn freeze(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let spec = Self::spec_of(row)?;
-        let mut options = spec.options.clone();
-        let ids = Self::frozen_tenants(row, spec.kind);
-        let actor = row.created_by.map_or_else(Actor::system, Actor::user);
-        if options.frozen_at.is_none() {
-            let control = self.begin_control().await?;
-            let changed = self
-                .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
-                .await?;
-            if changed != ids.len() as u64 {
-                return Err(errors::not_active(&row.source_tenant_id.to_string(), "not active"));
-            }
-            options.frozen_at = Some(now());
-            Entity::update_options(&control.transaction, row.id, &options).await?;
-            control.commit().await?;
-        }
-        let prepared = self.prepare(&spec, Some(row)).await?;
-        let (source, _) = databases(&prepared)?;
-        let (tables, _) = self.resolve(&prepared, &source, &source, true).await?;
-        let started = options.frozen_at.unwrap_or_else(now);
-        let policies = self.setup.policies()?;
-        loop {
-            let mut waiting = 0;
-            for (table, kind) in tables.queues() {
-                waiting += tables
-                    .count_matching(
-                        &source,
-                        table,
-                        policies.pending(table, kind, TenantId::from_uuid(row.source_tenant_id)),
-                    )
-                    .await
-                    .map_err(transfer)?;
-            }
-            if waiting == 0 {
-                break;
-            }
-            let waited = std::time::Duration::try_from(now() - started).unwrap_or_default();
-            if waited > self.drain {
-                return self.fail(row, runner, &spec.kind, errors::drain_timeout(waiting)).await;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
-        // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do (dead-letter
-        // queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi.
-        let source_tenant = TenantId::from_uuid(row.source_tenant_id);
-        for (table, kind) in tables.queues() {
-            if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
-                let update = sea_orm::sea_query::Query::update()
-                    .table(sea_orm::sea_query::Alias::new(table))
-                    .value(sea_orm::sea_query::Alias::new("failed_at"), now())
-                    .value(
-                        sea_orm::sea_query::Alias::new("last_error"),
-                        "the tenant was split or merged while this module was turned off; this work was \
-                         left behind and never ran",
-                    )
-                    .cond_where(condition)
-                    .to_owned();
-                sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
-            }
-        }
-        let control = self.begin_control().await?;
-        self.set_status(
-            &control,
-            &ids,
-            &[TenantStatus::Maintenance, TenantStatus::Moving],
-            TenantStatus::Moving,
-        )
-        .await?;
-        control.commit().await?;
-        // Ghi SAU khi hàng đợi đã rỗng (event này không phải chờ chính nó): giao khi khách mở lại.
-        let event = Started(RelocationEvent::of(row, spec.kind, &options));
-        self.record(row.source_tenant_id, actor, row.id, &event).await?;
-        tokio::time::sleep(self.settle()).await;
-        crate::tenancy::moves::wait_claims(
-            &source,
-            &tables,
-            TenantId::from_uuid(row.source_tenant_id),
-        )
-        .await?;
-        self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await
-    }
-
-    /// Stops the run before anything changes: the tenant is served again, the run is `failed`.
-    async fn fail(
-        &self,
-        row: &Model,
-        runner: &str,
-        kind: &RelocationKind,
-        error: Error,
-    ) -> Result<(), Error> {
-        let ids = Self::frozen_tenants(row, *kind);
-        let message = crate::tenancy::moves::describe(&error);
-        let control = self.begin_control().await?;
-        self.set_status(
-            &control,
-            &ids,
-            &[TenantStatus::Maintenance, TenantStatus::Moving],
-            TenantStatus::Active,
-        )
-        .await?;
-        self.set_state(&control.transaction, row, runner, store::FAILED, |query| {
-            Ok(query.col_expr(Column::Error, Expr::value(message.clone())))
-        })
-        .await?;
-        control.commit().await?;
-        let options = Options::parse(&row.options)?;
-        let actor = row.created_by.map_or_else(Actor::system, Actor::user);
-        let event = Failed(RelocationEvent::of(row, *kind, &options));
-        self.record(row.source_tenant_id, actor, row.id, &event).await?;
-        tracing::warn!(relocation_id = %row.id, error = %message, "tenant relocation failed; the tenants work again");
-        Ok(())
     }
 
     /// Re-checks, tables and context of a saved run.
@@ -551,6 +436,25 @@ impl TenantRelocations {
             if let Treatment::Custom(handler) = &table.treatment {
                 deleted += handler.clean_from(&context, &source).await?;
             }
+        }
+        // Gộp: khách nguồn thôi tồn tại (`merged`, trạng thái cuối) — phần không đi theo (bảng `ephemeral`, `stay`,
+        // hàng đợi) không ai dùng nữa, dọn như xoá hẳn khách, trừ bảng luật bắt giữ (`retained_tables`) và khoá của
+        // khách (`kernel_tenant_keys`, `kernel_data_keys`): dòng còn giữ có thể được niêm phong bằng chúng, và huỷ khoá
+        // (cả ở nhà cung cấp khoá) là việc của xoá hẳn khách.
+        if prepared.kind == RelocationKind::Merge {
+            let retained = self.setup.retained()?;
+            let keep = |table: &str| {
+                retained.contains(&table)
+                    || [
+                        crate::security::keys::schema::TENANT_KEYS,
+                        crate::security::keys::schema::DATA_KEYS,
+                    ]
+                    .contains(&table)
+            };
+            deleted += tables
+                .delete(transaction, context.source_tenant(), |table| !keep(table))
+                .await
+                .map_err(transfer)?;
         }
         // Tách: bản ghi rời khách nguồn, thiết bị của nó không bao giờ nhận dấu xoá — mốc "đồng bộ lại từ đầu" cho khách
         // nguồn ở mọi bảng đồng bộ, cùng transaction với lần xoá, khi khách nguồn còn `moving` (không lần ghi nào chưa

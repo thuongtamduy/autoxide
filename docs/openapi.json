@@ -8996,6 +8996,7 @@
                 "type": "string"
               },
               "keep_source": {
+                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
                 "type": "boolean"
               },
               "rows": {
@@ -26788,6 +26789,7 @@
             "type": "string"
           },
           "keep_source": {
+            "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
             "type": "boolean"
           },
           "rows": {
@@ -57679,7 +57681,7 @@
     },
     "/api/v1/kernel/tenants/{id}/erase": {
       "post": {
-        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); the\ncopies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged\ninto another or never provisioned can be deleted as it is); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); the\ncopies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_erase_tenant",
         "parameters": [
           {

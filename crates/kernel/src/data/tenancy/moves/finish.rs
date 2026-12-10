@@ -112,8 +112,30 @@ impl TenantMoves {
                     |error| errors::tenant_move_storage_unavailable(placement, &error.to_string()),
                 )?;
         }
+        self.copy_gone(row.id, copy.id).await?;
         tracing::info!(tenant_id = %row.id, placement, files, "copy of the tenant's data deleted");
         Ok(counts.into_iter().map(TenantTableRows::from).filter(|table| table.rows > 0).collect())
+    }
+
+    /// The copy of `tenant` at `placement` is gone (purged, or cleaned by a later move): the earlier moves stop
+    /// saying a copy is kept there (`keep_source` of a finished move from it, `error` of an aborted move to it), so
+    /// erasing the tenant no longer needs that placement.
+    pub(super) async fn copy_gone(&self, tenant: Uuid, placement: Uuid) -> Result<(), Error> {
+        Entity::update_many()
+            .col_expr(Column::KeepSource, Expr::value(false))
+            .filter(Column::TenantId.eq(tenant))
+            .filter(Column::FromPlacementId.eq(placement))
+            .filter(Column::State.eq(DONE))
+            .exec(self.control().write())
+            .await?;
+        Entity::update_many()
+            .col_expr(Column::Error, Expr::value(Option::<String>::None))
+            .filter(Column::TenantId.eq(tenant))
+            .filter(Column::ToPlacementId.eq(placement))
+            .filter(Column::State.eq(ABORTED))
+            .exec(self.control().write())
+            .await?;
+        Ok(())
     }
 
     /// Move `id` of tenant `tenant` (ID or slug).

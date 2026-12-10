@@ -83,9 +83,25 @@ async fn xoa_han_khach_xoa_ca_ban_giu_lai_o_placement_cu() {
         }
         assert_eq!(rows(&main, "shop_items", b.id()).await, 2);
 
-        // Khách đã xoá: trạng thái cuối, không mở lại được.
+        // Khách đã xoá: trạng thái cuối, không mở lại được, không dựng (gieo dữ liệu) lại được.
         let (code, body) = patch(&world, a.id(), json!({"status": "active"})).await;
         assert_eq!((code, body["code"].as_str()), (409, Some("tenant_status_final")), "{body}");
+        let admin = world.app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        let refused = admin.provision(Actor::system(), "a").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_status_final");
+
+        // Bản giữ lại đã `purge`: xoá hẳn không còn cần (không đòi kết nối) placement cũ.
+        let kept = moves.start(Actor::system(), "b", "spare", true, false).await.unwrap();
+        world.app.skip_move_wait().await.unwrap();
+        moves.run(kept.id, "test").await.unwrap();
+        moves.purge("b", "main").await.unwrap();
+        assert!(!moves.get("b", kept.id).await.unwrap().keep_source);
+        let (code, body) = patch(&world, b.id(), json!({"status": "suspended"})).await;
+        assert_eq!(code, 200, "{body}");
+        let (code, body) = erase(&world, b.id(), "b").await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["data"]["copies"], json!([]), "{body}");
+        assert_eq!(rows(&spare, "shop_items", b.id()).await, 0);
     })
     .await
     .unwrap();
@@ -144,14 +160,14 @@ async fn trang_thai_cuoi_va_trang_thai_do_quy_trinh_giu() {
         let answer = patch(&world, b, json!({"name": "Bee"})).await;
         assert_eq!(answer.0, 200, "{}", answer.1);
 
-        // Đang dựng (`provisioning`): thành `active` phải qua `provision`; tạm khoá (bỏ dở) thì được.
+        // Đang dựng (`provisioning`): thành `active` chỉ qua `provision` — không đổi tay, kể cả đi vòng qua
+        // `suspended`.
         set_status(&world, "b", "provisioning").await;
         let answer = patch(&world, b, json!({"status": "active"})).await;
         assert_eq!(code_of(&answer), locked, "{}", answer.1);
         assert!(answer.1["detail"].as_str().unwrap().contains("`active`"), "{}", answer.1);
         let answer = patch(&world, b, json!({"status": "suspended"})).await;
-        assert_eq!(answer.0, 200, "{}", answer.1);
-        assert_eq!(answer.1["data"]["status"], "suspended");
+        assert_eq!(code_of(&answer), locked, "{}", answer.1);
 
         // Đã gộp vào khách khác: trạng thái cuối, không mở lại, không sửa gì.
         set_status(&world, "b", "merged").await;
@@ -166,6 +182,17 @@ async fn trang_thai_cuoi_va_trang_thai_do_quy_trinh_giu() {
                 answer.1
             );
         }
+        // …nhưng xoá hẳn được ngay (phần còn lại và khoá của nó), không cần tạm khoá trước.
+        let (code, body) = erase(&world, b, "b").await;
+        assert_eq!(code, 200, "{body}");
+        let answer = world
+            .app
+            .get(&format!("/api/v1/kernel/tenants/{}", b.as_uuid()))
+            .token("platform")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.json()["data"]["status"], "deleted");
     })
     .await
     .unwrap();

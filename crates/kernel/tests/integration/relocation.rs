@@ -20,6 +20,8 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod late_work;
+mod sealed;
 mod shop;
 mod trash;
 use shop::{Gate, Shop};
@@ -254,6 +256,12 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         // Event `kernel.relocation_finished` ở khách mới: giao trước (gộp chờ hàng đợi rỗng).
         let dispatcher = app.modules().dispatcher().unwrap();
         while dispatcher.run_once().await.unwrap() > 0 {}
+        // Dòng không đi theo khi gộp (bảng `ephemeral`): khách gộp xong thì không còn ở đâu.
+        let (now, id) = (autoxide_kernel::time::Timestamp::now(), north.id().as_uuid());
+        let flag =
+            vec![id.into(), Uuid::now_v7().into(), id.into(), "k".into(), "1".into(), now.into()];
+        let columns = ["tenant_id", "id", "user_id", "key", "value", "updated_at"];
+        insert(&spare, "kernel_user_flags", &columns, flag).await;
         // Gộp ngược lại dưới gốc của `a`: mọi dòng của `a` như trước khi tách.
         let root = OrgId::from_uuid(a.id().as_uuid());
         let plan = service.plan(&merge(root), Language::En).await.unwrap();
@@ -349,7 +357,10 @@ async fn split_then_merge_roundtrip_restores_original_data() {
                 ("waiting.test".to_owned(), "pending".to_owned(), a_id),
             ]
         );
-        assert_eq!(count(&spare, "shop_items", north.id()).await, 0);
+        for left in ["shop_items", "shop_settings", "shop_jobs", "shop_events", "kernel_user_flags"]
+        {
+            assert_eq!(count(&spare, left, north.id()).await, 0, "{left}");
+        }
         let gone = app.tenant("a-north").await;
         assert!(gone.is_err() || gone.unwrap().status().as_str() == "merged");
         let _ = seeded.south;
@@ -739,59 +750,6 @@ async fn gan_lai_ban_ghi_lac_cay_ghi_event_va_tu_choi_khi_khach_dang_doi() {
         assert_eq!(payload["table"], "shop_items", "{payload}");
         assert_eq!(payload["org_id"], json!(seeded.south.as_uuid()), "{payload}");
         assert_eq!(payload["rows"], 1, "{payload}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Cột khai sealed mà dòng mang chữ trơn (ghi thẳng vào database): lượt tách dừng với lỗi rõ, không chép im lặng sang
-/// khách đích, không niêm phong hộ.
-#[tokio::test]
-async fn tach_tu_choi_chu_tron_o_cot_khai_sealed() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let seeded = seed(&app).await;
-        let a = tenant(&app, "a").await;
-        let plain = Query::update()
-            .table(Alias::new("shop_items"))
-            .value(Alias::new("secret"), "not-sealed")
-            .and_where(Expr::col(Alias::new("name")).eq("teapot"))
-            .to_owned();
-        a.database().write().execute(&plain).await.unwrap();
-        // Chuỗi rỗng ("không có secret", như OIDC public client) không bị coi là chữ trơn.
-        let empty = Query::update()
-            .table(Alias::new("shop_items"))
-            .value(Alias::new("secret"), "")
-            .and_where(Expr::col(Alias::new("name")).eq("kettle"))
-            .to_owned();
-        a.database().write().execute(&empty).await.unwrap();
-        let service = app.api::<TenantRelocations>().unwrap();
-        let started =
-            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
-        let error = service.run(started.id, "test").await.unwrap_err();
-        assert!(format!("{error:?}").contains("declared sealed"), "{error:?}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Cột khai sealed chỉ có chuỗi rỗng (không có secret): tách chạy xong như thường.
-#[tokio::test]
-async fn tach_nhan_chuoi_rong_o_cot_khai_sealed() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let seeded = seed(&app).await;
-        let a = tenant(&app, "a").await;
-        let empty = Query::update()
-            .table(Alias::new("shop_items"))
-            .value(Alias::new("secret"), "")
-            .to_owned();
-        a.database().write().execute(&empty).await.unwrap();
-        let service = app.api::<TenantRelocations>().unwrap();
-        let started =
-            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
-        let ended = service.run(started.id, "test").await.unwrap();
-        assert_eq!(ended.state, "done", "{ended:?}");
     })
     .await
     .unwrap();

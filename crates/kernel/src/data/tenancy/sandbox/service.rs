@@ -481,7 +481,12 @@ impl TenantSandboxes {
 
     async fn remove(&self, row: SandboxRow, actor: Actor, reason: &str) -> Result<(), Error> {
         let id = row.id;
-        if row.status != TenantStatus::Suspended.as_str() {
+        // Khách đã gộp hay chưa dựng xong xoá hẳn được ngay (không đổi trạng thái tay được); khách khác tạm khoá trước.
+        let erasable_now =
+            [TenantStatus::Suspended, TenantStatus::Merged, TenantStatus::Provisioning]
+                .iter()
+                .any(|status| row.status == status.as_str());
+        if !erasable_now {
             let changes = TenantChanges {
                 status: Some(TenantStatus::Suspended.as_str().to_owned()),
                 reason: Some(reason.to_owned()),

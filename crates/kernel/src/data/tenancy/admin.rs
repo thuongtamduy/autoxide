@@ -433,6 +433,14 @@ impl TenantAdmin {
     async fn provision_id(&self, actor: Actor, id: Uuid) -> Result<Tenant, Error> {
         let tenant_id = TenantId::from_uuid(id);
         self.registry.invalidate(tenant_id);
+        // Khách đã xoá / đã gộp: không gieo lại dữ liệu (dòng mới của khách không còn ai xoá).
+        let before = self.find(id).await?;
+        if matches!(
+            TenantStatus::parse(&before.status),
+            Some(TenantStatus::Deleted | TenantStatus::Merged)
+        ) {
+            return Err(errors::tenant_status_final(&before.status));
+        }
         let context = self.registry.tenant(tenant_id).await?;
         self.seeds.seed_tenant(&self.registry, &context, |_, error| error).await?;
         let row = self.find(id).await?;
@@ -452,14 +460,20 @@ impl TenantAdmin {
             ..row
         };
         let tx = plane(self.control()).begin_write().await?;
-        tx.update::<TenantRow>()
+        // Chỉ khi khách vẫn `provisioning`: bị tạm khoá rồi xoá hẳn trong lúc tạo khoá thì không ghi đè thành `active`.
+        let activated = tx
+            .update::<TenantRow>()
             .set(TenantRow::STATUS, row.status.clone())
             .set(TenantRow::UPDATED_AT, row.updated_at)
             .filter(TenantRow::ID.eq(id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
             .exec()
             .await?;
         tx.commit().await?;
         self.registry.invalidate(tenant_id);
+        if activated == 0 {
+            return self.describe(self.find(id).await?).await;
+        }
         let tenant = self.describe(row).await?;
         let context = self.registry.tenant(tenant_id).await?;
         let event = TenantCreated(TenantChanged {
@@ -516,18 +530,13 @@ impl TenantAdmin {
                 "must be `active` or `suspended`",
             )),
         }
-        // Chỉ khách `active` / `suspended` đổi trạng thái tay được. Khách `provisioning` chỉ được tạm khoá (bỏ dở lần
-        // dựng hỏng rồi xoá hẳn) — thành `active` phải qua `provision` (dựng dữ liệu đầu); khách `maintenance` do
-        // lượt tách / gộp giữ, đổi tay làm lượt đó hỏng.
-        if let Some(Some(wanted)) = status {
-            let allowed = match current {
-                Some(TenantStatus::Active | TenantStatus::Suspended) => true,
-                Some(TenantStatus::Provisioning) => wanted == TenantStatus::Suspended,
-                _ => false,
-            };
-            if !allowed {
-                return Err(errors::tenant_status_locked(&row.status, wanted.as_str()));
-            }
+        // Chỉ khách `active` / `suspended` đổi trạng thái tay được. Khách `provisioning` thành `active` chỉ qua
+        // `provision` (dữ liệu đầu, khoá) — kể cả đi vòng qua `suspended`; bỏ dở thì xoá hẳn thẳng. Khách
+        // `maintenance` do lượt tách / gộp giữ, đổi tay làm lượt đó hỏng.
+        if let Some(Some(wanted)) = status
+            && !matches!(current, Some(TenantStatus::Active | TenantStatus::Suspended))
+        {
+            return Err(errors::tenant_status_locked(&row.status, wanted.as_str()));
         }
         if id == DEFAULT_TENANT.as_uuid() && status == Some(Some(TenantStatus::Suspended)) {
             problems.push(FieldError::new(

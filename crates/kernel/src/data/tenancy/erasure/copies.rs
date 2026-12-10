@@ -54,15 +54,12 @@ pub(crate) fn tenant_erase_copy_unreachable(placement: &str, error: &str) -> Err
     .with_param("error", error)
 }
 
-/// A placement holding a copy, with its database.
-pub(super) struct Copy {
-    id: Uuid,
+/// A placement holding a copy, opened: its database, the tenant-level tables there, its own file storage.
+pub(super) struct CopyAt {
     name: String,
     database: Database,
-}
-
-fn internal(error: impl std::fmt::Display) -> Error {
-    Error::internal(error.to_string())
+    tables: TenantTables,
+    store: Option<std::sync::Arc<dyn crate::storage::Storage>>,
 }
 
 impl TenantAdmin {
@@ -97,45 +94,69 @@ impl TenantAdmin {
         }
     }
 
-    /// Every placement other than `current` that a move of `tenant` used (source or target), opened; a different
-    /// database from `live` (the same database is cleaned by the erasure itself). One placement that cannot be
-    /// reached: `tenant_erase_copy_unreachable`, before anything is deleted.
+    /// The placements other than `current` that may still keep a copy of `tenant` (the source of a finished move
+    /// with `keep_source` not purged yet, the target of an aborted move whose copied rows could not be deleted),
+    /// opened: database, tables and file storage, so that one that cannot be reached stops the erasure
+    /// (`tenant_erase_copy_unreachable`) before anything is deleted. A placement on the same database as `live` is
+    /// left out: the erasure itself cleans that database.
     pub(super) async fn copies(
         &self,
         tenant: Uuid,
         current: Uuid,
         live: &Database,
-    ) -> Result<Vec<Copy>, Error> {
+    ) -> Result<Vec<CopyAt>, Error> {
         let control = self.registry().control().write();
+        let state = |state: &str| Expr::col(Alias::new("state")).eq(state);
         let select = Query::select()
-            .columns([Alias::new("from_placement_id"), Alias::new("to_placement_id")])
+            .columns([
+                Alias::new("from_placement_id"),
+                Alias::new("to_placement_id"),
+                Alias::new("state"),
+            ])
             .from(Alias::new("kernel_tenant_moves"))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+            .cond_where(
+                sea_orm::Condition::any()
+                    .add(state("done").and(Expr::col(Alias::new("keep_source")).eq(true)))
+                    .add(state("aborted").and(Expr::col(Alias::new("error")).is_not_null())),
+            )
             .to_owned();
         let mut ids: Vec<Uuid> = Vec::new();
         for row in control.query_all(&select).await? {
-            for column in ["from_placement_id", "to_placement_id"] {
-                let id: Uuid = row.try_get("", column)?;
-                if id != current && !ids.contains(&id) {
-                    ids.push(id);
-                }
+            let kept = row.try_get::<String>("", "state")? == "done";
+            let id: Uuid =
+                row.try_get("", if kept { "from_placement_id" } else { "to_placement_id" })?;
+            if id != current && !ids.contains(&id) {
+                ids.push(id);
             }
         }
+        let setup = self.setup()?;
+        let (modules, control_plane) = setup.tenant_tables()?;
         let mut copies = Vec::with_capacity(ids.len());
         for id in ids {
             let name = self.placement_name(id).await?;
+            let unreachable = |error: String| tenant_erase_copy_unreachable(&name, &error);
             let database = self
                 .registry()
                 .placement_database(PlacementId::from_uuid(id))
                 .await
-                .map_err(|error| tenant_erase_copy_unreachable(&name, &error.message()))?;
+                .map_err(|error| unreachable(error.message()))?;
             if same_database(live, &database)
                 .await
-                .map_err(|error| tenant_erase_copy_unreachable(&name, &error.to_string()))?
+                .map_err(|error| unreachable(error.to_string()))?
             {
                 continue;
             }
-            copies.push(Copy { id, name, database });
+            // Đọc bảng ngay (chạy truy vấn thật trên database đó) và mở nơi lưu file: không với tới thì dừng ở đây.
+            let tables = TenantTables::read(&database, &database, &modules, &control_plane)
+                .await
+                .map_err(|error| unreachable(error.to_string()))?;
+            let store = self
+                .registry()
+                .placement_storage(PlacementId::from_uuid(id))
+                .await
+                .map_err(|error| unreachable(error.message()))?;
+            copies.push(CopyAt { name, database, tables, store });
         }
         Ok(copies)
     }
@@ -157,22 +178,22 @@ impl TenantAdmin {
     /// law requires) and the files under `tenants/<id>/` in the placement's own file storage.
     pub(super) async fn erase_copy(
         &self,
-        copy: &Copy,
+        copy: &CopyAt,
         tenant: TenantId,
     ) -> Result<TenantErasedCopy, Error> {
-        let setup = self.setup()?;
-        let (modules, control_plane) = setup.tenant_tables()?;
-        let tables = TenantTables::read(&copy.database, &copy.database, &modules, &control_plane)
-            .await
-            .map_err(internal)?;
+        let unreachable = |error: String| tenant_erase_copy_unreachable(&copy.name, &error);
         let transaction = copy.database.begin_write().await?;
-        let rows = tables.delete(&transaction, tenant, |_| true).await.map_err(internal)?;
+        let rows = copy
+            .tables
+            .delete(&transaction, tenant, |_| true)
+            .await
+            .map_err(|error| unreachable(error.to_string()))?;
         transaction.commit().await?;
         let mut files = 0;
-        if let Some(store) =
-            self.registry().placement_storage(PlacementId::from_uuid(copy.id)).await?
-        {
-            files = delete_files(&*store, &format!("tenants/{}/", tenant.as_uuid())).await?;
+        if let Some(store) = &copy.store {
+            files = delete_files(&**store, &format!("tenants/{}/", tenant.as_uuid()))
+                .await
+                .map_err(|error| unreachable(error.message()))?;
         }
         tracing::warn!(tenant_id = %tenant, placement = %copy.name, rows, files, "copy of an erased tenant's data deleted");
         Ok(TenantErasedCopy { placement: copy.name.clone(), rows, files })

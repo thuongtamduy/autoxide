@@ -173,8 +173,8 @@ pub(crate) fn tenant_status_locked(status: &str, wanted: &str) -> Error {
     Error::conflict(
         "tenant_status_locked",
         "The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes \
-         active through `POST /tenants/<id>/provision`, and a tenant in maintenance returns to `active` when \
-         its split / merge finishes or is aborted.",
+         active only once provisioned (`autoxide tenant provision <tenant>`), or can be deleted as it is; a \
+         tenant in maintenance returns to `active` when its split / merge finishes or fails.",
     )
     .with_param("status", status)
     .with_param("wanted", wanted)
