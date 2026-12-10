@@ -66,7 +66,7 @@ impl DataProcessors for MailProcessors {
                 .data([data_kind::EMAIL, data_kind::NAME, data_kind::FREE_TEXT])
                 .subjects(["customers", "staff", "subscribers"])
                 .country(country.as_deref())
-                .purpose("Sending the tenant's mail (account, order and marketing messages)"),
+                .purpose("Sending the tenant's mail (account messages and notifications)"),
         ])
     }
 }

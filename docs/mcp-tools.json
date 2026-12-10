@@ -11264,7 +11264,7 @@
               },
               "name": {
                 "description": "Full prompt name, `<module>.<prompt>`.",
-                "example": "content.draft_post",
+                "example": "notes.summarize_note",
                 "type": "string"
               },
               "tools": {
@@ -11326,7 +11326,7 @@
               },
               "uri": {
                 "description": "Full URI, `autoxide://<module>/<path>`.",
-                "example": "autoxide://content/guide",
+                "example": "autoxide://notes/guide",
                 "type": "string"
               }
             },
@@ -12682,7 +12682,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the webhook addresses of the current tenant: one per webhook an installed partner connection receives (bank transactions, payment results, delivery updates…), to paste into the partner's settings page.",
+      "description": "List the webhook addresses of the current tenant: one per webhook an installed partner connection receives (delivery reports, status updates…), to paste into the partner's settings page.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of webhook addresses.",
@@ -12728,7 +12728,7 @@
             "properties": {
               "connection": {
                 "description": "The connection, `<module>.connection.<kind>`.",
-                "example": "sepay.connection.bank",
+                "example": "mail.connection.smtp",
                 "type": "string"
               },
               "description": {
@@ -12737,7 +12737,7 @@
               },
               "path": {
                 "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-                "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
+                "example": "/api/v1/mail/delivery-reports/acme/Zk3v…",
                 "type": "string"
               },
               "url": {
@@ -14192,7 +14192,7 @@
               },
               "name": {
                 "description": "Full prompt name, `<module>.<prompt>`.",
-                "example": "content.draft_post",
+                "example": "notes.summarize_note",
                 "type": "string"
               },
               "tools": {
@@ -14254,7 +14254,7 @@
               },
               "uri": {
                 "description": "Full URI, `autoxide://<module>/<path>`.",
-                "example": "autoxide://content/guide",
+                "example": "autoxide://notes/guide",
                 "type": "string"
               }
             },
@@ -15097,7 +15097,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the settings of the current tenant: every setting the installed modules take per tenant, whether it is set, and its value unless it is secret. `group: \"connection\"` lists only the connections to partner services (mail server, AI provider…).",
+      "description": "List the settings of the current tenant: every setting the installed modules take per tenant, whether it is set, and its value unless it is secret. `group: \"connection\"` lists only the connections to partner services (mail server, SMS gateway…).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which settings to list.",
@@ -15186,7 +15186,7 @@
                 "type": "string"
               },
               "group": {
-                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
                 "example": "connection",
                 "type": [
                   "string",
@@ -16305,8 +16305,8 @@
                 "type": "string"
               },
               "id": {
-                "description": "Stable key, e.g. `content`.",
-                "example": "content",
+                "description": "Stable key, e.g. `settings`.",
+                "example": "settings",
                 "type": "string"
               },
               "items": {
@@ -17319,7 +17319,7 @@
                 "type": "string"
               },
               "group": {
-                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
                 "example": "connection",
                 "type": [
                   "string",

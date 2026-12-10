@@ -10,7 +10,6 @@ const DRILL_TESTS: &str = "test(/(^|::)restore_drill/)";
 const DRILL_PATHS: &[&str] = &[
     "crates/app/src/commands/backup",
     "crates/app/src/runtime.rs",
-    "crates/app/src/e2e/media.rs",
     "crates/app/src/e2e/restore_drill",
     "crates/kernel/src/data/backup",
     "crates/kernel/src/data/transfer",
@@ -49,17 +48,13 @@ mod tests {
         for touched in [
             "crates/app/src/commands/backup_placements.rs",
             "crates/kernel/src/data/backup/copy.rs",
-            "modules/notes/src/migrations/m0002.rs",
+            "modules/notes/src/migrations/m0001.rs",
         ] {
             assert_eq!(without_drills(filter.clone(), &changed(&[touched])), filter, "{touched}");
         }
         assert_eq!(without_drills("none()".to_owned(), &changed(&["README.md"])), "none()");
         assert_eq!(without_drills("all()".to_owned(), &changed(&["Cargo.lock"])), "all()");
-        for touched in [
-            "crates/app/src/runtime.rs",
-            "crates/app/src/e2e/media.rs",
-            "crates/testkit/src/storage.rs",
-        ] {
+        for touched in ["crates/app/src/runtime.rs", "crates/testkit/src/storage.rs"] {
             assert_eq!(without_drills(filter.clone(), &changed(&[touched])), filter, "{touched}");
         }
     }

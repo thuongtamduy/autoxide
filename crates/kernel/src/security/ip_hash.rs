@@ -14,7 +14,7 @@
 //!   by sender; the module deletes it itself after its own retention period.
 //!
 //! Both take a `scope` (module name, or form scope): each scope has its own key, so the marks of the
-//! same person in `forms` and in `comments` differ — being able to read one module's database does not let
+//! same person in `auth` and in `privacy` differ — being able to read one module's database does not let
 //! you link that person to another module. Two records are comparable only within the same scope.
 //!
 //! Limit: if the root key lives in the database (`AUTOXIDE_SECRET_KEY` unset), anyone with a copy of the

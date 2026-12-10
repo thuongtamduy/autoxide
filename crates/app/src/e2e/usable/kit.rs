@@ -236,7 +236,7 @@ pub(crate) async fn real_app_with(
 }
 
 /// Tạo quản trị viên THẬT của `auth` ([`ADMIN_EMAIL`], role `admin`) ở khách mặc định và đăng nhập; trả access
-/// token. Dùng cả trong app có người dùng giả: việc chạy sau thay người yêu cầu (job AI) tra họ ở `auth`, nên người
+/// token. Dùng cả trong app có người dùng giả: việc chạy sau thay người yêu cầu (job, quy tắc tự động) tra họ ở `auth`, nên người
 /// yêu cầu phải là tài khoản thật (token lạ với người dùng giả đi tiếp tới `auth`).
 pub(crate) async fn real_admin(app: &TestApp) -> String {
     use autoxide_auth::api::{Accounts, NewAccount};

@@ -1,4 +1,4 @@
-//! Anti-spam for data submitted by strangers (forms, newsletter sign-ups, comments).
+//! Anti-spam for data submitted by strangers (sign-ups, contact requests, public forms of a module).
 //!
 //! A module gets the [`SpamGuard`] at startup (`context.require::<SpamGuard>()`) and runs **two phases**:
 //!
@@ -267,7 +267,7 @@ impl ContentClassifier for NoClassifier {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct Submission<'a> {
-    /// Scope: which form (e.g. `forms:contact`, `newsletter:subscribe`); matches the scope of the
+    /// Scope: which form (e.g. `auth:register`, `privacy:request`); matches the scope of the
     /// form token.
     pub scope: &'a str,
     /// The signed-in caller (the website's API key, MCP), if any.

@@ -270,8 +270,7 @@ pub(crate) fn fill_all(template: &str, params: &[(&str, &str)]) -> Option<String
 
 /// A BCP 47 language tag in canonical form: a lowercase primary part (2-3 letters), a region part of 2
 /// uppercase letters or 3 digits, a script part of 4 letters with the first capitalized (`vi`, `pt-BR`,
-/// `zh-Hant-TW`). `None` if malformed. One rule for every module (`content`, `menus`, the website language
-/// in `organizations`).
+/// `zh-Hant-TW`). `None` if malformed. One rule for every module that stores a language.
 pub fn canonical_locale(raw: &str) -> Option<String> {
     let mut parts = raw.split(['-', '_']);
     let language = parts.next()?.to_ascii_lowercase();
