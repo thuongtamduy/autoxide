@@ -134,17 +134,32 @@ type TenantState = Arc<BTreeMap<String, bool>>;
 
 /// In-process cache of the platform-wide state (one read for every tenant) and of each tenant's overrides.
 ///
-/// Every write on this server raises `generation`: a read that started before a write does not store what it read
-/// (it could put back a value the write replaced).
+/// A read that started before a write does not store what it read (it could put back a value the write replaced):
+/// a platform-wide write raises `system_generation`; a tenant's write raises `generation` and leaves a fence for that
+/// tenant only, so reads of other tenants still fill the cache.
 struct Cache {
     ttl: Duration,
+    system_generation: AtomicU64,
     generation: AtomicU64,
     // `Mutex` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
     system: Mutex<Option<(Instant, SystemState)>>,
-    tenants: Mutex<HashMap<TenantId, (Instant, TenantState)>>,
+    tenants: Mutex<TenantCache>,
+}
+
+/// Overrides cached per tenant, and the fence each tenant's last write left: `(generation, when)`.
+#[derive(Default)]
+struct TenantCache {
+    entries: HashMap<TenantId, (Instant, TenantState)>,
+    // Rào chỉ cần giữ một TTL: lần đọc bắt đầu trước rào mà xong sau một TTL thì lưu bản đã hết hạn sẵn (`read_at` là
+    // lúc bắt đầu đọc), không ai dùng.
+    fences: HashMap<TenantId, (u64, Instant)>,
 }
 
 impl Cache {
+    fn system_generation(&self) -> u64 {
+        self.system_generation.load(Ordering::SeqCst)
+    }
+
     fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }
@@ -156,7 +171,7 @@ impl Cache {
 
     fn put_system(&self, generation: u64, read_at: Instant, state: SystemState) {
         let mut cached = self.system.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.generation() == generation {
+        if self.system_generation() == generation {
             *cached = Some((read_at, state));
         }
     }
@@ -164,6 +179,7 @@ impl Cache {
     fn tenant(&self, tenant: TenantId) -> Option<TenantState> {
         let cached = self.tenants.lock().unwrap_or_else(PoisonError::into_inner);
         cached
+            .entries
             .get(&tenant)
             .filter(|(at, _)| at.elapsed() < self.ttl)
             .map(|(_, state)| state.clone())
@@ -171,24 +187,29 @@ impl Cache {
 
     fn put_tenant(&self, generation: u64, tenant: TenantId, read_at: Instant, state: TenantState) {
         let mut cached = self.tenants.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.generation() != generation {
+        if cached.fences.get(&tenant).is_some_and(|(fence, _)| *fence > generation) {
             return;
         }
-        if cached.len() >= CACHE_PRUNE_AT {
-            let ttl = self.ttl;
-            cached.retain(|_, (at, _)| at.elapsed() < ttl);
+        let ttl = self.ttl;
+        if cached.entries.len() >= CACHE_PRUNE_AT {
+            cached.entries.retain(|_, (at, _)| at.elapsed() < ttl);
         }
-        cached.insert(tenant, (read_at, state));
+        if cached.fences.len() >= CACHE_PRUNE_AT {
+            cached.fences.retain(|_, (_, at)| at.elapsed() < ttl);
+        }
+        cached.entries.insert(tenant, (read_at, state));
     }
 
     fn clear_system(&self) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.system_generation.fetch_add(1, Ordering::SeqCst);
         *self.system.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     fn forget(&self, tenant: TenantId) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        self.tenants.lock().unwrap_or_else(PoisonError::into_inner).remove(&tenant);
+        let mut cached = self.tenants.lock().unwrap_or_else(PoisonError::into_inner);
+        let fence = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        cached.fences.insert(tenant, (fence, Instant::now()));
+        cached.entries.remove(&tenant);
     }
 }
 
@@ -235,6 +256,7 @@ impl FlagService {
     ) -> Self {
         let cache = Cache {
             ttl,
+            system_generation: AtomicU64::new(0),
             generation: AtomicU64::new(0),
             system: Mutex::default(),
             tenants: Mutex::default(),
@@ -251,7 +273,7 @@ impl FlagService {
         if let Some(state) = self.cache.system() {
             return Ok(state);
         }
-        let generation = self.cache.generation();
+        let generation = self.cache.system_generation();
         let read_at = Instant::now();
         // `read_latest`: bản sao trễ có thể trả giá trị trước lần ghi vừa xoá cache, rồi giữ nó trọn một TTL.
         let rows = self.plane().read_latest().find::<SystemFlagRow>().all().await?;
@@ -500,4 +522,50 @@ impl FlagService {
 
 fn subject(key: &str) -> String {
     format!("kernel.feature_flag:{key}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cache() -> Cache {
+        Cache {
+            ttl: Duration::from_secs(60),
+            system_generation: AtomicU64::new(0),
+            generation: AtomicU64::new(0),
+            system: Mutex::default(),
+            tenants: Mutex::default(),
+        }
+    }
+
+    fn state() -> TenantState {
+        Arc::new(BTreeMap::from([("lab.beta".to_owned(), true)]))
+    }
+
+    // Ghi của một khách chỉ chặn lần đọc đang dở của CHÍNH khách đó: lần đọc của khách khác và trạng thái toàn hệ thống
+    // vẫn được lưu vào cache; ghi toàn hệ thống không chặn lần đọc của khách.
+    #[test]
+    fn ghi_mot_khach_khong_lam_cac_khach_khac_doc_lai() {
+        let cache = cache();
+        let (acme, beta) =
+            (TenantId::from_uuid(Uuid::now_v7()), TenantId::from_uuid(Uuid::now_v7()));
+
+        let (generation, system) = (cache.generation(), cache.system_generation());
+        cache.forget(beta);
+        cache.put_tenant(generation, acme, Instant::now(), state());
+        cache.put_tenant(generation, beta, Instant::now(), state());
+        cache.put_system(system, Instant::now(), Arc::new(BTreeMap::new()));
+        assert!(cache.tenant(acme).is_some(), "khách khác vẫn lưu được");
+        assert!(
+            cache.tenant(beta).is_none(),
+            "lần đọc bắt đầu trước lần ghi của chính khách đó bị bỏ"
+        );
+        assert!(cache.system().is_some(), "ghi của khách không chặn trạng thái toàn hệ thống");
+
+        let generation = cache.generation();
+        cache.clear_system();
+        cache.put_tenant(generation, beta, Instant::now(), state());
+        assert!(cache.tenant(beta).is_some(), "ghi toàn hệ thống không chặn lần đọc của khách");
+        assert!(cache.system().is_none());
+    }
 }

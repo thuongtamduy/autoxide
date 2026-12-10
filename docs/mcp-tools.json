@@ -6512,6 +6512,141 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A share link to create through MCP.",
+        "properties": {
+          "expires_at": {
+            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "max_downloads": {
+            "description": "How many downloads the link allows; absent: no limit.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "name": "files.create_share_link",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A public share link of a file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
+                "type": "string"
+              },
+              "url": {
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.share"
+      ],
+      "stability": "official",
+      "title": "Create share link"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": false,
@@ -6565,6 +6700,77 @@
       ],
       "stability": "official",
       "title": "Delete file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file (or one of its thumbnails) to download.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "variant": {
+            "description": "A thumbnail size (from `files.list_file_variants`) instead of the file itself.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.get_download_url",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An address to download a file from without signing in, for a short time.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; ask for a fresh one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "description": "Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL\nof the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has\nno public URL set: then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Get download url"
     },
     {
       "annotations": {
@@ -6950,6 +7156,180 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the thumbnails made for an image file (size, type, dimensions); get one with `files.get_download_url` and its `variant`. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The file whose thumbnails to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (smallest first, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_file_variants",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "VariantResponse": {
+            "description": "A thumbnail of an image file.",
+            "properties": {
+              "bytes": {
+                "description": "Size of the thumbnail in bytes.",
+                "example": 18342,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "content_type": {
+                "description": "`image/jpeg`, or `image/webp` for an image with transparency.",
+                "example": "image/jpeg",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "height": {
+                "example": 171,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the thumbnail, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "The size asked for: the longest side, in pixels. Download it with\n`GET /api/v1/files/{id}/content?variant=<size>`.",
+                "example": 256,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "example": 256,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "content_type",
+              "width",
+              "height",
+              "bytes",
+              "sha256",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/VariantResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List file variants"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -7304,6 +7684,204 @@
       ],
       "stability": "official",
       "title": "List quarantined files"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the share links of a file (dead ones too), newest first, with their status and download count; follow `pagination.next_cursor` for more. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The file whose share links to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_share_links",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "ShareLinkResponse": {
+            "description": "A public share link of a file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
+                "type": "string"
+              },
+              "url": {
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ShareLinkResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List share links"
     },
     {
       "annotations": {
@@ -8037,6 +8615,69 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke a share link of a file: it stops working at once. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A share link to revoke.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "link_id": {
+            "description": "Id of the link.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "link_id"
+        ],
+        "type": "object"
+      },
+      "name": "files.revoke_share_link",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Revoke share link"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
@@ -8585,6 +9226,199 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which import.",
+        "properties": {
+          "id": {
+            "description": "Id of the import.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.cancel_import",
+      "output_schema": {
+        "$defs": {
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Cancel import"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.",
       "input_schema": {
         "additionalProperties": false,
@@ -8718,6 +9552,248 @@
       ],
       "stability": "official",
       "title": "Cancel tenant export"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Start a bulk import of a CSV file (text in `content`), an .xlsx / CSV file (base64 in `content_base64`) or a file you already uploaded (`file_id`) with an importer; needs the importer's permission. It runs in the background: follow it with `get_import`, then `list_import_errors`. With `dry_run` nothing is written.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file to import and how.",
+        "properties": {
+          "content": {
+            "description": "The CSV file as text (column names in the first row). Give this, `content_base64` or `file_id`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content_base64": {
+            "description": "The file (CSV or `.xlsx`) in base64. Give this, `content` or `file_id`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dry_run": {
+            "description": "`true`: only check the rows and report their errors; nothing is written.",
+            "type": "boolean"
+          },
+          "file_id": {
+            "description": "A file you already uploaded (module `files`), by id. Give this, `content` or `content_base64`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file_name": {
+            "description": "Name of the file, kept with the import for reference.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "`csv` or `xlsx`; found from the content when left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "importer": {
+            "description": "Key of the importer, `<module>.<kind>` (see `list_importers`).",
+            "type": "string"
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers of the file → columns of the importer; without it a header matches the column of the same name.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "importer"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.create_import",
+      "output_schema": {
+        "$defs": {
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Create import"
     },
     {
       "annotations": {
@@ -9623,6 +10699,199 @@
       ],
       "stability": "official",
       "title": "Extend sandbox"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a bulk import: its status and progress (rows read, valid, failed, written).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which import.",
+        "properties": {
+          "id": {
+            "description": "Id of the import.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_import",
+      "output_schema": {
+        "$defs": {
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get import"
     },
     {
       "annotations": {
@@ -11937,6 +13206,590 @@
       ],
       "stability": "official",
       "title": "List feature flags"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the errors of the rows of a bulk import, by row: the row number, the column and what to fix.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which import, and which page of its errors.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of errors kept) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the import.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of errors to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.list_import_errors",
+      "output_schema": {
+        "$defs": {
+          "ImportRowError": {
+            "description": "One problem of one row of an imported file.",
+            "properties": {
+              "code": {
+                "example": "required",
+                "type": "string"
+              },
+              "column": {
+                "description": "The column of the importer; `null`: the whole row.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "row": {
+                "description": "The row in the file (the header is row 1).",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "row",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ImportRowError"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List import errors"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the importers you may run (bulk import of CSV / Excel files), by key, with the columns each reads and their types.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_importers",
+      "output_schema": {
+        "$defs": {
+          "Importer": {
+            "description": "An importer you may run: what it imports, the permission it needs, the columns it reads.",
+            "properties": {
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/ImporterColumn"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<kind>`.",
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "module": {
+                "description": "The module whose data it imports.",
+                "type": "string"
+              },
+              "permission": {
+                "description": "The permission a person needs to start it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "module",
+              "description",
+              "permission",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "ImporterColumn": {
+            "description": "A column an importer reads.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "max_length": {
+                "description": "At most this many characters.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The header of the column in the file (or the target of `mapping`).",
+                "example": "title",
+                "type": "string"
+              },
+              "required": {
+                "description": "Every row must have a value.",
+                "type": "boolean"
+              },
+              "type": {
+                "description": "`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "required",
+              "description"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Importer"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List importers"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List bulk imports, newest first: your own, or every one of your tenant with `kernel.imports.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_imports",
+      "output_schema": {
+        "$defs": {
+          "Import": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Import"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List imports"
     },
     {
       "annotations": {

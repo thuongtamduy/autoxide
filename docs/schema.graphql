@@ -1768,6 +1768,22 @@ input CreateScimTokenRequestInput {
 }
 
 """
+A public share link to create.
+"""
+input CreateShareLinkRequestInput {
+	"""
+	When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+	default) from now.
+	"""
+	expires_at: String!
+	"""
+	How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+	request counts as one download of the whole file (`Range` is not honoured).
+	"""
+	max_downloads: Int64
+}
+
+"""
 A new unit.
 """
 input CreateUnitRequestInput {
@@ -2044,6 +2060,22 @@ type DeliveryResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+An address to download a file from without signing in, for a short time.
+"""
+type DownloadUrlResponse {
+	"""
+	The URL stops working at this time; ask for a fresh one.
+	"""
+	expires_at: String
+	"""
+	Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+	of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+	no public URL set: then send it to the address you call.
+	"""
+	url: String
 }
 
 """
@@ -2645,6 +2677,205 @@ One item of a page, with where to continue after it.
 """
 type IdentityResponseEdge {
 	node: IdentityResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+A bulk import: one importer over one file.
+"""
+type Import {
+	created_at: String
+	created_by: ID
+	"""
+	Only checks the rows; nothing is written.
+	"""
+	dry_run: Boolean
+	error: ImportFailure
+	"""
+	Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.
+	"""
+	errors_stored: Int64
+	file_name: String
+	"""
+	Bytes of the file.
+	"""
+	file_size: Int64
+	finished_at: String
+	"""
+	`csv` or `xlsx`.
+	"""
+	format: String
+	id: ID
+	importer: String
+	"""
+	Header in the file → column of the importer.
+	"""
+	mapping: JSON
+	"""
+	Rows with at least one error (see `GET /kernel/imports/{id}/errors`).
+	"""
+	rows_failed: Int64
+	"""
+	Data rows read so far.
+	"""
+	rows_read: Int64
+	"""
+	Rows that passed every check.
+	"""
+	rows_valid: Int64
+	"""
+	Rows saved (0 for a dry run).
+	"""
+	rows_written: Int64
+	started_at: String
+	"""
+	`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+	`cancelled`. `uploading` while the file is still arriving.
+	"""
+	status: String
+	"""
+	Data rows in the file, once counted.
+	"""
+	total_rows: Int64
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImportConnection {
+	edges: [ImportEdge!]!
+	nodes: [Import]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImportEdge {
+	node: Import
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+Why a whole import failed.
+"""
+type ImportFailure {
+	code: String
+	message: String
+}
+
+"""
+One problem of one row of an imported file.
+"""
+type ImportRowError {
+	code: String
+	"""
+	The column of the importer; `null`: the whole row.
+	"""
+	column: String
+	message: String
+	"""
+	The row in the file (the header is row 1).
+	"""
+	row: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImportRowErrorConnection {
+	edges: [ImportRowErrorEdge!]!
+	nodes: [ImportRowError]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImportRowErrorEdge {
+	node: ImportRowError
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+An importer you may run: what it imports, the permission it needs, the columns it reads.
+"""
+type Importer {
+	columns: [ImporterColumn]
+	description: String
+	"""
+	`<module>.<kind>`.
+	"""
+	key: String
+	"""
+	The module whose data it imports.
+	"""
+	module: String
+	"""
+	The permission a person needs to start it.
+	"""
+	permission: String
+}
+
+"""
+A column an importer reads.
+"""
+type ImporterColumn {
+	description: String
+	"""
+	At most this many characters.
+	"""
+	max_length: Int
+	"""
+	The header of the column in the file (or the target of `mapping`).
+	"""
+	name: String
+	"""
+	Every row must have a value.
+	"""
+	required: Boolean
+	"""
+	`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+	"""
+	type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImporterConnection {
+	edges: [ImporterEdge!]!
+	nodes: [Importer]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImporterEdge {
+	node: Importer
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
@@ -5693,6 +5924,27 @@ type Mutation {
 		idempotency_key: String!
 	): UploadResponse
 	"""
+	Share a file with a public link.
+	
+	Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
+	lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
+	or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+	holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
+	every download are recorded in the audit log.
+	
+	REST: `POST /api/v1/files/{id}/share-links`. Permission: `files.share`.
+	"""
+	files_create_share_link(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: CreateShareLinkRequestInput!
+	): ShareLinkResponse
+	"""
 	Move a file to the trash.
 	
 	The file leaves the list and cannot be downloaded; restore it (`POST /api/v1/files/{id}/restore`)
@@ -5754,6 +6006,28 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): FileResponse
+	"""
+	Revoke a share link.
+	
+	The link stops working at once. Anyone who may see the file (`files.upload` for your own, `files.manage` for
+	anyone's) can revoke its links. Revoking a dead link changes nothing.
+	
+	REST: `DELETE /api/v1/files/{id}/share-links/{link_id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_revoke_share_link(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		Id of the link.
+		"""
+		link_id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
 	"""
 	Scan a file for viruses again.
 	
@@ -5831,6 +6105,24 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): ApprovalRequest
+	"""
+	Cancel a bulk import.
+	
+	Your own import, or any with `kernel.imports.manage`. It stops before its next batch: rows already written stay
+	written. The file is deleted.
+	
+	REST: `POST /api/v1/kernel/imports/{id}/cancel`.
+	"""
+	kernel_cancel_import(
+		"""
+		Id of the import.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): Import
 	"""
 	Cancel a data export of a tenant.
 	
@@ -6224,7 +6516,7 @@ type Mutation {
 	"""
 	Remove your tenant's override of a feature flag.
 	
-	Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that
+	Requires `kernel.flags.manage` at the tenant's root unit. Your tenant follows the platform-wide rollout again. Removing an override that
 	does not exist changes nothing.
 	
 	REST: `DELETE /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
@@ -6365,7 +6657,7 @@ type Mutation {
 	"""
 	Turn a feature flag on or off for your tenant.
 	
-	Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the
+	Requires `kernel.flags.manage` at the tenant's root unit. The override applies to every user of your tenant and wins over the
 	platform-wide rollout; remove it with `DELETE` to follow the rollout again.
 	
 	REST: `PUT /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
@@ -11140,6 +11432,28 @@ type Query {
 	"""
 	auth_me: MeResponse
 	"""
+	Get an address to download a file from without signing in.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time
+	(`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
+	an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
+	download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
+	`Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+	
+	REST: `GET /api/v1/files/{id}/download-url`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_get_download_url(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by
+		`GET /api/v1/files/{id}/variants`.
+		"""
+		variant: Int
+	): DownloadUrlResponse
+	"""
 	Get the details of a file.
 	
 	Requires `files.upload` for your own files, `files.manage` for anyone's.
@@ -11166,6 +11480,38 @@ type Query {
 		"""
 		id: ID!
 	): UploadResponse
+	"""
+	List the thumbnails of an image file.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's. Thumbnails are made in the background once
+	an image (JPEG, PNG, WebP, still GIF) can be downloaded, in the sizes the server is set up for
+	(`AUTOXIDE_FILES_THUMBNAIL_SIZES`), never larger than the image; an image that cannot be read, is too large or is
+	animated gets none. Smallest first unless `order=desc`. They count against the storage quota.
+	
+	REST: `GET /api/v1/files/{id}/variants`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_file_variants(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): VariantResponseConnection
 	"""
 	List your files.
 	
@@ -11220,6 +11566,36 @@ type Query {
 		"""
 		count: Boolean
 	): FileResponseConnection
+	"""
+	List the share links of a file.
+	
+	Anyone who may see the file (`files.upload` for your own, `files.manage` for anyone's) sees its links, dead ones
+	too, newest first unless `order=asc`. The links themselves (`url`) are never shown again.
+	
+	REST: `GET /api/v1/files/{id}/share-links`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_share_links(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ShareLinkResponseConnection
 	"""
 	List the files in the trash.
 	
@@ -11379,6 +11755,19 @@ type Query {
 	REST: `GET /api/v1/kernel/tenant`.
 	"""
 	kernel_get_current_tenant: CurrentTenant
+	"""
+	Get a bulk import.
+	
+	Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.
+	
+	REST: `GET /api/v1/kernel/imports/{id}`.
+	"""
+	kernel_get_import(
+		"""
+		Id of the import.
+		"""
+		id: ID!
+	): Import
 	"""
 	Get a background job.
 	
@@ -11690,6 +12079,86 @@ type Query {
 		"""
 		count: Boolean
 	): JSONConnection
+	"""
+	List the row errors of a bulk import.
+	
+	Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+	
+	REST: `GET /api/v1/kernel/imports/{id}/errors`.
+	"""
+	kernel_list_import_errors(
+		"""
+		Id of the import.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImportRowErrorConnection
+	"""
+	List the importers you may run.
+	
+	Any signed-in caller: the importers of the installed modules whose permission you have, by key, with the columns
+	each reads.
+	
+	REST: `GET /api/v1/kernel/imports/importers`.
+	"""
+	kernel_list_importers(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImporterConnection
+	"""
+	List bulk imports.
+	
+	Any signed-in caller: your own imports, or every import of your tenant with `kernel.imports.manage`; newest first.
+	
+	REST: `GET /api/v1/kernel/imports`.
+	"""
+	kernel_list_imports(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImportConnection
 	"""
 	List background jobs.
 	
@@ -14923,6 +15392,68 @@ type ShareKindInfoEdge {
 }
 
 """
+A public share link of a file.
+"""
+type ShareLinkResponse {
+	created_at: String
+	"""
+	The user who created the link.
+	"""
+	created_by: ID
+	"""
+	Downloads served so far.
+	"""
+	downloads: Int64
+	expires_at: String
+	"""
+	The shared file.
+	"""
+	file_id: ID
+	id: ID
+	last_download_at: String
+	"""
+	Most downloads the link allows; absent: no limit.
+	"""
+	max_downloads: Int64
+	revoked_at: String
+	"""
+	`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+	the trash or quarantined).
+	"""
+	status: String
+	"""
+	The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+	the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+	the server has no public URL set.
+	"""
+	url: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ShareLinkResponseConnection {
+	edges: [ShareLinkResponseEdge!]!
+	nodes: [ShareLinkResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ShareLinkResponseEdge {
+	node: ShareLinkResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 Proof that you are the account owner.
 """
 input StartPasskeyRegistrationRequestInput {
@@ -16662,6 +17193,56 @@ input UserRolesRequestInput {
 	Ids of the roles. Replaces every role the user had; `[]` removes all.
 	"""
 	role_ids: [ID]!
+}
+
+"""
+A thumbnail of an image file.
+"""
+type VariantResponse {
+	"""
+	Size of the thumbnail in bytes.
+	"""
+	bytes: Int64
+	"""
+	`image/jpeg`, or `image/webp` for an image with transparency.
+	"""
+	content_type: String
+	created_at: String
+	height: Int64
+	"""
+	SHA-256 of the thumbnail, as 64 hex digits.
+	"""
+	sha256: String
+	"""
+	The size asked for: the longest side, in pixels. Download it with
+	`GET /api/v1/files/{id}/content?variant=<size>`.
+	"""
+	size: Int64
+	width: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type VariantResponseConnection {
+	edges: [VariantResponseEdge!]!
+	nodes: [VariantResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type VariantResponseEdge {
+	node: VariantResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """

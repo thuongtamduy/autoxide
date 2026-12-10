@@ -54,8 +54,9 @@ curl -sS "$API/api/v1/kernel/flags" -H "Authorization: Bearer $TOKEN"
 
 ## Bật hay tắt một flag cho khách mình
 
-Có `kernel.flags.manage`, bật (hay tắt) một flag cho mọi người dùng của khách mình. Ghi đè thắng rollout toàn hệ
-thống; xoá nó để theo rollout trở lại:
+Có `kernel.flags.manage` ở nút gốc của khách, bật (hay tắt) một flag cho mọi người dùng của khách mình. Quyền chỉ
+giữ ở một nhánh, hay dưới rào của nhánh, bị 403 `org_out_of_scope`: ghi đè đổi cả khách. Ghi đè thắng rollout toàn
+hệ thống; xoá nó để theo rollout trở lại:
 
 ```bash
 curl -sS -X PUT "$API/api/v1/kernel/flags/notes.stats/tenant" \

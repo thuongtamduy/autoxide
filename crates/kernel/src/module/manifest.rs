@@ -62,6 +62,7 @@ pub struct Manifest {
     pub(crate) features: Vec<crate::entitlement::Feature>,
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) flags: Vec<crate::ops::flags::Flag>,
+    pub(crate) importers: Vec<crate::ops::imports::Importer>,
     pub(crate) permissions: Vec<Permission>,
     pub(crate) conflicts: Vec<crate::access::PermissionConflict>,
     pub(crate) events: Vec<EventInfo>,
@@ -101,6 +102,7 @@ impl Manifest {
             features: Vec::new(),
             limits: Vec::new(),
             flags: Vec::new(),
+            importers: Vec::new(),
             permissions: Vec::new(),
             conflicts: Vec::new(),
             events: Vec::new(),
@@ -343,6 +345,17 @@ impl Manifest {
     #[autoxide_macros::unstable_pub]
     pub fn flags(mut self, flags: impl IntoIterator<Item = crate::ops::flags::Flag>) -> Self {
         self.flags.extend(flags);
+        self
+    }
+
+    /// Importers (`<module>.<kind>`): the module takes rows from CSV / Excel files through the kernel's bulk import
+    /// (`POST /api/v1/kernel/imports`). Each needs a handler registered at start (`StartContext::import_handler`).
+    #[autoxide_macros::unstable_pub]
+    pub fn importers(
+        mut self,
+        importers: impl IntoIterator<Item = crate::ops::imports::Importer>,
+    ) -> Self {
+        self.importers.extend(importers);
         self
     }
 

@@ -124,10 +124,20 @@ impl FileService {
     }
 
     async fn mac(&self, tenant: &TenantContext) -> Result<Hmac<Sha256>, Error> {
-        let secrets = self.links.secrets.as_ref().ok_or_else(|| {
-            Error::internal("upload links to this server need the kernel's secret key")
-        })?;
-        let key = secrets.derive_for(tenant.id(), PURPOSE).await?;
+        self.keyed_mac(tenant, PURPOSE).await
+    }
+
+    /// HMAC-SHA256 theo khoá riêng của khách `tenant` cho việc `purpose` (link tải lên, link tải xuống).
+    pub(crate) async fn keyed_mac(
+        &self,
+        tenant: &TenantContext,
+        purpose: &str,
+    ) -> Result<Hmac<Sha256>, Error> {
+        let secrets =
+            self.links.secrets.as_ref().ok_or_else(|| {
+                Error::internal("links to this server need the kernel's secret key")
+            })?;
+        let key = secrets.derive_for(tenant.id(), purpose).await?;
         <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
             .map_err(|error| Error::internal(format!("hmac key: {error}")))
     }

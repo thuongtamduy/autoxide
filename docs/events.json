@@ -6404,6 +6404,195 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A public share link of a file was created (the link itself is never in the event).",
+      "module": "files",
+      "name": "files.share_link_created",
+      "payload": {
+        "$defs": {
+          "ShareLinkSnapshot": {
+            "description": "A public share link, as events tell it (never its token).",
+            "properties": {
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "link_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "link_id",
+              "file_id",
+              "created_by",
+              "expires_at",
+              "downloads"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ShareLinkSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.share_link_created`.",
+        "title": "ShareLinkCreated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone downloaded a file through a public share link; `downloads` counts this one.",
+      "module": "files",
+      "name": "files.share_link_downloaded",
+      "payload": {
+        "$defs": {
+          "ShareLinkSnapshot": {
+            "description": "A public share link, as events tell it (never its token).",
+            "properties": {
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "link_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "link_id",
+              "file_id",
+              "created_by",
+              "expires_at",
+              "downloads"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ShareLinkSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.share_link_downloaded`.",
+        "title": "ShareLinkDownloaded"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A public share link of a file was revoked.",
+      "module": "files",
+      "name": "files.share_link_revoked",
+      "payload": {
+        "$defs": {
+          "ShareLinkSnapshot": {
+            "description": "A public share link, as events tell it (never its token).",
+            "properties": {
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "link_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "link_id",
+              "file_id",
+              "created_by",
+              "expires_at",
+              "downloads"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ShareLinkSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.share_link_revoked`.",
+        "title": "ShareLinkRevoked"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A person approved or rejected a command an agent asked to run.",
       "module": "kernel",
       "name": "kernel.approval_decided",
@@ -6744,6 +6933,153 @@
           "after"
         ],
         "title": "FlagChanged",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk import was cancelled before it ended (`import_id`).",
+      "module": "kernel",
+      "name": "kernel.import_cancelled",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.import_cancelled`.",
+        "properties": {
+          "import_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "import_id",
+          "importer"
+        ],
+        "title": "ImportCancelled",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk import was started (`import_id`, `importer`, `dry_run`, `file_name`, `file_size`).",
+      "module": "kernel",
+      "name": "kernel.import_created",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.import_created`.",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "file_size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "import_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "import_id",
+          "importer",
+          "dry_run",
+          "file_size"
+        ],
+        "title": "ImportCreated",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written).",
+      "module": "kernel",
+      "name": "kernel.import_finished",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.import_finished`.",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "description": "Why the whole run failed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "import_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rows_failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_read": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_valid": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_written": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`succeeded` or `failed`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "import_id",
+          "importer",
+          "status",
+          "dry_run",
+          "rows_read",
+          "rows_valid",
+          "rows_failed",
+          "rows_written"
+        ],
+        "title": "ImportFinished",
         "type": "object"
       },
       "recipient": false,

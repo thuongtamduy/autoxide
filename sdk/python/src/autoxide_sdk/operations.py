@@ -3048,6 +3048,26 @@ class Operations:
             self._call('post', '/api/v1/files/uploads/{id}/complete', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def files_create_share_link(
+        self,
+        id: str,
+        *,
+        body: CreateShareLinkRequest,
+        idempotency_key: str | None = None,
+    ) -> ShareLinkResponse:
+        """`POST /api/v1/files/{id}/share-links`: Share a file with a public link.
+
+        Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
+        lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
+        or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+        holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
+        every download are recorded in the audit log.
+        """
+        return cast(
+            'ShareLinkResponse',
+            self._call('post', '/api/v1/files/{id}/share-links', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def files_delete_file(
         self,
         id: str,
@@ -3069,17 +3089,73 @@ class Operations:
     def files_download_file(
         self,
         id: str,
+        *,
+        variant: int | None = None,
     ) -> bytes:
         """`GET /api/v1/files/{id}/content`: Download the content of a file.
 
-        Requires `files.upload` for your own files, `files.manage` for anyone's. The
-        response carries the file's `Content-Type`, its size as `Content-Length`, and its
-        name in `Content-Disposition` (always `attachment`). When the server scans uploads for
-        viruses, only files whose `scan_status` is `clean` (or `unscanned`) can be downloaded.
+        Requires `files.upload` for your own files, `files.manage` for anyone's. The response carries the file's
+        `Content-Type`, its size as `Content-Length`, and its name in `Content-Disposition` (always `attachment`). Ask for
+        part of it with a `Range: bytes=start-end` header (one range; `If-Range` supported): the answer is `206` with
+        `Content-Range`. `variant` gives a thumbnail of an image instead. When the server scans uploads for viruses, only
+        files whose `scan_status` is `clean` (or `unscanned`) can be downloaded. To download without this API in between
+        (straight from S3-compatible storage), get an address with `GET /api/v1/files/{id}/download-url`.
         """
         return cast(
             'bytes',
-            self._call('get', '/api/v1/files/{id}/content', path_params={'id': id}),
+            self._call('get', '/api/v1/files/{id}/content', path_params={'id': id}, query={'variant': variant}),
+        )
+
+    def files_download_file_by_link(
+        self,
+        id: str,
+        *,
+        token: str,
+        variant: int | None = None,
+    ) -> bytes:
+        """`GET /api/v1/files/{id}/download`: Download a file through a download address.
+
+        No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by
+        `GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes
+        `Range` (`206`) like `GET /api/v1/files/{id}/content`.
+        """
+        return cast(
+            'bytes',
+            self._call('get', '/api/v1/files/{id}/download', path_params={'id': id}, query={'variant': variant, 'token': token}),
+        )
+
+    def files_download_shared_file(
+        self,
+        token: str,
+    ) -> bytes:
+        """`GET /api/v1/files/shared/{token}`: Download a shared file.
+
+        No sign-in: the link is the permission. Answers like `GET /api/v1/files/{id}/content` (`Range` too, unless the
+        link limits its downloads). Each answer that sends content counts as one download and is recorded in the audit
+        log.
+        """
+        return cast(
+            'bytes',
+            self._call('get', '/api/v1/files/shared/{token}', path_params={'token': token}),
+        )
+
+    def files_get_download_url(
+        self,
+        id: str,
+        *,
+        variant: int | None = None,
+    ) -> DownloadUrlResponse:
+        """`GET /api/v1/files/{id}/download-url`: Get an address to download a file from without signing in.
+
+        Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time
+        (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
+        an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
+        download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
+        `Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+        """
+        return cast(
+            'DownloadUrlResponse',
+            self._call('get', '/api/v1/files/{id}/download-url', path_params={'id': id}, query={'variant': variant}),
         )
 
     def files_get_file(
@@ -3107,6 +3183,27 @@ class Operations:
         return cast(
             'UploadResponse',
             self._call('get', '/api/v1/files/uploads/{id}', path_params={'id': id}),
+        )
+
+    def files_list_file_variants(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_VariantResponse:
+        """`GET /api/v1/files/{id}/variants`: List the thumbnails of an image file.
+
+        Requires `files.upload` for your own files, `files.manage` for anyone's. Thumbnails are made in the background once
+        an image (JPEG, PNG, WebP, still GIF) can be downloaded, in the sizes the server is set up for
+        (`AUTOXIDE_FILES_THUMBNAIL_SIZES`), never larger than the image; an image that cannot be read, is too large or is
+        animated gets none. Smallest first unless `order=desc`. They count against the storage quota.
+        """
+        return cast(
+            'Page_VariantResponse',
+            self._call('get', '/api/v1/files/{id}/variants', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_files(
@@ -3145,6 +3242,25 @@ class Operations:
         return cast(
             'Page_FileResponse',
             self._call('get', '/api/v1/files/quarantine', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def files_list_share_links(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ShareLinkResponse:
+        """`GET /api/v1/files/{id}/share-links`: List the share links of a file.
+
+        Anyone who may see the file (`files.upload` for your own, `files.manage` for anyone's) sees its links, dead ones
+        too, newest first unless `order=asc`. The links themselves (`url`) are never shown again.
+        """
+        return cast(
+            'Page_ShareLinkResponse',
+            self._call('get', '/api/v1/files/{id}/share-links', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_trashed_files(
@@ -3240,6 +3356,23 @@ class Operations:
         return cast(
             'FileResponse',
             self._call('post', '/api/v1/files/{id}/restore', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def files_revoke_share_link(
+        self,
+        id: str,
+        link_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/files/{id}/share-links/{link_id}`: Revoke a share link.
+
+        The link stops working at once. Anyone who may see the file (`files.upload` for your own, `files.manage` for
+        anyone's) can revoke its links. Revoking a dead link changes nothing.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/files/{id}/share-links/{link_id}', path_params={'id': id, 'link_id': link_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def files_scan_file(
@@ -3380,6 +3513,22 @@ class Operations:
             self._call('post', '/api/v1/kernel/approvals/{id}/approve', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_cancel_import(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> Import:
+        """`POST /api/v1/kernel/imports/{id}/cancel`: Cancel a bulk import.
+
+        Your own import, or any with `kernel.imports.manage`. It stops before its next batch: rows already written stay
+        written. The file is deleted.
+        """
+        return cast(
+            'Import',
+            self._call('post', '/api/v1/kernel/imports/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def kernel_cancel_tenant_export(
         self,
         id: str,
@@ -3430,6 +3579,33 @@ class Operations:
         return cast(
             'WorkCounts',
             self._call('get', '/api/v1/kernel/work/counts', query={'org_id': org_id, 'limit': limit}),
+        )
+
+    def kernel_create_import(
+        self,
+        *,
+        body: bytes,
+        importer: str,
+        dry_run: bool | None = None,
+        format: str | None = None,
+        name: str | None = None,
+        file_id: str | None = None,
+        mapping: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> Import:
+        """`POST /api/v1/kernel/imports`: Start a bulk import.
+
+        Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the
+        row's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`
+        between cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most
+        `AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. Or name a file you already uploaded with
+        `file_id` and send no body. The import runs in the background: follow it
+        with `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an
+        `Idempotency-Key` header.
+        """
+        return cast(
+            'Import',
+            self._call('post', '/api/v1/kernel/imports', query={'importer': importer, 'dry_run': dry_run, 'format': format, 'name': name, 'file_id': file_id, 'mapping': mapping}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
         )
 
     def kernel_create_plan(
@@ -3621,6 +3797,33 @@ class Operations:
             self._call('delete', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_download_import_errors(
+        self,
+        id: str,
+    ) -> str:
+        """`GET /api/v1/kernel/imports/{id}/errors/download`: Download the row errors of a bulk import as CSV.
+
+        Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message`; a cell a
+        spreadsheet would run as a formula starts with `'`.
+        """
+        return cast(
+            'str',
+            self._call('get', '/api/v1/kernel/imports/{id}/errors/download', path_params={'id': id}),
+        )
+
+    def kernel_download_import_template(
+        self,
+        key: str,
+    ) -> str:
+        """`GET /api/v1/kernel/imports/importers/{key}/template`: Download the CSV template of an importer.
+
+        Needs the permission of the importer. One header line with the columns it reads; fill in rows below it.
+        """
+        return cast(
+            'str',
+            self._call('get', '/api/v1/kernel/imports/importers/{key}/template', path_params={'key': key}),
+        )
+
     def kernel_download_tenant_export(
         self,
         id: str,
@@ -3751,6 +3954,19 @@ class Operations:
         return cast(
             'CurrentTenant',
             self._call('get', '/api/v1/kernel/tenant'),
+        )
+
+    def kernel_get_import(
+        self,
+        id: str,
+    ) -> Import:
+        """`GET /api/v1/kernel/imports/{id}`: Get a bulk import.
+
+        Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.
+        """
+        return cast(
+            'Import',
+            self._call('get', '/api/v1/kernel/imports/{id}', path_params={'id': id}),
         )
 
     def kernel_get_job(
@@ -4019,6 +4235,59 @@ class Operations:
         return cast(
             'Page_FeatureFlag',
             self._call('get', '/api/v1/kernel/flags', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_import_errors(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ImportRowError:
+        """`GET /api/v1/kernel/imports/{id}/errors`: List the row errors of a bulk import.
+
+        Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+        """
+        return cast(
+            'Page_ImportRowError',
+            self._call('get', '/api/v1/kernel/imports/{id}/errors', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_importers(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Importer:
+        """`GET /api/v1/kernel/imports/importers`: List the importers you may run.
+
+        Any signed-in caller: the importers of the installed modules whose permission you have, by key, with the columns
+        each reads.
+        """
+        return cast(
+            'Page_Importer',
+            self._call('get', '/api/v1/kernel/imports/importers', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_imports(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Import:
+        """`GET /api/v1/kernel/imports`: List bulk imports.
+
+        Any signed-in caller: your own imports, or every import of your tenant with `kernel.imports.manage`; newest first.
+        """
+        return cast(
+            'Page_Import',
+            self._call('get', '/api/v1/kernel/imports', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_jobs(
@@ -4495,7 +4764,7 @@ class Operations:
     ) -> FeatureFlag:
         """`DELETE /api/v1/kernel/flags/{key}/tenant`: Remove your tenant's override of a feature flag.
 
-        Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that
+        Requires `kernel.flags.manage` at the tenant's root unit. Your tenant follows the platform-wide rollout again. Removing an override that
         does not exist changes nothing.
         """
         return cast(
@@ -4622,7 +4891,7 @@ class Operations:
     ) -> FeatureFlag:
         """`PUT /api/v1/kernel/flags/{key}/tenant`: Turn a feature flag on or off for your tenant.
 
-        Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the
+        Requires `kernel.flags.manage` at the tenant's root unit. The override applies to every user of your tenant and wins over the
         platform-wide rollout; remove it with `DELETE` to follow the rollout again.
         """
         return cast(

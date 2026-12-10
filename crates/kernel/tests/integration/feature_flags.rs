@@ -486,3 +486,139 @@ async fn ghi_de_dong_thoi_ra_mot_dong() {
     .await
     .unwrap();
 }
+
+/// Nhân sự nền tảng vào khách `acme` bằng header `Autoxide-Tenant`: không đặt được rollout toàn hệ thống từ trong khách
+/// (403 `tenant_platform_only`, không ghi gì), ghi đè được flag của ĐÚNG khách đã vào (event ở khách đó mang người làm
+/// là nhân sự), khách khác và khách nền tảng không đổi. Ghi đè là của cả khách: `kernel.flags.manage` chỉ giữ ở một
+/// nhánh, hay dưới rào của nhánh, bị 403 `org_out_of_scope`, qua cả REST lẫn MCP.
+#[tokio::test]
+async fn nhan_su_vao_khach_va_ghi_de_can_quyen_o_nut_goc() {
+    use autoxide_kernel::access::{Grant, Principal, Scope};
+    use autoxide_kernel::tenancy::OrgId;
+    TestDatabase::run(async |test| {
+        let branch = OrgId::from_uuid(Uuid::now_v7());
+        let manage = "kernel.flags.manage".to_owned();
+        let app = TestApp::builder(test)
+            .module(Lab { flags: Arc::new(OnceLock::new()), declared: vec![BETA, LEGACY] })
+            .tenant("acme")
+            .tenant("beta")
+            .user(
+                "ops",
+                6,
+                &[
+                    "kernel.tenants.operate",
+                    "kernel.flags.rollout",
+                    "kernel.flags.manage",
+                    "kernel.flags.read",
+                ],
+            )
+            .user_in("acme", "acme-user", 3, &[])
+            .user_in("beta", "beta-user", 5, &[])
+            .principal(
+                "branch",
+                Principal::with_grants(
+                    Uuid::from_u128(7),
+                    [(manage.clone(), Grant::new(branch, Scope::Tenant))],
+                ),
+            )
+            .principal("fenced", Principal::new(Uuid::from_u128(8), [manage]).with_fence(branch))
+            .build()
+            .await
+            .unwrap();
+        let (acme, platform) = (app.tenant("acme").await.unwrap(), app.default_tenant());
+        let entered = |method: Method, path: &str, body: Option<Value>| {
+            let mut request =
+                app.request(method, path).token("ops").header("autoxide-tenant", "acme");
+            if let Some(body) = body {
+                request = request.json(body);
+            }
+            async move {
+                let answer = request.send().await.unwrap();
+                let status = answer.status_code();
+                (status, serde_json::from_str::<Value>(&answer.text()).unwrap_or(Value::Null))
+            }
+        };
+
+        let (status, body) =
+            entered(Method::PUT, "/api/v1/kernel/flags/lab.beta", Some(json!({"enabled": true})))
+                .await;
+        assert_eq!(
+            (status, body["code"].clone()),
+            (StatusCode::FORBIDDEN, json!("tenant_platform_only"))
+        );
+        assert!(events(&platform).await.is_empty(), "rollout bị từ chối không ghi gì");
+        assert!(!on(&mine(&app, "beta-user").await, "lab.beta"));
+
+        let (status, body) = entered(
+            Method::PUT,
+            "/api/v1/kernel/flags/lab.beta/tenant",
+            Some(json!({"enabled": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["tenant_override"], true);
+        assert!(on(&mine(&app, "acme-user").await, "lab.beta"));
+        assert!(!on(&mine(&app, "beta-user").await, "lab.beta"));
+        assert_eq!(events(&acme).await, ["kernel.tenant_feature_flag_changed"]);
+        let actors =
+            super::tenant_exports::actors(&acme, "kernel.tenant_feature_flag_changed").await;
+        assert_eq!(actors, [Some(Uuid::from_u128(6))]);
+        let (status, body) = call(&app, "ops", Method::GET, "/api/v1/kernel/flags", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let own = body["data"].as_array().unwrap().iter().find(|flag| flag["key"] == "lab.beta");
+        assert_eq!(own.unwrap()["tenant_override"], Value::Null, "khách nền tảng không có ghi đè");
+
+        // Qua MCP cùng kết quả: rollout bị từ chối, bỏ ghi đè ở khách đã vào.
+        let client = app.mcp("ops").await.unwrap().with_header("autoxide-tenant", "acme");
+        let refused = client
+            .call_tool(tool(
+                "kernel.set_feature_flag_rollout",
+                json!({"key": "lab.beta", "enabled": true}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(refused.structured_content.unwrap()["code"], "tenant_platform_only");
+        client
+            .call_tool(tool("kernel.remove_tenant_feature_flag", json!({"key": "lab.beta"})))
+            .await
+            .unwrap();
+        client.cancel().await.unwrap();
+        assert!(!on(&mine(&app, "acme-user").await, "lab.beta"));
+
+        // Không vào khách nào: rollout toàn hệ thống được.
+        let (status, body) = call(
+            &app,
+            "ops",
+            Method::PUT,
+            "/api/v1/kernel/flags/lab.beta",
+            Some(json!({"enabled": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let before = events(&platform).await.len();
+        for who in ["branch", "fenced"] {
+            for method in [Method::PUT, Method::DELETE] {
+                let body = (method == Method::PUT).then(|| json!({"enabled": false}));
+                let (status, answer) =
+                    call(&app, who, method, "/api/v1/kernel/flags/lab.beta/tenant", body).await;
+                assert_eq!(
+                    (status, answer["code"].clone()),
+                    (StatusCode::FORBIDDEN, json!("org_out_of_scope")),
+                    "{who}: {answer}"
+                );
+            }
+            let client = app.mcp(who).await.unwrap();
+            let args = json!({"key": "lab.beta", "enabled": false});
+            let refused = client.call_tool(tool("kernel.set_tenant_feature_flag", args)).await;
+            assert!(format!("{refused:?}").contains("org_out_of_scope"), "{who}: {refused:?}");
+            let args = json!({"key": "lab.beta"});
+            let refused = client.call_tool(tool("kernel.remove_tenant_feature_flag", args)).await;
+            assert!(format!("{refused:?}").contains("org_out_of_scope"), "{who}: {refused:?}");
+            client.cancel().await.unwrap();
+        }
+        assert_eq!(events(&platform).await.len(), before, "lệnh bị từ chối không ghi gì");
+    })
+    .await
+    .unwrap();
+}

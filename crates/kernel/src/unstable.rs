@@ -34,6 +34,17 @@ pub mod flags {
     pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
 }
 
+/// Bulk import of CSV / Excel files: a module declares an [`imports::Importer`] in `Manifest::importers` (its columns
+/// and the permission it needs) and registers an [`imports::ImportHandler`] with `StartContext::import_handler` (check
+/// one row, write a batch in the kernel's transaction). Runs, progress and errors are the kernel's
+/// (`/api/v1/kernel/imports`).
+pub mod imports {
+    pub use crate::ops::imports::{
+        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+        UploadedFile, UploadedFiles,
+    };
+}
+
 /// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
@@ -133,7 +144,7 @@ pub mod http {
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
-    pub use crate::http::upload::{StreamedDownload, Upload, UploadFailure};
+    pub use crate::http::upload::{IsHead, StreamedDownload, Upload, UploadFailure};
     pub use crate::http::webhook::Webhook;
 }
 

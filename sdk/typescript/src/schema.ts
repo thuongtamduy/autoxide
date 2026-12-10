@@ -1016,6 +1016,20 @@ export type CreateScimTokenRequest = {
   name: string;
 };
 
+/** A public share link to create. */
+export type CreateShareLinkRequest = {
+  /**
+   * When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+   * default) from now.
+   */
+  expires_at: string;
+  /**
+   * How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+   * request counts as one download of the whole file (`Range` is not honoured).
+   */
+  max_downloads?: number | null;
+};
+
 /** A new unit. */
 export type CreateUnitRequest = {
   /** Internal code, 1 to 64 characters, unique in the tenant. */
@@ -1755,6 +1769,21 @@ export type Data_DeliveryResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_DownloadUrlResponse = {
+  /** An address to download a file from without signing in, for a short time. */
+  data: {
+    /** The URL stops working at this time; ask for a fresh one. */
+    expires_at: string;
+    /**
+     * Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+     * of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+     * no public URL set: then send it to the address you call.
+     */
+    url: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_EndUserResponse = {
   /** An end-user account of the tenant. */
   data: {
@@ -2012,6 +2041,49 @@ export type Data_IdentityResponse = {
     provider: string;
     provider_id: string;
     provider_name: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_Import = {
+  /** A bulk import: one importer over one file. */
+  data: {
+    created_at: string;
+    created_by: string;
+    /** Only checks the rows; nothing is written. */
+    dry_run: boolean;
+    error?: ImportFailure | null;
+    /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+    errors_stored: number;
+    file_name?: string | null;
+    /** Bytes of the file. */
+    file_size: number;
+    finished_at?: string | null;
+    /** `csv` or `xlsx`. */
+    format: string;
+    id: string;
+    importer: string;
+    /** Header in the file → column of the importer. */
+    mapping: {
+      [key: string]: string;
+    };
+    /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+    rows_failed: number;
+    /** Data rows read so far. */
+    rows_read: number;
+    /** Rows that passed every check. */
+    rows_valid: number;
+    /** Rows saved (0 for a dry run). */
+    rows_written: number;
+    started_at?: string | null;
+    /**
+     * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+     * `cancelled`. `uploading` while the file is still arriving.
+     */
+    status: string;
+    /** Data rows in the file, once counted. */
+    total_rows?: number | null;
+    updated_at: string;
   };
 };
 
@@ -2984,6 +3056,37 @@ export type Data_Share = {
 };
 
 /** Envelope of a single result. */
+export type Data_ShareLinkResponse = {
+  /** A public share link of a file. */
+  data: {
+    created_at: string;
+    /** The user who created the link. */
+    created_by: string;
+    /** Downloads served so far. */
+    downloads: number;
+    expires_at: string;
+    /** The shared file. */
+    file_id: string;
+    id: string;
+    last_download_at?: string | null;
+    /** Most downloads the link allows; absent: no limit. */
+    max_downloads?: number | null;
+    revoked_at?: string | null;
+    /**
+     * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+     * the trash or quarantined).
+     */
+    status: string;
+    /**
+     * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+     * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+     * the server has no public URL set.
+     */
+    url?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_StartResponse = {
   /** Where to send the browser. */
   data: {
@@ -3887,6 +3990,18 @@ export type DeliveryResponse = {
   status: string;
 };
 
+/** An address to download a file from without signing in, for a short time. */
+export type DownloadUrlResponse = {
+  /** The URL stops working at this time; ask for a fresh one. */
+  expires_at: string;
+  /**
+   * Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+   * of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+   * no public URL set: then send it to the address you call.
+   */
+  url: string;
+};
+
 /** The token from the mail sent to the old address after an email change. */
 export type EmailChangeReport = {
   token: string;
@@ -4260,6 +4375,87 @@ export type IdentityResponse = {
   provider: string;
   provider_id: string;
   provider_name: string;
+};
+
+/** A bulk import: one importer over one file. */
+export type Import = {
+  created_at: string;
+  created_by: string;
+  /** Only checks the rows; nothing is written. */
+  dry_run: boolean;
+  error?: ImportFailure | null;
+  /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+  errors_stored: number;
+  file_name?: string | null;
+  /** Bytes of the file. */
+  file_size: number;
+  finished_at?: string | null;
+  /** `csv` or `xlsx`. */
+  format: string;
+  id: string;
+  importer: string;
+  /** Header in the file → column of the importer. */
+  mapping: {
+    [key: string]: string;
+  };
+  /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+  rows_failed: number;
+  /** Data rows read so far. */
+  rows_read: number;
+  /** Rows that passed every check. */
+  rows_valid: number;
+  /** Rows saved (0 for a dry run). */
+  rows_written: number;
+  started_at?: string | null;
+  /**
+   * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+   * `cancelled`. `uploading` while the file is still arriving.
+   */
+  status: string;
+  /** Data rows in the file, once counted. */
+  total_rows?: number | null;
+  updated_at: string;
+};
+
+/** Why a whole import failed. */
+export type ImportFailure = {
+  code: string;
+  message: string;
+};
+
+/** One problem of one row of an imported file. */
+export type ImportRowError = {
+  code: string;
+  /** The column of the importer; `null`: the whole row. */
+  column?: string | null;
+  message: string;
+  /** The row in the file (the header is row 1). */
+  row: number;
+};
+
+/** An importer you may run: what it imports, the permission it needs, the columns it reads. */
+export type Importer = {
+  columns: ImporterColumn[];
+  description: string;
+  /** `<module>.<kind>`. */
+  key: string;
+  /** The module whose data it imports. */
+  module: string;
+  /** The permission a person needs to start it. */
+  permission: string;
+};
+
+/** A column an importer reads. */
+export type ImporterColumn = {
+  description: string;
+  /** At most this many characters. */
+  max_length?: number | null;
+  /** The header of the column in the file (or the target of `mapping`). */
+  name: string;
+  /** Every row must have a value. */
+  required: boolean;
+  /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
 };
 
 /** A new invitation. */
@@ -6337,6 +6533,80 @@ export type Page_IdentityResponse = {
 };
 
 /** One page of a list. */
+export type Page_Import = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by: string;
+    /** Only checks the rows; nothing is written. */
+    dry_run: boolean;
+    error?: ImportFailure | null;
+    /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+    errors_stored: number;
+    file_name?: string | null;
+    /** Bytes of the file. */
+    file_size: number;
+    finished_at?: string | null;
+    /** `csv` or `xlsx`. */
+    format: string;
+    id: string;
+    importer: string;
+    /** Header in the file → column of the importer. */
+    mapping: {
+      [key: string]: string;
+    };
+    /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+    rows_failed: number;
+    /** Data rows read so far. */
+    rows_read: number;
+    /** Rows that passed every check. */
+    rows_valid: number;
+    /** Rows saved (0 for a dry run). */
+    rows_written: number;
+    started_at?: string | null;
+    /**
+     * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+     * `cancelled`. `uploading` while the file is still arriving.
+     */
+    status: string;
+    /** Data rows in the file, once counted. */
+    total_rows?: number | null;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_ImportRowError = {
+  /** The items of this page, in the requested order. */
+  data: {
+    code: string;
+    /** The column of the importer; `null`: the whole row. */
+    column?: string | null;
+    message: string;
+    /** The row in the file (the header is row 1). */
+    row: number;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Importer = {
+  /** The items of this page, in the requested order. */
+  data: {
+    columns: ImporterColumn[];
+    description: string;
+    /** `<module>.<kind>`. */
+    key: string;
+    /** The module whose data it imports. */
+    module: string;
+    /** The permission a person needs to start it. */
+    permission: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_InvitationResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7328,6 +7598,38 @@ export type Page_ShareKindInfo = {
 };
 
 /** One page of a list. */
+export type Page_ShareLinkResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** The user who created the link. */
+    created_by: string;
+    /** Downloads served so far. */
+    downloads: number;
+    expires_at: string;
+    /** The shared file. */
+    file_id: string;
+    id: string;
+    last_download_at?: string | null;
+    /** Most downloads the link allows; absent: no limit. */
+    max_downloads?: number | null;
+    revoked_at?: string | null;
+    /**
+     * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+     * the trash or quarantined).
+     */
+    status: string;
+    /**
+     * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+     * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+     * the server has no public URL set.
+     */
+    url?: string | null;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SupportGrantResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7693,6 +7995,28 @@ export type Page_UserResponse = {
     /** The user's roles, by name. Only with `include=roles` on the user list. */
     roles?: UserRole[] | null;
     updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_VariantResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Size of the thumbnail in bytes. */
+    bytes: number;
+    /** `image/jpeg`, or `image/webp` for an image with transparency. */
+    content_type: string;
+    created_at: string;
+    height: number;
+    /** SHA-256 of the thumbnail, as 64 hex digits. */
+    sha256: string;
+    /**
+     * The size asked for: the longest side, in pixels. Download it with
+     * `GET /api/v1/files/{id}/content?variant=<size>`.
+     */
+    size: number;
+    width: number;
   }[];
   pagination: Pagination;
 };
@@ -8935,6 +9259,34 @@ export type ShareKindInfo = {
   relations: RelationInfo[];
 };
 
+/** A public share link of a file. */
+export type ShareLinkResponse = {
+  created_at: string;
+  /** The user who created the link. */
+  created_by: string;
+  /** Downloads served so far. */
+  downloads: number;
+  expires_at: string;
+  /** The shared file. */
+  file_id: string;
+  id: string;
+  last_download_at?: string | null;
+  /** Most downloads the link allows; absent: no limit. */
+  max_downloads?: number | null;
+  revoked_at?: string | null;
+  /**
+   * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+   * the trash or quarantined).
+   */
+  status: string;
+  /**
+   * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+   * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+   * the server has no public URL set.
+   */
+  url?: string | null;
+};
+
 /** Proof that you are the account owner. */
 export type StartPasskeyRegistrationRequest = {
   /** Your current password: a stolen access token alone must not add a passkey. */
@@ -9920,6 +10272,24 @@ export type UserRole = {
 export type UserRolesRequest = {
   /** Ids of the roles. Replaces every role the user had; `[]` removes all. */
   role_ids: string[];
+};
+
+/** A thumbnail of an image file. */
+export type VariantResponse = {
+  /** Size of the thumbnail in bytes. */
+  bytes: number;
+  /** `image/jpeg`, or `image/webp` for an image with transparency. */
+  content_type: string;
+  created_at: string;
+  height: number;
+  /** SHA-256 of the thumbnail, as 64 hex digits. */
+  sha256: string;
+  /**
+   * The size asked for: the longest side, in pixels. Download it with
+   * `GET /api/v1/files/{id}/content?variant=<size>`.
+   */
+  size: number;
+  width: number;
 };
 
 /** The token from a verification mail. */
@@ -12586,6 +12956,23 @@ export interface paths {
       };
     };
   };
+  "/api/v1/files/shared/{token}": {
+    /** Download a shared file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        410: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/files/trash": {
     /** List the files in the trash. */
     get: {
@@ -12739,9 +13126,42 @@ export interface paths {
   "/api/v1/files/{id}/content": {
     /** Download the content of a file. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number }; };
       responses: {
         200: Blob;
+        206: Blob;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/download": {
+    /** Download a file through a download address. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number; token: string }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/download-url": {
+    /** Get an address to download a file from without signing in. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number }; };
+      responses: {
+        200: Data_DownloadUrlResponse;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -12775,6 +13195,65 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/share-links": {
+    /** List the share links of a file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ShareLinkResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Share a file with a public link. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: CreateShareLinkRequest;
+      responses: {
+        201: Data_ShareLinkResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/share-links/{link_id}": {
+    /** Revoke a share link. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; link_id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/variants": {
+    /** List the thumbnails of an image file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_VariantResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13080,6 +13559,117 @@ export interface paths {
         200: Data_FeatureFlag;
         401: Problem;
         403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports": {
+    /** List bulk imports. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Import;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a bulk import. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { importer: string; dry_run?: boolean; format?: string; name?: string; file_id?: string; mapping?: string }; };
+      requestBody: Blob;
+      responses: {
+        201: Data_Import;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        413: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/importers": {
+    /** List the importers you may run. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Importer;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/importers/{key}/template": {
+    /** Download the CSV template of an importer. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { key: string }; };
+      responses: {
+        200: string;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}": {
+    /** Get a bulk import. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_Import;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/cancel": {
+    /** Cancel a bulk import. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_Import;
+        401: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/errors": {
+    /** List the row errors of a bulk import. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ImportRowError;
+        401: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/errors/download": {
+    /** Download the row errors of a bulk import as CSV. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: string;
+        401: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
