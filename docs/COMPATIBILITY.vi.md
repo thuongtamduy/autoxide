@@ -307,7 +307,7 @@ autoxide-testkit = { version = "…", features = ["unstable"] }
 
 ```rust
 use autoxide_kernel::unstable::sms::SmsSender;
-use autoxide_kernel::unstable::tenancy::Site;
+use autoxide_kernel::unstable::tenancy::TenantDomains;
 ```
 
 Không bật feature thì các đường này không có, và các mục ổn định nhận hay trả kiểu thử nghiệm (`Manifest::unstable`, các

@@ -765,26 +765,25 @@ impl NotificationsService {
                 mailer.send(tenant, mail).await?;
             }
             None => {
+                let item = Inbox {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    user_id: user,
+                    kind: kind.key().to_owned(),
+                    category: kind.category.as_str().to_owned(),
+                    reason: Reason::Manual.as_str().to_owned(),
+                    title: subject.chars().take(300).collect(),
+                    body: rendered.text,
+                    link: None,
+                    read_at: None,
+                    done: false,
+                    done_at: None,
+                    saved: false,
+                    created_at: now(),
+                };
                 let transaction = tenant.db().begin_write().await?;
-                transaction
-                    .insert(Inbox {
-                        id: Uuid::now_v7(),
-                        tenant_id: TenantKey::new(tenant.id()),
-                        user_id: user,
-                        kind: kind.key().to_owned(),
-                        category: kind.category.as_str().to_owned(),
-                        reason: Reason::Manual.as_str().to_owned(),
-                        title: subject.chars().take(300).collect(),
-                        body: rendered.text,
-                        link: None,
-                        read_at: None,
-                        done: false,
-                        done_at: None,
-                        saved: false,
-                        created_at: now(),
-                    })
-                    .exec()
-                    .await?;
+                transaction.insert(item.clone()).exec().await?;
+                self.record_received(&transaction, tenant, &item).await?;
                 transaction.commit().await?;
             }
         }

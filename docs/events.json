@@ -77,6 +77,7 @@
         "title": "DatasetImported",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -124,6 +125,7 @@
         "title": "AccessRevoked",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -216,6 +218,7 @@
         "description": "Payload of `auth.api_key_approved`: `after` is the approved key.",
         "title": "ApiKeyApproved"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -369,6 +372,7 @@
         "title": "ApiKeyCreated",
         "type": "object"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -461,6 +465,7 @@
         "description": "Payload of `auth.api_key_revoked`: `before` is the revoked key.",
         "title": "ApiKeyRevoked"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -581,6 +586,7 @@
         "description": "Payload of `auth.delegation_granted`: `after` is the delegation.",
         "title": "DelegationGranted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -701,6 +707,7 @@
         "description": "Payload of `auth.delegation_revoked`: the delegation before and after.",
         "title": "DelegationRevoked"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -753,6 +760,7 @@
         "description": "Payload of `auth.email_change_cancelled`: `before.email` is the address that was waiting.",
         "title": "EmailChangeCancelled"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -818,6 +826,7 @@
         "title": "EmailChangeReported",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -870,6 +879,7 @@
         "description": "Payload of `auth.email_verification_requested`: `after.email` is the address the mail went to.",
         "title": "EmailVerificationRequested"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -922,6 +932,7 @@
         "description": "Payload of `auth.email_verified`: `after.email` is the confirmed address; `before.email` the old one when it\nchanged.",
         "title": "EmailVerified"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -972,6 +983,7 @@
         "description": "Payload of `auth.emergency_account_set`: the mark before and after.",
         "title": "EmergencyAccountSet"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1013,6 +1025,7 @@
         "title": "EmergencySignIn",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1054,6 +1067,7 @@
         "title": "GuardrailRemoved",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1104,6 +1118,7 @@
         "title": "GuardrailSet",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1163,6 +1178,7 @@
         "title": "IdentityLinked",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1210,6 +1226,7 @@
         "title": "IdentityUnlinked",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1272,6 +1289,7 @@
         "title": "InvitationAccepted",
         "type": "object"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -1394,6 +1412,7 @@
         "description": "Payload of `auth.invitation_created`: `after` is the new invitation.",
         "title": "InvitationCreated"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -1516,6 +1535,7 @@
         "description": "Payload of `auth.invitation_revoked`: the invitation before and after.",
         "title": "InvitationRevoked"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -1532,6 +1552,7 @@
         "title": "LoginLinkUsed",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1688,6 +1709,7 @@
         "description": "Payload of `auth.memberships_changed`: the user's memberships before and after.",
         "title": "MembershipsChanged"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1747,6 +1769,7 @@
         "title": "MfaDisabled",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1788,6 +1811,7 @@
         "title": "MfaEnabled",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1868,6 +1892,7 @@
         "title": "OauthGranted",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -1915,6 +1940,7 @@
         "title": "OauthRevoked",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2135,6 +2161,7 @@
         "description": "Payload of `auth.oidc_provider_created`: `after` is the new provider.",
         "title": "OidcProviderCreated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2355,6 +2382,7 @@
         "description": "Payload of `auth.oidc_provider_deleted`: `before` is the removed provider.",
         "title": "OidcProviderDeleted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2513,6 +2541,7 @@
         "title": "OidcProviderUpdated",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2565,6 +2594,7 @@
         "description": "Payload of `auth.passkey_added`: `after` is the new passkey.",
         "title": "PasskeyAdded"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2630,6 +2660,7 @@
         "title": "PasskeyRemoved",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2646,6 +2677,7 @@
         "title": "PasswordChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2662,6 +2694,7 @@
         "title": "PasswordResetRequested",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2678,6 +2711,7 @@
         "title": "RecoveryCodesReplaced",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2694,6 +2728,7 @@
         "title": "RefreshTokenReused",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -2894,6 +2929,7 @@
         "description": "Payload of `auth.role_activated`: `after` is the activation that took effect.",
         "title": "RoleActivated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3094,6 +3130,7 @@
         "description": "Payload of `auth.role_activation_ended`: `after` is the activation that ended.",
         "title": "RoleActivationEnded"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3294,6 +3331,7 @@
         "description": "Payload of `auth.role_activation_requested`: `after` is the activation waiting for approval.",
         "title": "RoleActivationRequested"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3380,6 +3418,7 @@
         "description": "Payload of `auth.role_activation_rule_set`: the rule before and after; no `after` when the role can no longer be\nactivated.",
         "title": "RoleActivationRuleSet"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3512,6 +3551,7 @@
         "description": "Payload of `auth.role_created`: `after` is the new role.",
         "title": "RoleCreated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3644,6 +3684,7 @@
         "description": "Payload of `auth.role_deleted`: `before` is the deleted role.",
         "title": "RoleDeleted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3776,6 +3817,7 @@
         "description": "Payload of `auth.role_updated`: the role before and after.",
         "title": "RoleUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3832,6 +3874,7 @@
         "title": "ScimGroupCreated",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3885,6 +3928,7 @@
         "title": "ScimGroupDeleted",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -3944,6 +3988,7 @@
         "title": "ScimGroupMapped",
         "type": "object"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -4003,6 +4048,7 @@
         "title": "ScimGroupUnmapped",
         "type": "object"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -4164,6 +4210,7 @@
         ],
         "title": "ScimGroupUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4240,6 +4287,7 @@
         "description": "Payload of `auth.scim_token_created`: `after` is the new token.",
         "title": "ScimTokenCreated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4316,6 +4364,7 @@
         "description": "Payload of `auth.scim_token_revoked`: `before` is the revoked token.",
         "title": "ScimTokenRevoked"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4366,6 +4415,7 @@
         "title": "SessionsRevoked",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4407,6 +4457,7 @@
         "title": "SignedIn",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4452,6 +4503,7 @@
         "title": "SignedOut",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4646,6 +4698,7 @@
         "description": "Payload of `auth.support_access_expired`: `after` is the grant that ran out.",
         "title": "SupportAccessExpired"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4840,6 +4893,7 @@
         "description": "Payload of `auth.support_access_granted`: `after` is the grant.",
         "title": "SupportAccessGranted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4892,6 +4946,7 @@
         "description": "Payload of `auth.support_access_mode_changed`: the mode before and after.",
         "title": "SupportAccessModeChanged"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -4983,6 +5038,7 @@
         "title": "SupportAccessRequested",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5177,6 +5233,7 @@
         "description": "Payload of `auth.support_access_revoked`: the grant before and after.",
         "title": "SupportAccessRevoked"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5371,6 +5428,7 @@
         "description": "Payload of `auth.support_access_started`: `after` is the grant used.",
         "title": "SupportAccessStarted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5500,6 +5558,7 @@
         "title": "UserCreated",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5541,6 +5600,7 @@
         "title": "UserDeleted",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5581,6 +5641,7 @@
         "description": "Payload of `auth.user_roles_changed`: the user's role names before and after.",
         "title": "UserRolesChanged"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5693,6 +5754,7 @@
         "description": "Payload of `auth.user_updated`: the account before and after.",
         "title": "UserUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5740,6 +5802,7 @@
         "title": "ViewAsConsentIssued",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5787,6 +5850,7 @@
         "title": "ViewAsEnded",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5860,6 +5924,7 @@
         "title": "ViewAsStarted",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -5958,6 +6023,7 @@
         "description": "Payload of `files.file_deleted`: `before` is the file moved to the trash.",
         "title": "FileDeleted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -6033,6 +6099,7 @@
         "title": "FileInfected",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -6131,6 +6198,7 @@
         "description": "Payload of `files.file_purged`: `before` is the file deleted for good.",
         "title": "FilePurged"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -6229,6 +6297,7 @@
         "description": "Payload of `files.file_restored`: `after` is the restored file.",
         "title": "FileRestored"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -6327,6 +6396,7 @@
         "description": "Payload of `files.file_uploaded`: `after` is the new file.",
         "title": "FileUploaded"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -6397,6 +6467,7 @@
         "title": "ApprovalDecided",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6438,6 +6509,7 @@
         "description": "A domain of the tenant (see the event's description).",
         "title": "DomainAdded"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6479,6 +6551,7 @@
         "description": "A domain of the tenant (see the event's description).",
         "title": "DomainFailed"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6520,6 +6593,7 @@
         "description": "A domain of the tenant (see the event's description).",
         "title": "DomainRevoked"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6571,6 +6645,7 @@
         "title": "DomainUpdated",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6612,6 +6687,7 @@
         "description": "A domain of the tenant (see the event's description).",
         "title": "DomainVerified"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6670,6 +6746,7 @@
         "title": "FlagChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6717,6 +6794,7 @@
         "title": "JobFinished",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6747,6 +6825,7 @@
         "title": "JobRetried",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6872,6 +6951,7 @@
         "title": "PlanChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6949,6 +7029,7 @@
         "description": "Payload of `kernel.relocation_failed`.",
         "title": "Failed"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7026,6 +7107,7 @@
         "description": "Payload of `kernel.relocation_finished`.",
         "title": "Finished"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7103,6 +7185,7 @@
         "description": "Payload of `kernel.relocation_started`.",
         "title": "Started"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7152,6 +7235,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "SandboxCreatedEvent"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7201,6 +7285,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "SandboxDeleted"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7250,6 +7335,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "SandboxExtended"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7296,6 +7382,7 @@
         "title": "SensitiveDataRead",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7326,6 +7413,7 @@
         "title": "SettingChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7384,6 +7472,7 @@
         "description": "Payload of `kernel.share_granted`.",
         "title": "Granted"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7442,6 +7531,7 @@
         "description": "Payload of `kernel.share_revoked`.",
         "title": "Revoked"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7487,6 +7577,7 @@
         "title": "StrayUnitsAttached",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7767,6 +7858,7 @@
         "description": "Payload of `kernel.tenant_created`.",
         "title": "TenantCreated"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7822,6 +7914,7 @@
         "title": "TenantDeleted",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7852,6 +7945,7 @@
         "title": "ExportAccessed",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7877,6 +7971,7 @@
         "title": "ExportCancelled",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7907,6 +8002,7 @@
         "title": "ExportRequested",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7946,6 +8042,7 @@
         "title": "TenantFlagChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -7987,6 +8084,7 @@
         "title": "TenantMoved",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8086,6 +8184,7 @@
         "title": "TenantPlanChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8366,6 +8465,7 @@
         "description": "Payload of `kernel.tenant_updated`.",
         "title": "TenantUpdated"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8398,6 +8498,7 @@
         "title": "Suppressed",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8451,6 +8552,7 @@
         "title": "DeliveryFailed",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -8477,6 +8579,7 @@
         "title": "Released",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8493,6 +8596,137 @@
         "title": "BrandingUpdated",
         "type": "object"
       },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person marked every notification of their inbox read (`changed`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+      "module": "notifications",
+      "name": "notifications.inbox_all_read",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `notifications.inbox_all_read`.",
+        "properties": {
+          "changed": {
+            "description": "How many items were marked read.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recipient": {
+            "description": "The person whose inbox changed; the stream sends the event to them alone and removes this field.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient",
+          "changed"
+        ],
+        "title": "InboxAllRead",
+        "type": "object"
+      },
+      "recipient": true,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A notification arrived in a person's in-app inbox (`id`, `kind`, `category`, `reason`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+      "module": "notifications",
+      "name": "notifications.inbox_received",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `notifications.inbox_received`.",
+        "properties": {
+          "category": {
+            "description": "`security` or `transactional`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "id": {
+            "description": "The inbox item (`GET /api/v1/notifications/me/inbox` lists it with its title and text).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The notification kind.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "Why the person receives it: `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or\n`manual`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "recipient": {
+            "description": "The person whose inbox received the notification; the stream sends the event to them alone and removes\nthis field.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient",
+          "id",
+          "kind",
+          "category",
+          "reason"
+        ],
+        "title": "InboxReceived",
+        "type": "object"
+      },
+      "recipient": true,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person marked a notification of their inbox read, unread, done or saved (`id` and its new `read`, `done`, `saved`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+      "module": "notifications",
+      "name": "notifications.inbox_updated",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `notifications.inbox_updated`: the item's state after the change.",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The inbox item.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "recipient": {
+            "description": "The person whose inbox changed; the stream sends the event to them alone and removes this field.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recipient",
+          "id",
+          "read",
+          "done",
+          "saved"
+        ],
+        "title": "InboxUpdated",
+        "type": "object"
+      },
+      "recipient": true,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8524,6 +8758,7 @@
         "title": "PlatformNoticeQueued",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8556,6 +8791,7 @@
         "title": "PreferencesUpdated",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8593,6 +8829,7 @@
         "title": "PushSubscriptionAdded",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8636,6 +8873,7 @@
         "title": "PushSubscriptionRemoved",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8683,6 +8921,7 @@
         "description": "Payload of `notifications.template_published`.",
         "title": "TemplatePublished"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8730,6 +8969,7 @@
         "description": "Payload of `notifications.template_rolled_back`.",
         "title": "TemplateRolledBack"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8773,6 +9013,7 @@
         "description": "Payload of `notifications.template_unpublished`.",
         "title": "TemplateUnpublished"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8813,6 +9054,7 @@
         "title": "TemplateUpdated",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8886,6 +9128,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "GroupCreated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -8959,6 +9202,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "GroupDeleted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -9042,6 +9286,7 @@
         "title": "GroupMembersChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -9115,6 +9360,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "GroupUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -9182,6 +9428,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "SettingChanged"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -9297,6 +9544,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "UnitCreated"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -9364,6 +9612,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "UnitMoved"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -9441,6 +9690,7 @@
         "title": "UnitStatusChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -9510,6 +9760,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "UnitTypeChanged"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -9625,6 +9876,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "UnitUpdated"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -9667,6 +9919,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "BreachDeadline"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -9820,6 +10073,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "BreachRecorded"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -9973,6 +10227,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "BreachUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10086,6 +10341,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ConsentRecorded"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10175,6 +10431,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "PurposeCreated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10264,6 +10521,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "PurposeUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10449,6 +10707,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "RequestDataExported"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10491,6 +10750,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "RequestDeadline"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10676,6 +10936,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "RequestSubmitted"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10861,6 +11122,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "RequestUpdated"
       },
+      "recipient": false,
       "scope": "tenant",
       "stability": "official",
       "stream_permission": null
@@ -10953,6 +11215,7 @@
         "description": "Payload of `webhooks.deliveries_recovered`: `after` tells which deliveries were queued again.",
         "title": "DeliveriesRecovered"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -11047,6 +11310,7 @@
         "description": "Payload of `webhooks.delivery_redelivered`: the delivery before and after it was queued again.",
         "title": "DeliveryRedelivered"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -11183,6 +11447,7 @@
         "description": "Payload of `webhooks.endpoint_created`: `after` is the new endpoint.",
         "title": "EndpointCreated"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -11319,6 +11584,7 @@
         "description": "Payload of `webhooks.endpoint_deleted`: `before` is the deleted endpoint.",
         "title": "EndpointDeleted"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -11455,6 +11721,7 @@
         "description": "Payload of `webhooks.endpoint_paused`: the endpoint before and after the server turned it off.",
         "title": "EndpointPaused"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -11590,6 +11857,7 @@
         "description": "Payload of `webhooks.endpoint_updated`: the endpoint before and after, or `after.secret_replaced` alone.",
         "title": "EndpointUpdated"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null
@@ -11668,6 +11936,7 @@
         "description": "Payload of `webhooks.test_sent`: `after` tells which endpoint got the test and its delivery.",
         "title": "TestSent"
       },
+      "recipient": false,
       "scope": "unit",
       "stability": "official",
       "stream_permission": null

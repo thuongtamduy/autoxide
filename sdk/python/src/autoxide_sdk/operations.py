@@ -4700,7 +4700,9 @@ class Operations:
         over REST. Only events of your tenant are sent; with a permission narrower than the whole
         tenant you receive only the events you caused yourself. Events marked `stream_audience` also
         reach, without the permission, the users they name (e.g. the end user and the assigned agent of
-        a conversation). Only events a module declares streamable are sent — never raw table changes.
+        a conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no
+        permission and reach only the person they are for: you receive your own, never anyone else's.
+        Only events a module declares streamable are sent — never raw table changes.
 
         Each event is one frame: `id: <event id>`, `event: <event name>`, `data: {"id", "name",
         "occurred_at", "subject", "actor_kind", "payload"}`. A `: ping` comment comes every 15 s.

@@ -160,7 +160,7 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, custom domains, sites, link tokens and organization-tree
+/// moving / splitting / merging tenants, sandboxes, custom domains, link tokens and organization-tree
 /// settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
@@ -206,7 +206,6 @@ pub mod tenancy {
     pub use crate::data::tenancy::settings::{
         CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
-    pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
         TenantStatus, ensure_serving,

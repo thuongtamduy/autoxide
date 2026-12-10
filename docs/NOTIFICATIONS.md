@@ -85,6 +85,14 @@ service connectors need the provider's keys and are not part of the core.
   inbox and the unread count, and is deleted 90 days later. `{"saved": true}` keeps it until you unsave it,
   past every retention time. `{"done": false}` brings it back. `{"read": false}` marks it unread again,
   `{"read": true}` read.
+- **Real time**: an app keeps its inbox and unread count current without polling by opening the event stream
+  ([`guides/realtime-events.md`](guides/realtime-events.md)) with `names=notifications.*`.
+  `notifications.inbox_received` comes when a notification arrives in your inbox (`id`, `kind`, `category`,
+  `reason`: read the title and text with `GET /me/inbox`); `notifications.inbox_updated` when you mark one read,
+  unread, done or saved (`id`, `read`, `done`, `saved`), from any device; `notifications.inbox_all_read` after
+  `POST /me/inbox/read-all` (`changed`). They reach only you, need no permission, and are neither audited nor sent to
+  webhooks. After a dropped connection, reconnecting with `Last-Event-ID` sends what you missed in the last 7 days;
+  past that you get `event: reset` and reload the inbox. Calling again with the same state sends nothing.
 - Which channels each kind of notification uses is the preferences below.
 - `GET /me/preferences` lists every kind with each channel on or off; `PUT /me/preferences` takes
   `{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}`. A target is

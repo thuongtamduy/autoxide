@@ -256,9 +256,11 @@ async fn list_event_types(
     principal.require(&WEBHOOKS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     // Sổ event do các module khai trong code, không nằm trong database: `page_of` theo tên (duy nhất).
+    // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: không liệt kê.
     let events = service
         .event_catalog()
         .iter()
+        .filter(|event| !event.is_for_recipient())
         .map(|event| EventTypeResponse {
             name: event.name().to_owned(),
             description: service.describe(event.description(), language),
