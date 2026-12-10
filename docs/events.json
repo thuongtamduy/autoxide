@@ -6746,6 +6746,7 @@
         "title": "FlagChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -8041,6 +8042,7 @@
         "title": "TenantFlagChanged",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
