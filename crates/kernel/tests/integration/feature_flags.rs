@@ -429,6 +429,16 @@ async fn tool_mcp_dung_chung_service() {
         assert_eq!(set.structured_content.unwrap()["data"]["rollout_percent"], 100);
         platform.cancel().await.unwrap();
         assert!(on(&mine(&app, "beta-user").await, "lab.beta"));
+
+        // Bỏ ghi đè qua MCP: acme theo rollout 100% (vẫn bật), ghi đè hết.
+        let admin = app.mcp("acme-admin").await.unwrap();
+        let removed = admin
+            .call_tool(tool("kernel.remove_tenant_feature_flag", json!({"key": "lab.beta"})))
+            .await
+            .unwrap();
+        assert_eq!(removed.structured_content.unwrap()["data"]["tenant_override"], Value::Null);
+        admin.cancel().await.unwrap();
+        assert!(on(&mine(&app, "acme-user").await, "lab.beta"));
     })
     .await
     .unwrap();
