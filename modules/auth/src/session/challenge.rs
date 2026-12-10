@@ -30,19 +30,8 @@ pub(crate) struct ChallengeRow {
     pub created_at: Timestamp,
 }
 
-/// Mở một lượt cho `user_id`; trả về `mfa_token` (chỉ lần này).
-pub(crate) async fn open(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    now: Timestamp,
-) -> Result<String, Error> {
-    let transaction = tenant.db().begin_write().await?;
-    let mfa_token = open_in(&transaction, tenant, user_id, now).await?;
-    transaction.commit().await?;
-    Ok(mfa_token)
-}
-
-/// Như [`open`], trong `transaction` của bên gọi (đã kiểm điều vừa chứng minh dưới khoá dòng người dùng).
+/// Mở một lượt cho `user_id` trong `transaction` của bên gọi (đã kiểm điều vừa chứng minh dưới khoá dòng người dùng);
+/// trả về `mfa_token` (chỉ lần này).
 pub(crate) async fn open_in(
     transaction: &TenantTx,
     tenant: &TenantContext,

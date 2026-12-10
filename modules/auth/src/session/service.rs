@@ -212,11 +212,7 @@ impl SessionService {
             // Mật khẩu đúng: trả lại lượt vừa xin, nhưng chưa xoá các lần sai trước — đúng
             // mật khẩu mới là nửa đường.
             self.throttle.refund_login(tenant, email, ip).await?;
-            let raw = challenge::open(tenant, user.id, now()).await?;
-            return Ok(LoginOutcome::MfaRequired {
-                mfa_token: link_token(tenant, &raw),
-                expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
-            });
+            return self.open_challenge(tenant, user.id, &Proof::Password(hash)).await;
         }
         if crate::role::passkey_required(tenant, user.id).await? {
             // Mật khẩu đúng nhưng chưa đủ: như MFA, trả lại lượt vừa xin.
@@ -303,7 +299,7 @@ impl SessionService {
 
     /// Người dùng `user_id` vừa đăng nhập bằng nhà cung cấp ngoài: danh tính `subject` ở nhà cung cấp `provider_id` đã
     /// liên kết với tài khoản. Như [`login_with_link`](Self::login_with_link), và liên kết phải còn lúc cấp (lượt chờ mã
-    /// hay phiên): đặt lại mật khẩu, khoá tài khoản chen giữa gỡ liên kết thì không cấp.
+    /// hay phiên): đặt lại mật khẩu chen giữa (gỡ mọi liên kết) hay khoá tài khoản chen giữa thì không cấp.
     pub(crate) async fn login_with_identity(
         &self,
         tenant: &TenantContext,
@@ -326,30 +322,42 @@ impl SessionService {
         user_agent: Option<&str>,
         proof: Proof,
     ) -> Result<LoginOutcome, Error> {
-        let user = self.users.get(tenant, user_id).await?.ok_or_else(token::invalid_token)?;
+        // Bản mới nhất: tài khoản vừa tạo (đăng nhập lần đầu bằng nhà cung cấp ngoài) có thể chưa tới bản sao đọc.
+        let user =
+            self.users.get_latest(tenant, user_id).await?.ok_or_else(token::invalid_token)?;
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
-            // Lượt chờ mã chỉ mở khi điều vừa chứng minh còn đúng (cùng transaction, dưới khoá dòng người dùng): bước
-            // nhập mã sau đó chỉ còn kiểm lượt chờ, mà đổi mật khẩu / khoá tài khoản xoá mọi lượt chờ đã mở.
-            let transaction = tenant.db().begin_write().await?;
-            if !proof.holds(&transaction, user.id).await? {
-                transaction.rollback().await?;
-                return Err(proof.refused());
-            }
-            let raw = challenge::open_in(&transaction, tenant, user.id, now()).await?;
-            transaction.commit().await?;
-            return Ok(LoginOutcome::MfaRequired {
-                mfa_token: link_token(tenant, &raw),
-                expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
-            });
+            return self.open_challenge(tenant, user.id, &proof).await;
         }
         if crate::role::passkey_required(tenant, user.id).await? {
             return Err(crate::role::passkey_required_error());
         }
         let tokens = self.start_session(tenant, user.id, method, user_agent, proof).await?;
         Ok(LoginOutcome::Tokens(tokens))
+    }
+
+    /// Mở lượt chờ mã MFA cho `user_id` — chỉ khi điều vừa chứng minh `proof` còn đúng (cùng transaction, dưới khoá dòng
+    /// người dùng). Bước nhập mã sau đó chỉ còn kiểm lượt chờ, mà đổi mật khẩu / khoá tài khoản xoá mọi lượt chờ đã mở:
+    /// lượt mở sau lần đổi đó (bằng mật khẩu cũ đã kiểm trước) không được sống sót.
+    async fn open_challenge(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        proof: &Proof,
+    ) -> Result<LoginOutcome, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        if !proof.holds(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(proof.refused());
+        }
+        let raw = challenge::open_in(&transaction, tenant, user_id, now()).await?;
+        transaction.commit().await?;
+        Ok(LoginOutcome::MfaRequired {
+            mfa_token: link_token(tenant, &raw),
+            expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
+        })
     }
 
     /// Mở phiên cho người dùng `user_id` vừa chứng minh bằng passkey (đã kiểm ở
@@ -715,6 +723,8 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) mod mfa_login_tests;
+#[cfg(test)]
+mod mfa_proof_tests;
 
 #[cfg(test)]
 mod change_password_tests;

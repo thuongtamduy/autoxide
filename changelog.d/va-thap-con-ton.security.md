@@ -5,7 +5,11 @@
 - Module `auth`: accepting an invitation, a SCIM role sync and granting a delegation take the module's locks in
   the common order before reading roles, so they queue behind a concurrent role edit; accepting an invitation
   settles the staff-seat count against the roles actually held afterwards.
-- Module `auth`: creating an API key and linking an outside sign-in provider check, inside the write, that the
-  caller's session is still live; approving a pending API key checks the tenant's plan like creating one.
+- Module `auth`: creating an API key, approving a pending one and linking an outside sign-in provider check, inside
+  the write, that the caller's session is still live.
+- Module `auth`: the plan feature `auth.api_keys` is checked when a key is created, approved and used: when the
+  tenant's plan drops it, keys answer `403 feature_not_enabled` until the feature is back.
+- Module `auth`: a two-step sign-in starts only while what the user just proved (password, sign-in link, outside
+  provider link) still holds; disabling an account also ends its pending two-step sign-ins.
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.

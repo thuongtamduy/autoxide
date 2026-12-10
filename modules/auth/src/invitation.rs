@@ -508,9 +508,13 @@ impl Invitations {
             self.accept_roles(tenant, account, &invitation, &roles, principal, user_agent).await;
         match &accepted {
             // Đối chiếu chỗ với role THẬT sau khi nhận (như mọi lần đổi role): lần gỡ role đồng thời có thể đã trả chỗ
-            // giữa lúc quyết "người mới" và lúc ghi, hay người vốn có role vừa bị gỡ hết.
+            // giữa lúc quyết "người mới" và lúc ghi, hay người vốn có role vừa bị gỡ hết. Lời mời đã nhận (đã commit,
+            // token đã tiêu): lỗi ở bước này không được thay câu trả lời mang phiên của người mới — ghi log, job đối soát
+            // của gói sửa số đếm.
             Ok(done) if !roles.is_empty() => {
-                self.roles.settle_member(&done.tenant, user_id).await?
+                if let Err(error) = self.roles.settle_member(&done.tenant, user_id).await {
+                    tracing::warn!(%user_id, error = %error, "staff seat not settled after accepting an invitation");
+                }
             }
             Ok(_) => {}
             Err(_) if joining => {

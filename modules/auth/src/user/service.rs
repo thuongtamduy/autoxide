@@ -124,6 +124,17 @@ impl UserService {
         Ok(row.map(User::from))
     }
 
+    /// Như [`get`](Self::get), đọc bản vừa commit: cho dữ liệu dẫn tới một lần ghi (mở phiên ngay sau khi tạo tài khoản).
+    pub(crate) async fn get_latest(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<Option<User>, Error> {
+        let read = tenant.db().read_latest();
+        let row = read.find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+        Ok(row.map(User::from))
+    }
+
     /// Tạo người dùng. Email được chuẩn hoá (bỏ khoảng trắng hai đầu, chữ thường)
     /// và phải chưa ai dùng.
     pub(crate) async fn create(
@@ -286,6 +297,8 @@ impl UserService {
         }
         if changes.disabled == Some(true) {
             SessionService::revoke_user(&transaction, id).await?;
+            // Lượt chờ mã đang mở (mật khẩu đã kiểm trước lúc khoá) cũng hết: mở khoá lại không làm nó dùng lại được.
+            SessionService::drop_mfa_challenges(&transaction, id).await?;
             revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "disabled")
                 .await?;
             if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {

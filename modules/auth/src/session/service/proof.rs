@@ -38,7 +38,7 @@ pub(super) enum Proof {
     /// không có mật khẩu): chỉ cấp khi tài khoản còn hoạt động và mật khẩu chưa đổi.
     Unchanged(Option<String>),
     /// Nhà cung cấp đăng nhập ngoài vừa xác nhận danh tính (`nhà cung cấp`, `subject`) đã liên kết với người dùng: chỉ cấp
-    /// khi liên kết đó còn (đặt lại mật khẩu, khoá tài khoản gỡ mọi liên kết).
+    /// khi tài khoản còn hoạt động và liên kết đó còn (đặt lại mật khẩu gỡ mọi liên kết).
     Identity(Uuid, String),
 }
 

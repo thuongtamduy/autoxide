@@ -151,8 +151,8 @@ async fn nguoi_dung_cuoi_tu_lien_ket_duoc() {
     .unwrap();
 }
 
-/// Đăng nhập bằng nhà cung cấp ngoài chỉ cấp khi liên kết còn lúc cấp: liên kết đã bị gỡ (đặt lại mật khẩu, khoá tài
-/// khoản chen giữa) thì không mở phiên.
+/// Đăng nhập bằng nhà cung cấp ngoài chỉ cấp khi liên kết còn lúc cấp: liên kết đã bị gỡ (đặt lại mật khẩu chen giữa)
+/// thì không mở phiên.
 #[tokio::test]
 async fn lien_ket_da_go_thi_khong_mo_phien() {
     TestDatabase::run(async |test| {

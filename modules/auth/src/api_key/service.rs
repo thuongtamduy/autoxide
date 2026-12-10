@@ -581,6 +581,9 @@ impl ApiKeyService {
                 "This API key has expired. Create a new one.",
             ));
         }
+        // Tính năng theo gói ở mỗi lần dùng, như lúc tạo và lúc duyệt: gói bỏ `auth.api_keys` thì key đang chạy cũng
+        // ngừng (như token SCIM). Kiểm sau khi tìm thấy key: key sai không tốn lần đọc gói.
+        self.roles.entitlements().require_feature(tenant.id(), &super::API_KEYS_FEATURE).await?;
         let (user, owner) =
             // Điều kiện membership của chủ key cũng áp cho key: không là đường vòng.
             self.roles

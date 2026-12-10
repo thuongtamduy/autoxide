@@ -447,7 +447,9 @@ async fn nhan_loi_moi_kiem_quyen_nguoi_moi_tren_ban_moi_nhat() {
         services.roles.set_memberships(tenant, &boss, hr.id, Vec::new()).await.unwrap();
         let refused =
             invitations.accept(Some(tenant), &token, None, None, Accepter::default()).await;
-        assert_eq!(refused.err().unwrap().code(), "auth.invitation_invalid");
+        let refused = refused.err().unwrap();
+        assert_eq!(refused.code(), "auth.invitation_invalid");
+        assert_eq!(refused.reason(), Some("inviter_not_allowed"), "{refused:?}");
     })
     .await
     .unwrap();
