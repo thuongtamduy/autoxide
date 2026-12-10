@@ -11,7 +11,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::imports::{UploadedFile, UploadedFiles};
 use uuid::Uuid;
 
-use crate::api::Files as _;
 use crate::service::FileService;
 
 /// `dyn UploadedFiles` của module `files`.
@@ -25,7 +24,7 @@ impl UploadedFiles for ImportSource {
         principal: &Principal,
         id: Uuid,
     ) -> Result<UploadedFile, Error> {
-        let opened = self.0.open(tenant, principal, id).await?;
+        let opened = crate::api::Files::open(self.0.as_ref(), tenant, principal, id).await?;
         Ok(UploadedFile::new(opened.info.name, opened.info.size, opened.content))
     }
 }
