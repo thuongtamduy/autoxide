@@ -7540,7 +7540,7 @@ type Mutation {
 		idempotency_key: String,		input: UpdateRequestBodyInput!
 	): RequestResponse
 	"""
-	Rename, describe, or turn a purpose on or off.
+	Rename, re-key, describe, or turn a purpose on or off.
 	
 	Requires `privacy.purposes.manage` for the whole tenant. A purpose turned off takes no new consent; withdrawing
 	still works.
@@ -9576,6 +9576,11 @@ type PurposeResponse {
 	created_at: String
 	description: String
 	id: ID
+	"""
+	The notice in use was published by a tenant that was merged into this one: publish your own notice version
+	before asking for consent.
+	"""
+	inherited: Boolean
 	"""
 	Stable key other modules ask consent by, unique in the tenant.
 	"""
@@ -16196,6 +16201,12 @@ input UpdatePurposeRequestInput {
 	"""
 	active: Boolean
 	description: String
+	"""
+	A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
+	merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+	request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+	"""
+	key: String
 	name: String
 }
 

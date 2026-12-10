@@ -48,6 +48,8 @@ pub(crate) struct NewNotice {
 /// Thay đổi một mục đích; trường `None` giữ nguyên.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PurposeChanges {
+    /// Khoá mới: để gỡ trùng khoá trước khi gộp khách (module khác hỏi theo khoá cũ sẽ nhận `purpose_not_found`).
+    pub key: Option<String>,
     pub name: Option<String>,
     pub description: Option<String>,
     pub active: Option<bool>,
@@ -77,18 +79,7 @@ impl PrivacyService {
     ) -> Result<PurposeWithNotice, Error> {
         staff(principal, &PURPOSES_MANAGE)?;
         let mut problems = Vec::new();
-        let key = input.key.trim().to_owned();
-        let key_ok = (1..=100).contains(&key.len())
-            && key
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.');
-        if !key_ok {
-            problems.push(FieldError::new(
-                "key",
-                "format",
-                "must be 1 to 100 lowercase letters, digits, `_` or `.`",
-            ));
-        }
+        let key = check_key(&mut problems, &input.key);
         let name = text(&mut problems, "name", &input.name, 1, 200);
         let description = text(&mut problems, "description", &input.description, 0, 5000);
         let (notice_text, kinds) = check_notice(&mut problems, &input.notice);
@@ -102,6 +93,7 @@ impl PrivacyService {
             description,
             version: 1,
             active: true,
+            controller_id: tenant.id().as_uuid(),
             created_at: at,
             updated_at: at,
         };
@@ -117,17 +109,11 @@ impl PrivacyService {
             created_by: Some(principal.user_id()),
         };
         let transaction = tenant.db().begin_write().await?;
-        transaction.insert(purpose.clone()).exec().await.map_err(|error| {
-            if is_unique_violation(&error) {
-                Error::conflict(
-                    "privacy.purpose_key_taken",
-                    "A purpose with key `{key}` already exists. Choose another key.",
-                )
-                .with_param("key", &purpose.key)
-            } else {
-                error
-            }
-        })?;
+        transaction
+            .insert(purpose.clone())
+            .exec()
+            .await
+            .map_err(|error| key_conflict(error, &purpose.key))?;
         transaction.insert(notice.clone()).exec().await?;
         let event = events::PurposeCreated(Change::created(PurposeSnapshot::from(&purpose)));
         let actor = Actor::from(principal);
@@ -201,6 +187,7 @@ impl PrivacyService {
     ) -> Result<PurposeWithNotice, Error> {
         staff(principal, &PURPOSES_MANAGE)?;
         let mut problems = Vec::new();
+        let key = changes.key.map(|key| check_key(&mut problems, &key));
         let name = changes.name.map(|name| text(&mut problems, "name", &name, 1, 200));
         let description = changes
             .description
@@ -209,19 +196,32 @@ impl PrivacyService {
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
         let mut after = before.clone();
+        after.key = key.unwrap_or(after.key);
+        after.active = changes.active.unwrap_or(after.active);
+        // Đổi khoá của mục đích đang bật thì `has_consent(khoá)` của module khác lặng lẽ trả lời theo mục đích khác:
+        // chỉ đổi khi mục đích tắt (hay tắt cùng lệnh này).
+        if after.key != before.key && after.active {
+            return Err(Error::conflict(
+                "privacy.purpose_active",
+                "Turn purpose `{key}` off before changing its key.",
+            )
+            .with_param("key", &before.key));
+        }
         after.name = name.unwrap_or(after.name);
         after.description = description.unwrap_or(after.description);
         after.active = changes.active.unwrap_or(after.active);
         after.updated_at = now();
         transaction
             .update::<Purpose>()
+            .set(Purpose::KEY, after.key.clone())
             .set(Purpose::NAME, after.name.clone())
             .set(Purpose::DESCRIPTION, after.description.clone())
             .set(Purpose::ACTIVE, after.active)
             .set(Purpose::UPDATED_AT, after.updated_at)
             .filter(Purpose::ID.eq(id))
             .exec()
-            .await?;
+            .await
+            .map_err(|error| key_conflict(error, &after.key))?;
         let notice = current_notice(&transaction, &after).await?;
         self.purpose_changed(&transaction, tenant, principal, &before, &after).await?;
         transaction.commit().await?;
@@ -245,6 +245,8 @@ impl PrivacyService {
         let before = purpose_for_update(&transaction, id).await?;
         let mut after = before.clone();
         after.version = before.version + 1;
+        // Khách đăng thông báo thì là bên kiểm soát nêu trong đó (cả với mục đích chuyển sang từ khách đã gộp).
+        after.controller_id = tenant.id().as_uuid();
         after.updated_at = now();
         let notice = Notice {
             id: Uuid::now_v7(),
@@ -261,6 +263,7 @@ impl PrivacyService {
         transaction
             .update::<Purpose>()
             .set(Purpose::VERSION, after.version)
+            .set(Purpose::CONTROLLER_ID, after.controller_id)
             .set(Purpose::UPDATED_AT, after.updated_at)
             .filter(Purpose::ID.eq(id))
             .exec()
@@ -368,6 +371,16 @@ impl PrivacyService {
                 return Err(Error::conflict(
                     "privacy.purpose_inactive",
                     "The purpose `{key}` is turned off and takes no new consent.",
+                )
+                .with_param("key", &purpose.key));
+            }
+            // Mục đích chuyển sang từ khách đã gộp: thông báo hiện hành nêu bên kiểm soát khác (Luật 91/2025 Điều 9
+            // khoản 2 điểm b) — khách này phải đăng thông báo của mình trước.
+            if purpose.controller_id != tenant.id().as_uuid() {
+                return Err(Error::conflict(
+                    "privacy.notice_of_other_controller",
+                    "The notice of `{key}` was published by another tenant that was merged into this one. Publish \
+                     your own notice version before asking for consent.",
                 )
                 .with_param("key", &purpose.key));
             }
@@ -550,6 +563,36 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
         })
         .collect();
     Ok(Value::Array(records))
+}
+
+/// Khoá mục đích: 1 tới 100 chữ thường, chữ số, `_`, `.`. Trả bản đã cắt khoảng trắng.
+fn check_key(problems: &mut Vec<FieldError>, key: &str) -> String {
+    let key = key.trim();
+    let valid = (1..=100).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.');
+    if !valid {
+        problems.push(FieldError::new(
+            "key",
+            "format",
+            "must be 1 to 100 lowercase letters, digits, `_` or `.`",
+        ));
+    }
+    key.to_owned()
+}
+
+/// Vi phạm index unique (khách, khoá) thành 409 dễ hiểu; lỗi khác giữ nguyên.
+fn key_conflict(error: Error, key: &str) -> Error {
+    if is_unique_violation(&error) {
+        Error::conflict(
+            "privacy.purpose_key_taken",
+            "A purpose with key `{key}` already exists. Choose another key.",
+        )
+        .with_param("key", key)
+    } else {
+        error
+    }
 }
 
 fn check_notice(problems: &mut Vec<FieldError>, notice: &NewNotice) -> (String, String) {

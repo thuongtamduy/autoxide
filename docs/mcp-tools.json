@@ -21142,6 +21142,10 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
               "key": {
                 "description": "Stable key other modules ask consent by, unique in the tenant.",
                 "example": "marketing.email",
@@ -21166,6 +21170,7 @@
               "name",
               "description",
               "active",
+              "inherited",
               "notice",
               "created_at",
               "updated_at"
