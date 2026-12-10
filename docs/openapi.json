@@ -2250,7 +2250,7 @@
         "description": "Two permissions one person should not hold together.",
         "properties": {
           "first": {
-            "example": "purchasing.suppliers.manage",
+            "example": "auth.api_keys.manage",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2260,7 +2260,7 @@
             "x-autoxide-untrusted": true
           },
           "second": {
-            "example": "notes.write",
+            "example": "auth.api_keys.approve",
             "type": "string",
             "x-autoxide-untrusted": true
           }
