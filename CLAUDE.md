@@ -9,8 +9,8 @@ ngoài cần biết thì chép tóm tắt sang `AGENTS.md`).
 Autoxide: lõi backend Rust, core trước, module cắm vào sau.
 
 - **Dùng gì, vì sao** → [`docs/STACK.md`](docs/STACK.md)
-- **Làm gì tiếp** → việc do chủ dự án giao (qua phiên điều phối). Danh sách việc còn lại nằm ở nhánh `claude/lo-trinh`
-  (`TODO.md`), không bao giờ gộp vào `main`: lộ trình và tài liệu làm việc nội bộ không nằm trên repo công khai.
+- **Làm gì tiếp** → việc do chủ dự án giao (qua phiên điều phối). Không có lộ trình: repo công khai không giữ lộ trình,
+  danh sách việc hay báo cáo rà soát nội bộ, ở mọi nhánh.
 - **Đã chốt gì** → [`docs/DECISIONS.md`](docs/DECISIONS.md): chỉ quyết định đang áp dụng, theo chủ đề. Đổi thì sửa thẳng
   tại chỗ (skill `record-decision`); không có mã số quyết định, không ghi lịch sử — git giữ lịch sử.
 
