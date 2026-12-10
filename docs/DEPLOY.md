@@ -74,7 +74,7 @@ docker compose up -d --no-build
 ```
 
 Released images run on `linux/amd64` and `linux/arm64` (for example AWS Graviton or a
-Raspberry Pi 4 and newer). `<version>` is a release such as `0.12.0`, or `0.12` to follow its
+Raspberry Pi 4 and newer). `<version>` is a release such as `0.0.1`, or `0.0` to follow its
 bug fixes. Each image is built by the project's `Release` workflow on GitHub and carries a
 signed build provenance and a signed list of its components (SBOM). Before you run an image,
 check that it was built from this repository with the
@@ -448,9 +448,8 @@ and recreate that database, then run it again.
 A backup keeps the schema of its source exactly as it is: the command does not need the database
 migrated first, so you can back up right before an upgrade, and the release you upgrade from can
 restore that backup (`backup.json` lists the migrations it holds). A newer release restores it
-too. From this release on, an older release than the source refuses it with a clear message
-(earlier releases fail with a migration error). A backup written before 0.20 has no list of
-migrations, so `restore` cannot tell whether it holds data of a module this build lacks: restore
+too. An older release than the source refuses it with a clear message. A backup without a list of
+migrations (`backup.json` lacks it) cannot tell `restore` whether it holds data of a module this build lacks: restore
 those with a build that has every module the source had. Do not add files to a backup directory
 (`restore` counts the files under `files/`, so even a `.DS_Store` makes it refuse). The backup holds the modules that are turned on: if
 a module that is turned off still has data, the command stops and says which setting turns it on.
@@ -1643,8 +1642,7 @@ before starting the new servers, then replace the old ones as in
 does the whole upgrade:
 
 1. Checks the database can be upgraded: it works out the installed release from the migrations
-   already applied, refuses a release older than the oldest one it upgrades from (0.14.0; upgrade to
-   that one first), and lists the manual steps of the releases in between. Do each one, then run
+   already applied, refuses a release older than the oldest one it upgrades from, and lists the manual steps of the releases in between. Do each one, then run
    again with `--confirm <id>` for each. It also refuses a database migrated by a newer release
    (error `kernel.database_newer`).
 2. Backs up the main database, every tenant database that has pending migrations and their files,
@@ -1702,7 +1700,7 @@ the line only says the check could not be made. `autoxide serve` never makes thi
 ### Rolling back to an earlier release
 
 `autoxide rollback --to X.Y.Z` brings the main database and every tenant database back to the
-migrations of release `X.Y.Z` (0.14.0 or later), so the servers of that release start again. Run it
+migrations of release `X.Y.Z`, so the servers of that release start again. Run it
 with the binary of the release you are leaving: only it knows how to revert its own migrations.
 
 1. `autoxide rollback --to X.Y.Z --dry-run` lists, per database, the migrations it would revert, the
@@ -1724,8 +1722,7 @@ with the binary of the release you are leaving: only it knows how to revert its 
 
 Modules your own binary adds (`.module(…)`) are not in the release table: the rollback leaves their
 migrations as they are and says so; `--revert-untracked` reverts them too. The rollback is recorded as
-a migration run of kind `rollback`; when the target release predates that record (0.19.0 and
-earlier), the run is closed before the main database is rolled back, and an error there is only
+a migration run of kind `rollback`; when the target release predates that record, the run is closed before the main database is rolled back, and an error there is only
 printed.
 
 A migration that cannot give an earlier release its data back (the contract step of an expand–contract

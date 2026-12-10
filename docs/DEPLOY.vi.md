@@ -73,7 +73,7 @@ docker compose up -d --no-build
 ```
 
 Image đã phát hành chạy trên `linux/amd64` và `linux/arm64` (vd AWS Graviton hay Raspberry
-Pi 4 trở lên). `<version>` là một bản phát hành như `0.12.0`, hoặc `0.12` để nhận theo các bản
+Pi 4 trở lên). `<version>` là một bản phát hành như `0.0.1`, hoặc `0.0` để nhận theo các bản
 sửa lỗi của nó. Mỗi image do workflow `Release` của dự án trên GitHub build, kèm chứng thực
 nguồn gốc build đã ký và danh sách thành phần (SBOM) đã ký. Trước khi chạy một image, kiểm nó
 được build từ đúng repo này bằng [GitHub CLI](https://cli.github.com/):
@@ -435,9 +435,9 @@ sau đó (đầy đĩa, mất kết nối), đích có một phần dữ liệu:
 
 Bản backup giữ nguyên schema của nguồn: lệnh không đòi database đã migrate, nên backup được ngay trước
 khi nâng cấp, và bản đang chạy trước khi nâng restore được bản backup đó (`backup.json` liệt kê các
-migration nó có). Bản mới hơn cũng restore được. Từ bản này trở đi, bản cũ hơn nguồn từ chối với
-thông báo rõ (các bản trước đó báo lỗi migration). Bản backup làm trước 0.20 không có danh sách
-migration, nên `restore` không biết nó có dữ liệu của module mà bản build này thiếu hay không: restore
+migration nó có). Bản mới hơn cũng restore được. Bản cũ hơn nguồn từ chối với
+thông báo rõ. Bản backup không có danh sách
+migration (`backup.json` thiếu nó) thì `restore` không biết nó có dữ liệu của module mà bản build này thiếu hay không: restore
 chúng bằng bản build có đủ mọi module của nguồn. Đừng thêm file vào thư mục backup (`restore` đếm file
 trong `files/`, một file `.DS_Store` cũng làm nó từ chối). Bản backup chứa các
 module đang bật: module đang tắt mà còn dữ liệu thì lệnh dừng và nói cấu hình nào bật nó.
@@ -1577,7 +1577,7 @@ request".
 trọn việc nâng cấp:
 
 1. Kiểm database nâng được không. Lệnh suy ra bản đang cài từ các migration đã áp dụng, rồi:
-   - từ chối bản cũ hơn bản cũ nhất nó nâng được (0.14.0; nâng lên bản đó trước);
+   - từ chối bản cũ hơn bản cũ nhất nó nâng được (nâng lên bản đó trước);
    - liệt kê các bước tay của những bản ở giữa. Làm xong từng bước rồi chạy lại, kèm
      `--confirm <id>` cho mỗi bước;
    - từ chối database đã được một bản mới hơn migrate (lỗi `kernel.database_newer`).
@@ -1636,7 +1636,7 @@ danh; `User-Agent` chỉ là `autoxide`). Máy không ra được Internet thì 
 ### Lùi về một bản trước
 
 `autoxide rollback --to X.Y.Z` đưa database chính và mọi database của khách về đúng các migration của
-bản `X.Y.Z` (từ 0.14.0 trở đi), để máy chủ của bản đó chạy lại được. Chạy bằng binary của bản đang rời
+bản `X.Y.Z` để máy chủ của bản đó chạy lại được. Chạy bằng binary của bản đang rời
 đi: chỉ nó biết cách gỡ migration của chính nó.
 
 1. `autoxide rollback --to X.Y.Z --dry-run` liệt kê từng database: migration sẽ gỡ, bảng và cột sẽ bị
@@ -1656,7 +1656,7 @@ bản `X.Y.Z` (từ 0.14.0 trở đi), để máy chủ của bản đó chạy 
 
 Module do binary của bạn tự ghép thêm (`.module(…)`) không có trong bảng phiên bản: lệnh lùi để nguyên
 migration của chúng và nói rõ; `--revert-untracked` gỡ cả chúng. Lần lùi được ghi thành một lượt migrate
-loại `rollback`; khi bản đích cũ hơn sổ ghi đó (0.19.0 trở về trước), lượt được đóng trước khi lùi
+loại `rollback`; khi bản đích cũ hơn sổ ghi đó lượt được đóng trước khi lùi
 database chính, và lỗi ở đó chỉ được in ra.
 
 Migration không trả lại được dữ liệu cho bản trước (bước thu hẹp của mở rộng–thu hẹp) làm lệnh từ

@@ -22,9 +22,9 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
 - `0.x.y` cho tới khi chủ dự án tuyên bố API ổn định (phiên bản chính ổn định đầu tiên, `1.x`).
 - Bản thử trước một bản major: `X.0.0-rc.N` (N từ 1), xem "Bản thử trước bản major" bên dưới. Không dùng dạng
   pre-release khác (`-beta`, `-alpha.1`…): workflow `Release` từ chối.
-- Sửa lỗi, không đổi hành vi: tăng `y` (`0.1.0` → `0.1.1`).
+- Sửa lỗi, không đổi hành vi: tăng `y` (`0.0.1` → `0.0.2`).
 - Thêm tính năng, hoặc (khi còn `0.x`) thay đổi phá vỡ ở cấu hình, CLI hay hợp đồng
-  module: tăng `x` (`0.1.1` → `0.2.0`) và ghi rõ ở mục **Changed** / **Removed**.
+  module: tăng `x` (`0.0.2` → `0.1.0`) và ghi rõ ở mục **Changed** / **Removed**.
 - Khi còn `0.x`, mọi hợp đồng (kể cả HTTP API) được đổi không báo trước: [`docs/COMPATIBILITY.md`](COMPATIBILITY.md#versions-0x).
 - **Từ phiên bản chính ổn định đầu tiên (`1.x`)** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`):
   patch chỉ sửa lỗi; minor thêm, không phá vỡ; phá vỡ hợp đồng (REST, mã lỗi, cấu hình, migration, tool MCP,

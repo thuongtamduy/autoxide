@@ -2250,7 +2250,7 @@
         "description": "Two permissions one person should not hold together.",
         "properties": {
           "first": {
-            "example": "purchasing.suppliers.manage",
+            "example": "auth.api_keys.manage",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2260,7 +2260,7 @@
             "x-autoxide-untrusted": true
           },
           "second": {
-            "example": "payments.approve",
+            "example": "auth.api_keys.approve",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -66924,7 +66924,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), or an invalid value (every problem in `errors`)."
+            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
