@@ -232,14 +232,21 @@ async fn doi_khoa_muc_dich() {
         let first = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
         purpose(&app, "offers.north").await;
         let uri = format!("/purposes/{first}");
+        // Mục đích đang bật: không đổi khoá.
         let (status, problem) =
-            rest(&app, "PATCH", &uri, "dpo", Some(json!({"key": "offers.north"}))).await;
+            rest(&app, "PATCH", &uri, "dpo", Some(json!({"key": "offers.south"}))).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.purpose_active"))
+        );
+        let off = json!({"key": "offers.north", "active": false});
+        let (status, problem) = rest(&app, "PATCH", &uri, "dpo", Some(off)).await;
         assert_eq!(
             (status, problem["code"].as_str()),
             (StatusCode::CONFLICT, Some("privacy.purpose_key_taken"))
         );
-        let (status, renamed) =
-            rest(&app, "PATCH", &uri, "dpo", Some(json!({"key": "offers.south"}))).await;
+        let off = json!({"key": "offers.south", "active": false});
+        let (status, renamed) = rest(&app, "PATCH", &uri, "dpo", Some(off)).await;
         assert_eq!(
             (status, renamed["data"]["key"].as_str()),
             (StatusCode::OK, Some("offers.south"))

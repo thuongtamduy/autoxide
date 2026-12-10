@@ -198,7 +198,7 @@ fn migrate_down_module_khong_ton_tai_thoat_ma_1() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "autoxide: migration: unknown module `nope`; modules with migrations (turned-off modules included): kernel, antispam, mail, files, address, organizations, auth, audit, idempotency, webhooks, notifications\n"
+        "autoxide: migration: unknown module `nope`; modules with migrations (turned-off modules included): kernel, antispam, mail, files, address, organizations, auth, audit, idempotency, webhooks, notifications, privacy\n"
     );
 }
 

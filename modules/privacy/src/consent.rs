@@ -93,6 +93,7 @@ impl PrivacyService {
             description,
             version: 1,
             active: true,
+            controller_id: tenant.id().as_uuid(),
             created_at: at,
             updated_at: at,
         };
@@ -196,6 +197,16 @@ impl PrivacyService {
         let before = purpose_for_update(&transaction, id).await?;
         let mut after = before.clone();
         after.key = key.unwrap_or(after.key);
+        after.active = changes.active.unwrap_or(after.active);
+        // Đổi khoá của mục đích đang bật thì `has_consent(khoá)` của module khác lặng lẽ trả lời theo mục đích khác:
+        // chỉ đổi khi mục đích tắt (hay tắt cùng lệnh này).
+        if after.key != before.key && after.active {
+            return Err(Error::conflict(
+                "privacy.purpose_active",
+                "Turn purpose `{key}` off before changing its key.",
+            )
+            .with_param("key", &before.key));
+        }
         after.name = name.unwrap_or(after.name);
         after.description = description.unwrap_or(after.description);
         after.active = changes.active.unwrap_or(after.active);
@@ -234,6 +245,8 @@ impl PrivacyService {
         let before = purpose_for_update(&transaction, id).await?;
         let mut after = before.clone();
         after.version = before.version + 1;
+        // Khách đăng thông báo thì là bên kiểm soát nêu trong đó (cả với mục đích chuyển sang từ khách đã gộp).
+        after.controller_id = tenant.id().as_uuid();
         after.updated_at = now();
         let notice = Notice {
             id: Uuid::now_v7(),
@@ -250,6 +263,7 @@ impl PrivacyService {
         transaction
             .update::<Purpose>()
             .set(Purpose::VERSION, after.version)
+            .set(Purpose::CONTROLLER_ID, after.controller_id)
             .set(Purpose::UPDATED_AT, after.updated_at)
             .filter(Purpose::ID.eq(id))
             .exec()
@@ -357,6 +371,16 @@ impl PrivacyService {
                 return Err(Error::conflict(
                     "privacy.purpose_inactive",
                     "The purpose `{key}` is turned off and takes no new consent.",
+                )
+                .with_param("key", &purpose.key));
+            }
+            // Mục đích chuyển sang từ khách đã gộp: thông báo hiện hành nêu bên kiểm soát khác (Luật 91/2025 Điều 9
+            // khoản 2 điểm b) — khách này phải đăng thông báo của mình trước.
+            if purpose.controller_id != tenant.id().as_uuid() {
+                return Err(Error::conflict(
+                    "privacy.notice_of_other_controller",
+                    "The notice of `{key}` was published by another tenant that was merged into this one. Publish \
+                     your own notice version before asking for consent.",
                 )
                 .with_param("key", &purpose.key));
             }

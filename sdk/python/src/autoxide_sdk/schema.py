@@ -5832,6 +5832,10 @@ class PurposeResponse(TypedDict):
 
     id: str
 
+    #: The notice in use was published by a tenant that was merged into this one: publish your own notice version
+    #: before asking for consent.
+    inherited: bool
+
     #: Stable key other modules ask consent by, unique in the tenant.
     key: str
 
@@ -7912,7 +7916,8 @@ class UpdatePurposeRequest(TypedDict):
     description: NotRequired[str | None]
 
     #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-    #: merging tenants. Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+    #: merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+    #: request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
     key: NotRequired[str | None]
 
     name: NotRequired[str | None]

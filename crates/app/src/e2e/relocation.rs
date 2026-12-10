@@ -147,8 +147,9 @@ const PRIVACY_TABLES: [&str; 6] = [
 ];
 
 /// Một dòng ở mỗi bảng `privacy` của khách `tenant` trên `database`, ghi thẳng (khách vừa tách chưa có người dùng thử).
-async fn privacy_rows_at(database: &Database, tenant: Uuid) {
+async fn privacy_rows_at(database: &Database, tenant: Uuid) -> Vec<Uuid> {
     let now = Timestamp::now();
+    let ids: Vec<Uuid> = (0..5).map(|_| Uuid::now_v7()).collect();
     let (purpose, user) = (Uuid::now_v7(), Uuid::from_u128(2));
     let rows: [(&str, Vec<&str>, Vec<sea_orm::Value>); 6] = [
         (
@@ -161,6 +162,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
                 "description",
                 "version",
                 "active",
+                "controller_id",
                 "created_at",
                 "updated_at",
             ],
@@ -172,6 +174,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
                 "".into(),
                 1.into(),
                 true.into(),
+                tenant.into(),
                 now.into(),
                 now.into(),
             ],
@@ -190,7 +193,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
             ],
             vec![
                 tenant.into(),
-                Uuid::now_v7().into(),
+                ids[0].into(),
                 purpose.into(),
                 1.into(),
                 "North sends offers.".into(),
@@ -213,7 +216,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
             ],
             vec![
                 tenant.into(),
-                Uuid::now_v7().into(),
+                ids[1].into(),
                 user.into(),
                 purpose.into(),
                 1.into(),
@@ -236,7 +239,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
             ],
             vec![
                 tenant.into(),
-                Uuid::now_v7().into(),
+                ids[2].into(),
                 user.into(),
                 purpose.into(),
                 true.into(),
@@ -265,7 +268,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
             ],
             vec![
                 tenant.into(),
-                Uuid::now_v7().into(),
+                ids[3].into(),
                 user.into(),
                 "access".into(),
                 "received".into(),
@@ -303,7 +306,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
             ],
             vec![
                 tenant.into(),
-                Uuid::now_v7().into(),
+                ids[4].into(),
                 "Lost phone".into(),
                 "A phone was lost.".into(),
                 "low".into(),
@@ -330,6 +333,7 @@ async fn privacy_rows_at(database: &Database, tenant: Uuid) {
             .to_owned();
         database.write().execute(&insert).await.unwrap();
     }
+    std::iter::once(purpose).chain(ids).collect()
 }
 
 /// Múi giờ `zone` riêng cho nút `org` của khách `slug` (qua REST, như người dùng thật): một dòng của [`SETTINGS`].
@@ -538,7 +542,7 @@ async fn split_and_merge_with_every_module() {
             assert_eq!(count(&main, table, ("tenant_id", root)).await, 1, "{table} at the source");
         }
         // Khách mới tự khai một mục đích và có hồ sơ của riêng nó trước khi gộp lại.
-        privacy_rows_at(&spare, north).await;
+        let privacy_ids = privacy_rows_at(&spare, north).await;
         // Nhánh rời đi cùng dữ liệu của nó: nguồn không còn dòng trỏ vào nút đã rời.
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");
@@ -571,7 +575,7 @@ async fn split_and_merge_with_every_module() {
             .filter(|row| {
                 !before.contains(row)
                     && !row.starts_with("notes_changes: ")
-                    && !row.starts_with("privacy_")
+                    && !privacy_ids.iter().any(|id| row.contains(&id.to_string()))
             })
             .collect();
         // `privacy`: mục đích, thông báo, sổ đồng ý, yêu cầu, sự cố của khách đã gộp chuyển sang khách nhận, không bỏ;
@@ -585,6 +589,43 @@ async fn split_and_merge_with_every_module() {
             );
         }
         assert_eq!(count(&spare, "privacy_consent_state", ("tenant_id", north)).await, 1);
+        // Mục đích nhập về mang thông báo của khách đã gộp: không nhận đồng ý mới cho tới khi khách nhận đăng thông báo
+        // của mình.
+        let imported = privacy_ids[0];
+        let consent = json!({"granted": true, "notice_version": 1});
+        let refused = app
+            .put(&format!("/api/v1/privacy/me/consents/{imported}"))
+            .token("owner")
+            .header("autoxide-tenant", "a")
+            .json(consent.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            refused.json()["code"],
+            "privacy.notice_of_other_controller",
+            "{}",
+            refused.text()
+        );
+        let published = app
+            .post(&format!("/api/v1/privacy/purposes/{imported}/notices"))
+            .token("owner")
+            .header("autoxide-tenant", "a")
+            .json(json!({"text": "A sends offers."}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(published.status_code(), 201, "{}", published.text());
+        assert_eq!(published.json()["data"]["inherited"], false);
+        let granted = app
+            .put(&format!("/api/v1/privacy/me/consents/{imported}"))
+            .token("owner")
+            .header("autoxide-tenant", "a")
+            .json(json!({"granted": true, "notice_version": 2}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(granted.status_code(), 200, "{}", granted.text());
         for table in PRIVACY_TABLES.iter().filter(|table| **table != "privacy_consent_state") {
             assert_eq!(
                 count(&spare, table, ("tenant_id", north)).await,

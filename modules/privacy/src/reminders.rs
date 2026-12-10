@@ -121,19 +121,15 @@ impl Reminders {
             .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &REMIND_REASON)
             .await;
         let error = match opened {
-            Ok(context) => match context.status() {
-                // Khách đang dời / đang tách gộp, hay đang khởi tạo: không ghi gì vào khách đó lúc này (event ghi trong
-                // lúc chép sẽ ở lại khách nguồn), để lượt sau.
-                TenantStatus::Moving | TenantStatus::Provisioning => return None,
-                // Khách đã gộp vào khách khác hay đã xoá hẳn: dòng ở đây không còn là của khách nào đang chạy (bản ở
-                // khách nhận có lịch nhắc riêng) — bỏ lịch nhắc của dòng.
-                TenantStatus::Merged | TenantStatus::Deleted => {
+            Ok(context) => match action(context.status()) {
+                Action::Remind => return Some(context),
+                Action::Later => return None,
+                Action::Forget => {
                     if let Err(error) = forget(sweep, id, kind).await {
                         tracing::warn!(%id, %error, "cannot stop reminders of a merged or deleted tenant's row");
                     }
                     return None;
                 }
-                _ => return Some(context),
             },
             Err(error) => error,
         };
@@ -145,6 +141,32 @@ impl Reminders {
             tracing::warn!(%id, %error, "cannot open the tenant of a privacy reminder; retried next run");
         }
         None
+    }
+}
+
+/// Việc với một dòng tới hạn nhắc, theo trạng thái khách của nó.
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    /// Ghi lời nhắc.
+    Remind,
+    /// Để lượt sau.
+    Later,
+    /// Bỏ lịch nhắc của dòng.
+    Forget,
+}
+
+fn action(status: TenantStatus) -> Action {
+    match status {
+        // Khách đang dời / đang tách gộp (đóng băng là bảo trì), hay đang khởi tạo: không ghi gì vào khách đó lúc này
+        // (event ghi trong lúc chép sẽ ở lại khách nguồn), để lượt sau.
+        TenantStatus::Moving | TenantStatus::Provisioning | TenantStatus::Maintenance => {
+            Action::Later
+        }
+        // Khách đã gộp vào khách khác hay đã xoá hẳn: dòng ở đây không còn là của khách nào đang chạy (bản ở khách nhận
+        // có lịch nhắc riêng) — bỏ lịch nhắc của dòng.
+        TenantStatus::Merged | TenantStatus::Deleted => Action::Forget,
+        // Đang chạy hay bị tạm khoá: hạn luật định vẫn chạy, vẫn nhắc.
+        _ => Action::Remind,
     }
 }
 
@@ -279,4 +301,22 @@ fn deadline(
     });
     let due_at = matched.or_else(|| deadlines.iter().min().copied())?;
     Some(Deadline { id, due_at, overdue: due_at <= at })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn viec_theo_trang_thai_khach() {
+        assert_eq!(action(TenantStatus::Active), Action::Remind);
+        assert_eq!(action(TenantStatus::Suspended), Action::Remind);
+        for status in [TenantStatus::Moving, TenantStatus::Provisioning, TenantStatus::Maintenance]
+        {
+            assert_eq!(action(status), Action::Later, "{status:?}");
+        }
+        for status in [TenantStatus::Merged, TenantStatus::Deleted] {
+            assert_eq!(action(status), Action::Forget, "{status:?}");
+        }
+    }
 }

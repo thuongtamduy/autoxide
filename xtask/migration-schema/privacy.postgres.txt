@@ -33,7 +33,7 @@
     column closed_at timestamp with time zone NULL
     UNIQUE index (auto) (id)
     index privacy_breach_list_idx (tenant_id, id)
-    index privacy_breach_remind_idx (remind_at, id)
+    index privacy_breach_remind_sweep_idx (remind_at, id)
     index privacy_breach_status_idx (tenant_id, status, id)
 + table privacy_consent
     column tenant_id uuid NOT NULL
@@ -122,6 +122,7 @@
     column description text NOT NULL
     column version integer NOT NULL
     column active boolean NOT NULL
+    column controller_id uuid NOT NULL
     column created_at timestamp with time zone NOT NULL
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
@@ -153,6 +154,6 @@
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
     index privacy_request_list_idx (tenant_id, id)
-    index privacy_request_remind_idx (remind_at, id)
+    index privacy_request_remind_sweep_idx (remind_at, id)
     index privacy_request_status_idx (tenant_id, status, id)
     index privacy_request_user_idx (tenant_id, user_id, id)

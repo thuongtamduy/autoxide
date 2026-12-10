@@ -82,8 +82,9 @@ When a branch is split into its own tenant, every privacy record stays with the 
 another controller, so it declares its own purposes and asks for consent again. When a tenant is merged into
 another, its purposes, notices, consent history, requests and breaches move to the receiving tenant (open
 deadlines keep their reminders); its current consents do not — consent given to one controller is not consent to
-another. If both tenants declared the same purpose `key`, the merge plan reports it: change the key on one side
-with `PATCH /purposes/{id}` first.
+another. An imported purpose shows `inherited: true` and takes no new consent until the receiving tenant publishes
+its own notice version. If both tenants declared the same purpose `key`, the merge plan reports it: at the tenant
+being merged, turn the purpose off and change its key with `PATCH /purposes/{id}` first.
 
 ## Reminders
 

@@ -49,6 +49,7 @@ fn consent_tables(plan: &mut Plan) {
             .column(schema::text("description"))
             .column(schema::integer("version"))
             .column(schema::boolean("active"))
+            .column(schema::uuid("controller_id"))
             .column(schema::timestamp_with_time_zone("created_at"))
             .column(schema::timestamp_with_time_zone("updated_at")),
     );
@@ -163,9 +164,10 @@ fn request_table(plan: &mut Plan) {
         Index::new("privacy_request_user_idx")
             .on("privacy_request", ["tenant_id", "user_id", "id"]),
     );
-    // Job nhắc quét mọi khách theo `remind_at`; chỉ dòng còn việc để nhắc.
+    // Job nhắc quét MỌI khách của database theo `remind_at` (một job mỗi database): index quét toàn database; chỉ dòng
+    // còn việc để nhắc.
     plan.create_index(
-        Index::new("privacy_request_remind_idx")
+        Index::new("privacy_request_remind_sweep_idx")
             .on("privacy_request", ["remind_at", "id"])
             .filter("remind_at IS NOT NULL"),
     );
@@ -210,7 +212,7 @@ fn breach_table(plan: &mut Plan) {
         Index::new("privacy_breach_status_idx").on("privacy_breach", ["tenant_id", "status", "id"]),
     );
     plan.create_index(
-        Index::new("privacy_breach_remind_idx")
+        Index::new("privacy_breach_remind_sweep_idx")
             .on("privacy_breach", ["remind_at", "id"])
             .filter("remind_at IS NOT NULL"),
     );

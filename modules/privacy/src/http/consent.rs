@@ -47,7 +47,8 @@ pub(crate) struct PurposeRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdatePurposeRequest {
     /// A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-    /// merging tenants. Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+    /// merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+    /// request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
     pub key: Option<String>,
     pub name: Option<String>,
     pub description: Option<String>,
@@ -217,7 +218,7 @@ pub(super) async fn get_purpose(
         (status = 200, description = "The purpose after the change.", body = Data<PurposeResponse>),
         (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "Another purpose has this key; code `privacy.purpose_key_taken`.", body = Problem),
+        (status = 409, description = "Another purpose has this key (`privacy.purpose_key_taken`), or the purpose is on while its key changes (`privacy.purpose_active`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -362,7 +363,7 @@ pub(super) async fn list_my_consent_history(
         (status = 200, description = "Your consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), or the purpose is turned off (`privacy.purpose_inactive`).", body = Problem),
+        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), or its notice comes from a merged tenant (`privacy.notice_of_other_controller`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
