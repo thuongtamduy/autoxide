@@ -6156,10 +6156,11 @@ type Mutation {
 	Delete a tenant and its data for good.
 	
 	Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data
+	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
+	into another or never provisioned can be deleted as it is); export its data
 	before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-	and every file of it is deleted, except the tables modules must keep (accounting records); its
-	domains are released. The tenant stays listed with status `deleted`, and every request to it
+	and every file of it is deleted, except the tables modules must keep (accounting records); the
+	copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
 	answers `404 tenant_not_found`.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -6578,7 +6579,9 @@ type Mutation {
 	
 	Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
 	answers every request with `403 tenant_suspended` (other servers see the change within
-	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended.
+	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+	tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
+	hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
 	
 	REST: `PATCH /api/v1/kernel/tenants/{id}`. Permission: `kernel.tenants.manage`.
 	"""
@@ -15769,9 +15772,33 @@ type TenantEdge {
 }
 
 """
+A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+by an aborted move).
+"""
+type TenantErasedCopy {
+	"""
+	Files deleted from the placement's own file storage.
+	"""
+	files: Int64
+	"""
+	Name of the placement that kept the copy.
+	"""
+	placement: String
+	"""
+	Rows deleted there.
+	"""
+	rows: Int64
+}
+
+"""
 What deleting a tenant removed.
 """
 type TenantErasure {
+	"""
+	Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+	`rows` and `files`.
+	"""
+	copies: [TenantErasedCopy]
 	"""
 	Files deleted.
 	"""
@@ -15909,6 +15936,10 @@ type TenantMove {
 	"""
 	gave_up: Boolean
 	id: ID
+	"""
+	The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+	deleted (`purge`, or a later move away from `from`).
+	"""
 	keep_source: Boolean
 	"""
 	Sum of `tables[].rows`.

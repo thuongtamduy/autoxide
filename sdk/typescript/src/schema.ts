@@ -3241,6 +3241,11 @@ export type Data_TenantDomain = {
 export type Data_TenantErasure = {
   /** What deleting a tenant removed. */
   data: {
+    /**
+     * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+     * `rows` and `files`.
+     */
+    copies: TenantErasedCopy[];
     /** Files deleted. */
     files: number;
     /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -3309,6 +3314,10 @@ export type Data_TenantMove = {
      */
     gave_up: boolean;
     id: string;
+    /**
+     * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+     * deleted (`purge`, or a later move away from `from`).
+     */
     keep_source: boolean;
     /** Sum of `tables[].rows`. */
     rows: number;
@@ -9418,8 +9427,26 @@ export type TenantDomainRecord = {
   value: string;
 };
 
+/**
+ * A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+ * by an aborted move).
+ */
+export type TenantErasedCopy = {
+  /** Files deleted from the placement's own file storage. */
+  files: number;
+  /** Name of the placement that kept the copy. */
+  placement: string;
+  /** Rows deleted there. */
+  rows: number;
+};
+
 /** What deleting a tenant removed. */
 export type TenantErasure = {
+  /**
+   * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+   * `rows` and `files`.
+   */
+  copies: TenantErasedCopy[];
   /** Files deleted. */
   files: number;
   /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -9505,6 +9532,10 @@ export type TenantMove = {
    */
   gave_up: boolean;
   id: string;
+  /**
+   * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+   * deleted (`purge`, or a later move away from `from`).
+   */
   keep_source: boolean;
   /** Sum of `tables[].rows`. */
   rows: number;
@@ -13660,6 +13691,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13912,6 +13944,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;

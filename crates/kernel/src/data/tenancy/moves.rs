@@ -65,6 +65,7 @@ use crate::storage::Storage;
 use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 
 pub(super) use claims::wait_claims;
+pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
 
 mod files;
@@ -92,7 +93,8 @@ const COPIED: &str = "copied";
 const SWITCHED: &str = "switched";
 const DONE: &str = "done";
 const ABORTED: &str = "aborted";
-const UNFINISHED: [&str; 3] = [COPYING, COPIED, SWITCHED];
+/// States of a move not yet finished (the tenant may have data on two placements).
+pub(crate) const UNFINISHED: [&str; 3] = [COPYING, COPIED, SWITCHED];
 
 /// A party holds a move for at most this long without extending; while running it extends every third of that.
 const LEASE: Duration = Duration::from_secs(120);
@@ -209,6 +211,8 @@ pub struct TenantMove {
     pub from: String,
     #[schema(example = "acme-db")]
     pub to: String,
+    /// The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+    /// deleted (`purge`, or a later move away from `from`).
     pub keep_source: bool,
     /// `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
     /// the old placement is being cleaned), `done` or `aborted`.

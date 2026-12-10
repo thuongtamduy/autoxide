@@ -143,6 +143,10 @@ impl TenantMoves {
                     errors::tenant_move_storage_unavailable(&from.name, &error.to_string())
                 })?;
         }
+        if !keep {
+            // Nguồn đã sạch: bản `keep_source` cũ ở đó (lượt dời trước) cũng đã mất.
+            self.copy_gone(moving.tenant_id, from.id).await?;
+        }
         self.set_state(self.control().write(), moving, runner, &to.name, DONE, None).await?;
         tracing::info!(move_id = %moving.id, tenant_id = %tenant, deleted, files, keep_source = keep, "tenant move done");
         self.find(moving.id).await

@@ -150,7 +150,7 @@ impl Module for Shop {
     }
 }
 
-async fn insert_item(tenant: &TenantContext, name: &str) {
+pub(crate) async fn insert_item(tenant: &TenantContext, name: &str) {
     let insert = Query::insert()
         .into_table(Alias::new("shop_items"))
         .columns(["tenant_id", "id", "name", "price_minor", "created_at"].map(Alias::new))
@@ -166,7 +166,7 @@ async fn insert_item(tenant: &TenantContext, name: &str) {
 }
 
 /// Số dòng của khách `tenant` trong `table` ở database `database`.
-async fn rows(
+pub(crate) async fn rows(
     database: &autoxide_kernel::database::Database,
     table: &str,
     tenant: TenantId,
@@ -180,15 +180,21 @@ async fn rows(
     row.try_get("", "n").unwrap()
 }
 
-const PLATFORM: [&str; 3] = ["kernel.tenants.move", "kernel.tenants.read", "kernel.tenants.manage"];
+// `kernel.tenants.delete`: `tenant_lifecycle` xoá hẳn khách sau khi dời.
+const PLATFORM: [&str; 4] = [
+    "kernel.tenants.move",
+    "kernel.tenants.read",
+    "kernel.tenants.manage",
+    "kernel.tenants.delete",
+];
 
-struct World {
-    app: TestApp,
+pub(crate) struct World {
+    pub(crate) app: TestApp,
     recorder: Arc<Recorder>,
     outbox: Outbox,
 }
 
-async fn world(test: &TestDatabase) -> World {
+pub(crate) async fn world(test: &TestDatabase) -> World {
     let recorder = Arc::new(Recorder::default());
     let slot = Arc::new(Mutex::new(None));
     let app = TestApp::builder(test)
@@ -210,17 +216,17 @@ async fn world(test: &TestDatabase) -> World {
 }
 
 impl World {
-    async fn tenant(&self, slug: &str) -> TenantContext {
+    pub(crate) async fn tenant(&self, slug: &str) -> TenantContext {
         self.app.registry().invalidate(self.app.tenant(slug).await.unwrap().id());
         self.app.tenant(slug).await.unwrap()
     }
 
-    fn moves(&self) -> Arc<TenantMoves> {
+    pub(crate) fn moves(&self) -> Arc<TenantMoves> {
         self.app.api::<TenantMoves>().unwrap()
     }
 
     /// Ba món, một job chưa chạy và một event chưa giao cho `a`; hai món cho `b`.
-    async fn seed(&self) {
+    pub(crate) async fn seed(&self) {
         let a = self.tenant("a").await;
         for name in ["kettle", "teapot", "cup"] {
             insert_item(&a, name).await;

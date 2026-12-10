@@ -127,7 +127,7 @@ impl PlanService {
         tx.delete::<HoldRow>().filter(HoldRow::TENANT_ID.eq(key)).exec().await?;
         tx.delete::<UsageRecordRow>().filter(UsageRecordRow::TENANT_ID.eq(key)).exec().await?;
         tx.commit().await?;
-        self.cache.forget(tenant);
+        self.cache.forget(&[tenant]);
         tracing::info!(tenant_id = %tenant, "plan and usage of a gone tenant removed");
         Ok(true)
     }
