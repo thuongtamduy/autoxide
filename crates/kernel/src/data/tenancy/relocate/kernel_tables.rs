@@ -36,6 +36,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
         )
         .ephemeral(&[
             "kernel_user_flags",
+            // Ghi đè feature flag là thử nghiệm của riêng khách: khách tách ra bắt đầu không có, khách gộp vào bỏ.
+            "kernel_tenant_flags",
             "kernel_approval_requests",
             "kernel_connection_status",
             "kernel_request_log",

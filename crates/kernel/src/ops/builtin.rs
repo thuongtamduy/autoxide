@@ -108,6 +108,8 @@ pub(crate) struct KernelModule {
     data_keys: Option<crate::security::keys::DataKeys>,
     /// Record shares; available after `start`.
     shares: Option<crate::access::Shares>,
+    /// Feature flags service; available after `start`.
+    feature_flags: Option<Arc<crate::ops::flags::FlagService>>,
 }
 
 impl KernelModule {
@@ -169,6 +171,7 @@ impl KernelModule {
             key_store: None,
             data_keys: None,
             shares: None,
+            feature_flags: None,
         }
     }
 
@@ -227,6 +230,8 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::HoldRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRecordRow>(),
+            crate::db::RecordInfo::of::<crate::ops::flags::rows::SystemFlagRow>(),
+            crate::db::RecordInfo::of::<crate::ops::flags::rows::TenantFlagRow>(),
         ])
         .control_plane_tables(
             // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
@@ -246,6 +251,7 @@ impl Module for KernelModule {
                 "kernel_usage",
                 "kernel_usage_holds",
                 "kernel_usage_records",
+                "kernel_flags",
             ],
         )
         .permissions([
@@ -271,6 +277,9 @@ impl Module for KernelModule {
             crate::entitlement::plans::PLANS_READ,
             crate::entitlement::plans::PLANS_MANAGE,
             crate::entitlement::plans::USAGE_READ,
+            crate::ops::flags::FLAGS_READ,
+            crate::ops::flags::FLAGS_MANAGE,
+            crate::ops::flags::FLAGS_ROLLOUT,
         ])
         .events([
             crate::tenancy::settings::SETTING_CHANGED,
@@ -301,6 +310,8 @@ impl Module for KernelModule {
             crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
             crate::entitlement::plans::PLAN_CHANGED,
             crate::entitlement::plans::TENANT_PLAN_CHANGED,
+            crate::ops::flags::FLAG_CHANGED,
+            crate::ops::flags::TENANT_FLAG_CHANGED,
         ])
         .limits([
             crate::entitlement::API_REQUESTS,
@@ -393,6 +404,15 @@ impl Module for KernelModule {
         let flags = Arc::new(UserFlags::new(self.max_flags));
         context.contribute::<dyn crate::privacy::PersonalData>(flags.clone())?;
         self.flags.fill(flags);
+        // Feature flag: danh mục đã dựng từ manifest của mọi module; dịch vụ gắn vào handle mà module khác nhận.
+        let feature_flags = Arc::new(crate::ops::flags::FlagService::new(
+            context.flags().catalog(),
+            context.tenancy().clone(),
+            context.outbox()?,
+            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
+        ));
+        context.flags().fill_service(feature_flags.clone());
+        self.feature_flags = Some(feature_flags);
         let key = self.keys.key_for(context.database());
         // Khoá dữ liệu của mọi khách: audit ký chuỗi băm, trường nhạy cảm mã hoá.
         let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());

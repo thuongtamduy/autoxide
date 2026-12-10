@@ -686,6 +686,7 @@ impl EntitlementsHandle {
 mod catalog;
 mod errors;
 pub(crate) mod plans;
+pub(crate) use catalog::key_problem;
 pub use catalog::{CatalogFeature, CatalogLimit, EntitlementCatalog};
 pub(crate) use errors::{feature_not_enabled, module_not_enabled};
 pub use errors::{hold_missing, limit_exceeded, quota_exhausted, reference_reused};

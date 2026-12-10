@@ -1731,6 +1731,13 @@ class Data_EventExampleResponse(TypedDict):
     data: EventExampleResponse
 
 
+class Data_FeatureFlag(TypedDict):
+    """Envelope of a single result."""
+
+    #: A feature flag a module declares, with its platform-wide rollout and your tenant's override.
+    data: FeatureFlag
+
+
 class Data_FeedbackResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2651,6 +2658,43 @@ class ExtendRequest(TypedDict):
 
     #: Why, as told to the subject; 1 to 1000 characters.
     reason: str
+
+
+class FeatureFlag(TypedDict):
+    """A feature flag a module declares, with its platform-wide rollout and your tenant's override."""
+
+    #: Platform-wide default replacing the declared one; `null`: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+    #: percentage rollout. Raising it never turns the flag off for anyone it was on for.
+    rollout_percent: NotRequired[int | None]
+
+    #: What everyone gets when nothing else is set.
+    declared_default: bool
+
+    description: str
+
+    #: `<module>.<name>`.
+    key: str
+
+    #: The module that declares it.
+    module: str
+
+    #: Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+    #: rollout and the defaults.
+    tenant_override: NotRequired[bool | None]
+
+
+class FeatureFlagRollout(TypedDict):
+    """The platform-wide state to give a flag; both fields replace the stored ones (`null` clears)."""
+
+    #: Platform-wide default replacing the declared one; `null` or left out: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+    #: decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+    rollout_percent: NotRequired[int | None]
 
 
 # What a mail provider reported.
@@ -3798,6 +3842,14 @@ class MoveUnitRequest(TypedDict):
     parent_id: str
 
 
+class MyFeatureFlag(TypedDict):
+    """A feature flag as it applies to you: show or hide the feature it guards."""
+
+    enabled: bool
+
+    key: str
+
+
 class MyPermission(TypedDict):
     """A permission the caller holds."""
 
@@ -4828,6 +4880,10 @@ Page_EventTypeResponse: TypeAlias = 'Page[EventTypeResponse]'
 
 
 # One page of a list.
+Page_FeatureFlag: TypeAlias = 'Page[FeatureFlag]'
+
+
+# One page of a list.
 Page_FileResponse: TypeAlias = 'Page[FileResponse]'
 
 
@@ -4885,6 +4941,10 @@ Page_MigrationRun: TypeAlias = 'Page[MigrationRun]'
 
 # One page of a list.
 Page_ModuleInfo: TypeAlias = 'Page[ModuleInfo]'
+
+
+# One page of a list.
+Page_MyFeatureFlag: TypeAlias = 'Page[MyFeatureFlag]'
 
 
 # One page of a list.
@@ -6080,6 +6140,17 @@ class RoleResponse(TypedDict):
     updated_at: str
 
 
+class Rollout(TypedDict):
+    """The platform-wide state of one flag."""
+
+    #: Platform-wide default replacing the declared one; `null`: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+    #: percentage rollout. Raising it never turns the flag off for anyone it was on for.
+    rollout_percent: NotRequired[int | None]
+
+
 class RotateApiKeyRequest(TypedDict):
     """How to replace a key."""
 
@@ -7027,6 +7098,13 @@ class TenantExportLink(TypedDict):
     #: Path to open, relative to the API, e.g. `/api/v1/kernel/exports/download?token=…`. Anyone
     #: with it can download until `expires_at`; a new link replaces the previous one.
     url: str
+
+
+class TenantFeatureFlagInput(TypedDict):
+    """Turn a flag on or off for your tenant."""
+
+    #: `true`: on for every user of your tenant; `false`: off for every user of your tenant.
+    enabled: bool
 
 
 # A move of a tenant to another placement.

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "autoxide": "0.0.1",
-  "created_at": "2026-12-10T03:29:04.500666Z",
+  "created_at": "2026-12-10T03:06:45.668853Z",
   "source": "sqlite",
   "tables": [
     {
@@ -65,11 +65,19 @@
       "rows": 0
     },
     {
+      "table": "kernel_flags",
+      "rows": 0
+    },
+    {
       "table": "kernel_user_flags",
       "rows": 0
     },
     {
       "table": "kernel_tenant_settings",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_flags",
       "rows": 0
     },
     {
@@ -161,7 +169,7 @@
       "rows": 0
     },
     {
-      "table": "files_uploads",
+      "table": "files_upload_sessions",
       "rows": 0
     },
     {
@@ -170,6 +178,10 @@
     },
     {
       "table": "files_jobs",
+      "rows": 0
+    },
+    {
+      "table": "files_uploads",
       "rows": 0
     },
     {

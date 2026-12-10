@@ -143,7 +143,7 @@ impl EntitlementCatalog {
 }
 
 /// Declaration error when `key` does not have the form `<module>.<name>`.
-fn key_problem(module: &str, key: &str, what: &str) -> Option<String> {
+pub(crate) fn key_problem(module: &str, key: &str, what: &str) -> Option<String> {
     let owned = key.strip_prefix(module).and_then(|rest| rest.strip_prefix('.'));
     let well_formed = owned
         .is_some_and(|rest| !rest.is_empty() && rest.split('.').all(crate::module::is_identifier));

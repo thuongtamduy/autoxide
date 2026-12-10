@@ -2294,6 +2294,21 @@ input ExtendRequestInput {
 }
 
 """
+The platform-wide state to give a flag; both fields replace the stored ones (`null` clears).
+"""
+input FeatureFlagRolloutInput {
+	"""
+	Platform-wide default replacing the declared one; `null` or left out: the declared default.
+	"""
+	enabled: Boolean
+	"""
+	Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+	decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+	"""
+	rollout_percent: Int
+}
+
+"""
 One report from a mail provider about one recipient address.
 """
 input FeedbackRequestInput {
@@ -6200,6 +6215,24 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Remove your tenant's override of a feature flag.
+	
+	Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that
+	does not exist changes nothing.
+	
+	REST: `DELETE /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
+	"""
+	kernel_remove_tenant_feature_flag(
+		"""
+		Key of the flag, `<module>.<name>`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): JSON
+	"""
 	Take a tenant off its plan.
 	
 	Requires `kernel.plans.manage` and an account of the platform tenant. The tenant gets the default plan, or no
@@ -6279,6 +6312,26 @@ type Mutation {
 		idempotency_key: String!
 	): JobRunView
 	"""
+	Set a feature flag's platform-wide rollout.
+	
+	Requires `kernel.flags.rollout` and an account of the platform tenant. `enabled` replaces the declared default
+	for every tenant; `rollout_percent` turns the flag on for that share of users (a stable hash of the flag and the
+	user, so raising it never turns it off for anyone). Both replace the stored values (`null` clears). A tenant's
+	own override still wins. Other servers see the change within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+	
+	REST: `PUT /api/v1/kernel/flags/{key}`. Permission: `kernel.flags.rollout`.
+	"""
+	kernel_set_feature_flag_rollout(
+		"""
+		Key of the flag, `<module>.<name>`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: FeatureFlagRolloutInput!
+	): JSON
+	"""
 	Set a setting of a tenant (platform staff).
 	
 	Requires `kernel.tenants.manage` and an account of the platform tenant. Like
@@ -6302,6 +6355,24 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: TenantSettingValueInput!
 	): TenantSettingState
+	"""
+	Turn a feature flag on or off for your tenant.
+	
+	Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the
+	platform-wide rollout; remove it with `DELETE` to follow the rollout again.
+	
+	REST: `PUT /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
+	"""
+	kernel_set_tenant_feature_flag(
+		"""
+		Key of the flag, `<module>.<name>`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: TenantFeatureFlagInputInput!
+	): JSON
 	"""
 	Put a tenant on a plan.
 	
@@ -7703,6 +7774,38 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UpdateEndpointRequestInput!
 	): EndpointResponse
+}
+
+"""
+A feature flag as it applies to you: show or hide the feature it guards.
+"""
+type MyFeatureFlag {
+	enabled: Boolean
+	key: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type MyFeatureFlagConnection {
+	edges: [MyFeatureFlagEdge!]!
+	nodes: [MyFeatureFlag]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type MyFeatureFlagEdge {
+	node: MyFeatureFlag
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -11551,6 +11654,32 @@ type Query {
 		count: Boolean
 	): ConnectionWebhookConnection
 	"""
+	List the feature flags.
+	
+	Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
+	default and rollout percentage and your tenant's override.
+	
+	REST: `GET /api/v1/kernel/flags`. Permission: `kernel.flags.read`.
+	"""
+	kernel_list_feature_flags(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): JSONConnection
+	"""
 	List background jobs.
 	
 	Any signed-in user sees the jobs they started (imports, rebuilds…); with
@@ -12271,6 +12400,32 @@ type Query {
 		"""
 		count: Boolean
 	): MailMessageResponseConnection
+	"""
+	List my feature flags.
+	
+	Any signed-in caller: every declared flag, by key, as it applies to you (your tenant's override, then the
+	rollout, then the default). Show or hide the features they guard; the server checks the flag again on every call.
+	
+	REST: `GET /api/v1/me/feature-flags`.
+	"""
+	me_list_my_feature_flags(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): MyFeatureFlagConnection
 	"""
 	List my interface flags.
 	
@@ -15498,6 +15653,16 @@ type TenantExportLink {
 	with it can download until `expires_at`; a new link replaces the previous one.
 	"""
 	url: String
+}
+
+"""
+Turn a flag on or off for your tenant.
+"""
+input TenantFeatureFlagInputInput {
+	"""
+	`true`: on for every user of your tenant; `false`: off for every user of your tenant.
+	"""
+	enabled: Boolean!
 }
 
 """

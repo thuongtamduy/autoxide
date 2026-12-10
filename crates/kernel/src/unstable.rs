@@ -27,6 +27,13 @@ pub use crate::values::{email, phone, public_url, template};
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, work};
 
+/// Feature flags: a module declares a [`flags::Flag`] in `Manifest::flags` and asks [`flags::FeatureFlags`] (from
+/// `context.kernel()` in `start`) whether it is on for a caller — a tenant override, then a percentage rollout by user,
+/// then the default. An experiment, not a plan feature ([`entitlement`]).
+pub mod flags {
+    pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
+}
+
 /// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.

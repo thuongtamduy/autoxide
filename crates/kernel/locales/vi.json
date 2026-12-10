@@ -394,5 +394,13 @@
   "field:is required: you work in several organization units": "là bắt buộc: bạn làm việc ở nhiều đơn vị tổ chức",
   "text:Create, extend and delete sandboxes of your tenant (test copies with its configuration, no personal data).": "Tạo, gia hạn, xoá bản thử của khách (bản sao mang cấu hình, không có dữ liệu cá nhân).",
   "text:See the sandboxes (test copies) of your tenant and, inside a sandbox, the messages it held back.": "Xem các bản thử của khách và, trong bản thử, các thư bị giữ lại.",
-  "currency_unknown": "`{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`."
+  "currency_unknown": "`{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`.",
+  "feature_flag_off": "Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt).",
+  "feature_flag_not_found": "Không module nào đang cài khai feature flag `{key}`.",
+  "field:must be from 0 to 100": "phải từ 0 đến 100",
+  "text:A tenant turned a feature flag on or off for itself, or removed its override.": "Một khách tự bật hay tắt một feature flag cho mình, hay bỏ ghi đè của mình.",
+  "text:Set the platform-wide default and rollout percentage of a feature flag, for every tenant (platform staff only).": "Đặt mặc định toàn hệ thống và phần trăm rollout của một feature flag cho mọi khách (chỉ nhân sự nền tảng).",
+  "text:The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).": "Mặc định toàn hệ thống hay phần trăm rollout của một feature flag đã đổi (`before`, `after`).",
+  "text:Turn the feature flags of the installed modules on or off for your tenant.": "Bật hay tắt feature flag của các module đã cài cho khách của bạn.",
+  "text:See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.": "Xem feature flag của các module đã cài, rollout toàn hệ thống và ghi đè của khách bạn."
 }

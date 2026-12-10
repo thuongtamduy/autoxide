@@ -4002,6 +4002,24 @@ class Operations:
             self._call('get', '/api/v1/kernel/connections/webhooks', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def kernel_list_feature_flags(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_FeatureFlag:
+        """`GET /api/v1/kernel/flags`: List the feature flags.
+
+        Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
+        default and rollout percentage and your tenant's override.
+        """
+        return cast(
+            'Page_FeatureFlag',
+            self._call('get', '/api/v1/kernel/flags', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def kernel_list_jobs(
         self,
         *,
@@ -4468,6 +4486,22 @@ class Operations:
             self._call('delete', '/api/v1/kernel/domains/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_remove_tenant_feature_flag(
+        self,
+        key: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> FeatureFlag:
+        """`DELETE /api/v1/kernel/flags/{key}/tenant`: Remove your tenant's override of a feature flag.
+
+        Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that
+        does not exist changes nothing.
+        """
+        return cast(
+            'FeatureFlag',
+            self._call('delete', '/api/v1/kernel/flags/{key}/tenant', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def kernel_remove_tenant_plan(
         self,
         id: str,
@@ -4539,6 +4573,25 @@ class Operations:
             self._call('post', '/api/v1/kernel/jobs/{id}/retry', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_set_feature_flag_rollout(
+        self,
+        key: str,
+        *,
+        body: FeatureFlagRollout,
+        idempotency_key: str | None = None,
+    ) -> FeatureFlag:
+        """`PUT /api/v1/kernel/flags/{key}`: Set a feature flag's platform-wide rollout.
+
+        Requires `kernel.flags.rollout` and an account of the platform tenant. `enabled` replaces the declared default
+        for every tenant; `rollout_percent` turns the flag on for that share of users (a stable hash of the flag and the
+        user, so raising it never turns it off for anyone). Both replace the stored values (`null` clears). A tenant's
+        own override still wins. Other servers see the change within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+        """
+        return cast(
+            'FeatureFlag',
+            self._call('put', '/api/v1/kernel/flags/{key}', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def kernel_set_setting_of_tenant(
         self,
         id: str,
@@ -4557,6 +4610,23 @@ class Operations:
         return cast(
             'TenantSettingState',
             self._call('put', '/api/v1/kernel/tenants/{id}/settings/{name}', path_params={'id': id, 'name': name}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def kernel_set_tenant_feature_flag(
+        self,
+        key: str,
+        *,
+        body: TenantFeatureFlagInput,
+        idempotency_key: str | None = None,
+    ) -> FeatureFlag:
+        """`PUT /api/v1/kernel/flags/{key}/tenant`: Turn a feature flag on or off for your tenant.
+
+        Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the
+        platform-wide rollout; remove it with `DELETE` to follow the rollout again.
+        """
+        return cast(
+            'FeatureFlag',
+            self._call('put', '/api/v1/kernel/flags/{key}/tenant', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_set_tenant_plan(
@@ -5001,6 +5071,24 @@ class Operations:
         return cast(
             'None',
             self._call('delete', '/api/v1/me/flags/{key}', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def me_list_my_feature_flags(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_MyFeatureFlag:
+        """`GET /api/v1/me/feature-flags`: List my feature flags.
+
+        Any signed-in caller: every declared flag, by key, as it applies to you (your tenant's override, then the
+        rollout, then the default). Show or hide the features they guard; the server checks the flag again on every call.
+        """
+        return cast(
+            'Page_MyFeatureFlag',
+            self._call('get', '/api/v1/me/feature-flags', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def me_list_my_flags(

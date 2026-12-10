@@ -1823,6 +1823,25 @@ export type Data_EventExampleResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_FeatureFlag = {
+  /** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
+  data: Rollout & {
+    /** What everyone gets when nothing else is set. */
+    declared_default: boolean;
+    description: string;
+    /** `<module>.<name>`. */
+    key: string;
+    /** The module that declares it. */
+    module: string;
+    /**
+     * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+     * rollout and the defaults.
+     */
+    tenant_override?: boolean | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_FeedbackResponse = {
   /** What recording a report did. */
   data: {
@@ -3962,6 +3981,33 @@ export type ExtendRequest = {
   reason: string;
 };
 
+/** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
+export type FeatureFlag = Rollout & {
+  /** What everyone gets when nothing else is set. */
+  declared_default: boolean;
+  description: string;
+  /** `<module>.<name>`. */
+  key: string;
+  /** The module that declares it. */
+  module: string;
+  /**
+   * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+   * rollout and the defaults.
+   */
+  tenant_override?: boolean | null;
+};
+
+/** The platform-wide state to give a flag; both fields replace the stored ones (`null` clears). */
+export type FeatureFlagRollout = {
+  /** Platform-wide default replacing the declared one; `null` or left out: the declared default. */
+  enabled?: boolean | null;
+  /**
+   * Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+   * decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+   */
+  rollout_percent?: number | null;
+};
+
 /** What a mail provider reported. */
 export type FeedbackKindInput = "hard_bounce" | "complaint";
 
@@ -4863,6 +4909,12 @@ export type ModuleToolDeprecation = {
 export type MoveUnitRequest = {
   /** The new parent; you need `organizations.units.write` there too. */
   parent_id: string;
+};
+
+/** A feature flag as it applies to you: show or hide the feature it guards. */
+export type MyFeatureFlag = {
+  enabled: boolean;
+  key: string;
 };
 
 /** A permission the caller holds. */
@@ -6136,6 +6188,26 @@ export type Page_EventTypeResponse = {
 };
 
 /** One page of a list. */
+export type Page_FeatureFlag = {
+  /** The items of this page, in the requested order. */
+  data: (Rollout & {
+    /** What everyone gets when nothing else is set. */
+    declared_default: boolean;
+    description: string;
+    /** `<module>.<name>`. */
+    key: string;
+    /** The module that declares it. */
+    module: string;
+    /**
+     * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+     * rollout and the defaults.
+     */
+    tenant_override?: boolean | null;
+  })[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_FileResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -6515,6 +6587,16 @@ export type Page_ModuleInfo = {
     subscriptions: string[];
     /** MCP tools the module offers at `/mcp`. */
     tools: ModuleTool[];
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_MyFeatureFlag = {
+  /** The items of this page, in the requested order. */
+  data: {
+    enabled: boolean;
+    key: string;
   }[];
   pagination: Pagination;
 };
@@ -8455,6 +8537,17 @@ export type RoleResponse = {
   updated_at: string;
 };
 
+/** The platform-wide state of one flag. */
+export type Rollout = {
+  /** Platform-wide default replacing the declared one; `null`: the declared default. */
+  enabled?: boolean | null;
+  /**
+   * Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+   * percentage rollout. Raising it never turns the flag off for anyone it was on for.
+   */
+  rollout_percent?: number | null;
+};
+
 /** How to replace a key. */
 export type RotateApiKeyRequest = {
   /**
@@ -9231,6 +9324,12 @@ export type TenantExportLink = {
    * with it can download until `expires_at`; a new link replaces the previous one.
    */
   url: string;
+};
+
+/** Turn a flag on or off for your tenant. */
+export type TenantFeatureFlagInput = {
+  /** `true`: on for every user of your tenant; `false`: off for every user of your tenant. */
+  enabled: boolean;
 };
 
 /** A move of a tenant to another placement. */
@@ -12881,6 +12980,64 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/flags": {
+    /** List the feature flags. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags/{key}": {
+    /** Set a feature flag's platform-wide rollout. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      requestBody: FeatureFlagRollout;
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags/{key}/tenant": {
+    /** Turn a feature flag on or off for your tenant. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      requestBody: TenantFeatureFlagInput;
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove your tenant's override of a feature flag. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/jobs": {
     /** List background jobs. */
     get: {
@@ -13907,6 +14064,19 @@ export interface paths {
       requestBody: CanRequest;
       responses: {
         200: Data_Vec_CanAnswer;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/me/feature-flags": {
+    /** List my feature flags. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_MyFeatureFlag;
         401: Problem;
         422: Problem;
         429: Problem;

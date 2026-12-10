@@ -241,6 +241,7 @@ pub(super) fn create(plan: &mut Plan) {
             .primary_key(["module", "tenant_id"]),
     );
     plans(plan);
+    flags(plan);
 }
 
 /// Plans and the usage ledger of the kernel's default entitlements provider (`entitlement::plans`).
@@ -340,8 +341,23 @@ fn plans(plan: &mut Plan) {
     );
 }
 
+/// Platform-wide state of feature flags (`ops::flags`).
+fn flags(plan: &mut Plan) {
+    // `kernel_flags`: Trạng thái toàn hệ thống của feature flag (mặc định, phần trăm rollout); chỉ flag đã đổi có dòng.
+    plan.create_table(
+        Table::new("kernel_flags")
+            .column(schema::string_len("key", 128))
+            .column(schema::boolean_null("enabled"))
+            .column(schema::small_integer_null("rollout_percent"))
+            .column(schema::uuid_null("updated_by"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .primary_key(["key"]),
+    );
+}
+
 pub(super) fn drop(plan: &mut Plan) {
     for table in [
+        "kernel_flags",
         "kernel_usage_records",
         "kernel_usage_holds",
         "kernel_usage",

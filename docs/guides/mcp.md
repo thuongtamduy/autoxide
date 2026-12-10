@@ -156,7 +156,9 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `kernel.list_approvals` | — | read-only |
 | `kernel.list_connection_webhooks` | `kernel.settings.manage` | read-only |
 | `kernel.list_domains` | `kernel.domains.manage` | read-only |
+| `kernel.list_feature_flags` | `kernel.flags.read` | read-only |
 | `kernel.list_modules` | `kernel.modules.read` | read-only |
+| `kernel.list_my_feature_flags` | — | read-only |
 | `kernel.list_plans` | `kernel.plans.read` | read-only |
 | `kernel.list_sandbox_messages` | `kernel.sandboxes.read` | read-only |
 | `kernel.list_sandboxes` | `kernel.sandboxes.read` | read-only |
@@ -167,9 +169,12 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `kernel.my_plan` | `kernel.usage.read` | read-only |
 | `kernel.navigation` | — | read-only |
 | `kernel.ops_backlog` | `kernel.ops.read` | read-only |
+| `kernel.remove_tenant_feature_flag` | `kernel.flags.manage` | writes |
 | `kernel.remove_tenant_plan` | `kernel.plans.manage` | writes |
 | `kernel.request_log` | `kernel.devtools.read` | read-only |
+| `kernel.set_feature_flag_rollout` | `kernel.flags.rollout` | writes |
 | `kernel.set_setting` | `kernel.settings.manage` | writes |
+| `kernel.set_tenant_feature_flag` | `kernel.flags.manage` | writes |
 | `kernel.set_tenant_plan` | `kernel.plans.manage` | writes |
 | `kernel.test_connection` | `kernel.settings.manage` | writes |
 | `kernel.update_domain` | `kernel.domains.manage` | writes |
