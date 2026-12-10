@@ -79,3 +79,61 @@ async fn doi_nut_vao_hay_ra_nhanh_dong_bang_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Đóng băng nhánh song song với tạo / dời nút vào nhánh đó: lệnh tạo / dời chờ khoá gốc, rồi đọc nhánh SAU khi lệnh
+/// đóng băng commit, nên báo `org_frozen` — không có nút nào được thêm vào nhánh vừa đóng băng. Trên Postgres chứng minh
+/// câu đọc nhánh (không khoá) chạy sau lúc chờ khoá gốc; trên SQLite lệnh chờ quyền ghi cả database.
+#[tokio::test]
+async fn dong_bang_song_song_voi_tao_va_doi_nut() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder).await;
+        let tree = tree(&app).await;
+        let r2_store = json!({"parent_id": tree.r2, "unit_type": "store", "name": "Store South"});
+        let r2_store =
+            id(&expect(&app, "POST", "/units", "admin", Some(r2_store), StatusCode::CREATED).await);
+        let tenant = app.default_tenant();
+        for attempt in ["create", "move"] {
+            // Mở lại R1 cho lượt sau (lượt trước đã đóng băng nó).
+            let transaction = tenant.db().begin_write().await.unwrap();
+            OrgTree::set_writable(&transaction, tenant.id(), org(&tree.r1), true).await.unwrap();
+            transaction.commit().await.unwrap();
+
+            // Lệnh đóng băng giữ khoá gốc (như `POST /units/{id}/status`), chưa commit.
+            let freeze = tenant.db().begin_write().await.unwrap();
+            OrgTree::lock(&freeze, tenant.id()).await.unwrap();
+            OrgTree::set_writable(&freeze, tenant.id(), org(&tree.r1), false).await.unwrap();
+            let request = async {
+                if attempt == "create" {
+                    let body = json!({"parent_id": tree.s1, "unit_type": "store", "name": "Kiosk"});
+                    call(&app, "POST", "/units", "admin", Some(body)).await
+                } else {
+                    let body = json!({"parent_id": tree.s1});
+                    call(&app, "POST", &format!("/units/{r2_store}/move"), "admin", Some(body))
+                        .await
+                }
+            };
+            let release = async {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                freeze.commit().await.unwrap();
+            };
+            let ((status, body), ()) = tokio::join!(request, release);
+            assert_eq!(
+                (status, body["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_frozen")),
+                "{attempt}: {body}"
+            );
+        }
+        let children = expect(
+            &app,
+            "GET",
+            &format!("/units?parent_id={}", tree.s1),
+            "admin",
+            None,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(children["data"], json!([]), "{children}");
+    })
+    .await
+    .unwrap();
+}

@@ -563,7 +563,8 @@ impl ApiKeyService {
             return Err(invalid_api_key());
         };
         let row = row.clone();
-        // `key_hash` là duy nhất (index `auth_api_key_hash_unique`): mọi dòng cùng một key.
+        // `key_hash` duy nhất trong một khách (index `auth_api_key_hash_unique`, `(tenant_id, key_hash)`) và câu đã
+        // lọc theo khách: mọi dòng là của cùng một key.
         let granted: Vec<String> =
             rows.into_iter().filter_map(|(_, (permission,))| permission).collect();
         if row.status == super::approval::PENDING {
