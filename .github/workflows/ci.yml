@@ -255,14 +255,19 @@ jobs:
           # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả.
           # Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
+          # Push `develop` (cũng huỷ lần cũ): bị thay khi đầu nhánh đã là commit khác.
           superseded() {
-            [ "$EVENT" = pull_request ] || return 1
-            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
-            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+            case "$EVENT:$GITHUB_REF" in
+              pull_request:*) live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ] ;;
+              push:refs/heads/develop) live="$(gh api "repos/$REPO/commits/develop" --jq .sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] ;;
+              *) return 1 ;;
+            esac
           }
           [ "$GATE" = success ] && exit 0
           if [ "$GATE" = cancelled ] && superseded; then
-            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
           exit 1
@@ -501,13 +506,18 @@ jobs:
           # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả.
           # Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
+          # Push `develop` (cũng huỷ lần cũ): bị thay khi đầu nhánh đã là commit khác.
           superseded() {
-            [ "$EVENT" = pull_request ] || return 1
-            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
-            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+            case "$EVENT:$GITHUB_REF" in
+              pull_request:*) live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ] ;;
+              push:refs/heads/develop) live="$(gh api "repos/$REPO/commits/develop" --jq .sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] ;;
+              *) return 1 ;;
+            esac
           }
           if { [ "$PLAN" = cancelled ] || [ "$SHARDS" = cancelled ]; } && superseded; then
-            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
           [ "$PLAN" = success ] || exit 1
@@ -887,14 +897,19 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           bad="$(jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")' <<<"$NEEDS")"
           [ -z "$bad" ] && exit 0
+          # Push `develop` (cũng huỷ lần cũ): bị thay khi đầu nhánh đã là commit khác.
           superseded() {
-            [ "$EVENT" = pull_request ] || return 1
-            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
-            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+            case "$EVENT:$GITHUB_REF" in
+              pull_request:*) live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ] ;;
+              push:refs/heads/develop) live="$(gh api "repos/$REPO/commits/develop" --jq .sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] ;;
+              *) return 1 ;;
+            esac
           }
           failed="$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$NEEDS")"
           if [ -z "$failed" ] && superseded; then
-            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
           echo "::error title=CI not green::these jobs did not pass: $bad"
