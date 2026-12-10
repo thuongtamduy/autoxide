@@ -80,6 +80,14 @@ Firebase Cloud Messaging và Apple Push Notification service cần khoá của n
 - `PATCH /me/inbox/{id}` với `{"done": true}` đánh dấu xong (kèm đã đọc): tin rời hộp thư chính và số chưa
   đọc, bị xoá sau 90 ngày. `{"saved": true}` giữ tin tới khi bỏ lưu, vượt mọi hạn lưu. `{"done": false}` đưa
   tin trở lại. `{"read": false}` đánh dấu lại là chưa đọc, `{"read": true}` là đã đọc.
+- **Thời gian thực**: ứng dụng giữ hộp thư và số chưa đọc luôn mới mà không cần hỏi vòng, bằng cách mở luồng event
+  ([`guides/realtime-events.vi.md`](guides/realtime-events.vi.md)) với `names=notifications.*`.
+  `notifications.inbox_received` tới khi một thông báo vào hộp thư của bạn (`id`, `kind`, `category`, `reason`:
+  đọc tiêu đề và nội dung bằng `GET /me/inbox`); `notifications.inbox_updated` khi bạn đánh dấu một tin đã đọc,
+  chưa đọc, xong hay lưu (`id`, `read`, `done`, `saved`), từ bất kỳ thiết bị nào; `notifications.inbox_all_read` sau
+  `POST /me/inbox/read-all` (`changed`). Các event này chỉ tới bạn, không cần permission, không vào audit và không
+  đi webhook. Mất kết nối rồi nối lại bằng `Last-Event-ID` thì nhận lại tin lỡ trong 7 ngày gần nhất; quá đó thì
+  nhận `event: reset` và tải lại hộp thư. Gọi lại với cùng trạng thái thì không gửi gì.
 - Mỗi loại thông báo đi kênh nào là phần tuỳ chọn bên dưới.
 - `GET /me/preferences` liệt kê mọi loại với từng kênh bật hay tắt; `PUT /me/preferences` nhận
   `{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}`. Đích là

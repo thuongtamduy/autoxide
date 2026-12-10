@@ -19,6 +19,4 @@ pub mod sync;
 pub mod tenancy;
 #[cfg_attr(not(feature = "host"), allow(unreachable_pub, dead_code))]
 pub mod transfer;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-pub mod upload;
 pub mod version;

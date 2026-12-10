@@ -85,11 +85,13 @@ bật bằng `AUTOXIDE_AUTH_OIDC=true`, rồi mỗi khách thêm nhà cung cấp
 kết khi cả hai phía đã xác minh email, và đăng nhập hai bước vẫn áp dụng. Xem
 [`docs/guides/oidc.vi.md`](guides/oidc.vi.md).
 
-Người dùng có permission `files.upload` tải file lên bằng cách gửi nguyên nội dung tới
-`POST /api/v1/files?name=report.pdf` kèm `Content-Type` của nó, rồi xem danh sách, tải
-xuống (`GET /api/v1/files/{id}/content`) và xoá file của mình; `files.manage` với tới
-file của mọi người. File tải lên tối đa 25 MiB (`AUTOXIDE_FILES_MAX_BYTES`) và, khi bạn
-đặt `AUTOXIDE_FILES_ALLOWED_TYPES` (ví dụ `image/*,application/pdf`), chỉ thuộc các loại
+Người dùng có permission `files.upload` tải file lên trong ba bước, như nhau trên ổ đĩa,
+S3 hay R2: `POST /api/v1/files/uploads` cấp một địa chỉ, client gửi nội dung tới đó, rồi
+`POST /api/v1/files/uploads/{id}/complete` kiểm (cỡ, SHA-256, loại thật đọc từ nội dung)
+và tạo file ([hướng dẫn](guides/files.vi.md)). Họ xem danh sách, tải xuống
+(`GET /api/v1/files/{id}/content`) và xoá file của mình; `files.manage` với tới file của
+mọi người. File tối đa 5 GiB (`AUTOXIDE_FILES_MAX_BYTES`) và, khi bạn đặt
+`AUTOXIDE_FILES_ALLOWED_TYPES` (ví dụ `image/*,application/pdf`), chỉ thuộc các loại
 đó.
 
 File tải lên được lưu trong `data/files` cho tới khi bạn đặt `AUTOXIDE_FILES_S3_BUCKET`

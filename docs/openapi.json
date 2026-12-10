@@ -5003,10 +5003,10 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -7824,6 +7824,45 @@
         ],
         "type": "object"
       },
+      "Data_ReceivedPartResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A part received by this server.",
+            "properties": {
+              "number": {
+                "description": "Number of the part, from 1.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the part, as 64 hex digits.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 8388608,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "number",
+              "size",
+              "sha256"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_RecoverResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -9868,118 +9907,15 @@
         ],
         "type": "object"
       },
-      "Data_UploadLink": {
+      "Data_UploadResponse": {
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "Where and how to send a file straight to storage: send it with exactly this method, URL and\nheaders before `expires_at`, then complete the upload with its `id`.",
-            "properties": {
-              "expires_at": {
-                "description": "The URL stops working at this time.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "description": "Headers to send with the file, exactly as given (the signature covers them).",
-                "example": {
-                  "content-length": "734003200",
-                  "content-type": "video/mp4"
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "id": {
-                "description": "Id of the upload; also the id of the record it becomes.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "method": {
-                "description": "HTTP method to send the file with.",
-                "example": "PUT",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "url": {
-                "description": "Signed URL of the storage to send the file to (not this server).",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              }
-            },
-            "required": [
-              "id",
-              "method",
-              "url",
-              "headers",
-              "expires_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_UploadPartResponse": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "description": "A part received.",
-            "properties": {
-              "number": {
-                "description": "Number of the part, from 1.",
-                "example": 1,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_at": {
-                "description": "When it was received.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "sha256": {
-                "description": "SHA-256 of the part, as 64 hex digits.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "size": {
-                "description": "Size in bytes.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "number",
-              "size",
-              "sha256",
-              "received_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_UploadSessionResponse": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+            "description": "An upload: a file on its way in.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -9988,7 +9924,7 @@
                 "type": "string"
               },
               "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
                 "type": [
                   "string",
                   "null"
@@ -9996,59 +9932,48 @@
                 "x-autoxide-untrusted": true
               },
               "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
                 "format": "date-time",
                 "type": "string"
               },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "id": {
-                "description": "Id of the session.",
+                "description": "Id of the upload; also the id of the file it becomes.",
                 "format": "uuid",
                 "type": "string"
               },
               "name": {
                 "description": "Name of the file it becomes.",
-                "example": "video.mp4",
+                "example": "report.pdf",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
               "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "description": "SHA-256 declared at the start, if any.",
                 "type": [
                   "string",
                   "null"
@@ -10056,17 +9981,28 @@
                 "x-autoxide-untrusted": true
               },
               "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
+                "description": "Size of the file in bytes.",
+                "example": 48213,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
                 "example": "pending",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -10077,8 +10013,6 @@
               "part_size",
               "part_count",
               "status",
-              "received_parts",
-              "received_bytes",
               "created_at",
               "expires_at"
             ],
@@ -11486,10 +11420,10 @@
         "type": "object"
       },
       "FileResponse": {
-        "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+        "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
         "properties": {
           "content_type": {
-            "description": "Media type given at upload.",
+            "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
             "example": "application/pdf",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -13637,6 +13571,10 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "stream_recipient": {
+            "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18243,10 +18181,10 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+              "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
               "properties": {
                 "content_type": {
-                  "description": "Media type given at upload.",
+                  "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                   "example": "application/pdf",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -22960,7 +22898,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "A part received.",
+              "description": "One part of an upload and where to send it.",
               "properties": {
                 "number": {
                   "description": "Number of the part, from 1.",
@@ -22969,29 +22907,27 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "received_at": {
-                  "description": "When it was received.",
-                  "format": "date-time",
-                  "type": "string"
-                },
-                "sha256": {
-                  "description": "SHA-256 of the part, as 64 hex digits.",
-                  "type": "string",
-                  "x-autoxide-untrusted": true
+                "received": {
+                  "description": "The part has arrived (with the right size). Sending it again replaces it.",
+                  "type": "boolean"
                 },
                 "size": {
-                  "description": "Size in bytes.",
+                  "description": "Exact size of the part in bytes.",
                   "example": 8388608,
                   "format": "int64",
                   "minimum": 0,
                   "type": "integer"
+                },
+                "target": {
+                  "$ref": "#/components/schemas/UploadTarget",
+                  "description": "Where to send the part; a fresh address each time you ask."
                 }
               },
               "required": [
                 "number",
                 "size",
-                "sha256",
-                "received_at"
+                "received",
+                "target"
               ],
               "type": "object"
             },
@@ -24347,6 +24283,36 @@
         },
         "required": [
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "ReceivedPartResponse": {
+        "description": "A part received by this server.",
+        "properties": {
+          "number": {
+            "description": "Number of the part, from 1.",
+            "example": 1,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "SHA-256 of the part, as 64 hex digits.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "example": 8388608,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "sha256"
         ],
         "type": "object"
       },
@@ -26536,69 +26502,22 @@
       },
       "StartUploadRequest": {
         "additionalProperties": false,
-        "description": "A file to upload straight to storage.",
+        "description": "A file to upload.",
         "properties": {
           "content_type": {
-            "description": "Media type of the file; the upload link only accepts this `Content-Type`.",
-            "example": "video/mp4",
+            "description": "Media type of the file. The server reads the real type from the content when you complete the upload: it\nmust be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.",
+            "example": "application/pdf",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
-            "example": "video.mp4",
+            "description": "File name, 1 to 255 characters, without `/` or `\\`. Given back on download.",
+            "example": "report.pdf",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "sha256": {
-            "description": "SHA-256 of the content, as 64 hex digits; checked when you complete the upload.",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "size": {
-            "description": "Exact size in bytes; the link only accepts this size.",
-            "example": 734003200,
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "content_type",
-          "size",
-          "sha256"
-        ],
-        "type": "object"
-      },
-      "StartUploadSessionRequest": {
-        "additionalProperties": false,
-        "description": "A file to upload in parts.",
-        "properties": {
-          "content_type": {
-            "description": "Media type of the file.",
-            "example": "video/mp4",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
-            "example": "video.mp4",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "part_size": {
-            "description": "Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more\nwhen the file would have over 10000 parts).",
-            "example": 8388608,
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "sha256": {
-            "description": "SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.",
+            "description": "SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3\nrefuses other content outright).",
             "type": [
               "string",
               "null"
@@ -26606,8 +26525,8 @@
             "x-autoxide-untrusted": true
           },
           "size": {
-            "description": "Exact size of the whole file in bytes.",
-            "example": 734003200,
+            "description": "Exact size of the file in bytes.",
+            "example": 48213,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -28760,57 +28679,8 @@
         },
         "type": "object"
       },
-      "UploadLink": {
-        "description": "Where and how to send a file straight to storage: send it with exactly this method, URL and\nheaders before `expires_at`, then complete the upload with its `id`.",
-        "properties": {
-          "expires_at": {
-            "description": "The URL stops working at this time.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "headers": {
-            "additionalProperties": {
-              "type": "string",
-              "x-autoxide-untrusted": true
-            },
-            "description": "Headers to send with the file, exactly as given (the signature covers them).",
-            "example": {
-              "content-length": "734003200",
-              "content-type": "video/mp4"
-            },
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "id": {
-            "description": "Id of the upload; also the id of the record it becomes.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "method": {
-            "description": "HTTP method to send the file with.",
-            "example": "PUT",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "url": {
-            "description": "Signed URL of the storage to send the file to (not this server).",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "id",
-          "method",
-          "url",
-          "headers",
-          "expires_at"
-        ],
-        "type": "object"
-      },
       "UploadPartResponse": {
-        "description": "A part received.",
+        "description": "One part of an upload and where to send it.",
         "properties": {
           "number": {
             "description": "Number of the part, from 1.",
@@ -28819,38 +28689,36 @@
             "minimum": 0,
             "type": "integer"
           },
-          "received_at": {
-            "description": "When it was received.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "sha256": {
-            "description": "SHA-256 of the part, as 64 hex digits.",
-            "type": "string",
-            "x-autoxide-untrusted": true
+          "received": {
+            "description": "The part has arrived (with the right size). Sending it again replaces it.",
+            "type": "boolean"
           },
           "size": {
-            "description": "Size in bytes.",
+            "description": "Exact size of the part in bytes.",
             "example": 8388608,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/UploadTarget",
+            "description": "Where to send the part; a fresh address each time you ask."
           }
         },
         "required": [
           "number",
           "size",
-          "sha256",
-          "received_at"
+          "received",
+          "target"
         ],
         "type": "object"
       },
-      "UploadSessionResponse": {
-        "description": "An upload session: where an upload in parts stands.",
+      "UploadResponse": {
+        "description": "An upload: a file on its way in.",
         "properties": {
           "content_type": {
-            "description": "Media type of the file it becomes.",
-            "example": "video/mp4",
+            "description": "Media type declared at the start.",
+            "example": "application/pdf",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -28859,7 +28727,7 @@
             "type": "string"
           },
           "error": {
-            "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+            "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
             "type": [
               "string",
               "null"
@@ -28867,59 +28735,48 @@
             "x-autoxide-untrusted": true
           },
           "expires_at": {
-            "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+            "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
             "format": "date-time",
             "type": "string"
           },
-          "file_id": {
-            "description": "The file the session became once completed.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileResponse",
+                "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "id": {
-            "description": "Id of the session.",
+            "description": "Id of the upload; also the id of the file it becomes.",
             "format": "uuid",
             "type": "string"
           },
           "name": {
             "description": "Name of the file it becomes.",
-            "example": "video.mp4",
+            "example": "report.pdf",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "part_count": {
-            "description": "Number of parts, numbered from 1.",
-            "example": 88,
+            "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+            "example": 1,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "part_size": {
-            "description": "Size of each part in bytes; the last part holds the rest.",
-            "example": 8388608,
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "received_bytes": {
-            "description": "Bytes received so far.",
-            "example": 335544320,
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "received_parts": {
-            "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-            "example": 40,
+            "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+            "example": 48213,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "sha256": {
-            "description": "SHA-256 of the whole file declared at the start, if any.",
+            "description": "SHA-256 declared at the start, if any.",
             "type": [
               "string",
               "null"
@@ -28927,17 +28784,28 @@
             "x-autoxide-untrusted": true
           },
           "size": {
-            "description": "Size of the whole file in bytes.",
-            "example": 734003200,
+            "description": "Size of the file in bytes.",
+            "example": 48213,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "status": {
-            "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+            "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
             "example": "pending",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UploadTarget",
+                "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -28948,9 +28816,50 @@
           "part_size",
           "part_count",
           "status",
-          "received_parts",
-          "received_bytes",
           "created_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "UploadTarget": {
+        "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+        "properties": {
+          "expires_at": {
+            "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+            "example": {
+              "content-length": "48213",
+              "content-type": "application/pdf"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "method": {
+            "description": "HTTP method to send the bytes with.",
+            "example": "PUT",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "url": {
+            "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "method",
+          "url",
+          "headers",
           "expires_at"
         ],
         "type": "object"
@@ -49271,164 +49180,6 @@
         "x-permissions": [
           "files.upload"
         ]
-      },
-      "post": {
-        "description": "Requires `files.upload`. Send the raw content as the body (not a multipart form),\nits media type as `Content-Type` (default `application/octet-stream`) and its name\nin `name`. The server may limit the size (413) and the media types (415) it\naccepts. Retry safely with an `Idempotency-Key` header.",
-        "operationId": "files_upload_file",
-        "parameters": [
-          {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`. Given back on download.",
-            "example": "report.pdf",
-            "in": "query",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/octet-stream": {
-              "schema": {
-                "items": {
-                  "format": "int32",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "description": "The content of the file, with any `Content-Type`.",
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_FileResponse"
-                }
-              }
-            },
-            "description": "Uploaded.",
-            "headers": {
-              "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The `Content-Type` is not a media type (code `files.invalid_content_type`), or the upload was cut off (code `files.upload_interrupted`)."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
-          },
-          "413": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The file is too large; code `files.too_large` (or `payload_too_large` when `Content-Length` already says so)."
-          },
-          "415": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "This media type is not accepted; code `files.type_not_allowed`. The message lists the accepted types."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The name is missing or invalid; see `errors`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Upload a file.",
-        "tags": [
-          "files"
-        ],
-        "x-permissions": [
-          "files.upload"
-        ]
       }
     },
     "/api/v1/files/quarantine": {
@@ -49811,10 +49562,10 @@
         ]
       }
     },
-    "/api/v1/files/upload-sessions": {
+    "/api/v1/files/uploads": {
       "post": {
-        "description": "Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:\nsend the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if\nyou like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then\n`POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's\nstorage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an\n`Idempotency-Key` header.",
-        "operationId": "files_start_upload_session",
+        "description": "Requires `files.upload`. The only way to upload a file, whether files are kept on disk or on S3-compatible\nstorage (S3, R2…): give the name, type, exact size (and SHA-256 if you have it); the answer says where to send\nthe bytes. A file of up to `part_size` bytes goes in one request to `target`; a larger one in `part_count` parts,\neach to its own address from `GET /api/v1/files/uploads/{id}/parts`. Then call\n`POST /api/v1/files/uploads/{id}/complete`. From now on the upload holds its size in the tenant's storage quota,\nuntil it completes, is cancelled, expires or fails. Retry safely with an `Idempotency-Key` header.",
+        "operationId": "files_start_upload",
         "parameters": [
           {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
@@ -49846,7 +49597,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartUploadSessionRequest"
+                "$ref": "#/components/schemas/StartUploadRequest"
               }
             }
           },
@@ -49857,11 +49608,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_UploadSessionResponse"
+                  "$ref": "#/components/schemas/Data_UploadResponse"
                 }
               }
             },
-            "description": "The session. `Location` is its address.",
+            "description": "The upload, with `target` when it goes in one part. `Location` is the upload.",
             "headers": {
               "Location": {
                 "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
@@ -49899,7 +49650,7 @@
                 }
               }
             },
-            "description": "The name, type, size, part size or SHA-256 is invalid; see `errors` (all problems at once)."
+            "description": "The name, type, size or SHA-256 is invalid, or the type is not allowed here; see `errors` (all problems at once)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49916,7 +49667,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Start an upload in parts.",
+        "summary": "Start an upload.",
         "tags": [
           "files"
         ],
@@ -49925,13 +49676,13 @@
         ]
       }
     },
-    "/api/v1/files/upload-sessions/{id}": {
+    "/api/v1/files/uploads/{id}": {
       "delete": {
-        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.",
-        "operationId": "files_cancel_upload_session",
+        "description": "Requires `files.upload` for your own uploads, `files.manage` for anyone's. What was sent is removed and the\nquota it held is given back.",
+        "operationId": "files_cancel_upload",
         "parameters": [
           {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -49998,7 +49749,7 @@
                 }
               }
             },
-            "description": "No upload session of yours has this id; code `files.upload_session_not_found`."
+            "description": "No upload of yours has this id; code `files.upload_not_found`."
           },
           "409": {
             "content": {
@@ -50008,7 +49759,7 @@
                 }
               }
             },
-            "description": "The session is being completed (code `files.upload_session_completing`) or completed (code `files.upload_session_completed`; delete its file instead)."
+            "description": "The upload is being completed (code `files.upload_completing`) or completed (code `files.upload_completed`; delete its file instead)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50025,7 +49776,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Cancel an upload session.",
+        "summary": "Cancel an upload.",
         "tags": [
           "files"
         ],
@@ -50035,11 +49786,11 @@
         ]
       },
       "get": {
-        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare\n`received_parts` with `part_count`, and list the parts to see which numbers are missing.",
-        "operationId": "files_get_upload_session",
+        "description": "Requires `files.upload` for your own uploads, `files.manage` for anyone's. After `complete` answered `202`,\npoll this until `status` is `completed` (the file is `file`) or `failed` (see `error`).",
+        "operationId": "files_get_upload",
         "parameters": [
           {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -50066,11 +49817,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_UploadSessionResponse"
+                  "$ref": "#/components/schemas/Data_UploadResponse"
                 }
               }
             },
-            "description": "The session."
+            "description": "The upload."
           },
           "401": {
             "content": {
@@ -50100,7 +49851,7 @@
                 }
               }
             },
-            "description": "No upload session of yours has this id (it may have expired and been removed); code `files.upload_session_not_found`."
+            "description": "No upload of yours has this id; code `files.upload_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50117,7 +49868,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Get an upload session: how much has arrived.",
+        "summary": "Get an upload.",
         "tags": [
           "files"
         ],
@@ -50127,13 +49878,13 @@
         ]
       }
     },
-    "/api/v1/files/upload-sessions/{id}/complete": {
+    "/api/v1/files/uploads/{id}/complete": {
       "post": {
-        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The\nserver puts the parts together in the background (a large file takes a while): the answer is `202` with the\nsession in `status` `completing`, and `Location` points to it. Follow it with\n`GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like\n`POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`\n`files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and\ncomplete again) or `failed`. Calling it again answers the same way, without starting it twice.",
-        "operationId": "files_complete_upload_session",
+        "description": "Requires `files.upload` for your own uploads, `files.manage` for anyone's. Everything must have arrived. The\nserver reads the content back: its size and SHA-256 (if declared) must match, and its real type (read from the\nbytes) must be allowed and in the same group as the declared one — the file keeps the real type. A one-part\nupload is done in this call: `200` with `status` `completed` and the `file` (created like any file: event, virus\nscan, quota). A larger one is put together in the background: `202` with `status` `completing`; poll\n`GET /api/v1/files/uploads/{id}`. Calling it again answers the same way, without doing it twice.",
+        "operationId": "files_complete_upload",
         "parameters": [
           {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -50169,23 +49920,25 @@
           }
         ],
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_UploadResponse"
+                }
+              }
+            },
+            "description": "Completed: `file` is the file."
+          },
           "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_UploadSessionResponse"
+                  "$ref": "#/components/schemas/Data_UploadResponse"
                 }
               }
             },
-            "description": "Accepted: the session as it stands (`completing`, or `completed` with `file_id` when called again). `Location` is the session.",
-            "headers": {
-              "Location": {
-                "description": "The upload session to follow.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Being completed in the background; poll the upload."
           },
           "401": {
             "content": {
@@ -50215,7 +49968,7 @@
                 }
               }
             },
-            "description": "No upload session of yours has this id; code `files.upload_session_not_found`."
+            "description": "No upload of yours has this id; code `files.upload_not_found`."
           },
           "409": {
             "content": {
@@ -50225,7 +49978,27 @@
                 }
               }
             },
-            "description": "Parts are missing (code `files.upload_session_incomplete`, the message names the first), the session expired (code `files.upload_session_expired`), or completing it failed for good (code `files.upload_session_failed`)."
+            "description": "Content is missing (code `files.upload_incomplete`, the message names the first missing part), the upload expired (code `files.upload_expired`), or it failed earlier (code `files.upload_failed`)."
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The real type of the content is not allowed here; code `files.type_not_allowed`. The upload failed."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A part has the wrong size (code `files.part_mismatch`: send it again, then complete again); or the content does not match the declared size or SHA-256 (code `files.upload_mismatch`) or type (code `files.type_mismatch`) — the upload failed and its content was removed."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50242,7 +50015,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Complete an upload session: put the parts together into the file.",
+        "summary": "Complete an upload: check it and create the file.",
         "tags": [
           "files"
         ],
@@ -50252,13 +50025,13 @@
         ]
       }
     },
-    "/api/v1/files/upload-sessions/{id}/parts": {
+    "/api/v1/files/uploads/{id}/parts": {
       "get": {
-        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.",
+        "description": "Requires `files.upload` for your own uploads, `files.manage` for anyone's. One page of the parts by number\n(ascending unless `order=desc`), each with a fresh address and whether it has arrived: use it to send a large\nfile in parts (in any order, several at once if you like), to resume after a cut, and to get new addresses when\nold ones expire. Works for a one-part upload too.",
         "operationId": "files_list_upload_parts",
         "parameters": [
           {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -50335,7 +50108,7 @@
                 }
               }
             },
-            "description": "One page of the parts received."
+            "description": "One page of parts."
           },
           "401": {
             "content": {
@@ -50365,7 +50138,17 @@
                 }
               }
             },
-            "description": "No upload session of yours has this id; code `files.upload_session_not_found`."
+            "description": "No upload of yours has this id; code `files.upload_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The upload takes no more content: it is being completed (code `files.upload_completing`), completed (code `files.upload_completed`), failed (code `files.upload_failed`) or expired (code `files.upload_expired`)."
           },
           "422": {
             "content": {
@@ -50392,7 +50175,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List the parts received by an upload session.",
+        "summary": "List where to send each part of an upload.",
         "tags": [
           "files"
         ],
@@ -50402,13 +50185,13 @@
         ]
       }
     },
-    "/api/v1/files/upload-sessions/{id}/parts/{number}": {
+    "/api/v1/files/uploads/{id}/parts/{number}": {
       "put": {
-        "description": "Requires `files.upload` for your own sessions, `files.manage` for anyone's. Send the raw bytes of the part as\nthe body (any `Content-Type`) and their SHA-256 in `sha256`. Every part but the last is exactly `part_size`\nbytes. Sending a part again replaces it, so retrying after a cut is safe; parts may be sent in any order and\nseveral at once. Each part received keeps the session alive (`expires_at`).",
+        "description": "No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by\n`POST /api/v1/files/uploads` or `GET /api/v1/files/uploads/{id}/parts` lead here (when files are kept on disk);\nsend the URL and headers exactly as given. The body must be exactly the part's size. Sending a part again\nreplaces it.",
         "operationId": "files_put_upload_part",
         "parameters": [
           {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -50418,7 +50201,7 @@
             }
           },
           {
-            "description": "Number of the part, from 1 to `part_count`.",
+            "description": "Number of the part, from 1.",
             "in": "path",
             "name": "number",
             "required": true,
@@ -50429,10 +50212,9 @@
             }
           },
           {
-            "description": "SHA-256 of this part's content, as 64 hex digits.",
-            "example": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            "description": "The token that came with the address; send the URL exactly as given.",
             "in": "query",
-            "name": "sha256",
+            "name": "token",
             "required": true,
             "schema": {
               "type": "string"
@@ -50447,19 +50229,6 @@
               "examples": [
                 "vi"
               ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
               "type": "string"
             }
           }
@@ -50485,7 +50254,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_UploadPartResponse"
+                  "$ref": "#/components/schemas/Data_ReceivedPartResponse"
                 }
               }
             },
@@ -50501,16 +50270,6 @@
             },
             "description": "The body was cut off before the whole part arrived; code `files.upload_interrupted`. Send the part again."
           },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
           "403": {
             "content": {
               "application/problem+json": {
@@ -50519,17 +50278,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No upload session of yours has this id; code `files.upload_session_not_found`."
+            "description": "The address is wrong (code `files.upload_link_invalid`) or expired (code `files.upload_link_expired`): get a fresh one with `GET /api/v1/files/uploads/{id}/parts`. Or the tenant is read-only (code `tenant_read_only`)."
           },
           "409": {
             "content": {
@@ -50539,7 +50288,7 @@
                 }
               }
             },
-            "description": "The session takes no more parts: it is being completed (code `files.upload_session_completing`), completed (code `files.upload_session_completed`), failed (code `files.upload_session_failed`) or expired (code `files.upload_session_expired`)."
+            "description": "The upload takes no more content: it is being completed (code `files.upload_completing`), completed (code `files.upload_completed`), failed (code `files.upload_failed`) or expired (code `files.upload_expired`)."
           },
           "413": {
             "content": {
@@ -50559,7 +50308,7 @@
                 }
               }
             },
-            "description": "The number or SHA-256 is invalid (see `errors`), or the bytes do not have this part's size or SHA-256 (code `files.part_mismatch`; the part was not kept)."
+            "description": "The bytes do not have this part's size; code `files.part_mismatch` (the part was not kept)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50568,291 +50317,11 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Send one part of an upload session.",
+        "summary": "Send one part of an upload to this server.",
         "tags": [
           "files"
         ],
-        "x-permissions": [
-          "files.upload",
-          "files.manage"
-        ]
-      }
-    },
-    "/api/v1/files/uploads": {
-      "post": {
-        "description": "Requires `files.upload`. For large files when files are stored on S3: the answer is a signed\nlink; send the file there (not to this server) with the given method and headers before\n`expires_at`, then call `POST /api/v1/files/uploads/{id}/complete`. The link only accepts the\ndeclared size and type. When files are stored on the server's disk the answer is `409\nfiles.direct_upload_unavailable`: upload through `POST /api/v1/files`. Retry safely with an\n`Idempotency-Key` header.",
-        "operationId": "files_start_file_upload",
-        "parameters": [
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartUploadRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_UploadLink"
-                }
-              }
-            },
-            "description": "The upload link. `Location` is the file it will become once completed.",
-            "headers": {
-              "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Files are stored where they cannot be uploaded straight to; code `files.direct_upload_unavailable`. Use `POST /api/v1/files`."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The name, type, size or SHA-256 is invalid; see `errors` (all problems at once)."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Start an upload straight to storage.",
-        "tags": [
-          "files"
-        ],
-        "x-permissions": [
-          "files.upload"
-        ]
-      }
-    },
-    "/api/v1/files/uploads/{id}/complete": {
-      "post": {
-        "description": "Requires `files.upload` (your own uploads; `files.manage` for anyone's). The server reads the\nfile back and checks its size and SHA-256 against what you declared; a file that does not match\nis removed (`422 files.upload_mismatch`) — send the right file to the same link and complete\nagain. Calling it again after it succeeded returns the same file with `200`.",
-        "operationId": "files_complete_file_upload",
-        "parameters": [
-          {
-            "description": "Id of the upload.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_FileResponse"
-                }
-              }
-            },
-            "description": "Already completed: the same file."
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_FileResponse"
-                }
-              }
-            },
-            "description": "The file was created.",
-            "headers": {
-              "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `files.upload` (or `files.manage`); code `permission_denied`."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No upload of yours has this id (code `files.upload_not_found`), or its file was deleted since (code `files.file_not_found`)."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The file is not in storage yet (code `files.upload_incomplete`), or the upload expired (code `files.upload_expired`)."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The file does not match the declared size or SHA-256 and was removed; code `files.upload_mismatch`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Complete an upload straight to storage.",
-        "tags": [
-          "files"
-        ],
-        "x-permissions": [
-          "files.upload",
-          "files.manage"
-        ]
+        "x-public": true
       }
     },
     "/api/v1/files/{id}": {
@@ -53094,7 +52563,7 @@
     },
     "/api/v1/kernel/events/stream": {
       "get": {
-        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the end user and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
+        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the end user and the assigned agent of\na conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no\npermission and reach only the person they are for: you receive your own, never anyone else's.\nOnly events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
         "operationId": "kernel_stream_events",
         "parameters": [
           {

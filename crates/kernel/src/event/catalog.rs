@@ -33,6 +33,18 @@ impl EventCatalog {
                 if !seen.insert(event.name) {
                     problems.push(format!("event `{}` is declared twice", event.name));
                 }
+                if event.is_for_recipient()
+                    && (event.stream_permission().is_some()
+                        || event.has_audience()
+                        || event.activity_line().is_some()
+                        || event.personal_permission().is_some())
+                {
+                    problems.push(format!(
+                        "event `{}` is declared `to_recipient`: it reaches its recipient alone, so it cannot also be \
+                         `streamable`, `to_audience`, `activity` or `personal`",
+                        event.name
+                    ));
+                }
                 events.push((module, event));
             }
         }
@@ -76,6 +88,20 @@ impl EventCatalog {
     /// Streamable events: (emitting module, event), in name order.
     pub fn streamable(&self) -> Vec<(&'static str, EventInfo)> {
         self.events.iter().filter(|(_, event)| event.stream.is_some()).copied().collect()
+    }
+
+    /// The events declared [`EventInfo::to_recipient`]: (emitting module, event), in name order.
+    pub(crate) fn for_recipient(&self) -> Vec<(&'static str, EventInfo)> {
+        self.events.iter().filter(|(_, event)| event.recipient).copied().collect()
+    }
+
+    /// The names of the events of `module` declared [`EventInfo::to_recipient`].
+    pub(crate) fn recipient_events(&self, module: &str) -> Arc<[&'static str]> {
+        self.events
+            .iter()
+            .filter(|(owner, event)| *owner == module && event.recipient)
+            .map(|(_, event)| event.name)
+            .collect()
     }
 
     /// The events of `module` declared [`EventInfo::about_unit`].

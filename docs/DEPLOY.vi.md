@@ -1085,8 +1085,9 @@ thành một cái thứ hai với `AUTOXIDE_PROCESS_ROLE=worker` (không cần `
 
 ## Tải thẳng lên S3
 
-Khi file nằm trên S3, client tải được file lớn thẳng lên bucket (`POST /api/v1/files/uploads`,
-hướng dẫn: [`docs/guides/direct-uploads.vi.md`](guides/direct-uploads.vi.md)). Trình duyệt cần
+Khi file nằm trên S3 (hay R2), client gửi nội dung mọi file thẳng lên bucket (`POST /api/v1/files/uploads`,
+hướng dẫn: [`docs/guides/files.vi.md`](guides/files.vi.md)): file tới `AUTOXIDE_FILES_UPLOAD_PART_BYTES` bằng
+một `PUT` đã ký, file lớn hơn bằng multipart upload với một địa chỉ đã ký cho mỗi phần. Trình duyệt cần
 bucket cho phép (CORS). Ví dụ với Amazon S3:
 
 ```json
@@ -1094,9 +1095,12 @@ bucket cho phép (CORS). Ví dụ với Amazon S3:
   "AllowedHeaders": ["content-type", "x-amz-checksum-sha256"], "MaxAgeSeconds": 3600}]
 ```
 
-Máy chủ kiểm mọi lượt được xác nhận bằng cách đọc lại file (cỡ và SHA-256), vì không phải dịch
-vụ tương thích S3 nào cũng kiểm checksum đã ký; tăng `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` nếu
-cho phép file rất lớn. Lượt bỏ dở bị một job chạy mỗi giờ xoá.
+Máy chủ kiểm mọi lượt hoàn tất bằng cách đọc lại file (cỡ, SHA-256, loại thật), vì không phải dịch
+vụ tương thích S3 nào cũng kiểm checksum đã ký; file nhiều phần được kiểm ở nền. Lượt bỏ dở bị một job
+chạy mỗi giờ xoá, kèm huỷ multipart upload của nó; nên đặt thêm lifecycle rule cho bucket để huỷ
+multipart upload dở sau một ngày. Khi file lưu trên ổ đĩa, cùng các địa chỉ đó trỏ về máy chủ này
+(`PUT /api/v1/files/uploads/{id}/parts/{n}?token=…`); mỗi phần phải tới trong
+`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. Đặt `AUTOXIDE_HTTP_PUBLIC_URL` để các địa chỉ đó là địa chỉ đầy đủ.
 
 ### Cập nhật không làm rơi request
 
@@ -1131,8 +1135,8 @@ Chỉ một máy chủ, không có bộ cân bằng tải thì để khoảng r�
 ## Quét virus file tải lên
 
 Đặt `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` là `host:port` của một daemon [ClamAV](https://www.clamav.net/)
-(clamd bật `TCPSocket`) thì mọi file mới — tải qua máy chủ, tải thẳng lên S3, hay tải từng phần — được quét
-nền trước khi ai đó tải xuống được:
+(clamd bật `TCPSocket`) thì mọi file mới được quét nền, ngay khi lượt tải lên của nó hoàn tất, trước khi ai đó
+tải xuống được:
 
 ```sh
 docker run -d --name clamav -p 127.0.0.1:3310:3310 clamav/clamav:stable
@@ -1146,8 +1150,8 @@ AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS=127.0.0.1:3310
 - clamd không trả lời hay quá chậm (`AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`, mặc định 300) thì quét lại với
   backoff, tối đa 10 lần; sau đó file thành `scan_failed` (`409 files.scan_failed`).
   `POST /api/v1/files/{id}/scan` (`files.manage`) quét lại một file.
-- Đặt `StreamMaxLength` của clamd ít nhất bằng file lớn nhất bạn nhận (`AUTOXIDE_FILES_MAX_BYTES`,
-  `AUTOXIDE_FILES_SESSION_MAX_BYTES`): file lớn hơn thành `scan_failed` ngay và không bao giờ tải xuống được.
+- Đặt `StreamMaxLength` của clamd ít nhất bằng file lớn nhất bạn nhận (`AUTOXIDE_FILES_MAX_BYTES`):
+  file lớn hơn thành `scan_failed` ngay và không bao giờ tải xuống được.
   clamd nhận tối đa 4 GB mỗi file, và cả file phải tới clamd trong `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`: khi
   bật quét, giữ giới hạn cỡ file dưới mức đó.
 - Chỉ người có `files.manage` xoá được file nhiễm (chủ file nhận `409 files.quarantined`); khu cách ly liệt kê

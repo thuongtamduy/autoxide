@@ -61,6 +61,18 @@ impl Event for NoteShared {
     const NAME: &'static str = "notes.note_shared";
 }
 
+/// Event chỉ tới người nhận (`to_recipient`); `audience` lỡ có trong payload không mở thêm người nhận.
+#[derive(Serialize)]
+struct NoteForYou {
+    title: String,
+    recipient: Uuid,
+    audience: Vec<Uuid>,
+}
+
+impl Event for NoteForYou {
+    const NAME: &'static str = "notes.note_for_you";
+}
+
 impl Event for NoteTouched {
     const NAME: &'static str = "notes.note_touched";
 }
@@ -99,6 +111,8 @@ impl Module for Notes {
                 EventInfo::new("notes.note_shared", "A note was shared with some people.")
                     .streamable(SECRETS_READ)
                     .to_audience(),
+                EventInfo::new("notes.note_for_you", "A note was handed to one person.")
+                    .to_recipient(),
             ])
     }
 
@@ -343,6 +357,57 @@ async fn event_toi_nguoi_duoc_neu_ten() {
         assert_eq!(bob.titles(SHORT).await, ["for bob"]);
         // Có permission ở cả khách: nhận mọi event.
         assert_eq!(ada.titles(SHORT).await, ["for nobody", "for bob", "for nobody else"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event khai `to_recipient`: chỉ đúng người nhận, trong đúng khách, nhận được — không cần permission, và người có
+/// mọi quyền ở cả khách cũng không thấy tin của người khác; `recipient` / `audience` không ra tới client; nối lại
+/// bằng `Last-Event-ID` bù đúng tin của mình.
+#[tokio::test]
+async fn event_chi_toi_nguoi_nhan() {
+    TestDatabase::run(async |test| {
+        let server = server(test, &[]).await;
+        let query = "names=notes.note_for_you";
+        let (status, mut nobody) = server.open("nobody", query, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, mut bob) = server.open("bob", query, None).await;
+        assert_eq!(status, StatusCode::OK);
+        // Người có mọi quyền ở cả khách mở được (kiểm dưới đây có nghĩa), nhưng không nhận tin của ai.
+        let (status, mut ada) = server.open("ada", query, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, mut eve) = server.open("eve", query, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let tenant = server.app.default_tenant();
+        let other = server.app.tenant("other").await.unwrap();
+        let note = |recipient: u128, title: &str| NoteForYou {
+            title: title.to_owned(),
+            recipient: Uuid::from_u128(recipient),
+            audience: vec![Uuid::from_u128(0xada), Uuid::from_u128(0xdead)],
+        };
+        server.record(&tenant, 0xada, &note(0xb0b, "for bob")).await;
+        server.record(&tenant, 0xb0b, &note(0xdead, "for nobody")).await;
+        // Khách khác: cùng ID người dùng của bob vẫn không tới bob ở khách này.
+        server.record(&other, 0xe7e, &note(0xb0b, "bob elsewhere")).await;
+        server.record(&other, 0xe7e, &note(0xe7e, "for eve")).await;
+
+        let frame = bob.next(SHORT * 2).await.expect("bob's own event");
+        assert_eq!(frame.data["payload"], serde_json::json!({"title": "for bob"}));
+        assert!(bob.next(SHORT).await.is_none());
+        assert_eq!(nobody.titles(SHORT).await, ["for nobody"]);
+        assert_eq!(eve.titles(SHORT).await, ["for eve"]);
+        // Mọi permission ở cả khách, có tên trong `audience`, gây ra event: vẫn không phải người nhận.
+        assert!(ada.titles(SHORT).await.is_empty());
+
+        // Mất kết nối rồi nối lại: bù tin của mình trong lúc vắng, không bù tin người khác.
+        let last = frame.id.clone().unwrap();
+        drop(bob);
+        server.record(&tenant, 0xada, &note(0xb0b, "while away")).await;
+        server.record(&tenant, 0xada, &note(0xdead, "not bob's")).await;
+        let (status, mut again) = server.open("bob", query, Some(&last)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(again.titles(SHORT * 2).await, ["while away"]);
     })
     .await
     .unwrap();

@@ -48,6 +48,7 @@ async fn dang_ky_event_can_quyen_xem_event() {
                 EventInfo::new(PRIVATE_EVENT, "Something only readers see.").streamable(DEMO_READ),
                 EventInfo::new(PERSONAL_EVENT, "A person was added (with their email).")
                     .personal(DEMO_PERSONAL),
+                EventInfo::new("demo.for_you", "A thing for one person.").to_recipient(),
             ],
         )])
         .unwrap();
@@ -67,6 +68,16 @@ async fn dang_ky_event_can_quyen_xem_event() {
         service.create(&setup.tenant, &reader, new(vec![PERSONAL_EVENT.to_owned()])).await.unwrap();
         // Event không có `stream_permission`: như trước.
         service.create(&setup.tenant, &manager, new(vec![DEMO_EVENT.to_owned()])).await.unwrap();
+        // Event chỉ tới người nhận (`to_recipient`) không bao giờ đi webhook: đăng ký bị từ chối như event không có,
+        // không có mẫu thân gửi.
+        let error = service
+            .create(&setup.tenant, &reader, new(vec!["demo.for_you".to_owned()]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "validation_failed", "{error:?}");
+        assert!(format!("{error:?}").contains("events[0]"), "{error:?}");
+        assert!(service.event_example(&setup.tenant, "demo.for_you").unwrap().is_none());
+        assert!(service.event_example(&setup.tenant, DEMO_EVENT).unwrap().is_some());
     })
     .await
     .unwrap();

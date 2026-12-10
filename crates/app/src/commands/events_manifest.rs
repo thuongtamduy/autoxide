@@ -64,6 +64,8 @@ fn describe(module: &str, event: &EventInfo, experimental: bool) -> Value {
         // Permission để nhận event qua luồng thời gian thực (và để đăng ký webhook nhận nó); `null`: không phát.
         "stream_permission": event.stream_permission().map(|permission| permission.name()),
         "audience": event.has_audience(),
+        // `true`: chỉ người nêu trong `recipient` của payload nhận qua luồng; không vào audit, không gửi webhook.
+        "recipient": event.is_for_recipient(),
         // `experimental`: event của module thử nghiệm, có thể đổi giữa các bản.
         "stability": if experimental { "experimental" } else { "official" },
         "deprecation": event.deprecation().map(|(since, successor)| json!({

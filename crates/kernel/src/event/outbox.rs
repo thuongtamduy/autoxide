@@ -23,6 +23,8 @@ pub struct Outbox {
     unit_events: Arc<[&'static str]>,
     /// Events of the module declared `EventInfo::of`: (name, Rust type of the payload).
     payload_types: Arc<[(&'static str, &'static str)]>,
+    /// Events of the module declared `EventInfo::to_recipient`: their payload must name its `recipient`.
+    recipient_events: Arc<[&'static str]>,
 }
 
 impl Outbox {
@@ -33,19 +35,23 @@ impl Outbox {
             wake,
             unit_events: Arc::new([]),
             payload_types: Arc::new([]),
+            recipient_events: Arc::new([]),
         }
     }
 
     // Danh sách event "theo đơn vị" của module (lấy từ danh mục event lúc khởi động): `insert` từ chối payload
     // thiếu `org_id` của các event này. Cùng lúc đó: kiểu payload đã khai (`EventInfo::of`) — `insert` từ chối ghi
-    // event đó bằng kiểu khác. `standalone` (test của module) kiểm cùng hai luật từ danh sách event truyền vào.
+    // event đó bằng kiểu khác; và event "chỉ tới người nhận" (`EventInfo::to_recipient`) — `insert` từ chối payload
+    // thiếu `recipient`. `standalone` (test của module) kiểm cùng ba luật từ danh sách event truyền vào.
     pub(crate) fn checking(
         mut self,
         unit_events: Arc<[&'static str]>,
         payload_types: Arc<[(&'static str, &'static str)]>,
+        recipient_events: Arc<[&'static str]>,
     ) -> Self {
         self.unit_events = unit_events;
         self.payload_types = payload_types;
+        self.recipient_events = recipient_events;
         self
     }
 
@@ -68,7 +74,16 @@ impl Outbox {
             .iter()
             .filter_map(|event| event.payload_type_name().map(|kind| (event.name(), kind)))
             .collect();
-        Outbox::with_wake(module, Arc::new(Notify::new())).checking(unit_events, payload_types)
+        let recipient_events = events
+            .iter()
+            .filter(|event| event.is_for_recipient())
+            .map(|event| event.name())
+            .collect();
+        Outbox::with_wake(module, Arc::new(Notify::new())).checking(
+            unit_events,
+            payload_types,
+            recipient_events,
+        )
     }
 
     // Outbox của kernel ngoài chương trình đang chạy (job, ghi nhận đọc dữ liệu nhạy cảm): event của kernel không
@@ -163,6 +178,18 @@ impl Outbox {
                 E::NAME
             )));
         }
+        // Như trên: event chỉ tới người nhận mà payload không nêu `recipient` thì luồng không gửi được cho ai.
+        if self.recipient_events.contains(&E::NAME)
+            && serde_json::from_str::<serde_json::Value>(&payload)
+                .ok()
+                .and_then(|value| recipient_of(&value))
+                .is_none()
+        {
+            return Err(Error::internal(format!(
+                "event `{}` is declared `to_recipient` but its payload names no `recipient` (a user id)",
+                E::NAME
+            )));
+        }
         let now = Timestamp::now();
         let mut columns = vec![
             Alias::new("tenant_id"),
@@ -216,6 +243,11 @@ impl Outbox {
         self.wake.notify_one();
         Ok(())
     }
+}
+
+/// The user named by the top-level `recipient` field of `payload` (a UUID), if any.
+pub(crate) fn recipient_of(payload: &serde_json::Value) -> Option<Uuid> {
+    payload.get("recipient")?.as_str()?.parse().ok()
 }
 
 /// Whether `payload` states an organization unit the way `Delivered::org_id` reads it: an `org_id` field (a UUID,

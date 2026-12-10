@@ -1,354 +1,498 @@
-//! Tải file lớn thẳng lên S3: cấp link ký sẵn, xác nhận, dọn lượt bỏ dở.
-//! Khung chung (bảng `files_uploads`, đọc lại object) ở `autoxide_kernel::unstable::upload`; nơi lưu là ổ đĩa
-//! thì không có link — client tải qua `POST /api/v1/files` như cũ.
+//! Một đường tải lên cho mọi nơi lưu: máy chủ cấp đích (URL), client tự gửi nội dung tới đó, rồi báo hoàn tất.
+//! Client viết một lần — nơi lưu là ổ đĩa, S3 hay R2 thì hình dạng request và trả lời như nhau. Không nhận nội dung
+//! file trong thân request của API thường.
 //!
-//! - Bắt đầu: kiểm tên, loại, cỡ, SHA-256 (mọi lỗi báo một lần), giữ chỗ hạn mức dung lượng
-//!   của khách theo cỡ khai, ghi lượt, trả link. Link ghi vào khoá TẠM `files/<id tạm>` (một UUID riêng), không
-//!   vào chỗ cuối `files/<id>`: link ký sẵn không thu hồi được, còn dùng được tới hạn kể cả sau khi xác nhận, nên nó
-//!   không được trỏ vào nội dung đã xác nhận (nơi lưu không kiểm hash sẽ nhận PUT lại nội dung khác, cỡ khác).
-//!   Khoá tạm không có dòng `files_file` nào trỏ tới: job dọn mồ côi (24 giờ, dài hơn hạn link) tự xoá nó.
-//! - Xác nhận: chép khoá tạm sang chỗ cuối (ngoài transaction), vừa chép vừa đo cỡ và băm — cỡ và SHA-256 phải
-//!   đúng như khai, không thì xoá khoá tạm và báo `files.upload_mismatch` (lượt vẫn còn: PUT lại rồi xác nhận lại
-//!   được trước hạn); đạt thì một transaction khoá dòng lượt, tạo bản ghi `files_file` cùng ID + event
-//!   `files.file_uploaded`, đánh dấu lượt xong, rồi xoá khoá tạm. Gọi lại sau khi xong trả cùng bản ghi.
-//! - Loại nội dung: như tải qua máy chủ, `files` lưu loại đã khai (S3 nhận đúng loại đó vì đã ký) và
-//!   trả file với `nosniff` + CSP `sandbox`; nhận loại thật bằng magic bytes là việc của `media`.
-
-use autoxide_kernel::time::{Duration, Timestamp};
-use std::sync::Arc;
+//! - **Bắt đầu** (`POST /files/uploads`): kiểm tên, loại khai, cỡ, SHA-256 nếu khai (mọi lỗi báo một lần); GIỮ CHỖ
+//!   hạn mức dung lượng theo cỡ khai (mã `files.file:<id lượt>`: file sẽ thành mang đúng ID của lượt) — nội dung tải
+//!   dở cũng chiếm nơi lưu; ghi dòng lượt. File tới [`Uploads::part_bytes`](crate::config::Uploads) byte gửi bằng
+//!   MỘT PUT; lớn hơn thì từng phần cỡ cố định (tối đa [`MAX_PARTS`] phần), đích của từng phần lấy ở
+//!   `GET /files/uploads/{id}/parts` (cũng là cách lấy đích mới khi đích cũ hết hạn, và xem phần nào đã tới).
+//! - **Đích**: nơi lưu cấp được link ký sẵn (S3: `PutObject`, hay multipart upload với `UploadPart` từng phần) thì
+//!   client gửi thẳng lên đó, vào một object TẠM `files-parts/<id>/<…>`; không (ổ đĩa) thì đích là endpoint của chính
+//!   máy chủ (`links.rs`, `receive.rs`) với token ký HMAC gắn khách + lượt + số phần + cỡ + hạn, không cần đăng nhập
+//!   — với client y như link ký sẵn của S3.
+//! - **Hoàn tất** (`complete.rs`): kiểm đủ nội dung, đổi lượt sang `completing` (một lệnh duy nhất nhận việc) cùng
+//!   transaction với job dự phòng; đọc lại nội dung, đo cỡ, băm, đọc loại thật (`sniff.rs`) trong lúc chép sang chỗ
+//!   cuối `files/<id>`; đạt thì tạo `files_file` + event cùng transaction rồi vào hàng quét virus. Lượt một phần xong
+//!   ngay trong request; lượt nhiều phần do job làm (ghép hàng GiB không vừa một request).
+//! - **Huỷ / dọn** (`cleanup.rs`): xoá dòng, trả chỗ giữ, job xoá nội dung tạm (và huỷ multipart upload trên S3);
+//!   job mỗi giờ dọn lượt quá hạn.
+//!
+//! Vì sao nội dung luôn qua chỗ TẠM rồi mới chép sang chỗ cuối: link ký sẵn không thu hồi được, còn dùng được tới hạn
+//! kể cả sau khi hoàn tất, nên nó không bao giờ được trỏ vào nội dung đã kiểm (nơi lưu không kiểm hash sẽ nhận PUT lại
+//! nội dung khác). Chỗ cuối chỉ nhận đúng những byte vừa đo và băm.
+//!
+//! Theo khách: dòng ở database của khách, handle `tenant.db()` tự lọc `tenant_id`; nội dung ở nơi lưu của khách
+//! (`TenantStorage`, khoá có tiền tố khách).
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::storage::{PresignedUpload, Storage as _, UploadConstraints};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
-use autoxide_kernel::unstable::upload::{
-    DirectUpload, NewDirectUpload, UploadStatus, inspect, parse_sha256,
-};
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::storage::{Storage as _, UploadConstraints};
 use uuid::Uuid;
 
-use crate::entity::FileRow;
-use crate::events;
-use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
-use crate::service::{
-    FileRecord, FileService, STORAGE_LIMIT, check_name, details, file_not_found, now,
-    storage_reference,
+use crate::entity::{
+    FileRow, PartRow, TARGET_SERVER, TARGET_STORAGE, UPLOAD_COMPLETED, UPLOAD_COMPLETING,
+    UPLOAD_FAILED, UPLOAD_PENDING, UploadRow, part_key,
 };
+use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
+use crate::service::{FileRecord, FileService, STORAGE_LIMIT, check_name, now, storage_reference};
 
-/// Job dọn lượt tải lên không được xác nhận (mỗi giờ, trên mọi database).
-pub(crate) const PURGE_UPLOADS: &str = "files.purge_expired_uploads";
-/// Lượt quá hạn chừng này mới bị dọn: client có thể vừa PUT xong lúc hết hạn.
-const PURGE_AFTER: Duration = Duration::from_hours(1);
-/// Dòng của lượt đã xác nhận được giữ chừng này (xác nhận gọi lại trả cùng bản ghi).
-const KEEP_COMPLETED: Duration = Duration::from_hours(24 * 7);
-/// Số lượt dọn mỗi lần chạy.
-const PURGE_BATCH: u64 = 200;
+mod cleanup;
+mod complete;
+pub(crate) mod http;
+mod links;
+mod receive;
+pub(crate) mod tools;
 
-/// Lượt tải lên xin cấp.
+pub(crate) use cleanup::{
+    REMOVE_CONTENT, RemoveContent, SWEEP, Sweep, erase_user_uploads, export_uploads,
+};
+pub(crate) use complete::{COMPLETE_UPLOAD, CompleteUpload};
+pub(crate) use links::{LINK_REASON, Links};
+
+/// Số phần tối đa của một lượt (như S3 multipart).
+pub(crate) const MAX_PARTS: u64 = 10_000;
+
+/// Lượt xin bắt đầu.
 #[derive(Debug, Clone)]
 pub(crate) struct StartUpload {
     pub name: String,
     pub content_type: String,
     pub size: u64,
-    pub sha256: String,
+    pub sha256: Option<String>,
 }
 
-/// Lượt đã ghi và link để PUT.
-#[derive(Debug, Clone)]
-pub(crate) struct Started {
-    pub upload: DirectUpload,
-    pub link: PresignedUpload,
+/// Nơi gửi nội dung (một phần, hay cả file khi chỉ một phần): gửi đúng `method`, `url`, `headers`, trước `expires_at`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub expires_at: Timestamp,
 }
 
-/// Kết quả xác nhận: bản ghi vừa tạo, hay bản ghi của lần xác nhận trước.
+/// Đích của một phần, kèm phần đó đã tới chưa.
 #[derive(Debug, Clone)]
-pub(crate) enum Completed {
-    Created(FileRecord),
-    Existing(FileRecord),
+pub(crate) struct PartTarget {
+    pub number: u64,
+    pub size: u64,
+    pub received: bool,
+    pub target: Target,
+}
+
+/// Một lượt, và file của nó khi đã xong (còn sống, người gọi xem được).
+#[derive(Debug, Clone)]
+pub(crate) struct UploadState {
+    pub upload: UploadRow,
+    pub file: Option<FileRecord>,
+    /// Đích gửi cả file: chỉ có ngay khi bắt đầu một lượt một phần.
+    pub target: Option<Target>,
+}
+
+/// Cỡ đúng của phần `number` (từ 1) của lượt: phần cuối nhận phần còn lại.
+pub(crate) fn part_length(upload: &UploadRow, number: u64) -> u64 {
+    let (size, part) = (as_u64(upload.size), as_u64(upload.part_size));
+    let start = number.saturating_sub(1).saturating_mul(part);
+    part.min(size.saturating_sub(start))
+}
+
+pub(crate) fn as_u64(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or_default()
+}
+
+pub(crate) fn as_i64(value: u64) -> Result<i64, Error> {
+    i64::try_from(value).map_err(Error::internal)
+}
+
+/// Cỡ phần của file `size` byte với ngưỡng một phần `threshold`: tới ngưỡng thì một phần (cả file); lớn hơn thì phần
+/// cỡ ngưỡng, lớn hơn nữa khi file sẽ quá [`MAX_PARTS`] phần.
+pub(crate) fn part_size_for(size: u64, threshold: u64) -> u64 {
+    if size <= threshold { size } else { threshold.max(size.div_ceil(MAX_PARTS)) }
 }
 
 impl FileService {
-    /// Bắt đầu một lượt tải thẳng. Cần `files.upload`.
+    /// Bắt đầu một lượt tải lên. Cần `files.upload`.
     pub(crate) async fn start_upload(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         input: StartUpload,
-    ) -> Result<Started, Error> {
+    ) -> Result<UploadState, Error> {
         principal.require(&FILES_UPLOAD)?;
         let mut problems: Vec<FieldError> = Vec::new();
         let name = check_name(&input.name)
             .map_err(|error| problems.extend(error.fields().iter().cloned()))
             .ok();
         let content_type = self.declared_type(&input.content_type, &mut problems);
-        let max = self.direct.max_bytes;
-        if input.size == 0 || input.size > max {
+        let max = self.limits().max_bytes;
+        if !(1..=max).contains(&input.size) {
             problems.push(
                 FieldError::new("size", "out_of_range", "must be 1 to {max} bytes")
                     .with_param("max", max),
             );
         }
-        let digest = parse_sha256(&input.sha256);
-        if digest.is_none() {
-            problems.push(FieldError::new(
-                "sha256",
-                "invalid",
-                "must be the SHA-256 of the content, as 64 hex digits",
-            ));
-        }
-        let (Some(name), Some(content_type), Some(digest), true) =
-            (name, content_type, digest, problems.is_empty())
+        let sha256 = match input.sha256.as_deref().map(parse_sha256) {
+            None => Some(None),
+            Some(Some(digest)) => Some(Some(digest)),
+            Some(None) => {
+                problems.push(sha256_invalid());
+                None
+            }
+        };
+        let (Some(name), Some(content_type), Some(sha256), true) =
+            (name, content_type, sha256, problems.is_empty())
         else {
             return Err(Error::validation(problems));
         };
 
         let id = Uuid::now_v7();
-        // Khoá tạm (xem đầu file): ID riêng, không phải ID của file.
-        let key = crate::entity::storage_key(Uuid::now_v7());
-        let constraints = UploadConstraints::new(input.size, content_type.clone(), digest);
-        let store = self.store(tenant);
-        let link = store
-            .presign_upload(&key, &constraints, self.direct.ttl)
-            .await?
-            .ok_or_else(direct_upload_unavailable)?;
-
-        // Hạn mức dung lượng: giữ chỗ theo cỡ khai ngay khi cấp link, xác nhận khi xong,
-        // trả lại khi lượt bị dọn.
+        let part_size = part_size_for(input.size, self.uploads.part_bytes);
+        let part_count = input.size.div_ceil(part_size);
+        let created_at = now();
+        let expires_at = created_at + self.uploads.ttl;
+        let link_ttl = self.link_ttl(created_at, expires_at);
+        // Hạn mức dung lượng: giữ chỗ theo cỡ khai (kiểm còn chỗ), dưới mã của file sẽ thành; ghi xong dòng lượt thì
+        // xác nhận ngay — nội dung tải dở chiếm nơi lưu như một file, và bộ đếm đối soát (`StorageCounter`) cũng cộng
+        // lượt chưa xong. Chỗ chỉ "giữ" thì kernel cộng thêm vào số đếm khi đối soát và tự trả sau ít phút: để giữ suốt
+        // lượt (24 giờ) sẽ vừa đếm hai lần vừa hết hạn giữa chừng. Trả lại khi huỷ, dọn hay hỏng; xong thì để nguyên.
         let reference = storage_reference(id);
-        let amount = i64::try_from(input.size).map_err(Error::internal)?;
+        let amount = as_i64(input.size)?;
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, amount, &reference).await?;
-        let new = NewDirectUpload::new(
-            id,
-            principal.user_id(),
-            key,
-            input.size,
-            autoxide_kernel::unstable::upload::hex(&digest),
-            link.expires_at,
-        )
-        .name(name)
-        .content_type(content_type);
-        let inserted = async {
-            let transaction = tenant.db().begin_write().await?;
-            let upload = self.uploads.insert(&transaction, tenant, new).await?;
-            transaction.commit().await?;
-            Ok::<_, Error>(upload)
-        };
-        let upload = match inserted.await {
-            Ok(upload) => upload,
+
+        // Nơi lưu cấp được link ký sẵn thì client gửi thẳng lên đó (object tạm); không thì gửi về máy chủ này.
+        let store = self.store(tenant);
+        let staging = part_key(id, Uuid::now_v7());
+        let direct = self
+            .storage_target(
+                &store,
+                &staging,
+                part_count,
+                &content_type,
+                input.size,
+                sha256,
+                link_ttl,
+            )
+            .await;
+        let (storage_link, multipart_id) = match direct {
+            Ok(direct) => direct,
             Err(error) => {
-                self.entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await?;
+                self.release_hold(tenant, id).await;
                 return Err(error);
             }
         };
-        tracing::info!(upload_id = %id, size = input.size, "direct upload started");
-        metrics::counter!("files_direct_uploads_started_total").increment(1);
-        Ok(Started { upload, link })
+        let direct = storage_link.is_some() || multipart_id.is_some();
+        let upload = UploadRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            id,
+            owner_id: principal.user_id(),
+            name,
+            content_type,
+            size: amount,
+            part_size: as_i64(part_size)?,
+            part_count: as_i64(part_count)?,
+            sha256: sha256.map(|digest| hex(&digest)),
+            target: if direct { TARGET_STORAGE } else { TARGET_SERVER }.to_owned(),
+            storage_key: direct.then_some(staging.clone()),
+            multipart_id: multipart_id.clone(),
+            status: UPLOAD_PENDING.to_owned(),
+            file_id: None,
+            error: None,
+            created_at,
+            expires_at,
+            completed_at: None,
+        };
+        let inserted = async {
+            let transaction = tenant.db().begin_write().await?;
+            transaction.insert(upload.clone()).exec().await?;
+            transaction.commit().await
+        };
+        if let Err(error) = inserted.await {
+            self.release_hold(tenant, id).await;
+            if let Some(multipart_id) = &multipart_id
+                && let Err(abort) = store.abort_multipart_upload(&staging, multipart_id).await
+            {
+                tracing::warn!(upload_id = %id, error = %abort, "cannot abort a multipart upload");
+            }
+            return Err(error);
+        }
+        if let Err(error) = self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await
+        {
+            // Chỗ giữ tự hết hạn sau ít phút; bộ đếm đối soát vẫn cộng lượt này nên số dùng được sửa lại.
+            tracing::warn!(upload_id = %id, error = %error, "cannot confirm the storage held by an upload");
+        }
+        let target = match (part_count, storage_link) {
+            (1, Some(link)) => Some(Target {
+                method: link.method,
+                url: link.url,
+                headers: link.headers,
+                expires_at: link.expires_at,
+            }),
+            (1, None) => Some(self.server_target(tenant, &upload, 1).await?),
+            _ => None,
+        };
+        tracing::info!(upload_id = %id, size = input.size, part_count, target = %upload.target, "upload started");
+        metrics::counter!("files_uploads_started_total").increment(1);
+        Ok(UploadState { upload, file: None, target })
     }
 
-    /// Xác nhận lượt `id`: kiểm object rồi tạo bản ghi. Cần `files.upload` (lượt của mình) hay `files.manage` (lượt của
-    /// mọi người), như route và tool khai.
-    pub(crate) async fn complete_upload(
+    /// Đích trên nơi lưu cho một lượt mới `part_count` phần có object tạm `staging`: link `PUT` ký sẵn (một phần),
+    /// hay ID multipart upload vừa tạo (nhiều phần). Cả hai `None`: nơi lưu không cấp link (ổ đĩa).
+    #[allow(clippy::too_many_arguments)]
+    async fn storage_target(
+        &self,
+        store: &autoxide_kernel::unstable::storage::TenantStorage,
+        staging: &str,
+        part_count: u64,
+        content_type: &str,
+        size: u64,
+        sha256: Option<[u8; 32]>,
+        link_ttl: std::time::Duration,
+    ) -> Result<(Option<autoxide_kernel::unstable::storage::PresignedUpload>, Option<String>), Error>
+    {
+        if part_count == 1 {
+            let constraints = UploadConstraints::new(size, content_type, sha256);
+            return Ok((store.presign_upload(staging, &constraints, link_ttl).await?, None));
+        }
+        Ok((None, store.create_multipart_upload(staging, content_type).await?))
+    }
+
+    /// Cỡ lớn nhất một phần có thể có (cỡ phần của file lớn nhất được nhận): giới hạn thân request của endpoint nhận
+    /// phần về máy chủ.
+    pub(crate) fn max_part_bytes(&self) -> u64 {
+        part_size_for(self.limits().max_bytes, self.uploads.part_bytes)
+    }
+
+    /// Lượt `id` và file của nó (khi đã xong). `files.upload` (lượt của mình) hay `files.manage` (của mọi người).
+    pub(crate) async fn upload_state(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<Completed, Error> {
-        principal.require_any(&[&FILES_UPLOAD, &FILES_MANAGE])?;
-        // `read_latest()`: lượt vừa ghi chưa tới read replica vẫn thấy, không mở transaction ghi.
-        let found = self.uploads.find(&tenant.db().read_latest(), tenant, id).await?;
-        let upload = found
-            .filter(|upload| upload.owner_id == principal.user_id() || principal.has(&FILES_MANAGE))
-            .ok_or_else(|| upload_not_found(id))?;
-        if upload.status == UploadStatus::Completed {
-            return self.existing(tenant, principal, id).await.map(Completed::Existing);
+    ) -> Result<UploadState, Error> {
+        let upload = self.visible_upload(tenant, principal, id).await?;
+        self.state_of(tenant, principal, upload).await
+    }
+
+    /// Trạng thái của `upload` đã đọc: kèm file khi lượt đã xong và file còn (có thể đã bị xoá từ đó).
+    pub(crate) async fn state_of(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        upload: UploadRow,
+    ) -> Result<UploadState, Error> {
+        let file = match upload.file_id.filter(|_| upload.status == UPLOAD_COMPLETED) {
+            // `read_latest()`: file vừa tạo bởi lệnh hoàn tất / job vẫn thấy.
+            Some(file_id) => {
+                let found = tenant
+                    .db()
+                    .read_latest()
+                    .find::<FileRow>()
+                    .filter(FileRow::ID.eq(file_id))
+                    .one()
+                    .await?;
+                found.filter(|file| {
+                    principal.has(&FILES_MANAGE)
+                        || (file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD))
+                })
+            }
+            None => None,
+        };
+        Ok(UploadState { upload, file, target: None })
+    }
+
+    /// Một trang đích của các phần của lượt `id` (đang nhận nội dung), theo số thứ tự (mặc định tăng dần): link mới
+    /// ký (hạn mới), và phần đó đã tới chưa.
+    pub(crate) async fn part_targets(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<PartTarget>, Error> {
+        let upload = self.open_upload(tenant, principal, id).await?;
+        // Số thứ tự đệm 0 (`00042`): `page_of` sắp theo chữ.
+        let numbers: Vec<u64> = (1..=as_u64(upload.part_count)).collect();
+        let page = page_of(numbers, |number| format!("{number:05}"), page)?;
+        let received = self.received_parts(tenant, &upload).await?;
+        let mut items = Vec::with_capacity(page.data.len());
+        for &number in &page.data {
+            items.push(PartTarget {
+                number,
+                size: part_length(&upload, number),
+                received: received.contains(&number),
+                target: self.part_target(tenant, &upload, number).await?,
+            });
         }
-        if Timestamp::now() > upload.expires_at {
-            return Err(upload_expired(id));
+        Ok(Page { data: items, pagination: page.pagination })
+    }
+
+    /// Số thứ tự các phần đã tới (đúng cỡ) của `upload`.
+    async fn received_parts(
+        &self,
+        tenant: &TenantContext,
+        upload: &UploadRow,
+    ) -> Result<std::collections::BTreeSet<u64>, Error> {
+        if upload.target == TARGET_SERVER {
+            let numbers: Vec<(i64,)> = tenant
+                .db()
+                .read_latest()
+                .find::<PartRow>()
+                .filter(PartRow::UPLOAD_ID.eq(upload.id))
+                .select((PartRow::NUMBER,))
+                .all()
+                .await?;
+            return Ok(numbers.into_iter().map(|(number,)| as_u64(number)).collect());
         }
         let store = self.store(tenant);
-        let final_key = crate::entity::storage_key(id);
-        // Lượt bắt đầu trước khi có khoá tạm ghi thẳng vào chỗ cuối: chỉ đọc lại để kiểm, không chép, không xoá.
-        let staged = upload.storage_key != final_key;
-        // Bản chép RIÊNG của lần xác nhận này (khoá không ai khác biết): chép khoá tạm sang đây, vừa chép vừa băm. Chỉ khi
-        // đã khớp mới chép tiếp sang chỗ cuối — chỗ cuối chỉ bao giờ nhận nội dung đã kiểm, kể cả khi hai lệnh xác nhận
-        // chồng nhau và khoá tạm bị đổi giữa chừng (nội dung đã kiểm của hai lệnh là một: cùng SHA-256 đã khai).
-        let attempt = crate::entity::storage_key(Uuid::now_v7());
-        let checked = if staged {
-            copy_checked(&store, &upload.storage_key, &attempt, upload.size).await
-        } else {
-            inspect(&store, &upload.storage_key, 0)
-                .await
-                .map(|found| found.map(|found| (found.size, found.sha256)))
-        };
-        let (size, sha256) = match checked {
-            Ok(Some(checked)) => checked,
-            // Không còn khoá tạm hay chép hỏng: một lệnh xác nhận đồng thời có thể vừa xong (nó xoá khoá tạm).
-            outcome => {
-                forget(&store, &attempt).await;
-                let now = self.uploads.find(&tenant.db().read_latest(), tenant, id).await?;
-                if now.is_some_and(|upload| upload.status == UploadStatus::Completed) {
-                    return self.existing(tenant, principal, id).await.map(Completed::Existing);
-                }
-                outcome?.ok_or_else(|| upload_incomplete(id))?
+        let staging = staging_key(upload)?;
+        match &upload.multipart_id {
+            Some(multipart_id) => {
+                let parts =
+                    store.list_upload_parts(staging, multipart_id).await?.unwrap_or_default();
+                Ok(parts
+                    .into_iter()
+                    .map(|part| (u64::from(part.number), part.size))
+                    .filter(|(number, size)| *size == part_length(upload, *number))
+                    .map(|(number, _)| number)
+                    .collect())
             }
-        };
-        let mut wrong = Vec::new();
-        if size > upload.size {
-            wrong.push(format!("size is more than {} bytes", upload.size));
-        } else if size < upload.size {
-            wrong.push(format!("size is {size} bytes, not {}", upload.size));
-        } else if sha256 != upload.sha256 {
-            wrong.push(format!("SHA-256 is {sha256}, not {}", upload.sha256));
-        }
-        if !wrong.is_empty() {
-            // Không giữ nội dung sai: client PUT lại đúng file rồi xác nhận lại (trước hạn).
-            forget(&store, &attempt).await;
-            store.delete(&upload.storage_key).await?;
-            tracing::info!(upload_id = %id, "direct upload did not match; content removed");
-            return Err(upload_mismatch(&wrong.join("; ")));
-        }
-        if staged {
-            // Bản chép riêng không ai ghi được nữa: chép sang chỗ cuối, đo lại cỡ cho chắc.
-            let moved = copy_checked(&store, &attempt, &final_key, upload.size).await;
-            forget(&store, &attempt).await;
-            match moved? {
-                Some((moved, _)) if moved == upload.size => {}
-                _ => return Err(Error::internal("the checked upload copy changed while moving")),
+            None => {
+                let head = store.head(staging).await?;
+                let arrived = head.is_some_and(|info| info.size == as_u64(upload.size));
+                Ok(if arrived { [1].into() } else { Default::default() })
             }
-        }
-        match self.save_upload(tenant, principal, &upload).await? {
-            Some(file) => {
-                if staged {
-                    forget(&store, &upload.storage_key).await;
-                }
-                let reference = storage_reference(id);
-                self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await?;
-                tracing::info!(file_id = %id, size = file.size, "direct upload completed");
-                metrics::counter!("files_uploaded_total").increment(1);
-                Ok(Completed::Created(file))
-            }
-            // Một lệnh xác nhận khác vừa xong trước.
-            None => self.existing(tenant, principal, id).await.map(Completed::Existing),
         }
     }
 
-    /// Tạo bản ghi của lượt `upload` và đánh dấu lượt xong, trong một transaction. `None`: lượt đã
-    /// được xác nhận bởi lệnh khác.
-    async fn save_upload(
+    /// Đích của phần `number` của `upload`: link ký sẵn của nơi lưu, hay link về máy chủ này.
+    async fn part_target(
         &self,
         tenant: &TenantContext,
-        principal: &Principal,
-        upload: &DirectUpload,
-    ) -> Result<Option<FileRecord>, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let locked = self.uploads.lock(&transaction, tenant, upload.id).await?;
-        if !locked.is_some_and(|locked| locked.status == UploadStatus::Pending) {
-            transaction.rollback().await?;
-            return Ok(None);
+        upload: &UploadRow,
+        number: u64,
+    ) -> Result<Target, Error> {
+        if upload.target == TARGET_SERVER {
+            return self.server_target(tenant, upload, number).await;
         }
-        let file = FileRow {
-            deleted_at: None,
-            deleted_by: None,
-            id: upload.id,
-            tenant_id: TenantKey::new(tenant.id()),
-            owner_id: upload.owner_id,
-            name: upload.name.clone(),
-            content_type: upload.content_type.clone(),
-            size: i64::try_from(upload.size).map_err(Error::internal)?,
-            sha256: upload.sha256.clone(),
-            created_at: now(),
-            scan_status: self.initial_scan_status(),
-            scan_threat: None,
-            scanned_at: None,
-            scan_id: self.initial_scan_id(),
+        let store = self.store(tenant);
+        let staging = staging_key(upload)?;
+        let ttl = self.link_ttl(now(), upload.expires_at);
+        let size = part_length(upload, number);
+        let link = match &upload.multipart_id {
+            Some(multipart_id) => {
+                let number = u32::try_from(number).map_err(Error::internal)?;
+                store.presign_upload_part(staging, multipart_id, number, size, ttl).await?
+            }
+            None => {
+                let sha256 = upload.sha256.as_deref().and_then(parse_sha256);
+                let constraints = UploadConstraints::new(size, upload.content_type.clone(), sha256);
+                store.presign_upload(staging, &constraints, ttl).await?
+            }
         };
-        transaction.insert(file.clone()).exec().await?;
-        self.queue_scan(&transaction, tenant, &file).await?;
-        self.uploads.complete(&transaction, tenant, upload.id).await?;
-        let event = events::FileUploaded(Change::created(details(&file)));
-        let actor = Actor::from(principal);
-        let subject = events::file_subject(upload.id);
-        self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
-        transaction.commit().await?;
-        Ok(Some(file))
+        let link = link.ok_or_else(|| {
+            Error::internal("the storage of this upload no longer issues upload links")
+        })?;
+        Ok(Target {
+            method: link.method,
+            url: link.url,
+            headers: link.headers,
+            expires_at: link.expires_at,
+        })
     }
 
-    /// Bản ghi đã tạo bởi lần xác nhận trước (file có thể đã bị xoá từ đó → 404 của file).
-    pub(crate) async fn existing(
+    /// Hạn của link cấp lúc `issued` cho lượt hết hạn lúc `expires_at`: hạn link cấu hình, không quá hạn của lượt (ít
+    /// nhất một giây, để S3 không từ chối hạn 0).
+    pub(crate) fn link_ttl(&self, issued: Timestamp, expires_at: Timestamp) -> std::time::Duration {
+        let left = u64::try_from(expires_at.since(issued).as_secs()).unwrap_or(0).max(1);
+        self.uploads.link_ttl.min(std::time::Duration::from_secs(left))
+    }
+
+    /// Lượt `id` người gọi được thấy: của mình (`files.upload`) hay của mọi người (`files.manage`). Không được thấy thì
+    /// báo "không có" — không để lộ lượt của người khác có tồn tại.
+    pub(crate) async fn visible_upload(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<FileRecord, Error> {
-        // `read_latest()`: bản ghi vừa tạo bởi lệnh xác nhận khác vẫn thấy, không chiếm khoá ghi.
-        let file =
-            tenant.db().read_latest().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
-        let file = file.ok_or_else(|| file_not_found(id))?;
-        self.get(tenant, principal, file.id).await
+    ) -> Result<UploadRow, Error> {
+        principal.require_any(&[&FILES_UPLOAD, &FILES_MANAGE])?;
+        // `read_latest()`: client hỏi ngay sau khi bắt đầu hay gửi nội dung — bản sao đọc trễ sẽ trả lời sai.
+        let upload = tenant
+            .db()
+            .read_latest()
+            .find::<UploadRow>()
+            .filter(UploadRow::ID.eq(id))
+            .one()
+            .await?;
+        upload
+            .filter(|upload| {
+                principal.has(&FILES_MANAGE)
+                    || (upload.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD))
+            })
+            .ok_or_else(|| upload_not_found(id))
     }
 
-    /// Dọn lượt quá hạn mà không được xác nhận trên database của `sweep` (mọi khách): xoá object, dòng, trả
-    /// hạn mức; xoá dòng của lượt đã xác nhận cũ. Chạy lại được. Trả số lượt bỏ dở đã dọn.
-    pub(crate) async fn purge_uploads(
+    /// Như [`visible_upload`](Self::visible_upload), và lượt còn nhận nội dung.
+    async fn open_upload(
         &self,
-        databases: &DatabaseRegistry,
-        sweep: AllTenants<'_>,
-        now: Timestamp,
-    ) -> Result<u64, Error> {
-        let mut removed = 0;
-        let expired =
-            self.uploads.expired(&sweep.read_latest(), now - PURGE_AFTER, PURGE_BATCH).await?;
-        for upload in expired {
-            let Ok(tenant) = databases.tenant(upload.tenant_id).await else {
-                // Khách không còn trong sổ: để nguyên, không đoán.
-                continue;
-            };
-            self.store(&tenant).delete(&upload.storage_key).await?;
-            let transaction = tenant.db().begin_write().await?;
-            self.uploads.delete(&transaction, upload.tenant_id, upload.id).await?;
-            transaction.commit().await?;
-            let reference = storage_reference(upload.id);
-            self.entitlements.release(upload.tenant_id, &STORAGE_LIMIT, &reference).await?;
-            removed += 1;
-        }
-        let transaction = sweep.begin_write().await?;
-        self.uploads.forget_completed(&transaction, now - KEEP_COMPLETED).await?;
-        transaction.commit().await?;
-        if removed > 0 {
-            tracing::info!(uploads = removed, "abandoned direct uploads removed");
-        }
-        Ok(removed)
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<UploadRow, Error> {
+        still_open(Some(self.visible_upload(tenant, principal, id).await?), id)
     }
 }
 
-pub(crate) struct PurgeUploads {
-    pub service: Arc<FileService>,
-    pub databases: DatabaseRegistry,
+/// Khoá object tạm của lượt gửi thẳng lên nơi lưu.
+pub(crate) fn staging_key(upload: &UploadRow) -> Result<&str, Error> {
+    upload
+        .storage_key
+        .as_deref()
+        .ok_or_else(|| Error::internal(format!("upload {} has no storage key", upload.id)))
 }
 
-#[autoxide_kernel::async_trait]
-impl JobHandler for PurgeUploads {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.service
-            .purge_uploads(
-                &self.databases,
-                job.all_tenants("abandoned direct uploads of every tenant"),
-                Timestamp::now(),
-            )
-            .await
-            .map(|_| ())
+/// `upload` còn nhận nội dung: có, đang `pending`, chưa hết hạn.
+pub(crate) fn still_open(upload: Option<UploadRow>, id: Uuid) -> Result<UploadRow, Error> {
+    let upload = upload.ok_or_else(|| upload_not_found(id))?;
+    if upload.status != UPLOAD_PENDING {
+        return Err(upload_closed(&upload));
     }
+    if Timestamp::now() > upload.expires_at {
+        return Err(upload_expired(id));
+    }
+    Ok(upload)
 }
 
-fn direct_upload_unavailable() -> Error {
-    Error::conflict(
-        "files.direct_upload_unavailable",
-        "Files are not stored where they can be uploaded straight to. Upload through \
-         `POST /api/v1/files` instead.",
-    )
+/// 64 chữ số hex (hoa hay thường) thành 32 byte; sai dạng → `None`.
+pub(crate) fn parse_sha256(text: &str) -> Option<[u8; 32]> {
+    let text = text.trim();
+    // `from_str_radix` nhận cả dấu `+` đứng đầu (`"+f"`): kiểm từng ký tự là chữ số hex trước.
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut bytes = [0u8; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        let pair = text.get(index * 2..index * 2 + 2)?;
+        *byte = u8::from_str_radix(pair, 16).ok()?;
+    }
+    Some(bytes)
+}
+
+/// Byte thành chữ số hex thường.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+fn sha256_invalid() -> FieldError {
+    FieldError::new("sha256", "invalid", "must be the SHA-256 of the content, as 64 hex digits")
 }
 
 pub(crate) fn upload_not_found(id: Uuid) -> Error {
@@ -356,7 +500,7 @@ pub(crate) fn upload_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-fn upload_expired(id: Uuid) -> Error {
+pub(crate) fn upload_expired(id: Uuid) -> Error {
     Error::conflict(
         "files.upload_expired",
         "Upload `{id}` has expired. Start a new one with `POST /api/v1/files/uploads`.",
@@ -364,71 +508,66 @@ fn upload_expired(id: Uuid) -> Error {
     .with_param("id", id)
 }
 
-fn upload_incomplete(id: Uuid) -> Error {
-    Error::conflict(
-        "files.upload_incomplete",
-        "The file of upload `{id}` is not in storage yet. Send it to the upload link, then call \
-         this again.",
-    )
+/// Lượt không còn nhận nội dung (đang hoàn tất, đã xong hay đã hỏng).
+pub(crate) fn upload_closed(upload: &UploadRow) -> Error {
+    let (id, status) = (upload.id, upload.status.as_str());
+    match status {
+        UPLOAD_COMPLETING => Error::conflict(
+            "files.upload_completing",
+            "Upload `{id}` is being completed: it takes no more content and cannot be cancelled. \
+             Follow it with `GET /api/v1/files/uploads/{id}`.",
+        ),
+        UPLOAD_COMPLETED => Error::conflict(
+            "files.upload_completed",
+            "Upload `{id}` is already completed: it takes no more content and cannot be cancelled. \
+             Delete its file instead.",
+        ),
+        UPLOAD_FAILED => upload_failed(upload),
+        _ => Error::internal(format!("upload {id} is in an unknown state `{status}`")),
+    }
     .with_param("id", id)
 }
 
-fn upload_mismatch(detail: &str) -> Error {
+/// Lượt đã hỏng: nêu lỗi đã khiến nó hỏng.
+pub(crate) fn upload_failed(upload: &UploadRow) -> Error {
+    Error::conflict(
+        "files.upload_failed",
+        "Upload `{id}` failed ({error}) and its content was removed. Start a new upload.",
+    )
+    .with_param("id", upload.id)
+    .with_param("error", upload.error.as_deref().unwrap_or("files.upload_failed"))
+}
+
+pub(crate) fn upload_incomplete(id: Uuid, missing: u64, first: u64) -> Error {
+    Error::conflict(
+        "files.upload_incomplete",
+        "Upload `{id}` is missing {missing} part(s), starting with part {first}. Send them, then \
+         complete again; `GET /api/v1/files/uploads/{id}/parts` gives their addresses.",
+    )
+    .with_param("id", id)
+    .with_param("missing", missing)
+    .with_param("first", first)
+}
+
+pub(crate) fn upload_mismatch(detail: &str) -> Error {
     Error::new(
         ErrorKind::Validation,
         "files.upload_mismatch",
-        "The uploaded file does not match what was declared: {detail}. It was removed; send the \
-         right file to the same link and complete again.",
+        "The uploaded content does not match what was declared: {detail}. The upload failed and its \
+         content was removed; start a new upload with the right file.",
     )
+    .with_param("detail", detail)
+}
+
+pub(crate) fn part_mismatch(number: u64, detail: &str) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "files.part_mismatch",
+        "Part {number} does not match: {detail}. Send it again to the same address.",
+    )
+    .with_param("number", number)
     .with_param("detail", detail)
 }
 
 #[cfg(test)]
 mod tests;
-
-/// Chép object `from` sang `to` trên `store`, vừa chép vừa đo cỡ và băm SHA-256 (một lượt đọc). Dừng chép khi
-/// vượt `limit` byte (nơi lưu không kiểm cỡ không giữ được ta chép mãi): cỡ trả về khi đó là `limit + 1`. `None`:
-/// chưa có object `from`.
-async fn copy_checked(
-    store: &dyn autoxide_kernel::unstable::storage::Storage,
-    from: &str,
-    to: &str,
-    limit: u64,
-) -> Result<Option<(u64, String)>, Error> {
-    use futures_util::StreamExt as _;
-    use sha2::{Digest as _, Sha256};
-    let Some(file) = store.get(from).await? else { return Ok(None) };
-    // `Arc<Mutex<…>>`: closure của stream bị `put` giữ (và có thể chạy ở thread khác), còn ta đọc kết quả sau khi
-    // `put` xong — hai chủ cùng một trạng thái nên phải chia sẻ có khoá, không mượn được như biến thường.
-    let state = Arc::new(std::sync::Mutex::new((Sha256::new(), 0u64)));
-    let counted = state.clone();
-    let tee = file.content.map(move |chunk| {
-        let chunk = chunk?;
-        let mut guard = counted.lock().map_err(|_| Error::internal("upload hash lock poisoned"))?;
-        guard.1 += chunk.len() as u64;
-        if guard.1 > limit {
-            guard.1 = limit + 1;
-            return Err(Error::internal("direct upload is larger than declared"));
-        }
-        guard.0.update(&chunk);
-        Ok(chunk)
-    });
-    let written = store.put(to, Box::pin(tee)).await;
-    let (hasher, size) = {
-        let mut guard = state.lock().map_err(|_| Error::internal("upload hash lock poisoned"))?;
-        std::mem::replace(&mut *guard, (Sha256::new(), 0))
-    };
-    match written {
-        Ok(_) => Ok(Some((size, autoxide_kernel::unstable::upload::hex(&hasher.finalize())))),
-        // Vượt cỡ khai: dừng giữa chừng là chủ ý — báo như nội dung sai cỡ.
-        Err(_) if size > limit => Ok(Some((size, String::new()))),
-        Err(error) => Err(error),
-    }
-}
-
-/// Xoá object tạm `key`, lỗi chỉ ghi log: nó không có dòng nào trỏ tới nên job dọn mồ côi xoá sau.
-pub(crate) async fn forget(store: &dyn autoxide_kernel::unstable::storage::Storage, key: &str) {
-    if let Err(error) = store.delete(key).await {
-        tracing::warn!(key, error = %error, "cannot remove a temporary upload object");
-    }
-}

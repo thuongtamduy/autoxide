@@ -121,16 +121,10 @@ async fn drain(app: &TestApp) {
 }
 
 async fn upload(app: &TestApp, name: &str, content: &[u8]) -> Value {
-    let answer = app
-        .post(&format!("/api/v1/files?name={name}"))
-        .token("ada")
-        .header("content-type", "application/octet-stream")
-        .bytes(content.to_vec())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-    answer.json()["data"].clone()
+    let (status, body) =
+        crate::testing::upload_http(app, "ada", name, "application/octet-stream", content).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["file"].clone()
 }
 
 /// Trọn đường đi qua REST: tải lên → `pending_scan` (tải xuống 409 `files.scan_pending`) → worker quét → sạch thì
