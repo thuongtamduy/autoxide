@@ -315,7 +315,7 @@ async fn hop_thu_ghi_event_cho_nguoi_nhan() {
         let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         let item = inbox["data"][0]["id"].as_str().unwrap().to_owned();
         let received = ("notifications.inbox_received".to_owned(), alice.clone(), item.clone());
-        assert_eq!(inbox_events(&fx).await, [received.clone()]);
+        assert_eq!(inbox_events(&fx).await, std::slice::from_ref(&received));
 
         let uri = format!("/me/inbox/{item}");
         let (status, _) = call(&fx.app, "PATCH", &uri, "admin", Some(json!({"saved": true}))).await;
