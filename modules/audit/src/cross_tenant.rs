@@ -27,6 +27,14 @@ pub(crate) const SIGN_CHAIN_HEADS: CrossTenant = CrossTenant::new(
      upgraded (going back: turns every chain back to the unkeyed format).",
 );
 
-pub(crate) fn all() -> [CrossTenant; 3] {
-    [ANCHOR_CHECKPOINTS, VERIFY_CHAINS, SIGN_CHAIN_HEADS]
+/// Lịch dọn audit quá hạn chạy một job cho cả database: tìm khách có chuỗi trên database đó rồi dọn ở khách của từng
+/// chuỗi.
+pub(crate) const PURGE_EXPIRED: CrossTenant = CrossTenant::new(
+    "audit.purge_expired",
+    "The daily purge (one job per database) finds the tenants with an audit hash chain on that database, then \
+     removes the entries older than the retention period in the tenant each chain belongs to.",
+);
+
+pub(crate) fn all() -> [CrossTenant; 4] {
+    [ANCHOR_CHECKPOINTS, VERIFY_CHAINS, SIGN_CHAIN_HEADS, PURGE_EXPIRED]
 }

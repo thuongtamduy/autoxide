@@ -4,7 +4,7 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -313,10 +313,13 @@ impl AuditService {
         let snapshot = tenant.db().begin_snapshot().await?;
         let outcome = Self::verify_in(&snapshot, &keys, id, latest.as_ref(), primary_head).await;
         snapshot.finish().await?;
-        let (verdict, checkpoint_sequence) = outcome?;
+        let (verdict, checkpoint_sequence, removed_before) = outcome?;
+        // Vị trí trong chuỗi tính cả phần đã xoá theo thời hạn lưu; số dòng chỉ tính phần còn giữ.
+        let removed = removed_before.unwrap_or(0);
         let mut answer = VerificationResponse {
             status: "intact".to_owned(),
             entries: 0,
+            removed_before,
             broken_sequence: None,
             broken_entry_id: None,
             reason: None,
@@ -324,12 +327,14 @@ impl AuditService {
             checked_at: Timestamp::now(),
         };
         match verdict {
-            crate::chain::Verdict::Intact(count) => answer.entries = count,
+            crate::chain::Verdict::Intact(last) => {
+                answer.entries = last.saturating_sub(u64::try_from(removed).unwrap_or_default());
+            }
             crate::chain::Verdict::Broken { sequence, id, reason } => {
                 tracing::warn!(tenant = %tenant.id(), sequence, reason, "audit chain broken");
                 answer.status = "broken".to_owned();
                 // Số dòng còn nguyên trước chỗ hỏng (hỏng ở checkpoint: dòng checkpoint phủ không còn như lúc ký).
-                answer.entries = u64::try_from(sequence - 1).unwrap_or_default();
+                answer.entries = u64::try_from(sequence - 1 - removed).unwrap_or_default();
                 answer.broken_sequence = Some(sequence);
                 answer.broken_entry_id = id;
                 answer.reason = Some(reason.to_owned());
@@ -338,14 +343,15 @@ impl AuditService {
         Ok(answer)
     }
 
-    /// Phần đọc trong snapshot của [`verify`](Self::verify): kết quả kiểm chuỗi và số thứ tự checkpoint đã so.
+    /// Phần đọc trong snapshot của [`verify`](Self::verify): kết quả kiểm chuỗi, số thứ tự checkpoint đã so và mốc neo
+    /// của đoạn đã xoá theo thời hạn lưu.
     async fn verify_in<H: autoxide_kernel::db::Handle>(
         snapshot: &H,
         keys: &autoxide_kernel::unstable::security::DataKeysOn,
         tenant: autoxide_kernel::db::TenantKey,
         latest: Option<&autoxide_kernel::unstable::security::Checkpoint>,
         primary_head: i64,
-    ) -> Result<(crate::chain::Verdict, Option<i64>), Error>
+    ) -> Result<(crate::chain::Verdict, Option<i64>, Option<i64>), Error>
     where
         autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
     {
@@ -354,38 +360,39 @@ impl AuditService {
             .find::<ChainHead>()
             .filter(ChainHead::TENANT_ID.eq(tenant))
             .filter(ChainHead::NAME.eq(crate::chain::HEAD.to_owned()))
-            .exists()
+            .one()
             .await?;
-        if !head {
+        let removed = head.as_ref().and_then(|head| head.pruned_to);
+        if head.is_none() {
             let broken = crate::chain::Verdict::Broken {
                 sequence: 1,
                 id: None,
                 reason: "the head of the chain is missing",
             };
-            return Ok((broken, None));
+            return Ok((broken, None, removed));
         }
         // Khoá đọc SAU khi mở snapshot: có đủ khoá của mọi dòng snapshot thấy.
         let known = crate::chain::keys_of(keys).await?;
         let verdict = crate::chain::verify(snapshot, tenant, &known).await?;
-        let Some(checkpoint) = latest else { return Ok((verdict, None)) };
+        let Some(checkpoint) = latest else { return Ok((verdict, None, removed)) };
         let seen = match verdict {
             crate::chain::Verdict::Intact(count) => i64::try_from(count).unwrap_or(i64::MAX),
             crate::chain::Verdict::Broken { .. } => {
-                return Ok((verdict, Some(checkpoint.sequence)));
+                return Ok((verdict, Some(checkpoint.sequence), removed));
             }
         };
         if checkpoint.sequence > seen && checkpoint.sequence <= primary_head {
             // Bản sao đọc chưa tới checkpoint mà database chính đã tới: chưa so được lần này.
-            return Ok((verdict, None));
+            return Ok((verdict, None, removed));
         }
         let sign_keys = crate::anchor::sign_keys(keys).await?;
         if let Some(reason) = crate::anchor::check(snapshot, tenant, checkpoint, &sign_keys).await?
         {
             let broken =
                 crate::chain::Verdict::Broken { sequence: checkpoint.sequence, id: None, reason };
-            return Ok((broken, Some(checkpoint.sequence)));
+            return Ok((broken, Some(checkpoint.sequence), removed));
         }
-        Ok((verdict, Some(checkpoint.sequence)))
+        Ok((verdict, Some(checkpoint.sequence), removed))
     }
 
     /// Dòng người gọi được thấy: nút của bản ghi (`org_id`) trong phạm vi `audit.read`, hay ở độ sâu `own` thì người
@@ -440,17 +447,17 @@ impl AuditService {
         let mut answers = std::collections::HashMap::new();
         let mut shown = Vec::with_capacity(rows.len());
         for row in rows {
-            shown.push(self.shown(tenant, principal, &read, &mut answers, row).await?);
+            shown.push(self.shown(principal, &read, &mut answers, row).await?);
         }
         Ok(shown)
     }
+
     /// Dòng audit cho người xem `principal`: event khai payload mang dữ liệu cá nhân (`EventInfo::personal`) mà người
     /// xem không có quyền đọc không che của module đó TẠI NÚT của dòng → bỏ `before` / `after` (giá trị chứa email…;
     /// tên event, người làm, bản ghi vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
     /// `answers` nhớ câu trả lời theo (permission, nút) trong một trang.
     async fn shown(
         &self,
-        tenant: &TenantContext,
         principal: &Principal,
         read: &autoxide_kernel::db::TenantRead<'_>,
         answers: &mut std::collections::HashMap<(&'static str, Uuid), bool>,
@@ -462,8 +469,7 @@ impl AuditService {
             .find(|event| event.name() == row.action)
             .and_then(|event| event.personal_permission());
         let Some(permission) = personal else { return Ok(row) };
-        // Dòng không mang nút (ghi trước khi có cột) thuộc nút gốc của khách, như khi lọc phạm vi.
-        let org = row.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid());
+        let org = row.org_id;
         let sees = match answers.get(&(permission.name(), org)) {
             Some(answer) => *answer,
             None => {
@@ -559,37 +565,30 @@ impl AuditService {
     }
 }
 
-/// Lịch sử theo bản ghi: event có chủ thể `<kind>:<id>`, mới trước, kèm câu đọc được
-/// của event nào có. Kernel đã kiểm người gọi đọc được bản ghi.
+/// Lịch sử theo bản ghi (dòng hoạt động của kernel, `GET /kernel/records/{kind}/{id}/activity`): event có chủ thể
+/// `<kind>:<id>`, kèm câu đọc được của event nào có. Audit log là nơi DUY NHẤT giữ lịch sử này; kernel đã kiểm người gọi
+/// đọc được bản ghi. Câu điền trường từ `before` / `after`, nên dữ liệu cá nhân được che như danh sách audit
+/// ([`AuditService::shown_all`]) trước khi dựng câu.
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
-    async fn history(
-        &self,
-        tenant: &TenantContext,
-        subject: &str,
-        limit: u32,
-        language: autoxide_kernel::i18n::Language,
-    ) -> Result<Vec<autoxide_kernel::unstable::resource::HistoryLine>, Error> {
-        let page = PageRequest::first(limit, autoxide_kernel::pagination::Order::Desc);
-        Ok(self.history_page(tenant, subject, &page, language).await?.data)
-    }
-
-    // Trang keyset theo id ngay trong database (index (tenant_id, subject, id)), không đọc hết rồi cắt.
+    // Trang keyset theo id ngay trong database (index `audit_entry_subject_idx`: tenant_id, subject, id).
     async fn history_page(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         subject: &str,
         page: &PageRequest,
         language: autoxide_kernel::i18n::Language,
     ) -> Result<Page<autoxide_kernel::unstable::resource::HistoryLine>, Error> {
-        let rows = tenant
+        let Page { data, pagination } = tenant
             .db()
             .read()
             .find::<AuditEntry>()
             .filter(AuditEntry::SUBJECT.eq(Some(subject.to_owned())))
             .page(AuditEntry::ID, page)
             .await?;
-        let ids: Vec<Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();
+        let rows = self.shown_all(tenant, principal, data).await?;
+        let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.actor_user_id).collect();
         let names = self.actor_names(tenant, &ids).await?;
         let sentences: std::collections::HashMap<&str, &str> = self
             .events
@@ -597,7 +596,6 @@ impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
             .filter_map(|event| event.activity_line().map(|(sentence, _)| (event.name(), sentence)))
             .collect();
         let data = rows
-            .data
             .iter()
             .map(|row| {
                 let sentence = sentences
@@ -612,6 +610,6 @@ impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
                 .sentence(sentence)
             })
             .collect();
-        Ok(Page { data, pagination: rows.pagination })
+        Ok(Page { data, pagination })
     }
 }

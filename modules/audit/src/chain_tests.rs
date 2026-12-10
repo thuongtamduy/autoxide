@@ -167,7 +167,7 @@ pub(crate) fn probe_through(
     ChainProbe { tenants, keys, anchors, late: crate::anchor::LATE }
 }
 
-async fn verdict(database: &Database) -> Verdict {
+pub(crate) async fn verdict(database: &Database) -> Verdict {
     let tenant = TenantKey::new(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
     let known = keys_of(&tenant_keys(database)).await.unwrap();
     verify(&all_tenants(database).read(), tenant, &known).await.unwrap()
@@ -557,7 +557,7 @@ async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
             .exec()
             .await
             .unwrap();
-        write_head(&tx, tenant_key, &old, 4, &forged, head.v2_from).await.unwrap();
+        write_head(&tx, tenant_key, &old, 4, &forged, head.v2_from, None).await.unwrap();
         tx.commit().await.unwrap();
         assert!(matches!(
             verdict(&database).await,

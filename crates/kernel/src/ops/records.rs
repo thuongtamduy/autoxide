@@ -1,7 +1,8 @@
 //! The activity feed of every record and the types of record the resource directory knows.
 //!
-//! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the event history of the record (published by the
-//!   audit module as `RecordHistory`), newest first.
+//! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the event history of the record, newest first. The audit
+//!   log is the only store of it: the `audit` module publishes it as `RecordHistory` (keyset page on its index
+//!   `(tenant_id, subject, id)`). A program without that module answers 404 `kernel.record_history_unavailable`.
 //!
 //! "Able to read the record": the object registry's lookup sees the record, and the caller has the
 //! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
@@ -13,17 +14,15 @@ use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::{PermissionCatalog, Principal};
-use crate::error::{Error, FieldError};
+use crate::error::Error;
 use crate::i18n::Language;
-use crate::pagination::{
-    NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, page_of, with_filter_problems,
-};
+use crate::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use crate::resource::{RecordHistory, ResourceDirectory};
 use crate::response::Problem;
 use crate::tenancy::TenantContext;
@@ -108,9 +107,9 @@ impl RecordsState {
 
 /// Get the activity of a record.
 ///
-/// Requires being able to read the record. The events recorded about it (when the program keeps an
-/// audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
-/// `limit` / `cursor`; empty when the program keeps no audit log.
+/// Requires being able to read the record. The events the audit log recorded about it, by when
+/// each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`.
+/// A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 #[utoipa::path(
     get,
     path = "/records/{kind}/{id}/activity",
@@ -125,7 +124,7 @@ impl RecordsState {
     responses(
         (status = 200, description = "One page of the activity, newest first.", body = Page<ActivityItem>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 404, description = "No such record you may read; code `kernel.record_not_found`.", body = Problem),
+        (status = 404, description = "No such record you may read (code `kernel.record_not_found`), or the program keeps no audit log (`kernel.record_history_unavailable`).", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -139,107 +138,22 @@ async fn get_record_activity(
 ) -> Result<Page<ActivityItem>, Error> {
     state.require_read(&tenant, &principal, &kind, &id).await?;
     let page = PageRequest::try_from(page)?;
-    let Some(history) = state.history.get() else {
-        let total = page.wants_total().then_some(0);
-        return Ok(Page {
-            data: Vec::new(),
-            pagination: Pagination::new(page.limit(), None).with_total(total),
-        });
-    };
+    // Kiểm quyền đọc bản ghi TRƯỚC: người không đọc được bản ghi luôn nhận `kernel.record_not_found`, không biết
+    // chương trình có audit hay không.
+    let history = state.history.get().ok_or_else(|| {
+        Error::not_found(
+            "kernel.record_history_unavailable",
+            "This program keeps no audit log, so records have no activity; add the `audit` module.",
+        )
+    })?;
     let subject = format!("{kind}:{id}");
-    Ok(history.history_page(&tenant, &subject, &page, language).await?.map(|line| ActivityItem {
+    let lines = history.history_page(&tenant, &principal, &subject, &page, language).await?;
+    Ok(lines.map(|line| ActivityItem {
         id: line.id,
         at: line.at,
         actor_id: line.actor_user_id,
         actor_name: line.actor_name,
         action: line.action,
-        text: line.sentence,
-    }))
-}
-
-/// Which record's events.
-#[derive(Debug, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RecordEventsQuery {
-    /// The record, as `<kind>:<id>`, e.g. `notes.note:0190…`.
-    #[param(example = "notes.note:0190a4c2-0000-7000-8000-000000000001")]
-    object: String,
-}
-
-/// An event recorded about a record.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub(crate) struct RecordEvent {
-    pub id: Uuid,
-    pub at: Timestamp,
-    /// Name of the event, e.g. `notes.note_created`.
-    #[schema(example = "notes.note_created")]
-    pub name: String,
-    pub actor_id: Option<Uuid>,
-    pub actor_name: Option<String>,
-    /// What happened, in the language of `Accept-Language`, when the event has a readable
-    /// sentence.
-    pub text: Option<String>,
-}
-
-/// List the events of a record.
-///
-/// Requires `kernel.devtools.read`. The events recorded about the record in the audit log
-/// (events themselves are removed once delivered), newest first unless `order=asc`; paged with
-/// `limit` / `cursor`; empty when the program keeps no audit log.
-#[utoipa::path(
-    get,
-    path = "/devtools/events",
-    extensions(("x-permissions" = json!(["kernel.devtools.read"]))),
-    operation_id = "list_record_events",
-    security(("bearer" = [])),
-    params(RecordEventsQuery, PageQuery),
-    responses(
-        (status = 200, description = "One page of events, newest first.", body = Page<RecordEvent>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `kernel.devtools.read`.", body = Problem),
-        (status = 422, description = "`object` is not `<kind>:<id>`, or a paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn list_record_events(
-    State(state): State<Arc<RecordsState>>,
-    tenant: TenantContext,
-    principal: Principal,
-    language: Language,
-    Query(query): Query<RecordEventsQuery>,
-    Query(page): Query<PageQuery>,
-) -> Result<Page<RecordEvent>, Error> {
-    principal.require(&crate::ops::request_log::DEVTOOLS_READ)?;
-    let mut problems = Vec::new();
-    let valid = query.object.len() <= 300
-        && query.object.split_once(':').is_some_and(|(kind, id)| {
-            !kind.is_empty()
-                && !id.is_empty()
-                && kind
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._".contains(&b))
-        });
-    if !valid {
-        problems.push(FieldError::new(
-            "object",
-            "invalid",
-            "must be `<record kind>:<id>`, e.g. `notes.note:0190…`",
-        ));
-    }
-    let page = with_filter_problems(problems, PageRequest::try_from(page))?;
-    let Some(history) = state.history.get() else {
-        let total = page.wants_total().then_some(0);
-        return Ok(Page {
-            data: Vec::new(),
-            pagination: Pagination::new(page.limit(), None).with_total(total),
-        });
-    };
-    let lines = history.history_page(&tenant, &query.object, &page, language).await?;
-    Ok(lines.map(|line| RecordEvent {
-        id: line.id,
-        at: line.at,
-        name: line.action,
-        actor_id: line.actor_user_id,
-        actor_name: line.actor_name,
         text: line.sentence,
     }))
 }
@@ -309,7 +223,6 @@ async fn list_record_types(
 pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(list_record_types))
-        .routes(routes!(list_record_events))
         .routes(routes!(get_record_activity))
         .with_state(Arc::new(state))
 }

@@ -11502,9 +11502,9 @@ type Query {
 	"""
 	Get the activity of a record.
 	
-	Requires being able to read the record. The events recorded about it (when the program keeps an
-	audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
-	`limit` / `cursor`; empty when the program keeps no audit log.
+	Requires being able to read the record. The events the audit log recorded about it, by when
+	each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`.
+	A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 	
 	REST: `GET /api/v1/kernel/records/{kind}/{id}/activity`.
 	"""
@@ -11926,37 +11926,6 @@ type Query {
 		"""
 		count: Boolean
 	): PlanConnection
-	"""
-	List the events of a record.
-	
-	Requires `kernel.devtools.read`. The events recorded about the record in the audit log
-	(events themselves are removed once delivered), newest first unless `order=asc`; paged with
-	`limit` / `cursor`; empty when the program keeps no audit log.
-	
-	REST: `GET /api/v1/kernel/devtools/events`. Permission: `kernel.devtools.read`.
-	"""
-	kernel_list_record_events(
-		"""
-		The record, as `<kind>:<id>`, e.g. `notes.note:0190…`.
-		"""
-		object: String!,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): RecordEventConnection
 	"""
 	List the types of record that menus and embeds can point to.
 	
@@ -13647,49 +13616,6 @@ type ReauthResponse {
 	`null` with `email_link`: the token is in the mail.
 	"""
 	reauth_token: String
-}
-
-"""
-An event recorded about a record.
-"""
-type RecordEvent {
-	actor_id: ID
-	actor_name: String
-	at: String
-	id: ID
-	"""
-	Name of the event, e.g. `notes.note_created`.
-	"""
-	name: String
-	"""
-	What happened, in the language of `Accept-Language`, when the event has a readable
-	sentence.
-	"""
-	text: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type RecordEventConnection {
-	edges: [RecordEventEdge!]!
-	nodes: [RecordEvent]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type RecordEventEdge {
-	node: RecordEvent
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
 }
 
 """
@@ -16777,7 +16703,7 @@ type VerificationResponse {
 	"""
 	checkpoint_sequence: Int64
 	"""
-	Entries found intact, from the first: all of them when `intact`, those before
+	Entries found intact, from the first one kept: all of them when `intact`, those before
 	`broken_sequence` when `broken`.
 	"""
 	entries: Int64
@@ -16785,6 +16711,12 @@ type VerificationResponse {
 	Why it is `broken`, in English, e.g. `its data was changed`.
 	"""
 	reason: String
+	"""
+	Position of the last entry removed by the retention period
+	(`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+	was removed.
+	"""
+	removed_before: Int64
 	"""
 	`intact` (nothing was changed, removed or inserted) or `broken`.
 	"""

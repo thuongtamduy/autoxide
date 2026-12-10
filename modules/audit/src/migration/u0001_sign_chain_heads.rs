@@ -3,7 +3,7 @@
 //! `v2_from` = số thứ tự kế tiếp; dòng cũ giữ cách băm `v1`. Chạy lại được: đầu chuỗi đã ký thì bỏ qua.
 //!
 //! `down` (để bản cũ đọc được): kiểm chuỗi trước — chuỗi đã bị sửa thì dừng, không "rửa" nó thành `v1` hợp lệ — rồi
-//! băm lại phần `v2` theo cách `v1` và bỏ chữ ký.
+//! băm lại phần `v2` theo cách `v1` và bỏ chữ ký. Chuỗi đã xoá dòng theo thời hạn lưu thì không lùi.
 
 use autoxide_kernel::db::{AllTenants, AllTenantsTx, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
@@ -83,6 +83,16 @@ impl DataUpgrade for SignChainHeads {
         let mut last = Vec::with_capacity(known.len());
         for (tenant, keys) in &known {
             let head = chain::lock_head(&transaction, *tenant).await?;
+            // Chuỗi đã xoá dòng theo thời hạn lưu: bản không khoá cũ không biết mốc neo, không kiểm được phần còn lại —
+            // không lùi (lỗi rõ thay vì "rửa" chuỗi về `v1`).
+            if head.pruned_to.is_some() {
+                transaction.rollback().await?;
+                return Err(Error::internal(format!(
+                    "the audit log of tenant {} had entries removed by its retention period; it cannot be turned \
+                     back to the unkeyed format",
+                    tenant.as_uuid()
+                )));
+            }
             last.push((*tenant, head.sequence));
             let verdict = chain::verify(&transaction, *tenant, keys).await?;
             match chain::head_state(&head, *tenant, keys) {
@@ -200,5 +210,5 @@ async fn downgrade(
         previous = hash;
         last = sequence;
     }
-    chain::write_head(transaction, tenant, signer, last.max(0), &previous, None).await
+    chain::write_head(transaction, tenant, signer, last.max(0), &previous, None, None).await
 }

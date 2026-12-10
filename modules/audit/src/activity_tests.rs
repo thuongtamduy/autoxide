@@ -12,8 +12,6 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::AuditEntry;
-
 // `#[cfg(test)]` trên từng mục: chuỗi của module giả không cần bản dịch (`xtask check` bỏ qua mục test).
 #[cfg(test)]
 const NOTES_READ: Permission = Permission::new("branch.read", "Read notes.").scoped();
@@ -96,21 +94,6 @@ async fn hoat_dong_theo_pham_vi_cua_permission_doc() {
         assert_eq!(sentences(&app, "north").await, vec![line("n-mine"), line("n-other")]);
         // Độ sâu `own`: chỉ dòng do chính mình làm.
         assert_eq!(sentences(&app, "mine").await, vec![line("n-mine"), line("s-mine")]);
-
-        // Dòng không có nút (ví dụ bản cũ của chương trình ghi trong lúc nâng cấp cuốn chiếu): chỉ người có quyền toàn
-        // khách thấy.
-        let tenant = app.default_tenant();
-        let transaction = tenant.db().begin_write().await.unwrap();
-        transaction
-            .update::<AuditEntry>()
-            .set(AuditEntry::ORG_ID, None)
-            .filter(AuditEntry::AFTER.contains("n-other"))
-            .exec()
-            .await
-            .unwrap();
-        transaction.commit().await.unwrap();
-        assert_eq!(sentences(&app, "north").await, vec![line("n-mine")]);
-        assert_eq!(sentences(&app, "boss").await.len(), 4);
     })
     .await
     .unwrap();

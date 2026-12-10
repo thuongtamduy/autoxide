@@ -16,6 +16,7 @@ bạn thêm vào được ghi audit mà không phải sửa `audit`.
 | Xuất một khoảng thời gian ra file | `GET /api/v1/audit/export` | — (dùng `list_entries`) | `audit.read` |
 | Kiểm không có gì bị sửa | `GET /api/v1/audit/verification` | `audit.verify_chain` | `audit.verify` |
 | Hoạt động gần đây dạng câu | `GET /api/v1/audit/activity` | — | đã đăng nhập |
+| Hoạt động của một bản ghi | `GET /api/v1/kernel/records/{kind}/{id}/activity` | — | đọc được bản ghi |
 
 Các bộ lọc kết hợp bằng AND, như nhau ở danh sách, bản xuất và tool:
 
@@ -86,12 +87,17 @@ Ba cách kiểm:
 
 ## Giữ bao lâu
 
-Dòng được giữ tới khi xoá khách; chuỗi băm khiến không cắt được từng dòng cũ mà không làm đứt chuỗi. Như vậy
-lâu hơn mức tối thiểu pháp luật Việt Nam đòi cho nhật ký hệ thống: Nghị định 333/2026/NĐ-CP (hiệu lực từ
-19/08/2026, quy định chi tiết Luật An ninh mạng 116/2025/QH15) yêu cầu nhật ký hệ thống truy xuất được ít nhất
-12 tháng (Điều 16 khoản 6 điểm c; Điều 20 khoản 3). Dữ liệu cá nhân trong dòng được hạn chế như trên, theo
-nguyên tắc hạn chế lưu trữ của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15. Chưa có cấu hình thời hạn giữ tối
-đa.
+`AUTOXIDE_AUDIT_RETENTION_MONTHS` tháng (mặc định và tối thiểu 12; một tháng tính 31 ngày). Nghị định
+333/2026/NĐ-CP (hiệu lực từ 19/08/2026, quy định chi tiết Luật An ninh mạng 116/2025/QH15) yêu cầu nhật ký hệ
+thống truy xuất được ít nhất 12 tháng (Điều 16 khoản 6 điểm c; Điều 20 khoản 3), nên đặt thấp hơn thì chương
+trình không khởi động; đặt cao hơn khi luật khác buộc giữ lâu hơn.
+
+Job hằng ngày (`audit.purge`) xoá dòng cũ hơn ở **đầu** chuỗi của từng khách, theo lô, không bao giờ xoá giữa
+chuỗi. Trước khi xoá một lô, job kiểm lô đó với chuỗi (lô đã bị sửa thì không xoá, job báo lỗi); đầu chuỗi
+ghi lại chỗ kết thúc của phần đã xoá, nằm trong chữ ký của nó, nên `GET /api/v1/audit/verification`,
+`autoxide doctor` và checkpoint vẫn kiểm được phần còn lại. Kết quả kiểm có `removed_before` khi đã xoá dòng.
+Dòng xoá tài khoản được giữ tới khi các dòng đã bỏ dữ liệu sau nó cũng đủ cũ. Dữ liệu cá nhân trong dòng được
+hạn chế như trên, theo nguyên tắc hạn chế lưu trữ của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15.
 
 ## Cho người viết module
 

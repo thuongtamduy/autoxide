@@ -398,7 +398,7 @@ export type AuditEntryResponse = {
    * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
    * unit and the units below it.
    */
-  org_id?: string | null;
+  org_id: string;
   /** When the audit log recorded it (shortly after). */
   recorded_at: string;
   /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1413,7 +1413,7 @@ export type Data_AuditEntryResponse = {
      * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
      * unit and the units below it.
      */
-    org_id?: string | null;
+    org_id: string;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -3719,12 +3719,18 @@ export type Data_VerificationResponse = {
      */
     checkpoint_sequence?: number | null;
     /**
-     * Entries found intact, from the first: all of them when `intact`, those before
+     * Entries found intact, from the first one kept: all of them when `intact`, those before
      * `broken_sequence` when `broken`.
      */
     entries: number;
     /** Why it is `broken`, in English, e.g. `its data was changed`. */
     reason?: string | null;
+    /**
+     * Position of the last entry removed by the retention period
+     * (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+     * was removed.
+     */
+    removed_before?: number | null;
     /** `intact` (nothing was changed, removed or inserted) or `broken`. */
     status: string;
   };
@@ -5883,7 +5889,7 @@ export type Page_AuditEntryResponse = {
      * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
      * unit and the units below it.
      */
-    org_id?: string | null;
+    org_id: string;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -6976,25 +6982,6 @@ export type Page_PurposeResponse = {
     /** The notice in use; consent must be given to this version. */
     notice: NoticeResponse;
     updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_RecordEvent = {
-  /** The items of this page, in the requested order. */
-  data: {
-    actor_id?: string | null;
-    actor_name?: string | null;
-    at: string;
-    id: string;
-    /** Name of the event, e.g. `notes.note_created`. */
-    name: string;
-    /**
-     * What happened, in the language of `Accept-Language`, when the event has a readable
-     * sentence.
-     */
-    text?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -8108,21 +8095,6 @@ export type ReauthResponse = {
    * `null` with `email_link`: the token is in the mail.
    */
   reauth_token?: string | null;
-};
-
-/** An event recorded about a record. */
-export type RecordEvent = {
-  actor_id?: string | null;
-  actor_name?: string | null;
-  at: string;
-  id: string;
-  /** Name of the event, e.g. `notes.note_created`. */
-  name: string;
-  /**
-   * What happened, in the language of `Accept-Language`, when the event has a readable
-   * sentence.
-   */
-  text?: string | null;
 };
 
 /** A request a data subject made on another channel (letter, paper form, phone), recorded by staff. */
@@ -9924,12 +9896,18 @@ export type VerificationResponse = {
    */
   checkpoint_sequence?: number | null;
   /**
-   * Entries found intact, from the first: all of them when `intact`, those before
+   * Entries found intact, from the first one kept: all of them when `intact`, those before
    * `broken_sequence` when `broken`.
    */
   entries: number;
   /** Why it is `broken`, in English, e.g. `its data was changed`. */
   reason?: string | null;
+  /**
+   * Position of the last entry removed by the retention period
+   * (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+   * was removed.
+   */
+  removed_before?: number | null;
   /** `intact` (nothing was changed, removed or inserted) or `broken`. */
   status: string;
 };
@@ -12901,20 +12879,6 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_ConnectionWebhook;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/devtools/events": {
-    /** List the events of a record. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { object: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_RecordEvent;
         401: Problem;
         403: Problem;
         422: Problem;
