@@ -10,6 +10,8 @@
     column v2_from integer NULL
     column key_id uuid_text NULL
     column mac varchar(64) NULL
+    column pruned_to integer NULL
+    column pruned_hash varchar(64) NULL
     UNIQUE index (auto) (tenant_id, name)
 + table audit_entry
     column tenant_id uuid_text NOT NULL
@@ -29,7 +31,7 @@
     column payload_hash varchar(64) NULL
     column chain_hash varchar(64) NULL
     column chain_key_id uuid_text NULL
-    column org_id uuid_text NULL
+    column org_id uuid_text NOT NULL
     UNIQUE index (auto) (id)
     UNIQUE index audit_entry_sequence_idx (tenant_id, sequence)
     index audit_entry_action_idx (tenant_id, action, id)

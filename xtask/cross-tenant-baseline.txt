@@ -4,6 +4,7 @@
 # dòng; khoá không còn module nào khai thì xoá dòng.
 address.platform_import_event
 audit.anchor_checkpoints
+audit.purge_expired
 audit.sign_chain_heads
 audit.verify_chains
 auth.bench_seed
