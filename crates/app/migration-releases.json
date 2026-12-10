@@ -13,6 +13,7 @@
     "mail/m0001_create_mail": "0.0.1",
     "notifications/m0001_create_notifications": "0.0.1",
     "organizations/m0001_create_organizations": "0.0.1",
+    "privacy/m0001_create_privacy": "0.0.1",
     "webhooks/m0001_create_webhooks": "0.0.1"
   }
 }

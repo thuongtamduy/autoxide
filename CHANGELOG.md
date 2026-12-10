@@ -7,3 +7,329 @@ release may contain breaking changes, which are always listed under **Changed** 
 (see [`docs/COMPATIBILITY.md`](https://github.com/thuongtamduy/autoxide/blob/main/docs/COMPATIBILITY.md)).
 
 ## [Unreleased]
+
+## [0.0.1] - 2026-12-11
+
+### Added
+
+- Module `audit`: filter the log by time with `from` / `to` (RFC 3339) on `GET /api/v1/audit` and the tool
+  `audit.list_entries`; the tool also takes `actor_kind` and `include_actor`, like REST.
+- Module `audit`: `GET /api/v1/audit/export?format=ndjson|csv` exports the entries a filter matches as one
+  file (oldest first, at most 20000 entries and 32 MB; more answers `422 audit.export_too_large`).
+- Module `audit`: `GET /api/v1/audit/verification` and the tool `audit.verify_chain` (new permission
+  `audit.verify`) check the tenant's hash chain and latest outside checkpoint, answering `intact` or
+  `broken` with the first broken entry.
+- Module `audit`: entries carry `org_id`, the unit of the record that changed. Guide: `docs/AUDIT.md`.
+- Module `audit`: entries are kept `AUTOXIDE_AUDIT_RETENTION_MONTHS` months (default and minimum 12,
+  as Vietnam's Decree 333/2026/ND-CP requires for system logs; a lower value stops startup). A daily
+  job `audit.purge` removes older entries from the start of each tenant's hash chain and records, under
+  the chain head's signature, where the removed part ended, so `GET /api/v1/audit/verification`,
+  `autoxide doctor` and checkpoints keep checking the rest; the verification answers `removed_before`.
+- Module `auth`: `AUTOXIDE_AUTH_ANTISPAM=true` requires a form token from
+  `GET /api/v1/antispam/token` (and the ALTCHA solution when `AUTOXIDE_ANTISPAM_CHALLENGE=altcha`) on
+  `POST /api/v1/auth/registrations`, `/password-reset`, `/login/link` and, without signing in,
+  `/invitations/accept`; each token works once. Off by default; `antispam` in
+  `GET /api/v1/kernel/client-config` tells the interface.
+- Bulk import of CSV and Excel (`.xlsx`) files, shared by every module: a module declares an importer in
+  `Manifest::importers` (`<module>.<kind>`, typed columns, the permission it needs) and registers an `ImportHandler`
+  with `StartContext::import_handler` (`autoxide_kernel::unstable::imports`) that checks one row and writes a batch in
+  the kernel's transaction. `POST /api/v1/kernel/imports` takes the raw file (CSV in UTF-8 with or without a BOM, `,`
+  or `;`; the first sheet of an `.xlsx`), with `dry_run` and an optional column `mapping`; a background job reads it
+  row by row, writes batches of 500 and goes on after the last saved batch when restarted. Progress, cancelling, row
+  errors as JSON or as CSV (cells defused against formulas), a CSV template per importer, the same operations as MCP
+  tools, audited events `kernel.import_*`. Settings `AUTOXIDE_IMPORT_MAX_BYTES`, `AUTOXIDE_IMPORT_MAX_ROWS`,
+  `AUTOXIDE_IMPORT_MAX_ERRORS`, `AUTOXIDE_IMPORT_RETENTION_DAYS`; permission `kernel.imports.manage` to see and
+  cancel every import of the tenant. Guide: `docs/guides/bulk-import.md`.
+- Module `files`: a file uploaded through `/api/v1/files/uploads` can be imported by id
+  (`POST /api/v1/kernel/imports?file_id=…`, or `file_id` of the MCP tool `create_import`), read under the module's
+  own download rule; the kernel reads it through the trait `UploadedFiles` that `files` publishes.
+- Module `notes`: the importer `notes.notes` (title, body, unit), as an example for module authors.
+- `autoxide tenant settings prune [--dry-run]` lists, then removes, tenant settings no module declares any
+  more (a removed module, a renamed setting), secrets included, in every tenant; settings of a module that is
+  only turned off are kept. Each removal is recorded as `kernel.setting_changed` (audit log). `autoxide doctor`
+  warns when there are some.
+- `scripts/loadtest.sh`: `LOADTEST_ONLY=queries` (PostgreSQL with `pg_stat_statements`) counts the SQL statements
+  each hot path runs per request (`scripts/load-queries.py`: sign-in, refresh, token and API key checks, lists at 5
+  and 50 rows to show N+1, create with `Idempotency-Key`, write with an event, MCP, GraphQL); the default run also
+  measures the organization, webhook and notification inbox lists, GraphQL and a create with `Idempotency-Key`.
+- Feature flags per tenant: a module declares a flag in `Manifest::flags` (`<module>.<name>`, a description, a
+  default) and asks `FeatureFlags::enabled` (`autoxide_kernel::unstable::flags`). A tenant's override wins, then a
+  platform-wide rollout percentage by a stable hash of the user, then the default; answers come from a short cache.
+  Managed at `/api/v1/kernel/flags` (`kernel.flags.read` to list, `kernel.flags.manage` for your own tenant, `kernel.flags.rollout` for platform
+  staff) and the matching MCP tools; every change is an audited event. A client reads its own flags at
+  `GET /api/v1/me/feature-flags`. Guide: `docs/guides/feature-flags.md`.
+- Module `notes`: the experimental endpoint `GET /api/v1/notes/{id}/stats`, behind the feature flag `notes.stats`, as
+  an example for module authors.
+- Module `files`: `GET /api/v1/files/{id}/content` takes `Range` (one range: `206` with `Content-Range`, `416` outside
+  the file, `If-Range`) and `?variant=<size>` for a thumbnail.
+- Module `files`: `GET /api/v1/files/{id}/download-url` gives a short-lived address to download a file without signing
+  in — a presigned `GetObject` on S3 / R2 (the bytes skip the server), `GET /api/v1/files/{id}/download?token=…` on
+  disk (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 300 by default). MCP tool `files.get_download_url`.
+- Module `files`: public share links. With the new permission `files.share`, a file you may see can be shared with a
+  link that needs no sign-in (`POST /api/v1/files/{id}/share-links`): it ends (`expires_at`, at most
+  `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS`, 30 by default), may allow only `max_downloads`, can be listed and revoked, and
+  dies when the file is moved to the trash or quarantined. Only a hash of the token is kept. Events
+  `files.share_link_created`, `files.share_link_revoked`, `files.share_link_downloaded` (audit). MCP tools
+  `files.create_share_link`, `files.list_share_links`, `files.revoke_share_link`.
+- Module `files`: thumbnails of uploaded images (JPEG, PNG, WebP, still GIF) in the sizes of
+  `AUTOXIDE_FILES_THUMBNAIL_SIZES` (`256,1024` by default, `off` to turn off), made in the background, bounded by
+  `AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS`; listed at `GET /api/v1/files/{id}/variants` (MCP `files.list_file_variants`).
+  They count against the storage quota and go away with the file.
+- Kernel: `Storage::presign_download` (a direct download link from the storage; `None` by default).
+- First release of Autoxide, a Rust backend core that runs on SQLite and PostgreSQL alike: REST with an OpenAPI
+  description, GraphQL over the same handlers, and an MCP endpoint for AI agents, all calling the same services;
+  configuration, per-module migrations with rollback, a job queue, an event outbox, multi-tenancy, permissions,
+  keyset pagination, idempotent writes, errors in the RFC 9457 format with stable codes, and the `autoxide` command (serve, demo,
+  migrate, upgrade, backup, restore, doctor).
+- Eleven foundation modules: `auth` (accounts, sessions, roles and permissions, API keys, TOTP, OAuth for agents),
+  `organizations`, `address`, `audit`, `idempotency`, `webhooks`, `files`, `mail`, `notifications` (security and
+  transactional messages only), `privacy` (personal-data requests and retention) and the sample module `notes`.
+- `cargo autoxide` for modules kept in their own repository (`new`, `check`), TypeScript and Python SDKs generated
+  from the OpenAPI description, and a Docker image at `ghcr.io/thuongtamduy/autoxide`.
+- Module `mail`: each tenant sends at most `AUTOXIDE_MAIL_TENANT_PER_MINUTE` (default 60) and
+  `AUTOXIDE_MAIL_TENANT_PER_HOUR` (default 1000) mails; more wait in the queue instead of being dropped or counted as
+  failed attempts. Plans set their own level with the limits `mail.rate_per_minute` / `mail.rate_per_hour`; a tenant
+  lowers its own with the settings `mail.rate.per_minute` / `mail.rate.per_hour`.
+- Job queue (experimental, `autoxide_kernel::unstable::job::Deferred`): a runner returns `Err(Deferred::until(at).into())` to put its job off until a given time
+  without counting the run, so a job waiting for a rate limit never reaches the dead-letter queue.
+- Module `mail`: a log of every outgoing mail (`GET /api/v1/mail/messages`, `GET /api/v1/mail/messages/{id}`, MCP
+  tools `mail.list_mail_messages` / `mail.get_mail_message`, permission `mail.messages.read`): masked recipient,
+  template, status (`queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`), times and provider
+  code — never the subject or body. Filter by status, time and recipient (keyed hash); rows are deleted after
+  `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (default 90).
+- Module `webhooks`: extra headers per endpoint (`headers` on create / `PATCH`, at most 10, e.g. the receiver's
+  token); headers the server sets itself cannot be replaced, values are stored encrypted and only `header_names`
+  is ever shown.
+- Module `webhooks`: the history of every attempt to send a delivery (time, HTTP status, `duration_ms`, short
+  error) at `GET /api/v1/webhooks/deliveries/{id}/attempts` and the tool `webhooks.list_attempts`, kept
+  `AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS` days (30 by default).
+- Module `webhooks`: `GET /api/v1/webhooks/events/{name}/example` and the tool `webhooks.get_event_example` return
+  an example body for any event, built from its payload schema.
+- Module `webhooks`: tenant setting `webhooks.pause_after_days` (1 to 90, default 5) for when an endpoint whose
+  deliveries keep failing is turned off.
+- Real-time inbox: module `notifications` sends `notifications.inbox_received`, `notifications.inbox_updated` and
+  `notifications.inbox_all_read` through the event stream (`GET /api/v1/kernel/events/stream?names=notifications.*`)
+  to the person whose inbox changed, and to nobody else, with no permission needed; reconnecting with
+  `Last-Event-ID` sends what was missed in the last 7 days. The payload holds ids and states only, not the text.
+- Kernel: `EventInfo::to_recipient()` declares an event meant for one person (the payload's `recipient`): the
+  stream sends it to that person alone, and subscribers of every event (the audit log, webhooks) never receive it.
+  The module catalog marks such events `stream_recipient`, `docs/events.json` marks them `recipient`.
+- Module `mail`: `POST /api/v1/mail/test` (permission `mail.test`, MCP tool `mail.send_test_mail`) queues a fixed
+  test mail through the tenant's real delivery path; at most 10 an hour per tenant (`mail.test_throttled`).
+- Module `mail`: spam complaints and provider-reported hard bounces are recorded in the bounce list through a
+  neutral contract: the trait `autoxide_mail::api::MailFeedback` for provider connectors in the server, or
+  `POST /api/v1/mail/feedback` (permission `mail.feedback.write`) from outside. A complaint suppresses the address
+  at once.
+- Module `mail`: `POST /api/v1/mail/bounces/suppress` suppresses an address by hand; every record shows why it is
+  suppressed (`suppressed_reason`: `bounces`, `complaint` or `manual`), and `mail.address_suppressed` carries the
+  `reason`.
+- Module `mail`: MCP tools for the bounce list (`mail.list_mail_bounces`, `mail.get_mail_bounce`,
+  `mail.get_mail_bounce_stats`, `mail.release_mail_bounce`, `mail.suppress_mail_address`,
+  `mail.delete_mail_bounce`), and a guide, `docs/guides/mail.md`.
+- Module `privacy` (official): personal data compliance under Vietnam's Law 91/2025/QH15 and Decree
+  356/2025/ND-CP. Processing purposes with versioned notices and an append-only consent history that people
+  manage themselves (`/api/v1/privacy/me/consents`), with `dyn Consents` for other modules; data subject
+  requests with legal deadlines kept as dated rules (`GET /api/v1/privacy/rules`), one extension, assignment and
+  closing, answered with the existing personal data export and closed by account deletion; a register of personal
+  data breaches with the 72-hour notification deadlines; hourly deadline reminders as events; MCP tools.
+- Module `notifications`: quiet hours and email digest per person (`GET` / `PUT
+  /api/v1/notifications/me/delivery-settings`, MCP `notifications.get_my_delivery_settings`,
+  `notifications.set_my_delivery_settings`). During quiet hours transactional SMS and push wait until they
+  end; with a digest (`hourly`, `daily`) transactional emails are sent as one summary email of kind
+  `notifications.digest`. Security notifications are never held.
+- Module `notifications`: `POST /api/v1/notifications/messages/{id}/retry` (MCP `notifications.retry_message`,
+  permission `notifications.send`) sends a `failed` message again.
+- Module `notifications`: `PATCH /api/v1/notifications/me/inbox/{id}` takes `read` to mark a notification
+  read or unread again.
+- Module `files`: virus scanning of uploads with ClamAV (`AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS`, clamd over TCP).
+  Every new file is scanned in the background; until it is `clean` it cannot be downloaded
+  (`409 files.scan_pending`), infected files are quarantined (`409 files.infected`, event
+  `files.file_infected`, list at `GET /api/v1/files/quarantine`), failed scans are retried then marked
+  `scan_failed`; `POST /api/v1/files/{id}/scan` scans again. Files show `scan_status`, `scan_threat` and
+  `scanned_at`. Without the setting nothing changes: files are `unscanned` and downloadable at once.
+- Scheduled backups that leave out tables holding rows but owned by no module now say so beyond the log: the
+  ledger `kernel_backups` records them (`left_out`), `autoxide doctor` warns and names them,
+  `GET /api/v1/kernel/ops/backlog` (and the MCP tool `kernel.ops_backlog`) lists them as `last_backup_left_out`, and
+  the metric `backup_left_out_tables` with the alert `AutoxideBackupLeftOutTables` reports them.
+- Plans and limits per tenant, built into the core ("plans are data"): platform staff create plans
+  (modules, features, a level per declared limit, `null` = unlimited) under `/api/v1/kernel/plans`, put a
+  tenant on one with its own levels (`PUT /api/v1/kernel/tenants/{id}/plan`), and can make one plan the
+  default; a tenant reads its own plan and usage at `GET /api/v1/kernel/plan` (`kernel.usage.read`). The
+  same operations are MCP tools (`kernel.list_plans`, `kernel.set_tenant_plan`, `kernel.my_plan`…). Limits
+  are enforced for real (`files.storage_bytes`, `auth.members`, `kernel.api_requests` → `429`…); with no
+  plan nothing is limited, and the platform tenant never is. A module that publishes `dyn Entitlements`
+  replaces the built-in plans. Guide: `docs/guides/plans.md`.
+- Module `notifications`: a password change sends a security email to the account owner; a platform support access
+  request and the legal deadlines of data subject requests and personal data breach notifications (`privacy` module,
+  due soon and overdue) are sent to every admin of the tenant, in-app and by email. Each event is told once, even when
+  delivered again.
+- Full-text search in lists: `search` on `GET /api/v1/auth/users` (and the `list_users` MCP tool), `q` on
+  `GET /api/v1/auth/end-users`, `GET /api/v1/organizations/units` and `GET /api/v1/organizations/groups`, and the
+  `auth.user` source of the kernel's cross-module find now match by words: every word typed must start a word of
+  the email, name or code, ignoring case and accents (`da lat` finds `Đà Lạt`). Best matches come first (the words
+  as typed, then in any order), pages stay keyset (`cursor`, `count=true`), and the same rows come back on SQLite
+  and Postgres. A full-text index (SQLite FTS5 / Postgres `pg_trgm`) serves large tables.
+- Modules: `autoxide_kernel::unstable::search::{TextSearch, TextQuery, word_key, create_text_index,
+  drop_text_index}` add the same search to a module's own list (see `docs/MODULE_GUIDE.md`).
+- Kernel: a shared trash (soft delete) for every module. A record declares `#[record(…, soft_delete)]` (columns from
+  `Table::soft_delete()`); every read hides trashed rows unless it asks with `only_deleted()` / `with_deleted()`;
+  `Tx::trash`, `Tx::restore` and `Tx::purge` move rows in and out; `Index::live_only()` keeps unique values for live
+  rows only, on SQLite and PostgreSQL, and tenant split / merge compare them on live rows. A daily job purges rows
+  trashed longer than `AUTOXIDE_TRASH_RETENTION_DAYS` (30 by default) through the module's own purge. Guide:
+  `docs/guides/trash.md`.
+- Module `notes`: deleting a note moves it to the trash; `GET /api/v1/notes/trash`, `POST /api/v1/notes/{id}/restore`
+  and `DELETE /api/v1/notes/trash/{id}`, with the MCP tools `notes.list_trashed_notes`, `notes.restore_note` and
+  `notes.purge_note`, and the events `notes.note_restored` and `notes.note_purged`.
+- Module `files`: the same trash: `GET /api/v1/files/trash`, `POST /api/v1/files/{id}/restore`,
+  `DELETE /api/v1/files/trash/{id}`, the tools `files.list_trashed_files`, `files.restore_file` and
+  `files.purge_file`, and the events `files.file_restored` and `files.file_purged`.
+- Module `webhooks`: `POST /api/v1/webhooks/{id}/secret` takes `keep_previous_hours` (up to 72): the old secret keeps
+  signing next to the new one until then (two signatures in `webhook-signature`, as Standard Webhooks allows), so
+  receivers switch secrets without losing a delivery. Without it the old secret stops at once, as before.
+- Module `webhooks`: an endpoint where no delivery succeeds for 5 days after one failed for good is turned off by the server
+  (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`); `POST /api/v1/webhooks/{id}/recover` then
+  queues again the failed deliveries since a given time (event `webhooks.deliveries_recovered`).
+- Module `webhooks`: `GET /api/v1/webhooks/deliveries/{id}` shows a delivery with the exact body sent and the first
+  2048 bytes of the endpoint's answer; `POST /api/v1/webhooks/{id}/test` sends a `webhooks.test` event to one
+  endpoint.
+- Module `webhooks`: MCP tools `webhooks.list_endpoints`, `webhooks.get_delivery`, `webhooks.send_test` and
+  `webhooks.recover_deliveries`. Guide: `docs/guides/webhooks.md`.
+
+### Changed
+
+- Event stream (`GET /api/v1/kernel/events/stream`): an API key bound to an organization unit receives
+  only events about a unit of its branch (events declared `about_unit`), plus its owner's own
+  `stream_recipient` events. Resuming with a `Last-Event-ID` that is not an event you may see now
+  sends `event: reset` instead of replaying.
+- Event stream limits: end users and staff are counted apart (new
+  `AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT`, default 100, and
+  `AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT`, default 60 % of `AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS`);
+  `AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT` now counts staff streams only, and a person's API keys together have
+  their own `AUTOXIDE_EVENTS_STREAM_MAX_PER_USER` share apart from their sign-in sessions.
+- Module event tables (`<module>_events`) have a `recipient_user_id` column, indexed with `tenant_id`,
+  filled by the outbox for `to_recipient` events.
+- Examples in the API description, the SDK READMEs and the guides no longer name modules that are not part of
+  the core (menus, content, orders, payments, AI providers): they use `notes`, `organizations`, `mail` and
+  partner services in general. Only examples and descriptions changed; no route, field or behaviour did.
+- Requests signed with an API key read the key and its permissions in one statement instead of two
+  (`GET /api/v1/auth/me` with an API key: 5 → 4 statements). Creating or moving an organization unit no
+  longer locks the tenant's root row a second time to check the target is writable (create: 11 → 10
+  statements, `kernel_org_units` read 4 → 3 times).
+- `AUTOXIDE_HTTP_CLIENT_IP_HEADER` is now a stable setting, like `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` and
+  `AUTOXIDE_HTTP_TRUSTED_PROXIES` that depend on it; the three sit together in `.env.example`.
+- The TLS crypto provider (`ring`) is selected without the API that rustls 0.23.48 deprecated; rustls is 0.23.48.
+
+### Removed
+
+- Module `auth`: API keys in the shape issued before multi-tenancy (`axk_…`, without a tenant part) are no longer
+  accepted. Create a new key (`axk1_…`) to replace any such key still in use.
+
+### Fixed
+
+- A tenant set aside to be deleted (`abandoned`: its provisioning never finished) is now a final
+  status like `deleted` and `merged`: `PATCH /api/v1/kernel/tenants/{id}` and provisioning answer
+  `409 tenant_status_final` (was `tenant_status_locked`), and it cannot be changed in any way.
+- `PUT /api/v1/kernel/tenants/{id}/plan` refuses a tenant that is `abandoned`
+  (`409 tenant_status_final`), and checks again inside its transaction that the tenant is not
+  deleted or merged (`404 tenant_not_found`), even when the first read came from a lagging replica.
+  The plan upkeep takes the plan and usage ledger away from abandoned tenants, so their plan can be
+  deleted.
+- `PATCH /api/v1/kernel/tenants/{id}` reads the tenant's latest committed row and changes it only if
+  its status is still the one read: a tenant merged meanwhile is never reopened.
+- Tenants: provisioning a tenant no longer fails with `tenant_status_locked` when the tenant is renamed, or
+  provisioned again, while it is seeding; renaming a tenant without `If-Match` while it is provisioning no longer
+  fails with `precondition_failed`.
+- Event stream: a burst of events no longer makes the shared poll skip the rest of it; a connection that
+  falls behind reads back only the short stretch it missed. A permission change or revocation also
+  applies to events already waiting for a slow client.
+- Tenants: provisioning a tenant (`autoxide tenant provision`) is refused with `tenancy.relocation_in_progress`
+  while the tenant is the target of an unfinished split or merge; the split provisions and activates its new
+  tenant itself.
+- Tenants: `kernel.tenant_created` is recorded at the platform tenant in the same transaction that activates the
+  tenant, so it is never lost when the process stops right after activation, and is recorded exactly once.
+- `cargo autoxide check`: a `Cargo.lock` that does not match the workspace (for example one copied from the
+  core) is reported as `[cargo-lock]`, with the fix (`cargo update --workspace`), instead of a misleading
+  `[compile-alone]` failure.
+- `cargo autoxide new`: the generated `check.sh` copies the core's `Cargo.lock` only inside a checkout of the
+  Autoxide repository, so it never overwrites your own lock file, and the generated `.gitignore` no longer
+  ignores `Cargo.lock` (commit it).
+- `docs/error-codes.md`: every HTTP status linked from the table has its own entry (405, 406, 408, 411, 414, 431,
+  501, 504), and every code has a message.
+- The fallback "Release image" workflow tags the highest stable release `latest`, like the `Release` workflow.
+- Documentation: the bulk import guide says which module provides an importer and how to try it, and other
+  fixes found by a first-time user (MCP key variable, migration count and time, broken links).
+- Docs: `docs/ACCESS.md` no longer says an emergency sign-in has no listener; the `notifications` module tells every
+  admin.
+
+### Security
+
+- Module `audit`: a payload field named like a secret (words such as `password`, `secret`, `token`,
+  `otp`, `pin`, `credentials`, or pairs such as `api key`, `private key`, `recovery codes`, split at `_`,
+  `-` and camelCase) is stored as `"[redacted]"`, so a module that puts a secret in an event by mistake
+  does not leave it in the audit log.
+- Upgraded the `lettre` mail library to 0.11.26 to pick up fixes for RUSTSEC-2026-0665 to RUSTSEC-2026-0669 (SMTP and header injection, MIME boundary and line-ending handling, file transport path traversal).
+- Kernel feature flags: turning a flag on or off for the whole tenant (`PUT` / `DELETE
+  /api/v1/kernel/flags/{key}/tenant` and the matching MCP tools) now needs `kernel.flags.manage` at the
+  tenant's root unit; a grant held only in a branch, or under a branch fence, gets 403 `org_out_of_scope`.
+- Module `auth`: a change to one's own roles, memberships, a role one holds or a delegation of a role one holds is
+  checked against one's lasting permissions read again inside the write, not only against the permissions loaded
+  when the request was authenticated.
+- Module `auth`: changing the password (every mode, not only "revoke everything") also revokes the approvals given to
+  MCP / OAuth clients; their access and refresh tokens stop working at once.
+- Module `auth`: a SCIM token whose creator can no longer manage SCIM (`auth.scim.manage`), or whose creator is
+  disabled or deleted, is refused with 403 for every request, reads included.
+- Module `auth`: on a read-only tenant, SCIM writes, accepting an invitation and creating an account through an outside
+  sign-in provider are refused with `tenant_read_only`, also when the tenant is taken from the token rather than the
+  request.
+- Module `auth`: revoking another person's MCP / OAuth approval (`DELETE /api/v1/auth/oauth-grants/{id}`) needs every
+  permission that person has (`auth.target_has_more_permissions`).
+- Module `auth`: `PATCH /me`, `DELETE /me/email`, `POST /me/email/verification` and `DELETE /me/role-activations/{id}`
+  need a signed-in session; an API key or an app's token gets 403 `auth.session_required`.
+- Module `auth`: `POST /me/email` answers 202 also when the new address already has an account (its owner gets a
+  notice instead), and an account may ask for at most 5 email changes an hour (429 `auth.email_change_throttled`).
+- Module `auth`: a sign-in link bound to another device no longer holds back, for a minute, the link the account's
+  owner asks for; an account gets at most 10 sign-in links an hour.
+- Kernel: a request whose body is too large to buffer (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`) is no longer answered with the
+  stored response of an earlier request with the same `Idempotency-Key`; it gets 409
+  `idempotency_key_used_streamed`.
+- Module `auth`: approving an MCP / OAuth client now asks for a recent sign-in or `POST /api/v1/auth/me/reauth`
+  (`step_up_required`), also for clients from dynamic registration, and is refused when the session ended
+  (password changed, signed out) after the request was authenticated.
+- Module `auth`: on a read-only tenant, a sign-in link no longer claims an account whose email is not verified yet,
+  and an outside sign-in no longer links an existing account by email (`tenant_read_only`); signing in to an account
+  as it is still works.
+- Module `auth`: changing or deleting a role, assigning roles and revoking a delegation take their locks in one
+  order, so concurrent changes run one after the other instead of overwriting each other or deadlocking on
+  PostgreSQL; a delegation is checked against the role as it is when it is saved.
+- Module `audit`: the CSV export also neutralizes cells that start with `=`, `+`, `-`, `@`, tab or CR after leading
+  spaces.
+- Module `auth`, with `AUTOXIDE_AUTH_ANTISPAM=true`: the public account forms (creating an account, asking for a
+  password reset or a sign-in link, accepting an invitation without signing in) are limited per network block
+  each hour (`AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR`, 30), and per email when
+  `AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR` is set (off by default: anyone can send someone else's email).
+  Beyond the limit they answer 429 `auth.form_rate_limited` with `Retry-After`. Before, a form token cost a bot
+  one more `GET` per request unless the ALTCHA challenge was on.
+- Module `notifications`: kinds the server sends by itself (job finished, emergency sign-in, password changed,
+  support access request, privacy deadlines, digest, platform security notice) can no longer be sent by hand through
+  `POST /api/v1/notifications/messages` or the MCP tool (422, error `automatic`), so a holder of `notifications.send`
+  cannot fake a system security email.
+- Module `auth`: on a read-only tenant every way of signing in to an existing account (password, passkey,
+  sign-in link, outside provider) now behaves the same whether or not the request names the tenant.
+- Module `auth`: a sign-in link opens a session only while the account's password is still the one it had when
+  the link was used.
+- Module `auth`: accepting an invitation, a SCIM role sync and granting a delegation take the module's locks in
+  the common order before reading roles, so they queue behind a concurrent role edit; accepting an invitation
+  settles the staff-seat count against the roles actually held afterwards.
+- Module `auth`: creating an API key, approving a pending one and linking an outside sign-in provider check, inside
+  the write, that the caller's session is still live.
+- Module `auth`: the plan feature `auth.api_keys` is checked when a key is created, approved and used: when the
+  tenant's plan drops it, keys answer `403 feature_not_enabled` until the feature is back.
+- Module `auth`: creating a SCIM group mapping and approving a SCIM group member need the plan feature `auth.scim`,
+  like SCIM tokens; removing a mapping and listing do not.
+- Module `auth`: a two-step sign-in starts only while what the user just proved (password, sign-in link, outside
+  provider link) still holds; disabling an account also ends its pending two-step sign-ins.
+- Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
+  reading the content from storage.
+
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.1...HEAD
+[0.0.1]: https://github.com/thuongtamduy/autoxide/releases/tag/v0.0.1
