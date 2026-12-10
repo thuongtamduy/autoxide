@@ -25,10 +25,10 @@ use crate::permissions::{OIDC_MANAGE, OIDC_READ};
 use crate::session::LoginOutcome;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![
+    // Khách chỉ đọc: đăng nhập bằng liên kết có sẵn như `/login`, dù request nêu khách hay không; tạo tài khoản hay tự
+    // liên kết (đổi dữ liệu của khách) tự kiểm `tenant_read_only`.
+    routes![start_oidc, finish_oidc].allowed_while_read_only().merge(routes![
         list_public_providers,
-        start_oidc,
-        finish_oidc,
         list_my_identities,
         start_identity_link,
         finish_identity_link,
@@ -38,7 +38,7 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
         get_oidc_provider,
         update_oidc_provider,
         delete_oidc_provider
-    ]
+    ])
 }
 
 /// A sign-in provider people of this tenant can use.

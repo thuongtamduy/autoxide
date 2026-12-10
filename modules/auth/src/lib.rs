@@ -72,6 +72,8 @@ mod personal_fields_tests;
 mod policy;
 mod privacy;
 #[cfg(test)]
+mod read_only_status_tests;
+#[cfg(test)]
 mod read_only_tests;
 mod reauth;
 mod recovery;

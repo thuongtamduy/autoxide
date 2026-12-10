@@ -126,7 +126,7 @@ async fn scim_khach_chi_doc_doc_duoc_khong_ghi_duoc() {
 }
 
 /// Token trong mail cuối (dạng `t<khách>.<phần thô>` của khách không mặc định).
-fn link_token(services: &crate::testing::Services) -> String {
+pub(crate) fn link_token(services: &crate::testing::Services) -> String {
     let sent = services.mails.sent();
     let text = &sent.last().unwrap().text;
     text.split(|c: char| c.is_whitespace() || c == '=' || c == '"')
