@@ -41,6 +41,7 @@
     UNIQUE index (auto) (id)
     index files_file_owner_idx (tenant_id, owner_id, id)
     index files_file_scan_idx (tenant_id, scan_status, id)
+    index files_file_scan_sweep_idx (scan_status, scan_id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
 + table files_jobs
     column tenant_id uuid NOT NULL
@@ -65,14 +66,14 @@
 + table files_upload_parts
     column tenant_id uuid NOT NULL
     column id uuid NOT NULL
-    column session_id uuid NOT NULL
+    column upload_id uuid NOT NULL
     column number bigint NOT NULL
     column size bigint NOT NULL
     column sha256 character varying(64) NOT NULL
     column created_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (tenant_id, id)
-    UNIQUE index files_upload_parts_number_idx (tenant_id, session_id, number)
-+ table files_upload_sessions
+    UNIQUE index files_upload_parts_number_idx (tenant_id, upload_id, number)
++ table files_uploads
     column tenant_id uuid NOT NULL
     column id uuid NOT NULL
     column owner_id uuid NOT NULL
@@ -82,30 +83,15 @@
     column part_size bigint NOT NULL
     column part_count bigint NOT NULL
     column sha256 character varying(64) NULL
+    column target character varying(16) NOT NULL
+    column storage_key character varying(512) NULL
+    column multipart_id character varying(1024) NULL
     column status character varying(16) NOT NULL
     column file_id uuid NULL
     column error character varying(64) NULL
-    column mismatches bigint NOT NULL
     column created_at timestamp with time zone NOT NULL
     column expires_at timestamp with time zone NOT NULL
     column completed_at timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, id)
-    index files_upload_sessions_owner_idx (tenant_id, owner_id, id)
-    index files_upload_sessions_sweep_idx (status, expires_at, id)
-+ table files_uploads
-    column tenant_id uuid NOT NULL
-    column id uuid NOT NULL
-    column org_id uuid NULL
-    column owner_id uuid NOT NULL
-    column storage_key character varying(512) NOT NULL
-    column name character varying(255) NOT NULL
-    column content_type character varying(255) NOT NULL
-    column size bigint NOT NULL
-    column sha256 character varying(64) NOT NULL
-    column details text NOT NULL
-    column status character varying(16) NOT NULL
-    column created_at timestamp with time zone NOT NULL
-    column expires_at timestamp with time zone NOT NULL
-    column completed_at timestamp with time zone NULL
-    UNIQUE index (auto) (tenant_id, id)
-    index files_uploads_sweep_idx (status, expires_at)
+    index files_uploads_owner_idx (tenant_id, owner_id, id)
+    index files_uploads_sweep_idx (status, expires_at, id)

@@ -43,8 +43,8 @@ api-approval DELETE /api/v1/kernel/flags/{key}/tenant # bỏ ghi đè feature fl
 api-approval POST /api/v1/organizations/units/{id}/move # dời đơn vị, dời lại được
 api-approval POST /api/v1/auth/roles # tạo role mới: chưa ai có nó; gán role mới cần duyệt
 mcp-approval TOOL organizations.change_unit_status # đổi trạng thái đơn vị, đổi lại được
-api-approval DELETE /api/v1/files/upload-sessions/{id} # huỷ upload session chưa xong: chỉ bỏ phần tạm của lượt tải, không đụng file đã lưu; tải lại được
-mcp-approval TOOL files.cancel_upload_session # như DELETE /api/v1/files/upload-sessions/{id}
+api-approval DELETE /api/v1/files/uploads/{id} # huỷ lượt tải lên chưa xong: chỉ bỏ nội dung tạm của lượt, không đụng file đã lưu; tải lại được
+mcp-approval TOOL files.cancel_upload # như DELETE /api/v1/files/uploads/{id}
 
 # Module đang được phiên 3B/3C chuyển sang lớp kernel: gắn duyệt sau khi phiên đó merge (tránh xung đột).
 api-approval DELETE /api/v1/files/{id} # chỉ đưa file vào thùng rác: khôi phục được, không mất dữ liệu

@@ -91,16 +91,11 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         let accounts = app.api::<dyn Accounts>().unwrap();
         let account = NewAccount::new("ada@a.example".to_owned(), "Ada".to_owned());
         let ada = accounts.create(&a, account).await.unwrap();
-        let upload = app
-            .post("/api/v1/files?name=hello.txt")
-            .token("token-a")
-            .header("content-type", "text/plain")
-            .bytes("hello from a")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(upload.status_code(), 201, "{}", upload.json());
-        let file = upload.json()["data"]["id"].as_str().unwrap().to_owned();
+        let (status, upload) =
+            super::file_upload::upload(&app, "token-a", "hello.txt", "text/plain", b"hello from a")
+                .await;
+        assert_eq!(status, 200, "{upload}");
+        let file = upload["data"]["id"].as_str().unwrap().to_owned();
         // Event chưa giao (bộ phát chưa chạy): đi theo dữ liệu.
         let undelivered = rows(&main, "notes_events", &a).await;
         assert!(undelivered > 0);
@@ -221,15 +216,13 @@ async fn doi_khach_sang_placement_co_noi_luu_file_rieng() {
         };
         placements.set_storage("spare", Some(location), false).await.unwrap();
 
-        let upload = |text: &'static str| {
-            app.post("/api/v1/files?name=hello.txt")
-                .token("token-a")
-                .header("content-type", "text/plain")
-                .bytes(text)
+        let upload = async |text: &'static str| {
+            super::file_upload::upload(&app, "token-a", "hello.txt", "text/plain", text.as_bytes())
+                .await
         };
-        let first = upload("before the move").send().await.unwrap();
-        assert_eq!(first.status_code(), 201, "{}", first.json());
-        let file = first.json()["data"]["id"].as_str().unwrap().to_owned();
+        let (status, first) = upload("before the move").await;
+        assert_eq!(status, 200, "{first}");
+        let file = first["data"]["id"].as_str().unwrap().to_owned();
         let a = tenant(&app, "a").await;
         assert_eq!(keys_in(&shared_dir, &a), [format!("files/{file}")]);
 
@@ -251,9 +244,9 @@ async fn doi_khach_sang_placement_co_noi_luu_file_rieng() {
             (content.status_code().as_u16(), content.body()),
             (200, b"before the move".as_slice())
         );
-        let second = upload("after the move").send().await.unwrap();
-        assert_eq!(second.status_code(), 201);
-        let after = second.json()["data"]["id"].as_str().unwrap().to_owned();
+        let (status, second) = upload("after the move").await;
+        assert_eq!(status, 200, "{second}");
+        let after = second["data"]["id"].as_str().unwrap().to_owned();
         assert_eq!(keys_in(&own_dir, &a).len(), 2);
         assert!(keys_in(&shared_dir, &a).is_empty());
         let content =

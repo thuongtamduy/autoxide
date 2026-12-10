@@ -1852,9 +1852,15 @@ export type Data_FeedbackResponse = {
 
 /** Envelope of a single result. */
 export type Data_FileResponse = {
-  /** An uploaded file. The content is at `GET /api/v1/files/{id}/content`. */
+  /**
+   * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+   * `POST /api/v1/files/uploads`.
+   */
   data: {
-    /** Media type given at upload. */
+    /**
+     * Media type, read from the content when the upload completed (the declared one when the content has no
+     * recognizable signature, e.g. text).
+     */
     content_type: string;
     created_at: string;
     id: string;
@@ -2747,6 +2753,19 @@ export type Data_ReauthResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ReceivedPartResponse = {
+  /** A part received by this server. */
+  data: {
+    /** Number of the part, from 1. */
+    number: number;
+    /** SHA-256 of the part, as 64 hex digits. */
+    sha256: string;
+    /** Size in bytes. */
+    size: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_RecoverResponse = {
   /** What `recover` queued. */
   data: {
@@ -3456,79 +3475,45 @@ export type Data_UnitTypeResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_UploadLink = {
-  /**
-   * Where and how to send a file straight to storage: send it with exactly this method, URL and
-   * headers before `expires_at`, then complete the upload with its `id`.
-   */
+export type Data_UploadResponse = {
+  /** An upload: a file on its way in. */
   data: {
-    /** The URL stops working at this time. */
-    expires_at: string;
-    /** Headers to send with the file, exactly as given (the signature covers them). */
-    headers: {
-      [key: string]: string;
-    };
-    /** Id of the upload; also the id of the record it becomes. */
-    id: string;
-    /** HTTP method to send the file with. */
-    method: string;
-    /** Signed URL of the storage to send the file to (not this server). */
-    url: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_UploadPartResponse = {
-  /** A part received. */
-  data: {
-    /** Number of the part, from 1. */
-    number: number;
-    /** When it was received. */
-    received_at: string;
-    /** SHA-256 of the part, as 64 hex digits. */
-    sha256: string;
-    /** Size in bytes. */
-    size: number;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_UploadSessionResponse = {
-  /** An upload session: where an upload in parts stands. */
-  data: {
-    /** Media type of the file it becomes. */
+    /** Media type declared at the start. */
     content_type: string;
     created_at: string;
     /**
-     * `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-     * parts and complete again) or `files.upload_session_failed`.
+     * `code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+     * `files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+     * storage kept failing).
      */
     error?: string | null;
-    /** The session and its parts are removed if no part arrives before this time (every part moves it later). */
+    /**
+     * `pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+     * which it ends. `completed` / `failed`: when it ended.
+     */
     expires_at: string;
-    /** The file the session became once completed. */
-    file_id?: string | null;
-    /** Id of the session. */
+    file?: FileResponse | null;
+    /** Id of the upload; also the id of the file it becomes. */
     id: string;
     /** Name of the file it becomes. */
     name: string;
-    /** Number of parts, numbered from 1. */
+    /**
+     * Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+     * `GET /api/v1/files/uploads/{id}/parts`.
+     */
     part_count: number;
-    /** Size of each part in bytes; the last part holds the rest. */
+    /** Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1. */
     part_size: number;
-    /** Bytes received so far. */
-    received_bytes: number;
-    /** Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`. */
-    received_parts: number;
-    /** SHA-256 of the whole file declared at the start, if any. */
+    /** SHA-256 declared at the start, if any. */
     sha256?: string | null;
-    /** Size of the whole file in bytes. */
+    /** Size of the file in bytes. */
     size: number;
     /**
-     * `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-     * `file_id`) or `failed` (completing failed for good; start a new session).
+     * `pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+     * `failed` (see `error`; its content was removed).
      */
     status: string;
+    target?: UploadTarget | null;
   };
 };
 
@@ -4041,9 +4026,15 @@ export type FeedbackResponse = {
   suppressed: boolean;
 };
 
-/** An uploaded file. The content is at `GET /api/v1/files/{id}/content`. */
+/**
+ * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+ * `POST /api/v1/files/uploads`.
+ */
 export type FileResponse = {
-  /** Media type given at upload. */
+  /**
+   * Media type, read from the content when the upload completed (the declared one when the content has no
+   * recognizable signature, e.g. text).
+   */
   content_type: string;
   created_at: string;
   id: string;
@@ -6220,7 +6211,10 @@ export type Page_FeatureFlag = {
 export type Page_FileResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Media type given at upload. */
+    /**
+     * Media type, read from the content when the upload completed (the declared one when the content has no
+     * recognizable signature, e.g. text).
+     */
     content_type: string;
     created_at: string;
     id: string;
@@ -7609,12 +7603,12 @@ export type Page_UploadPartResponse = {
   data: {
     /** Number of the part, from 1. */
     number: number;
-    /** When it was received. */
-    received_at: string;
-    /** SHA-256 of the part, as 64 hex digits. */
-    sha256: string;
-    /** Size in bytes. */
+    /** The part has arrived (with the right size). Sending it again replaces it. */
+    received: boolean;
+    /** Exact size of the part in bytes. */
     size: number;
+    /** Where to send the part; a fresh address each time you ask. */
+    target: UploadTarget;
   }[];
   pagination: Pagination;
 };
@@ -8095,6 +8089,16 @@ export type ReauthResponse = {
    * `null` with `email_link`: the token is in the mail.
    */
   reauth_token?: string | null;
+};
+
+/** A part received by this server. */
+export type ReceivedPartResponse = {
+  /** Number of the part, from 1. */
+  number: number;
+  /** SHA-256 of the part, as 64 hex digits. */
+  sha256: string;
+  /** Size in bytes. */
+  size: number;
 };
 
 /** A request a data subject made on another channel (letter, paper form, phone), recorded by staff. */
@@ -8953,32 +8957,21 @@ export type StartTotpRequest = {
   reauth_token?: string | null;
 };
 
-/** A file to upload straight to storage. */
+/** A file to upload. */
 export type StartUploadRequest = {
-  /** Media type of the file; the upload link only accepts this `Content-Type`. */
+  /**
+   * Media type of the file. The server reads the real type from the content when you complete the upload: it
+   * must be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.
+   */
   content_type: string;
-  /** File name, 1 to 255 characters, without `/` or `\`. */
-  name: string;
-  /** SHA-256 of the content, as 64 hex digits; checked when you complete the upload. */
-  sha256: string;
-  /** Exact size in bytes; the link only accepts this size. */
-  size: number;
-};
-
-/** A file to upload in parts. */
-export type StartUploadSessionRequest = {
-  /** Media type of the file. */
-  content_type: string;
-  /** File name, 1 to 255 characters, without `/` or `\`. */
+  /** File name, 1 to 255 characters, without `/` or `\`. Given back on download. */
   name: string;
   /**
-   * Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
-   * when the file would have over 10000 parts).
+   * SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3
+   * refuses other content outright).
    */
-  part_size?: number | null;
-  /** SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session. */
   sha256?: string | null;
-  /** Exact size of the whole file in bytes. */
+  /** Exact size of the file in bytes. */
   size: number;
 };
 
@@ -9740,72 +9733,76 @@ export type UpdateUserRequest = {
   name?: string | null;
 };
 
-/**
- * Where and how to send a file straight to storage: send it with exactly this method, URL and
- * headers before `expires_at`, then complete the upload with its `id`.
- */
-export type UploadLink = {
-  /** The URL stops working at this time. */
-  expires_at: string;
-  /** Headers to send with the file, exactly as given (the signature covers them). */
-  headers: {
-    [key: string]: string;
-  };
-  /** Id of the upload; also the id of the record it becomes. */
-  id: string;
-  /** HTTP method to send the file with. */
-  method: string;
-  /** Signed URL of the storage to send the file to (not this server). */
-  url: string;
-};
-
-/** A part received. */
+/** One part of an upload and where to send it. */
 export type UploadPartResponse = {
   /** Number of the part, from 1. */
   number: number;
-  /** When it was received. */
-  received_at: string;
-  /** SHA-256 of the part, as 64 hex digits. */
-  sha256: string;
-  /** Size in bytes. */
+  /** The part has arrived (with the right size). Sending it again replaces it. */
+  received: boolean;
+  /** Exact size of the part in bytes. */
   size: number;
+  /** Where to send the part; a fresh address each time you ask. */
+  target: UploadTarget;
 };
 
-/** An upload session: where an upload in parts stands. */
-export type UploadSessionResponse = {
-  /** Media type of the file it becomes. */
+/** An upload: a file on its way in. */
+export type UploadResponse = {
+  /** Media type declared at the start. */
   content_type: string;
   created_at: string;
   /**
-   * `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-   * parts and complete again) or `files.upload_session_failed`.
+   * `code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+   * `files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+   * storage kept failing).
    */
   error?: string | null;
-  /** The session and its parts are removed if no part arrives before this time (every part moves it later). */
+  /**
+   * `pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+   * which it ends. `completed` / `failed`: when it ended.
+   */
   expires_at: string;
-  /** The file the session became once completed. */
-  file_id?: string | null;
-  /** Id of the session. */
+  file?: FileResponse | null;
+  /** Id of the upload; also the id of the file it becomes. */
   id: string;
   /** Name of the file it becomes. */
   name: string;
-  /** Number of parts, numbered from 1. */
+  /**
+   * Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+   * `GET /api/v1/files/uploads/{id}/parts`.
+   */
   part_count: number;
-  /** Size of each part in bytes; the last part holds the rest. */
+  /** Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1. */
   part_size: number;
-  /** Bytes received so far. */
-  received_bytes: number;
-  /** Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`. */
-  received_parts: number;
-  /** SHA-256 of the whole file declared at the start, if any. */
+  /** SHA-256 declared at the start, if any. */
   sha256?: string | null;
-  /** Size of the whole file in bytes. */
+  /** Size of the file in bytes. */
   size: number;
   /**
-   * `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-   * `file_id`) or `failed` (completing failed for good; start a new session).
+   * `pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+   * `failed` (see `error`; its content was removed).
    */
   status: string;
+  target?: UploadTarget | null;
+};
+
+/**
+ * Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before
+ * `expires_at`. The same whether files are kept on disk or on S3-compatible storage.
+ */
+export type UploadTarget = {
+  /** The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`. */
+  expires_at: string;
+  /** Headers to send with the bytes, exactly as given (a signature may cover them). */
+  headers: {
+    [key: string]: string;
+  };
+  /** HTTP method to send the bytes with. */
+  method: string;
+  /**
+   * URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it
+   * starts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.
+   */
+  url: string;
 };
 
 /** A flag the interface keeps for the signed-in user, e.g. a dismissed hint. */
@@ -12526,22 +12523,6 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Upload a file. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { name: string }; };
-      requestBody: Blob;
-      responses: {
-        201: Data_FileResponse;
-        400: Problem;
-        401: Problem;
-        403: Problem;
-        413: Problem;
-        415: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
   };
   "/api/v1/files/quarantine": {
     /** List the quarantined files. */
@@ -12587,13 +12568,13 @@ export interface paths {
       };
     };
   };
-  "/api/v1/files/upload-sessions": {
-    /** Start an upload in parts. */
+  "/api/v1/files/uploads": {
+    /** Start an upload. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: StartUploadSessionRequest;
+      requestBody: StartUploadRequest;
       responses: {
-        201: Data_UploadSessionResponse;
+        201: Data_UploadResponse;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -12602,12 +12583,12 @@ export interface paths {
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}": {
-    /** Get an upload session: how much has arrived. */
+  "/api/v1/files/uploads/{id}": {
+    /** Get an upload. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
-        200: Data_UploadSessionResponse;
+        200: Data_UploadResponse;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -12615,7 +12596,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Cancel an upload session. */
+    /** Cancel an upload. */
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
@@ -12629,23 +12610,26 @@ export interface paths {
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}/complete": {
-    /** Complete an upload session: put the parts together into the file. */
+  "/api/v1/files/uploads/{id}/complete": {
+    /** Complete an upload: check it and create the file. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       responses: {
-        202: Data_UploadSessionResponse;
+        200: Data_UploadResponse;
+        202: Data_UploadResponse;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
+        415: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}/parts": {
-    /** List the parts received by an upload session. */
+  "/api/v1/files/uploads/{id}/parts": {
+    /** List where to send each part of an upload. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
@@ -12653,58 +12637,24 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}/parts/{number}": {
-    /** Send one part of an upload session. */
+  "/api/v1/files/uploads/{id}/parts/{number}": {
+    /** Send one part of an upload to this server. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; number: number }; query: { sha256: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string; number: number }; query: { token: string }; };
       requestBody: Blob;
       responses: {
-        200: Data_UploadPartResponse;
+        200: Data_ReceivedPartResponse;
         400: Problem;
-        401: Problem;
         403: Problem;
-        404: Problem;
         409: Problem;
         413: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/files/uploads": {
-    /** Start an upload straight to storage. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: StartUploadRequest;
-      responses: {
-        201: Data_UploadLink;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/files/uploads/{id}/complete": {
-    /** Complete an upload straight to storage. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      responses: {
-        200: Data_FileResponse;
-        201: Data_FileResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

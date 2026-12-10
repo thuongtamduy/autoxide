@@ -30,8 +30,8 @@ async fn hoat_dong_ban_ghi_va_hop_viec() {
         ok(app, "GET", "/api/v1/antispam/token?scope=trial:contact", ANONYMOUS, None).await;
 
         // File nhỏ tải lên bằng tool, xoá bằng REST.
-        let body = json!({"name": "hello.txt", "content_type": "text/plain", "content_base64": "aGVsbG8="});
-        let file = call_tool(app, admin, "files.upload_file", body).await;
+        let file =
+            super::kit::upload_by_tool(app, admin, "hello.txt", "text/plain", b"hello").await;
         let file = file["id"].as_str().unwrap_or_else(|| panic!("{file}")).to_owned();
         ok(app, "DELETE", &format!("/api/v1/files/{file}"), admin, None).await;
 

@@ -148,9 +148,21 @@ for i in $(seq 1 120); do
 done
 BOB="$(post /api/v1/auth/users '{"email":"bob@example.com","name":"Bob"}' | json '["data"]["id"]')"
 head -c 16384 /dev/urandom >file.bin
-head -c 4096 /dev/urandom >small.bin
-FILE="$(curl -sf "$BASE/api/v1/files?name=seed.bin" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(new_key)" \
-  -H 'content-type: application/octet-stream' --data-binary @file.bin | json '["data"]["id"]')"
+# Tải file lên qua đường chung: bắt đầu lượt, PUT nội dung tới đích được cấp (link tương đối về chính máy chủ khi lưu
+# trên ổ đĩa), hoàn tất. In id của file.
+upload_file() {
+  local started url id
+  started="$(post /api/v1/files/uploads "{\"name\":\"$1\",\"content_type\":\"application/octet-stream\",\"size\":$(stat -c %s "$2")}")"
+  id="$(echo "$started" | json '["data"]["id"]')"
+  url="$(echo "$started" | json '["data"]["target"]["url"]')"
+  case "$url" in /*) url="$BASE$url" ;; esac
+  curl -sf -X PUT "$url" --data-binary @"$2" >/dev/null
+  curl -sf -X POST "$BASE/api/v1/files/uploads/$id/complete" -H "authorization: Bearer $TOKEN" \
+    -H "idempotency-key: $(new_key)" >/dev/null
+  echo "$id"
+}
+FILE="$(upload_file seed.bin file.bin)"
+UPLOAD_BODY='{"name":"load.bin","content_type":"application/octet-stream","size":4096}'
 sleep 2 # để bộ phát event ghi audit log
 
 AUTH="authorization: Bearer $TOKEN"
@@ -276,7 +288,7 @@ soak() {
   oha --no-tui -z "$duration" -c 8 --output-format json -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp" >soak-mcp.json & pids+=($!)
   oha --no-tui -z "$duration" -c 8 --output-format json -H "$AUTH" "$BASE/api/v1/files/$FILE/content" >soak-download.json & pids+=($!)
   oha --no-tui -z "$duration" -c 8 -q 200 --output-format json -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$BOB" >soak-write.json & pids+=($!)
-  python3 "$REPO/scripts/load-write.py" -z "$duration" -c 4 -q 20 -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=soak.bin" >soak-upload.json & pids+=($!)
+  python3 "$REPO/scripts/load-write.py" -z "$duration" -c 4 -q 20 -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads" >soak-upload.json & pids+=($!)
   echo "seconds,rss_mib,open_fds,db_connections" >"$samples"
   local start=$SECONDS
   while kill -0 "${pids[0]}" 2>/dev/null; do
@@ -338,7 +350,7 @@ if [ "${LOADTEST_ONLY:-}" = hot ]; then
   run "login"          8 -q 20 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
   run "read (auth/me)" "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/auth/me"
   run "list (page of 50)" "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50"
-  run "create (file, 4 KiB)" "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
+  run "start upload (4 KiB)" "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
   run "mcp tools/call" "$CONNECTIONS" -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
   curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
   exit 0
@@ -378,7 +390,7 @@ run "GET /files/{id}/content (16 KiB)"    "$CONNECTIONS" -H "$AUTH" "$BASE/api/v
 run "MCP tools/call auth.whoami"          "$CONNECTIONS" -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
 run "PATCH /auth/users/{id} (ghi + event)" "$CONNECTIONS" -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$BOB"
 run "POST /organizations/units (Idempotency-Key, ghi + event)" "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/json -d "$UNIT_BODY" "$BASE/api/v1/organizations/units"
-run "POST /files (4 KiB, ghi)"            "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
+run "POST /files/uploads (4 KiB, ghi)"    "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
 run "POST /auth/login (Argon2id)"         16 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
 
 

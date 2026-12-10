@@ -41,6 +41,7 @@
     UNIQUE index (auto) (id)
     index files_file_owner_idx (tenant_id, owner_id, id)
     index files_file_scan_idx (tenant_id, scan_status, id)
+    index files_file_scan_sweep_idx (scan_status, scan_id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
 + table files_jobs
     column tenant_id uuid_text NOT NULL
@@ -65,14 +66,14 @@
 + table files_upload_parts
     column tenant_id uuid_text NOT NULL
     column id uuid_text NOT NULL
-    column session_id uuid_text NOT NULL
+    column upload_id uuid_text NOT NULL
     column number integer NOT NULL
     column size integer NOT NULL
     column sha256 varchar(64) NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (tenant_id, id)
-    UNIQUE index files_upload_parts_number_idx (tenant_id, session_id, number)
-+ table files_upload_sessions
+    UNIQUE index files_upload_parts_number_idx (tenant_id, upload_id, number)
++ table files_uploads
     column tenant_id uuid_text NOT NULL
     column id uuid_text NOT NULL
     column owner_id uuid_text NOT NULL
@@ -82,30 +83,15 @@
     column part_size integer NOT NULL
     column part_count integer NOT NULL
     column sha256 varchar(64) NULL
+    column target varchar(16) NOT NULL
+    column storage_key varchar(512) NULL
+    column multipart_id varchar(1024) NULL
     column status varchar(16) NOT NULL
     column file_id uuid_text NULL
     column error varchar(64) NULL
-    column mismatches integer NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     column expires_at timestamp_with_timezone_text NOT NULL
     column completed_at timestamp_with_timezone_text NULL
     UNIQUE index (auto) (tenant_id, id)
-    index files_upload_sessions_owner_idx (tenant_id, owner_id, id)
-    index files_upload_sessions_sweep_idx (status, expires_at, id)
-+ table files_uploads
-    column tenant_id uuid_text NOT NULL
-    column id uuid_text NOT NULL
-    column org_id uuid_text NULL
-    column owner_id uuid_text NOT NULL
-    column storage_key varchar(512) NOT NULL
-    column name varchar(255) NOT NULL
-    column content_type varchar(255) NOT NULL
-    column size integer NOT NULL
-    column sha256 varchar(64) NOT NULL
-    column details text NOT NULL
-    column status varchar(16) NOT NULL
-    column created_at timestamp_with_timezone_text NOT NULL
-    column expires_at timestamp_with_timezone_text NOT NULL
-    column completed_at timestamp_with_timezone_text NULL
-    UNIQUE index (auto) (tenant_id, id)
-    index files_uploads_sweep_idx (status, expires_at)
+    index files_uploads_owner_idx (tenant_id, owner_id, id)
+    index files_uploads_sweep_idx (status, expires_at, id)
