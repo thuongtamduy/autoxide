@@ -2334,11 +2334,13 @@ type FeedbackResponse {
 }
 
 """
-An uploaded file. The content is at `GET /api/v1/files/{id}/content`.
+An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+`POST /api/v1/files/uploads`.
 """
 type FileResponse {
 	"""
-	Media type given at upload.
+	Media type, read from the content when the upload completed (the declared one when the content has no
+	recognizable signature, e.g. text).
 	"""
 	content_type: String
 	created_at: String
@@ -3520,6 +3522,11 @@ type ModuleEvent {
 	the event is not streamed.
 	"""
 	stream_permission: String
+	"""
+	The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+	that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+	"""
+	stream_recipient: Boolean
 }
 
 """
@@ -5645,15 +5652,16 @@ type Mutation {
 		idempotency_key: String,		input: UpdateUserRequestInput!
 	): UserResponse
 	"""
-	Cancel an upload session.
+	Cancel an upload.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. What was sent is removed and the
+	quota it held is given back.
 	
-	REST: `DELETE /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	REST: `DELETE /api/v1/files/uploads/{id}`. Permission: `files.upload` or `files.manage`.
 	"""
-	files_cancel_upload_session(
+	files_cancel_upload(
 		"""
-		Id of the upload session.
+		Id of the upload.
 		"""
 		id: ID!,
 		"""
@@ -5662,16 +5670,18 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Complete an upload straight to storage.
+	Complete an upload: check it and create the file.
 	
-	Requires `files.upload` (your own uploads; `files.manage` for anyone's). The server reads the
-	file back and checks its size and SHA-256 against what you declared; a file that does not match
-	is removed (`422 files.upload_mismatch`) — send the right file to the same link and complete
-	again. Calling it again after it succeeded returns the same file with `200`.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. Everything must have arrived. The
+	server reads the content back: its size and SHA-256 (if declared) must match, and its real type (read from the
+	bytes) must be allowed and in the same group as the declared one — the file keeps the real type. A one-part
+	upload is done in this call: `200` with `status` `completed` and the `file` (created like any file: event, virus
+	scan, quota). A larger one is put together in the background: `202` with `status` `completing`; poll
+	`GET /api/v1/files/uploads/{id}`. Calling it again answers the same way, without doing it twice.
 	
 	REST: `POST /api/v1/files/uploads/{id}/complete`. Permission: `files.upload` or `files.manage`.
 	"""
-	files_complete_file_upload(
+	files_complete_upload(
 		"""
 		Id of the upload.
 		"""
@@ -5680,30 +5690,7 @@ type Mutation {
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!
-	): FileResponse
-	"""
-	Complete an upload session: put the parts together into the file.
-	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
-	server puts the parts together in the background (a large file takes a while): the answer is `202` with the
-	session in `status` `completing`, and `Location` points to it. Follow it with
-	`GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
-	`POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
-	`files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
-	complete again) or `failed`. Calling it again answers the same way, without starting it twice.
-	
-	REST: `POST /api/v1/files/upload-sessions/{id}/complete`. Permission: `files.upload` or `files.manage`.
-	"""
-	files_complete_upload_session(
-		"""
-		Id of the upload session.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!
-	): UploadSessionResponse
+	): UploadResponse
 	"""
 	Move a file to the trash.
 	
@@ -5787,41 +5774,23 @@ type Mutation {
 		idempotency_key: String!
 	): FileResponse
 	"""
-	Start an upload straight to storage.
+	Start an upload.
 	
-	Requires `files.upload`. For large files when files are stored on S3: the answer is a signed
-	link; send the file there (not to this server) with the given method and headers before
-	`expires_at`, then call `POST /api/v1/files/uploads/{id}/complete`. The link only accepts the
-	declared size and type. When files are stored on the server's disk the answer is `409
-	files.direct_upload_unavailable`: upload through `POST /api/v1/files`. Retry safely with an
-	`Idempotency-Key` header.
+	Requires `files.upload`. The only way to upload a file, whether files are kept on disk or on S3-compatible
+	storage (S3, R2…): give the name, type, exact size (and SHA-256 if you have it); the answer says where to send
+	the bytes. A file of up to `part_size` bytes goes in one request to `target`; a larger one in `part_count` parts,
+	each to its own address from `GET /api/v1/files/uploads/{id}/parts`. Then call
+	`POST /api/v1/files/uploads/{id}/complete`. From now on the upload holds its size in the tenant's storage quota,
+	until it completes, is cancelled, expires or fails. Retry safely with an `Idempotency-Key` header.
 	
 	REST: `POST /api/v1/files/uploads`. Permission: `files.upload`.
 	"""
-	files_start_file_upload(
+	files_start_upload(
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!,		input: StartUploadRequestInput!
-	): UploadLink
-	"""
-	Start an upload in parts.
-	
-	Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
-	send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
-	you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
-	`POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
-	storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
-	`Idempotency-Key` header.
-	
-	REST: `POST /api/v1/files/upload-sessions`. Permission: `files.upload`.
-	"""
-	files_start_upload_session(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: StartUploadSessionRequestInput!
-	): UploadSessionResponse
+	): UploadResponse
 	"""
 	Add a domain to this tenant.
 	
@@ -11181,19 +11150,19 @@ type Query {
 		id: ID!
 	): FileResponse
 	"""
-	Get an upload session: how much has arrived.
+	Get an upload.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare
-	`received_parts` with `part_count`, and list the parts to see which numbers are missing.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. After `complete` answered `202`,
+	poll this until `status` is `completed` (the file is `file`) or `failed` (see `error`).
 	
-	REST: `GET /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	REST: `GET /api/v1/files/uploads/{id}`. Permission: `files.upload` or `files.manage`.
 	"""
-	files_get_upload_session(
+	files_get_upload(
 		"""
-		Id of the upload session.
+		Id of the upload.
 		"""
 		id: ID!
-	): UploadSessionResponse
+	): UploadResponse
 	"""
 	List your files.
 	
@@ -11277,15 +11246,18 @@ type Query {
 		count: Boolean
 	): TrashedFileResponseConnection
 	"""
-	List the parts received by an upload session.
+	List where to send each part of an upload.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. One page of the parts by number
+	(ascending unless `order=desc`), each with a fresh address and whether it has arrived: use it to send a large
+	file in parts (in any order, several at once if you like), to resume after a cut, and to get new addresses when
+	old ones expire. Works for a one-part upload too.
 	
-	REST: `GET /api/v1/files/upload-sessions/{id}/parts`. Permission: `files.upload` or `files.manage`.
+	REST: `GET /api/v1/files/uploads/{id}/parts`. Permission: `files.upload` or `files.manage`.
 	"""
 	files_list_upload_parts(
 		"""
-		Id of the upload session.
+		Id of the upload.
 		"""
 		id: ID!,
 		"""
@@ -13622,6 +13594,24 @@ type ReauthResponse {
 }
 
 """
+A part received by this server.
+"""
+type ReceivedPartResponse {
+	"""
+	Number of the part, from 1.
+	"""
+	number: Int64
+	"""
+	SHA-256 of the part, as 64 hex digits.
+	"""
+	sha256: String
+	"""
+	Size in bytes.
+	"""
+	size: Int64
+}
+
+"""
 A request a data subject made on another channel (letter, paper form, phone), recorded by staff.
 """
 input RecordRequestBodyInput {
@@ -14995,50 +14985,25 @@ input StartTotpRequestInput {
 }
 
 """
-A file to upload straight to storage.
+A file to upload.
 """
 input StartUploadRequestInput {
 	"""
-	Media type of the file; the upload link only accepts this `Content-Type`.
+	Media type of the file. The server reads the real type from the content when you complete the upload: it
+	must be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.
 	"""
 	content_type: String!
 	"""
-	File name, 1 to 255 characters, without `/` or `\`.
+	File name, 1 to 255 characters, without `/` or `\`. Given back on download.
 	"""
 	name: String!
 	"""
-	SHA-256 of the content, as 64 hex digits; checked when you complete the upload.
-	"""
-	sha256: String!
-	"""
-	Exact size in bytes; the link only accepts this size.
-	"""
-	size: Int64!
-}
-
-"""
-A file to upload in parts.
-"""
-input StartUploadSessionRequestInput {
-	"""
-	Media type of the file.
-	"""
-	content_type: String!
-	"""
-	File name, 1 to 255 characters, without `/` or `\`.
-	"""
-	name: String!
-	"""
-	Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
-	when the file would have over 10000 parts).
-	"""
-	part_size: Int64
-	"""
-	SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+	SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3
+	refuses other content outright).
 	"""
 	sha256: String
 	"""
-	Exact size of the whole file in bytes.
+	Exact size of the file in bytes.
 	"""
 	size: Int64!
 }
@@ -16433,34 +16398,7 @@ input UpdateUserRequestInput {
 }
 
 """
-Where and how to send a file straight to storage: send it with exactly this method, URL and
-headers before `expires_at`, then complete the upload with its `id`.
-"""
-type UploadLink {
-	"""
-	The URL stops working at this time.
-	"""
-	expires_at: String
-	"""
-	Headers to send with the file, exactly as given (the signature covers them).
-	"""
-	headers: JSON
-	"""
-	Id of the upload; also the id of the record it becomes.
-	"""
-	id: ID
-	"""
-	HTTP method to send the file with.
-	"""
-	method: String
-	"""
-	Signed URL of the storage to send the file to (not this server).
-	"""
-	url: String
-}
-
-"""
-A part received.
+One part of an upload and where to send it.
 """
 type UploadPartResponse {
 	"""
@@ -16468,17 +16406,17 @@ type UploadPartResponse {
 	"""
 	number: Int64
 	"""
-	When it was received.
+	The part has arrived (with the right size). Sending it again replaces it.
 	"""
-	received_at: String
+	received: Boolean
 	"""
-	SHA-256 of the part, as 64 hex digits.
-	"""
-	sha256: String
-	"""
-	Size in bytes.
+	Exact size of the part in bytes.
 	"""
 	size: Int64
+	"""
+	Where to send the part; a fresh address each time you ask.
+	"""
+	target: UploadTarget
 }
 
 """
@@ -16506,29 +16444,28 @@ type UploadPartResponseEdge {
 }
 
 """
-An upload session: where an upload in parts stands.
+An upload: a file on its way in.
 """
-type UploadSessionResponse {
+type UploadResponse {
 	"""
-	Media type of the file it becomes.
+	Media type declared at the start.
 	"""
 	content_type: String
 	created_at: String
 	"""
-	`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-	parts and complete again) or `files.upload_session_failed`.
+	`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+	`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+	storage kept failing).
 	"""
 	error: String
 	"""
-	The session and its parts are removed if no part arrives before this time (every part moves it later).
+	`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+	which it ends. `completed` / `failed`: when it ended.
 	"""
 	expires_at: String
+	file: FileResponse
 	"""
-	The file the session became once completed.
-	"""
-	file_id: ID
-	"""
-	Id of the session.
+	Id of the upload; also the id of the file it becomes.
 	"""
 	id: ID
 	"""
@@ -16536,34 +16473,52 @@ type UploadSessionResponse {
 	"""
 	name: String
 	"""
-	Number of parts, numbered from 1.
+	Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+	`GET /api/v1/files/uploads/{id}/parts`.
 	"""
 	part_count: Int64
 	"""
-	Size of each part in bytes; the last part holds the rest.
+	Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.
 	"""
 	part_size: Int64
 	"""
-	Bytes received so far.
-	"""
-	received_bytes: Int64
-	"""
-	Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
-	"""
-	received_parts: Int64
-	"""
-	SHA-256 of the whole file declared at the start, if any.
+	SHA-256 declared at the start, if any.
 	"""
 	sha256: String
 	"""
-	Size of the whole file in bytes.
+	Size of the file in bytes.
 	"""
 	size: Int64
 	"""
-	`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-	`file_id`) or `failed` (completing failed for good; start a new session).
+	`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+	`failed` (see `error`; its content was removed).
 	"""
 	status: String
+	target: UploadTarget
+}
+
+"""
+Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before
+`expires_at`. The same whether files are kept on disk or on S3-compatible storage.
+"""
+type UploadTarget {
+	"""
+	The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.
+	"""
+	expires_at: String
+	"""
+	Headers to send with the bytes, exactly as given (a signature may cover them).
+	"""
+	headers: JSON
+	"""
+	HTTP method to send the bytes with.
+	"""
+	method: String
+	"""
+	URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it
+	starts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.
+	"""
+	url: String
 }
 
 """

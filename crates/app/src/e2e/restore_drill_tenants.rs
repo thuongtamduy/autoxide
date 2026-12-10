@@ -75,16 +75,11 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
 
         // 1. Dữ liệu thật qua REST: mỗi khách một file.
         let upload = async |token: &str, text: &'static str| {
-            let answer = app
-                .post("/api/v1/files?name=hello.txt")
-                .token(token)
-                .header("content-type", "text/plain")
-                .bytes(text)
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(answer.status_code(), 201, "{}", answer.json());
-            answer.json()["data"]["id"].as_str().unwrap().to_owned()
+            let (status, answer) =
+                super::file_upload::upload(&app, token, "hello.txt", "text/plain", text.as_bytes())
+                    .await;
+            assert_eq!(status, 200, "{answer}");
+            answer["data"]["id"].as_str().unwrap().to_owned()
         };
         let file_a = upload("token-a", "the data of tenant a").await;
         let file_b = upload("token-b", "the data of tenant b").await;

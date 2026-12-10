@@ -426,6 +426,9 @@ impl Modules {
                     .iter()
                     .filter(|event| event.scope() == Some(crate::event::EventScope::Unit))
                     .map(crate::event::EventInfo::name),
+            )
+            .with_recipient_events(
+                self.events.for_recipient().into_iter().map(|(_, event)| event.name()),
             ))
     }
 

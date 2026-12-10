@@ -291,6 +291,10 @@ pub(crate) struct ModuleEvent {
     /// (e.g. the end user and the assigned agent of a conversation).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stream_audience: bool,
+    /// The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+    /// that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stream_recipient: bool,
     /// The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
     /// and the event is never streamed. Absent when the payload holds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

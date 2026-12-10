@@ -316,19 +316,43 @@ impl Api {
         )
     }
 
-    /// Tải `content` lên module `files` (thân là nội dung thô, không phải multipart). Trả ID.
+    /// Tải `content` lên module `files`. Trả ID. Bản này: một đường chung — bắt đầu lượt, PUT nội dung tới đích được
+    /// cấp (link về chính máy chủ khi lưu trên ổ đĩa, không cần đăng nhập), hoàn tất. Bản cũ chưa có đường đó (bắt đầu
+    /// lượt trả 4xx) thì nhận nội dung thô ở `POST /api/v1/files?name=`.
     async fn upload_file(&self, token: &str, name: &str, content: &[u8]) -> String {
-        let created = self
+        let start = json!({"name": name, "content_type": "application/octet-stream", "size": content.len()});
+        let started = self.post("/api/v1/files/uploads", Some(token), start).await;
+        if started.status != 201 {
+            let created = self
+                .call(
+                    "POST",
+                    &format!("/api/v1/files?name={name}"),
+                    Some(token),
+                    &[],
+                    Some(Body::Bytes("application/octet-stream", content.to_vec())),
+                )
+                .await;
+            assert_eq!(created.status, 201, "upload {name}: {}", created.body);
+            return created.body["data"]["id"].as_str().unwrap().to_owned();
+        }
+        let id = started.body["data"]["id"].as_str().unwrap().to_owned();
+        let url = started.body["data"]["target"]["url"].as_str().unwrap();
+        let path = url.strip_prefix(&self.base).unwrap_or(url).to_owned();
+        let sent = self
             .call(
-                "POST",
-                &format!("/api/v1/files?name={name}"),
-                Some(token),
+                "PUT",
+                &path,
+                None,
                 &[],
                 Some(Body::Bytes("application/octet-stream", content.to_vec())),
             )
             .await;
-        assert_eq!(created.status, 201, "upload {name}: {}", created.body);
-        created.body["data"]["id"].as_str().unwrap().to_owned()
+        assert_eq!(sent.status, 200, "send {name}: {}", sent.body);
+        let done = self
+            .call("POST", &format!("/api/v1/files/uploads/{id}/complete"), Some(token), &[], None)
+            .await;
+        assert_eq!(done.status, 200, "complete {name}: {}", done.body);
+        id
     }
 
     /// Nội dung một file (`GET /api/v1/files/{id}/content`): trạng thái và các byte, không đọc thành JSON.

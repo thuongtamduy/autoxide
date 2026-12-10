@@ -47,8 +47,6 @@ pub(crate) mod request;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod settings;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-pub(crate) mod site;
 pub(crate) mod status;
 mod verified_domains;
 

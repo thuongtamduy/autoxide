@@ -1,507 +1,547 @@
-//! Test tải thẳng: trên nơi lưu giả cấp link (cả hai database), trên ổ đĩa (không
-//! cấp link), và trên S3 thật khi `TEST_S3_ENDPOINT` được đặt (gate luôn đặt, dùng moto).
+//! Test của luồng tải lên (cả hai database): đích về máy chủ (ổ đĩa) và đích trên nơi lưu (S3 giả trong bộ nhớ) cho
+//! cùng một client; một phần và nhiều phần; kiểm cỡ, SHA-256, loại thật; token; huỷ, quyền, hạn mức.
 
-use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::ErrorKind;
+use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
-use sha2::{Digest, Sha256};
+use bytes::Bytes;
+use futures_util::{StreamExt as _, TryStreamExt as _};
+use serde_json::json;
+use sha2::Digest as _;
+use uuid::Uuid;
 
 use super::*;
-use crate::testing::{no_limits, service, service_on};
+use crate::config::Limits;
+use crate::service::FileService;
+use crate::testing::{link_raw, no_limits, send_parts, service, service_on};
 
 fn uploader() -> Principal {
     Principal::new(Uuid::now_v7(), ["files.upload".to_owned()])
 }
 
-fn sha(content: &[u8]) -> String {
-    autoxide_kernel::unstable::upload::hex(&Sha256::digest(content))
-}
-
-fn request(name: &str, content: &[u8]) -> StartUpload {
+fn start(name: &str, content_type: &str, content: &[u8], sha256: Option<String>) -> StartUpload {
     StartUpload {
         name: name.to_owned(),
-        content_type: "text/plain".to_owned(),
+        content_type: content_type.to_owned(),
         size: content.len() as u64,
-        sha256: sha(content),
+        sha256,
     }
 }
 
-/// Service trên nơi lưu giả cấp link.
-async fn presigning(test: &TestDatabase) -> (Arc<FileService>, Arc<MemoryStorage>, Database) {
-    let storage = Arc::new(MemoryStorage::new());
-    storage.presign(true);
-    let (files, database) = service_on(test, no_limits(), storage.clone()).await;
-    (files, storage, database)
+fn sha(content: &[u8]) -> String {
+    hex(&sha2::Sha256::digest(content))
 }
 
-async fn count(database: &Database, sql: &str) -> i64 {
-    let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(i64,)>().await;
+fn body(content: &[u8]) -> autoxide_kernel::unstable::storage::ByteStream {
+    futures_util::stream::iter([Ok(Bytes::from(content.to_vec()))]).boxed()
+}
+
+async fn read(files: &FileService, tenant: &TenantContext, key: &str) -> Option<Vec<u8>> {
+    let stored = files.store(tenant).get(key).await.unwrap()?;
+    let chunks: Vec<Bytes> = stored.content.try_collect().await.unwrap();
+    Some(chunks.concat())
+}
+
+async fn rows(database: &Database, table: &str) -> i64 {
+    let sql = format!("SELECT COUNT(*) FROM {table}");
+    let rows = autoxide_testkit::all_tenants(database).read().sql(&sql).all::<(i64,)>().await;
     rows.unwrap()[0].0
 }
 
+fn first_page() -> PageRequest {
+    PageRequest::first(200, Order::Asc)
+}
+
+/// Service với cỡ phần `part_bytes` (ngưỡng một phần).
+fn with_parts(mut files: Arc<FileService>, part_bytes: u64) -> Arc<FileService> {
+    Arc::get_mut(&mut files).unwrap().uploads.part_bytes = part_bytes;
+    files
+}
+
+/// Ổ đĩa, một phần: đích là link về máy chủ (tương đối, có token); gửi nội dung, hoàn tất ngay trong lệnh; gọi lại
+/// trả cùng file; nội dung ở chỗ cuối; phần tạm xoá sau (job).
 #[tokio::test]
-async fn o_dia_khong_cap_link() {
+async fn mot_phan_qua_may_chu() {
     TestDatabase::run(async |test| {
         let (files, database) = service(test, no_limits()).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-
-        let error = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await;
-        let error = error.unwrap_err();
-        assert_eq!(
-            (error.kind(), error.code()),
-            (ErrorKind::Conflict, "files.direct_upload_unavailable")
-        );
-        assert!(error.message().contains("POST /api/v1/files"), "{}", error.message());
-
-        // Mọi lỗi của đầu vào báo một lần; thiếu permission báo trước tiên.
-        let bad = StartUpload {
-            name: "a/b".to_owned(),
-            content_type: "pdf".to_owned(),
-            size: 0,
-            sha256: "abc".to_owned(),
-        };
-        let error = files.start_upload(&tenant, &ada, bad.clone()).await.unwrap_err();
-        let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
-        assert_eq!(fields, ["name", "content_type", "size", "sha256"]);
-        let nobody = Principal::new(Uuid::now_v7(), []);
-        let denied = files.start_upload(&tenant, &nobody, bad).await.unwrap_err();
-        assert_eq!(denied.code(), "permission_denied");
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_uploads").await, 0);
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn tai_thang_roi_xac_nhan_tao_ban_ghi() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = uploader();
-
+        let content = b"hello world";
         let started =
-            files.start_upload(&tenant, &ada, request("big.txt", b"hello")).await.unwrap();
-        assert_eq!(started.link.method, "PUT");
-        // Link ghi vào khoá tạm, không vào chỗ cuối `files/<id>` của file.
-        assert!(started.link.url.starts_with("memory://files/"), "{}", started.link.url);
-        assert_ne!(started.link.url, format!("memory://files/{}", started.upload.id));
-        assert!(started.link.headers.contains(&("content-type".into(), "text/plain".into())));
+            files.start_upload(&tenant, &ada, start("a.txt", "text/plain", content, None)).await;
+        let started = started.unwrap();
         let id = started.upload.id;
+        assert_eq!((started.upload.target.as_str(), started.upload.part_count), ("server", 1));
+        let target = started.target.unwrap();
+        assert_eq!(target.method, "PUT");
+        assert!(target.url.starts_with(&format!("/api/v1/files/uploads/{id}/parts/1?token=")));
+        assert_eq!(target.headers, [("content-length".to_owned(), "11".to_owned())]);
 
-        // Chưa PUT: chưa xong.
-        let early = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
-        assert_eq!(early.code(), "files.upload_incomplete");
+        // Chưa gửi: thiếu phần 1.
+        let missing = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(missing.code(), "files.upload_incomplete");
+        let raw = link_raw(&target.url);
+        files.receive_part(&tenant, id, 1, &raw, body(content)).await.unwrap();
+        // Gửi lại thay phần cũ.
+        files.receive_part(&tenant, id, 1, &raw, body(content)).await.unwrap();
+        assert_eq!(rows(&database, "files_upload_parts").await, 1);
 
-        storage.put_presigned(&started.link.url, &b"hello"[..]);
-        let Completed::Created(file) = files.complete_upload(&tenant, &ada, id).await.unwrap()
-        else {
-            panic!("expected a new file")
-        };
-        assert_eq!((file.id, file.size, file.name.as_str()), (id, 5, "big.txt"));
-        assert_eq!(file.sha256, sha(b"hello"));
-        // Bản ghi đọc và tải xuống được như file tải qua máy chủ.
-        let download = files.download(&tenant, &ada, id, |_| false).await.unwrap().unwrap();
-        assert_eq!(download.file, file);
-
-        // Gọi lại: cùng bản ghi (agent hay retry).
-        let Completed::Existing(again) = files.complete_upload(&tenant, &ada, id).await.unwrap()
-        else {
-            panic!("expected the same file")
-        };
-        assert_eq!(again, file);
-        // Người khác không thấy lượt của ada.
-        let theirs = files.complete_upload(&tenant, &uploader(), id).await.unwrap_err();
-        assert_eq!(theirs.code(), "files.upload_not_found");
-        let events = "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_uploaded'";
-        assert_eq!(count(&database, events).await, 1);
+        let done = files.complete_upload(&tenant, &ada, id).await.unwrap();
+        assert_eq!(done.upload.status, "completed");
+        let file = done.file.unwrap();
+        assert_eq!((file.id, file.size, file.content_type.as_str()), (id, 11, "text/plain"));
+        assert_eq!(file.sha256, sha(content));
+        assert_eq!(read(&files, &tenant, &file.storage_key()).await.unwrap(), content);
+        // Nội dung tạm xoá ngay khi xong (job xoá chỉ là dự phòng).
+        let temp = files.store(&tenant).keys_with_prefix(&crate::entity::parts_prefix(id)).await;
+        assert!(temp.unwrap().is_empty());
+        // Gọi lại: cùng file, không làm lại.
+        let again = files.complete_upload(&tenant, &ada, id).await.unwrap();
+        assert_eq!(again.file.unwrap(), file);
+        // Lượt đã xong không nhận nội dung nữa (link còn hạn).
+        let closed = files.receive_part(&tenant, id, 1, &raw, body(content)).await.unwrap_err();
+        assert_eq!(closed.code(), "files.upload_completed");
+        assert_eq!(rows(&database, "files_upload_parts").await, 0);
     })
     .await
     .unwrap();
 }
 
-/// File sai cỡ hay sai hash: bị xoá, lượt vẫn còn — PUT lại đúng file rồi xác nhận được.
+/// Ổ đĩa, nhiều phần: đích từng phần, gửi lộn thứ tự; hoàn tất trả `completing`, job ghép đúng thứ tự.
 #[tokio::test]
-async fn sai_co_hay_hash_bi_xoa() {
+async fn nhieu_phan_qua_may_chu() {
     TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
+        let (files, database) = service(test, no_limits()).await;
+        let files = with_parts(files, 4);
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
-        let (id, url) = (started.upload.id, started.link.url.clone());
+        let content = b"0123456789";
+        let input = start("a.bin", "application/octet-stream", content, Some(sha(content)));
+        let started = files.start_upload(&tenant, &ada, input).await.unwrap();
+        let id = started.upload.id;
+        assert_eq!((started.upload.part_count, started.upload.part_size), (3, 4));
+        assert!(started.target.is_none());
+        let parts = files.part_targets(&tenant, &ada, id, &first_page()).await.unwrap();
+        let sizes: Vec<(u64, u64, bool)> =
+            parts.data.iter().map(|part| (part.number, part.size, part.received)).collect();
+        assert_eq!(sizes, [(1, 4, false), (2, 4, false), (3, 2, false)]);
+        // Phần 3 rồi phần 1; phần 2 còn thiếu.
+        let raw = |number: usize| link_raw(&parts.data[number - 1].target.url);
+        files.receive_part(&tenant, id, 3, &raw(3), body(b"89")).await.unwrap();
+        files.receive_part(&tenant, id, 1, &raw(1), body(b"0123")).await.unwrap();
+        let missing = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(missing.code(), "files.upload_incomplete");
+        assert!(missing.message().contains("starting with part 2"), "{}", missing.message());
+        files.receive_part(&tenant, id, 2, &raw(2), body(b"4567")).await.unwrap();
+        let received = files.part_targets(&tenant, &ada, id, &first_page()).await.unwrap();
+        assert!(received.data.iter().all(|part| part.received));
 
-        for wrong in [&b"hello!"[..], &b"jello"[..]] {
-            storage.put_presigned(&url, wrong);
-            let error = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
-            assert_eq!(
-                (error.kind(), error.code()),
-                (ErrorKind::Validation, "files.upload_mismatch")
-            );
-            let staging = url.strip_prefix("memory://").unwrap();
-            assert!(storage.bytes(staging).is_none(), "nội dung sai bị xoá");
+        let state = files.complete_upload(&tenant, &ada, id).await.unwrap();
+        assert_eq!(state.upload.status, "completing");
+        assert!(state.file.is_none());
+        // Đang hoàn tất: không nhận phần, không huỷ được.
+        let late = files.receive_part(&tenant, id, 2, &raw(2), body(b"4567")).await.unwrap_err();
+        assert_eq!(late.code(), "files.upload_completing");
+        let cancel = files.cancel_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(cancel.code(), "files.upload_completing");
+        assert!(matches!(files.finish(&tenant, id).await.unwrap(), complete::Finished::Done));
+        // Job chạy lại (máy chủ chết sau khi commit): không làm gì thêm.
+        assert!(matches!(files.finish(&tenant, id).await.unwrap(), complete::Finished::Done));
+        let done = files.upload_state(&tenant, &ada, id).await.unwrap();
+        assert_eq!(done.upload.status, "completed");
+        let file = done.file.unwrap();
+        assert_eq!(read(&files, &tenant, &file.storage_key()).await.unwrap(), content);
+        assert_eq!(rows(&database, "files_file").await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đột biến của link về máy chủ: token sửa một chữ, của phần khác, của lượt khác, của khách khác, hết hạn; thân
+/// thiếu / thừa byte. Không cái nào ghi được.
+#[tokio::test]
+async fn token_va_co_phan_sai_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let files = with_parts(files, 4);
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let content = b"01234567";
+        let id = files
+            .start_upload(&tenant, &ada, start("a.bin", "application/octet-stream", content, None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        let parts = files.part_targets(&tenant, &ada, id, &first_page()).await.unwrap();
+        let one = link_raw(&parts.data[0].target.url);
+        let two = link_raw(&parts.data[1].target.url);
+        let code = async |id: Uuid, number: u64, raw: &str, bytes: &[u8]| {
+            files
+                .receive_part(&tenant, id, number, raw, body(bytes))
+                .await
+                .unwrap_err()
+                .code()
+                .to_owned()
+        };
+        // Sửa một chữ số của chữ ký.
+        let mut forged = one.clone();
+        let last = forged.pop().unwrap();
+        forged.push(if last == '0' { '1' } else { '0' });
+        assert_eq!(code(id, 1, &forged, b"0123").await, "files.upload_link_invalid");
+        // Kéo dài hạn mà giữ chữ ký.
+        let (expires, mac) = one.split_once('-').unwrap();
+        let later = format!("{}-{mac}", expires.parse::<i64>().unwrap() + 3600);
+        assert_eq!(code(id, 1, &later, b"0123").await, "files.upload_link_invalid");
+        // Token của phần 2 dùng cho phần 1; lượt khác; số phần ngoài khoảng; rác.
+        assert_eq!(code(id, 1, &two, b"0123").await, "files.upload_link_invalid");
+        assert_eq!(code(Uuid::now_v7(), 1, &one, b"0123").await, "files.upload_link_invalid");
+        assert_eq!(code(id, 9, &one, b"0123").await, "files.upload_link_invalid");
+        assert_eq!(code(id, 1, "x", b"0123").await, "files.upload_link_invalid");
+        // Khách khác (cùng database): khoá ký riêng của khách — token của khách mặc định không mở được.
+        let other = other_tenant(&database);
+        let foreign = files.receive_part(&other, id, 1, &one, body(b"0123")).await.unwrap_err();
+        assert_eq!(foreign.code(), "files.upload_link_invalid");
+        // Khoá ký riêng từng khách: cùng lượt (cùng id) chép sang khách khác, token của khách mặc định vẫn không mở được.
+        let mut copy = files.visible_upload(&tenant, &ada, id).await.unwrap();
+        copy.tenant_id = autoxide_kernel::db::TenantKey::new(other.id());
+        let transaction = other.db().begin_write().await.unwrap();
+        transaction.insert(copy).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let foreign = files.receive_part(&other, id, 1, &one, body(b"0123")).await.unwrap_err();
+        assert_eq!(foreign.code(), "files.upload_link_invalid");
+        // Thân vượt cỡ: dừng đọc ngay khi vượt (đoạn sau không bao giờ được đọc), không giữ gì.
+        let read_on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = read_on.clone();
+        let endless = futures_util::stream::iter([Ok(Bytes::from_static(b"01234"))])
+            .chain(futures_util::stream::once(async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(Bytes::from_static(b"more"))
+            }))
+            .boxed();
+        let stopped = files.receive_part(&tenant, id, 1, &one, endless).await.unwrap_err();
+        assert_eq!(stopped.code(), "files.part_mismatch");
+        assert!(!read_on.load(std::sync::atomic::Ordering::SeqCst), "read past the part size");
+        // Thân thừa / thiếu byte: không giữ.
+        let long = code(id, 1, &one, b"01234").await;
+        assert_eq!(long, "files.part_mismatch");
+        assert_eq!(code(id, 1, &one, b"012").await, "files.part_mismatch");
+        assert_eq!(rows(&database, "files_upload_parts").await, 0);
+        let leftovers = files.store(&tenant).keys_with_prefix("files-parts/").await.unwrap();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        // Link đúng thì nhận.
+        files.receive_part(&tenant, id, 1, &one, body(b"0123")).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Link hết hạn: chữ ký đúng mà quá hạn — `files.upload_link_expired`.
+#[tokio::test]
+async fn link_het_han() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let id = files
+            .start_upload(&tenant, &ada, start("a.txt", "text/plain", b"abc", None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        let upload = files.visible_upload(&tenant, &ada, id).await.unwrap();
+        let expires = autoxide_kernel::time::Timestamp::now().as_unix_seconds() - 1;
+        let raw = files.signed_raw(&tenant, &upload, 1, expires).await.unwrap();
+        let expired = files.receive_part(&tenant, id, 1, &raw, body(b"abc")).await.unwrap_err();
+        assert_eq!(expired.code(), "files.upload_link_expired");
+        assert_eq!(expired.kind(), ErrorKind::Forbidden);
+    })
+    .await
+    .unwrap();
+}
+
+/// S3 (giả trong bộ nhớ), một phần và nhiều phần: cùng hình dạng đích với ổ đĩa; object tạm khác chỗ cuối; phần sai
+/// cỡ báo lúc hoàn tất, lượt vẫn chờ (gửi lại được).
+#[tokio::test]
+async fn s3_mot_phan_va_nhieu_phan() {
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(MemoryStorage::new());
+        storage.presign(true);
+        let (files, database) = service_on(test, no_limits(), storage.clone()).await;
+        let files = with_parts(files, 4);
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+
+        let small = b"abc";
+        let input = start("a.txt", "text/plain", small, Some(sha(small)));
+        let started = files.start_upload(&tenant, &ada, input).await.unwrap();
+        let id = started.upload.id;
+        assert_eq!(started.upload.target, "storage");
+        let target = started.target.unwrap();
+        assert!(target.url.starts_with(&format!("memory://files-parts/{id}/")), "{}", target.url);
+        assert_ne!(target.url, format!("memory://files/{id}"), "never the final place");
+        storage.put_presigned(&target.url, &b"ab"[..]);
+        let short = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(short.code(), "files.part_mismatch");
+        storage.put_presigned(&target.url, &small[..]);
+        let file = files.complete_upload(&tenant, &ada, id).await.unwrap().file.unwrap();
+        assert_eq!(storage.bytes(&format!("files/{id}")).unwrap(), &small[..]);
+        assert_eq!(file.sha256, sha(small));
+
+        let big = b"0123456789";
+        let started = files
+            .start_upload(&tenant, &ada, start("b.bin", "application/octet-stream", big, None))
+            .await
+            .unwrap();
+        let id = started.upload.id;
+        assert!(started.upload.multipart_id.is_some());
+        assert_eq!(storage.open_multipart_uploads(), 1);
+        let parts = files.part_targets(&tenant, &ada, id, &first_page()).await.unwrap();
+        assert_eq!(parts.data.len(), 3);
+        assert!(parts.data.iter().all(|part| part.target.url.starts_with("memory://")));
+        storage.put_presigned(&parts.data[0].target.url, &big[..4]);
+        storage.put_presigned(&parts.data[1].target.url, &big[4..7]);
+        let missing = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(missing.code(), "files.upload_incomplete");
+        storage.put_presigned(&parts.data[2].target.url, &big[8..]);
+        let wrong = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(wrong.code(), "files.part_mismatch");
+        storage.put_presigned(&parts.data[1].target.url, &big[4..8]);
+        let received = files.part_targets(&tenant, &ada, id, &first_page()).await.unwrap();
+        assert!(received.data.iter().all(|part| part.received));
+        assert_eq!(
+            files.complete_upload(&tenant, &ada, id).await.unwrap().upload.status,
+            "completing"
+        );
+        files.finish(&tenant, id).await.unwrap();
+        assert_eq!(storage.open_multipart_uploads(), 0);
+        assert_eq!(storage.bytes(&format!("files/{id}")).unwrap(), &big[..]);
+        let done = files.upload_state(&tenant, &ada, id).await.unwrap();
+        assert_eq!(done.file.unwrap().size, 10);
+    })
+    .await
+    .unwrap();
+}
+
+/// Loại thật và SHA-256: khai PNG mà gửi ELF, gửi nội dung khác SHA-256 đã khai — lượt hỏng, không có file, nội
+/// dung bị xoá, chỗ giữ được trả; lượt hỏng không hoàn tất lại được.
+#[tokio::test]
+async fn noi_dung_sai_thi_luot_hong() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let elf = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x02\0\x3e\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0rest";
+        let id = files.start_upload(&tenant, &ada, start("a.png", "image/png", elf, None)).await;
+        let id = id.unwrap().upload.id;
+        send_parts(&files, &tenant, &ada, id, elf, None).await;
+        let refused = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(refused.code(), "files.type_mismatch");
+        assert!(refused.message().contains("application/x-executable"), "{}", refused.message());
+        let state = files.upload_state(&tenant, &ada, id).await.unwrap();
+        assert_eq!(
+            (state.upload.status.as_str(), state.upload.error.as_deref()),
+            ("failed", Some("files.type_mismatch"))
+        );
+        assert!(read(&files, &tenant, &format!("files/{id}")).await.is_none());
+        assert_eq!(rows(&database, "files_file").await, 0);
+        let again = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(again.code(), "files.upload_failed");
+
+        let content = b"hello";
+        let input = start("a.txt", "text/plain", content, Some(sha(b"other")));
+        let id = files.start_upload(&tenant, &ada, input).await.unwrap().upload.id;
+        send_parts(&files, &tenant, &ada, id, content, None).await;
+        let mismatch = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(
+            (mismatch.code(), mismatch.kind()),
+            ("files.upload_mismatch", ErrorKind::Validation)
+        );
+        assert_eq!(rows(&database, "files_file").await, 0);
+        // Không còn lượt nào giữ chỗ trong hạn mức.
+        use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+        assert_eq!(crate::service::StorageCounter.count(&tenant).await.unwrap(), 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Loại thật không được phép (khai loại được phép): `files.type_not_allowed` nêu loại thật.
+#[tokio::test]
+async fn loai_that_khong_duoc_phep() {
+    TestDatabase::run(async |test| {
+        let limits = Limits { max_bytes: 1024, allowed_types: Some(vec!["image/jpeg".into()]) };
+        let (files, database) = service(test, limits).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
+        let id = files.start_upload(&tenant, &ada, start("a.jpg", "image/jpeg", png, None)).await;
+        let id = id.unwrap().upload.id;
+        send_parts(&files, &tenant, &ada, id, png, None).await;
+        let refused = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.kind()),
+            ("files.type_not_allowed", ErrorKind::UnsupportedMediaType)
+        );
+        assert!(refused.message().contains("image/png"), "{}", refused.message());
+    })
+    .await
+    .unwrap();
+}
+
+/// Quyền và cách ly: lượt của người khác như không có; người quản lý thấy và hoàn tất được; khách khác không thấy;
+/// huỷ trả chỗ giữ và đẩy job xoá nội dung tạm; lượt quá hạn không hoàn tất được.
+#[tokio::test]
+async fn quyen_huy_va_het_han() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let (ada, bob) = (uploader(), uploader());
+        let manager = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
+        let content = b"abc";
+        let id = files
+            .start_upload(&tenant, &ada, start("a.txt", "text/plain", content, None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        for error in [
+            files.upload_state(&tenant, &bob, id).await.unwrap_err(),
+            files.complete_upload(&tenant, &bob, id).await.unwrap_err(),
+            files.cancel_upload(&tenant, &bob, id).await.unwrap_err(),
+            files.part_targets(&tenant, &bob, id, &first_page()).await.unwrap_err(),
+            files.upload_state(&other_tenant(&database), &ada, id).await.unwrap_err(),
+        ] {
+            assert_eq!(error.code(), "files.upload_not_found");
         }
-        let error = {
-            storage.put_presigned(&url, &b"hello!"[..]);
-            files.complete_upload(&tenant, &ada, id).await.unwrap_err()
-        };
-        assert!(error.message().contains("size is more than 5 bytes"), "{}", error.message());
-        let error = {
-            storage.put_presigned(&url, &b"hell"[..]);
-            files.complete_upload(&tenant, &ada, id).await.unwrap_err()
-        };
-        assert!(error.message().contains("size is 4 bytes, not 5"), "{}", error.message());
+        send_parts(&files, &tenant, &ada, id, content, None).await;
+        assert_eq!(files.upload_state(&tenant, &manager, id).await.unwrap().upload.id, id);
+        let done = files.complete_upload(&tenant, &manager, id).await.unwrap();
+        assert_eq!(done.file.unwrap().owner_id, ada.user_id());
 
-        storage.put_presigned(&url, &b"hello"[..]);
-        assert!(matches!(
-            files.complete_upload(&tenant, &ada, id).await.unwrap(),
-            Completed::Created(_)
-        ));
+        let id = files
+            .start_upload(&tenant, &ada, start("b.txt", "text/plain", content, None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        send_parts(&files, &tenant, &ada, id, content, None).await;
+        files.cancel_upload(&tenant, &ada, id).await.unwrap();
+        assert_eq!(
+            files.upload_state(&tenant, &ada, id).await.unwrap_err().code(),
+            "files.upload_not_found"
+        );
+        let jobs = "SELECT COUNT(*) FROM files_jobs WHERE kind = 'files.remove_upload_content'";
+        let queued =
+            autoxide_testkit::all_tenants(&database).read().sql(jobs).all::<(i64,)>().await;
+        assert!(queued.unwrap()[0].0 >= 1);
+
+        let id = files
+            .start_upload(&tenant, &ada, start("c.txt", "text/plain", content, None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        let past = autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(1);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<crate::entity::UploadRow>()
+            .set(crate::entity::UploadRow::EXPIRES_AT, past)
+            .filter(crate::entity::UploadRow::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let expired = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
+        assert_eq!(expired.code(), "files.upload_expired");
     })
     .await
     .unwrap();
 }
 
-/// Nhiều lệnh xác nhận cùng lúc: đúng một bản ghi, mọi lệnh trả cùng file — trên cả hai database.
+/// Hai lệnh hoàn tất cùng lúc: một file, một event (cả hai database).
 #[tokio::test]
-async fn xac_nhan_dong_thoi_chi_mot_ban_ghi() {
+async fn hoan_tat_dong_thoi_mot_file() {
     TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
+        let (files, database) = service(test, no_limits()).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
-        storage.put_presigned(&started.link.url, &b"hello"[..]);
-        let id = started.upload.id;
-
-        let attempts: Vec<_> = (0..5)
+        let content = b"same";
+        let id = files
+            .start_upload(&tenant, &ada, start("a.txt", "text/plain", content, None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        send_parts(&files, &tenant, &ada, id, content, None).await;
+        let attempts: Vec<_> = (0..4)
             .map(|_| {
-                let (files, ada, tenant) = (files.clone(), ada.clone(), tenant.clone());
+                let (files, tenant, ada) = (files.clone(), tenant.clone(), ada.clone());
                 tokio::spawn(async move { files.complete_upload(&tenant, &ada, id).await })
             })
             .collect();
-        let mut created = 0;
         for attempt in attempts {
-            match attempt.await.unwrap().unwrap() {
-                Completed::Created(file) => {
-                    created += 1;
-                    assert_eq!(file.id, id);
-                }
-                Completed::Existing(file) => assert_eq!(file.id, id),
-            }
+            let state = attempt.await.unwrap().unwrap();
+            assert!(matches!(state.upload.status.as_str(), "completed" | "completing"));
         }
-        assert_eq!(created, 1);
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_file").await, 1);
+        assert_eq!(rows(&database, "files_file").await, 1);
         let events = "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_uploaded'";
-        assert_eq!(count(&database, events).await, 1);
+        let count =
+            autoxide_testkit::all_tenants(&database).read().sql(events).all::<(i64,)>().await;
+        assert_eq!(count.unwrap()[0].0, 1);
+        // Mọi lệnh đều đã trả; lệnh nhận việc làm xong trong request.
+        assert_eq!(files.upload_state(&tenant, &ada, id).await.unwrap().upload.status, "completed");
     })
     .await
     .unwrap();
 }
 
-/// Lượt không xác nhận: hết hạn thì không xác nhận được nữa; job dọn xoá object và dòng, chạy
-/// lại không sao; lượt đã xác nhận giữ nguyên file.
+/// Tool MCP: cùng service với REST; tool bắt đầu trả đích, agent tự gửi, tool hoàn tất trả file.
 #[tokio::test]
-async fn luot_het_han_duoc_don() {
+async fn tai_len_qua_tool() {
     TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
-        let ada = uploader();
-        let abandoned = files.start_upload(&tenant, &ada, request("a.txt", b"a")).await.unwrap();
-        storage.put_presigned(&abandoned.link.url, &b"a"[..]);
-        let kept = files.start_upload(&tenant, &ada, request("b.txt", b"b")).await.unwrap();
-        storage.put_presigned(&kept.link.url, &b"b"[..]);
-        files.complete_upload(&tenant, &ada, kept.upload.id).await.unwrap();
-
-        // Chưa quá hạn: không đụng tới.
-        assert_eq!(
-            files
-                .purge_uploads(
-                    &registry,
-                    autoxide_testkit::all_tenants(&database),
-                    Timestamp::now()
-                )
-                .await
-                .unwrap(),
-            0
-        );
-        let later = Timestamp::now() + Duration::from_hours(3);
-        assert_eq!(
-            files
-                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
-                .await
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            files
-                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
-                .await
-                .unwrap(),
-            0
-        );
-        assert!(storage.bytes(&format!("files/{}", abandoned.upload.id)).is_none());
-        assert!(storage.bytes(&format!("files/{}", kept.upload.id)).is_some());
-        let gone = files.complete_upload(&tenant, &ada, abandoned.upload.id).await.unwrap_err();
-        assert_eq!(gone.code(), "files.upload_not_found");
-        // Một tuần sau: dòng của lượt đã xác nhận cũng được xoá, file vẫn còn.
-        let week = Timestamp::now() + Duration::from_hours(24 * 8);
-        files
-            .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), week)
-            .await
-            .unwrap();
-        assert_eq!(count(&database, "SELECT COUNT(*) FROM files_uploads").await, 0);
-        assert!(files.get(&tenant, &ada, kept.upload.id).await.is_ok());
-    })
-    .await
-    .unwrap();
-}
-
-/// Khoá lưu có tiền tố khách; khách B không xác nhận được lượt của khách A.
-#[tokio::test]
-async fn khoa_luu_co_tien_to_khach() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
-        let other = TenantContext::new(
-            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
-            "other",
-            "Other",
-            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
-            database.clone(),
-        );
-        let ada = uploader();
-        let started = files.start_upload(&other, &ada, request("a.txt", b"x")).await.unwrap();
-        let prefix = format!("memory://tenants/{}/files/", other.id().as_uuid());
-        assert!(started.link.url.starts_with(&prefix), "{}", started.link.url);
-
-        let ours = TenantContext::default_on(database.clone());
-        let error = files.complete_upload(&ours, &ada, started.upload.id).await.unwrap_err();
-        assert_eq!(error.code(), "files.upload_not_found");
-        storage.put_presigned(&started.link.url, &b"x"[..]);
-        assert!(files.complete_upload(&other, &ada, started.upload.id).await.is_ok());
-        let store = TenantStorage::new(storage.clone(), &other);
-        assert!(store.head(&format!("files/{}", started.upload.id)).await.unwrap().is_some());
-    })
-    .await
-    .unwrap();
-}
-
-/// Trên S3 thật (moto của gate): link ký kèm cỡ, loại và checksum; PUT bằng HTTP rồi xác nhận.
-#[tokio::test]
-async fn tai_thang_len_s3_that() {
-    let Some(settings) = autoxide_testkit::s3_settings() else {
-        return;
-    };
-    TestDatabase::run(async |test| {
-        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs(
-            settings.iter().map(|(name, value)| (*name, value.as_str())),
-        );
-        let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-        let config = crate::config::FilesConfig::read(&mut reader);
-        let (config, _) = reader.finish(config).unwrap();
-        let storage: Arc<dyn Storage> =
-            Arc::new(crate::store::ObjectStorage::open(&config.backend).unwrap());
+        let storage = Arc::new(MemoryStorage::new());
+        storage.presign(true);
         let (files, database) = service_on(test, no_limits(), storage.clone()).await;
-        let tenant = TenantContext::default_on(database.clone());
+        let tools = tools::all(&files);
+        let tool = |name: &str| tools.iter().find(|tool| tool.name() == name).unwrap();
+        let tenant = TenantContext::default_on(database);
         let ada = uploader();
-        let content: Vec<u8> = (0..=255u8).cycle().take(300_000).collect();
-
-        let started =
-            files.start_upload(&tenant, &ada, request("data.bin", &content)).await.unwrap();
-        let url = &started.link.url;
-        assert!(url.contains("X-Amz-Signature="), "{url}");
-        assert!(url.contains("x-amz-checksum-sha256"), "{url}");
-        let headers: Vec<&str> =
-            started.link.headers.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(headers, ["content-length", "content-type", "x-amz-checksum-sha256"]);
-
-        autoxide_kernel::tls::install_crypto_provider();
-        let client = reqwest::Client::new();
-        let mut put = client.put(url).body(content.clone());
-        for (name, value) in &started.link.headers {
-            put = put.header(name, value);
-        }
-        let response = put.send().await.unwrap();
-        assert!(response.status().is_success(), "{}", response.status());
-
-        let key = format!("files/{}", started.upload.id);
-        let Completed::Created(file) =
-            files.complete_upload(&tenant, &ada, started.upload.id).await.unwrap()
-        else {
-            panic!("expected a new file")
-        };
-        assert_eq!(file.sha256, sha(&content));
-        assert_eq!(storage.head(&key).await.unwrap().unwrap().size, content.len() as u64);
-        assert!(storage.head("files/none").await.unwrap().is_none());
-        storage.delete(&key).await.unwrap();
+        let input = json!({"name": "a.txt", "content_type": "text/plain", "size": 5});
+        let started = tool("start_upload").call(tenant.clone(), ada.clone(), input).await.unwrap();
+        assert_eq!(started["target"]["method"], "PUT");
+        storage.put_presigned(started["target"]["url"].as_str().unwrap(), &b"hello"[..]);
+        let id = json!({"id": started["id"]});
+        let done =
+            tool("complete_upload").call(tenant.clone(), ada.clone(), id.clone()).await.unwrap();
+        assert_eq!(
+            (done["status"].as_str(), done["file"]["size"].as_u64()),
+            (Some("completed"), Some(5))
+        );
+        let again = tool("get_upload").call(tenant.clone(), ada.clone(), id.clone()).await.unwrap();
+        assert_eq!(again["file"], done["file"]);
+        let parts = json!({"id": started["id"]});
+        let closed = tool("list_upload_parts").call(tenant, ada, parts).await.unwrap_err();
+        assert_eq!(closed.code(), "files.upload_completed");
     })
     .await
     .unwrap();
 }
 
-/// Người chỉ có `files.manage` (không có `files.upload`) xác nhận được lượt của người khác, như route và tool khai.
-#[tokio::test]
-async fn nguoi_quan_ly_xac_nhan_luot_cua_nguoi_khac() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = uploader();
-        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
-        storage.put_presigned(&started.link.url, &b"hello"[..]);
-        let manager = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
-        let completed = files.complete_upload(&tenant, &manager, started.upload.id).await;
-        assert!(matches!(completed, Ok(Completed::Created(_))), "{completed:?}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Link tải lên còn hạn sau khi đã xác nhận: PUT lại qua link không đổi được nội dung của file đã xác nhận (nơi lưu
-/// không kiểm hash vẫn nhận PUT): nội dung tải xuống vẫn khớp `sha256` đã lưu.
-#[tokio::test]
-async fn put_lai_sau_xac_nhan_khong_doi_noi_dung_file() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = uploader();
-        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
-        storage.put_presigned(&started.link.url, &b"hello"[..]);
-        let Completed::Created(file) =
-            files.complete_upload(&tenant, &ada, started.upload.id).await.unwrap()
-        else {
-            panic!("expected a new file")
-        };
-        storage.put_presigned(&started.link.url, &b"evil content, much longer"[..]);
-        let stored = storage.bytes(&crate::entity::storage_key(file.id)).unwrap();
-        assert_eq!(&stored[..], b"hello");
-        assert_eq!(sha(&stored), file.sha256);
-    })
-    .await
-    .unwrap();
-}
-
-/// Nơi lưu giả cấp link, giữ lần `put` ĐẦU TIÊN lại cho tới khi test cho chạy tiếp: để xen một lệnh xác nhận khác vào
-/// giữa lúc lệnh đầu đang chép.
-struct HeldFirstPut {
-    inner: Arc<MemoryStorage>,
-    hold: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
-    reached: tokio::sync::Notify,
-}
-
-#[autoxide_kernel::async_trait]
-impl Storage for HeldFirstPut {
-    async fn put(
-        &self,
-        key: &str,
-        content: autoxide_kernel::unstable::storage::ByteStream,
-    ) -> Result<u64, autoxide_kernel::error::Error> {
-        let held = self.hold.lock().unwrap().take();
-        if let Some(release) = held {
-            self.reached.notify_one();
-            let _ = release.await;
-        }
-        self.inner.put(key, content).await
-    }
-    async fn get(
-        &self,
-        key: &str,
-    ) -> Result<Option<autoxide_kernel::unstable::storage::StoredFile>, autoxide_kernel::error::Error>
-    {
-        self.inner.get(key).await
-    }
-    async fn delete(&self, key: &str) -> Result<(), autoxide_kernel::error::Error> {
-        self.inner.delete(key).await
-    }
-    async fn keys(&self) -> Result<Vec<String>, autoxide_kernel::error::Error> {
-        self.inner.keys().await
-    }
-    async fn presign_upload(
-        &self,
-        key: &str,
-        constraints: &UploadConstraints,
-        ttl: std::time::Duration,
-    ) -> Result<
-        Option<autoxide_kernel::unstable::storage::PresignedUpload>,
-        autoxide_kernel::error::Error,
-    > {
-        self.inner.presign_upload(key, constraints, ttl).await
-    }
-}
-
-/// Hai lệnh xác nhận chạy chồng nhau, nội dung ở khoá tạm bị đổi giữa chừng (nơi lưu không kiểm hash): lệnh đọc phải
-/// nội dung sai không bao giờ ghi nó đè lên file mà lệnh kia đã xác nhận.
-#[tokio::test]
-async fn xac_nhan_chong_nhau_khong_ghi_de_noi_dung_da_xac_nhan() {
-    TestDatabase::run(async |test| {
-        let memory = Arc::new(MemoryStorage::new());
-        memory.presign(true);
-        let (release, held) = tokio::sync::oneshot::channel();
-        let storage = Arc::new(HeldFirstPut {
-            inner: memory.clone(),
-            hold: std::sync::Mutex::new(Some(held)),
-            reached: tokio::sync::Notify::new(),
-        });
-        let (files, database) = service_on(test, no_limits(), storage.clone()).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = uploader();
-        let started = files.start_upload(&tenant, &ada, request("a.txt", b"hello")).await.unwrap();
-        let id = started.upload.id;
-        // Lệnh B đọc nội dung sai rồi bị giữ ở lần ghi đầu tiên.
-        memory.put_presigned(&started.link.url, &b"jello"[..]);
-        let (in_b, tenant_b, ada_b) = (files.clone(), tenant.clone(), ada.clone());
-        let late = tokio::spawn(async move { in_b.complete_upload(&tenant_b, &ada_b, id).await });
-        storage.reached.notified().await;
-        // Lệnh A chạy trọn với nội dung đúng.
-        memory.put_presigned(&started.link.url, &b"hello"[..]);
-        let Completed::Created(file) = files.complete_upload(&tenant, &ada, id).await.unwrap()
-        else {
-            panic!("expected a new file")
-        };
-        release.send(()).unwrap();
-        let _ = late.await.unwrap();
-        let stored = memory.bytes(&crate::entity::storage_key(file.id)).unwrap();
-        assert_eq!(&stored[..], b"hello", "nội dung đã xác nhận bị ghi đè");
-    })
-    .await
-    .unwrap();
-}
-
-/// Lượt bắt đầu trước khi có khoá tạm (khoá lưu là chính chỗ cuối `files/<id>`): xác nhận vẫn tạo bản ghi và giữ
-/// nguyên nội dung — không chép đè, không xoá.
-#[tokio::test]
-async fn luot_cu_ghi_thang_cho_cuoi_van_xac_nhan_duoc() {
-    TestDatabase::run(async |test| {
-        let (files, storage, database) = presigning(test).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = uploader();
-        let id = Uuid::now_v7();
-        let key = crate::entity::storage_key(id);
-        let new = NewDirectUpload::new(
-            id,
-            ada.user_id(),
-            key.clone(),
-            5,
-            sha(b"hello"),
-            Timestamp::now() + Duration::from_hours(1),
-        )
-        .name("a.txt")
-        .content_type("text/plain");
-        let transaction = tenant.db().begin_write().await.unwrap();
-        files.uploads.insert(&transaction, &tenant, new).await.unwrap();
-        transaction.commit().await.unwrap();
-        storage.put_presigned(&format!("memory://{key}"), &b"hello"[..]);
-        let completed = files.complete_upload(&tenant, &ada, id).await.unwrap();
-        assert!(matches!(completed, Completed::Created(_)));
-        assert_eq!(&storage.bytes(&key).unwrap()[..], b"hello");
-    })
-    .await
-    .unwrap();
+fn other_tenant(database: &Database) -> TenantContext {
+    TenantContext::new(
+        autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+        "other",
+        "Other",
+        autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+        autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+        database.clone(),
+    )
 }

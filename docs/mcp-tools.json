@@ -6204,13 +6204,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Cancel an upload session that is not completed; the parts received are removed. Same access as `files.get_upload_session`.",
+      "description": "Cancel an upload that is not completed; what was sent is removed. Same access as `files.get_upload`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload session to act on.",
+        "description": "An upload to act on.",
         "properties": {
           "id": {
-            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "description": "Id of the upload, from `files.start_upload`.",
             "format": "uuid",
             "type": "string"
           }
@@ -6220,7 +6220,7 @@
         ],
         "type": "object"
       },
-      "name": "files.cancel_upload_session",
+      "name": "files.cancel_upload",
       "output_schema": {
         "properties": {
           "data": {
@@ -6248,7 +6248,7 @@
         "files.manage"
       ],
       "stability": "official",
-      "title": "Cancel upload session"
+      "title": "Cancel upload"
     },
     {
       "annotations": {
@@ -6261,13 +6261,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Complete an upload session once every part arrived: the server puts the parts together into one file in the background and answers with the session (`status` `completing`). Call `files.get_upload_session` until `status` is `completed` (the file is `file_id`), `pending` with `error` (fix the parts, complete again) or `failed`. Calling it again does not start it twice. Same access as `files.get_upload_session`.",
+      "description": "Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with `status` `completed` and the `file`; a larger one with `completing` — call `files.get_upload` until it is `completed` or `failed`. Calling it again does not do it twice. Same access as `files.get_upload`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload session to act on.",
+        "description": "An upload to act on.",
         "properties": {
           "id": {
-            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "description": "Id of the upload, from `files.start_upload`.",
             "format": "uuid",
             "type": "string"
           }
@@ -6277,162 +6277,14 @@
         ],
         "type": "object"
       },
-      "name": "files.complete_upload_session",
+      "name": "files.complete_upload",
       "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
-                "format": "date-time",
-                "type": "string"
-              },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the session.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "description": "Name of the file it becomes.",
-                "example": "video.mp4",
-                "type": "string"
-              },
-              "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
-                "example": "pending",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "content_type",
-              "size",
-              "part_size",
-              "part_count",
-              "status",
-              "received_parts",
-              "received_bytes",
-              "created_at",
-              "expires_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload",
-        "files.manage"
-      ],
-      "stability": "official",
-      "title": "Complete upload session"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Complete an upload started with `files.create_upload` after sending the file: the server checks its size and SHA-256 and creates the file (a mismatching file is removed). Calling it again returns the same file.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "An upload straight to storage to complete.",
-        "properties": {
-          "id": {
-            "description": "Id of the upload, from `files.create_upload`.",
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "name": "files.confirm_upload",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
-            "properties": {
-              "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -6498,6 +6350,151 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An upload: a file on its way in.",
+            "properties": {
+              "content_type": {
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "description": "Id of the upload; also the id of the file it becomes.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the file in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
+                "example": "pending",
+                "type": "string"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -6510,114 +6507,7 @@
         "files.manage"
       ],
       "stability": "official",
-      "title": "Confirm upload"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Start uploading a large file straight to storage (S3): give its name, type, exact size and SHA-256 (hex); you get a signed link. Send the file there yourself with the given method and headers, then call `files.confirm_upload`. On disk storage this answers `files.direct_upload_unavailable`: use `files.upload_file` instead.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A file to upload straight to storage.",
-        "properties": {
-          "content_type": {
-            "description": "Media type of the file; the upload link only accepts this `Content-Type`.",
-            "example": "video/mp4",
-            "type": "string"
-          },
-          "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
-            "example": "video.mp4",
-            "type": "string"
-          },
-          "sha256": {
-            "description": "SHA-256 of the content, as 64 hex digits; checked when you complete the upload.",
-            "type": "string"
-          },
-          "size": {
-            "description": "Exact size in bytes; the link only accepts this size.",
-            "example": 734003200,
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "content_type",
-          "size",
-          "sha256"
-        ],
-        "type": "object"
-      },
-      "name": "files.create_upload",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "Where and how to send a file straight to storage: send it with exactly this method, URL and\nheaders before `expires_at`, then complete the upload with its `id`.",
-            "properties": {
-              "expires_at": {
-                "description": "The URL stops working at this time.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Headers to send with the file, exactly as given (the signature covers them).",
-                "example": {
-                  "content-length": "734003200",
-                  "content-type": "video/mp4"
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "id": {
-                "description": "Id of the upload; also the id of the record it becomes.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "method": {
-                "description": "HTTP method to send the file with.",
-                "example": "PUT",
-                "type": "string"
-              },
-              "url": {
-                "description": "Signed URL of the storage to send the file to (not this server).",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "method",
-              "url",
-              "headers",
-              "expires_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload"
-      ],
-      "stability": "official",
-      "title": "Create upload"
+      "title": "Complete upload"
     },
     {
       "annotations": {
@@ -6707,10 +6597,10 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -6801,13 +6691,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "See how far an upload session got: `received_parts` of `part_count`, `received_bytes`, `status` and `expires_at`. Your own sessions need `files.upload`; anyone's need `files.manage`.",
+      "description": "See an upload: `status` (`pending`, `completing`, `completed` with the `file`, or `failed` with `error`) and `expires_at`. Your own uploads need `files.upload`; anyone's need `files.manage`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload session to act on.",
+        "description": "An upload to act on.",
         "properties": {
           "id": {
-            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "description": "Id of the upload, from `files.start_upload`.",
             "format": "uuid",
             "type": "string"
           }
@@ -6817,15 +6707,128 @@
         ],
         "type": "object"
       },
-      "name": "files.get_upload_session",
+      "name": "files.get_upload",
       "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "scan_status": {
+                "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
+                "example": "clean",
+                "type": "string"
+              },
+              "scan_threat": {
+                "description": "What the scanner found (`infected`), or why the scan failed (`scan_failed`).",
+                "example": "Eicar-Test-Signature",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "description": "When the last scan ended.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "sha256",
+              "owner_id",
+              "scan_status",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An upload: a file on its way in.",
+            "properties": {
+              "content_type": {
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
                 "type": "string"
               },
               "created_at": {
@@ -6833,81 +6836,81 @@
                 "type": "string"
               },
               "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
                 "format": "date-time",
                 "type": "string"
               },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "id": {
-                "description": "Id of the session.",
+                "description": "Id of the upload; also the id of the file it becomes.",
                 "format": "uuid",
                 "type": "string"
               },
               "name": {
                 "description": "Name of the file it becomes.",
-                "example": "video.mp4",
+                "example": "report.pdf",
                 "type": "string"
               },
               "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "description": "SHA-256 declared at the start, if any.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
+                "description": "Size of the file in bytes.",
+                "example": 48213,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
                 "example": "pending",
                 "type": "string"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -6918,8 +6921,6 @@
               "part_size",
               "part_count",
               "status",
-              "received_parts",
-              "received_bytes",
               "created_at",
               "expires_at"
             ],
@@ -6936,7 +6937,7 @@
         "files.manage"
       ],
       "stability": "official",
-      "title": "Get upload session"
+      "title": "Get upload"
     },
     {
       "annotations": {
@@ -6992,10 +6993,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7175,10 +7176,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7358,10 +7359,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7543,13 +7544,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the parts an upload session received, in part order; a number missing from the list still has to be sent. Follow `pagination.next_cursor` for more. Same access as `files.get_upload_session`.",
+      "description": "List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow `pagination.next_cursor` for more. Same access as `files.get_upload`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "The parts of an upload session to list.",
+        "description": "The parts of an upload to list.",
         "properties": {
           "count": {
-            "description": "`true` to also get `pagination.total` (the number of parts received) on the first page.",
+            "description": "`true` to also get `pagination.total` (the number of parts) on the first page.",
             "type": [
               "boolean",
               "null"
@@ -7563,7 +7564,7 @@
             ]
           },
           "id": {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "format": "uuid",
             "type": "string"
           },
@@ -7626,7 +7627,7 @@
             "type": "object"
           },
           "UploadPartResponse": {
-            "description": "A part received.",
+            "description": "One part of an upload and where to send it.",
             "properties": {
               "number": {
                 "description": "Number of the part, from 1.",
@@ -7635,28 +7636,67 @@
                 "minimum": 0,
                 "type": "integer"
               },
-              "received_at": {
-                "description": "When it was received.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "sha256": {
-                "description": "SHA-256 of the part, as 64 hex digits.",
-                "type": "string"
+              "received": {
+                "description": "The part has arrived (with the right size). Sending it again replaces it.",
+                "type": "boolean"
               },
               "size": {
-                "description": "Size in bytes.",
+                "description": "Exact size of the part in bytes.",
                 "example": 8388608,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "target": {
+                "$ref": "#/$defs/UploadTarget",
+                "description": "Where to send the part; a fresh address each time you ask."
               }
             },
             "required": [
               "number",
               "size",
-              "sha256",
-              "received_at"
+              "received",
+              "target"
+            ],
+            "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
             ],
             "type": "object"
           }
@@ -7775,10 +7815,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7911,10 +7951,10 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -8025,10 +8065,10 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -8118,41 +8158,31 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Start uploading a file in parts (works whether files are stored on disk or on S3): give its name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts travel as base64) and the SHA-256 of the whole file. Then send every part with `files.upload_part` and finish with `files.complete_upload_session`. The tenant's storage quota holds the whole size from now on.",
+      "description": "Start uploading a file (the only way to add one): give its name, media type, exact size and, if you have it, its SHA-256 (hex). A file of up to `part_size` bytes comes back with `target`: send its bytes yourself with that method, URL and headers exactly. A larger one has `part_count` parts: get each part's address with `files.list_upload_parts`. Then call `files.complete_upload`. Works the same whether files are kept on disk or on S3.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A file to upload in parts.",
+        "description": "A file to upload.",
         "properties": {
           "content_type": {
-            "description": "Media type of the file.",
-            "example": "video/mp4",
+            "description": "Media type of the file. The server reads the real type from the content when you complete the upload: it\nmust be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.",
+            "example": "application/pdf",
             "type": "string"
           },
           "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
-            "example": "video.mp4",
+            "description": "File name, 1 to 255 characters, without `/` or `\\`. Given back on download.",
+            "example": "report.pdf",
             "type": "string"
           },
-          "part_size": {
-            "description": "Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more\nwhen the file would have over 10000 parts).",
-            "example": 8388608,
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "sha256": {
-            "description": "SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.",
+            "description": "SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3\nrefuses other content outright).",
             "type": [
               "string",
               "null"
             ]
           },
           "size": {
-            "description": "Exact size of the whole file in bytes.",
-            "example": 734003200,
+            "description": "Exact size of the file in bytes.",
+            "example": 48213,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -8165,172 +8195,14 @@
         ],
         "type": "object"
       },
-      "name": "files.start_upload_session",
+      "name": "files.start_upload",
       "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
-                "format": "date-time",
-                "type": "string"
-              },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the session.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "description": "Name of the file it becomes.",
-                "example": "video.mp4",
-                "type": "string"
-              },
-              "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
-                "example": "pending",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "content_type",
-              "size",
-              "part_size",
-              "part_count",
-              "status",
-              "received_parts",
-              "received_bytes",
-              "created_at",
-              "expires_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload"
-      ],
-      "stability": "official",
-      "title": "Start upload session"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Upload a small file, its content base64-encoded (the size and type limits of the server apply). Upload large files with `POST /api/v1/files`.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A small file to upload.",
-        "properties": {
-          "content_base64": {
-            "description": "The content, base64-encoded (standard alphabet, with padding).",
-            "type": "string"
-          },
-          "content_type": {
-            "description": "Media type, e.g. `text/plain`. Omit for `application/octet-stream`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "File name, 1 to 255 characters.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "content_base64"
-        ],
-        "type": "object"
-      },
-      "name": "files.upload_file",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
-            "properties": {
-              "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -8396,6 +8268,151 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An upload: a file on its way in.",
+            "properties": {
+              "content_type": {
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "description": "Id of the upload; also the id of the file it becomes.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the file in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
+                "example": "pending",
+                "type": "string"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -8407,102 +8424,7 @@
         "files.upload"
       ],
       "stability": "official",
-      "title": "Upload file"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Send one part of an upload session, base64-encoded, with the SHA-256 of its bytes. Every part but the last is exactly `part_size` bytes. Sending a part again replaces it. Same access as `files.get_upload_session`.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "One part to send.",
-        "properties": {
-          "content_base64": {
-            "description": "The bytes of the part, base64-encoded (standard alphabet, with padding).",
-            "type": "string"
-          },
-          "id": {
-            "description": "Id of the upload session.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "number": {
-            "description": "Number of the part, from 1 to `part_count`.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "sha256": {
-            "description": "SHA-256 of the part's bytes, as 64 hex digits.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "number",
-          "sha256",
-          "content_base64"
-        ],
-        "type": "object"
-      },
-      "name": "files.upload_part",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "A part received.",
-            "properties": {
-              "number": {
-                "description": "Number of the part, from 1.",
-                "example": 1,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_at": {
-                "description": "When it was received.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "sha256": {
-                "description": "SHA-256 of the part, as 64 hex digits.",
-                "type": "string"
-              },
-              "size": {
-                "description": "Size in bytes.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "number",
-              "size",
-              "sha256",
-              "received_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload",
-        "files.manage"
-      ],
-      "stability": "official",
-      "title": "Upload part"
+      "title": "Start upload"
     },
     {
       "annotations": {
@@ -9943,6 +9865,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "stream_recipient": {
+                "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -12130,6 +12056,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "stream_recipient": {
+                "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+                "type": "boolean"
               }
             },
             "required": [

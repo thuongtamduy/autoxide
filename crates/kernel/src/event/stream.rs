@@ -30,61 +30,16 @@ use uuid::Uuid;
 
 use super::table_name;
 use crate::access::{Permission, Principal, Scope};
-use crate::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use crate::database::Database;
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::{PlacementId, TenantContext, TenantId};
 
+mod config;
 mod connection;
 
+pub(crate) use config::StreamConfig;
 use connection::Connection;
 pub(crate) use connection::Recheck;
-
-pub(crate) const STREAM: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_STREAM",
-    "`true`: serve `GET /api/v1/kernel/events/stream`, a Server-Sent Events stream of the events \
-     modules declare streamable. `false`: the endpoint answers 404 `kernel.stream_disabled`.",
-)
-.with_default("false");
-
-pub(crate) const POLL_MS: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_STREAM_POLL_MS",
-    "How often (milliseconds, 100 to 60000) each server reads new events from the database for \
-     its open streams. One query per database and module, shared by every stream of the server.",
-)
-.with_default("1000");
-
-pub(crate) const MAX_CONNECTIONS: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS",
-    "Most event streams one server keeps open at once (1 to 100000); more are answered with 429.",
-)
-.with_default("1000");
-
-pub(crate) const MAX_PER_TENANT: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT",
-    "Most event streams one server keeps open for one tenant (1 to 100000); more are answered \
-     with 429.",
-)
-.with_default("200");
-
-pub(crate) const MAX_PER_USER: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_STREAM_MAX_PER_USER",
-    "Most event streams one server keeps open for one user (1 to 1000); more are answered with 429.",
-)
-.with_default("5");
-
-pub(crate) const RECHECK_SECONDS: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_RECHECK_SECONDS",
-    "How often (seconds, 1 to 3600) an open event stream (SSE `GET /api/v1/kernel/events/stream`) \
-     checks its credentials and permissions again: a \
-     revoked or expired token, a locked account, a role or permission taken away or a membership \
-     condition that stops holding takes effect within this time. Credentials that no longer hold \
-     close the stream, and so does a caller who may receive none of the named events any more; \
-     narrower permissions stop the events no longer allowed. Each check authenticates the caller \
-     once (about one database read per open stream), so 1000 open streams at 10 seconds cost about \
-     100 reads per second.",
-)
-.with_default("10");
 
 /// Look back this far on each poll (see the top of the file): write transactions must be short (data rules), so
 /// 5 seconds between writing the event and committing is more than enough.
@@ -104,50 +59,6 @@ const PAGE: u64 = 500;
 const BROADCAST_CAPACITY: usize = 4096;
 /// Maximum number of `names` entries per connection.
 const MAX_NAMES: usize = 50;
-
-/// Stream configuration (read in the `kernel` module's `configure`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StreamConfig {
-    pub enabled: bool,
-    pub poll: Duration,
-    pub max_connections: usize,
-    pub max_per_tenant: usize,
-    pub max_per_user: usize,
-    /// Open streams (SSE and WebSocket) re-evaluate credentials and permissions every this interval.
-    pub recheck: Duration,
-}
-
-impl Default for StreamConfig {
-    fn default() -> Self {
-        StreamConfig {
-            enabled: false,
-            poll: Duration::from_millis(1000),
-            max_connections: 1000,
-            max_per_tenant: 200,
-            max_per_user: 5,
-            recheck: Duration::from_secs(10),
-        }
-    }
-}
-
-impl StreamConfig {
-    pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
-        let enabled = reader.get_with(&STREAM, parse_bool);
-        let poll = reader.get_with(&POLL_MS, |raw| parse_in_range(raw, 100u64, 60_000));
-        let total = reader.get_with(&MAX_CONNECTIONS, |raw| parse_in_range(raw, 1usize, 100_000));
-        let tenant = reader.get_with(&MAX_PER_TENANT, |raw| parse_in_range(raw, 1usize, 100_000));
-        let user = reader.get_with(&MAX_PER_USER, |raw| parse_in_range(raw, 1usize, 1000));
-        let recheck = reader.get_with(&RECHECK_SECONDS, |raw| parse_in_range(raw, 1u64, 3600));
-        Ok(StreamConfig {
-            enabled: enabled?,
-            poll: Duration::from_millis(poll?),
-            max_connections: total?,
-            max_per_tenant: tenant?,
-            max_per_user: user?,
-            recheck: Duration::from_secs(recheck?),
-        })
-    }
-}
 
 /// An event sent through the stream: the same shape as the `data:` of each SSE frame.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -182,9 +93,8 @@ pub struct StreamHub(Arc<Hub>);
 
 struct Hub {
     config: StreamConfig,
-    /// Streamable events: name -> (emitting module, required permission, whether it reaches people in
-    /// `audience`).
-    events: BTreeMap<&'static str, (&'static str, Permission, bool)>,
+    /// Streamable events: name -> (emitting module, who may receive it).
+    events: BTreeMap<&'static str, (&'static str, Access)>,
     sender: broadcast::Sender<Arc<StreamedEvent>>,
     sources: Mutex<HashMap<PlacementId, Source>>,
     counts: Mutex<Counts>,
@@ -209,6 +119,17 @@ struct Counts {
     users: HashMap<(TenantId, Uuid), usize>,
 }
 
+/// Who may receive a streamable event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// Holders of `permission` ([`EventInfo::streamable`](super::EventInfo::streamable)); with `audience`, also the
+    /// people the payload names in `audience` ([`EventInfo::to_audience`](super::EventInfo::to_audience)).
+    Permission { permission: Permission, audience: bool },
+    /// The person the payload names as its `recipient`, alone
+    /// ([`EventInfo::to_recipient`](super::EventInfo::to_recipient)).
+    Recipient,
+}
+
 /// How much of an event the caller may see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -219,7 +140,8 @@ enum Reach {
     /// records. Events declaring `to_audience`: also events naming the caller in `audience`.
     Own,
     /// No permission for the event, but the event declares `to_audience`: only events naming the caller
-    /// in `audience` (e.g. an end user receiving replies in their own conversation).
+    /// in `audience` (e.g. an end user receiving replies in their own conversation). An event declared
+    /// `to_recipient`: only the events whose `recipient` is the caller, whatever their permissions.
     Audience,
 }
 
@@ -248,18 +170,27 @@ impl StreamFilter {
 impl StreamHub {
     /// A hub for the streamable events in `catalog`.
     pub(crate) fn new(config: StreamConfig, catalog: &super::EventCatalog) -> Self {
-        let events = catalog
+        let mut events: BTreeMap<&'static str, (&'static str, Access)> = catalog
             .streamable()
             .into_iter()
             // Event mang dữ liệu cá nhân (`EventInfo::personal`) không bao giờ đi qua luồng: một permission không nói
             // được "cả hai".
             .filter(|(_, event)| event.personal_permission().is_none())
             .filter_map(|(module, event)| {
-                event
-                    .stream_permission()
-                    .map(|permission| (event.name(), (module, permission, event.has_audience())))
+                event.stream_permission().map(|permission| {
+                    let access = Access::Permission { permission, audience: event.has_audience() };
+                    (event.name(), (module, access))
+                })
             })
             .collect();
+        // Event chỉ tới người nhận (`EventInfo::to_recipient`): danh mục đã chặn nó khai thêm `streamable`, nên không
+        // đè lên dòng nào ở trên.
+        events.extend(
+            catalog
+                .for_recipient()
+                .into_iter()
+                .map(|(module, event)| (event.name(), (module, Access::Recipient))),
+        );
         let (sender, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (closed, _) = watch::channel(false);
         StreamHub(Arc::new(Hub {
@@ -322,19 +253,19 @@ impl StreamHub {
         // Permission thiếu đầu tiên: báo khi không còn event nào người gọi được xem.
         let mut denied: Option<Permission> = None;
         for pattern in patterns {
-            let matched: Vec<(&'static str, Permission, bool)> = match pattern.strip_suffix(".*") {
+            let matched: Vec<(&'static str, Access)> = match pattern.strip_suffix(".*") {
                 Some(module) => self
                     .0
                     .events
                     .iter()
-                    .filter(|(_, (owner, _, _))| *owner == module)
-                    .map(|(name, (_, permission, audience))| (*name, *permission, *audience))
+                    .filter(|(_, (owner, _))| *owner == module)
+                    .map(|(name, (_, access))| (*name, *access))
                     .collect(),
                 None => self
                     .0
                     .events
                     .get_key_value(pattern)
-                    .map(|(name, (_, permission, audience))| (*name, *permission, *audience))
+                    .map(|(name, (_, access))| (*name, *access))
                     .into_iter()
                     .collect(),
             };
@@ -342,7 +273,16 @@ impl StreamHub {
                 return Err(unknown_event(pattern));
             }
             let exact = !pattern.ends_with(".*");
-            for (name, permission, audience) in matched {
+            for (name, access) in matched {
+                let (permission, audience) = match access {
+                    Access::Permission { permission, audience } => (permission, audience),
+                    // Tin của chính người gọi: không cần permission nào, cũng không ai khác nhận được, kể cả người có
+                    // quyền ở cả khách.
+                    Access::Recipient => {
+                        chosen.insert(name, Reach::Audience);
+                        continue;
+                    }
+                };
                 match reach(principal, &permission) {
                     Some(reach) => {
                         chosen.insert(name, reach);
@@ -553,7 +493,7 @@ impl StreamHub {
     ) -> Result<Vec<StreamedEvent>, Error> {
         let mut by_module: BTreeMap<&'static str, Vec<&'static str>> = BTreeMap::new();
         for name in names {
-            if let Some((module, _, _)) = self.0.events.get(name) {
+            if let Some((module, _)) = self.0.events.get(name) {
                 by_module.entry(*module).or_default().push(*name);
             }
         }
@@ -593,7 +533,9 @@ impl StreamHub {
                 let rows = database.fresh_connection().query_all(&select).await?;
                 let count = rows.len();
                 for row in rows {
-                    let event = streamed(&row)?;
+                    let event = streamed(&row, |name| {
+                        matches!(self.0.events.get(name), Some((_, Access::Recipient)))
+                    })?;
                     cursor = Some(event.id);
                     all.push(event);
                 }
@@ -607,21 +549,38 @@ impl StreamHub {
     }
 }
 
-fn streamed(row: &sea_orm::QueryResult) -> Result<StreamedEvent, Error> {
+/// One event row as sent through the stream. `for_recipient(name)`: whether event `name` is declared
+/// `to_recipient` - then only its `recipient` receives it, whatever `audience` the payload holds.
+fn streamed(
+    row: &sea_orm::QueryResult,
+    for_recipient: impl Fn(&str) -> bool,
+) -> Result<StreamedEvent, Error> {
+    let name: String = row.try_get("", "name")?;
     let payload: String = row.try_get("", "payload")?;
     let actor_user_id: Option<Uuid> = row.try_get("", "actor_user_id")?;
     let actor_kind: Option<String> = row.try_get("", "actor_kind")?;
     let mut payload: serde_json::Value =
         serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null);
-    // `audience` chỉ để lọc: không gửi danh sách người nhận ra client.
-    let audience = payload
-        .as_object_mut()
-        .and_then(|object| object.remove("audience"))
-        .and_then(|value| serde_json::from_value::<Vec<Uuid>>(value).ok())
-        .unwrap_or_default();
+    let audience = if for_recipient(&name) {
+        // Người nhận duy nhất là `recipient`; trường `audience` lỡ có trong payload không mở thêm người nhận nào (và
+        // không gửi ra). Dòng không nêu được người nhận (Outbox đã chặn lúc ghi) thì không ai nhận.
+        let recipient = super::outbox::recipient_of(&payload);
+        if let Some(object) = payload.as_object_mut() {
+            object.remove("recipient");
+            object.remove("audience");
+        }
+        recipient.into_iter().collect()
+    } else {
+        // `audience` chỉ để lọc: không gửi danh sách người nhận ra client.
+        payload
+            .as_object_mut()
+            .and_then(|object| object.remove("audience"))
+            .and_then(|value| serde_json::from_value::<Vec<Uuid>>(value).ok())
+            .unwrap_or_default()
+    };
     Ok(StreamedEvent {
         id: row.try_get("", "id")?,
-        name: row.try_get("", "name")?,
+        name,
         occurred_at: row.try_get("", "occurred_at")?,
         subject: row.try_get("", "subject")?,
         actor_kind: actor_kind

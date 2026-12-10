@@ -225,8 +225,9 @@ console.log(created.id);
 
 ## 7. Tải file lên và hiện file
 
-Gửi chính file làm thân của `POST /api/v1/files?name=…` (không phải form multipart, bị từ chối với `415`);
-trình duyệt tự đặt `Content-Type` theo `File`. File là riêng tư: chỉ người tải lên (và người có
+Bắt đầu một lượt tải lên với tên, loại và cỡ của file, gửi nội dung tới địa chỉ trong câu trả lời (bucket trên
+S3 hay R2, hay chính API này khi lưu trên ổ đĩa — cùng một đoạn code), rồi hoàn tất; chi tiết, kể cả file lớn
+theo từng phần, ở [hướng dẫn tải file](files.vi.md). File là riêng tư: chỉ người tải lên (và người có
 `files.manage`) đọc được, và tải về cần header `Authorization`, nên `<img src>` không trỏ thẳng tới được. Tải
 về bằng `fetch` rồi hiện từ một blob URL:
 
@@ -236,12 +237,21 @@ import { createClient } from "@autoxide/sdk";
 const API_URL = "https://api.example.com";
 const api = createClient({ baseUrl: API_URL, token: () => sessionStorage.getItem("access") ?? undefined });
 
+/** Uploads a file of up to `part_size` bytes (8 MiB by default); larger files go in parts (files guide). */
 async function uploadFile(file: File) {
-  return await api.post("/api/v1/files", {
-    query: { name: file.name },
-    body: file,
+  const upload = await api.post("/api/v1/files/uploads", {
+    body: { name: file.name, content_type: file.type || "application/octet-stream", size: file.size },
     idempotencyKey: crypto.randomUUID(),
   });
+  const target = upload.target;
+  if (!target) throw new Error("this file goes in parts: see docs/guides/files.md");
+  const headers = { ...target.headers };
+  delete headers["content-length"]; // the browser sets it
+  const url = target.url.startsWith("/") ? API_URL + target.url : target.url;
+  const sent = await fetch(url, { method: target.method, headers, body: file });
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
+  const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } });
+  return done.file!;
 }
 
 /** A URL an `<img>` or a download link can use; call `URL.revokeObjectURL` when done. */
@@ -261,7 +271,7 @@ if (file) {
 }
 ```
 
-File lớn hơn giới hạn tải lên của máy chủ thì [tải thẳng lên nơi lưu](direct-uploads.vi.md). File ai cũng
+File lớn hơn `part_size` thì gửi theo từng phần: xem [Tải file lên](files.vi.md). File ai cũng
 xem được trên trang công khai thuộc về một module của bạn, module đó quyết ai được đọc.
 
 ## 8. Cập nhật tức thời
@@ -311,7 +321,7 @@ web cần nhiều nhất:
 | Người dùng và role của họ | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{id}/roles` | `auth.users.read`, `auth.roles.manage` |
 | Role | `GET`/`POST /api/v1/auth/roles` | `auth.roles.read`, `auth.roles.manage` |
 | Đơn vị tổ chức (chi nhánh, cửa hàng) | `GET`/`POST /api/v1/organizations/units`, `PATCH /api/v1/organizations/units/{id}` | `organizations.units.read`, `organizations.units.write` |
-| Tải lên, liệt kê, tải về file | `POST`/`GET /api/v1/files`, `GET /api/v1/files/{id}/content` | `files.upload` |
+| Tải lên, liệt kê, tải về file | `POST /api/v1/files/uploads` (rồi `…/complete`), `GET /api/v1/files`, `GET /api/v1/files/{id}/content` | `files.upload` |
 | Thông báo của tôi | `GET /api/v1/notifications/me/inbox`, `/me/inbox/unread-count`, `/me/preferences`, `/me/delivery-settings` | đã đăng nhập |
 | Audit log | `GET /api/v1/audit` | `audit.read` |
 | Webhook tới hệ thống khác | `GET`/`POST /api/v1/webhooks` | `webhooks.manage` |
@@ -472,12 +482,22 @@ export async function renameUnit(id: string, name: string): Promise<boolean> {
   }
 }
 
-/** Uploads a file (retried safely with one idempotency key). */
+/** Uploads a file of up to `part_size` bytes; every step is safe to retry. */
 export async function uploadFile(file: File) {
   const key = crypto.randomUUID();
-  return await withRetry(() =>
-    api.post("/api/v1/files", { query: { name: file.name }, body: file, idempotencyKey: key }),
+  const body = { name: file.name, content_type: file.type || "application/octet-stream", size: file.size };
+  const upload = await withRetry(() => api.post("/api/v1/files/uploads", { body, idempotencyKey: key }));
+  const target = upload.target;
+  if (!target) throw new Error("this file goes in parts: see docs/guides/files.md");
+  const headers = { ...target.headers };
+  delete headers["content-length"]; // the browser sets it
+  const url = target.url.startsWith("/") ? API_URL + target.url : target.url;
+  const sent = await withRetry(() => fetch(url, { method: target.method, headers, body: file }));
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
+  const done = await withRetry(() =>
+    api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } }),
   );
+  return done.file!;
 }
 
 /** A blob URL of a file, for an `<img>` or a download link; revoke it with `URL.revokeObjectURL`. */

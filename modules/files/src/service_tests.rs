@@ -7,14 +7,10 @@ use autoxide_testkit::TestDatabase;
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
 
-use crate::testing::{no_limits, service};
+use crate::testing::{no_limits, service, upload};
 
 fn uploader(id: Uuid) -> Principal {
     Principal::new(id, ["files.upload".to_owned()])
-}
-
-fn body(text: &'static str) -> ByteStream {
-    futures_util::stream::iter([Ok(Bytes::from_static(text.as_bytes()))]).boxed()
 }
 
 async fn content(download: Download) -> Vec<u8> {
@@ -35,10 +31,9 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let ada = uploader(Uuid::now_v7());
 
-        let file = files
-            .upload(&tenant, &ada, " notes.txt ", Some("Text/Plain; charset=utf-8"), body("hello"))
-            .await
-            .unwrap();
+        let file =
+            upload(&files, &tenant, &ada, " notes.txt ", "Text/Plain; charset=utf-8", b"hello")
+                .await;
 
         assert_eq!(file.name, "notes.txt");
         assert_eq!(file.content_type, "text/plain");
@@ -114,9 +109,9 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
         let (files, database) = service(test, no_limits()).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let (ada, bob) = (uploader(Uuid::now_v7()), uploader(Uuid::now_v7()));
-        let mine = files.upload(&tenant, &ada, "a.txt", None, body("a")).await.unwrap();
-        files.upload(&tenant, &ada, "b.txt", None, body("b")).await.unwrap();
-        files.upload(&tenant, &bob, "c.txt", None, body("c")).await.unwrap();
+        let mine = upload(&files, &tenant, &ada, "a.txt", "application/octet-stream", b"a").await;
+        upload(&files, &tenant, &ada, "b.txt", "application/octet-stream", b"b").await;
+        upload(&files, &tenant, &bob, "c.txt", "application/octet-stream", b"c").await;
 
         let exported = files.export(&tenant, ada.user_id()).await.unwrap();
         assert_eq!(exported["files"].as_array().unwrap().len(), 2);
@@ -132,7 +127,7 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
         files.handle(&deleted).await.unwrap();
         assert_eq!(
             files.export(&tenant, ada.user_id()).await.unwrap(),
-            json!({"files": [], "upload_sessions": []})
+            json!({"files": [], "uploads": []})
         );
         assert!(files.storage.get(&mine.storage_key()).await.unwrap().is_none());
         assert_eq!(
@@ -152,7 +147,7 @@ async fn chi_chu_file_va_nguoi_quan_ly_thay_file() {
         let (ada, bob) = (uploader(Uuid::now_v7()), uploader(Uuid::now_v7()));
         let manager = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
         let nobody = Principal::new(ada.user_id(), []);
-        let file = files.upload(&tenant, &ada, "a.txt", None, body("a")).await.unwrap();
+        let file = upload(&files, &tenant, &ada, "a.txt", "application/octet-stream", b"a").await;
         assert_eq!(file.content_type, "application/octet-stream");
 
         // Người khác: như thể file không có.
@@ -169,7 +164,13 @@ async fn chi_chu_file_va_nguoi_quan_ly_thay_file() {
         // Mất permission: kể cả file của mình cũng không.
         let denied = files.get(&tenant, &nobody, file.id).await.unwrap_err();
         assert_eq!(denied.code(), "permission_denied");
-        let denied = files.upload(&tenant, &nobody, "b.txt", None, body("b")).await.unwrap_err();
+        let input = crate::uploads::StartUpload {
+            name: "b.txt".into(),
+            content_type: "text/plain".into(),
+            size: 1,
+            sha256: None,
+        };
+        let denied = files.start_upload(&tenant, &nobody, input).await.unwrap_err();
         assert_eq!(denied.code(), "permission_denied");
 
         assert_eq!(files.get(&tenant, &manager, file.id).await.unwrap().id, file.id);
@@ -186,24 +187,33 @@ async fn gioi_han_kich_thuoc_loai_va_ten() {
         let (files, database) = service(test, limits).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let ada = uploader(Uuid::now_v7());
-
-        let large = files.upload(&tenant, &ada, "a.png", Some("image/png"), body("12345")).await;
-        let large = large.unwrap_err();
-        assert_eq!((large.kind(), large.code()), (ErrorKind::PayloadTooLarge, "files.too_large"));
-        let exact = files.upload(&tenant, &ada, "b.png", Some("image/png"), body("1234")).await;
-        assert_eq!(exact.unwrap().size, 4);
-
-        let pdf = files.upload(&tenant, &ada, "a.pdf", Some("application/pdf"), body("1")).await;
-        let pdf = pdf.unwrap_err();
-        assert_eq!(pdf.kind(), ErrorKind::UnsupportedMediaType);
-        assert!(pdf.message().contains("Allowed types: image/*"), "{}", pdf.message());
-        let broken =
-            files.upload(&tenant, &ada, "a.png", Some("png"), body("1")).await.unwrap_err();
-        assert_eq!(broken.code(), "files.invalid_content_type");
+        let start = |name: &str, content_type: &str, size: u64| crate::uploads::StartUpload {
+            name: name.to_owned(),
+            content_type: content_type.to_owned(),
+            size,
+            sha256: None,
+        };
+        let field = |error: Error| {
+            assert_eq!(error.code(), "validation_failed");
+            error.fields().iter().map(|field| field.field.clone()).collect::<Vec<_>>()
+        };
+        // Mọi lỗi báo một lần, trước khi giữ chỗ hay ghi gì.
+        let large = files.start_upload(&tenant, &ada, start("a.png", "image/png", 5)).await;
+        assert_eq!(field(large.unwrap_err()), ["size"]);
+        let pdf = files.start_upload(&tenant, &ada, start("a.pdf", "application/pdf", 1)).await;
+        assert_eq!(field(pdf.unwrap_err()), ["content_type"]);
+        let broken = files.start_upload(&tenant, &ada, start("a.png", "png", 1)).await;
+        assert_eq!(field(broken.unwrap_err()), ["content_type"]);
         for name in ["", "   ", "a/b.png", "a\\b.png", "a\nb.png", &"x".repeat(256)] {
-            let invalid = files.upload(&tenant, &ada, name, Some("image/png"), body("1")).await;
-            assert_eq!(invalid.unwrap_err().code(), "validation_failed", "{name:?}");
+            let invalid = files.start_upload(&tenant, &ada, start(name, "image/png", 1)).await;
+            assert_eq!(field(invalid.unwrap_err()), ["name"], "{name:?}");
         }
+        let all = files.start_upload(&tenant, &ada, start("", "x", 0)).await;
+        assert_eq!(field(all.unwrap_err()), ["name", "content_type", "size"]);
+
+        // Đúng giới hạn: nhận; loại ảnh không có chữ ký mà `infer` biết thì giữ loại khai.
+        let exact = upload(&files, &tenant, &ada, "b.ico", "image/x-custom", b"1234").await;
+        assert_eq!((exact.size, exact.content_type.as_str()), (4, "image/x-custom"));
 
         // Chỉ file hợp lệ có dòng trong database.
         let page = files.list(&tenant, &ada, &PageRequest::first(10, Default::default())).await;
@@ -221,7 +231,7 @@ async fn xoa_dong_thoi_chi_mot_ben_duoc() {
         let (files, database) = service(test, no_limits()).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let ada = uploader(Uuid::now_v7());
-        let file = files.upload(&tenant, &ada, "a.txt", None, body("a")).await.unwrap();
+        let file = upload(&files, &tenant, &ada, "a.txt", "application/octet-stream", b"a").await;
 
         let attempts: Vec<_> = (0..5)
             .map(|_| {
@@ -255,8 +265,10 @@ async fn job_don_thung_rac_xoa_file_qua_han_ca_noi_dung() {
         let (files, database) = service(test, no_limits()).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let ada = uploader(Uuid::now_v7());
-        let old = files.upload(&tenant, &ada, "old.txt", None, body("old")).await.unwrap();
-        let live = files.upload(&tenant, &ada, "live.txt", None, body("live")).await.unwrap();
+        let old =
+            upload(&files, &tenant, &ada, "old.txt", "application/octet-stream", b"old").await;
+        let live =
+            upload(&files, &tenant, &ada, "live.txt", "application/octet-stream", b"live").await;
         files.delete(&tenant, &ada, old.id).await.unwrap();
         assert_eq!(StorageCounter.count(&tenant).await.unwrap(), 7, "trashed files still count");
 

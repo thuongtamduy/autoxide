@@ -29,7 +29,7 @@ use sea_orm::{ConnectionTrait, QueryResult};
 use uuid::Uuid;
 
 use super::{
-    DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, OrgId, PlacementId, TenancyConfig, TenancyMode,
+    DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, TenancyConfig, TenancyMode,
     TenantContext, TenantId, TenantStatus, errors,
 };
 use crate::config::{DatabaseConfig, DatabaseUrl};
@@ -88,8 +88,8 @@ struct Inner {
     default: TenantContext,
     tenants: Mutex<HashMap<TenantId, (Instant, TenantContext)>>,
     slugs: Mutex<HashMap<String, (Instant, TenantId)>>,
-    /// Every verified domain → (tenant, node bound to the domain), for CORS and `domain_site`: `None` until
-    /// read, or after a domain changed on this server.
+    /// Every verified domain → its tenant, for CORS and `tenant_by_domain`: `None` until read, or after a domain
+    /// changed on this server.
     verified: super::verified_domains::VerifiedDomains,
     pools: Mutex<Pools>,
     /// Root key used to open encrypted placement URLs; the `kernel` module sets it at startup. Shared with every
@@ -316,18 +316,14 @@ impl DatabaseRegistry {
     /// The tenant that owns the verified domain `host`, if any. `single` mode: always `None` (does not read
     /// domains).
     pub async fn tenant_by_domain(&self, host: &str) -> Result<Option<TenantContext>, Error> {
-        match self.domain_site(host).await? {
-            Some((id, _)) => self.tenant(id).await.map(Some),
+        match self.domain_owner(host).await? {
+            Some(id) => self.tenant(id).await.map(Some),
             None => Ok(None),
         }
     }
 
-    /// The tenant and node (website) of the verified domain `host`: a domain bound to a node is the
-    /// website of that node; unbound → `None` (the website of the whole tenant). `single` mode: always `None`.
-    pub async fn domain_site(
-        &self,
-        host: &str,
-    ) -> Result<Option<(TenantId, Option<OrgId>)>, Error> {
+    /// The tenant that verified domain `host`. `single` mode: always `None`.
+    pub(crate) async fn domain_owner(&self, host: &str) -> Result<Option<TenantId>, Error> {
         if self.0.mode == TenancyMode::Single {
             return Ok(None);
         }
@@ -335,8 +331,8 @@ impl DatabaseRegistry {
         // Ảnh chụp mọi tên miền đã xác minh (chung với CORS): `Host` không phải tên miền của ai thì tra bản đồ, không
         // truy vấn và không để lại gì — dội `Host` ngẫu nhiên không đẩy được tên miền thật ra khỏi cache.
         let known = self.0.verified.known(&self.0.control, self.ttl()).await?;
-        if let Some(site) = known.site(&host) {
-            return Ok(Some(site));
+        if let Some(owner) = known.owner(&host) {
+            return Ok(Some(owner));
         }
         if known.is_complete() {
             return Ok(None);
@@ -344,16 +340,12 @@ impl DatabaseRegistry {
         // Quá trần của ảnh chụp (hơn 100 000 tên miền): tên miền ngoài ảnh chụp đọc thẳng database, không cache.
         let select = Query::select()
             .column(Alias::new("tenant_id"))
-            .column(Alias::new("org_id"))
             .from(Alias::new("kernel_tenant_domains"))
             .and_where(Expr::col(Alias::new("domain")).eq(host.as_str()))
             .and_where(Expr::col(Alias::new("status")).eq("verified"))
             .to_owned();
         Ok(match self.0.control.read().query_one(&select).await? {
-            Some(row) => Some((
-                TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?),
-                row.try_get::<Option<Uuid>>("", "org_id")?.map(OrgId::from_uuid),
-            )),
+            Some(row) => Some(TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?)),
             None => None,
         })
     }
@@ -369,7 +361,7 @@ impl DatabaseRegistry {
             return Ok(None);
         }
         let known = self.0.verified.known(&self.0.control, self.ttl()).await?;
-        Ok(known.site(domain).map(|(tenant, _)| tenant))
+        Ok(known.owner(domain))
     }
 
     /// Number of times the verified-domain snapshot was read from the database (tests).

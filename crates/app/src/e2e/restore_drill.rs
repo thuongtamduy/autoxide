@@ -42,11 +42,10 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let hook_id = created["data"]["id"].as_str().unwrap().to_owned();
         let image = png(9, 4);
-        let image_headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
-        let (status, _, uploaded) =
-            call(&runtime, "POST", "/api/v1/files?name=drill.png", &image_headers, image.clone())
+        let (status, uploaded) =
+            super::file_upload::upload_runtime(&runtime, &auth, "drill.png", "image/png", &image)
                 .await;
-        assert_eq!(status, StatusCode::CREATED, "{uploaded}");
+        assert_eq!(status, 200, "{uploaded}");
         let file_id = uploaded["data"]["id"].as_str().unwrap().to_owned();
         runtime.database.close().await.unwrap();
 

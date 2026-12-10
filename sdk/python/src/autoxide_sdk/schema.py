@@ -1748,7 +1748,8 @@ class Data_FeedbackResponse(TypedDict):
 class Data_FileResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: An uploaded file. The content is at `GET /api/v1/files/{id}/content`.
+    #: An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+    #: `POST /api/v1/files/uploads`.
     data: FileResponse
 
 
@@ -2063,6 +2064,13 @@ class Data_ReauthResponse(TypedDict):
     data: ReauthResponse
 
 
+class Data_ReceivedPartResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A part received by this server.
+    data: ReceivedPartResponse
+
+
 class Data_RecoverResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2282,26 +2290,11 @@ class Data_UnitTypeResponse(TypedDict):
     data: UnitTypeResponse
 
 
-class Data_UploadLink(TypedDict):
+class Data_UploadResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Where and how to send a file straight to storage: send it with exactly this method, URL and
-    #: headers before `expires_at`, then complete the upload with its `id`.
-    data: UploadLink
-
-
-class Data_UploadPartResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A part received.
-    data: UploadPartResponse
-
-
-class Data_UploadSessionResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: An upload session: where an upload in parts stands.
-    data: UploadSessionResponse
+    #: An upload: a file on its way in.
+    data: UploadResponse
 
 
 class Data_UserFlag(TypedDict):
@@ -2728,9 +2721,12 @@ class FeedbackResponse(TypedDict):
 
 
 class FileResponse(TypedDict):
-    """An uploaded file. The content is at `GET /api/v1/files/{id}/content`."""
+    """An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+    `POST /api/v1/files/uploads`.
+    """
 
-    #: Media type given at upload.
+    #: Media type, read from the content when the upload completed (the declared one when the content has no
+    #: recognizable signature, e.g. text).
     content_type: str
 
     created_at: str
@@ -3607,6 +3603,10 @@ class ModuleEvent(TypedDict):
     #: Permission needed to receive this event on `GET /api/v1/kernel/events/stream`; absent when
     #: the event is not streamed.
     stream_permission: NotRequired[str | None]
+
+    #: The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+    #: that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+    stream_recipient: NotRequired[bool]
 
 
 class ModuleFeature(TypedDict):
@@ -5642,6 +5642,19 @@ class ReauthResponse(TypedDict):
     reauth_token: NotRequired[str | None]
 
 
+class ReceivedPartResponse(TypedDict):
+    """A part received by this server."""
+
+    #: Number of the part, from 1.
+    number: int
+
+    #: SHA-256 of the part, as 64 hex digits.
+    sha256: str
+
+    #: Size in bytes.
+    size: int
+
+
 class RecordRequestBody(TypedDict):
     """A request a data subject made on another channel (letter, paper form, phone), recorded by staff."""
 
@@ -6651,38 +6664,20 @@ class StartTotpRequest(TypedDict):
 
 
 class StartUploadRequest(TypedDict):
-    """A file to upload straight to storage."""
+    """A file to upload."""
 
-    #: Media type of the file; the upload link only accepts this `Content-Type`.
+    #: Media type of the file. The server reads the real type from the content when you complete the upload: it
+    #: must be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.
     content_type: str
 
-    #: File name, 1 to 255 characters, without `/` or `\`.
+    #: File name, 1 to 255 characters, without `/` or `\`. Given back on download.
     name: str
 
-    #: SHA-256 of the content, as 64 hex digits; checked when you complete the upload.
-    sha256: str
-
-    #: Exact size in bytes; the link only accepts this size.
-    size: int
-
-
-class StartUploadSessionRequest(TypedDict):
-    """A file to upload in parts."""
-
-    #: Media type of the file.
-    content_type: str
-
-    #: File name, 1 to 255 characters, without `/` or `\`.
-    name: str
-
-    #: Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
-    #: when the file would have over 10000 parts).
-    part_size: NotRequired[int | None]
-
-    #: SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+    #: SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3
+    #: refuses other content outright).
     sha256: NotRequired[str | None]
 
-    #: Exact size of the whole file in bytes.
+    #: Exact size of the file in bytes.
     size: int
 
 
@@ -7619,88 +7614,84 @@ class UpdateUserRequest(TypedDict):
     name: NotRequired[str | None]
 
 
-class UploadLink(TypedDict):
-    """Where and how to send a file straight to storage: send it with exactly this method, URL and
-    headers before `expires_at`, then complete the upload with its `id`.
-    """
-
-    #: The URL stops working at this time.
-    expires_at: str
-
-    #: Headers to send with the file, exactly as given (the signature covers them).
-    headers: dict[str, str]
-
-    #: Id of the upload; also the id of the record it becomes.
-    id: str
-
-    #: HTTP method to send the file with.
-    method: str
-
-    #: Signed URL of the storage to send the file to (not this server).
-    url: str
-
-
 class UploadPartResponse(TypedDict):
-    """A part received."""
+    """One part of an upload and where to send it."""
 
     #: Number of the part, from 1.
     number: int
 
-    #: When it was received.
-    received_at: str
+    #: The part has arrived (with the right size). Sending it again replaces it.
+    received: bool
 
-    #: SHA-256 of the part, as 64 hex digits.
-    sha256: str
-
-    #: Size in bytes.
+    #: Exact size of the part in bytes.
     size: int
 
+    #: Where to send the part; a fresh address each time you ask.
+    target: UploadTarget
 
-class UploadSessionResponse(TypedDict):
-    """An upload session: where an upload in parts stands."""
 
-    #: Media type of the file it becomes.
+class UploadResponse(TypedDict):
+    """An upload: a file on its way in."""
+
+    #: Media type declared at the start.
     content_type: str
 
     created_at: str
 
-    #: `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-    #: parts and complete again) or `files.upload_session_failed`.
+    #: `code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+    #: `files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+    #: storage kept failing).
     error: NotRequired[str | None]
 
-    #: The session and its parts are removed if no part arrives before this time (every part moves it later).
+    #: `pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+    #: which it ends. `completed` / `failed`: when it ended.
     expires_at: str
 
-    #: The file the session became once completed.
-    file_id: NotRequired[str | None]
+    file: NotRequired[FileResponse | None]
 
-    #: Id of the session.
+    #: Id of the upload; also the id of the file it becomes.
     id: str
 
     #: Name of the file it becomes.
     name: str
 
-    #: Number of parts, numbered from 1.
+    #: Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+    #: `GET /api/v1/files/uploads/{id}/parts`.
     part_count: int
 
-    #: Size of each part in bytes; the last part holds the rest.
+    #: Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.
     part_size: int
 
-    #: Bytes received so far.
-    received_bytes: int
-
-    #: Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
-    received_parts: int
-
-    #: SHA-256 of the whole file declared at the start, if any.
+    #: SHA-256 declared at the start, if any.
     sha256: NotRequired[str | None]
 
-    #: Size of the whole file in bytes.
+    #: Size of the file in bytes.
     size: int
 
-    #: `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-    #: `file_id`) or `failed` (completing failed for good; start a new session).
+    #: `pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+    #: `failed` (see `error`; its content was removed).
     status: str
+
+    target: NotRequired[UploadTarget | None]
+
+
+class UploadTarget(TypedDict):
+    """Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before
+    `expires_at`. The same whether files are kept on disk or on S3-compatible storage.
+    """
+
+    #: The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.
+    expires_at: str
+
+    #: Headers to send with the bytes, exactly as given (a signature may cover them).
+    headers: dict[str, str]
+
+    #: HTTP method to send the bytes with.
+    method: str
+
+    #: URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it
+    #: starts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.
+    url: str
 
 
 class UserFlag(TypedDict):

@@ -37,6 +37,7 @@ mod endpoint;
 mod event;
 mod event_per_subscriber;
 mod event_recheck;
+mod event_recipient;
 mod event_stream;
 mod faults;
 mod feature_flags;

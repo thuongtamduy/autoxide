@@ -1,4 +1,5 @@
-//! Snapshot of every verified tenant domain → its tenant and website node, for CORS (`http::cors`) and for finding the site of a request's `Host` (`DatabaseRegistry::domain_site`).
+//! Snapshot of every verified tenant domain → its tenant, for CORS (`http::cors`) and for finding the tenant of a
+//! request's `Host` (`DatabaseRegistry::tenant_by_domain`).
 //!
 //! - The domains table lives only in the control database, so one query reads them all; an origin or host
 //!   that is nobody's domain is a map lookup, never a query, and leaves nothing behind (a flood of random
@@ -22,7 +23,7 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use uuid::Uuid;
 
-use super::{OrgId, TenantId};
+use super::TenantId;
 use crate::database::Database;
 use crate::error::Error;
 
@@ -37,21 +38,18 @@ pub(crate) const FAILURE_PAUSE: Duration = Duration::from_secs(1);
 /// pool's own timeout behind a hung control database.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// Tenant and node (website) of a verified domain.
-pub(crate) type DomainSite = (TenantId, Option<OrgId>);
-
 /// What one read of the table found.
 #[derive(Debug, Default)]
 pub(crate) struct Known {
-    sites: HashMap<String, DomainSite>,
-    /// Every verified domain is in `sites` (not cut at [`MAX_VERIFIED_DOMAINS`]).
+    owners: HashMap<String, TenantId>,
+    /// Every verified domain is in `owners` (not cut at [`MAX_VERIFIED_DOMAINS`]).
     complete: bool,
 }
 
 impl Known {
-    /// The site of `domain` (already normalized), if the snapshot holds it.
-    pub(crate) fn site(&self, domain: &str) -> Option<DomainSite> {
-        self.sites.get(domain).copied()
+    /// The tenant of `domain` (already normalized), if the snapshot holds it.
+    pub(crate) fn owner(&self, domain: &str) -> Option<TenantId> {
+        self.owners.get(domain).copied()
     }
 
     /// Every verified domain is held: a domain missing from it is nobody's.
@@ -167,7 +165,6 @@ async fn read(control: &Database) -> Result<Known, Error> {
     let select = Query::select()
         .column(Alias::new("domain"))
         .column(Alias::new("tenant_id"))
-        .column(Alias::new("org_id"))
         .from(Alias::new("kernel_tenant_domains"))
         .and_where(Expr::col(Alias::new("status")).eq("verified"))
         .order_by(Alias::new("id"), Order::Asc)
@@ -179,17 +176,16 @@ async fn read(control: &Database) -> Result<Known, Error> {
         tracing::error!(
             limit = MAX_VERIFIED_DOMAINS,
             "more verified tenant domains than the snapshot holds: the newest get no CORS, and their \
-             websites are looked up one query per request"
+             tenants are looked up one query per request"
         );
     }
-    let mut sites = HashMap::with_capacity(rows.len());
+    let mut owners = HashMap::with_capacity(rows.len());
     for row in rows.iter().take(MAX_VERIFIED_DOMAINS as usize) {
         let domain = row.try_get::<String>("", "domain")?;
         let tenant = TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?);
-        let org = row.try_get::<Option<Uuid>>("", "org_id")?.map(OrgId::from_uuid);
-        sites.insert(domain, (tenant, org));
+        owners.insert(domain, tenant);
     }
-    Ok(Known { sites, complete })
+    Ok(Known { owners, complete })
 }
 
 #[cfg(test)]
@@ -266,15 +262,17 @@ mod tests {
             }
             assert_eq!(registry.verified_domain_owner("wait.test").await.unwrap(), None);
             assert_eq!(registry.verified_domain_reads(), 1);
-            // Website theo `Host` dùng cùng ảnh chụp: dội `Host` ngẫu nhiên không truy vấn, không đẩy tên miền
-            // thật ra; tên miền chưa xác minh không phải website của ai.
+            // Khách theo `Host` dùng cùng ảnh chụp: dội `Host` ngẫu nhiên không truy vấn, không đẩy tên miền
+            // thật ra; tên miền chưa xác minh không thuộc khách nào.
             for index in 0..20_000 {
                 let host = format!("flood-{index}.test");
-                assert_eq!(registry.domain_site(&host).await.unwrap(), None);
+                assert!(registry.tenant_by_domain(&host).await.unwrap().is_none());
             }
-            let site = registry.domain_site("Shop.Test.").await.unwrap();
-            assert_eq!(site, Some((TenantId::from_uuid(owner), None)));
-            assert_eq!(registry.domain_site("wait.test").await.unwrap(), None);
+            assert_eq!(
+                registry.domain_owner("Shop.Test.").await.unwrap(),
+                Some(TenantId::from_uuid(owner))
+            );
+            assert_eq!(registry.domain_owner("wait.test").await.unwrap(), None);
             assert_eq!(registry.verified_domain_reads(), 1);
             // Sửa khách không ép đọc lại; tên miền đổi thì đọc lại đúng một lần.
             registry.invalidate(TenantId::from_uuid(owner));
@@ -333,15 +331,12 @@ mod tests {
         tokio::time::sleep(FAILURE_PAUSE).await;
         let answer = || async {
             Ok(Known {
-                sites: HashMap::from([(
-                    "shop.test".to_owned(),
-                    (TenantId::from_uuid(Uuid::nil()), None),
-                )]),
+                owners: HashMap::from([("shop.test".to_owned(), TenantId::from_uuid(Uuid::nil()))]),
                 complete: true,
             })
         };
         let known = snapshot.known_with(ttl, answer).await.unwrap();
-        assert!(known.site("shop.test").is_some());
+        assert!(known.owner("shop.test").is_some());
         assert_eq!(snapshot.reads(), 1);
     }
 
@@ -350,10 +345,7 @@ mod tests {
         let snapshot = VerifiedDomains::default();
         let ttl = Duration::from_secs(60);
         let map: Snapshot = Arc::new(Known {
-            sites: HashMap::from([(
-                "shop.test".to_owned(),
-                (TenantId::from_uuid(Uuid::nil()), None),
-            )]),
+            owners: HashMap::from([("shop.test".to_owned(), TenantId::from_uuid(Uuid::nil()))]),
             complete: true,
         });
         // Lượt đọc lấy thế hệ, thu hồi chạy trước khi nó lưu: không lưu bản cũ.

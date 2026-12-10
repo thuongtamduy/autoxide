@@ -125,10 +125,9 @@ async fn sample_data(url: &str) {
         assert!(status.is_success(), "POST {path}: {status} {answer}");
     }
     let png = crate::e2e::serve::png(40, 30);
-    let file_headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
-    let (status, _, answer) =
-        call(&runtime, "POST", "/api/v1/files?name=a.png", &file_headers, png).await;
-    assert!(status.is_success(), "upload: {status} {answer}");
+    let (status, answer) =
+        crate::e2e::file_upload::upload_runtime(&runtime, &auth, "a.png", "image/png", &png).await;
+    assert_eq!(status, 200, "upload: {answer}");
     let notifier = runtime.modules.api::<dyn Notifier>().unwrap();
     let notice = Notification::new(
         "notifications.platform_notice",
