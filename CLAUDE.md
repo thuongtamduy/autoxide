@@ -8,7 +8,7 @@ ngoài cần biết thì chép tóm tắt sang `AGENTS.md`).
 
 Autoxide: lõi backend Rust, core trước, module cắm vào sau.
 
-- **Dùng gì, vì sao** → [`STACK.md`](STACK.md)
+- **Dùng gì, vì sao** → [`docs/STACK.md`](docs/STACK.md)
 - **Làm gì tiếp** → việc do chủ dự án giao (qua phiên điều phối). Danh sách việc còn lại nằm ở nhánh `claude/lo-trinh`
   (`TODO.md`), không bao giờ gộp vào `main`: lộ trình và tài liệu làm việc nội bộ không nằm trên repo công khai.
 - **Đã chốt gì** → [`docs/DECISIONS.md`](docs/DECISIONS.md): chỉ quyết định đang áp dụng, theo chủ đề. Đổi thì sửa thẳng
@@ -37,7 +37,7 @@ idempotency, webhook, file, mail, thông báo, tuân thủ dữ liệu cá nhân
 - Người lạ tự cài và dùng được: mặc định hợp lý, lỗi rõ, tài liệu cài đặt đủ.
 - Repo công khai: viết mọi thứ như người lạ sẽ đọc; không tên máy chủ, IP, đường dẫn riêng, thông tin cá nhân. **Secret
   không bao giờ vào git.**
-- **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
+- **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `docs/STACK.md`
   (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
 - **Mục tiêu** (chủ dự án, 09/12/2026): core + 11 module nền (`auth`, `organizations`, `address`,
   `audit`, `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `privacy`, `notes`) hoàn chỉnh từ cơ bản đến nâng cao.
@@ -198,7 +198,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 - Tên trong code và OpenAPI bằng tiếng Anh; comment `//`, tài liệu nội bộ, tên test viết tiếng Việt được.
 - Cấu hình: mỗi biến khai một lần bằng `Setting`, đọc qua `ConfigReader`; không `std::env::var`. Tên chuẩn ngành nếu có
   (`DATABASE_URL`), còn lại tiền tố `AUTOXIDE_`. Chỉ có `.env.example`, không có `.env`.
-- Không thêm thư viện khi vài chục dòng tự viết là đủ; thêm thì ghi `STACK.md`.
+- Không thêm thư viện khi vài chục dòng tự viết là đủ; thêm thì ghi `docs/STACK.md`.
 - **Kernel sạch nhất có thể** (chủ dự án): đổi cách làm thì gỡ cách cũ trong cùng đợt — không để hai đường song song,
   code chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm lý do ghi ngay tại dòng baseline hay comment. Đụng file trên 800
   dòng thì tách theo trách nhiệm.
@@ -209,7 +209,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 
 - **Cho người ngoài** (README, hướng dẫn, mô tả OpenAPI / MCP, doc comment công khai): **tiếng Anh**; README và hướng dẫn
   có bản **tiếng Việt song song** (`*.vi.md`), sửa bản này thì sửa bản kia trong cùng commit.
-- **Nội bộ** (file này, `STACK.md`, `docs/DECISIONS.md`, skill, comment `//`, báo cáo): **tiếng Việt**.
+- **Nội bộ** (file này, `docs/STACK.md`, `docs/DECISIONS.md`, skill, comment `//`, báo cáo): **tiếng Việt**.
 - Trong tiếng Việt, thuật ngữ kỹ thuật giữ tiếng Anh, không dịch (gate, port, key, lock, thread, transaction, migration,
   index, event, job queue, retry, role, permission, token, trait, handler, endpoint, secret, deprecated…), cùng mọi tên thư
   viện, lệnh, kiểu dữ liệu. Thuật ngữ khó lần đầu xuất hiện trong tài liệu cho chủ dự án thì giải thích ngắn trong ngoặc.

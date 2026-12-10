@@ -30,6 +30,16 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone("updated_at"))
             .primary_key(["tenant_id", "name"]),
     );
+    // `kernel_tenant_flags`: Khách tự bật / tắt một feature flag cho mình (ghi đè rollout toàn hệ thống).
+    plan.create_table(
+        Table::new("kernel_tenant_flags")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("key", 128))
+            .column(schema::boolean("enabled"))
+            .column(schema::uuid_null("updated_by"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .primary_key(["tenant_id", "key"]),
+    );
     // `kernel_org_units`: Nút của cây tổ chức trong mỗi khách.
     plan.create_table(
         Table::new("kernel_org_units")
@@ -316,6 +326,7 @@ pub(super) fn drop(plan: &mut Plan) {
         "kernel_event_deliveries",
         "kernel_org_closure",
         "kernel_org_units",
+        "kernel_tenant_flags",
         "kernel_tenant_settings",
         "kernel_user_flags",
     ] {

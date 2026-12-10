@@ -9,13 +9,13 @@ giúp khi có thể.
 
 | Bạn muốn…                                          | Đi tới                                                                              |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Cài đặt, cấu hình hay dùng Autoxide                | Đọc [`README.vi.md`](README.vi.md), [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md) và [`docs/guides/`](docs/guides/README.vi.md), rồi hỏi ở [GitHub Discussions](https://github.com/thuongtamduy/autoxide/discussions) |
+| Cài đặt, cấu hình hay dùng Autoxide                | Đọc [`README.vi.md`](../README.vi.md), [`docs/DEPLOY.vi.md`](../docs/DEPLOY.vi.md) và [`docs/guides/`](../docs/guides/README.vi.md), rồi hỏi ở [GitHub Discussions](https://github.com/thuongtamduy/autoxide/discussions) |
 | Báo lỗi                                            | [Mở issue](https://github.com/thuongtamduy/autoxide/issues/new/choose) bằng mẫu báo lỗi |
 | Đề xuất tính năng                                  | Mở issue bằng mẫu tính năng; thay đổi lớn dùng RFC ([`GOVERNANCE.vi.md`](GOVERNANCE.vi.md)) |
 | Báo vấn đề bảo mật                                 | **Không** công khai: theo [`SECURITY.vi.md`](SECURITY.vi.md)                        |
 | Báo hành vi vi phạm quy tắc ứng xử                 | Theo [`CODE_OF_CONDUCT.vi.md`](CODE_OF_CONDUCT.vi.md)                               |
 | Đóng góp                                           | [`CONTRIBUTING.vi.md`](CONTRIBUTING.vi.md)                                          |
-| Viết một module                                    | [`docs/MODULE_GUIDE.vi.md`](docs/MODULE_GUIDE.vi.md)                                |
+| Viết một module                                    | [`docs/MODULE_GUIDE.vi.md`](../docs/MODULE_GUIDE.vi.md)                                |
 
 ## Trước khi hỏi
 
@@ -27,4 +27,4 @@ giúp khi có thể.
 ## Phiên bản được hỗ trợ
 
 Phiên bản nào nhận bản sửa được mô tả ở [`SECURITY.vi.md`](SECURITY.vi.md); tương thích giữa các phiên bản ở
-[`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md).
+[`docs/COMPATIBILITY.vi.md`](../docs/COMPATIBILITY.vi.md).

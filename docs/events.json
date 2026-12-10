@@ -6619,6 +6619,64 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).",
+      "module": "kernel",
+      "name": "kernel.feature_flag_changed",
+      "payload": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.feature_flag_changed`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/Rollout"
+          },
+          "before": {
+            "$ref": "#/$defs/Rollout"
+          },
+          "key": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "key",
+          "before",
+          "after"
+        ],
+        "title": "FlagChanged",
+        "type": "object"
+      },
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A background job someone asked for finished or failed for good.",
       "module": "kernel",
       "name": "kernel.job_finished",
@@ -7847,6 +7905,45 @@
           "reason"
         ],
         "title": "ExportRequested",
+        "type": "object"
+      },
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant turned a feature flag on or off for itself, or removed its override.",
+      "module": "kernel",
+      "name": "kernel.tenant_feature_flag_changed",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.tenant_feature_flag_changed`.",
+        "properties": {
+          "after": {
+            "description": "The override after the change; `null`: removed.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "before": {
+            "description": "The override before the change; `null`: none.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "TenantFlagChanged",
         "type": "object"
       },
       "scope": null,

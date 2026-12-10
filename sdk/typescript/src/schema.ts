@@ -398,7 +398,7 @@ export type AuditEntryResponse = {
    * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
    * unit and the units below it.
    */
-  org_id?: string | null;
+  org_id: string;
   /** When the audit log recorded it (shortly after). */
   recorded_at: string;
   /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1413,7 +1413,7 @@ export type Data_AuditEntryResponse = {
      * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
      * unit and the units below it.
      */
-    org_id?: string | null;
+    org_id: string;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1819,6 +1819,25 @@ export type Data_EventExampleResponse = {
      */
     body: Record<string, unknown>;
     name: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_FeatureFlag = {
+  /** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
+  data: Rollout & {
+    /** What everyone gets when nothing else is set. */
+    declared_default: boolean;
+    description: string;
+    /** `<module>.<name>`. */
+    key: string;
+    /** The module that declares it. */
+    module: string;
+    /**
+     * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+     * rollout and the defaults.
+     */
+    tenant_override?: boolean | null;
   };
 };
 
@@ -2691,6 +2710,11 @@ export type Data_PurposeResponse = {
     created_at: string;
     description: string;
     id: string;
+    /**
+     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * before asking for consent.
+     */
+    inherited: boolean;
     /** Stable key other modules ask consent by, unique in the tenant. */
     key: string;
     name: string;
@@ -3704,12 +3728,18 @@ export type Data_VerificationResponse = {
      */
     checkpoint_sequence?: number | null;
     /**
-     * Entries found intact, from the first: all of them when `intact`, those before
+     * Entries found intact, from the first one kept: all of them when `intact`, those before
      * `broken_sequence` when `broken`.
      */
     entries: number;
     /** Why it is `broken`, in English, e.g. `its data was changed`. */
     reason?: string | null;
+    /**
+     * Position of the last entry removed by the retention period
+     * (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+     * was removed.
+     */
+    removed_before?: number | null;
     /** `intact` (nothing was changed, removed or inserted) or `broken`. */
     status: string;
   };
@@ -3973,6 +4003,33 @@ export type ExtendRequest = {
   days: number;
   /** Why, as told to the subject; 1 to 1000 characters. */
   reason: string;
+};
+
+/** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
+export type FeatureFlag = Rollout & {
+  /** What everyone gets when nothing else is set. */
+  declared_default: boolean;
+  description: string;
+  /** `<module>.<name>`. */
+  key: string;
+  /** The module that declares it. */
+  module: string;
+  /**
+   * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+   * rollout and the defaults.
+   */
+  tenant_override?: boolean | null;
+};
+
+/** The platform-wide state to give a flag; both fields replace the stored ones (`null` clears). */
+export type FeatureFlagRollout = {
+  /** Platform-wide default replacing the declared one; `null` or left out: the declared default. */
+  enabled?: boolean | null;
+  /**
+   * Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+   * decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+   */
+  rollout_percent?: number | null;
 };
 
 /** What a mail provider reported. */
@@ -4870,6 +4927,12 @@ export type ModuleToolDeprecation = {
 export type MoveUnitRequest = {
   /** The new parent; you need `organizations.units.write` there too. */
   parent_id: string;
+};
+
+/** A feature flag as it applies to you: show or hide the feature it guards. */
+export type MyFeatureFlag = {
+  enabled: boolean;
+  key: string;
 };
 
 /** A permission the caller holds. */
@@ -5835,7 +5898,7 @@ export type Page_AuditEntryResponse = {
      * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
      * unit and the units below it.
      */
-    org_id?: string | null;
+    org_id: string;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -6139,6 +6202,26 @@ export type Page_EventTypeResponse = {
      */
     payload_schema?: unknown;
   }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_FeatureFlag = {
+  /** The items of this page, in the requested order. */
+  data: (Rollout & {
+    /** What everyone gets when nothing else is set. */
+    declared_default: boolean;
+    description: string;
+    /** `<module>.<name>`. */
+    key: string;
+    /** The module that declares it. */
+    module: string;
+    /**
+     * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+     * rollout and the defaults.
+     */
+    tenant_override?: boolean | null;
+  })[];
   pagination: Pagination;
 };
 
@@ -6524,6 +6607,16 @@ export type Page_ModuleInfo = {
 };
 
 /** One page of a list. */
+export type Page_MyFeatureFlag = {
+  /** The items of this page, in the requested order. */
+  data: {
+    enabled: boolean;
+    key: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_MyPermission = {
   /** The items of this page, in the requested order. */
   data: {
@@ -6887,31 +6980,17 @@ export type Page_PurposeResponse = {
     created_at: string;
     description: string;
     id: string;
+    /**
+     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * before asking for consent.
+     */
+    inherited: boolean;
     /** Stable key other modules ask consent by, unique in the tenant. */
     key: string;
     name: string;
     /** The notice in use; consent must be given to this version. */
     notice: NoticeResponse;
     updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_RecordEvent = {
-  /** The items of this page, in the requested order. */
-  data: {
-    actor_id?: string | null;
-    actor_name?: string | null;
-    at: string;
-    id: string;
-    /** Name of the event, e.g. `notes.note_created`. */
-    name: string;
-    /**
-     * What happened, in the language of `Accept-Language`, when the event has a readable
-     * sentence.
-     */
-    text?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -7975,6 +8054,11 @@ export type PurposeResponse = {
   created_at: string;
   description: string;
   id: string;
+  /**
+   * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+   * before asking for consent.
+   */
+  inherited: boolean;
   /** Stable key other modules ask consent by, unique in the tenant. */
   key: string;
   name: string;
@@ -8020,21 +8104,6 @@ export type ReauthResponse = {
    * `null` with `email_link`: the token is in the mail.
    */
   reauth_token?: string | null;
-};
-
-/** An event recorded about a record. */
-export type RecordEvent = {
-  actor_id?: string | null;
-  actor_name?: string | null;
-  at: string;
-  id: string;
-  /** Name of the event, e.g. `notes.note_created`. */
-  name: string;
-  /**
-   * What happened, in the language of `Accept-Language`, when the event has a readable
-   * sentence.
-   */
-  text?: string | null;
 };
 
 /** A request a data subject made on another channel (letter, paper form, phone), recorded by staff. */
@@ -8471,6 +8540,17 @@ export type RoleResponse = {
   /** `true`: the role's permissions work only for accounts with two-step sign-in. */
   requires_mfa: boolean;
   updated_at: string;
+};
+
+/** The platform-wide state of one flag. */
+export type Rollout = {
+  /** Platform-wide default replacing the declared one; `null`: the declared default. */
+  enabled?: boolean | null;
+  /**
+   * Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+   * percentage rollout. Raising it never turns the flag off for anyone it was on for.
+   */
+  rollout_percent?: number | null;
 };
 
 /** How to replace a key. */
@@ -9280,6 +9360,12 @@ export type TenantExportLink = {
   url: string;
 };
 
+/** Turn a flag on or off for your tenant. */
+export type TenantFeatureFlagInput = {
+  /** `true`: on for every user of your tenant; `false`: off for every user of your tenant. */
+  enabled: boolean;
+};
+
 /** A move of a tenant to another placement. */
 export type TenantMove = {
   created_at: string;
@@ -9642,6 +9728,12 @@ export type UpdatePurposeRequest = {
   /** `false`: take no new consent. */
   active?: boolean | null;
   description?: string | null;
+  /**
+   * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
+   * merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+   * request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+   */
+  key?: string | null;
   name?: string | null;
 };
 
@@ -9835,12 +9927,18 @@ export type VerificationResponse = {
    */
   checkpoint_sequence?: number | null;
   /**
-   * Entries found intact, from the first: all of them when `intact`, those before
+   * Entries found intact, from the first one kept: all of them when `intact`, those before
    * `broken_sequence` when `broken`.
    */
   entries: number;
   /** Why it is `broken`, in English, e.g. `its data was changed`. */
   reason?: string | null;
+  /**
+   * Position of the last entry removed by the retention period
+   * (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+   * was removed.
+   */
+  removed_before?: number | null;
   /** `intact` (nothing was changed, removed or inserted) or `broken`. */
   status: string;
 };
@@ -12820,20 +12918,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/devtools/events": {
-    /** List the events of a record. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { object: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_RecordEvent;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/devtools/requests": {
     /** List the calls made in this tenant. */
     get: {
@@ -12972,6 +13056,64 @@ export interface paths {
         200: Data_FindView;
         401: Problem;
         422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags": {
+    /** List the feature flags. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags/{key}": {
+    /** Set a feature flag's platform-wide rollout. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      requestBody: FeatureFlagRollout;
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags/{key}/tenant": {
+    /** Turn a feature flag on or off for your tenant. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      requestBody: TenantFeatureFlagInput;
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove your tenant's override of a feature flag. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14005,6 +14147,19 @@ export interface paths {
       requestBody: CanRequest;
       responses: {
         200: Data_Vec_CanAnswer;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/me/feature-flags": {
+    /** List my feature flags. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_MyFeatureFlag;
         401: Problem;
         422: Problem;
         429: Problem;
@@ -15064,7 +15219,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Rename, describe, or turn a purpose on or off. */
+    /** Rename, re-key, describe, or turn a purpose on or off. */
     patch: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdatePurposeRequest;
@@ -15073,6 +15228,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

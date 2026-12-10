@@ -1,7 +1,8 @@
 # Xoá nhánh `claude/*` đã gộp hết vào `develop`. Phiên con gộp bằng cách push thẳng vào `develop` (không qua pull
 # request), nên cài đặt "Automatically delete head branches" của GitHub không áp dụng. Nhánh chỉ bị xoá khi mọi commit
 # của nó đã nằm trong `develop` (so sánh ra `behind` hay `identical`), nên không mất việc; phiên còn chạy push lại thì
-# nhánh tự có lại. `claude/lo-trinh` (lộ trình nội bộ, lịch sử riêng) không bao giờ bị xoá.
+# nhánh tự có lại. Không bao giờ xoá `claude/lo-trinh` (lộ trình nội bộ, lịch sử riêng) và `claude/batch-*` (nhánh lô
+# của PR vào `main`: nó bằng một commit của `develop` nên trông như đã gộp, xoá đi thì PR bị đóng).
 name: Prune merged branches
 
 on:
@@ -30,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api --paginate "repos/$REPO/branches?per_page=100" --jq '.[].name' | grep '^claude/' | while read -r branch; do
-            if [ "$branch" = "claude/lo-trinh" ]; then continue; fi
+            case "$branch" in claude/lo-trinh|claude/batch-*) continue ;; esac
             status=$(gh api "repos/$REPO/compare/$DEVELOP...$branch" --jq .status 2>/dev/null || echo unknown)
             if [ "$status" = "behind" ] || [ "$status" = "identical" ]; then
               gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" && echo "deleted $branch"

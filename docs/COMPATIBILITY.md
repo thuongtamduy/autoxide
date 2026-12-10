@@ -537,7 +537,7 @@ From the first stable major version (`1.x`) on, each major version has long-term
 - The latest minor release gets every fix; the previous minor release gets security fixes for **3 months** after the next
   minor release; when a new major version comes out, the last minor release of the previous major version gets
   security fixes for **6 months**. Older releases are not patched. The table is in
-  [`SECURITY.md`](../SECURITY.md#supported-versions).
+  [`SECURITY.md`](../.github/SECURITY.md#supported-versions).
 - **Backporting.** A fix is made on `main` first. For a supported older line, a maintainer cherry-picks it onto a
   `release/X.Y` branch cut from the latest `vX.Y.Z` tag, ships it as the next patch release (`X.Y.Z+1`) with only that
   fix, and runs the full gate on both databases first. A patch release never contains new features, new required

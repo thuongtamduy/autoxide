@@ -3,7 +3,7 @@
 **English** · [Tiếng Việt](CONTRIBUTING.vi.md)
 
 Thank you for helping. This guide is for people; if you work with an AI coding agent, point
-it at [`AGENTS.md`](AGENTS.md) (short, in English; the full internal rules are in [`CLAUDE.md`](CLAUDE.md)), which holds the rules the
+it at [`AGENTS.md`](../AGENTS.md) (short, in English; the full internal rules are in [`CLAUDE.md`](../CLAUDE.md)), which holds the rules the
 agent follows. The rules below are the same, only shorter. Everyone taking part follows the
 [code of conduct](CODE_OF_CONDUCT.md).
 
@@ -15,7 +15,7 @@ agent follows. The rules below are the same, only shorter. Everyone taking part 
 - **New features**: open an issue first and describe the problem you want to solve. The
   core stays neutral about business domains (no orders, stock or patients in the core —
   those belong in modules, and this repository takes no business module: write yours in your own
-  repository, see [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md)), and the maintainers decide
+  repository, see [`docs/MODULE_ECOSYSTEM.md`](../docs/MODULE_ECOSYSTEM.md)), and the maintainers decide
   the order of work, so a short discussion saves you from writing code that cannot be merged.
 
 ## Set up your machine
@@ -93,7 +93,7 @@ Every REST endpoint and MCP tool needs a test that calls it successfully. CI che
 
 When the gate is red, fix the code. Do not loosen the gate, turn off a lint or skip a test.
 
-A change that only touches files listed in [`scripts/rust-free-paths.txt`](scripts/rust-free-paths.txt)
+A change that only touches files listed in [`scripts/rust-free-paths.txt`](../scripts/rust-free-paths.txt)
 (documentation, the TypeScript SDK, changelog fragments, decisions) cannot change any Rust result: `--quick` skips
 Clippy for it, and on a pull request CI skips the Rust build and tests (the jobs still report success). Anything not
 in that list runs everything.
@@ -118,7 +118,7 @@ in that list runs everything.
   the API or a setting, run `cargo xtask regen`: it regenerates every generated file in one go
   (`docs/openapi.json`, `docs/mcp-tools.json`, `.env.example`, the TypeScript SDK schema). The
   the gate on your machine checks them early (`cargo xtask regen --check`) and prints this command when one is stale (this step runs only locally; on CI the tests that keep the documents in sync with the code check them). While the version
-  is `0.x`, breaking changes are allowed in place ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md#versions-0x)): list
+  is `0.x`, breaking changes are allowed in place ([`docs/COMPATIBILITY.md`](../docs/COMPATIBILITY.md#versions-0x)): list
   them in a `changelog.d/<name>.changed.md` or `.removed.md` fragment. From the first stable major version (`1.x`), never change the behaviour of an existing `/api/v1` endpoint in a breaking way; add a new one and deprecate the old.
 - **Tests.** New code comes with tests. Tests that touch the database use
   `autoxide_testkit::TestDatabase`, which gives each test an empty database on whichever
@@ -127,17 +127,17 @@ in that list runs everything.
 - **No secrets in Git.** Only `.env.example` is committed, never `.env`.
 - **Documentation in two languages.** User-facing documents (`README`, guides in `docs/`,
   this file) have an English version and a Vietnamese one (`*.vi.md`) with the same
-  content: change both in the same commit. Internal documents (`CLAUDE.md`, `STACK.md`,
+  content: change both in the same commit. Internal documents (`CLAUDE.md`, `docs/STACK.md`,
   `docs/DECISIONS.md`) and code comments may be in Vietnamese.
 
-The full list of rules is in [`CLAUDE.md`](CLAUDE.md); the decisions currently in force, by topic, are in
-[`docs/DECISIONS.md`](docs/DECISIONS.md).
+The full list of rules is in [`CLAUDE.md`](../CLAUDE.md); the decisions currently in force, by topic, are in
+[`docs/DECISIONS.md`](../docs/DECISIONS.md).
 
 ## Commits and pull requests
 
 - Keep a pull request to one change. Split unrelated changes.
 - For anything a user of Autoxide would notice, add a small file to
-  [`changelog.d/`](changelog.d/README.md) instead of editing `CHANGELOG.md`: name it
+  [`changelog.d/`](../changelog.d/README.md) instead of editing `CHANGELOG.md`: name it
   `<name>.<section>.md` (`added`, `changed`, `deprecated`, `removed`, `fixed` or `security`) and write
   the English bullet points as they will appear in the changelog. They are folded into `CHANGELOG.md`
   at release time, so parallel pull requests never conflict there.
@@ -159,13 +159,13 @@ Signed-off-by: Your Name <you@example.com>
 - `type` is one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
   `scope` is optional: a module or crate name (`auth`, `kernel`).
 - Mark a breaking change with `!` after the scope (`feat(kernel)!: …`) and explain it in the body. Breaking
-  changes of the stable contract tier follow [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+  changes of the stable contract tier follow [`docs/COMPATIBILITY.md`](../docs/COMPATIBILITY.md).
 - Write in English or Vietnamese. Explain *why* in the body when it is not obvious.
 - The pull request title is used as the squash-merge subject, so it follows the same form.
 
 ### Sign your commits (DCO)
 
-Autoxide uses the [Developer Certificate of Origin](DCO) (DCO) instead of a contributor license agreement. By adding
+Autoxide uses the [Developer Certificate of Origin](../docs/DCO) (DCO) instead of a contributor license agreement. By adding
 a `Signed-off-by` line you certify that you wrote the change or have the right to submit it under the project license.
 Add it with `-s`:
 
@@ -181,7 +181,7 @@ commits written by their agent sessions: maintainers are the licensors and answe
 
 ### Contributions written with AI assistance
 
-Autoxide is itself built with AI agents ([`CLAUDE.md`](CLAUDE.md)), so AI-assisted contributions are welcome. The rules
+Autoxide is itself built with AI agents ([`CLAUDE.md`](../CLAUDE.md)), so AI-assisted contributions are welcome. The rules
 exist to keep a person accountable and the review load fair:
 
 - **Say so.** Tell us in the pull request description which tool helped and for what. Add a trailer such as

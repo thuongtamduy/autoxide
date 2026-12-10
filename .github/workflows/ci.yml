@@ -154,7 +154,7 @@ jobs:
             # Dựng thử image (~25 phút): trên pull request chỉ khi chạm chính thứ dựng image — Dockerfile, compose, about.*,
             # toolchain, workflow phát hành image. Cargo.lock, deny.toml và ci.yml không còn
             # kéo theo: push `main` luôn dựng, lỗi image do thư viện lộ ra ở đó.
-            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|about\.toml|about\.hbs|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
+            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|deploy/compose\.quickstart\.yml|\.config/about\.(toml|hbs)|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
             # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Chữ ký của phần ổn định trong kernel / testkit.
@@ -645,7 +645,7 @@ jobs:
   # Kiểm bảo mật và cú pháp của chính các workflow: zizmor (quyền token, action chưa ghim
   # SHA hay SHA không thuộc repo của action, chèn lệnh từ dữ liệu PR, trigger nguy hiểm, lộ credential qua checkout)
   # và actionlint (cú pháp, biểu thức, shellcheck cho `run:`). Cấu hình zizmor: .github/zizmor.yml. Chạy trên máy:
-  # `pip install zizmor==<bản ở STACK.md> actionlint-py` rồi `zizmor --offline .github && actionlint`.
+  # `pip install zizmor==<bản ở docs/STACK.md> actionlint-py` rồi `zizmor --offline .github && actionlint`.
   workflows:
     name: workflow security (zizmor, actionlint)
     if: ${{ !github.event.repository.private }}
@@ -754,7 +754,7 @@ jobs:
         run: cargo "+$MSRV" check --workspace --locked
 
   # Giấy phép bên thứ ba: `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
-  # mẫu `about.hbs` / `about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
+  # mẫu `.config/about.hbs` / `.config/about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
   # không có phụ thuộc chạy (danh sách bên thứ ba của SDK rỗng).
   licenses:
     name: third-party licenses (cargo-about)
@@ -771,7 +771,7 @@ jobs:
           shared-key: licenses
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
-      - run: cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
+      - run: cargo about generate --manifest-path crates/app/Cargo.toml --locked --config .config/about.toml .config/about.hbs -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
       # Dữ liệu nhúng trong binary (danh sách mật khẩu đã lộ, MIT) phải được ghi công trong mọi bản phân phối:
       # văn bản sinh ra phải còn mục "Bundled data".
       - name: The license file credits bundled data

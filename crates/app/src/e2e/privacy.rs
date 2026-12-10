@@ -123,7 +123,9 @@ async fn so_thoi_han_luu_co_audit_webhooks_mail_auth() {
                 .unwrap_or_else(|| panic!("{name} thiếu"))
         };
         let (module, audit) = find("audit.entries");
-        assert_eq!((*module, audit.keep), ("audit", Keep::UntilDeleted));
+        // 12 tháng mặc định (NĐ 333/2026/NĐ-CP), mỗi tháng tính 31 ngày; đọc từ `AUTOXIDE_AUDIT_RETENTION_MONTHS`.
+        assert_eq!((*module, audit.keep), ("audit", Keep::Days(372)));
+        assert_eq!(audit.setting, Some("AUTOXIDE_AUDIT_RETENTION_MONTHS"));
         assert_eq!(audit.category, DataCategory::Security);
         assert_eq!(find("webhooks.deliveries").1.keep, Keep::Days(30));
         assert_eq!(find("auth.accounts").1.keep, Keep::UntilDeleted);

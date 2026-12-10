@@ -24,24 +24,24 @@ docs/DECISIONS.md
 # Cặp tiếng Anh / tiếng Việt và file bắt buộc do `cargo xtask check` (lint) kiểm.
 README.md
 README.vi.md
-CONTRIBUTING.md
-CONTRIBUTING.vi.md
-SECURITY.md
-SECURITY.vi.md
-CODE_OF_CONDUCT.md
-CODE_OF_CONDUCT.vi.md
-SUPPORT.md
-SUPPORT.vi.md
-GOVERNANCE.md
-GOVERNANCE.vi.md
-TRADEMARK.md
-TRADEMARK.vi.md
-DCO
+.github/CONTRIBUTING.md
+.github/CONTRIBUTING.vi.md
+.github/SECURITY.md
+.github/SECURITY.vi.md
+.github/CODE_OF_CONDUCT.md
+.github/CODE_OF_CONDUCT.vi.md
+.github/SUPPORT.md
+.github/SUPPORT.vi.md
+.github/GOVERNANCE.md
+.github/GOVERNANCE.vi.md
+docs/TRADEMARK.md
+docs/TRADEMARK.vi.md
+docs/DCO
 REUSE.toml
-about.toml
-about.hbs
+.config/about.toml
+.config/about.hbs
 LICENSES/*
-STACK.md
+docs/STACK.md
 CLAUDE.md
 
 # Tài liệu trong docs/: hướng dẫn (test `e2e::guides` chạy ví dụ của chúng) và bảng module (nhúng vào test) thì chạy.

@@ -39,6 +39,7 @@ mod event_per_subscriber;
 mod event_recheck;
 mod event_stream;
 mod faults;
+mod feature_flags;
 mod find_limits;
 mod graphql;
 mod health;

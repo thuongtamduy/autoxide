@@ -83,6 +83,8 @@ pub struct Modules {
     org_settings: crate::tenancy::OrgSettingCatalog,
     /// Per-tenant entitlements: the feature / quota registry and the handle to the provider.
     entitlements: crate::entitlement::EntitlementsHandle,
+    /// Feature flags of every module (`Manifest::flags`): the catalog filled here, the service by the kernel module.
+    flags: crate::ops::flags::FeatureFlags,
     /// The DNS lookup for a tenant's custom domains: the one a module publishes (`dyn DnsTxtLookup`),
     /// otherwise the operating system's resolver; filled in after every module has started.
     dns: crate::tenancy::domains::DnsSlot,
@@ -257,6 +259,12 @@ impl Modules {
             crate::entitlement::EntitlementCatalog::build(declared);
         problems.extend(entitlement_problems);
         let entitlements = crate::entitlement::EntitlementsHandle::new(entitlement_catalog);
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().flags)).collect();
+        let (flag_catalog, flag_problems) = crate::ops::flags::FlagCatalog::build(declared);
+        problems.extend(flag_problems);
+        let flags = crate::ops::flags::FeatureFlags::default();
+        flags.fill_catalog(flag_catalog);
         for module in &modules {
             for deprecation in module.manifest().deprecations {
                 problems.extend(deprecation.problems(module.name()));
@@ -310,6 +318,7 @@ impl Modules {
                 seeds,
                 org_settings,
                 entitlements,
+                flags,
                 dns,
                 orgs,
                 moves,

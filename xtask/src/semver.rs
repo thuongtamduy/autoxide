@@ -70,7 +70,7 @@ pub fn contract() -> Vec<Contract> {
         .collect()
 }
 
-/// Phiên bản công cụ đã thử (ghi ở `STACK.md`).
+/// Phiên bản công cụ đã thử (ghi ở `docs/STACK.md`).
 pub const TOOL_VERSION: &str = "0.51.0";
 
 /// Chế độ chạy.

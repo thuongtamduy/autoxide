@@ -165,6 +165,7 @@
   "kernel.migration_run_not_found": "Không có lượt chạy migration `{run}`.",
   "kernel.module_not_found": "Không có module nào tên `{name}` được cài. `GET /api/v1/kernel/modules` liệt kê các module đã cài.",
   "kernel.record_not_found": "Không có bản ghi `{kind}` `{id}` nào bạn được xem.",
+  "kernel.record_history_unavailable": "Chương trình không ghi audit log nên bản ghi không có dòng hoạt động; hãy thêm module `audit`.",
   "kernel.stream_disabled": "Máy chủ này chưa bật stream event (`AUTOXIDE_EVENTS_STREAM`).",
   "kernel.stream_too_many": "Đang mở quá nhiều stream event ({limit}). Hãy đóng bớt rồi mở lại.",
   "kernel.stream_unknown_event": "Event `{name}` không có hoặc không stream được. Sổ module (`GET /api/v1/kernel/modules`) ghi `stream_permission` của từng event.",
@@ -314,7 +315,7 @@
   "text:See every tenant of the platform (platform staff only).": "Xem mọi khách hàng của nền tảng (chỉ nhân sự nền tảng).",
   "text:See every tracked background job of the tenant.": "Xem mọi job chạy nền được theo dõi của khách hàng.",
   "text:See queue backlogs, dead jobs, undelivered events, database connections and the newest backup of every database (platform staff only).": "Xem tồn đọng của hàng đợi, job hỏng hẳn, event chưa giao, kết nối database và bản backup mới nhất của mọi database (chỉ nhân sự nền tảng).",
-  "text:See the developer tools of the tenant: the log of API and MCP calls, the events of a record.": "Xem bàn kỹ thuật của khách: nhật ký lệnh gọi API và MCP, event của một bản ghi.",
+  "text:See the developer tools of the tenant: the log of API and MCP calls.": "Xem bàn kỹ thuật của khách: nhật ký lệnh gọi API và MCP.",
   "text:See the installed modules and what each declares: permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migration status.": "Xem các module đã cài và những gì mỗi module khai: permission, event, job, lịch chạy, tool MCP, endpoint deprecated và trạng thái migration.",
   "text:See the plans and the plan, limits and usage of every tenant (platform staff only).": "Xem các gói, và gói, hạn mức, mức dùng của mọi khách (chỉ nhân sự nền tảng).",
   "text:See where tenants' data is kept (platform staff only); connection URLs are never shown.": "Xem dữ liệu của khách hàng nằm ở đâu (chỉ nhân sự nền tảng); không bao giờ hiện URL kết nối.",
@@ -399,5 +400,12 @@
   "text:Create, extend and delete sandboxes of your tenant (test copies with its configuration, no personal data).": "Tạo, gia hạn, xoá bản thử của khách (bản sao mang cấu hình, không có dữ liệu cá nhân).",
   "text:See the sandboxes (test copies) of your tenant and, inside a sandbox, the messages it held back.": "Xem các bản thử của khách và, trong bản thử, các thư bị giữ lại.",
   "currency_unknown": "`{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`.",
-  "field:must be `<record kind>:<id>`, e.g. `notes.note:0190…`": "phải có dạng `<loại bản ghi>:<id>`, vd `notes.note:0190…`"
+  "feature_flag_off": "Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt).",
+  "feature_flag_not_found": "Không module nào đang cài khai feature flag `{key}`.",
+  "field:must be from 0 to 100": "phải từ 0 đến 100",
+  "text:A tenant turned a feature flag on or off for itself, or removed its override.": "Một khách tự bật hay tắt một feature flag cho mình, hay bỏ ghi đè của mình.",
+  "text:Set the platform-wide default and rollout percentage of a feature flag, for every tenant (platform staff only).": "Đặt mặc định toàn hệ thống và phần trăm rollout của một feature flag cho mọi khách (chỉ nhân sự nền tảng).",
+  "text:The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).": "Mặc định toàn hệ thống hay phần trăm rollout của một feature flag đã đổi (`before`, `after`).",
+  "text:Turn the feature flags of the installed modules on or off for your tenant.": "Bật hay tắt feature flag của các module đã cài cho khách của bạn.",
+  "text:See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.": "Xem feature flag của các module đã cài, rollout toàn hệ thống và ghi đè của khách bạn."
 }

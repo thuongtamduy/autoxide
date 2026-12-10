@@ -93,7 +93,7 @@ theo lô. Mọi danh sách chạy cùng số câu ở 5 và 50 dòng: **không c
 | ghi đồng thời (16 task) | 1 035 | 14,0 / 21,6 | 1 939 | 7,8 / 11,9 |
 
 SQLite chỉ có một bên ghi nên ghi đồng thời xếp hàng (thông lượng không tăng theo số task); PostgreSQL ghi đồng thời nhanh
-gấp đôi — lý do máy chủ production nhiều người ghi nên dùng PostgreSQL (`STACK.md`). List chậm hơn các lần đo trước do chia
+gấp đôi — lý do máy chủ production nhiều người ghi nên dùng PostgreSQL (`docs/STACK.md`). List chậm hơn các lần đo trước do chia
 sẻ bản ghi; sau bản sửa nhanh khoảng gấp ba (xem "Bản sửa ngày 09/12/2026").
 
 ### Việc nền

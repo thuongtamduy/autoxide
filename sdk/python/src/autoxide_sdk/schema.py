@@ -518,7 +518,7 @@ class AuditEntryResponse(TypedDict):
     #: Unit of the organization tree the record belonged to when it changed (the tenant's root unit
     #: for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
     #: unit and the units below it.
-    org_id: NotRequired[str | None]
+    org_id: str
 
     #: When the audit log recorded it (shortly after).
     recorded_at: str
@@ -1731,6 +1731,13 @@ class Data_EventExampleResponse(TypedDict):
     data: EventExampleResponse
 
 
+class Data_FeatureFlag(TypedDict):
+    """Envelope of a single result."""
+
+    #: A feature flag a module declares, with its platform-wide rollout and your tenant's override.
+    data: FeatureFlag
+
+
 class Data_FeedbackResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2658,6 +2665,43 @@ class ExtendRequest(TypedDict):
 
     #: Why, as told to the subject; 1 to 1000 characters.
     reason: str
+
+
+class FeatureFlag(TypedDict):
+    """A feature flag a module declares, with its platform-wide rollout and your tenant's override."""
+
+    #: Platform-wide default replacing the declared one; `null`: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+    #: percentage rollout. Raising it never turns the flag off for anyone it was on for.
+    rollout_percent: NotRequired[int | None]
+
+    #: What everyone gets when nothing else is set.
+    declared_default: bool
+
+    description: str
+
+    #: `<module>.<name>`.
+    key: str
+
+    #: The module that declares it.
+    module: str
+
+    #: Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+    #: rollout and the defaults.
+    tenant_override: NotRequired[bool | None]
+
+
+class FeatureFlagRollout(TypedDict):
+    """The platform-wide state to give a flag; both fields replace the stored ones (`null` clears)."""
+
+    #: Platform-wide default replacing the declared one; `null` or left out: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+    #: decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+    rollout_percent: NotRequired[int | None]
 
 
 # What a mail provider reported.
@@ -3802,6 +3846,14 @@ class MoveUnitRequest(TypedDict):
     parent_id: str
 
 
+class MyFeatureFlag(TypedDict):
+    """A feature flag as it applies to you: show or hide the feature it guards."""
+
+    enabled: bool
+
+    key: str
+
+
 class MyPermission(TypedDict):
     """A permission the caller holds."""
 
@@ -4832,6 +4884,10 @@ Page_EventTypeResponse: TypeAlias = 'Page[EventTypeResponse]'
 
 
 # One page of a list.
+Page_FeatureFlag: TypeAlias = 'Page[FeatureFlag]'
+
+
+# One page of a list.
 Page_FileResponse: TypeAlias = 'Page[FileResponse]'
 
 
@@ -4889,6 +4945,10 @@ Page_MigrationRun: TypeAlias = 'Page[MigrationRun]'
 
 # One page of a list.
 Page_ModuleInfo: TypeAlias = 'Page[ModuleInfo]'
+
+
+# One page of a list.
+Page_MyFeatureFlag: TypeAlias = 'Page[MyFeatureFlag]'
 
 
 # One page of a list.
@@ -4957,10 +5017,6 @@ Page_PublicProviderResponse: TypeAlias = 'Page[PublicProviderResponse]'
 
 # One page of a list.
 Page_PurposeResponse: TypeAlias = 'Page[PurposeResponse]'
-
-
-# One page of a list.
-Page_RecordEvent: TypeAlias = 'Page[RecordEvent]'
 
 
 # One page of a list.
@@ -5529,6 +5585,10 @@ class PurposeResponse(TypedDict):
 
     id: str
 
+    #: The notice in use was published by a tenant that was merged into this one: publish your own notice version
+    #: before asking for consent.
+    inherited: bool
+
     #: Stable key other modules ask consent by, unique in the tenant.
     key: str
 
@@ -5580,25 +5640,6 @@ class ReauthResponse(TypedDict):
     #: email, turning on two-step sign-in, adding a passkey, deleting your account). Used once.
     #: `null` with `email_link`: the token is in the mail.
     reauth_token: NotRequired[str | None]
-
-
-class RecordEvent(TypedDict):
-    """An event recorded about a record."""
-
-    actor_id: NotRequired[str | None]
-
-    actor_name: NotRequired[str | None]
-
-    at: str
-
-    id: str
-
-    #: Name of the event, e.g. `notes.note_created`.
-    name: str
-
-    #: What happened, in the language of `Accept-Language`, when the event has a readable
-    #: sentence.
-    text: NotRequired[str | None]
 
 
 class RecordRequestBody(TypedDict):
@@ -6088,6 +6129,17 @@ class RoleResponse(TypedDict):
     requires_mfa: bool
 
     updated_at: str
+
+
+class Rollout(TypedDict):
+    """The platform-wide state of one flag."""
+
+    #: Platform-wide default replacing the declared one; `null`: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+    #: percentage rollout. Raising it never turns the flag off for anyone it was on for.
+    rollout_percent: NotRequired[int | None]
 
 
 class RotateApiKeyRequest(TypedDict):
@@ -7076,6 +7128,13 @@ class TenantExportLink(TypedDict):
     url: str
 
 
+class TenantFeatureFlagInput(TypedDict):
+    """Turn a flag on or off for your tenant."""
+
+    #: `true`: on for every user of your tenant; `false`: off for every user of your tenant.
+    enabled: bool
+
+
 # A move of a tenant to another placement.
 TenantMove = TypedDict(
     'TenantMove',
@@ -7509,6 +7568,11 @@ class UpdatePurposeRequest(TypedDict):
 
     description: NotRequired[str | None]
 
+    #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
+    #: merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+    #: request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+    key: NotRequired[str | None]
+
     name: NotRequired[str | None]
 
 
@@ -7736,12 +7800,17 @@ class VerificationResponse(TypedDict):
     #: none is configured or none was written yet.
     checkpoint_sequence: NotRequired[int | None]
 
-    #: Entries found intact, from the first: all of them when `intact`, those before
+    #: Entries found intact, from the first one kept: all of them when `intact`, those before
     #: `broken_sequence` when `broken`.
     entries: int
 
     #: Why it is `broken`, in English, e.g. `its data was changed`.
     reason: NotRequired[str | None]
+
+    #: Position of the last entry removed by the retention period
+    #: (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+    #: was removed.
+    removed_before: NotRequired[int | None]
 
     #: `intact` (nothing was changed, removed or inserted) or `broken`.
     status: str

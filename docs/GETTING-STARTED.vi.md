@@ -130,4 +130,4 @@ cargo xtask doctor      # chỉ đọc: liệt kê công cụ cần có, kèm m�
 ```
 
 Khi `cargo xtask check` báo vi phạm, nó in thêm một dòng `how to fix:` dưới đó. Luật cho người đóng góp và
-AI agent: [`AGENTS.md`](../AGENTS.md) và [`CONTRIBUTING.vi.md`](../CONTRIBUTING.vi.md).
+AI agent: [`AGENTS.md`](../AGENTS.md) và [`CONTRIBUTING.vi.md`](../.github/CONTRIBUTING.vi.md).
