@@ -100,7 +100,7 @@ pub(crate) fn all(service: Arc<FlagService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: TenantFlagSet| {
                 let set = set.clone();
                 async move {
-                    principal.require(&FLAGS_MANAGE)?;
+                    principal.require_at_root(&FLAGS_MANAGE)?;
                     set.set_override(&tenant, &principal, &input.key, Some(input.enabled)).await
                 }
             },
@@ -114,7 +114,7 @@ pub(crate) fn all(service: Arc<FlagService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: FlagRef| {
                 let remove = remove.clone();
                 async move {
-                    principal.require(&FLAGS_MANAGE)?;
+                    principal.require_at_root(&FLAGS_MANAGE)?;
                     remove.set_override(&tenant, &principal, &input.key, None).await
                 }
             },

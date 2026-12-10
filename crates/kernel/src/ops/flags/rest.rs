@@ -99,7 +99,7 @@ async fn set_feature_flag_rollout(
 
 /// Turn a feature flag on or off for your tenant.
 ///
-/// Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the
+/// Requires `kernel.flags.manage` at the tenant's root unit. The override applies to every user of your tenant and wins over the
 /// platform-wide rollout; remove it with `DELETE` to follow the rollout again.
 #[utoipa::path(
     put,
@@ -112,7 +112,7 @@ async fn set_feature_flag_rollout(
     responses(
         (status = 200, description = "The flag after the change.", body = Data<FlagView>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.flags.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `kernel.flags.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No installed module declares the flag; code `feature_flag_not_found`.", body = Problem),
         (status = 422, description = "The body is invalid; see `errors`.", body = Problem),
     )
@@ -124,13 +124,13 @@ async fn set_tenant_feature_flag(
     Path(key): Path<String>,
     crate::http::ValidJson(input): crate::http::ValidJson<TenantInput>,
 ) -> Result<Data<FlagView>, Error> {
-    principal.require(&FLAGS_MANAGE)?;
+    principal.require_at_root(&FLAGS_MANAGE)?;
     Ok(Data { data: service.set_override(&tenant, &principal, &key, Some(input.enabled)).await? })
 }
 
 /// Remove your tenant's override of a feature flag.
 ///
-/// Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that
+/// Requires `kernel.flags.manage` at the tenant's root unit. Your tenant follows the platform-wide rollout again. Removing an override that
 /// does not exist changes nothing.
 #[utoipa::path(
     delete,
@@ -142,7 +142,7 @@ async fn set_tenant_feature_flag(
     responses(
         (status = 200, description = "The flag after the change.", body = Data<FlagView>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.flags.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `kernel.flags.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No installed module declares the flag; code `feature_flag_not_found`.", body = Problem),
     )
 )]
@@ -152,7 +152,7 @@ async fn remove_tenant_feature_flag(
     principal: Principal,
     Path(key): Path<String>,
 ) -> Result<Data<FlagView>, Error> {
-    principal.require(&FLAGS_MANAGE)?;
+    principal.require_at_root(&FLAGS_MANAGE)?;
     Ok(Data { data: service.set_override(&tenant, &principal, &key, None).await? })
 }
 

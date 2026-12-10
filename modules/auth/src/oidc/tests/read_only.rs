@@ -1,5 +1,5 @@
 //! Khách chỉ đọc (theo gói), khách lấy từ `state` (callback không nêu khách): đăng nhập bằng liên kết có sẵn vẫn được,
-//! tạo tài khoản mới thì `tenant_read_only`. Cả SQLite và Postgres.
+//! tạo tài khoản mới hay tự liên kết theo email đã xác minh thì `tenant_read_only`. Cả SQLite và Postgres.
 
 use std::sync::atomic::Ordering;
 
@@ -84,6 +84,27 @@ async fn khach_chi_doc_dang_nhap_duoc_khong_tao_tai_khoan_moi() {
             "{body}"
         );
         assert!(services.users.find_by_email(&tenant, "eve@example.com").await.unwrap().is_none());
+
+        // Tự liên kết (email đã xác minh ở cả hai phía) là ghi liên kết mới: bị chặn, không liên kết nào được tạo;
+        // khách ghi được lại thì cùng lần đăng nhập đó liên kết và vào được.
+        let root =
+            services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
+        crate::user::entity_for_tests::verify_email(&tenant, root.id).await;
+        let own = || claims(&fake, "staff", "s-3", "root@example.com", true);
+        let (status, body) = sign_in_at(&app, &fake, own()).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("tenant_read_only")),
+            "{body}"
+        );
+        let linked = crate::oidc::identity::for_user(&tenant, root.id).await.unwrap();
+        assert!(linked.is_empty(), "không tạo liên kết khi khách chỉ đọc: {linked:?}");
+
+        plan.locked.store(false, Ordering::SeqCst);
+        let (status, body) = sign_in_at(&app, &fake, own()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let linked = crate::oidc::identity::for_user(&tenant, root.id).await.unwrap();
+        assert_eq!(linked.len(), 1);
     })
     .await
     .unwrap();

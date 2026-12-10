@@ -55,8 +55,9 @@ curl -sS "$API/api/v1/kernel/flags" -H "Authorization: Bearer $TOKEN"
 
 ## Turn a flag on or off for your tenant
 
-With `kernel.flags.manage`, turn a flag on (or off) for every user of your tenant. The override wins over the
-platform-wide rollout; remove it to follow the rollout again:
+With `kernel.flags.manage` at your tenant's root unit, turn a flag on (or off) for every user of your tenant. A
+grant held only in a branch, or under a branch fence, gets 403 `org_out_of_scope`: the override changes the whole
+tenant. The override wins over the platform-wide rollout; remove it to follow the rollout again:
 
 ```bash
 curl -sS -X PUT "$API/api/v1/kernel/flags/notes.stats/tenant" \
