@@ -247,6 +247,10 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
+/// How long a provisioning stamp (`updated_at` of a `provisioning` tenant) keeps an erasure away: longer than any
+/// seeding; a provisioning that stopped can be erased once it has passed.
+pub(crate) const PROVISION_LEASE: std::time::Duration = std::time::Duration::from_secs(600);
+
 pub(super) fn is_slug(slug: &str) -> bool {
     (1..=63).contains(&slug.len())
         && !slug.starts_with('-')
@@ -325,6 +329,36 @@ impl TenantAdmin {
             .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(&id.to_string()))
+    }
+
+    /// Stamps `updated_at` of tenant `row` while it is still `provisioning` and unchanged since `row` was read: the
+    /// provisioning lease an erasure respects ([`PROVISION_LEASE`]). Changed meanwhile (set aside to be erased):
+    /// the refusal of [`Self::provisioned`] for its current status.
+    async fn hold_provisioning(&self, row: &TenantRow) -> Result<TenantRow, Error> {
+        let at = now();
+        let tx = plane(self.control()).begin_write().await?;
+        let held = tx
+            .update::<TenantRow>()
+            .set(TenantRow::UPDATED_AT, at)
+            .filter(TenantRow::ID.eq(row.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
+            .filter(TenantRow::UPDATED_AT.eq(row.updated_at))
+            .exec()
+            .await?;
+        tx.commit().await?;
+        if held == 0 {
+            let now = self.latest(row.id).await?;
+            if now.status == TenantStatus::Provisioning.as_str() {
+                // Một lượt dựng khác vừa đóng dấu: hai lượt không chạy chồng.
+                return Err(errors::tenant_status_locked(
+                    &now.status,
+                    TenantStatus::Active.as_str(),
+                ));
+            }
+            self.provisioned(now).await?;
+            return Err(Error::internal("tenant provisioned meanwhile"));
+        }
+        Ok(TenantRow { updated_at: at, ..row.clone() })
     }
 
     /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
@@ -449,7 +483,7 @@ impl TenantAdmin {
     /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged) or `tenant_status_locked`.
     pub async fn provision(&self, actor: Actor, id_or_slug: &str) -> Result<Tenant, Error> {
         let row = match id_or_slug.parse::<Uuid>() {
-            Ok(id) => self.find(id).await?,
+            Ok(id) => self.latest(id).await?,
             Err(_) => self.find_slug(id_or_slug).await?,
         };
         self.provision_id(actor, row.id).await
@@ -461,7 +495,13 @@ impl TenantAdmin {
         // Chỉ khách đang dựng hay đã dựng xong mới gieo dữ liệu: khách đã xoá / đã gộp / bị
         // bỏ dở (tạm khoá để xoá hẳn) thì dòng mới của nó không còn ai xoá. Đọc bản vừa commit (quyết định một lần ghi).
         // Khách đã dựng xong (`active`) thì gieo lại được (seed chạy lại an toàn), như trước.
-        self.provisioned(self.latest(id).await?).await?;
+        let before = self.latest(id).await?;
+        self.provisioned(before.clone()).await?;
+        // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`) — xoá hẳn không bỏ dở khách vừa được đóng dấu
+        // (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
+        if before.status == TenantStatus::Provisioning.as_str() {
+            self.hold_provisioning(&before).await?;
+        }
         let context = self.registry.tenant(tenant_id).await?;
         self.seeds.seed_tenant(&self.registry, &context, |_, error| error).await?;
         let row = self.latest(id).await?;
@@ -469,6 +509,8 @@ impl TenantAdmin {
             Some(done) => return Ok(done),
             None => row,
         };
+        // Gieo xong: đóng dấu lại trước khi tạo khoá (có thể gọi nhà cung cấp khoá qua mạng).
+        let row = self.hold_provisioning(&row).await?;
         // Có kho khoá thì khách mới có tenant key ngay (không phải chạy lại `autoxide keys init`), trước khi phục vụ.
         // Gọi ngoài transaction ghi; chạy lại `provision` an toàn (không bao giờ thay khoá đã ghi nhận).
         if let Some(keys) = self.data_keys()

@@ -262,6 +262,13 @@ async fn split_then_merge_roundtrip_restores_original_data() {
             vec![id.into(), Uuid::now_v7().into(), id.into(), "k".into(), "1".into(), now.into()];
         let columns = ["tenant_id", "id", "user_id", "key", "value", "updated_at"];
         insert(&spare, "kernel_user_flags", &columns, flag).await;
+        // Job hẹn giờ của khách sắp gộp (chưa tới hạn: bước rút hàng đợi không chờ): gộp xong thành dead-letter.
+        let mut options = autoxide_kernel::job::EnqueueOptions::default();
+        options.run_at = Some(now + jiff::SignedDuration::from_hours(1));
+        let write = autoxide_testkit::all_tenants(&spare).begin_write().await.unwrap();
+        let later = autoxide_kernel::job::JobQueue::new("kernel");
+        later.enqueue(&write, &north, &shop::Later, options).await.unwrap();
+        write.commit().await.unwrap();
         // Gộp ngược lại dưới gốc của `a`: mọi dòng của `a` như trước khi tách.
         let root = OrgId::from_uuid(a.id().as_uuid());
         let plan = service.plan(&merge(root), Language::En).await.unwrap();
@@ -361,6 +368,9 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         {
             assert_eq!(count(&spare, left, north.id()).await, 0, "{left}");
         }
+        let failed = "SELECT COUNT(*) FROM kernel_jobs WHERE kind = 'kernel.later_test' AND failed_at IS NOT NULL";
+        let failed: Vec<(i64,)> = autoxide_testkit::all_tenants(&spare).read().sql(failed).all().await.unwrap();
+        assert_eq!(failed, [(1,)], "the merged tenant's job is dead-lettered, never run under it");
         let gone = app.tenant("a-north").await;
         assert!(gone.is_err() || gone.unwrap().status().as_str() == "merged");
         let _ = seeded.south;

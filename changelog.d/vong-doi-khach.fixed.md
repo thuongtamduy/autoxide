@@ -4,7 +4,9 @@
   database from its latest placement, not a cached one; it is refused with `409 tenant_erase_moving`
   while a move or split / merge of the tenant is unfinished, and with
   `503 tenant_erase_copy_unreachable` (nothing deleted) when a placement holding a copy cannot be
-  reached. A merged tenant and a tenant never provisioned can be erased as they are.
+  reached. A merged tenant and a tenant never provisioned can be erased as they are; a tenant still
+  being provisioned (a sandbox setup job running, or a provisioning that progressed in the last 10
+  minutes) answers `409 tenant_erase_provisioning`.
 - A move's `keep_source` becomes `false` once the copy at `from` is purged or cleaned by a later
   move.
 - `PATCH /api/v1/kernel/tenants/{id}`: a deleted or merged tenant can no longer be changed or reopened
@@ -13,7 +15,8 @@
   refused.
 - Merging a tenant now deletes every row the merged tenant still had in its database (temporary
   tables, settings already present at the receiving tenant, queues), except the tables kept by law
-  and its queues and keys.
+  and its queues and keys; its unfinished jobs and undelivered events are dead-lettered instead of
+  running under the merged tenant.
 - A split / merge checks the tenant's queues again after waiting for every server to see the freeze,
   and drains again when work arrived meanwhile, instead of copying with work still queued.
 - A sandbox follows a plan change of its source tenant at once instead of keeping the old

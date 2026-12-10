@@ -172,16 +172,26 @@ impl TenantAdmin {
         if let Some(run) = self.unfinished_run(row.id).await? {
             return Err(copies::tenant_erase_moving(run));
         }
-        // Khách chưa dựng xong: đổi sang `suspended` TRƯỚC (so-và-đổi) — lượt dựng đang chạy không bao giờ kích hoạt
-        // nó nữa (chỉ đổi từ `provisioning`); job sao sandbox còn dở (đang gieo / sao vào khách) thì chờ nó xong:
-        // job thấy khách bị bỏ dở thì dừng, gọi xoá lần nữa.
+        // Khách chưa dựng xong: lượt dựng có thể đang gieo dữ liệu. Sandbox: job sao của nó còn dở thì chờ (job thấy
+        // sandbox bị bỏ dở thì dừng). Khách khác: lượt dựng đóng dấu `updated_at` lúc bắt đầu và trước khi tạo khoá —
+        // dấu còn mới (`PROVISION_LEASE`) thì chờ. Rồi đổi sang `suspended` bằng so-và-đổi trên ĐÚNG dấu đã xem: lượt
+        // dựng chen vào giữa làm lần đổi hỏng; lượt dựng sau đó không đóng dấu, không kích hoạt được khách nữa.
+        let sandbox = self.sandbox_source(row.id).await?;
+        if row.status == TenantStatus::Provisioning.as_str() && sandbox.is_none() {
+            let since = std::time::Duration::try_from(now() - row.updated_at).unwrap_or_default();
+            if since < super::admin::PROVISION_LEASE {
+                return Err(copies::tenant_erase_provisioning("provisioning"));
+            }
+        }
         let row = if row.status == TenantStatus::Provisioning.as_str() {
             self.set_aside(&row).await?
         } else {
             row
         };
-        if let Some(job) = self.sandbox_copy_unfinished(row.id).await? {
-            return Err(copies::tenant_erase_provisioning(job));
+        if let Some(source) = sandbox
+            && let Some(job) = self.sandbox_copy_unfinished(row.id, source).await?
+        {
+            return Err(copies::tenant_erase_provisioning(&format!("job {job}")));
         }
         let setup = self.setup()?;
         let (modules, control_plane) = setup.tenant_tables()?;
@@ -413,7 +423,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or a sandbox is still being set up (`tenant_erase_provisioning`: delete again in a moment).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning stamped the tenant less than 10 minutes ago; delete again later), or it was just moved (`tenant_moving`).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
         (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )

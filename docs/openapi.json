@@ -56039,7 +56039,7 @@
                 }
               }
             },
-            "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), or it is being moved, split or merged (`tenant_erase_moving`)."
+            "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), it is being moved, split or merged (`tenant_erase_moving`, `tenant_moving`), or another deletion of it is running (`tenant_not_suspended`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -58338,7 +58338,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or a sandbox is still being set up (`tenant_erase_provisioning`: delete again in a moment)."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning stamped the tenant less than 10 minutes ago; delete again later), or it was just moved (`tenant_moving`)."
           },
           "422": {
             "content": {

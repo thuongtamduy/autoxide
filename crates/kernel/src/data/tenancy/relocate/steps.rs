@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use sea_orm::sea_query::{Expr, Value};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, Value};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 use uuid::Uuid;
@@ -443,8 +443,9 @@ impl TenantRelocations {
         // (cả ở nhà cung cấp khoá) là việc của xoá hẳn khách.
         if prepared.kind == RelocationKind::Merge {
             let retained = self.setup.retained()?;
-            // Hàng đợi (job, event) cũng giữ: việc chưa tới hạn, event `kernel.relocation_started`, dòng dead-letter
-            // không bị xoá im lặng — xoá hẳn khách đã gộp mới xoá chúng.
+            // Hàng đợi (job, event) giữ dòng (không xoá im lặng; xoá hẳn khách đã gộp mới xoá) nhưng việc chưa xong
+            // thành dead-letter kèm lý do: nó không được chạy dưới khách đã gộp, khi dữ liệu của nó đã đi. Trừ event
+            // của chính lượt gộp này (`kernel.relocation_started`): vẫn giao.
             let keep = |table: &str| {
                 retained.contains(&table)
                     || tables.kind(table) != crate::transfer::TableKind::Data
@@ -458,6 +459,33 @@ impl TenantRelocations {
                 .delete(transaction, context.source_tenant(), |table| !keep(table))
                 .await
                 .map_err(transfer)?;
+            let own = format!("kernel.relocation:{}", row.id);
+            for (table, kind) in tables.queues() {
+                let unfinished = match kind {
+                    crate::transfer::TableKind::Jobs => {
+                        Expr::col(Alias::new("completed_at")).is_null()
+                    }
+                    _ => Expr::col(Alias::new("delivered_at")).is_null().and(
+                        Condition::any()
+                            .add(Expr::col(Alias::new("subject")).is_null())
+                            .add(Expr::col(Alias::new("subject")).ne(own.clone())),
+                    ),
+                };
+                let update = Query::update()
+                    .table(Alias::new(table))
+                    .value(Alias::new("failed_at"), now())
+                    .value(
+                        Alias::new("last_error"),
+                        "the tenant was merged into another tenant; this work never ran",
+                    )
+                    .cond_where(
+                        tenant_is(context.source_tenant())
+                            .add(Expr::col(Alias::new("failed_at")).is_null())
+                            .add(unfinished),
+                    )
+                    .to_owned();
+                sea_orm::ConnectionTrait::execute(transaction, &update).await?;
+            }
         }
         // Tách: bản ghi rời khách nguồn, thiết bị của nó không bao giờ nhận dấu xoá — mốc "đồng bộ lại từ đầu" cho khách
         // nguồn ở mọi bảng đồng bộ, cùng transaction với lần xoá, khi khách nguồn còn `moving` (không lần ghi nào chưa

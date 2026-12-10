@@ -237,7 +237,7 @@
   "tenant_domain_taken": "Tên miền `{domain}` đã thuộc một khách hàng khác.",
   "tenant_erase_copy_unreachable": "Placement `{placement}` còn giữ một bản dữ liệu của khách và không kết nối được: {error}. Chưa xoá gì, khách vẫn đang tạm khoá; sửa placement rồi xoá khách lần nữa.",
   "tenant_erase_moving": "Khách còn một lượt dời hay tách / gộp chưa xong (`{run}`): dữ liệu có thể đang nằm ở hai placement. Hãy chạy cho xong (chạy lại) hoặc huỷ lượt đó, rồi mới xoá khách.",
-  "tenant_erase_provisioning": "Khách vẫn đang được dựng bởi job `{job}`; job sẽ dừng khi thấy khách đã bị bỏ dở. Một lát nữa hãy xoá khách lần nữa.",
+  "tenant_erase_provisioning": "Khách vẫn đang được dựng ({by}). Hãy xoá lại khi việc đó xong: job dựng sandbox dừng ngay khi thấy khách bị bỏ dở; lượt dựng dừng giữa chừng được coi là xong sau 10 phút kể từ lần cuối nó tiến triển.",
   "tenant_maintenance": "Dữ liệu của khách hàng này đang được bảo trì. Thử lại sau {seconds} giây.",
   "tenant_mismatch": "Thông tin đăng nhập thuộc khách hàng khác với khách hàng của yêu cầu này.",
   "tenant_domains_unavailable": "Lúc này không đọc được tên miền của các khách hàng. Thử lại sau giây lát.",

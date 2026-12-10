@@ -44,15 +44,16 @@ pub(crate) fn tenant_erase_moving(run: Uuid) -> Error {
     .with_param("run", run.to_string())
 }
 
-/// The sandbox is still being set up by job `job` (seeding, copying configuration): wait until it ends.
-pub(crate) fn tenant_erase_provisioning(job: Uuid) -> Error {
+/// The tenant is still being set up (`by`: the sandbox setup job, or a provisioning that stamped it recently).
+pub(crate) fn tenant_erase_provisioning(by: &str) -> Error {
     Error::new(
         ErrorKind::Conflict,
         "tenant_erase_provisioning",
-        "The tenant is still being set up by job `{job}`; it stops once it sees the tenant was set \
-         aside. Delete the tenant again in a moment.",
+        "The tenant is still being set up ({by}). Delete it again once that is over: a sandbox setup \
+         job stops as soon as it sees the tenant set aside; a provisioning that stopped half-way counts \
+         as over 10 minutes after it last made progress.",
     )
-    .with_param("job", job.to_string())
+    .with_param("by", by)
 }
 
 /// A placement that keeps a copy of the tenant's data cannot be reached: nothing is deleted.
@@ -117,32 +118,38 @@ impl TenantAdmin {
             .set(TenantRow::UPDATED_AT, crate::time::Timestamp::now())
             .filter(TenantRow::ID.eq(row.id))
             .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
+            .filter(TenantRow::UPDATED_AT.eq(row.updated_at))
             .exec()
             .await?;
         tx.commit().await?;
         self.registry().invalidate(TenantId::from_uuid(row.id));
         if changed == 0 {
-            return Err(super::tenant_not_suspended());
+            // Một lượt dựng vừa đóng dấu (hay trạng thái vừa đổi): chưa bỏ dở được.
+            return Err(tenant_erase_provisioning("provisioning"));
         }
         self.row(&row.id.to_string()).await
     }
 
-    /// The `kernel.sandbox_copy` job of sandbox `tenant` not finished yet (queued at its source tenant), if any.
-    pub(super) async fn sandbox_copy_unfinished(
-        &self,
-        tenant: Uuid,
-    ) -> Result<Option<Uuid>, Error> {
+    /// The tenant sandbox `tenant` copies; `None` when it is not a sandbox.
+    pub(super) async fn sandbox_source(&self, tenant: Uuid) -> Result<Option<Uuid>, Error> {
         let control = self.registry().control().write();
         let select = Query::select()
             .column(Alias::new("sandbox_of"))
             .from(Alias::new("kernel_tenants"))
             .and_where(Expr::col(Alias::new("id")).eq(tenant))
             .to_owned();
-        let source = match control.query_one(&select).await? {
+        Ok(match control.query_one(&select).await? {
             Some(row) => row.try_get::<Option<Uuid>>("", "sandbox_of")?,
             None => None,
-        };
-        let Some(source) = source else { return Ok(None) };
+        })
+    }
+
+    /// The `kernel.sandbox_copy` job of sandbox `tenant` (a copy of `source`) not finished yet, if any.
+    pub(super) async fn sandbox_copy_unfinished(
+        &self,
+        tenant: Uuid,
+        source: Uuid,
+    ) -> Result<Option<Uuid>, Error> {
         // Job nằm ở hàng đợi `kernel` của khách gốc, ở database (placement) của khách gốc.
         let origin = self.row(&source.to_string()).await?;
         let database =

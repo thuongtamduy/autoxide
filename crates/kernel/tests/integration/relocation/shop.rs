@@ -177,3 +177,11 @@ impl Module for Shop {
         }
     }
 }
+
+/// A job of the tenant scheduled later (not due when a merge drains the queues).
+#[derive(serde::Serialize)]
+pub(super) struct Later;
+
+impl autoxide_kernel::job::Job for Later {
+    const KIND: &'static str = "kernel.later_test";
+}

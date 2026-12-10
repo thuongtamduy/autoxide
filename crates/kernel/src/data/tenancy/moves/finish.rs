@@ -43,7 +43,12 @@ impl TenantMoves {
         .await;
         match &cleaned {
             // Đích sạch: lượt huỷ trước tới cùng đích không còn để lại gì ở đó.
-            Ok(()) => self.copy_gone(moving.tenant_id, to.id).await?,
+            // Lỗi ở đây chỉ để lại đánh dấu thừa (xoá hẳn sau này dọn lại đích): không chặn lượt huỷ.
+            Ok(()) => {
+                if let Err(error) = self.copy_gone(moving.tenant_id, to.id).await {
+                    tracing::warn!(move_id = %moving.id, error = %error, "cannot clear the copy marks of earlier moves");
+                }
+            }
             Err(error) => {
                 tracing::warn!(move_id = %moving.id, error = %error, "cannot delete the copied rows at the target; purge them later")
             }

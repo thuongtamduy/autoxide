@@ -399,9 +399,11 @@ impl TenantSandboxes {
     /// activates, records `kernel.sandbox_created` at the source tenant. Re-runnable (event listeners
     /// tolerate redelivery).
     async fn copy(&self, sandbox_id: Uuid) -> Result<(), Error> {
+        // Bản vừa commit: job chạy ngay sau khi dòng sandbox được ghi (bản đọc có thể chưa thấy nó), và trạng thái quyết
+        // định job có làm gì không.
         let found = self
             .plane()
-            .read()
+            .read_latest()
             .find::<SandboxRow>()
             .filter(SandboxRow::ID.eq(sandbox_id))
             .one()
@@ -409,23 +411,26 @@ impl TenantSandboxes {
         let Some(row) = found else {
             return Ok(());
         };
-        // Sandbox bị bỏ dở (tạm khoá / xoá hẳn trong lúc chờ job): không dựng, không sao gì vào nó nữa.
-        let alive = [TenantStatus::Provisioning, TenantStatus::Active];
-        if !alive.iter().any(|status| row.status == status.as_str()) {
+        if set_aside(&row.status) {
             return Ok(());
         }
         let source_id = row.sandbox_of.ok_or_else(|| Error::internal("a sandbox has no source"))?;
         let source = self.registry.tenant(TenantId::from_uuid(source_id)).await?;
-        match self.admin.provision(Actor::system(), &sandbox_id.to_string()).await {
-            Ok(_) => {}
-            // Bị bỏ dở giữa chừng: job xong (không thử lại), xoá hẳn làm nốt.
-            Err(error)
-                if matches!(error.code(), "tenant_status_final" | "tenant_status_locked") =>
-            {
+        if let Err(error) = self.admin.provision(Actor::system(), &sandbox_id.to_string()).await {
+            // Bị bỏ dở giữa chừng (tạm khoá để xoá hẳn, đã xoá / gộp): job xong, không thử lại. Trạng thái tạm khác
+            // (đang dời, tách / gộp): lỗi, job thử lại sau.
+            let now = self
+                .plane()
+                .read_latest()
+                .find::<SandboxRow>()
+                .filter(SandboxRow::ID.eq(sandbox_id))
+                .one()
+                .await?;
+            if now.as_ref().is_none_or(|now| set_aside(&now.status)) {
                 tracing::info!(sandbox_id = %sandbox_id, code = error.code(), "sandbox set aside while it was being set up; not copied");
                 return Ok(());
             }
-            Err(error) => return Err(error),
+            return Err(error);
         }
         // Sao cấu hình trước khi ghi `kernel.sandbox_created`: nhân viên chỉ vào được (uỷ quyền tạo
         // khi nghe event) khi bản sao đã đủ. Chạy lại được: bản đã sao bị bỏ qua.
@@ -665,4 +670,11 @@ impl Wiring {
         let every = std::time::Duration::from_secs(3600);
         vec![Schedule::new(EXPIRE_SANDBOXES, EXPIRE_SANDBOXES, every).on_control_only()]
     }
+}
+
+/// A sandbox in status `status` was set aside (suspended to be erased, erased, merged): its setup job stops.
+fn set_aside(status: &str) -> bool {
+    [TenantStatus::Suspended, TenantStatus::Deleted, TenantStatus::Merged]
+        .iter()
+        .any(|aside| status == aside.as_str())
 }

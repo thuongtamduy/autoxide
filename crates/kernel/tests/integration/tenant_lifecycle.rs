@@ -197,3 +197,50 @@ async fn trang_thai_cuoi_va_trang_thai_do_quy_trinh_giu() {
     .await
     .unwrap();
 }
+
+/// Khách thường còn `provisioning`: lượt dựng đóng dấu `updated_at`; dấu còn mới (dưới 10 phút) thì xoá hẳn chờ
+/// (409 `tenant_erase_provisioning`, không đổi gì); dấu cũ (lượt dựng đã dừng) thì xoá được — khách bị bỏ dở trước
+/// (`suspended`), lượt dựng sau đó không kích hoạt nó nữa.
+#[tokio::test]
+async fn xoa_han_khach_dang_dung_cho_het_dau_cua_luot_dung() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let b = world.tenant("b").await.id();
+        set_status(&world, "b", "provisioning").await;
+        let write =
+            autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_tenants SET updated_at = :at WHERE slug = 'b'")
+            .bind("at", autoxide_kernel::time::Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (code, body) = erase(&world, b, "b").await;
+        assert_eq!(
+            (code, body["code"].as_str()),
+            (409, Some("tenant_erase_provisioning")),
+            "{body}"
+        );
+        let admin = world.app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        assert_eq!(admin.get("b").await.unwrap().status, "provisioning");
+
+        // Lượt dựng dừng từ lâu: xoá được.
+        let write =
+            autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
+        let old = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(11);
+        write
+            .sql("UPDATE kernel_tenants SET updated_at = :at WHERE slug = 'b'")
+            .bind("at", old)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (code, body) = erase(&world, b, "b").await;
+        assert_eq!(code, 200, "{body}");
+        let refused = admin.provision(Actor::system(), "b").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_status_final");
+    })
+    .await
+    .unwrap();
+}

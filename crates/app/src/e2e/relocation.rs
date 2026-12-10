@@ -579,7 +579,8 @@ async fn split_and_merge_with_every_module() {
             })
             .collect();
         // `privacy`: mục đích, thông báo, sổ đồng ý, yêu cầu, sự cố của khách đã gộp chuyển sang khách nhận, không bỏ;
-        // trạng thái đồng ý thì không (đồng ý cho khách đã gộp không thành đồng ý cho khách nhận) và ở lại khách cũ.
+        // trạng thái đồng ý thì không (đồng ý cho khách đã gộp không thành đồng ý cho khách nhận): khách đã gộp không giữ
+        // dòng nào (dọn như xoá hẳn khách), nên nó mất theo.
         for table in PRIVACY_TABLES {
             let expected = if table == "privacy_consent_state" { 1 } else { 2 };
             assert_eq!(
@@ -588,7 +589,7 @@ async fn split_and_merge_with_every_module() {
                 "{table} at the receiving tenant"
             );
         }
-        assert_eq!(count(&spare, "privacy_consent_state", ("tenant_id", north)).await, 1);
+        assert_eq!(count(&spare, "privacy_consent_state", ("tenant_id", north)).await, 0);
         // Mục đích nhập về mang thông báo của khách đã gộp: không nhận đồng ý mới cho tới khi khách nhận đăng thông báo
         // của mình.
         let imported = privacy_ids[0];
