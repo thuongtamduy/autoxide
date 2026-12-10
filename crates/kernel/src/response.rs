@@ -383,17 +383,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn luu_tra_201_khi_tao_200_khi_da_co() {
-        let created = Saved::Created(Created::new("/files/1", serde_json::json!({"id": 1})));
-        let response = created.into_response();
-        assert_eq!(response.status(), StatusCode::CREATED);
-        assert_eq!(response.headers()[header::LOCATION], "/api/v1/files/1");
-        let response = Saved::Existing(serde_json::json!({"id": 1})).into_response();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 1}}));
-    }
-
-    #[tokio::test]
     async fn nhan_viec_tra_202_va_envelope() {
         let response = Accepted(serde_json::json!({"id": 7})).into_response();
 

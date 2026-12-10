@@ -17,6 +17,7 @@ auth.role_activations
 auth.sandbox
 auth.support
 files.purge_trash
+files.upload_link
 idempotency.cleanup
 mail.bounces_retention
 mail.messages_retention

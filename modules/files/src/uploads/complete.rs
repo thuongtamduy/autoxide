@@ -211,16 +211,15 @@ impl FileService {
             self.forget_unsaved(tenant, &store, id).await;
             return Err(error);
         }
+        let wrong_sha = upload.sha256.as_deref().filter(|declared| *declared != sha256);
         let refusal = if copied_size > size {
             Some(upload_mismatch(&format!("it is more than {size} bytes")))
         } else if copied_size < size {
             Some(upload_mismatch(&format!("it is {copied_size} bytes, not {size}")))
-        } else if let Some(declared) =
-            upload.sha256.as_deref().filter(|declared| *declared != sha256)
-        {
-            Some(upload_mismatch(&format!("its SHA-256 is {sha256}, not {declared}")))
         } else {
-            None
+            wrong_sha.map(|declared| {
+                upload_mismatch(&format!("its SHA-256 is {sha256}, not {declared}"))
+            })
         };
         if let Some(refusal) = refusal {
             return self.refuse(tenant, &store, id, refusal).await;

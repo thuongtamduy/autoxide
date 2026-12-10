@@ -14,6 +14,9 @@ use autoxide_kernel::unstable::storage::{
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 
+/// Multipart uploads in progress: upload id → (key, parts by number).
+type Uploads = BTreeMap<String, (String, BTreeMap<u32, Bytes>)>;
+
 /// Files kept in memory, by key.
 ///
 /// - `get` returns the content in 3-byte chunks, to exercise code that reads across several chunks.
@@ -24,8 +27,7 @@ pub struct MemoryStorage {
     files: Mutex<BTreeMap<String, Bytes>>,
     failing: AtomicBool,
     presigning: AtomicBool,
-    /// Multipart uploads in progress: upload id → (key, parts by number).
-    multipart: Mutex<BTreeMap<String, (String, BTreeMap<u32, Bytes>)>>,
+    multipart: Mutex<Uploads>,
 }
 
 impl MemoryStorage {
@@ -85,10 +87,7 @@ impl MemoryStorage {
         self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    #[allow(clippy::type_complexity)]
-    fn uploads(
-        &self,
-    ) -> std::sync::MutexGuard<'_, BTreeMap<String, (String, BTreeMap<u32, Bytes>)>> {
+    fn uploads(&self) -> std::sync::MutexGuard<'_, Uploads> {
         self.multipart.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
