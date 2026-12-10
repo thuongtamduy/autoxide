@@ -329,13 +329,9 @@ mod tests {
     #[test]
     fn accepted_at_tra_202_kem_location_va_than_data() {
         let response =
-            AcceptedAt::new("/notes/exports/7", serde_json::json!({"id": 7}))
-                .into_response();
+            AcceptedAt::new("/notes/exports/7", serde_json::json!({"id": 7})).into_response();
         assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
-        assert_eq!(
-            response.headers()[axum::http::header::LOCATION],
-            "/api/v1/notes/exports/7"
-        );
+        assert_eq!(response.headers()[axum::http::header::LOCATION], "/api/v1/notes/exports/7");
         // Đường dẫn không làm được header: vẫn 202, không `Location`.
         let response = AcceptedAt::new("/x\n", 1).into_response();
         assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);

@@ -54,10 +54,7 @@ mod tests {
         }
         assert_eq!(without_drills("none()".to_owned(), &changed(&["README.md"])), "none()");
         assert_eq!(without_drills("all()".to_owned(), &changed(&["Cargo.lock"])), "all()");
-        for touched in [
-            "crates/app/src/runtime.rs",
-            "crates/testkit/src/storage.rs",
-        ] {
+        for touched in ["crates/app/src/runtime.rs", "crates/testkit/src/storage.rs"] {
             assert_eq!(without_drills(filter.clone(), &changed(&[touched])), filter, "{touched}");
         }
     }
