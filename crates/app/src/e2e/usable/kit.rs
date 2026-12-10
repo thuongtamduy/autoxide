@@ -150,6 +150,12 @@ pub(crate) async fn upload_by_tool(
     let start =
         serde_json::json!({"name": name, "content_type": content_type, "size": content.len()});
     let started = call_tool(app, who, "files.start_upload", start).await;
+    let id = serde_json::json!({"id": started["id"]});
+    // Đích từng phần (cũng cho file một phần) và trạng thái lượt, qua tool như agent hỏi.
+    let parts = call_tool(app, who, "files.list_upload_parts", id.clone()).await;
+    assert_eq!(parts[0]["received"], false, "{parts}");
+    let pending = call_tool(app, who, "files.get_upload", id.clone()).await;
+    assert_eq!(pending["status"], "pending", "{pending}");
     let url = started["target"]["url"].as_str().unwrap_or_else(|| panic!("{started}"));
     let sent = app.put(url).bytes(content.to_vec()).send().await.unwrap();
     assert_eq!(sent.status_code(), StatusCode::OK, "{}", sent.text());
