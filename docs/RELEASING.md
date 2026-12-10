@@ -1,8 +1,8 @@
 # Phát hành một phiên bản
 
 Quy trình cho agent và chủ dự án. **Phát hành gom nhiều việc thành một bản lớn**
-: xong một việc thì chỉ merge vào `main` (gate nhanh xanh, PR merge kiểu
-rebase), không phát hành. Gate đầy đủ (SQLite và Postgres) chỉ bắt buộc ở bước phát hành bên dưới
+: xong một việc thì chỉ merge vào `main` (gate nhanh xanh, PR gộp bằng merge commit — repo chỉ bật kiểu
+này), không phát hành. Gate đầy đủ (SQLite và Postgres) chỉ bắt buộc ở bước phát hành bên dưới
 : đỏ thì sửa trên nhánh làm việc, merge bản sửa, rồi mới phát hành. Chỉ phát hành khi chủ dự án giao (qua phiên điều phối).
 Chỉ phát hành trên GitHub (chủ dự án, 09/12/2026): trang Release, file đính kèm và image `ghcr.io`. Không phát hành giữa việc, không phát hành khi mục `[Unreleased]` của `CHANGELOG.md`
 trống sau khi gộp mảnh (bước 4).
@@ -143,18 +143,22 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    "crates.io packaging (publish-check)" của CI chạy nó trên PR phát hành, song song với các job khác
    (~1,5 giờ). **Chờ job này xanh rồi mới merge PR phát hành**: auto-release.yml chỉ xem CI
    của push vào `main`, không xem job này. Đỏ thì sửa trước khi merge. Muốn thử trước trên một nhánh: Actions → CI → Run
-   workflow, bật `publish-check`. Rồi
+   workflow, bật `publish-check`. **PR phát hành không đổi `version`** (phiên bản đã đúng từ trước, như bản
+   `0.0.1`) thì CI của PR bỏ qua job này (và `semver`): chạy tay trên nhánh phát hành
+   (`gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh> -F 'inputs[publish-check]=true'
+   -f 'inputs[databases]=all'`), chờ lần chạy đó xanh trên đúng SHA đầu PR rồi mới merge. Rồi
    chạy test nâng cấp: `cargo xtask upgrade-test` — bản phát hành trước (image Docker của nó; tải
    không được thì build từ tag, lâu) ghi dữ liệu, bản này đọc lại trên cùng database, cả SQLite lẫn
    Postgres. Cần Docker; đỏ thì không phát hành. Job `upgrade` của CI chạy cùng lệnh. Bản đầu tiên (`0.0.1`) không có
    bản trước: lệnh báo bỏ qua và xanh.
-6. Đẩy nhánh, mở PR vào `main`, merge kiểu rebase để commit `release: vX.Y.Z` nằm nguyên
-   trên `main`:
+6. Đẩy nhánh, mở PR vào `main` (không bật auto-merge: merge là phát hành, chỉ merge khi chủ dự án đồng ý), merge bằng
+   merge commit (repo không bật kiểu rebase); tag sẽ gắn lên merge commit đó. Merge xong thì đưa `develop` lên
+   `main` (fast-forward) để các mảnh `changelog.d/` đã gộp không vào lại bản sau:
 
    ```bash
    git push -u origin <nhánh>
    gh pr create --base main --title "…" --body "…"
-   gh pr merge <số PR> --rebase --delete-branch
+   gh pr merge <số PR> --merge --delete-branch
    ```
 
 7. **Tag tự gắn**: khi workflow CI của push vào `main` trên commit chứa bản phát hành
