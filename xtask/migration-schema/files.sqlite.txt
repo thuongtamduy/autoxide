@@ -63,6 +63,23 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index files_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index files_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
++ table files_share_links
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column file_id uuid_text NOT NULL
+    column token_hash varchar(64) NOT NULL
+    column created_by uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column max_downloads integer NULL
+    column downloads integer NOT NULL
+    column last_download_at timestamp_with_timezone_text NULL
+    column revoked_at timestamp_with_timezone_text NULL
+    column revoked_by uuid_text NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index files_share_links_token_idx (tenant_id, token_hash)
+    index files_share_links_creator_idx (tenant_id, created_by, id)
+    index files_share_links_file_idx (tenant_id, file_id, id)
 + table files_upload_parts
     column tenant_id uuid_text NOT NULL
     column id uuid_text NOT NULL
@@ -95,3 +112,17 @@
     UNIQUE index (auto) (tenant_id, id)
     index files_uploads_owner_idx (tenant_id, owner_id, id)
     index files_uploads_sweep_idx (status, expires_at, id)
++ table files_variants
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column file_id uuid_text NOT NULL
+    column size integer NOT NULL
+    column content_type varchar(32) NOT NULL
+    column bytes integer NOT NULL
+    column width integer NOT NULL
+    column height integer NOT NULL
+    column sha256 varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index files_variants_size_idx (tenant_id, file_id, size)
+    index files_variants_file_idx (tenant_id, file_id, size, id)
