@@ -310,7 +310,7 @@
   "text:See every tenant of the platform (platform staff only).": "Xem mọi khách hàng của nền tảng (chỉ nhân sự nền tảng).",
   "text:See every tracked background job of the tenant.": "Xem mọi job chạy nền được theo dõi của khách hàng.",
   "text:See queue backlogs, dead jobs, undelivered events, database connections and the newest backup of every database (platform staff only).": "Xem tồn đọng của hàng đợi, job hỏng hẳn, event chưa giao, kết nối database và bản backup mới nhất của mọi database (chỉ nhân sự nền tảng).",
-  "text:See the developer tools of the tenant: the log of API and MCP calls, the events of a record.": "Xem bàn kỹ thuật của khách: nhật ký lệnh gọi API và MCP, event của một bản ghi.",
+  "text:See the developer tools of the tenant: the log of API and MCP calls.": "Xem bàn kỹ thuật của khách: nhật ký lệnh gọi API và MCP.",
   "text:See the installed modules and what each declares: permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migration status.": "Xem các module đã cài và những gì mỗi module khai: permission, event, job, lịch chạy, tool MCP, endpoint deprecated và trạng thái migration.",
   "text:See the plans and the plan, limits and usage of every tenant (platform staff only).": "Xem các gói, và gói, hạn mức, mức dùng của mọi khách (chỉ nhân sự nền tảng).",
   "text:See where tenants' data is kept (platform staff only); connection URLs are never shown.": "Xem dữ liệu của khách hàng nằm ở đâu (chỉ nhân sự nền tảng); không bao giờ hiện URL kết nối.",

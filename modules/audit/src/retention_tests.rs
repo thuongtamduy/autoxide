@@ -399,3 +399,76 @@ async fn kiem_chuoi_qua_api_sau_khi_don() {
     .await
     .unwrap();
 }
+
+/// Kẻ ghi được database bỏ dữ liệu một dòng trong đoạn sắp hết hạn rồi chèn một dòng xoá tài khoản NGOÀI chuỗi làm
+/// "bằng chứng": bước dọn từ chối (không rửa đoạn đã bị sửa), chuỗi vẫn báo hỏng.
+#[tokio::test]
+async fn dong_xoa_tai_khoan_chen_ngoai_chuoi_khong_rua_duoc_doan_bi_sua() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 3).await;
+        let rows = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .order_asc(AuditEntry::SEQUENCE)
+            .all()
+            .await;
+        let second = rows.unwrap()[1].clone();
+        let subject = second.subject.clone().unwrap();
+        sql(
+            &database,
+            "UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE sequence = 2",
+        )
+        .await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        let fake = AuditEntry {
+            id: Uuid::now_v7(),
+            action: USER_DELETED.to_owned(),
+            subject: Some(subject),
+            sequence: None,
+            chain_hash: None,
+            ..second.clone()
+        };
+        tx.insert(fake.clone()).exec().await.unwrap();
+        tx.commit().await.unwrap();
+
+        let refused = run(&database, later(), BATCH).await.unwrap_err();
+        assert!(refused.to_string().contains("outside the chain"), "{refused}");
+        assert_eq!(sequences(&database).await, [1, 2, 3]);
+        // Gỡ dòng giả: đoạn vẫn bị bỏ dữ liệu không có bằng chứng — không xoá, chuỗi báo đúng dòng.
+        sql(&database, &format!("DELETE FROM audit_entry WHERE id = '{}'", fake.id)).await;
+        assert!(run(&database, later(), BATCH).await.is_err());
+        assert!(matches!(verdict(&database).await, Verdict::Broken { sequence: 2, .. }));
+    })
+    .await
+    .unwrap();
+}
+
+/// Dòng chưa có checkpoint nằm trong đoạn đã xoá: doctor vẫn báo dòng còn giữ đầu tiên chưa được neo.
+#[tokio::test]
+async fn doctor_van_bao_dong_chua_neo_sau_khi_don() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let dir = std::env::temp_dir().join(format!("autoxide-retention-{}", Uuid::now_v7()));
+        let anchor = std::sync::Arc::new(crate::anchor::DirectoryAnchor { dir: dir.clone() });
+        let sweep_keys = crate::chain::tests::tenant_keys(&database);
+        record(&database, 1).await;
+        crate::anchor::checkpoint(anchor.as_ref(), &sweep_keys, &all_tenants(&database).read())
+            .await
+            .unwrap();
+        record(&database, 2).await;
+        let cutoff = now_cutoff().await;
+        record(&database, 1).await;
+        assert_eq!(run(&database, cutoff, BATCH).await.unwrap(), 3);
+        // Neo coi như trễ ngay: dòng #4 (còn giữ) chưa có checkpoint nên phải bị báo.
+        let mut probe = probe_with(&database, Some(anchor.clone()));
+        probe.late = autoxide_kernel::time::Duration::from_secs(0);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let doctor = probe.probe().await;
+        assert_ne!(doctor.status, Status::Ok, "{doctor:?}");
+        assert!(format!("{doctor:?}").contains("entry #4"), "{doctor:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}

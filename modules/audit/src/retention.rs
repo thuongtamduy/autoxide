@@ -43,6 +43,10 @@ const DAYS_PER_MONTH: u32 = 31;
 /// Số dòng xoá mỗi transaction.
 const BATCH: u64 = 1000;
 
+/// Số dòng tối đa một lô được kéo dài thêm để giữ dòng xoá tài khoản cùng các dòng đã bỏ dữ liệu sau nó: xa hơn thì dừng
+/// trước dòng xoá và báo trong log (event tới muộn thường chỉ sau vài phút; trần giữ transaction ghi ngắn).
+const MAX_EXTEND: i64 = 50_000;
+
 pub(crate) const RETENTION_MONTHS: Setting = Setting::new(
     "AUTOXIDE_AUDIT_RETENTION_MONTHS",
     "Months an audit log entry is kept before a daily job removes it (12 to 1200; a month counts \
@@ -188,6 +192,22 @@ async fn prune_batch(
         };
         let pruned = chain::pruned_of(&head).map_err(|()| chain::head_refused(chain::HeadState::Forged))?;
         let start = pruned.as_ref().map_or(0, |pruned| pruned.sequence);
+        // Dòng chèn ngoài chuỗi (`sequence` trống) là dấu bị sửa (kiểm chuỗi báo nó): không dọn gì cho tới khi người vận
+        // hành xem — một dòng xoá tài khoản giả như vậy không được làm "bằng chứng" để xoá đoạn đã bị bỏ dữ liệu.
+        let unchained = transaction
+            .find::<ChainedEntry>()
+            .filter(ChainedEntry::TENANT_ID.eq(id))
+            .filter(ChainedEntry::SEQUENCE.is_null())
+            .exists()
+            .await?;
+        if unchained {
+            transaction.rollback().await?;
+            return Err(Error::internal(format!(
+                "the audit log of tenant {} has an entry inserted outside the chain: nothing is removed; run \
+                 `autoxide doctor`",
+                tenant.id()
+            )));
+        }
         // Lô đầu chuỗi theo index `(tenant_id, sequence)`; giữ phần liền mạch đã quá hạn.
         let rows = transaction
             .find::<ChainedEntry>()
@@ -212,7 +232,15 @@ async fn prune_batch(
         };
         let (end, hash) = (last.sequence.unwrap_or(start), last.chain_hash.clone().unwrap_or_default());
         // Đọc danh sách tài khoản đã xoá SAU các dòng: dòng đã bỏ dữ liệu mình thấy thì event xoá của nó đã commit trước.
-        let forgotten = chain::forgotten_subjects(&transaction, id).await?;
+        // Chỉ subject của dòng đã bỏ dữ liệu trong đoạn (không đọc mọi tài khoản đã xoá của khách mỗi lô).
+        let mut cleared: Vec<String> = segment
+            .iter()
+            .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
+            .filter_map(|row| row.subject.clone())
+            .collect();
+        cleared.sort_unstable();
+        cleared.dedup();
+        let forgotten = chain::forgotten_subjects(&transaction, id, Some(cleared)).await?;
         let mut walker = Walker::new(id, known, v2_from, forgotten, pruned.as_ref());
         for row in &segment {
             if let Err(Verdict::Broken { sequence, reason, .. }) = walker.step(row) {
@@ -277,6 +305,28 @@ async fn keep_deletion_proof(
             }
         }
         let Some((index, through)) = needed else { return Ok(()) };
+        // Trước khi nạp: dòng cuối cần kéo tới phải quá hạn (một lần tra theo index) và không quá xa.
+        let reachable = through < ceiling
+            && through - last <= MAX_EXTEND
+            && transaction
+                .find::<ChainedEntry>()
+                .filter(ChainedEntry::TENANT_ID.eq(tenant))
+                .filter(ChainedEntry::SEQUENCE.eq(Some(through)))
+                .filter(ChainedEntry::RECORDED_AT.lt(cutoff))
+                .exists()
+                .await?;
+        if !reachable {
+            if through - last > MAX_EXTEND {
+                tracing::warn!(
+                    tenant_id = %tenant.as_uuid(),
+                    through,
+                    "an account deletion entry waits for an erased entry far after it; old audit entries stay"
+                );
+            }
+            ceiling = segment[index].sequence.unwrap_or(last);
+            segment.truncate(index);
+            continue;
+        }
         let more = transaction
             .find::<ChainedEntry>()
             .filter(ChainedEntry::TENANT_ID.eq(tenant))
@@ -285,8 +335,7 @@ async fn keep_deletion_proof(
             .order_asc(ChainedEntry::SEQUENCE)
             .all()
             .await?;
-        let whole = through < ceiling
-            && more.len() as i64 == through - last
+        let whole = more.len() as i64 == through - last
             && more.iter().enumerate().all(|(offset, row)| {
                 row.recorded_at < cutoff && row.sequence == Some(last + 1 + offset as i64)
             });

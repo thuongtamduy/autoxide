@@ -612,19 +612,30 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// Subject có event xoá tài khoản trong chuỗi của khách `tenant`.
+/// Subject có event xoá tài khoản trong chuỗi của khách `tenant` (chỉ dòng ĐÃ nối vào chuỗi: dòng chèn ngoài chuỗi,
+/// `sequence` trống, không làm bằng chứng được). `among`: chỉ xét các subject này (trang dọn theo thời hạn: subject của
+/// các dòng đã bỏ dữ liệu trong đoạn, theo index `(tenant_id, subject, action)`); `None`: mọi subject.
 pub(crate) async fn forgotten_subjects<H: Handle>(
     handle: &H,
     tenant: TenantKey,
+    among: Option<Vec<String>>,
 ) -> Result<HashSet<String>, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    Ok(handle
+    let mut query = handle
         .find::<ChainedEntry>()
         .filter(ChainedEntry::TENANT_ID.eq(tenant))
         .filter(ChainedEntry::ACTION.eq(USER_DELETED.to_owned()))
-        .filter(ChainedEntry::SUBJECT.is_not_null())
+        .filter(ChainedEntry::SEQUENCE.is_not_null());
+    match among {
+        Some(subjects) if subjects.is_empty() => return Ok(HashSet::new()),
+        Some(subjects) => {
+            query = query.filter(ChainedEntry::SUBJECT.is_in(subjects.into_iter().map(Some)));
+        }
+        None => query = query.filter(ChainedEntry::SUBJECT.is_not_null()),
+    }
+    Ok(query
         .select((ChainedEntry::SUBJECT,))
         .all()
         .await?
@@ -661,7 +672,7 @@ where
     };
     // Đầu chuỗi chưa ký thì coi mọi dòng là `v1` để còn chỉ ra dòng hỏng; đầu chuỗi vẫn bị báo ở cuối.
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
-    let forgotten = forgotten_subjects(handle, tenant).await?;
+    let forgotten = forgotten_subjects(handle, tenant, None).await?;
     let mut walker = Walker::new(tenant, keys, v2_from, forgotten, pruned.as_ref());
     // Dòng còn sót trước mốc neo (đáng lẽ đã xoá cùng đoạn): ai đó chèn lại — chuỗi không còn khớp.
     if let Some(pruned) = &pruned
