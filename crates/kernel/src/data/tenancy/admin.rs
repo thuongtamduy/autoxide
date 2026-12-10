@@ -148,9 +148,6 @@ pub(crate) use provision::PROVISION_LEASE;
 use provision::PROVISION_RENEW;
 pub(crate) use rest::{routes, tools};
 use view::describe;
-
-/// How many times [`TenantAdmin::update`] without `If-Match` rereads and writes again after losing a race.
-const UPDATE_ATTEMPTS: usize = 3;
 pub(super) use view::describe_placement;
 pub use view::{NewTenant, Placement, Tenant, TenantChanges, TenantExpanded, TenantFilter};
 
@@ -457,29 +454,6 @@ impl TenantAdmin {
         changes: TenantChanges,
         expected: Option<Timestamp>,
     ) -> Result<Tenant, Error> {
-        // Không kèm `If-Match` (`expected`): thua cuộc đua chỉ vì `updated_at` vừa đổi (lượt dựng làm mới lease mỗi
-        // `PROVISION_RENEW`, người khác vừa sửa) thì đọc lại rồi ghi lại — người gọi không đòi đúng một phiên bản.
-        // Có giới hạn số lần: khách bị sửa liên tục thì trả `changed` như cũ.
-        for _ in 1..UPDATE_ATTEMPTS {
-            if let Some(tenant) = self.update_once(actor, id, changes.clone(), expected).await? {
-                return Ok(tenant);
-            }
-            if expected.is_some() {
-                return Err(crate::version::changed());
-            }
-        }
-        self.update_once(actor, id, changes, expected).await?.ok_or_else(crate::version::changed)
-    }
-
-    /// One attempt of [`Self::update`]: `None` when `updated_at` or the status changed between reading the tenant
-    /// and writing it (lost the race to another write, not to a final status).
-    async fn update_once(
-        &self,
-        actor: Actor,
-        id: Uuid,
-        changes: TenantChanges,
-        expected: Option<Timestamp>,
-    ) -> Result<Option<Tenant>, Error> {
         // Bản vừa commit (không phải bản sao có thể trễ): trạng thái đọc ở đây quyết định có được ghi không.
         let row = self.latest(id).await?;
         // Trạng thái cuối: dữ liệu đã xoá, đã sang khách nhận khi gộp, hay khách dựng dở đã bị bỏ để xoá hẳn — mở lại
@@ -555,14 +529,20 @@ impl TenantAdmin {
         if let Some(read_only) = changes.read_only {
             update = update.set(TenantRow::READ_ONLY, read_only);
         }
-        // Đúng phiên bản và trạng thái đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau, và
-        // khách vừa bị gộp / xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại.
-        let updated = update
+        // Đúng bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau (`before` của event là
+        // đúng bản bị ghi đè), và khách vừa bị gộp / xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại. So các trường
+        // lệnh này đổi được cùng trạng thái (đổi placement, khách cha đi kèm trạng thái `moving` / `maintenance`), không
+        // so `updated_at`: lượt dựng làm mới lease chỉ đổi `updated_at` — một lần sửa tên lúc khách đang dựng không
+        // được thua nó. Có `If-Match` thì so cả `updated_at` (người gọi đòi đúng phiên bản đó).
+        let mut update = update
             .filter(TenantRow::ID.eq(id))
-            .filter(TenantRow::UPDATED_AT.eq(before.updated_at))
             .filter(TenantRow::STATUS.eq(row.status.clone()))
-            .exec()
-            .await?;
+            .filter(TenantRow::NAME.eq(row.name.clone()))
+            .filter(TenantRow::READ_ONLY.eq(row.read_only));
+        if expected.is_some() {
+            update = update.filter(TenantRow::UPDATED_AT.eq(row.updated_at));
+        }
+        let updated = update.exec().await?;
         tx.commit().await?;
         if updated == 0 {
             // Thua cuộc đua: khách vừa thành trạng thái cuối (gộp, xoá hẳn, bỏ dở) thì nói rõ, không chỉ "đã đổi".
@@ -570,11 +550,12 @@ impl TenantAdmin {
             if TenantStatus::parse(&now.status).is_some_and(TenantStatus::is_final) {
                 return Err(errors::tenant_status_final(&now.status));
             }
-            return Ok(None);
+            return Err(crate::version::changed());
         }
         let tenant_id = TenantId::from_uuid(id);
         self.registry.invalidate(tenant_id);
-        let after = self.get(&id.to_string()).await?;
+        // Bản vừa commit (không phải bản sao có thể trễ): kết quả và `after` của event là bản vừa ghi.
+        let after = self.describe(self.latest(id).await?).await?;
         let context = self.registry.tenant(tenant_id).await?;
         let event = TenantUpdated(TenantChanged {
             before: Some(before),
@@ -596,7 +577,7 @@ impl TenantAdmin {
             read_only = after.read_only,
             "tenant updated"
         );
-        Ok(Some(after))
+        Ok(after)
     }
 
     /// Every placement, by name.

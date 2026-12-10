@@ -48,22 +48,18 @@ impl TenantAdmin {
         self.provisioned(before.clone()).await?;
         // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`, làm mới định kỳ trong lúc gieo) — xoá hẳn không bỏ
         // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
-        let mut provisioning = before.status == TenantStatus::Provisioning.as_str();
-        if provisioning {
+        if before.status == TenantStatus::Provisioning.as_str() {
             match self.renew_provisioning(id).await? {
-                Renewed::Held => {}
                 // Lượt dựng khác vừa xong: khách đã `active`, gieo lại như khách đã dựng xong.
-                Renewed::Active(_) => provisioning = false,
+                Renewed::Held | Renewed::Active(_) => {}
                 Renewed::Refused(refused) => return Err(refused),
             }
         }
+        // Gieo trong lúc giữ lease (khách `active` thì lần làm mới chỉ kiểm trạng thái): khách bị tạm khoá / bỏ dở để
+        // xoá hẳn giữa lúc gieo thì dừng gieo ngay, không ghi tiếp dữ liệu vào khách sắp xoá.
         let context = self.registry.tenant(tenant_id).await?;
-        let seeding = self.seeds.seed_tenant(&self.registry, &context, |_, error| error);
-        if provisioning {
-            self.renewing(id, seeding).await?;
-        } else {
-            seeding.await?;
-        }
+        self.renewing(id, self.seeds.seed_tenant(&self.registry, &context, |_, error| error))
+            .await?;
         // Gieo xong: đóng dấu lại trước khi tạo khoá (có thể gọi nhà cung cấp khoá qua mạng). Khách đã `active`
         // (dựng xong từ trước, hay lượt dựng khác vừa xong) thì trả như hiện tại.
         match self.renew_provisioning(id).await? {
@@ -72,11 +68,12 @@ impl TenantAdmin {
             Renewed::Refused(refused) => return Err(refused),
         }
         // Có kho khoá thì khách mới có tenant key ngay (không phải chạy lại `autoxide keys init`), trước khi phục vụ.
-        // Gọi ngoài transaction ghi; chạy lại `provision` an toàn (không bao giờ thay khoá đã ghi nhận).
+        // Gọi ngoài transaction ghi, vẫn giữ lease (nhà cung cấp khoá qua mạng có thể chậm); chạy lại `provision` an
+        // toàn (không bao giờ thay khoá đã ghi nhận).
         if let Some(keys) = self.data_keys()
             && keys.store().is_some()
         {
-            keys.init_tenant(context.database(), tenant_id).await?;
+            self.renewing(id, keys.init_tenant(context.database(), tenant_id)).await?;
         }
         let tx = plane(self.control()).begin_write().await?;
         // Chỉ khi khách vẫn `provisioning`: bị tạm khoá rồi xoá hẳn trong lúc tạo khoá thì không ghi đè thành `active`.
@@ -120,9 +117,10 @@ impl TenantAdmin {
     }
 
     /// Runs `work` while renewing the provisioning stamp of tenant `id` every `provision_renew`: an erasure waits for
-    /// a live provisioning however long it takes. A renewal that finds the tenant set aside (to be erased) stops
-    /// `work` and returns the refusal of [`Self::provisioned`]; one that fails for another reason (database busy) is
-    /// retried at the next tick — the lease lasts several ticks.
+    /// a live provisioning however long it takes. A tenant already `active` is only checked. A renewal that finds the
+    /// tenant neither `provisioning` nor `active` (set aside to be erased, suspended…) stops `work` and returns the
+    /// refusal of [`Self::provisioned`]; one that fails for another reason (database busy) is retried at the next
+    /// tick — the lease lasts several ticks.
     //
     // `select!` chạy song song cả hai: `work` vẫn được chạy tiếp trong lúc lần làm mới chờ kết nối ghi (SQLite chỉ có
     // một kết nối ghi — dừng `work` lúc nó đang giữ transaction thì lần làm mới chờ mãi). `work` xong thì trả kết quả;
@@ -138,9 +136,9 @@ impl TenantAdmin {
             loop {
                 tokio::time::sleep(self.provision_renew).await;
                 match self.renew_provisioning(id).await {
-                    Ok(Renewed::Held) => {}
-                    // Lượt dựng khác vừa xong: không còn gì để giữ; chờ `work` xong (gieo chạy lại an toàn).
-                    Ok(Renewed::Active(_)) => std::future::pending::<()>().await,
+                    // `Active`: đã dựng xong (từ trước hay do lượt dựng khác) — không còn gì để giữ, vẫn kiểm tiếp để
+                    // dừng khi khách bị tạm khoá rồi xoá hẳn giữa lúc gieo lại (gieo chạy lại an toàn).
+                    Ok(Renewed::Held | Renewed::Active(_)) => {}
                     Ok(Renewed::Refused(error)) => return Err::<T, Error>(error),
                     Err(error) => {
                         tracing::warn!(tenant_id = %id, code = error.code(), "renewing a provisioning lease failed; retrying");
