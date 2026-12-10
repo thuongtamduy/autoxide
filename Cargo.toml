@@ -147,6 +147,9 @@ http-body-util = "0.1"
 # Đọc file Excel (.xlsx, sheet đầu) khi nhập dữ liệu hàng loạt (`ops::imports` của kernel): thuần Rust, đọc ô theo
 # luồng (`worksheet_cells_reader`), không giữ cả bảng. Bỏ mọi feature (không `chrono`, không ảnh).
 calamine = { version = "0.40", default-features = false }
+# Đọc mục lục file `.xlsx` (ZIP) để chặn zip bomb trước khi đưa cho `calamine`; đã có trong cây phụ thuộc qua
+# `calamine` (cùng bản, cùng feature `deflate`).
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 # Slug (kernel): chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
 # Bỏ dấu khi tìm theo chữ ("da lat" ra "Đà Lạt"): tách chữ và dấu (NFD) rồi bỏ dấu
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).

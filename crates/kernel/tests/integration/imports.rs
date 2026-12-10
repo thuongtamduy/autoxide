@@ -544,3 +544,191 @@ async fn mcp_tao_va_xem_luot_nhap_cung_service() {
     .await
     .unwrap();
 }
+
+/// Mọi job đang chờ tới hạn ngay (job lỗi chờ backoff, job tự hoãn).
+async fn time_passes(app: &TestApp) {
+    let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    all.sql("UPDATE kernel_jobs SET run_at = created_at WHERE completed_at IS NULL")
+        .execute()
+        .await
+        .unwrap();
+    all.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn huy_khi_dang_chay_thi_dung_truoc_lo_ke_tiep() {
+    TestDatabase::run(async |test| {
+        let (app, trace) = app(test).await;
+        let mut csv = String::from("name\n");
+        for n in 0..1200 {
+            csv.push_str(&format!("item-{n:04}\n"));
+        }
+        trace.lock().unwrap().fail_once_on = Some("item-0700".to_owned());
+        let (_, created) = create(&app, "ada", "", csv).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        drain(&app).await;
+        assert_eq!(get(&app, "ada", &format!("/{id}")).await.1["data"]["status"], "running");
+        let answer = app
+            .request(Method::POST, &format!("{BASE}/{id}/cancel"))
+            .token("boss")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        // Job chạy lại sau lệnh huỷ: không ghi lô nào nữa, lượt vẫn `cancelled`.
+        time_passes(&app).await;
+        drain(&app).await;
+        let (_, import) = get(&app, "ada", &format!("/{id}")).await;
+        assert_eq!(import["data"]["status"], "cancelled", "{import}");
+        assert_eq!(import["data"]["rows_written"], 500);
+        assert_eq!(items(&app, "acme").await.len(), 500);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn xlsx_giai_nen_qua_lon_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        use std::io::Write as _;
+        let (app, _) = app(test).await;
+        // 60 MiB chữ `A` nén còn vài chục KiB: quá 2 lần `AUTOXIDE_IMPORT_MAX_BYTES` (20 MiB) cho bảng chuỗi dùng chung.
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("xl/sharedStrings.xml", options).unwrap();
+        let block = vec![b'A'; 1024 * 1024];
+        for _ in 0..60 {
+            zip.write_all(&block).unwrap();
+        }
+        let bomb = zip.finish().unwrap().into_inner();
+        assert!(bomb.len() < 1024 * 1024, "{}", bomb.len());
+        let (status, created) = create(&app, "ada", "", bomb).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["data"]["format"], "xlsx");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        drain(&app).await;
+        let (_, import) = get(&app, "ada", &format!("/{id}")).await;
+        assert_eq!(import["data"]["status"], "failed", "{import}");
+        assert_eq!(import["data"]["error"]["code"], "import_unreadable_file");
+        assert!(
+            import["data"]["error"]["message"].as_str().unwrap().contains("unpacks to more"),
+            "{import}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Gói đổi được giữa chừng: `missing` → gói chưa có module `lab`; `locked` → thuê bao chỉ đọc.
+#[derive(Default)]
+struct Plan {
+    missing: std::sync::atomic::AtomicBool,
+    locked: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
+    async fn snapshot(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+    ) -> Result<Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>, Error> {
+        use std::sync::atomic::Ordering;
+        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
+        if !self.missing.load(Ordering::SeqCst) {
+            plan = plan.enable_module("lab");
+        }
+        if self.locked.load(Ordering::SeqCst) {
+            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
+        }
+        Ok(Arc::new(plan))
+    }
+
+    async fn reserve(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn release(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn record_usage(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn goi_khong_co_module_hay_chi_doc_thi_khong_nhap() {
+    TestDatabase::run(async |test| {
+        use std::sync::atomic::Ordering;
+        let plan = Arc::new(Plan::default());
+        let entitlements: Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> = plan.clone();
+        let app = TestApp::builder(test)
+            .module(Lab { trace: Arc::default(), importers: vec![LAB_ITEMS] })
+            .tenant("acme")
+            .user_in("acme", "ada", 2, &["lab.write"])
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements)
+            .build()
+            .await
+            .unwrap();
+        autoxide_testkit::register_tenant_tables(&["kernel_t_lab_items"]);
+        let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        all.sql("CREATE TABLE kernel_t_lab_items (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, name varchar(100) NOT NULL, qty bigint)").execute().await.unwrap();
+        all.commit().await.unwrap();
+
+        // Gói không có module `lab`: như `POST /api/v1/lab/…`, nhập vào `lab` bị từ chối, importer không hiện.
+        plan.missing.store(true, Ordering::SeqCst);
+        assert_eq!(get(&app, "ada", "/importers").await.1["data"], json!([]));
+        let (status, refused) = create(&app, "ada", "", "name\nx\n").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "module_not_enabled");
+        plan.missing.store(false, Ordering::SeqCst);
+        plan.locked.store(true, Ordering::SeqCst);
+        let (status, refused) = create(&app, "ada", "", "name\nx\n").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "tenant_read_only");
+
+        // Gói đổi sau khi lượt đã xếp: job hoãn, không ghi; gói mở lại thì lượt chạy tiếp.
+        plan.locked.store(false, Ordering::SeqCst);
+        let (_, created) = create(&app, "ada", "", "name\nx\n").await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        plan.locked.store(true, Ordering::SeqCst);
+        drain(&app).await;
+        assert_eq!(get(&app, "ada", &format!("/{id}")).await.1["data"]["status"], "running");
+        assert!(items(&app, "acme").await.is_empty());
+        plan.locked.store(false, Ordering::SeqCst);
+        time_passes(&app).await;
+        drain(&app).await;
+        let (_, import) = get(&app, "ada", &format!("/{id}")).await;
+        assert_eq!(import["data"]["status"], "succeeded", "{import}");
+        assert_eq!(items(&app, "acme").await.len(), 1);
+    })
+    .await
+    .unwrap();
+}

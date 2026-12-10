@@ -103,9 +103,9 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             "list_importers",
             "List the importers you may run (bulk import of CSV / Excel files), by key, with the columns each \
              reads and their types.",
-            move |_tenant: TenantContext, principal: Principal, input: PageInput| {
+            move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let importers = importers.clone();
-                async move { importers.importers(&principal, &input.natural_page()?) }
+                async move { importers.importers(&tenant, &principal, &input.natural_page()?).await }
             },
         )
         .for_any_signed_in()

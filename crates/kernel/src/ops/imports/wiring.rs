@@ -92,7 +92,12 @@ impl Wiring {
     }
 
     pub(crate) fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let service = ImportService::new(context.imports(), context.outbox()?, self.settings);
+        let service = ImportService::new(
+            context.imports(),
+            context.outbox()?,
+            self.settings,
+            context.entitlements(),
+        );
         self.service = Some(Arc::new(service));
         Ok(())
     }

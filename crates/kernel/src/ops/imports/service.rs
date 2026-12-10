@@ -307,6 +307,9 @@ pub(crate) struct ImportService {
     outbox: Outbox,
     jobs: JobQueue,
     settings: ImportSettings,
+    /// The tenants' plans: an importer of a module the plan leaves out, or of a read-only tenant, is refused as the
+    /// module's own routes are (the import routes are the kernel's, which no plan turns off).
+    entitlements: crate::entitlement::EntitlementsHandle,
 }
 
 impl std::fmt::Debug for ImportService {
@@ -316,8 +319,37 @@ impl std::fmt::Debug for ImportService {
 }
 
 impl ImportService {
-    pub(crate) fn new(registry: ImportRegistry, outbox: Outbox, settings: ImportSettings) -> Self {
-        ImportService { registry, outbox, jobs: JobQueue::new(crate::builtin::NAME), settings }
+    pub(crate) fn new(
+        registry: ImportRegistry,
+        outbox: Outbox,
+        settings: ImportSettings,
+        entitlements: crate::entitlement::EntitlementsHandle,
+    ) -> Self {
+        let jobs = JobQueue::new(crate::builtin::NAME);
+        ImportService { registry, outbox, jobs, settings, entitlements }
+    }
+
+    /// Refuses as the plan gate of `module`'s own routes does: the tenant's plan leaves the module out
+    /// (`module_not_enabled`), or, when the import `writes`, the tenant is read-only by its subscription
+    /// (`tenant_read_only`).
+    pub(crate) async fn plan_allows(
+        &self,
+        tenant: crate::tenancy::TenantId,
+        module: &str,
+        writes: bool,
+    ) -> Result<(), Error> {
+        let entitlements = &self.entitlements;
+        if !entitlements.is_enforced() || entitlements.catalog().is_always_enabled(module) {
+            return Ok(());
+        }
+        let snapshot = entitlements.snapshot(tenant).await?;
+        if !snapshot.has_module(module) {
+            return Err(crate::entitlement::module_not_enabled(module));
+        }
+        if writes && snapshot.access == crate::entitlement::TenantAccess::ReadOnly {
+            return Err(crate::tenancy::errors::tenant_read_only());
+        }
+        Ok(())
     }
 
     pub(crate) fn settings(&self) -> &ImportSettings {
@@ -332,32 +364,46 @@ impl ImportService {
         &self.outbox
     }
 
-    /// The importer `key` if `principal` may run it.
-    fn importer(&self, principal: &Principal, key: &str) -> Result<CatalogImporter, Error> {
+    /// The importer `key` if `principal` may run it in `tenant` (its permission, and its module in the plan).
+    async fn importer(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        key: &str,
+        writes: bool,
+    ) -> Result<CatalogImporter, Error> {
         let (found, _) = self.registry.get(key)?.ok_or_else(|| importer_not_found(key))?;
         principal.require(&found.importer.permission())?;
+        self.plan_allows(tenant.id(), found.module, writes).await?;
         Ok(found)
     }
 
-    /// One page of the importers `principal` may run, by key.
-    pub(crate) fn importers(
+    /// One page of the importers `principal` may run in `tenant`, by key.
+    pub(crate) async fn importers(
         &self,
+        tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<ImporterView>, Error> {
-        let views = self
-            .registry
-            .ready()
-            .iter()
-            .filter(|found| principal.has(&found.importer.permission()))
-            .map(ImporterView::from)
-            .collect();
+        let mut views = Vec::new();
+        for found in self.registry.ready() {
+            if principal.has(&found.importer.permission())
+                && self.plan_allows(tenant.id(), found.module, false).await.is_ok()
+            {
+                views.push(ImporterView::from(&found));
+            }
+        }
         page_of(views, |view: &ImporterView| view.key.clone(), page)
     }
 
     /// The CSV template of importer `key`: one header line with its columns.
-    pub(crate) fn template(&self, principal: &Principal, key: &str) -> Result<String, Error> {
-        let found = self.importer(principal, key)?;
+    pub(crate) async fn template(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        key: &str,
+    ) -> Result<String, Error> {
+        let found = self.importer(tenant, principal, key, false).await?;
         Ok(super::csv::line(found.importer.columns().iter().map(|column| column.name())))
     }
 
@@ -409,7 +455,7 @@ impl ImportService {
         input: NewImport,
         content: ByteStream,
     ) -> Result<ImportView, Error> {
-        let found = self.importer(principal, &input.importer)?;
+        let found = self.importer(tenant, principal, &input.importer, true).await?;
         Self::check_mapping(&found, &input.mapping)?;
         let mut problems = Vec::new();
         let format = match input.format.as_deref() {
@@ -468,6 +514,10 @@ impl ImportService {
         };
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
+        // Job dọn lượt cũ của khách (một job mỗi khách, tự hoãn mỗi ngày): xếp cùng dòng lượt đầu tiên, để cả lượt tải
+        // lên bị bỏ dở (xoá không được) cũng được dọn.
+        let clean = super::clean::CleanTenantImports::default();
+        self.jobs.enqueue(&transaction, tenant, &clean, super::clean::options()).await?;
         transaction.commit().await?;
         // Từ đây lượt đã có: lỗi giữa chừng thì xoá lượt và khối đã ghi (xoá lỗi thì job dọn hằng ngày xoá sau).
         match self.upload(tenant, row.id, first, &mut incoming).await {
@@ -481,23 +531,33 @@ impl ImportService {
         }
         let transaction = tenant.db().begin_write().await?;
         let now = Timestamp::now();
-        transaction
+        // Chỉ khi lượt còn `uploading`: bị huỷ trong lúc tải lên thì không xếp job, xoá các khối đã ghi sau lệnh huỷ.
+        let queued = transaction
             .update::<ImportRunRow>()
             .set(ImportRunRow::STATUS, "queued".to_owned())
             .set(ImportRunRow::FILE_SIZE, row.file_size)
             .set(ImportRunRow::UPDATED_AT, now)
             .filter(ImportRunRow::ID.eq(row.id))
+            .filter(ImportRunRow::STATUS.eq("uploading".to_owned()))
             .exec()
             .await?;
+        if queued != 1 {
+            transaction.rollback().await?;
+            if let Err(cleanup) = self.drop_chunks(tenant, row.id).await {
+                tracing::warn!(import_id = %row.id, error = %cleanup, "cannot delete the file of an import cancelled during its upload");
+            }
+            return Err(Error::conflict(
+                "import_cancelled",
+                "Import `{id}` was cancelled while its file was uploading; nothing will be imported.",
+            )
+            .with_param("id", row.id));
+        }
         let job = RunImport { import_id: row.id, principal: principal.snapshot() };
         let options = EnqueueOptions {
             max_attempts: Some(RUN_ATTEMPTS),
             ..EnqueueOptions::default().unique_key(format!("import:{}", row.id))
         };
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
-        // Job dọn lượt cũ của khách (một job mỗi khách, tự hoãn mỗi ngày): xếp với lượt đầu tiên.
-        let clean = super::clean::CleanTenantImports::default();
-        self.jobs.enqueue(&transaction, tenant, &clean, super::clean::options()).await?;
         let event = ImportCreated {
             import_id: row.id,
             importer: row.importer.clone(),
@@ -539,6 +599,13 @@ impl ImportService {
             piece = incoming.piece().await?;
         }
         i64::try_from(incoming.received).map_err(Error::internal)
+    }
+
+    /// Deletes the file of run `id`.
+    async fn drop_chunks(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction.delete::<ChunkRow>().filter(ChunkRow::IMPORT_ID.eq(id)).exec().await?;
+        transaction.commit().await
     }
 
     /// Deletes run `id` and its file (an upload that failed).

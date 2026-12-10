@@ -61,11 +61,17 @@ impl ImportHandler for NotesImport {
         // khoá: lúc ghi, `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng (cả trùng trong file).
         let (tenant, principal) = (context.tenant(), context.principal());
         let prepared = prepare(tenant, principal, input, Uuid::now_v7())?;
-        let read = tenant.db().read();
         principal
-            .require_write_at_unlocked(&read, &NOTES_WRITE, at(prepared.org, prepared.owner))
+            .require_write_at_unlocked(
+                &tenant.db().read(),
+                &NOTES_WRITE,
+                at(prepared.org, prepared.owner),
+            )
             .await?;
-        let taken = read
+        // `read_latest`: dòng bị từ chối vì tên đã có là một quyết định ghi — không đọc bản sao trễ.
+        let taken = tenant
+            .db()
+            .read_latest()
             .find::<Note>()
             .filter(Note::OWNER_ID.eq(prepared.owner))
             .filter(Note::TITLE.eq(prepared.title.clone()))

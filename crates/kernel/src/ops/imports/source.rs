@@ -60,10 +60,12 @@ enum Inner {
 
 impl RowReader {
     /// Opens the file of run `import_id` of `tenant`.
+    /// `max_bytes` (`AUTOXIDE_IMPORT_MAX_BYTES`) bounds what an `.xlsx` may unpack to.
     pub(crate) async fn open(
         tenant: &TenantContext,
         import_id: Uuid,
         format: Format,
+        max_bytes: usize,
     ) -> Result<Self, Error> {
         match format {
             Format::Csv => Ok(RowReader(Inner::Csv {
@@ -73,7 +75,7 @@ impl RowReader {
                 reader: CsvReader::new(),
                 done: false,
             })),
-            Format::Xlsx => open_xlsx(tenant, import_id).await,
+            Format::Xlsx => open_xlsx(tenant, import_id, max_bytes).await,
         }
     }
 
@@ -144,7 +146,11 @@ impl Drop for TempFile {
     }
 }
 
-async fn open_xlsx(tenant: &TenantContext, import_id: Uuid) -> Result<RowReader, Error> {
+async fn open_xlsx(
+    tenant: &TenantContext,
+    import_id: Uuid,
+    max_bytes: usize,
+) -> Result<RowReader, Error> {
     // `.xlsx` là file ZIP: thư viện đọc cần nhảy tới cuối file (`Seek`), nên chép các khối ra file tạm trước, rồi đọc
     // ô theo luồng — không giữ cả file hay cả bảng trong bộ nhớ.
     let path =
@@ -169,11 +175,47 @@ async fn open_xlsx(tenant: &TenantContext, import_id: Uuid) -> Result<RowReader,
     let (sender, receiver) = mpsc::channel(256);
     tokio::task::spawn_blocking(move || {
         let file = file;
-        if let Err(error) = read_xlsx(&file.0, &sender) {
+        let checked = check_archive(&file.0, max_bytes).and_then(|()| read_xlsx(&file.0, &sender));
+        if let Err(error) = checked {
             let _ = sender.blocking_send(Err(error));
         }
     });
     Ok(RowReader(Inner::Xlsx { rows: receiver }))
+}
+
+/// What an `.xlsx` may unpack to, as a multiple of `AUTOXIDE_IMPORT_MAX_BYTES`: the whole archive, and the shared
+/// strings (which the reader keeps in memory).
+const UNPACKED_TIMES: usize = 10;
+const SHARED_STRINGS_TIMES: usize = 2;
+
+/// The longest cell of an `.xlsx`, in bytes (Excel's own limit is 32 767 characters).
+const MAX_CELL_BYTES: usize = 128 * 1024;
+
+/// Refuses an `.xlsx` that unpacks to more than the limits (a "zip bomb": a small file that inflates to gigabytes
+/// in memory). Every entry is really inflated and counted, so a size the archive lies about changes nothing.
+fn check_archive(path: &std::path::Path, max_bytes: usize) -> Result<(), Error> {
+    let file = std::fs::File::open(path).map_err(Error::internal)?;
+    let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(not_xlsx)?;
+    let total_limit = max_bytes.saturating_mul(UNPACKED_TIMES);
+    let strings_limit = max_bytes.saturating_mul(SHARED_STRINGS_TIMES);
+    let mut total: u64 = 0;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(not_xlsx)?;
+        let strings =
+            entry.name().map_err(not_xlsx)?.to_ascii_lowercase().ends_with("sharedstrings.xml");
+        let limit = if strings { strings_limit } else { total_limit };
+        let limit = u64::try_from(limit).unwrap_or(u64::MAX);
+        let mut capped = std::io::Read::take(&mut entry, limit.saturating_add(1));
+        let unpacked = std::io::copy(&mut capped, &mut std::io::sink()).map_err(not_xlsx)?;
+        total = total.saturating_add(unpacked);
+        if unpacked > limit || total > u64::try_from(total_limit).unwrap_or(u64::MAX) {
+            return Err(not_xlsx(format!(
+                "it unpacks to more than {} times `AUTOXIDE_IMPORT_MAX_BYTES`",
+                if strings { SHARED_STRINGS_TIMES } else { UNPACKED_TIMES }
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Sends the non-empty rows of the first sheet of the `.xlsx` file at `path`, until the end or until the receiver
@@ -194,6 +236,12 @@ fn read_xlsx(
         let value = text(cell.get_value());
         if value.is_empty() {
             continue;
+        }
+        if value.len() > MAX_CELL_BYTES {
+            return Err(not_xlsx(format!(
+                "a cell in row {} is longer than 128 KiB",
+                u64::from(row) + 1
+            )));
         }
         if current.as_ref().is_some_and(|(at, _)| *at != row) {
             let (at, values) = current.take().unwrap_or_default();

@@ -143,6 +143,7 @@
   "idempotency_result_too_large": "Request đầu tiên với `Idempotency-Key` này đã thành công, nhưng response của nó quá lớn để giữ lại. Đừng gửi lại: hãy tra kết quả, hoặc dùng key mới để làm lại.",
   "idempotency_result_unknown": "Request đầu tiên với `Idempotency-Key` này không xong kịp giờ (hoặc không lưu được kết quả), nên máy chủ không biết nó đã có hiệu lực hay chưa. Hãy tra kết quả trước khi làm lại, rồi dùng key mới.",
   "background_failed": "Việc chạy nền của `{tool}` kết thúc ở trạng thái `{state}`: {reason}",
+  "import_cancelled": "Lượt nhập `{id}` đã bị huỷ trong lúc tải file lên; không có gì được nhập.",
   "import_importer_not_found": "Không module nào đang cài có importer `{key}`; xem danh sách ở `GET /api/v1/kernel/imports/importers`.",
   "import_not_cancellable": "Lượt nhập `{id}` đã kết thúc (`{status}`): không còn gì để huỷ.",
   "import_not_found": "Không có lượt nhập `{id}` mà bạn được xem.",

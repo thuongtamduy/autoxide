@@ -25,6 +25,17 @@ use crate::time::Timestamp;
 /// Rows checked and written together.
 pub(crate) const BATCH_ROWS: usize = 500;
 
+/// How long a run the tenant's plan blocks waits before it checks again.
+const PLAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The longest column name and error code kept (the columns are `VARCHAR(128)`; Postgres refuses longer).
+const MAX_NAME: usize = 128;
+
+/// `text` cut to `MAX_NAME` characters.
+fn short(text: &str) -> String {
+    text.chars().take(MAX_NAME).collect()
+}
+
 /// The runner of `kernel.run_import`.
 pub(crate) struct ImportRunner(pub(crate) Arc<ImportService>);
 
@@ -325,8 +336,14 @@ impl<'a> Run<'a> {
 
     /// Opens the file and reads its header: the reader and the column of each declared column.
     async fn open(&self) -> Result<(RowReader, Vec<Option<usize>>), Stop> {
-        let mut reader =
-            RowReader::open(&self.tenant, self.row.id, self.format()).await.map_err(file_error)?;
+        let mut reader = RowReader::open(
+            &self.tenant,
+            self.row.id,
+            self.format(),
+            self.service.settings().max_bytes,
+        )
+        .await
+        .map_err(file_error)?;
         let Some((_, header)) = reader.next().await.map_err(file_error)? else {
             return Err(Stop::Fail(
                 "import_empty_file".to_owned(),
@@ -339,7 +356,23 @@ impl<'a> Run<'a> {
         Ok((reader, columns))
     }
 
+    /// Gói của khách vẫn có module của importer (và khách không chỉ đọc, khi ghi): như job của chính module, lượt bị
+    /// chặn thì hoãn (không tính lượt thử) tới khi gói đổi.
+    async fn plan_allows(&self) -> Result<(), Stop> {
+        let allowed =
+            self.service.plan_allows(self.tenant.id(), self.found.module, !self.row.dry_run).await;
+        match allowed {
+            Ok(()) => Ok(()),
+            Err(error) if matches!(error.code(), "module_not_enabled" | "tenant_read_only") => {
+                tracing::info!(import_id = %self.row.id, code = error.code(), "import put off by the plan");
+                Err(Stop::Retry(crate::job::defer::Deferred::by(PLAN_WAIT).into()))
+            }
+            Err(error) => Err(Stop::Retry(error)),
+        }
+    }
+
     async fn go(&mut self) -> Result<(), Stop> {
+        self.plan_allows().await?;
         if self.row.total_rows.is_none() {
             self.count().await?;
         }
@@ -361,6 +394,7 @@ impl<'a> Run<'a> {
             if batch.is_empty() {
                 break;
             }
+            self.plan_allows().await?;
             let entries = self.check(&columns, batch).await?;
             self.settle(&entries).await?;
         }
@@ -526,8 +560,8 @@ impl<'a> Run<'a> {
                     import_id: self.row.id,
                     seq: after.errors,
                     row_number: i64::try_from(*number).unwrap_or(i64::MAX),
-                    column_name: error.column.clone(),
-                    code: error.code.clone(),
+                    column_name: error.column.as_deref().map(short),
+                    code: short(&error.code),
                     message: error.message.clone(),
                 });
             }
@@ -542,7 +576,9 @@ impl<'a> Run<'a> {
         }
         let result =
             self.transaction(before, after, &stored, write.then_some(valid.as_slice())).await;
-        if write {
+        // Lượt đã bị huỷ hay một bên chạy khác đã đi tiếp (`Gone`): chỗ giữ cùng tên lô có thể là của bên kia (đã xác
+        // nhận) — không trả; chỗ giữ chưa xác nhận tự hết hạn.
+        if write && !matches!(result, Err(Stop::Gone)) {
             let committed = result.is_ok();
             if let Err(error) = self.handler.after_write(&self.context, &batch, committed).await {
                 tracing::warn!(import_id = %self.row.id, error = %error, "import batch: after_write failed");
