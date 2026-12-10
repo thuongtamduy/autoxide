@@ -1,0 +1,407 @@
+//! Yêu cầu của chủ thể dữ liệu: chính chủ gửi / xem; nhân sự ghi, xử lý, gia hạn, đóng, xuất dữ liệu.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::RequestResponse;
+use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
+use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
+use crate::service::PrivacyService;
+
+/// A data subject request.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubmitRequest {
+    /// `access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`
+    /// (restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection
+    /// measures).
+    #[schema(example = "access")]
+    pub kind: String,
+    /// What you ask, up to 5000 characters.
+    #[serde(default)]
+    pub details: String,
+    /// The purpose concerned (withdrawing consent, objecting, restricting).
+    pub purpose_id: Option<Uuid>,
+}
+
+/// A request a data subject made on another channel (letter, paper form, phone), recorded by staff.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecordRequestBody {
+    /// The data subject.
+    pub user_id: Uuid,
+    /// See `kind` of `POST /api/v1/privacy/me/requests`.
+    pub kind: String,
+    #[serde(default)]
+    pub details: String,
+    pub purpose_id: Option<Uuid>,
+    /// `paper`, `call`, `sms`, `email` or `other`.
+    pub channel: String,
+    /// When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
+    pub received_at: Option<Timestamp>,
+}
+
+/// Changes to an open request; omitted fields stay as they are.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateRequestBody {
+    /// The staff member handling it.
+    pub assignee_id: Option<Uuid>,
+    /// A processor or third party must act too: the longer legal deadline applies.
+    pub third_parties: Option<bool>,
+    /// `true`: the first answer was sent to the subject (status `in_progress`).
+    pub responded: Option<bool>,
+}
+
+/// The one extension the law allows.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExtendRequest {
+    /// Days to add, at most what the rules allow for this kind (`max_extension_days`).
+    pub days: i32,
+    /// Why, as told to the subject; 1 to 1000 characters.
+    pub reason: String,
+}
+
+/// The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct SubjectDataResponse {
+    /// One entry per module that keeps personal data, named after the module.
+    #[schema(value_type = Object)]
+    pub modules: BTreeMap<String, Value>,
+}
+
+/// How a request ends.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CloseRequest {
+    /// `completed` (done) or `rejected` (not done, for a reason the law allows).
+    #[schema(example = "completed")]
+    pub outcome: String,
+    /// What was done, or why not; 1 to 5000 characters.
+    pub resolution: String,
+}
+
+/// Which requests to list.
+#[derive(Debug, Default, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct RequestsFilter {
+    /// `received`, `in_progress`, `completed`, `rejected` or `cancelled`.
+    #[param(example = "received")]
+    pub status: Option<String>,
+    /// Only the requests of this data subject.
+    pub user_id: Option<Uuid>,
+}
+
+impl From<SubmitRequest> for NewRequest {
+    fn from(input: SubmitRequest) -> Self {
+        NewRequest { kind: input.kind, details: input.details, purpose_id: input.purpose_id }
+    }
+}
+
+/// Make a request about your personal data.
+///
+/// The server records when it was received and the legal deadlines to answer (`respond_by`) and to carry it out
+/// (`due_at`). To see or download your data at once, `GET /api/v1/auth/me/export`; to delete your account at once,
+/// `DELETE /api/v1/auth/me`. Any signed-in user, for themselves.
+#[endpoint(
+    post,
+    path = "/me/requests",
+    signed_in,
+    request_body = SubmitRequest,
+    responses(
+        (status = 201, description = "Received.", body = Data<RequestResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn submit_my_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<SubmitRequest>,
+) -> Result<Created<RequestResponse>, Error> {
+    let request = service.submit_own_request(&tenant, &principal, input.into()).await?;
+    Ok(Created::new(format!("/privacy/me/requests/{}", request.id), request.into()))
+}
+
+/// List your requests.
+///
+/// Newest first unless `order=asc`. Any signed-in user, for themselves.
+#[endpoint(
+    get,
+    path = "/me/requests",
+    signed_in,
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of your requests.", body = Page<RequestResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_my_requests(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<RequestResponse>, Error> {
+    let page =
+        service.list_own_requests(&tenant, &principal, &PageRequest::try_from(query)?).await?;
+    Ok(page.map(RequestResponse::from))
+}
+
+/// Get one of your requests.
+///
+/// Any signed-in user, for their own requests.
+#[endpoint(
+    get,
+    path = "/me/requests/{id}",
+    signed_in,
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    responses(
+        (status = 200, description = "The request.", body = Data<RequestResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 404, description = "You have no request with this id; code `privacy.request_not_found`.", body = Problem),
+    )
+)]
+pub(super) async fn get_my_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Data<RequestResponse>, Error> {
+    let request = service.get_request(&tenant, &principal, id).await?;
+    if request.user_id != principal.user_id() {
+        return Err(crate::requests::request_not_found(id));
+    }
+    Ok(Data { data: request.into() })
+}
+
+/// Record a request a data subject made on another channel.
+///
+/// Deadlines count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
+#[endpoint(
+    post,
+    path = "/requests",
+    permission = "privacy.requests.manage",
+    request_body = RecordRequestBody,
+    responses(
+        (status = 201, description = "Recorded.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn record_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<RecordRequestBody>,
+) -> Result<Created<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let received = ReceivedRequest {
+        user_id: input.user_id,
+        request: NewRequest {
+            kind: input.kind,
+            details: input.details,
+            purpose_id: input.purpose_id,
+        },
+        channel: input.channel,
+        received_at: input.received_at,
+    };
+    let request = service.record_request(&tenant, &principal, received).await?;
+    Ok(Created::new(format!("/privacy/requests/{}", request.id), request.into()))
+}
+
+/// List the data subject requests.
+///
+/// Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
+/// `user_id`.
+#[endpoint(
+    get,
+    path = "/requests",
+    permission = "privacy.requests.read",
+    params(PageQuery, RequestsFilter),
+    responses(
+        (status = 200, description = "One page of requests.", body = Page<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 422, description = "`status` or a paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_privacy_requests(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(query): Query<PageQuery>,
+    Query(filter): Query<RequestsFilter>,
+) -> Result<Page<RequestResponse>, Error> {
+    principal.require(&REQUESTS_READ)?;
+    let filter = RequestFilter { status: filter.status, user_id: filter.user_id };
+    let page =
+        service.list_requests(&tenant, &principal, filter, &PageRequest::try_from(query)?).await?;
+    Ok(page.map(RequestResponse::from))
+}
+
+/// Get a data subject request.
+///
+/// Requires `privacy.requests.read` for the whole tenant.
+#[endpoint(
+    get,
+    path = "/requests/{id}",
+    permission = "privacy.requests.read",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    responses(
+        (status = 200, description = "The request.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.read`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No request with this id you may see; code `privacy.request_not_found`.", body = Problem),
+    )
+)]
+pub(super) async fn get_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_READ)?;
+    let request = service.get_request(&tenant, &principal, id).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Assign a request, mark that third parties must act, or record the first answer.
+///
+/// Requires `privacy.requests.manage` for the whole tenant. Deadlines are computed again from the rules.
+#[endpoint(
+    patch,
+    path = "/requests/{id}",
+    permission = "privacy.requests.manage",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = UpdateRequestBody,
+    responses(
+        (status = 200, description = "The request after the change.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "The request is closed; code `privacy.request_closed`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn update_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<UpdateRequestBody>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let changes = RequestChanges {
+        assignee_id: input.assignee_id,
+        third_parties: input.third_parties,
+        responded: input.responded,
+    };
+    let request = service.update_request(&tenant, &principal, id, changes).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Extend the deadline of a request, once.
+///
+/// Requires `privacy.requests.manage` for the whole tenant. Tell the subject the reason.
+#[endpoint(
+    post,
+    path = "/requests/{id}/extend",
+    permission = "privacy.requests.manage",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = ExtendRequest,
+    responses(
+        (status = 200, description = "The request with its new deadline.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "Already extended (`privacy.request_already_extended`), or closed (`privacy.request_closed`).", body = Problem),
+        (status = 422, description = "`days` is out of range or `reason` is empty; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn extend_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<ExtendRequest>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let request = service.extend_request(&tenant, &principal, id, input.days, input.reason).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Close a request as completed or rejected.
+///
+/// Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
+/// history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+/// closes the person's open requests by itself. A closed request cannot be reopened. Requires
+/// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+#[endpoint(
+    post,
+    path = "/requests/{id}/close",
+    permission = "privacy.requests.manage",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = CloseRequest,
+    responses(
+        (status = 200, description = "The closed request.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "Already closed; code `privacy.request_closed`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn close_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<CloseRequest>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let request =
+        service.close_request(&tenant, &principal, id, input.outcome, input.resolution).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Export the data of the subject of an `access` or `provide` request.
+///
+/// The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
+/// Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
+/// An AI agent's call waits for a person's approval (202).
+#[endpoint(
+    post,
+    path = "/requests/{id}/export",
+    permission = "privacy.requests.export",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    responses(
+        (status = 200, description = "The subject's data, by module.", body = Data<SubjectDataResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), or closed (`privacy.request_closed`).", body = Problem),
+    )
+)]
+pub(super) async fn export_privacy_request_data(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Data<SubjectDataResponse>, Error> {
+    principal.require(&REQUESTS_EXPORT)?;
+    let data = service.export_request_data(&tenant, &principal, id).await?;
+    let modules = data.into_iter().map(|(module, value)| (module.to_owned(), value)).collect();
+    Ok(Data { data: SubjectDataResponse { modules } })
+}

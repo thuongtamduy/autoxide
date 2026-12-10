@@ -1,0 +1,46 @@
+[package]
+name = "autoxide-auth"
+description = "Autoxide accounts: users, passwords, and (in later steps) login, roles, permissions and API keys."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[features]
+# Lệnh `auth.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`.
+# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ
+# bật cùng feature này.
+bench-seed = ["dep:autoxide-testkit"]
+
+[dependencies]
+autoxide-testkit = { workspace = true, optional = true }
+argon2.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
+autoxide-organizations.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+metrics.workspace = true
+p256.workspace = true
+reqwest.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+totp-rs.workspace = true
+webauthn_rp.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,98 @@
+# Autoxide quickstart: one server, SQLite in a Docker volume, ready in one command.
+#
+# 1. In an empty directory, next to this file, create `.env` (never commit it):
+#
+#      printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
+#        "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
+#
+#    Optional lines: AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL (default admin@example.com) and
+#    AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD (without it a password is generated and written to
+#    data/initial-admin-password in the data volume, never to the log).
+#
+# 2. docker compose -f compose.quickstart.yml up -d
+#    docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
+#
+#    The file (`/var/lib/autoxide/data/initial-admin-password` in the `data` volume, readable only by
+#    the server's user) holds the administrator's email and generated password. Delete it once you
+#    have changed the password (the image has no shell, `cat` or `rm`; these are `autoxide` commands): docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password --remove
+#
+# 3. Open http://127.0.0.1:8080/ (links). The API reference at /api/docs is off unless you add
+#    AUTOXIDE_HTTP_API_DOCS=true to `.env`.
+#
+# Before the server starts, the `upgrade` service brings the database to the release of the image
+# (`autoxide upgrade`: on a new release it backs the database up into the `backups` volume first,
+# then migrates; otherwise it does nothing). Then the server creates the first administrator while
+# there is none, and loads the reference data shipped with it (administrative units);
+# each start after the first changes nothing. To update, change the image (or AUTOXIDE_IMAGE) and run
+# `docker compose -f compose.quickstart.yml up -d` again. For PostgreSQL, several servers, HTTPS and updates, see
+# compose.yml and docs/DEPLOY.md.
+
+x-image: &image
+  # The release this file was written for (each release updates it). Another release:
+  # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env`.
+  image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.0.1}
+
+services:
+  # Brings the database to the image's release, then exits; the server waits for it.
+  upgrade:
+    <<: *image
+    command: ["upgrade"]
+    environment:
+      AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create .env next to compose.quickstart.yml with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
+      AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:-}
+      # The same modules as the server below.
+      AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
+      AUTOXIDE_LOG_FORMAT: text
+    volumes:
+      - data:/var/lib/autoxide/data
+      # The backup taken before upgrading to a new release.
+      - backups:/var/lib/autoxide/backups
+    # Runs once and exits: there is no server to ask (the image's HEALTHCHECK is for `serve`).
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  autoxide:
+    <<: *image
+    command: ["serve"]
+    environment:
+      AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create .env next to compose.quickstart.yml with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
+      # Optional (empty = unset): without it the root key is kept in the database and the server warns.
+      AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:-}
+      # Which modules run. This sample turns on every official module; an experimental module (such as
+      # one you wrote) must be named too, e.g. `official,my_module`. A smaller set also works (e.g.
+      # `official,-webhooks`). docs/MODULES.md
+      AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
+      AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL: ${AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
+      AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD: ${AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD:-}
+      AUTOXIDE_STARTUP_TASKS: address.import
+      # The interactive API reference at /api/docs loads its script from a CDN: off unless you set
+      # AUTOXIDE_HTTP_API_DOCS=true in .env.
+      AUTOXIDE_HTTP_API_DOCS: ${AUTOXIDE_HTTP_API_DOCS:-false}
+      # Readable logs in a terminal; the image defaults to JSON for log collectors.
+      AUTOXIDE_LOG_FORMAT: text
+    volumes:
+      # The database, uploaded files and mail (until SMTP is set) live here.
+      - data:/var/lib/autoxide/data
+    ports:
+      # This machine only; put a reverse proxy with HTTPS in front before going on the internet.
+      - "127.0.0.1:8080:8080"
+    # The image has no shell or curl: the binary asks its own /health/ready (the same check as the image's
+    # HEALTHCHECK, written here so you can see and tune it).
+    healthcheck:
+      test: ["CMD", "autoxide", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      upgrade:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # Docker waits only 10 seconds by default: give it AUTOXIDE_HTTP_SHUTDOWN_SECONDS (30) + 10 seconds for
+    # background work, with some margin.
+    stop_grace_period: 45s
+
+volumes:
+  data:
+  backups:

@@ -1,0 +1,153 @@
+//! Who sees and who decides an approval request.
+
+use super::*;
+
+/// [`may_see`] in SQL, so the database skips what the caller may not see: the caller's own requests, and — for
+/// a person — requests naming a permission the caller holds (`permissions` is a JSON array of names; a name is
+/// matched with its quotes, `_` escaped). `may_see` still checks every row read.
+pub(super) fn visible_to(principal: &Principal) -> sea_orm::sea_query::Condition {
+    use sea_orm::sea_query::{Condition, LikeExpr};
+    let mine = Expr::col(Alias::new("requested_by")).eq(principal.user_id());
+    let mut visible = Condition::any().add(mine);
+    // Yêu cầu của người khác chỉ hiện cho người quyết được: phiên đăng nhập.
+    if principal.is_session()
+        && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
+    {
+        if principal.has_all_permissions() {
+            return Condition::all();
+        }
+        for permission in principal.permissions() {
+            let escaped = permission.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+            let pattern = LikeExpr::new(format!("%\"{escaped}\"%")).escape('\\');
+            visible = visible.add(Expr::col(Alias::new("permissions")).like(pattern));
+        }
+    }
+    visible
+}
+
+/// The caller sees the request: their own, or one they can decide with a permission (and is not an agent).
+pub(super) fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
+    approval.requested_by == principal.user_id() || may_decide(principal, approval)
+}
+
+/// The agent's reach for the command's permissions, kept with the request: who decides must reach at least as far
+/// ([`covers_requester`]).
+pub(super) fn requester_snapshot(
+    principal: &Principal,
+    permissions: &[String],
+) -> Result<String, Error> {
+    let only = principal.clone().only(permissions.iter().map(String::as_str));
+    serde_json::to_string(&only.snapshot()).map_err(Error::internal)
+}
+
+/// Whether `approver` holds every one of the command's permissions the agent held, everywhere the agent held it
+/// when it asked: a branch manager does not approve what an agent with tenant-wide reach may do across every
+/// branch, and holding one of two permissions the agent runs with is not enough. A request recorded before the
+/// reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
+//
+// Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
+// agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
+// là bản ghi của chính agent (chủ key), chỉ grant toàn khách / phủ cả cây phủ được nó khi người duyệt là người khác.
+pub(super) async fn covers_requester(
+    state: &ApprovalsState,
+    tenant: &TenantContext,
+    approver: &Principal,
+    approval: &ApprovalView,
+    requester: Option<&str>,
+) -> Result<bool, Error> {
+    let Some(requester) = requester.filter(|text| !text.is_empty()) else { return Ok(true) };
+    if approval.permissions.is_empty() || approver.has_all_permissions() {
+        return Ok(true);
+    }
+    // Rào nút chỉ có ở API key, mà API key không bao giờ quyết duyệt (`decides_at_all`): gặp thì không coi là phủ.
+    if approver.fence().is_some() {
+        return Ok(false);
+    }
+    let snapshot: crate::access::PrincipalSnapshot =
+        serde_json::from_str(requester).map_err(Error::internal)?;
+    let agent = snapshot.restore();
+    let root = crate::tenancy::root_of(tenant.id());
+    let grants_of = |principal: &Principal, permission: &str| -> Vec<crate::access::Grant> {
+        match principal.grant_map() {
+            Some(map) => map.get(permission).cloned().unwrap_or_default(),
+            None if principal.allows(permission) => {
+                vec![crate::access::Grant::new(root, crate::access::Scope::Tenant)]
+            }
+            None => Vec::new(),
+        }
+    };
+    // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: có nó là đủ. Tên catalog không
+    // biết coi là theo nút (phía chặt).
+    let scoped = |permission: &str| {
+        state.permissions.as_ref().is_none_or(|catalog| {
+            catalog
+                .iter()
+                .find(|known| known.name() == permission)
+                .is_none_or(|known| known.is_scoped())
+        })
+    };
+    let same_user = agent.user_id() == approver.user_id();
+    // Lệnh khai nhiều permission: agent chạy với MỌI permission nó giữ trong số đó, nên người duyệt phải phủ từng cái
+    // (phủ một cái là chưa đủ — vd agent giữ `a` cả khách, `b` một nhánh; quản lý nhánh có `b` không được duyệt).
+    // Permission agent không giữ thì bỏ qua: nó không mở thêm gì cho lệnh.
+    for permission in &approval.permissions {
+        let mut wanted = grants_of(&agent, permission);
+        // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý
+        // nhánh duyệt được lệnh của agent nhánh mình.
+        if let Some(fence) = agent.fence() {
+            wanted = crate::access::within_fence(tenant, wanted, fence).await?;
+        }
+        if wanted.is_empty() {
+            continue;
+        }
+        if !approver.allows(permission) {
+            return Ok(false);
+        }
+        if !scoped(permission) {
+            continue;
+        }
+        let mine = grants_of(approver, permission);
+        for grant in wanted {
+            if !crate::access::covered(tenant, &mine, grant, same_user).await? {
+                return Ok(false);
+            }
+        }
+    }
+    // Phủ hết mọi permission agent giữ (hay agent không giữ cái nào: handler từ chối nó, duyệt không mở thêm gì).
+    Ok(true)
+}
+
+/// Only a person signed in with a session decides approvals: never an API key, an OAuth client or an automation
+/// rule (which runs with its creator's session-like principal).
+pub(super) fn decides_at_all(principal: &Principal) -> bool {
+    principal.is_session()
+        && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
+        && !matches!(principal.access(), crate::access::AccessPath::Automation(_))
+}
+
+pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
+    if !decides_at_all(principal) {
+        return false;
+    }
+    // Lệnh không đòi permission nào (việc của chính người gọi: huỷ đơn của mình, trả tiền đơn của mình…): người
+    // duyệt là chính chủ của agent, trong phiên đăng nhập của họ.
+    if approval.permissions.is_empty() {
+        return approval.requested_by == principal.user_id();
+    }
+    // Yêu cầu do module tạo (nâng quyền, hai người…): người xin không bao giờ tự duyệt.
+    if approval.kind.is_some() && approval.requested_by == principal.user_id() {
+        return false;
+    }
+    approval.permissions.iter().any(|permission| principal.allows(permission))
+}
+
+pub(super) async fn decidable(
+    tenant: &TenantContext,
+    principal: &Principal,
+) -> Result<Vec<ApprovalView>, Error> {
+    Ok(list_for(tenant, principal, Some("pending"))
+        .await?
+        .into_iter()
+        .filter(|approval| may_decide(principal, approval))
+        .collect())
+}

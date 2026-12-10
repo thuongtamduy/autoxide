@@ -1,0 +1,589 @@
+//! Mục đích xử lý, nội dung thông báo theo phiên bản, sổ đồng ý / rút đồng ý (Luật 91/2025/QH15 Điều 9, 10; Nghị
+//! định 356/2025/NĐ-CP Điều 6).
+//!
+//! Sổ đồng ý chỉ THÊM dòng (`privacy_consent`), không có lệnh sửa hay xoá dòng: lịch sử là bằng chứng. Trạng thái hiện
+//! tại (`privacy_consent_state`) cập nhật trong CÙNG transaction, để hỏi "còn đồng ý không" bằng một lần đọc.
+
+use std::collections::HashMap;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Actor, Change};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::api::Consents;
+use crate::entity::{Consent, ConsentState, Notice, Purpose};
+use crate::events::{self, ConsentSnapshot, PurposeSnapshot};
+use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, PURPOSES_MANAGE};
+use crate::service::{PrivacyService, data_kinds, invalid, now, one_of, split_kinds, staff, text};
+
+/// Kênh chính chủ tự ghi qua API.
+pub(crate) const SELF_CHANNELS: [&str; 3] = ["web", "app", "api"];
+/// Kênh nhân sự ghi thay (Nghị định 356/2025 Điều 6 khoản 1: văn bản, cuộc gọi ghi âm, tin nhắn, thư điện tử…).
+pub(crate) const STAFF_CHANNELS: [&str; 5] = ["paper", "call", "sms", "email", "other"];
+/// Kênh của việc rút đồng ý khi đóng một yêu cầu rút đồng ý.
+pub(crate) const REQUEST_CHANNEL: &str = "request";
+
+/// Một mục đích mới.
+#[derive(Debug, Clone)]
+pub(crate) struct NewPurpose {
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    pub notice: NewNotice,
+}
+
+/// Một phiên bản thông báo mới.
+#[derive(Debug, Clone)]
+pub(crate) struct NewNotice {
+    pub text: String,
+    pub data_kinds: Vec<String>,
+    pub sensitive: bool,
+}
+
+/// Thay đổi một mục đích; trường `None` giữ nguyên.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PurposeChanges {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub active: Option<bool>,
+}
+
+/// Một lần đồng ý / rút đồng ý cần ghi.
+#[derive(Debug, Clone)]
+pub(crate) struct ConsentInput {
+    pub purpose_id: Uuid,
+    pub granted: bool,
+    /// Phiên bản thông báo người đó đã đọc; đồng ý phải là phiên bản hiện hành.
+    pub notice_version: i32,
+    pub channel: String,
+    pub evidence: Option<String>,
+}
+
+/// Mục đích kèm thông báo hiện hành.
+pub(crate) type PurposeWithNotice = (Purpose, Notice);
+
+impl PrivacyService {
+    /// Khai một mục đích, kèm phiên bản thông báo 1. Cần `privacy.purposes.manage` ở nút gốc.
+    pub(crate) async fn create_purpose(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        input: NewPurpose,
+    ) -> Result<PurposeWithNotice, Error> {
+        staff(principal, &PURPOSES_MANAGE)?;
+        let mut problems = Vec::new();
+        let key = input.key.trim().to_owned();
+        let key_ok = (1..=100).contains(&key.len())
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.');
+        if !key_ok {
+            problems.push(FieldError::new(
+                "key",
+                "format",
+                "must be 1 to 100 lowercase letters, digits, `_` or `.`",
+            ));
+        }
+        let name = text(&mut problems, "name", &input.name, 1, 200);
+        let description = text(&mut problems, "description", &input.description, 0, 5000);
+        let (notice_text, kinds) = check_notice(&mut problems, &input.notice);
+        invalid(problems)?;
+        let at = now();
+        let purpose = Purpose {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            key,
+            name,
+            description,
+            version: 1,
+            active: true,
+            created_at: at,
+            updated_at: at,
+        };
+        let notice = Notice {
+            id: Uuid::now_v7(),
+            tenant_id: purpose.tenant_id,
+            purpose_id: purpose.id,
+            version: 1,
+            text: notice_text,
+            data_kinds: kinds,
+            sensitive: input.notice.sensitive,
+            created_at: at,
+            created_by: Some(principal.user_id()),
+        };
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(purpose.clone()).exec().await.map_err(|error| {
+            if is_unique_violation(&error) {
+                Error::conflict(
+                    "privacy.purpose_key_taken",
+                    "A purpose with key `{key}` already exists. Choose another key.",
+                )
+                .with_param("key", &purpose.key)
+            } else {
+                error
+            }
+        })?;
+        transaction.insert(notice.clone()).exec().await?;
+        let event = events::PurposeCreated(Change::created(PurposeSnapshot::from(&purpose)));
+        let actor = Actor::from(principal);
+        let subject = events::purpose_subject(purpose.id);
+        self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        transaction.commit().await?;
+        Ok((purpose, notice))
+    }
+
+    /// Một trang mục đích (cũ trước theo mặc định thì `order=asc`), kèm thông báo hiện hành. Ai đăng nhập cũng xem
+    /// được: chủ thể cần đọc trước khi đồng ý.
+    pub(crate) async fn list_purposes(
+        &self,
+        tenant: &TenantContext,
+        page: &PageRequest,
+    ) -> Result<Page<PurposeWithNotice>, Error> {
+        let read = tenant.db().read();
+        let purposes = read.find::<Purpose>().page(Purpose::ID, page).await?;
+        let wanted: Vec<(Uuid, i32)> =
+            purposes.data.iter().map(|purpose| (purpose.id, purpose.version)).collect();
+        let notices = read
+            .find::<Notice>()
+            .filter(Notice::PURPOSE_ID.is_in(wanted.iter().map(|(id, _)| *id)))
+            .all()
+            .await?;
+        let mut current: HashMap<(Uuid, i32), Notice> = notices
+            .into_iter()
+            .map(|notice| ((notice.purpose_id, notice.version), notice))
+            .collect();
+        let pagination = purposes.pagination;
+        let mut data = Vec::new();
+        for purpose in purposes.data {
+            let notice = current.remove(&(purpose.id, purpose.version)).ok_or_else(|| {
+                Error::internal("privacy: a purpose has no notice for its version")
+            })?;
+            data.push((purpose, notice));
+        }
+        Ok(Page { data, pagination })
+    }
+
+    /// Mục đích `id` kèm thông báo hiện hành.
+    pub(crate) async fn get_purpose(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<PurposeWithNotice, Error> {
+        let read = tenant.db().read();
+        let purpose = read
+            .find::<Purpose>()
+            .filter(Purpose::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| purpose_not_found(id))?;
+        let notice = read
+            .find::<Notice>()
+            .filter(Notice::PURPOSE_ID.eq(purpose.id))
+            .filter(Notice::VERSION.eq(purpose.version))
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("privacy: a purpose has no notice for its version"))?;
+        Ok((purpose, notice))
+    }
+
+    /// Đổi tên, mô tả, bật / tắt một mục đích. Cần `privacy.purposes.manage` ở nút gốc.
+    pub(crate) async fn update_purpose(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        changes: PurposeChanges,
+    ) -> Result<PurposeWithNotice, Error> {
+        staff(principal, &PURPOSES_MANAGE)?;
+        let mut problems = Vec::new();
+        let name = changes.name.map(|name| text(&mut problems, "name", &name, 1, 200));
+        let description = changes
+            .description
+            .map(|description| text(&mut problems, "description", &description, 0, 5000));
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = purpose_for_update(&transaction, id).await?;
+        let mut after = before.clone();
+        after.name = name.unwrap_or(after.name);
+        after.description = description.unwrap_or(after.description);
+        after.active = changes.active.unwrap_or(after.active);
+        after.updated_at = now();
+        transaction
+            .update::<Purpose>()
+            .set(Purpose::NAME, after.name.clone())
+            .set(Purpose::DESCRIPTION, after.description.clone())
+            .set(Purpose::ACTIVE, after.active)
+            .set(Purpose::UPDATED_AT, after.updated_at)
+            .filter(Purpose::ID.eq(id))
+            .exec()
+            .await?;
+        let notice = current_notice(&transaction, &after).await?;
+        self.purpose_changed(&transaction, tenant, principal, &before, &after).await?;
+        transaction.commit().await?;
+        Ok((after, notice))
+    }
+
+    /// Đăng phiên bản thông báo mới cho mục đích `id` (nội dung, loại dữ liệu, có dữ liệu nhạy cảm). Đồng ý cũ giữ
+    /// nguyên phiên bản đã đọc; đồng ý mới phải theo phiên bản mới. Cần `privacy.purposes.manage` ở nút gốc.
+    pub(crate) async fn publish_notice(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        input: NewNotice,
+    ) -> Result<PurposeWithNotice, Error> {
+        staff(principal, &PURPOSES_MANAGE)?;
+        let mut problems = Vec::new();
+        let (notice_text, kinds) = check_notice(&mut problems, &input);
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = purpose_for_update(&transaction, id).await?;
+        let mut after = before.clone();
+        after.version = before.version + 1;
+        after.updated_at = now();
+        let notice = Notice {
+            id: Uuid::now_v7(),
+            tenant_id: before.tenant_id,
+            purpose_id: id,
+            version: after.version,
+            text: notice_text,
+            data_kinds: kinds,
+            sensitive: input.sensitive,
+            created_at: after.updated_at,
+            created_by: Some(principal.user_id()),
+        };
+        transaction.insert(notice.clone()).exec().await?;
+        transaction
+            .update::<Purpose>()
+            .set(Purpose::VERSION, after.version)
+            .set(Purpose::UPDATED_AT, after.updated_at)
+            .filter(Purpose::ID.eq(id))
+            .exec()
+            .await?;
+        self.purpose_changed(&transaction, tenant, principal, &before, &after).await?;
+        transaction.commit().await?;
+        Ok((after, notice))
+    }
+
+    async fn purpose_changed(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        before: &Purpose,
+        after: &Purpose,
+    ) -> Result<(), Error> {
+        let change = Change::updated(PurposeSnapshot::from(before), PurposeSnapshot::from(after));
+        let event = events::PurposeUpdated(change);
+        let subject = events::purpose_subject(after.id);
+        self.outbox.record(transaction, tenant, Actor::from(principal), subject, &event).await
+    }
+
+    /// Mọi phiên bản thông báo của mục đích `id`, mới trước theo mặc định.
+    pub(crate) async fn list_notices(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<Notice>, Error> {
+        let read = tenant.db().read();
+        if read.find::<Purpose>().filter(Purpose::ID.eq(id)).one().await?.is_none() {
+            return Err(purpose_not_found(id));
+        }
+        read.find::<Notice>().filter(Notice::PURPOSE_ID.eq(id)).page(Notice::ID, page).await
+    }
+
+    /// Chính chủ đồng ý hay rút đồng ý.
+    pub(crate) async fn record_own_consent(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        input: ConsentInput,
+    ) -> Result<ConsentState, Error> {
+        let mut problems = Vec::new();
+        one_of(&mut problems, "channel", &input.channel, &SELF_CHANNELS);
+        if input.evidence.is_some() {
+            problems.push(FieldError::new(
+                "evidence",
+                "not_allowed",
+                "is only for consents recorded by staff on behalf of a person",
+            ));
+        }
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        let state = self
+            .append_consent(&transaction, tenant, principal, principal.user_id(), input)
+            .await?;
+        transaction.commit().await?;
+        Ok(state)
+    }
+
+    /// Nhân sự ghi thay đồng ý / rút đồng ý nhận qua kênh khác (giấy, cuộc gọi…). Cần `privacy.consents.record` ở
+    /// nút gốc.
+    pub(crate) async fn record_consent_for(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        user_id: Uuid,
+        input: ConsentInput,
+    ) -> Result<ConsentState, Error> {
+        staff(principal, &CONSENTS_RECORD)?;
+        let mut problems = Vec::new();
+        one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
+        if let Some(evidence) = &input.evidence {
+            text(&mut problems, "evidence", evidence, 1, 500);
+        }
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        let state = self.append_consent(&transaction, tenant, principal, user_id, input).await?;
+        transaction.commit().await?;
+        Ok(state)
+    }
+
+    /// Ghi một dòng vào sổ đồng ý và cập nhật trạng thái hiện tại, trong `transaction` của người gọi.
+    pub(crate) async fn append_consent(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        user_id: Uuid,
+        input: ConsentInput,
+    ) -> Result<ConsentState, Error> {
+        let purpose = transaction
+            .find::<Purpose>()
+            .filter(Purpose::ID.eq(input.purpose_id))
+            // Khoá chia sẻ: lệnh đăng phiên bản mới / tắt mục đích (khoá ghi) phải chờ lần ghi đồng ý này xong, và
+            // ngược lại — không thể lưu đồng ý theo phiên bản vừa bị thay.
+            .for_share()
+            .one()
+            .await?
+            .ok_or_else(|| purpose_not_found(input.purpose_id))?;
+        if input.granted {
+            if !purpose.active {
+                return Err(Error::conflict(
+                    "privacy.purpose_inactive",
+                    "The purpose `{key}` is turned off and takes no new consent.",
+                )
+                .with_param("key", &purpose.key));
+            }
+            // Đồng ý chỉ có hiệu lực khi người đó biết rõ nội dung (Luật 91/2025 Điều 9 khoản 2): phải là bản hiện
+            // hành, không phải bản cũ họ từng thấy.
+            if input.notice_version != purpose.version {
+                return Err(Error::conflict(
+                    "privacy.notice_outdated",
+                    "The notice of `{key}` is now version {version}. Show it to the person and send that version.",
+                )
+                .with_param("key", &purpose.key)
+                .with_param("version", purpose.version));
+            }
+        }
+        let at = now();
+        let tenant_key = TenantKey::new(tenant.id());
+        // Trạng thái hiện tại TRƯỚC: upsert khoá dòng (người, mục đích), nên lần ghi đồng thời thứ hai chờ tới khi lần
+        // đầu commit — rồi mới sinh ID của dòng sổ, nên thứ tự ID trong sổ đúng thứ tự trạng thái.
+        let state = ConsentState {
+            id: Uuid::now_v7(),
+            tenant_id: tenant_key,
+            user_id,
+            purpose_id: purpose.id,
+            granted: input.granted,
+            notice_version: purpose.version,
+            channel: input.channel.clone(),
+            updated_at: at,
+        };
+        transaction
+            .insert(state.clone())
+            .on_conflict_update(
+                [
+                    ConsentState::TENANT_ID.key(),
+                    ConsentState::USER_ID.key(),
+                    ConsentState::PURPOSE_ID.key(),
+                ],
+                [
+                    ConsentState::GRANTED.updated(),
+                    ConsentState::NOTICE_VERSION.updated(),
+                    ConsentState::CHANNEL.updated(),
+                    ConsentState::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
+        // ID và thời điểm của dòng sổ lấy SAU upsert (sau khi chờ khoá), để thứ tự sổ theo đúng thứ tự trạng thái.
+        let recorded_at = now();
+        let record = Consent {
+            id: Uuid::now_v7(),
+            tenant_id: tenant_key,
+            user_id,
+            purpose_id: purpose.id,
+            notice_version: purpose.version,
+            granted: input.granted,
+            channel: input.channel,
+            recorded_by: Some(principal.user_id()),
+            evidence: input.evidence.map(|evidence| evidence.trim().to_owned()),
+            recorded_at,
+        };
+        transaction.insert(record.clone()).exec().await?;
+        let snapshot = ConsentSnapshot {
+            id: record.id,
+            user_id,
+            purpose_id: purpose.id,
+            purpose_key: purpose.key.clone(),
+            granted: record.granted,
+            notice_version: record.notice_version,
+            channel: record.channel.clone(),
+        };
+        let event = events::ConsentRecorded(Change::created(snapshot));
+        let subject = events::purpose_subject(purpose.id);
+        self.outbox.record(transaction, tenant, Actor::from(principal), subject, &event).await?;
+        // Đọc lại trong transaction: trạng thái có thể đã có từ trước (giữ ID cũ).
+        transaction
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(user_id))
+            .filter(ConsentState::PURPOSE_ID.eq(purpose.id))
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("privacy: consent state missing after upsert"))
+    }
+
+    /// Trạng thái đồng ý hiện tại của `user_id`, một dòng mỗi mục đích đã từng trả lời. Chính chủ, hay nhân sự có
+    /// `privacy.consents.read` ở nút gốc.
+    pub(crate) async fn list_consents(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        user_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<ConsentState>, Error> {
+        own_or(principal, user_id)?;
+        tenant
+            .db()
+            .read()
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(user_id))
+            .page(ConsentState::ID, page)
+            .await
+    }
+
+    /// Sổ đồng ý / rút đồng ý của `user_id`, mới trước theo mặc định. Chính chủ, hay nhân sự có
+    /// `privacy.consents.read` ở nút gốc.
+    pub(crate) async fn consent_history(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        user_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<Consent>, Error> {
+        own_or(principal, user_id)?;
+        tenant
+            .db()
+            .read()
+            .find::<Consent>()
+            .filter(Consent::USER_ID.eq(user_id))
+            .page(Consent::ID, page)
+            .await
+    }
+}
+
+/// Chính chủ, hoặc nhân sự có `privacy.consents.read` ở nút gốc.
+fn own_or(principal: &Principal, user_id: Uuid) -> Result<(), Error> {
+    if principal.user_id() == user_id { Ok(()) } else { staff(principal, &CONSENTS_READ) }
+}
+
+#[autoxide_kernel::async_trait]
+impl Consents for PrivacyService {
+    async fn has_consent(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        purpose: &str,
+    ) -> Result<bool, Error> {
+        // `read_latest()`: quyết định xử lý dữ liệu dựa vào đây; bản sao trễ có thể chưa thấy lần rút đồng ý vừa ghi.
+        let read = tenant.db().read_latest();
+        let found = read
+            .find::<Purpose>()
+            .filter(Purpose::KEY.eq(purpose.to_owned()))
+            .one()
+            .await?
+            .ok_or_else(|| {
+                Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
+                    .with_param("id", purpose)
+            })?;
+        let state = read
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(user_id))
+            .filter(ConsentState::PURPOSE_ID.eq(found.id))
+            .one()
+            .await?;
+        Ok(state.is_some_and(|state| state.granted))
+    }
+}
+
+/// Sổ đồng ý của người dùng, cho bản xuất dữ liệu cá nhân.
+pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+    let read = tenant.db().read();
+    let records = read
+        .find::<Consent>()
+        .filter(Consent::USER_ID.eq(user_id))
+        .order_asc(Consent::ID)
+        .all()
+        .await?;
+    let ids: std::collections::BTreeSet<Uuid> =
+        records.iter().map(|record| record.purpose_id).collect();
+    let purposes = read.find::<Purpose>().filter(Purpose::ID.is_in(ids)).all().await?;
+    let keys: HashMap<Uuid, String> =
+        purposes.into_iter().map(|purpose| (purpose.id, purpose.key)).collect();
+    let records: Vec<Value> = records
+        .iter()
+        .map(|record| {
+            json!({
+                "purpose": keys.get(&record.purpose_id),
+                "granted": record.granted,
+                "notice_version": record.notice_version,
+                "channel": record.channel,
+                "recorded_at": record.recorded_at,
+            })
+        })
+        .collect();
+    Ok(Value::Array(records))
+}
+
+fn check_notice(problems: &mut Vec<FieldError>, notice: &NewNotice) -> (String, String) {
+    let notice_text = text(problems, "notice", &notice.text, 1, 20_000);
+    let kinds = data_kinds(problems, &notice.data_kinds);
+    (notice_text, kinds)
+}
+
+async fn purpose_for_update(transaction: &TenantTx, id: Uuid) -> Result<Purpose, Error> {
+    transaction
+        .find::<Purpose>()
+        .filter(Purpose::ID.eq(id))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(|| purpose_not_found(id))
+}
+
+async fn current_notice(transaction: &TenantTx, purpose: &Purpose) -> Result<Notice, Error> {
+    transaction
+        .find::<Notice>()
+        .filter(Notice::PURPOSE_ID.eq(purpose.id))
+        .filter(Notice::VERSION.eq(purpose.version))
+        .one()
+        .await?
+        .ok_or_else(|| Error::internal("privacy: a purpose has no notice for its version"))
+}
+
+pub(crate) fn purpose_not_found(id: Uuid) -> Error {
+    Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
+        .with_param("id", id)
+}
+
+/// Loại dữ liệu của một thông báo, cho câu trả lời.
+pub(crate) fn notice_kinds(notice: &Notice) -> Vec<String> {
+    split_kinds(&notice.data_kinds)
+}

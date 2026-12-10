@@ -1,0 +1,441 @@
+//! A tenant's own domains: a tenant attaches its own domain (e.g.
+//! `shop.example`), proves ownership with a TXT record, and then requests to that domain go straight to the
+//! tenant (`request.rs`, step 4).
+//!
+//! - The `kernel_tenant_domains` table belongs to the control plane (only the control database holds data); a
+//!   domain is `verified` for at most one tenant across the whole platform (partial unique index), and each
+//!   tenant has at most one row per domain. Several tenants may wait (`pending`) on the same domain: the first
+//!   to prove ownership gets it, the others' claims fail at verification (P-4 of the 2026-11 security review) - an unproven claim no longer blocks anyone.
+//! - Status: `pending` (waiting for the TXT record) → `verified`; `pending` for more than 7 days →
+//!   `failed`; deleted → `revoked`. A `verified` domain is rechecked daily: 3 consecutive checks that do
+//!   not find the right record (`check_failures`) → `failed`, and requests to it no longer reach the
+//!   tenant; one successful check resets the count to 0. A DNS that does not answer (error, timeout) does
+//!   not count as "not found": a DNS outage does not take away a tenant's domain. A `failed` domain can be
+//!   verified again (`POST /domains/{id}/verify`). Only a `verified` domain blocks other tenants from claiming
+//!   it.
+//! - The record to set: TXT `_autoxide-challenge.<domain>` = `autoxide-verify=<verification_token>`;
+//!   looked up through the trait [`DnsTxtLookup`] (the real one uses `hickory-resolver`, `dns.rs`; tests use
+//!   a fake).
+//! - `updated_at` is when the status last changed: a `pending` domain fails 7 days after it.
+//! - Event `kernel.domain_added` / `kernel.domain_verified` / `kernel.domain_revoked` /
+//!   `kernel.domain_failed` / `kernel.domain_updated` are written to the `kernel` outbox in the tenant's
+//!   database (like the events of `TenantAdmin`).
+//! - A domain can be attached to a node of the tenant's organization tree (`org_id`, see the wave 2
+//!   design): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
+//!   organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
+//!   Attaching / detaching does not change the status or the 7-day deadline.
+//! - The job `kernel.verify_domains` (every 10 minutes) rechecks `pending` domains, and `verified` domains
+//!   more than a day past their last check.
+//! - After verification / revocation the domain is removed from the database registry's cache at once;
+//!   other servers see it after at most `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+
+mod checks;
+mod dns;
+mod http;
+mod service;
+
+pub(crate) use checks::{VerifyDomains, schedule};
+
+use crate::time::Timestamp;
+use jiff::SignedDuration;
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::errors::{
+    self, tenant_domain_dns_failed, tenant_domain_invalid, tenant_domain_not_found,
+    tenant_domain_revoked, tenant_domain_taken,
+};
+use super::{
+    DatabaseRegistry, OrgId, OrgNodes, TenancyMode, TenantContext, TenantId, TenantStatus,
+};
+use crate::access::Permission;
+use crate::database::Database;
+use crate::db::{Cond, ControlPlane, Queries as _, TenantDb, TenantKey, is_unique_violation};
+use crate::error::{Error, ErrorKind, FieldError};
+use crate::event::{Actor, Event, EventInfo, Outbox};
+use crate::job::{JobContext, JobHandler, Schedule};
+use crate::pagination::{Page, PageRequest};
+
+pub(crate) use http::{routes, tools};
+
+/// Manages the caller's own tenant's domains.
+pub const DOMAINS_MANAGE: Permission = Permission::new(
+    "kernel.domains.manage",
+    "Add the tenant's own domains, verify them with a DNS record and remove them.",
+);
+
+pub(crate) const DOMAIN_ADDED: EventInfo =
+    EventInfo::of::<DomainAdded>("A domain was added to the tenant and waits for its DNS record.");
+pub(crate) const DOMAIN_VERIFIED: EventInfo = EventInfo::of::<DomainVerified>(
+    "A domain of the tenant was verified; requests to it now reach the tenant.",
+);
+pub(crate) const DOMAIN_REVOKED: EventInfo =
+    EventInfo::of::<DomainRevoked>("A domain was removed from the tenant.");
+pub(crate) const DOMAIN_FAILED: EventInfo = EventInfo::of::<DomainFailed>(
+    "A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was \
+     missing at 3 daily checks in a row; requests to it no longer reach the tenant.",
+);
+
+pub(crate) const DOMAIN_UPDATED: EventInfo = EventInfo::of::<DomainUpdated>(
+    "A domain of the tenant was attached to another node of the tenant's organization tree, or \
+     detached from it.",
+);
+
+/// Job kind (also the schedule name) that rechecks pending domains.
+pub(crate) const VERIFY_DOMAINS: &str = "kernel.verify_domains";
+
+/// Name of the TXT record placed before the domain.
+pub const CHALLENGE_PREFIX: &str = "_autoxide-challenge";
+/// Value of the TXT record placed before the token.
+pub const CHALLENGE_VALUE_PREFIX: &str = "autoxide-verify=";
+
+/// A `pending` domain this old becomes `failed`.
+const PENDING_DAYS: i64 = 7;
+/// Waits at most this long for DNS to answer (neither the job nor a request hangs longer).
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Number of domains the job checks per run (the next run checks the rest).
+const SWEEP_BATCH: u64 = 200;
+/// Maximum length of `check_error` (the `varchar(200)` column).
+const CHECK_ERROR_MAX: usize = 200;
+/// A `verified` domain is rechecked this many hours after its previous check.
+const RECHECK_HOURS: i64 = 24;
+/// Number of consecutive rechecks that do not find the record before a `verified` domain becomes `failed`.
+const MAX_CHECK_FAILURES: i32 = 3;
+
+/// Looks up the TXT records of a name. The kernel uses the operating system's DNS resolver; a module (or
+/// testkit) publishes `dyn DnsTxtLookup` to replace it (`context.provide::<dyn DnsTxtLookup>(…)`).
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait DnsTxtLookup: Send + Sync {
+    /// Every TXT value of `name` (the full name, e.g. `_autoxide-challenge.shop.example`); empty when
+    /// the name has no TXT record or does not exist. An error when DNS cannot be queried.
+    async fn txt(&self, name: &str) -> Result<Vec<String>, Error>;
+}
+
+/// The DNS resolver used for domains: the one a module / testkit publishes, or the operating system's. Filled
+/// once after every module has started (`Modules::start_in`). Cheap to clone.
+#[derive(Clone, Default)]
+pub(crate) struct DnsSlot(Arc<OnceLock<Arc<dyn DnsTxtLookup>>>);
+
+impl DnsSlot {
+    pub(crate) fn fill(&self, lookup: Option<Arc<dyn DnsTxtLookup>>) {
+        if let Some(lookup) = lookup {
+            let _ = self.0.set(lookup);
+        }
+    }
+
+    fn get(&self) -> Arc<dyn DnsTxtLookup> {
+        self.0.get_or_init(|| Arc::new(dns::SystemDns::default())).clone()
+    }
+}
+
+/// The organization tree a module publishes, or none. Filled once after every module has
+/// started (`Modules::start_in`). Cheap to clone.
+#[derive(Clone, Default)]
+pub(crate) struct OrgSlot(Arc<OnceLock<Arc<dyn OrgNodes>>>);
+
+impl OrgSlot {
+    pub(crate) fn fill(&self, nodes: Option<Arc<dyn OrgNodes>>) {
+        if let Some(nodes) = nodes {
+            let _ = self.0.set(nodes);
+        }
+    }
+
+    fn get(&self) -> Option<Arc<dyn OrgNodes>> {
+        self.0.get().cloned()
+    }
+}
+
+/// The normalized domain (lowercase, no port, no trailing dot), or `None` when it is not
+/// a usable domain: only ASCII labels of letters / digits / `-` (international names in punycode form
+/// `xn--…`), each label 1 to 63 characters, the whole name at most 253, at least two labels; no IP, no
+/// `localhost` or `*.localhost`.
+pub fn normalize_domain(raw: &str) -> Option<String> {
+    let mut name = raw.trim().to_ascii_lowercase();
+    if let Some((host, port)) = name.rsplit_once(':')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        name = host.to_owned();
+    }
+    let name = name.strip_suffix('.').unwrap_or(&name);
+    if name.is_empty() || name.len() > 253 || !name.contains('.') {
+        return None;
+    }
+    let labels_ok = name.split('.').all(|label| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    });
+    // Nhãn cuối toàn số: địa chỉ IPv4 (`10.0.0.1`), không phải tên miền.
+    let tld_ok =
+        name.rsplit('.').next().is_some_and(|tld| !tld.bytes().all(|b| b.is_ascii_digit()));
+    let local = name == "localhost" || name.ends_with(".localhost");
+    (labels_ok && tld_ok && !local).then(|| name.to_owned())
+}
+
+/// Host name of `AUTOXIDE_HTTP_PUBLIC_URL` (`https://API.example.com:8443/x` → `api.example.com`).
+pub(crate) fn host_of_url(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    normalize_domain(host)
+}
+
+/// A row of `kernel_tenant_domains`: a control-plane table that carries `tenant_id` (one row per tenant and
+/// domain), read and written through the kernel's control-plane handles — of the row's tenant
+/// (`ControlPlane::tenant`) or, to see every tenant's claim on a domain, of every tenant (`all_tenants`).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_tenant_domains", scope = tenant)]
+pub(crate) struct DomainRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub org_id: Option<Uuid>,
+    pub domain: String,
+    pub status: String,
+    pub verification_token: String,
+    pub verified_at: Option<Timestamp>,
+    pub last_checked_at: Option<Timestamp>,
+    pub check_error: Option<String>,
+    /// Number of consecutive rechecks that did not find the record (`verified` domain).
+    pub check_failures: i32,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+// Handle control-plane của kernel trên database điều khiển `database` (job chạy trên database của nó).
+fn plane(database: &Database) -> ControlPlane {
+    ControlPlane::new(database.clone(), "kernel")
+}
+
+// Handle của khách giữ dòng `row` trên database điều khiển: lệnh ghi theo dòng đã đọc lọc đúng khách đó.
+fn owner<'p>(plane: &'p ControlPlane, row: &DomainRow) -> TenantDb<'p> {
+    plane.tenant(TenantId::from_uuid(row.tenant_id.as_uuid()))
+}
+
+// Lý do ghi ở `check_error` khi khách khác xác minh tên miền trước (P-4).
+const TAKEN_BY_ANOTHER: &str = "Another tenant verified this domain first.";
+
+const PENDING: &str = "pending";
+const VERIFIED: &str = "verified";
+const FAILED: &str = "failed";
+const REVOKED: &str = "revoked";
+
+/// The DNS record that proves the tenant owns the domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = TenantDomainRecord)]
+#[non_exhaustive]
+pub struct DomainRecord {
+    /// Always `TXT`.
+    #[serde(rename = "type")]
+    #[schema(example = "TXT")]
+    pub record_type: String,
+    /// Full name of the record.
+    #[schema(example = "_autoxide-challenge.shop.example")]
+    pub name: String,
+    /// Exact value of the record.
+    #[schema(example = "autoxide-verify=6Jx1rYqQe2m3Vb0nC5tWk8sLp4dZa7Hf")]
+    pub value: String,
+}
+
+/// A domain of the tenant: requests to a verified domain reach this tenant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
+pub struct TenantDomain {
+    pub id: Uuid,
+    /// Lower case, without port or trailing dot; international names in punycode.
+    #[schema(example = "shop.example")]
+    pub domain: String,
+    /// `pending` (waits for the DNS record), `verified`, or `failed` (not verified within 7
+    /// days, or a verified domain whose record was missing at 3 daily checks in a row: fix the
+    /// record and verify again).
+    #[schema(example = "pending")]
+    pub status: String,
+    /// The DNS record to set at your DNS provider, then call `POST /domains/{id}/verify`.
+    pub record: DomainRecord,
+    /// Node of the tenant's organization tree the domain belongs to (e.g. one store's own
+    /// site); `null`: the tenant as a whole. Set it with `PATCH /domains/{id}`.
+    pub org_id: Option<Uuid>,
+    pub verified_at: Option<Timestamp>,
+    /// Last time the DNS record was looked up.
+    pub last_checked_at: Option<Timestamp>,
+    /// Why the last lookup did not verify the domain.
+    pub check_error: Option<String>,
+    /// Daily checks in a row of the verified domain that did not find the DNS record; at 3 the
+    /// domain becomes `failed`. Keep the record in place: one successful check resets it to 0.
+    pub failed_checks: u32,
+    pub created_at: Timestamp,
+    /// When the status last changed; a `pending` domain fails 7 days after it.
+    pub updated_at: Timestamp,
+}
+
+/// Payload of `kernel.domain_added`, `kernel.domain_verified`, `kernel.domain_revoked` and
+/// `kernel.domain_failed`: the domain and its status.
+#[derive(Debug, Serialize, ToSchema)]
+struct DomainChanged {
+    id: Uuid,
+    domain: String,
+    status: String,
+}
+
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(transparent)]
+struct DomainAdded(DomainChanged);
+
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(transparent)]
+struct DomainVerified(DomainChanged);
+
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(transparent)]
+struct DomainRevoked(DomainChanged);
+
+impl Event for DomainAdded {
+    const NAME: &'static str = "kernel.domain_added";
+}
+
+impl Event for DomainVerified {
+    const NAME: &'static str = "kernel.domain_verified";
+}
+
+impl Event for DomainRevoked {
+    const NAME: &'static str = "kernel.domain_revoked";
+}
+
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(transparent)]
+struct DomainFailed(DomainChanged);
+
+impl Event for DomainFailed {
+    const NAME: &'static str = "kernel.domain_failed";
+}
+
+/// Payload of `kernel.domain_updated`.
+#[derive(Debug, Serialize, ToSchema)]
+struct DomainUpdated {
+    id: Uuid,
+    domain: String,
+    status: String,
+    /// Node the domain belongs to now; `null`: the tenant as a whole.
+    org_id: Option<Uuid>,
+    /// Node it belonged to before.
+    previous_org_id: Option<Uuid>,
+}
+
+impl Event for DomainUpdated {
+    const NAME: &'static str = "kernel.domain_updated";
+}
+
+fn now() -> Timestamp {
+    Timestamp::now()
+}
+
+fn describe(row: DomainRow) -> TenantDomain {
+    TenantDomain {
+        record: DomainRecord {
+            record_type: "TXT".to_owned(),
+            name: format!("{CHALLENGE_PREFIX}.{}", row.domain),
+            value: format!("{CHALLENGE_VALUE_PREFIX}{}", row.verification_token),
+        },
+        id: row.id,
+        org_id: row.org_id,
+        domain: row.domain,
+        status: row.status,
+        verified_at: row.verified_at,
+        last_checked_at: row.last_checked_at,
+        check_error: row.check_error,
+        failed_checks: u32::try_from(row.check_failures).unwrap_or(0),
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }
+}
+
+/// Result of one TXT lookup.
+enum Probe {
+    Found,
+    /// DNS answered but without the right record: the reason (English, for the administrator).
+    Missing(String),
+    /// DNS could not be queried (error, timeout): unknown whether the record still exists.
+    Unreachable(String),
+}
+
+/// The service for tenants' own domains. Published by the `kernel` module
+/// (`context.require::<TenantDomains>()`).
+pub struct TenantDomains {
+    registry: DatabaseRegistry,
+    outbox: Outbox,
+    dns: DnsSlot,
+    orgs: OrgSlot,
+    /// Host name of `AUTOXIDE_HTTP_PUBLIC_URL`: a tenant may not claim it.
+    platform_host: Option<String>,
+}
+
+impl std::fmt::Debug for TenantDomains {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TenantDomains").finish_non_exhaustive()
+    }
+}
+
+fn changed(row: &DomainRow) -> DomainChanged {
+    DomainChanged { id: row.id, domain: row.domain.clone(), status: row.status.clone() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chuan_hoa_ten_mien() {
+        assert_eq!(normalize_domain(" Shop.Example. ").as_deref(), Some("shop.example"));
+        assert_eq!(normalize_domain("shop.example:8443").as_deref(), Some("shop.example"));
+        assert_eq!(
+            normalize_domain("xn--d1acufc.xn--p1ai").as_deref(),
+            Some("xn--d1acufc.xn--p1ai")
+        );
+        assert_eq!(normalize_domain("a-1.b.example").as_deref(), Some("a-1.b.example"));
+        for bad in [
+            "",
+            "example",
+            "localhost",
+            "app.localhost",
+            "10.0.0.1",
+            "[::1]",
+            "::1",
+            "shop..example",
+            "-shop.example",
+            "shop-.example",
+            "shop_x.example",
+            "https://shop.example",
+            "shop.example/path",
+            "*.example.com",
+            "cửahàng.vn",
+        ] {
+            assert_eq!(normalize_domain(bad), None, "{bad}");
+        }
+        let long = format!("{}.example", "a".repeat(64));
+        assert_eq!(normalize_domain(&long), None);
+        let many = format!("{}example", "abcdefghi.".repeat(25));
+        assert!(many.len() > 253);
+        assert_eq!(normalize_domain(&many), None);
+    }
+
+    #[test]
+    fn ten_may_cua_url_cong_khai() {
+        assert_eq!(host_of_url("https://API.example.com").as_deref(), Some("api.example.com"));
+        assert_eq!(
+            host_of_url("http://api.example.com:8443/x").as_deref(),
+            Some("api.example.com")
+        );
+        assert_eq!(host_of_url("http://127.0.0.1:8080"), None);
+    }
+}

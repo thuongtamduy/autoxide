@@ -1,0 +1,93 @@
+# Autoxide + PostgreSQL bằng Docker Compose. Xem docs/DEPLOY.md.
+#
+# Đặt secret trong file `.env` cạnh file này (không commit), ví dụ:
+#   POSTGRES_PASSWORD=<openssl rand -hex 24>
+#   AUTOXIDE_AUTH_TOKEN_SECRET=<openssl rand -base64 48>
+#   AUTOXIDE_SECRET_KEY=<openssl rand -base64 48>
+# rồi chạy:  docker compose up -d --build
+
+x-autoxide: &autoxide
+  build: .
+  # Dùng image đã phát hành thay vì tự build: đặt AUTOXIDE_IMAGE (vd
+  # ghcr.io/<owner>/autoxide:0.1) rồi chạy `docker compose up -d --no-build`.
+  image: ${AUTOXIDE_IMAGE:-autoxide:local}
+  environment:
+    DATABASE_URL: postgres://autoxide:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/autoxide
+    AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?set AUTOXIDE_AUTH_TOKEN_SECRET in .env}
+    # Bắt buộc ở bản chạy thật: thiếu thì khoá gốc nằm trong database, bản sao lưu database mở được
+    # mọi secret đã mã hoá. (Bản chạy thử `compose.quickstart.yml` không bắt buộc.)
+    AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:?set AUTOXIDE_SECRET_KEY in .env}
+    # Module nào chạy (docs/MODULES.md): mẫu này bật mọi module chính thức; module thử nghiệm (của bạn) phải nêu
+    # tên, vd `official,my_module` trong .env. Bản cài từ 0.17 trở về trước: xem mục nâng cấp.
+    AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
+    AUTOXIDE_MAIL_SMTP_URL: ${AUTOXIDE_MAIL_SMTP_URL:-}
+    AUTOXIDE_MAIL_FROM: ${AUTOXIDE_MAIL_FROM:-Autoxide <noreply@localhost>}
+  volumes:
+    - data:/var/lib/autoxide/data
+
+services:
+  postgres:
+    # Bản khuyến nghị: mới nhất được hỗ trợ, để bản cài mới được vá lâu nhất (PostgreSQL 19: tới 11/2031).
+    # 16 và 18 vẫn được hỗ trợ, CI test cả ba. Đang chạy bằng bản 18: chuyển dữ liệu trước khi đổi (docs/DEPLOY.md).
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    environment:
+      POSTGRES_USER: autoxide
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: autoxide
+    volumes:
+      # Từ bản 18, image đặt dữ liệu ở /var/lib/postgresql/<bản>/docker: gắn volume vào thư
+      # mục cha để lần nâng bản chính sau (pg_upgrade) thấy được cả dữ liệu cũ lẫn mới.
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autoxide -d autoxide"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Nâng cấp một bước (`autoxide upgrade`, docs/DEPLOY.md "Upgrading with one command") rồi thoát; máy chủ chỉ
+  # khởi động khi bước này xong. Kiểm bản đang cài nâng được không, sao lưu database còn migration chờ vào volume
+  # `backups`, migrate database chính rồi mọi database riêng của khách, kiểm lại, in đường lui. Không có gì chờ
+  # (khởi động lại thường ngày) thì không làm gì. Hỏng thì máy chủ không khởi động: `docker compose logs upgrade`.
+  upgrade:
+    <<: *autoxide
+    command: ["upgrade"]
+    volumes:
+      - data:/var/lib/autoxide/data
+      # Bản sao lưu trước khi nâng (`backups/upgrade-<từ>-to-<đến>-<giờ>` ở thư mục làm việc của image).
+      - backups:/var/lib/autoxide/backups
+    # Chạy một lần rồi thoát: không có máy chủ để hỏi (HEALTHCHECK của image chỉ dành cho `serve`).
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    <<: *autoxide
+    command: ["serve"]
+    # Hỏi chính binary (image không có shell hay curl): 200 ở /health/ready khi database trả lời. Cùng lệnh với HEALTHCHECK của
+    # image; khai ở đây để người đọc thấy và chỉnh được.
+    healthcheck:
+      test: ["CMD", "autoxide", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    ports:
+      # Chỉ mở trên máy này; đặt reverse proxy (TLS) phía trước khi ra internet.
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      upgrade:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # Docker mặc định chỉ chờ 10 giây rồi giết tiến trình; cho đủ khoảng rút
+    # (AUTOXIDE_HTTP_DRAIN_SECONDS) + AUTOXIDE_HTTP_SHUTDOWN_SECONDS + 10 giây cho việc nền
+    # (mặc định 0 + 30 + 10), cộng một ít dư.
+    stop_grace_period: 45s
+
+volumes:
+  postgres:
+  data:
+  backups:

@@ -1,0 +1,11 @@
+# Ngoại lệ có chủ đích của luật hình dạng API (`cargo xtask check`, xtask/src/api_shape.rs). Mỗi dòng: `<luật> <METHOD> <đường dẫn> # lý do`. Endpoint mới không thêm
+# dòng ở đây trừ khi có lý do thật; dòng không còn khớp vi phạm nào thì gate nhắc xoá.
+
+
+# api-unpaged-list: mọi danh sách là `Page<T>` (đã xong). Chỉ còn
+# ba tra cứu theo khoá client gửi (không phải danh sách lớn dần), là ngoại lệ được cho phép
+# (kèm điều kiện xem lại); không thêm dòng mới.
+api-closed-body POST /api/v1/auth/oauth/register # RFC 7591 §3.1: máy chủ phải bỏ qua trường lạ của client
+api-problem POST /api/v1/auth/oauth/register # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}
+api-problem POST /api/v1/auth/oauth/revoke # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}
+api-problem POST /api/v1/auth/oauth/token # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}

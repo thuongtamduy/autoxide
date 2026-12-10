@@ -1,0 +1,603 @@
+//! Kiểm "chỉ cấp được quyền mình có" khi gán role (membership, lời mời, SCIM, OIDC): so cả tên
+//! permission LẪN phạm vi mà role sẽ phủ ở nút được gán.
+
+use autoxide_kernel::access::Grant;
+
+use super::*;
+
+/// Vì sao `actor` không gán được các role `roles` ở nút `org_id` (rỗng: gán được): nút phải có
+/// trong khách và trong phạm vi của người gán, role phải có, `admin` chỉ ở gốc, và người gán phải
+/// có mọi permission của role với phạm vi bao được phạm vi role sẽ phủ khi gán ở `org_id` (không
+/// tự nâng quyền — cả về tên lẫn về độ rộng). `field`: tiền tố tên ô (`memberships[0].`).
+/// Dùng cho membership, lời mời, luật nhóm SCIM và role mặc định của nhà cung cấp OIDC.
+pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    actor: &Principal,
+    field: &str,
+    org_id: Uuid,
+    roles: &BTreeSet<Uuid>,
+) -> Result<Vec<FieldError>, Error> {
+    let mut problems = Vec::new();
+    let root = root_of(tenant.id());
+    let org = OrgId::from_uuid(org_id);
+    let ancestors = OrgTree::ancestors(connection, tenant.id(), org).await?;
+    if org != root && ancestors.is_empty() {
+        problems.push(FieldError::new(
+            format!("{field}org_id"),
+            "unknown",
+            "is not an organization unit of this tenant",
+        ));
+        return Ok(problems);
+    }
+    if !actor.reaches(connection, org).await? {
+        problems.push(FieldError::new(
+            format!("{field}org_id"),
+            "out_of_scope",
+            "must be a unit you work in (one of your roles covers it)",
+        ));
+    }
+    // Chuỗi tổ tiên của nút (kể cả chính nó và gốc — gốc có thể chưa có dòng trong cây).
+    let mut chain = ancestors;
+    chain.extend([org, root]);
+    let found =
+        connection.find::<RoleRow>().filter(RoleRow::ID.is_in(roles.iter().copied())).all().await?;
+    let mut grants = permissions_of(connection, found.iter().map(|row| row.id)).await?;
+    for role_id in roles {
+        let Some(row) = found.iter().find(|row| row.id == *role_id) else {
+            problems.push(FieldError::new(
+                format!("{field}role_ids"),
+                "unknown",
+                "every entry must be the id of an existing role",
+            ));
+            continue;
+        };
+        if row.all_permissions && org != root {
+            problems.push(FieldError::new(
+                format!("{field}role_ids"),
+                "root_only",
+                "the `admin` role can only be given at the root unit",
+            ));
+        }
+        let covers = if row.all_permissions {
+            // Role `admin` phủ mọi thứ cho cả khách: chỉ người toàn quyền, không bị rào, cấp được.
+            actor.has_all_permissions() && actor.fence().is_none()
+        } else {
+            grants
+                .remove(&row.id)
+                .unwrap_or_default()
+                .grants
+                .iter()
+                .all(|(permission, scope)| actor_covers(actor, org, &chain, permission, *scope))
+        };
+        if !covers {
+            problems.push(
+                FieldError::new(
+                    format!("{field}role_ids"),
+                    MORE_THAN_YOU_HAVE,
+                    "role `{role}` has permissions you do not have, or has them more widely \
+                     than you do; you cannot give it",
+                )
+                .with_param("role", &row.name)
+                // Cho [`refuse_grants`] dựng lỗi 403, và cho máy biết đúng role nào ở nút nào.
+                .with_param("role_id", row.id)
+                .with_param("org_id", org_id),
+            );
+        }
+    }
+    Ok(problems)
+}
+
+/// Tên việc trong lỗi xác nhận lại (step-up) khi trao role rủi ro cao.
+pub(crate) const GRANT_ACTION: &str = "auth.roles.grant";
+
+impl RoleService {
+    /// Chỗ kiểm chung "trao quyền rủi ro cao đòi người trao vừa xác nhận lại danh tính" cho các đường
+    /// một NGƯỜI trao role dưới permission không rủi ro cao (`auth.roles.manage`, `auth.invitations.manage`):
+    /// `PUT /users/{id}/roles`, membership (kể cả role đủ điều kiện, đổi điều kiện), lời mời, luật kích hoạt, sửa / xoá
+    /// role. Đường dưới permission `destructive` (luật nhóm SCIM, duyệt thành viên SCIM, role mặc định OIDC, uỷ quyền
+    /// xuống khách con — `auth.scim.manage`, `auth.oidc.manage`, `auth.delegations.manage`) đã bị đòi step-up ngay ở
+    /// `require` của handler / tool, không kiểm lại ở đây.
+    ///
+    /// `give`: role được trao (hay nới: bỏ điều kiện, bỏ "đủ điều kiện", bỏ đòi MFA); rủi ro cao khi là `admin`
+    /// (`all_permissions`) hay có permission nhạy cảm ([`sensitive`]: `destructive` / `money` / `sensitive_data` /
+    /// khách đánh dấu / duyệt lệnh hai người). `lift`: role bị gỡ (khỏi người, hay xoá hẳn) — gỡ là bỏ permission CẤM của nó, nên rủi ro cao khi nó
+    /// cấm một permission nhạy cảm.
+    ///
+    /// Vì sao cần: phiên cũ (bị lấy cắp) của quản trị viên không được tạo tài khoản đồng phạm có quyền cao rồi dùng
+    /// phiên MỚI của tài khoản đó. Người gọi không gắn `StepUp` (API key, job, token SCIM, đăng nhập OIDC chạy theo luật
+    /// đã lưu) không bị hỏi — luật đó đã được một người vừa xác nhận lại lưu; luật tự động thì bị chặn
+    /// (`step_up_not_automatable`) khi role rủi ro cao. Kiểm `require_fresh_named` TRƯỚC: phiên mới đi tiếp không tốn
+    /// câu truy vấn nào.
+    pub(crate) async fn require_fresh_grant<H>(
+        &self,
+        connection: &H,
+        actor: &Principal,
+        give: impl IntoIterator<Item = Uuid>,
+        lift: impl IntoIterator<Item = Uuid>,
+    ) -> Result<(), Error>
+    where
+        H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+    {
+        require_fresh_grant_in(&self.catalog, connection, actor, give, lift).await
+    }
+
+    /// Như [`require_fresh_grant`](Self::require_fresh_grant) cho việc SỬA luật một role (`replace_role`): sửa có hiệu
+    /// lực ngay với mọi người đang giữ role và mọi luật nhóm SCIM / role mặc định OIDC trỏ tới nó, nên THÊM hay NỚI
+    /// rộng một permission nhạy cảm, hay BỎ CẤM nó, là trao nó — dù role đang chưa ai giữ.
+    pub(crate) fn require_fresh_rules(
+        &self,
+        actor: &Principal,
+        before: &RoleRules,
+        after: &RoleRules,
+    ) -> Result<(), Error> {
+        let Err(refused) = actor.require_fresh_named(GRANT_ACTION) else { return Ok(()) };
+        let widened = after.grants.iter().any(|(name, scope)| {
+            let had = before.grants.iter().find(|(old, _)| old == name).map(|(_, old)| *old);
+            had.is_none_or(|old| scope_rank(*scope) > scope_rank(old))
+                && self.sensitive(actor, name)
+        });
+        let lifted = before
+            .denies
+            .iter()
+            .any(|name| !after.denies.contains(name) && self.sensitive(actor, name));
+        if widened || lifted { Err(refused) } else { Ok(()) }
+    }
+
+    fn sensitive(&self, actor: &Principal, name: &str) -> bool {
+        sensitive(&self.catalog, actor, name)
+    }
+
+    /// Khi `authority` đổi role của CHÍNH mình (`user_id` là họ): ngoài quyền nạp lúc xác thực, việc này còn phải nằm
+    /// trong quyền LÂU DÀI của họ đọc lại trên `connection` (transaction ghi đã khoá dòng người dùng) — quyền tạm (role
+    /// đủ điều kiện đang kích hoạt) hay quyền vừa bị gỡ (lần đổi khác commit giữa lúc xác thực và lúc ghi) không dùng
+    /// để tự cấp mình thứ thường trực. `give`: cặp (nút, role) thêm hay đổi — phải cấp được; `take`: cặp gỡ — tự gỡ
+    /// role là bớt quyền, chỉ lệnh cấm của role bị bỏ là mở thêm: phải bỏ được. Người khác: không kiểm thêm.
+    pub(crate) async fn require_own_lasting<H>(
+        &self,
+        connection: &H,
+        tenant: &TenantContext,
+        authority: &Principal,
+        user_id: Uuid,
+        give: &[(Uuid, Uuid)],
+        take: &[(Uuid, Uuid)],
+    ) -> Result<(), Error>
+    where
+        H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+    {
+        if authority.user_id() != user_id || (give.is_empty() && take.is_empty()) {
+            return Ok(());
+        }
+        let lasting = self.lasting_principal_on(connection, tenant, user_id).await?;
+        require_grantable(connection, tenant, &lasting, give, &[]).await?;
+        let root = root_of(tenant.id());
+        let mut rules = permissions_of(connection, take.iter().map(|(_, role)| *role)).await?;
+        for (org_id, role_id) in take {
+            let held = rules.remove(role_id).unwrap_or_default();
+            if opens_beyond(&lasting, root, &held, &RoleRules::default()).is_some() {
+                return Err(role_beyond_you(*org_id, *role_id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Như [`Self::require_own_lasting`] cho việc sửa (`before` → `after`, `loosens_mfa`: bỏ đòi MFA) hay xoá
+    /// (`after` `None`) role `role_id` mà CHÍNH `authority` đang giữ (ở bất kỳ nút nào): sửa có hiệu lực ngay với họ,
+    /// nên phần mở thêm quyền (thêm, nới, bỏ cấm, bỏ đòi MFA; xoá: bỏ mọi lệnh cấm của role) phải nằm trong quyền lâu
+    /// dài của họ đọc lại trên `connection`. Không giữ role đó: không kiểm thêm.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn require_own_role_lasting<H>(
+        &self,
+        connection: &H,
+        tenant: &TenantContext,
+        authority: &Principal,
+        role_id: Uuid,
+        before: &RoleRules,
+        after: Option<&RoleRules>,
+        loosens_mfa: bool,
+    ) -> Result<(), Error>
+    where
+        H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+    {
+        let holds = connection
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(authority.user_id()))
+            .filter(UserRoleRow::ROLE_ID.eq(role_id))
+            .exists()
+            .await?;
+        if !holds {
+            return Ok(());
+        }
+        let lasting = self.lasting_principal_on(connection, tenant, authority.user_id()).await?;
+        let root = root_of(tenant.id());
+        let empty = RoleRules::default();
+        if let Some(permission) = opens_beyond(&lasting, root, before, after.unwrap_or(&empty)) {
+            return Err(match after {
+                Some(_) => permission_beyond_you(&permission),
+                None => role_beyond_you(root.as_uuid(), role_id),
+            });
+        }
+        if loosens_mfa
+            && !grantable(connection, tenant, &lasting, (root.as_uuid(), role_id), true).await?
+        {
+            return Err(role_beyond_you(root.as_uuid(), role_id));
+        }
+        Ok(())
+    }
+}
+
+/// Thân của [`RoleService::require_fresh_grant`].
+async fn require_fresh_grant_in<H>(
+    catalog: &PermissionCatalog,
+    connection: &H,
+    actor: &Principal,
+    give: impl IntoIterator<Item = Uuid>,
+    lift: impl IntoIterator<Item = Uuid>,
+) -> Result<(), Error>
+where
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+{
+    let Err(refused) = actor.require_fresh_named(GRANT_ACTION) else { return Ok(()) };
+    let give: BTreeSet<Uuid> = give.into_iter().collect();
+    let lift: BTreeSet<Uuid> = lift.into_iter().collect();
+    let ids: BTreeSet<Uuid> = give.union(&lift).copied().collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows =
+        connection.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
+    let mut rules = permissions_of(connection, ids.iter().copied()).await?;
+    for row in rows {
+        let rule = rules.remove(&row.id).unwrap_or_default();
+        let gives = give.contains(&row.id)
+            && (row.all_permissions
+                || rule.grants.iter().any(|(name, _)| sensitive(catalog, actor, name)));
+        let lifts = lift.contains(&row.id)
+            && rule.denies.iter().any(|name| sensitive(catalog, actor, name));
+        if gives || lifts {
+            tracing::info!(role_id = %row.id, "high-risk role change needs a recent sign-in");
+            return Err(refused);
+        }
+    }
+    Ok(())
+}
+
+/// Trao permission `name` là trao quyền rủi ro cao: nó nhạy cảm với `actor` (`destructive` / `money` / khách đánh dấu),
+/// hay là `sensitive_data` (xem dữ liệu cá nhân, và các việc "trao quyền vào" nằm dưới loại này: đổi cấu hình khách,
+/// duyệt API key, vào hỗ trợ, xem như người dùng), hay là permission DUYỆT của một lệnh hai người (người giữ nó làm
+/// "người thứ hai" cho lệnh phiên cũ tạo). Vì sao rộng hơn `is_sensitive`: tài khoản đồng phạm luôn qua được step-up
+/// bằng phiên mới của nó, nên việc phải chặn là lúc trao. Tên không có trong danh mục (module đã gỡ) không mở được gì.
+fn sensitive(catalog: &PermissionCatalog, actor: &Principal, name: &str) -> bool {
+    let declared = catalog
+        .iter()
+        .any(|permission| permission.name() == name && actor.is_sensitive_to_give(permission));
+    declared || catalog.dual_controls().iter().any(|control| control.approver() == name)
+}
+
+/// Thứ tự rộng dần của độ sâu grant: `own < unit < subtree < tenant`.
+fn scope_rank(scope: Scope) -> u8 {
+    match scope {
+        Scope::Own => 0,
+        Scope::Unit => 1,
+        Scope::Subtree => 2,
+        Scope::Tenant => 3,
+    }
+}
+
+/// Cặp (nút, role) của lần gán membership `wanted` (kèm điều kiện `conditions_of`, role đủ điều kiện `eligible_of` theo
+/// cùng thứ tự) không có y hệt trong `held` (cùng nút, role, "đủ điều kiện", điều kiện): thêm mới hay đổi. `root`: nút
+/// gốc (dòng cũ có `org_id` NULL).
+pub(crate) fn changed_pairs(
+    held: &[UserRoleRow],
+    wanted: &[(Uuid, BTreeSet<Uuid>)],
+    conditions_of: &[Option<String>],
+    eligible_of: &[BTreeSet<Uuid>],
+    root: Uuid,
+) -> Vec<(Uuid, Uuid)> {
+    let mut changed = Vec::new();
+    for (((org_id, roles), conditions), eligible) in
+        wanted.iter().zip(conditions_of).zip(eligible_of)
+    {
+        for role_id in roles {
+            let same = held.iter().any(|row| {
+                row.org_id.unwrap_or(root) == *org_id
+                    && row.role_id == *role_id
+                    && row.eligible == eligible.contains(role_id)
+                    && row.conditions == *conditions
+            });
+            if !same {
+                changed.push((*org_id, *role_id));
+            }
+        }
+    }
+    changed
+}
+
+/// Mã của ô lỗi "role vượt quyền người gán" trong [`grant_problems`].
+pub(crate) const MORE_THAN_YOU_HAVE: &str = "more_than_you_have";
+
+/// Kết quả của [`grant_problems`] cho đường tạo (membership, lời mời, luật nhóm SCIM, role mặc định OIDC): còn lỗi
+/// đầu vào (nút / role không có, ngoài phạm vi…) thì 422 với các lỗi đó; chỉ còn role vượt quyền người gán thì 403
+/// `auth.role_beyond_you` — cùng mã với gỡ vượt quyền và `PUT /users/{id}/roles`, ô lỗi giữ trong `errors`
+/// (P16 (iii)). Không vượt quyền khi đầu vào sai: lỗi đầu vào báo trước.
+pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
+    let (beyond, input): (Vec<_>, Vec<_>) =
+        problems.into_iter().partition(|problem| problem.code == MORE_THAN_YOU_HAVE);
+    if !input.is_empty() {
+        return Err(Error::validation(input));
+    }
+    let Some(first) = beyond.first() else { return Ok(()) };
+    let param = |name: &str| {
+        first.params().find(|(key, _)| *key == name).map(|(_, value)| value.to_owned())
+    };
+    let mut error =
+        role_beyond_you(param("org_id").unwrap_or_default(), param("role_id").unwrap_or_default());
+    for field in beyond {
+        error = error.with_field(field);
+    }
+    Err(error)
+}
+
+/// Chỗ kiểm chung cho mọi đường đổi membership mà người làm không trực tiếp chọn từng role (nhóm
+/// SCIM, luật ánh xạ, đồng bộ SCIM): `authority` phải cấp được từng
+/// cặp (nút, role) trong `give` và trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403
+/// `auth.role_beyond_you`. Token SCIM: `authority` là người tạo token, tính lúc dùng token.
+pub(crate) async fn require_grantable<
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+>(
+    connection: &H,
+    tenant: &TenantContext,
+    authority: &Principal,
+    give: &[(Uuid, Uuid)],
+    take: &[(Uuid, Uuid)],
+) -> Result<(), Error> {
+    for (pairs, giving) in [(give, true), (take, false)] {
+        for (org_id, role_id) in pairs {
+            if !grantable(connection, tenant, authority, (*org_id, *role_id), giving).await? {
+                tracing::warn!(%role_id, %org_id, giving, "role change beyond the authority refused");
+                return Err(role_beyond_you(*org_id, *role_id));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `authority` cấp (`giving`) hay gỡ được role `role_id` ở nút `org_id` không. Gỡ thì nút / role
+/// không còn trong khách được coi là gỡ được (không còn quyền gì để gỡ).
+///
+/// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên
+/// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role). Một luật dùng chung cho `PUT /users/{id}/roles`, membership, xoá role và SCIM.
+pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    authority: &Principal,
+    (org_id, role_id): (Uuid, Uuid),
+    giving: bool,
+) -> Result<bool, Error> {
+    let roles = BTreeSet::from([role_id]);
+    let problems = grant_problems(connection, tenant, authority, "", org_id, &roles).await?;
+    if problems.iter().any(|problem| giving || problem.code != "unknown") {
+        return Ok(false);
+    }
+    if giving {
+        return Ok(true);
+    }
+    let mut rules = permissions_of(connection, [role_id]).await?;
+    let denies = rules.remove(&role_id).unwrap_or_default().denies;
+    let root = root_of(tenant.id());
+    Ok(denies.iter().all(|permission| lifts_ban(authority, root, permission)))
+}
+
+/// `actor` bao được mọi quyền của `target` không — tên permission LẪN phạm vi (nút, độ sâu) của từng grant,
+/// cùng luật với khi gán role ([`grant_problems`]); dùng cho việc tác động lên tài khoản người khác (xoá, khoá,
+/// đổi email, nhận về tài khoản, thu hồi API key — `require_covers`). Trước đây chỉ so tên (P16 (i)).
+pub(crate) async fn covers_all<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    actor: &Principal,
+    target: &Principal,
+) -> Result<bool, Error> {
+    if target.has_all_permissions() {
+        // Như gán role `admin`: chỉ người toàn quyền, không bị rào.
+        return Ok(actor.has_all_permissions() && actor.fence().is_none());
+    }
+    let Some(map) = target.grant_map() else { return Ok(true) };
+    let root = root_of(tenant.id());
+    let mut chains: HashMap<OrgId, Vec<OrgId>> = HashMap::new();
+    for (permission, grants) in map {
+        for grant in grants {
+            let chain = match chains.get(&grant.org) {
+                Some(chain) => chain,
+                None => {
+                    let mut chain = OrgTree::ancestors(connection, tenant.id(), grant.org).await?;
+                    chain.extend([grant.org, root]);
+                    chains.entry(grant.org).or_insert(chain)
+                }
+            };
+            if !actor_covers(actor, grant.org, chain, permission, grant.scope) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// `actor` giữ `permission` ở nút gốc `root` của khách của họ, ít nhất rộng bằng độ sâu `needed` — dùng khi trao quyền
+/// sang khách KHÁC (cấp hỗ trợ, xin vào khách): phạm vi ở khách khác không tương ứng nút nào của khách mình, nên quyền
+/// chỉ ở một nhánh của khách mình không đủ để trao quyền đó ở gốc khách khác. So cả độ sâu, không chỉ tên.
+pub(crate) fn covers_at_root(
+    actor: &Principal,
+    root: OrgId,
+    permission: &str,
+    needed: Scope,
+) -> bool {
+    actor_covers(actor, root, &[root], permission, needed)
+}
+
+/// `actor` bỏ được lệnh cấm `permission` không. Cấm có hiệu lực ở cả khách (thắng mọi role, mọi nút), nên
+/// bỏ cấm mở lại `permission` ở mọi nút người giữ có grant: người bỏ phải có nó ở độ sâu `tenant`, không bị
+/// rào — không chỉ có TÊN permission ở một nhánh. Permission nằm ngoài rào của
+/// khách (guardrail) thì không ai trong khách có được, bỏ cấm không mở thêm gì: ai gỡ được role cũng bỏ được
+/// cấm đó — không thì không ai trong khách gỡ được role ấy.
+fn lifts_ban(actor: &Principal, root: OrgId, permission: &str) -> bool {
+    actor.outside_guardrail(permission)
+        || actor_covers(actor, root, &[root], permission, Scope::Tenant)
+}
+
+pub(crate) fn role_beyond_you(org_id: impl ToString, role_id: impl ToString) -> Error {
+    Error::forbidden(
+        "auth.role_beyond_you",
+        "Role `{role_id}` at unit `{org_id}` has permissions that you do not have (for a SCIM \
+         token: that the person who created the token does not have now), or has them more \
+         widely; you cannot give it or take it away this way. Ask someone who holds every \
+         permission of that role at that unit.",
+    )
+    .with_param("role_id", role_id)
+    .with_param("org_id", org_id)
+}
+
+/// PT-9: sửa luật của role có hiệu lực ngay với mọi người đang giữ role — kể cả người
+/// sửa. Permission được THÊM hay NỚI rộng (`before` → `after`) phải là thứ `actor` đang có, đủ rộng, ở nút gốc
+/// (role có thể được giữ ở bất kỳ nút nào); bỏ một permission cấm cũng là mở thêm quyền, cần `actor` có
+/// permission đó. Ngược lại cũng vậy (P16 (iv)): BỎ hay THU HẸP một permission là gỡ
+/// nó khỏi mọi người giữ role, như gỡ role — người sửa phải bao được grant cũ ở gốc; THÊM cấm là gỡ permission đó ở
+/// cả khách — người sửa phải có nó ở độ sâu `tenant`, không rào. Trả permission đầu tiên vượt quyền (`None`: được).
+pub(crate) fn rules_beyond(
+    actor: &Principal,
+    root: OrgId,
+    before: &RoleRules,
+    after: &RoleRules,
+) -> Option<String> {
+    let rank = scope_rank;
+    if let Some(opened) = opens_beyond(actor, root, before, after) {
+        return Some(opened);
+    }
+    for (permission, scope) in &before.grants {
+        let now = after.grants.iter().find(|(new, _)| new == permission).map(|(_, new)| *new);
+        let narrowed = now.is_none_or(|new| rank(new) < rank(*scope));
+        if narrowed && !actor_covers(actor, root, &[root], permission, *scope) {
+            return Some(permission.clone());
+        }
+    }
+    after
+        .denies
+        .iter()
+        .find(|permission| {
+            !before.denies.contains(permission) && !lifts_ban(actor, root, permission)
+        })
+        .cloned()
+}
+
+/// Phần "mở thêm quyền" của [`rules_beyond`]: permission được THÊM hay NỚI rộng (`before` → `after`) mà `actor` không
+/// có đủ rộng ở gốc, hay lệnh cấm bị BỎ mà `actor` không bỏ được. Trả permission đầu tiên như vậy (`None`: không có).
+fn opens_beyond(
+    actor: &Principal,
+    root: OrgId,
+    before: &RoleRules,
+    after: &RoleRules,
+) -> Option<String> {
+    for (permission, scope) in &after.grants {
+        let had = before.grants.iter().find(|(old, _)| old == permission).map(|(_, old)| *old);
+        let widened = had.is_none_or(|old| scope_rank(*scope) > scope_rank(old));
+        if widened && !actor_covers(actor, root, &[root], permission, *scope) {
+            return Some(permission.clone());
+        }
+    }
+    before
+        .denies
+        .iter()
+        .find(|permission| {
+            !after.denies.contains(permission) && !lifts_ban(actor, root, permission)
+        })
+        .cloned()
+}
+
+pub(crate) fn permission_beyond_you(permission: &str) -> Error {
+    Error::forbidden(
+        "auth.permission_beyond_you",
+        "You cannot give a role permission `{permission}` (or give it more widely, lift a ban on \
+         it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask \
+         someone who has it.",
+    )
+    .with_param("permission", permission)
+}
+
+/// Người gán `actor` có `permission` với phạm vi bao được grant độ sâu `needed` khi gán ở nút
+/// `target` (`chain`: các nút tổ tiên của `target`, gồm chính nó và gốc).
+fn actor_covers(
+    actor: &Principal,
+    target: OrgId,
+    chain: &[OrgId],
+    permission: &str,
+    needed: Scope,
+) -> bool {
+    if !actor.allows(permission) {
+        return false;
+    }
+    // API key gắn nút: mọi quyền chỉ có hiệu lực trong nhánh rào — không cấp được thứ phủ cả khách
+    // hay nút ngoài rào.
+    if let Some(fence) = actor.fence()
+        && (needed == Scope::Tenant || !chain.contains(&fence))
+    {
+        return false;
+    }
+    let Some(map) = actor.grant_map() else {
+        // Toàn quyền: mọi permission ở độ sâu `tenant`.
+        return true;
+    };
+    let Some(held) = map.get(permission) else { return false };
+    held.iter().any(|grant| grant_covers(*grant, target, chain, needed))
+}
+
+/// Một grant của người gán (`held`) có bao được grant độ sâu `needed` ở nút `target` không.
+/// Thứ tự rộng dần `own < unit < subtree < tenant`:
+/// - `tenant` của người gán bao mọi thứ; cần `tenant` thì chỉ `tenant` bao được.
+/// - `subtree` ở một tổ tiên (hay chính nút) bao `subtree` / `unit` / `own` ở nút đó.
+/// - `unit` ở đúng nút bao `unit` / `own`; `own` ở đúng nút chỉ bao `own`.
+fn grant_covers(held: Grant, target: OrgId, chain: &[OrgId], needed: Scope) -> bool {
+    match (held.scope, needed) {
+        (Scope::Tenant, _) => true,
+        (_, Scope::Tenant) => false,
+        (Scope::Subtree, _) => chain.contains(&held.org),
+        (Scope::Unit, Scope::Unit | Scope::Own) | (Scope::Own, Scope::Own) => target == held.org,
+        (Scope::Unit | Scope::Own, _) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::access::{Grant, Scope};
+    use autoxide_kernel::tenancy::OrgId;
+    use uuid::Uuid;
+
+    use super::grant_covers;
+
+    #[test]
+    fn grant_hep_khong_bao_duoc_grant_rong() {
+        let (root, a, a1, b) = (org(), org(), org(), org());
+        // Gán ở A1: chuỗi tổ tiên A1 → A → gốc.
+        let chain = [a1, a, root];
+        let at = a1;
+        let subtree_a = Grant::new(a, Scope::Subtree);
+        assert!(grant_covers(subtree_a, at, &chain, Scope::Subtree));
+        assert!(grant_covers(subtree_a, at, &chain, Scope::Unit));
+        assert!(!grant_covers(subtree_a, at, &chain, Scope::Tenant), "nhánh không cấp cả khách");
+        let subtree_b = Grant::new(b, Scope::Subtree);
+        assert!(!grant_covers(subtree_b, at, &chain, Scope::Unit), "nhánh khác");
+        let unit_a1 = Grant::new(a1, Scope::Unit);
+        assert!(grant_covers(unit_a1, at, &chain, Scope::Unit));
+        assert!(grant_covers(unit_a1, at, &chain, Scope::Own));
+        assert!(!grant_covers(unit_a1, at, &chain, Scope::Subtree));
+        let unit_a = Grant::new(a, Scope::Unit);
+        assert!(!grant_covers(unit_a, at, &chain, Scope::Unit), "unit chỉ ở đúng nút");
+        let own_a1 = Grant::new(a1, Scope::Own);
+        assert!(grant_covers(own_a1, at, &chain, Scope::Own));
+        assert!(!grant_covers(own_a1, at, &chain, Scope::Unit));
+        let tenant = Grant::new(b, Scope::Tenant);
+        assert!(grant_covers(tenant, at, &chain, Scope::Tenant));
+    }
+
+    fn org() -> OrgId {
+        OrgId::from_uuid(Uuid::now_v7())
+    }
+}

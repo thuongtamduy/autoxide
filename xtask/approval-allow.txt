@@ -1,0 +1,55 @@
+# Lệnh rủi ro được chạy ngay khi AI agent gọi, không chờ người duyệt (luật `api-approval` / `mcp-approval`,
+# xtask/src/api_approval.rs). Mỗi dòng: `<luật> <METHOD|TOOL> <đường dẫn|tool> # lý do`.
+# Chỉ ba loại được miễn: thu hồi quyền (phải tức thì, hoàn tác bằng cách cấp lại), dữ liệu nhỏ của chính người gọi,
+# trạng thái quy trình không mất dữ liệu. Lệnh của module đang được chuyển sang lớp kernel (3B/3C) ghi tạm ở cuối,
+# gắn duyệt ngay sau khi phiên đó merge — chỉ giảm.
+
+# Thu hồi quyền: chậm lại là rủi ro bảo mật; hoàn tác bằng cách cấp credential mới.
+api-approval DELETE /api/v1/auth/all-api-keys/{id} # thu hồi API key
+api-approval DELETE /api/v1/auth/api-keys/{id} # thu hồi API key của chính mình
+api-approval DELETE /api/v1/kernel/shares/{id} # thu hồi chia sẻ bản ghi (hoàn tác bằng cách chia lại)
+api-approval DELETE /api/v1/auth/delegations/{id} # thu hồi uỷ quyền xuống khách con
+api-approval DELETE /api/v1/auth/invitations/{id} # thu hồi lời mời chưa nhận
+api-approval DELETE /api/v1/auth/me/oauth-grants/{id} # thu hồi client OAuth của chính mình
+api-approval DELETE /api/v1/auth/me/role-activations/{id} # kết thúc sớm lần nâng quyền của chính mình
+api-approval DELETE /api/v1/auth/me/sessions # đăng xuất các phiên của chính mình
+api-approval DELETE /api/v1/auth/me/sessions/{id} # đăng xuất một phiên của chính mình
+api-approval DELETE /api/v1/auth/oauth-grants/{id} # thu hồi client OAuth
+api-approval DELETE /api/v1/auth/scim/tokens/{id} # thu hồi token SCIM
+api-approval DELETE /api/v1/auth/support-access/{id} # thu hồi quyền vào hỗ trợ của nhân viên nền tảng
+api-approval DELETE /api/v1/auth/support-grants/{id} # thu hồi cho phép hỗ trợ
+api-approval DELETE /api/v1/auth/users/{id}/sessions # đăng xuất mọi phiên của một người (ứng phó sự cố)
+mcp-approval TOOL auth.revoke_api_key # thu hồi API key, như REST
+
+# Chỉ phiên đăng nhập gọi được (handler trả `auth.session_required` với API key và client OAuth): agent không tới.
+api-approval DELETE /api/v1/auth/me # xoá tài khoản: chỉ phiên đăng nhập, kèm mật khẩu
+api-approval DELETE /api/v1/auth/me/email # chỉ phiên đăng nhập
+api-approval DELETE /api/v1/auth/me/identities/{id} # chỉ phiên đăng nhập
+api-approval DELETE /api/v1/auth/me/passkeys/{id} # chỉ phiên đăng nhập
+api-approval POST /api/v1/auth/oidc-providers # chỉ phiên đăng nhập làm được (service gọi require_session)
+api-approval PATCH /api/v1/auth/oidc-providers/{id} # chỉ phiên đăng nhập làm được (service gọi require_session)
+api-approval POST /api/v1/auth/all-api-keys/{id}/approve # API key bị từ chối (`auth.api_key_cannot_approve_keys`): chỉ phiên đăng nhập
+api-approval POST /api/v1/auth/oauth/requests/{token}/approve # consent OAuth: chỉ phiên đăng nhập bằng mật khẩu (`auth.session_required`)
+api-approval POST /api/v1/kernel/approvals/{id}/approve # chính bước duyệt: chỉ người trong phiên đăng nhập, agent bị từ chối
+
+# Dữ liệu nhỏ của chính người gọi, tạo lại được.
+api-approval DELETE /api/v1/me/flags/{key} # cờ giao diện của mình
+api-approval DELETE /api/v1/me/pins/{id} # ghim của mình
+api-approval DELETE /api/v1/me/views/{id} # bộ lọc đã lưu của mình
+api-approval DELETE /api/v1/me/work/{key}/snooze # bỏ hoãn việc của mình
+api-approval DELETE /api/v1/notifications/me/device-tokens/{id} # thiết bị nhận push của mình
+api-approval DELETE /api/v1/notifications/me/push-subscriptions/{id} # đăng ký push của mình
+
+# Trạng thái quy trình, không mất dữ liệu (làm lại được) hay là hướng an toàn.
+api-approval POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel # dừng một lượt xuất dữ liệu, không mất dữ liệu; xin xuất lại được
+api-approval POST /api/v1/organizations/units/{id}/move # dời đơn vị, dời lại được
+api-approval POST /api/v1/auth/roles # tạo role mới: chưa ai có nó; gán role mới cần duyệt
+mcp-approval TOOL organizations.change_unit_status # đổi trạng thái đơn vị, đổi lại được
+api-approval DELETE /api/v1/files/upload-sessions/{id} # huỷ upload session chưa xong: chỉ bỏ phần tạm của lượt tải, không đụng file đã lưu; tải lại được
+mcp-approval TOOL files.cancel_upload_session # như DELETE /api/v1/files/upload-sessions/{id}
+
+# Module đang được phiên 3B/3C chuyển sang lớp kernel: gắn duyệt sau khi phiên đó merge (tránh xung đột).
+api-approval DELETE /api/v1/files/{id} # chỉ đưa file vào thùng rác: khôi phục được, không mất dữ liệu
+api-approval DELETE /api/v1/webhooks/{id} # chờ 3B/3C chuyển module webhooks
+api-approval POST /api/v1/auth/support-requests/{id}/cancel # người xin tự huỷ yêu cầu của chính mình, chỉ thu hẹp quyền
+api-approval DELETE /api/v1/auth/me/view-as-consent # người mua tự rút phép cho chính tài khoản mình, chỉ thu hẹp

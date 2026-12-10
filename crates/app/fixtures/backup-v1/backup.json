@@ -1,0 +1,513 @@
+{
+  "format": 1,
+  "autoxide": "0.0.1",
+  "created_at": "2026-12-10T00:21:15.942800Z",
+  "source": "sqlite",
+  "tables": [
+    {
+      "table": "kernel_secrets",
+      "rows": 1
+    },
+    {
+      "table": "kernel_placements",
+      "rows": 1
+    },
+    {
+      "table": "kernel_tenants",
+      "rows": 1
+    },
+    {
+      "table": "kernel_tenant_domains",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_moves",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_exports",
+      "rows": 0
+    },
+    {
+      "table": "kernel_migration_runs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_relocations",
+      "rows": 0
+    },
+    {
+      "table": "kernel_backups",
+      "rows": 0
+    },
+    {
+      "table": "kernel_dormant_seeds",
+      "rows": 0
+    },
+    {
+      "table": "kernel_plans",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_plans",
+      "rows": 0
+    },
+    {
+      "table": "kernel_usage",
+      "rows": 0
+    },
+    {
+      "table": "kernel_usage_holds",
+      "rows": 0
+    },
+    {
+      "table": "kernel_usage_records",
+      "rows": 0
+    },
+    {
+      "table": "kernel_user_flags",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_settings",
+      "rows": 0
+    },
+    {
+      "table": "kernel_org_units",
+      "rows": 0
+    },
+    {
+      "table": "kernel_org_closure",
+      "rows": 0
+    },
+    {
+      "table": "kernel_event_deliveries",
+      "rows": 0
+    },
+    {
+      "table": "kernel_job_runs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_saved_views",
+      "rows": 0
+    },
+    {
+      "table": "kernel_work_states",
+      "rows": 0
+    },
+    {
+      "table": "kernel_record_notes",
+      "rows": 0
+    },
+    {
+      "table": "kernel_approval_requests",
+      "rows": 0
+    },
+    {
+      "table": "kernel_dual_control_thresholds",
+      "rows": 0
+    },
+    {
+      "table": "kernel_connection_status",
+      "rows": 0
+    },
+    {
+      "table": "kernel_pins",
+      "rows": 0
+    },
+    {
+      "table": "kernel_request_log",
+      "rows": 0
+    },
+    {
+      "table": "kernel_search_docs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_search_filters",
+      "rows": 0
+    },
+    {
+      "table": "kernel_sandbox_messages",
+      "rows": 0
+    },
+    {
+      "table": "kernel_sandbox_links",
+      "rows": 0
+    },
+    {
+      "table": "kernel_shares",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_keys",
+      "rows": 0
+    },
+    {
+      "table": "kernel_data_keys",
+      "rows": 1
+    },
+    {
+      "table": "kernel_events",
+      "rows": 0
+    },
+    {
+      "table": "kernel_jobs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_throttle",
+      "rows": 0
+    },
+    {
+      "table": "mail_bounces",
+      "rows": 0
+    },
+    {
+      "table": "mail_events",
+      "rows": 0
+    },
+    {
+      "table": "mail_jobs",
+      "rows": 0
+    },
+    {
+      "table": "mail_throttle",
+      "rows": 0
+    },
+    {
+      "table": "files_file",
+      "rows": 0
+    },
+    {
+      "table": "files_upload_parts",
+      "rows": 0
+    },
+    {
+      "table": "files_upload_sessions",
+      "rows": 0
+    },
+    {
+      "table": "files_events",
+      "rows": 0
+    },
+    {
+      "table": "files_jobs",
+      "rows": 0
+    },
+    {
+      "table": "files_uploads",
+      "rows": 0
+    },
+    {
+      "table": "address_dataset",
+      "rows": 0
+    },
+    {
+      "table": "address_unit",
+      "rows": 0
+    },
+    {
+      "table": "address_events",
+      "rows": 0
+    },
+    {
+      "table": "organizations_group",
+      "rows": 0
+    },
+    {
+      "table": "organizations_group_member",
+      "rows": 0
+    },
+    {
+      "table": "organizations_profile",
+      "rows": 0
+    },
+    {
+      "table": "organizations_setting",
+      "rows": 0
+    },
+    {
+      "table": "organizations_unit",
+      "rows": 0
+    },
+    {
+      "table": "organizations_unit_type",
+      "rows": 0
+    },
+    {
+      "table": "organizations_events",
+      "rows": 0
+    },
+    {
+      "table": "auth_user",
+      "rows": 1
+    },
+    {
+      "table": "auth_refresh_token",
+      "rows": 0
+    },
+    {
+      "table": "auth_mfa_challenge",
+      "rows": 0
+    },
+    {
+      "table": "auth_totp",
+      "rows": 0
+    },
+    {
+      "table": "auth_recovery_code",
+      "rows": 0
+    },
+    {
+      "table": "auth_passkey",
+      "rows": 0
+    },
+    {
+      "table": "auth_passkey_ceremony",
+      "rows": 0
+    },
+    {
+      "table": "auth_identity",
+      "rows": 0
+    },
+    {
+      "table": "auth_invitation",
+      "rows": 0
+    },
+    {
+      "table": "auth_emergency_accounts",
+      "rows": 0
+    },
+    {
+      "table": "auth_view_as_consents",
+      "rows": 0
+    },
+    {
+      "table": "auth_view_as_sessions",
+      "rows": 0
+    },
+    {
+      "table": "auth_role",
+      "rows": 1
+    },
+    {
+      "table": "auth_role_permission",
+      "rows": 0
+    },
+    {
+      "table": "auth_user_role",
+      "rows": 1
+    },
+    {
+      "table": "auth_role_activation_rules",
+      "rows": 0
+    },
+    {
+      "table": "auth_role_activations",
+      "rows": 0
+    },
+    {
+      "table": "auth_api_key",
+      "rows": 0
+    },
+    {
+      "table": "auth_api_key_permission",
+      "rows": 0
+    },
+    {
+      "table": "auth_tenant_guardrails",
+      "rows": 0
+    },
+    {
+      "table": "auth_delegation",
+      "rows": 0
+    },
+    {
+      "table": "auth_support_grant",
+      "rows": 0
+    },
+    {
+      "table": "auth_support_policy",
+      "rows": 0
+    },
+    {
+      "table": "auth_support_requests",
+      "rows": 0
+    },
+    {
+      "table": "auth_oidc_provider",
+      "rows": 0
+    },
+    {
+      "table": "auth_oauth_clients",
+      "rows": 0
+    },
+    {
+      "table": "auth_oauth_grants",
+      "rows": 0
+    },
+    {
+      "table": "auth_oauth_tokens",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_tokens",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_users",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_groups",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_group_members",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_group_mappings",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_grants",
+      "rows": 0
+    },
+    {
+      "table": "auth_events",
+      "rows": 1
+    },
+    {
+      "table": "auth_jobs",
+      "rows": 0
+    },
+    {
+      "table": "auth_throttle",
+      "rows": 0
+    },
+    {
+      "table": "auth_tokens",
+      "rows": 0
+    },
+    {
+      "table": "auth_antispam_nonces",
+      "rows": 0
+    },
+    {
+      "table": "audit_chain",
+      "rows": 1
+    },
+    {
+      "table": "audit_entry",
+      "rows": 0
+    },
+    {
+      "table": "audit_jobs",
+      "rows": 0
+    },
+    {
+      "table": "idempotency_record",
+      "rows": 0
+    },
+    {
+      "table": "idempotency_jobs",
+      "rows": 0
+    },
+    {
+      "table": "webhooks_endpoint",
+      "rows": 0
+    },
+    {
+      "table": "webhooks_delivery",
+      "rows": 0
+    },
+    {
+      "table": "webhooks_attempt",
+      "rows": 0
+    },
+    {
+      "table": "webhooks_events",
+      "rows": 0
+    },
+    {
+      "table": "webhooks_jobs",
+      "rows": 0
+    },
+    {
+      "table": "webhooks_throttle",
+      "rows": 0
+    },
+    {
+      "table": "notifications_branding",
+      "rows": 0
+    },
+    {
+      "table": "notifications_delivery_settings",
+      "rows": 0
+    },
+    {
+      "table": "notifications_device_tokens",
+      "rows": 0
+    },
+    {
+      "table": "notifications_inbox",
+      "rows": 0
+    },
+    {
+      "table": "notifications_messages",
+      "rows": 0
+    },
+    {
+      "table": "notifications_preferences",
+      "rows": 0
+    },
+    {
+      "table": "notifications_push_subscriptions",
+      "rows": 0
+    },
+    {
+      "table": "notifications_template_drafts",
+      "rows": 0
+    },
+    {
+      "table": "notifications_template_live",
+      "rows": 0
+    },
+    {
+      "table": "notifications_template_versions",
+      "rows": 0
+    },
+    {
+      "table": "notifications_events",
+      "rows": 0
+    },
+    {
+      "table": "notifications_jobs",
+      "rows": 0
+    },
+    {
+      "table": "notifications_throttle",
+      "rows": 0
+    }
+  ],
+  "files": 1,
+  "file_bytes": 22,
+  "migrations": [
+    "kernel/m0001_create_kernel",
+    "mail/m0001_create_mail",
+    "files/m0001_create_files",
+    "address/m0001_create_address",
+    "organizations/m0001_create_organizations",
+    "auth/m0001_create_auth",
+    "audit/m0001_create_audit",
+    "audit/u0001_sign_chain_heads",
+    "idempotency/m0001_create_idempotency",
+    "webhooks/m0001_create_webhooks",
+    "notifications/m0001_create_notifications"
+  ],
+  "placement": null,
+  "placements": []
+}

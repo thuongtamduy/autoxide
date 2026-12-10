@@ -1,0 +1,22 @@
+{
+  "field:must be a mail address, like `ada@example.com`": "phải là địa chỉ email, ví dụ `ada@example.com`",
+  "field:must be a mailbox, like `Shop <no-reply@shop.example>` or `no-reply@shop.example`": "phải là một hộp thư, ví dụ `Shop <no-reply@shop.example>` hay `no-reply@shop.example`",
+  "mail.bounce_not_found": "Không có bản ghi thư bị dội `{id}`.",
+  "mail.smtp_unreachable": "Không dùng được máy chủ SMTP: {reason}.",
+  "text:A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true.": "Một thư bị từ chối hẳn vì địa chỉ người nhận (mã SMTP mở rộng 5.1.x hay 5.2.x); `to` là địa chỉ, `dedupe_key` là khoá của bên gửi, `enhanced` là mã mở rộng, `hard` cho biết chính địa chỉ không dùng được (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): chỉ ngừng gửi tới địa chỉ khi `hard` là true.",
+  "text:A suppressed mail address was taken off the suppression list; `bounce_id` is the record.": "Một địa chỉ email đang bị chặn vừa được gỡ khỏi danh sách chặn; `bounce_id` là bản ghi.",
+  "text:See which mail addresses of this tenant bounced, why, and which are suppressed.": "Xem địa chỉ email nào của khách này bị dội, vì sao, và địa chỉ nào đang bị chặn.",
+  "text:Take a mail address off this tenant's suppression list, or delete its bounce record.": "Gỡ một địa chỉ email khỏi danh sách chặn của khách này, hay xoá bản ghi thư bị dội của nó.",
+  "field:must be a two-letter ISO 3166-1 country code, like `VN`": "phải là mã nước hai chữ theo ISO 3166-1, như `VN`",
+  "text:A mail address is now suppressed for this tenant: it bounced too many times, its recipient reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`).": "Một địa chỉ email nay bị chặn ở khách này: bị dội quá nhiều lần, người nhận báo thư là spam, hay quản trị viên chặn tay (`reason`); `bounce_id` là bản ghi (`GET /api/v1/mail/bounces/{id}`).",
+  "text:Report what a mail provider said about this tenant's recipients (hard bounces, spam complaints); it suppresses addresses. For provider connectors.": "Báo điều nhà cung cấp mail cho biết về người nhận của khách này (dội cứng, khiếu nại spam); việc này chặn được địa chỉ. Dành cho bộ nối nhà cung cấp.",
+  "text:Send a fixed test mail to an address of your choice, to check that this tenant's mail is delivered.": "Gửi một thư thử nội dung cố định tới địa chỉ bạn chọn, để kiểm thư của khách này có tới nơi không.",
+  "mail.test_throttled": "Đã gửi quá nhiều thư thử; thử lại sau {seconds} giây.",
+  "mail.mail.test.subject": "Thư thử",
+  "mail.mail.test.text": "Đây là thư thử, gửi theo yêu cầu của quản trị viên để kiểm thư có tới nơi không. Nếu bạn nhận được, thư đang hoạt động. Nếu bạn không chờ thư này, cứ bỏ qua.",
+  "field:must be a whole number from 1 to 1000000": "phải là số nguyên từ 1 tới 1000000",
+  "field:must be later than `since`": "phải muộn hơn `since`",
+  "field:must be one of `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`": "phải là một trong `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`",
+  "mail.message_not_found": "Không có thư `{id}` trong nhật ký.",
+  "text:See the log of this tenant's outgoing mail: masked recipient, template, status and provider code of each mail (never its subject or body).": "Xem nhật ký thư gửi đi của khách này: người nhận đã che bớt, mẫu, trạng thái và mã nhà cung cấp của từng thư (không bao giờ có tiêu đề hay nội dung thư)."
+}

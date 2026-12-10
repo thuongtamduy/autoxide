@@ -1,0 +1,269 @@
+//! Job `privacy.remind` (mỗi giờ, một lần mỗi database): nhắc khi yêu cầu của chủ thể dữ liệu hay việc báo sự cố sắp
+//! tới hạn luật định, và khi đã quá hạn. Nhắc là một event (`privacy.request_deadline`, `privacy.breach_deadline`) ghi
+//! vào outbox của đúng khách: audit log, webhook, thông báo… nhận qua đường event chung.
+//!
+//! Mỗi dòng mang `remind_at` (lần nhắc kế tiếp, tính sẵn khi dòng đổi). Job quét `remind_at <= bây giờ` của mọi khách
+//! bằng index riêng, rồi xử lý từng dòng ở khách của nó: đọc lại và khoá dòng trong transaction ghi, ghi event, đặt
+//! `remind_at` kế tiếp — chạy lại hay hai máy cùng chạy cũng không nhắc hai lần cùng một mốc.
+
+use std::sync::Arc;
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
+use autoxide_kernel::tenancy::{CrossTenant, TenantId};
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
+use uuid::Uuid;
+
+use crate::entity::{Breach, Request};
+use crate::events::{self, Deadline};
+use crate::service::{PrivacyService, next_reminder, now};
+
+/// Loại job (cũng là tên lịch).
+pub(crate) const REMIND: &str = "privacy.remind";
+
+/// Job nhắc quét dòng tới hạn nhắc của mọi khách trên một database, rồi ghi event ở đúng khách của từng dòng.
+pub(crate) const REMIND_REASON: CrossTenant = CrossTenant::new(
+    "privacy.remind",
+    "The deadline reminder (one job per database) finds the data subject requests and breach notifications of every \
+     tenant that are near or past their legal deadline, then records the reminder in the tenant each belongs to.",
+);
+
+/// Số dòng mỗi loại mỗi lượt; còn thì lượt sau.
+const BATCH: u64 = 500;
+
+pub(crate) fn schedule() -> Schedule {
+    Schedule::new(REMIND, REMIND, std::time::Duration::from_secs(3600))
+}
+
+pub(crate) struct Reminders {
+    pub service: Arc<PrivacyService>,
+    pub tenants: TenantDirectory,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for Reminders {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let at = now();
+        let sweep = job.sweep_all_tenants(&REMIND_REASON)?;
+        let read = sweep.read();
+        let requests: Vec<(Uuid, autoxide_kernel::db::TenantKey)> = read
+            .find::<Request>()
+            .filter(Request::REMIND_AT.lte(Some(at)))
+            .order_asc(Request::REMIND_AT)
+            .limit(BATCH)
+            .select((Request::ID, Request::TENANT_ID))
+            .all()
+            .await?;
+        let breaches: Vec<(Uuid, autoxide_kernel::db::TenantKey)> = read
+            .find::<Breach>()
+            .filter(Breach::REMIND_AT.lte(Some(at)))
+            .order_asc(Breach::REMIND_AT)
+            .limit(BATCH)
+            .select((Breach::ID, Breach::TENANT_ID))
+            .all()
+            .await?;
+        // Mỗi dòng xử lý riêng: một dòng lỗi (khách đang dời, database tạm lỗi) chỉ ghi cảnh báo và để lượt sau, không
+        // chặn lời nhắc của mọi khách khác.
+        let (mut sent, mut failed) = (0, 0);
+        for (id, tenant) in requests {
+            match self.open(&sweep, tenant, id, Kind::Request).await {
+                Some(context) => match self.service.remind_request(&context, id, at).await {
+                    Ok(fired) => sent += usize::from(fired),
+                    Err(error) => {
+                        failed += 1;
+                        tracing::warn!(request_id = %id, %error, "privacy request reminder failed; retried next run");
+                    }
+                },
+                None => failed += 1,
+            }
+        }
+        for (id, tenant) in breaches {
+            match self.open(&sweep, tenant, id, Kind::Breach).await {
+                Some(context) => match self.service.remind_breach(&context, id, at).await {
+                    Ok(fired) => sent += usize::from(fired),
+                    Err(error) => {
+                        failed += 1;
+                        tracing::warn!(breach_id = %id, %error, "privacy breach reminder failed; retried next run");
+                    }
+                },
+                None => failed += 1,
+            }
+        }
+        if sent > 0 || failed > 0 {
+            tracing::info!(sent, failed, "privacy deadline reminders recorded");
+        }
+        Ok(())
+    }
+}
+
+/// Loại dòng được nhắc.
+#[derive(Clone, Copy)]
+enum Kind {
+    Request,
+    Breach,
+}
+
+impl Reminders {
+    /// Ngữ cảnh khách của dòng `id`. Khách không còn (đã xoá hẳn — sổ sự cố được giữ lại sau khi xoá khách): bỏ lịch
+    /// nhắc của dòng đó, không ghi event vào khách không còn. Lỗi khác: để lượt sau.
+    async fn open(
+        &self,
+        sweep: &autoxide_kernel::db::AllTenants<'_>,
+        tenant: autoxide_kernel::db::TenantKey,
+        id: Uuid,
+        kind: Kind,
+    ) -> Option<autoxide_kernel::tenancy::TenantContext> {
+        let opened = self
+            .tenants
+            .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &REMIND_REASON)
+            .await;
+        let error = match opened {
+            Ok(context) => return Some(context),
+            Err(error) => error,
+        };
+        if error.code() == "tenant_not_found" {
+            if let Err(error) = forget(sweep, id, kind).await {
+                tracing::warn!(%id, %error, "cannot stop reminders of a deleted tenant's row");
+            }
+        } else {
+            tracing::warn!(%id, %error, "cannot open the tenant of a privacy reminder; retried next run");
+        }
+        None
+    }
+}
+
+/// Bỏ lịch nhắc của một dòng (khách của nó không còn).
+async fn forget(
+    sweep: &autoxide_kernel::db::AllTenants<'_>,
+    id: Uuid,
+    kind: Kind,
+) -> Result<(), Error> {
+    let transaction = sweep.begin_write().await?;
+    match kind {
+        Kind::Request => {
+            transaction
+                .update::<Request>()
+                .set(Request::REMIND_AT, None::<Timestamp>)
+                .filter(Request::ID.eq(id))
+                .exec()
+                .await?;
+        }
+        Kind::Breach => {
+            transaction
+                .update::<Breach>()
+                .set(Breach::REMIND_AT, None::<Timestamp>)
+                .filter(Breach::ID.eq(id))
+                .exec()
+                .await?;
+        }
+    }
+    transaction.commit().await
+}
+
+impl PrivacyService {
+    /// Nhắc yêu cầu `id` nếu tới mốc; `true` khi đã ghi event.
+    pub(crate) async fn remind_request(
+        &self,
+        tenant: &autoxide_kernel::tenancy::TenantContext,
+        id: Uuid,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let request = transaction
+            .find::<Request>()
+            .filter(Request::ID.eq(id))
+            .filter(Request::REMIND_AT.lte(Some(at)))
+            .for_update()
+            .one()
+            .await?;
+        let Some(request) = request else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        let fired_at = request.remind_at;
+        let deadlines = crate::requests::pending(&request);
+        let lead =
+            Duration::from_hours(self.rules.at(request.received_at).reminders.request_hours_before);
+        let next = next_reminder(&deadlines, lead, at);
+        transaction
+            .update::<Request>()
+            .set(Request::REMIND_AT, next)
+            .filter(Request::ID.eq(id))
+            .exec()
+            .await?;
+        let fired = match deadline(id, &deadlines, lead, fired_at, at) {
+            Some(deadline) => {
+                let event = events::RequestDeadline(deadline);
+                let subject = events::request_subject(id);
+                self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+                true
+            }
+            None => false,
+        };
+        transaction.commit().await?;
+        Ok(fired)
+    }
+
+    /// Nhắc việc báo sự cố `id` nếu tới mốc; `true` khi đã ghi event.
+    pub(crate) async fn remind_breach(
+        &self,
+        tenant: &autoxide_kernel::tenancy::TenantContext,
+        id: Uuid,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let breach = transaction
+            .find::<Breach>()
+            .filter(Breach::ID.eq(id))
+            .filter(Breach::REMIND_AT.lte(Some(at)))
+            .for_update()
+            .one()
+            .await?;
+        let Some(breach) = breach else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        let fired_at = breach.remind_at;
+        let deadlines =
+            if breach.closed_at.is_some() { Vec::new() } else { crate::breaches::pending(&breach) };
+        let lead =
+            Duration::from_hours(self.rules.at(breach.detected_at).reminders.breach_hours_before);
+        let next = next_reminder(&deadlines, lead, at);
+        transaction
+            .update::<Breach>()
+            .set(Breach::REMIND_AT, next)
+            .filter(Breach::ID.eq(id))
+            .exec()
+            .await?;
+        let fired = match deadline(id, &deadlines, lead, fired_at, at) {
+            Some(deadline) => {
+                let event = events::BreachDeadline(deadline);
+                let subject = events::breach_subject(id);
+                self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+                true
+            }
+            None => false,
+        };
+        transaction.commit().await?;
+        Ok(fired)
+    }
+}
+
+/// Nội dung lời nhắc: hạn ứng với mốc vừa tới (`lead` trước hạn: sắp tới; đúng hạn: quá hạn); mốc không ứng với hạn
+/// nào (nhắc ngay khi ghi trễ) thì hạn gần nhất chưa xong. Không còn hạn nào thì không nhắc.
+fn deadline(
+    id: Uuid,
+    deadlines: &[Timestamp],
+    lead: Duration,
+    fired_at: Option<Timestamp>,
+    at: Timestamp,
+) -> Option<Deadline> {
+    let matched = fired_at.and_then(|point| {
+        deadlines.iter().copied().find(|due| *due == point || *due - lead == point)
+    });
+    let due_at = matched.or_else(|| deadlines.iter().min().copied())?;
+    Some(Deadline { id, due_at, overdue: due_at <= at })
+}

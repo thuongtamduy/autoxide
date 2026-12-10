@@ -1,0 +1,34 @@
+[package]
+name = "autoxide-notes"
+description = "Autoxide sample module: personal notes. A template that uses every part of the module contract; not registered in the binary by default."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Module mẫu: không bao giờ đăng crates.io (người viết module chép nó, không phụ thuộc nó).
+publish = false
+
+[dependencies]
+autoxide-kernel = { workspace = true, features = ["unstable"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+autoxide-testkit = { workspace = true, features = ["unstable"] }
+# MCP client thật cho test tool của module.
+serde_json.workspace = true
+tokio.workspace = true
+
+# Bộ đo hiệu năng của core: `cargo bench -p autoxide-notes`.
+[[bench]]
+name = "core"
+harness = false
+
+[lints]
+workspace = true

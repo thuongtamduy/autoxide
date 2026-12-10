@@ -1,0 +1,676 @@
+//! Nơi DUY NHẤT đăng ký module vào chương trình.
+//!
+//! Thêm một module = thêm một dòng vào [`all`] (và một dòng phụ thuộc trong
+//! `Cargo.toml` của crate này). Không chỗ nào khác trong core phải sửa.
+
+//!
+//! Module nào CHẠY ở một bản cài là việc của `AUTOXIDE_MODULES`: `settings.rs` đưa
+//! danh sách này qua `Modules::select`. Nửa sau file là các câu báo cho người cài về lựa chọn đó
+//! (log khởi động, `autoxide doctor`).
+
+use autoxide_host::module::DormantModule;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::module::Module;
+use autoxide_kernel::unstable::module::Modules;
+
+/// Mọi module của chương trình, theo thứ tự đăng ký.
+pub fn all() -> Vec<Box<dyn Module>> {
+    // Mỗi module một dòng. Module cần trait của module khác đăng ký SAU module đó.
+    vec![
+        // Gửi mail: các module gửi mail cần nó, nên đứng trước chúng.
+        Box::new(autoxide_mail::module()),
+        // Lưu file: các module lưu file cần nó, nên đứng trước chúng.
+        Box::new(autoxide_files::module()),
+        // Đơn vị hành chính dùng chung: `organizations` cần
+        // `dyn AdministrativeUnits` để kiểm địa chỉ của nút, nên đứng trước nó.
+        Box::new(autoxide_address::module()),
+        // Cây tổ chức của mỗi khách: `auth` cần `dyn OrgDirectory` để kiểm nút khi cấp
+        // membership, nên đứng trước `auth`; không cần gì của `auth`.
+        Box::new(autoxide_organizations::module()),
+        // Người dùng, mật khẩu, đăng nhập, role, permission: mọi module khác có thể cần.
+        Box::new(autoxide_auth::module()),
+        // Audit log: nhận event của mọi module; không module nào cần trait của nó.
+        Box::new(autoxide_audit::module()),
+        // Chỗ lưu idempotency key cho lớp HTTP của kernel.
+        Box::new(autoxide_idempotency::module()),
+        // Webhook: gửi event của mọi module ra ngoài; không module nào cần trait của nó.
+        Box::new(autoxide_webhooks::module()),
+        // Thông báo: email, SMS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer` và
+        // `dyn Users` / `dyn TenantAdmins` của `auth` (đều đứng trước); module sau khai loại thông báo và gửi
+        // qua `dyn Notifier`.
+        Box::new(autoxide_notifications::module()),
+        // Tuân thủ dữ liệu cá nhân: mục đích + đồng ý, yêu cầu của chủ thể dữ liệu, sổ sự cố lộ lọt. Không cần trait
+        // của module nào (xoá tài khoản nghe qua event `auth.user_deleted`); module sau hỏi đồng ý qua `dyn Consents`.
+        Box::new(autoxide_privacy::module()),
+    ]
+}
+
+/// Bộ module của cấu hình mẫu (`autoxide demo`, `compose.yml`, `compose.quickstart.yml`): mọi module chính thức.
+pub const SAMPLE_MODULES: &str = "official";
+
+/// Hai module nội bộ của kernel luôn chạy; không liệt kê cho người cài.
+const BUILT_IN: [&str; 2] = ["kernel", "antispam"];
+
+/// Một câu nói module nào đang chạy, module nào tắt — cho log khởi động và `autoxide doctor`.
+pub fn summary(modules: &Modules) -> String {
+    let enabled: Vec<&str> =
+        modules.names().into_iter().filter(|name| !BUILT_IN.contains(name)).collect();
+    let mut text = format!("{} modules run: {}.", enabled.len(), enabled.join(", "));
+    let inactive = modules.inactive();
+    if inactive.is_empty() {
+        text.push_str(" No module is turned off.");
+    } else {
+        let listed: Vec<String> = inactive
+            .iter()
+            .map(|module| format!("{} ({})", module.name, module.stability))
+            .collect();
+        text.push_str(&format!(" Turned off: {}.", listed.join(", ")));
+    }
+    for (module, needed_by) in modules.implied() {
+        text.push_str(&format!(" `{module}` runs because `{needed_by}` depends on it."));
+    }
+    text
+}
+
+/// Module đang tắt mà `database` còn DỮ LIỆU của nó (bảng có dòng), cùng các placement không kết nối được (chưa xem
+/// được). Bảng trống không tính: bản cài trước 0.18 tạo bảng cho mọi module, kể cả module chưa ai dùng.
+async fn dormant_and_unreachable(
+    modules: &Modules,
+    database: &Database,
+) -> Result<(Vec<DormantModule>, Vec<String>), String> {
+    // Đã khởi động thì xem cả database của từng placement (khách có database riêng); chưa thì chỉ
+    // có database điều khiển để xem.
+    let (dormant, unreachable) = if modules.tenancy().is_some() {
+        modules.dormant_everywhere().await.map_err(|error| format!("database: {error}"))?
+    } else {
+        (modules.dormant(database).await.map_err(|error| format!("database: {error}"))?, Vec::new())
+    };
+    let dormant =
+        dormant.into_iter().filter(|module| !module.tables_with_data.is_empty()).collect();
+    Ok((dormant, unreachable))
+}
+
+/// Như [`dormant_and_unreachable`], placement không kết nối được chỉ ghi cảnh báo (cho `doctor`).
+pub async fn dormant_with_data(
+    modules: &Modules,
+    database: &Database,
+) -> Result<Vec<DormantModule>, String> {
+    let (dormant, unreachable) = dormant_and_unreachable(modules, database).await?;
+    if !unreachable.is_empty() {
+        tracing::warn!(
+            placements = %unreachable.join(", "),
+            "cannot reach these placements to check for data of modules that are turned off"
+        );
+    }
+    Ok(dormant)
+}
+
+/// Người cài đã tắt module `name` CÓ CHỦ Ý: nêu `-name` trong `AUTOXIDE_MODULES`.
+/// Không nêu (kể cả khi tự viết `official` hay `core`) thì module có thể vừa bị tắt vì đổi hạng lúc nâng cấp.
+fn turned_off_on_purpose(modules: &Modules, name: &str) -> bool {
+    modules.selection_text().is_some_and(|text| {
+        text.split(',')
+            .filter_map(|entry| entry.trim().strip_prefix('-'))
+            .any(|off| off.trim() == name)
+    })
+}
+
+/// Chia module tắt mà còn dữ liệu thành `(tắt có chủ ý, tắt không ai nói)`.
+pub fn split_dormant(
+    modules: &Modules,
+    dormant: Vec<DormantModule>,
+) -> (Vec<DormantModule>, Vec<DormantModule>) {
+    dormant.into_iter().partition(|module| turned_off_on_purpose(modules, module.name))
+}
+
+/// Liệt kê module và số bảng có dòng, cho câu báo.
+fn listed(dormant: &[DormantModule]) -> String {
+    dormant
+        .iter()
+        .map(|module| {
+            let mut text =
+                format!("{} ({} table(s) with rows", module.name, module.tables_with_data.len());
+            if !module.placements.is_empty() {
+                text.push_str(&format!("; also in placement {}", module.placements.join(", ")));
+            }
+            text.push(')');
+            text
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Câu nói module nào tắt (có chủ ý) mà còn dữ liệu, và dòng cấu hình bật lại chúng.
+pub fn dormant_notice(modules: &Modules, dormant: &[DormantModule]) -> (String, String) {
+    let names: Vec<&str> = dormant.iter().map(|module| module.name).collect();
+    let message = format!(
+        "The database holds data of modules that are turned off: {}. Their endpoints, MCP tools, \
+         jobs and events do not run; the data is kept untouched.",
+        listed(dormant)
+    );
+    let hint = format!(
+        "To keep using them, set `{}` and restart (experimental modules are not on by default; \
+         see docs/MODULES.md).",
+        modules.setting_enabling(&names)
+    );
+    (message, hint)
+}
+
+/// Câu LỖI cho module còn dữ liệu mà không được chọn và cũng không bị tắt có chủ ý (`-tên`): thường vì bản mới đổi
+/// hạng module sang thử nghiệm (không bật mặc định). Gợi ý có đúng dòng `AUTOXIDE_MODULES=…` bật lại, rồi dòng tắt
+/// hẳn. Câu chính không chứa `AUTOXIDE_MODULES=`, để dòng đầu tiên người đọc (và script) gặp là dòng bật lại.
+pub fn silent_dormant_error(modules: &Modules, dormant: &[DormantModule]) -> (String, String) {
+    let names: Vec<&str> = dormant.iter().map(|module| module.name).collect();
+    let message = format!(
+        "The database holds data of modules that are not selected in AUTOXIDE_MODULES: {}. \
+         Autoxide does not turn off a module that holds data unless you say so (an upgrade may \
+         have made it experimental, and experimental modules are not on by default). Nothing was \
+         changed; the data is untouched.",
+        listed(dormant)
+    );
+    let hint = format!(
+        "To keep using them, set `{}` and restart. To turn them off on purpose (the data stays), \
+         set `{}` instead. See docs/MODULES.md.",
+        modules.setting_enabling(&names),
+        setting_disabling(modules.selection_text(), &names)
+    );
+    (message, hint)
+}
+
+/// Dòng cấu hình nêu rõ `-tên` cho mỗi module trong `names`, giữ nguyên phần người cài đã viết.
+fn setting_disabling(configured: Option<&str>, names: &[&str]) -> String {
+    let mut entries: Vec<String> = configured
+        .unwrap_or("official")
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty() && !names.contains(entry))
+        .map(str::to_owned)
+        .collect();
+    for name in names {
+        let off = format!("-{name}");
+        if !entries.contains(&off) {
+            entries.push(off);
+        }
+    }
+    format!("{}={}", autoxide_host::module::MODULES.name, entries.join(","))
+}
+
+/// Kiểm lúc `serve` khởi động và ghi log: module nào chạy, module nào tắt. Module tắt mà database còn dữ liệu của
+/// nó: người cài nêu `-tên` thì chỉ ghi log; không nêu thì là LỖI, không khởi động — không bao giờ lặng lẽ tắt một
+/// tính năng đang có dữ liệu. Không xem được (lỗi đọc, placement không kết nối) cũng là
+/// lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu `-tên` cho mọi module không chọn thì không cần xem gì;
+/// hay nêu tên placement không kết nối được trong `unchecked_placements` (`AUTOXIDE_UNCHECKED_PLACEMENTS`) thì bỏ qua đúng
+/// placement đó (vẫn xem nếu kết nối được), ghi cảnh báo.
+pub async fn check_at_start(
+    modules: &Modules,
+    database: &Database,
+    unchecked_placements: &[String],
+) -> Result<(), String> {
+    tracing::info!(summary = %summary(modules), "modules");
+    let unchecked: Vec<&str> = modules
+        .inactive()
+        .iter()
+        .map(|module| module.name)
+        .filter(|name| !turned_off_on_purpose(modules, name))
+        .collect();
+    if unchecked.is_empty() {
+        return Ok(());
+    }
+    let way_out = || {
+        format!(
+            "or turn the modules that are not selected off on purpose: `{}`",
+            setting_disabling(modules.selection_text(), &unchecked)
+        )
+    };
+    let (dormant, unreachable) = dormant_and_unreachable(modules, database).await.map_err(|error| {
+        format!(
+            "modules: cannot check whether the database holds data of modules that are not selected \
+             ({error}). Fix the database, {}.",
+            way_out()
+        )
+    })?;
+    let (skipped, blocking): (Vec<String>, Vec<String>) =
+        unreachable.into_iter().partition(|name| unchecked_placements.contains(name));
+    if !blocking.is_empty() {
+        return Err(format!(
+            "modules: cannot reach placement(s) {} to check whether they hold data of modules that \
+             are not selected. Make them reachable, start without checking them with `{}={}` \
+             (their tenants may then miss the features of modules turned off by mistake; run \
+             `autoxide doctor` once they are back), {}.",
+            blocking.join(", "),
+            crate::startup::UNCHECKED_PLACEMENTS.name,
+            skipped.iter().chain(&blocking).cloned().collect::<Vec<_>>().join(","),
+            way_out()
+        ));
+    }
+    if !skipped.is_empty() {
+        tracing::warn!(
+            placements = %skipped.join(", "),
+            modules = %unchecked.join(", "),
+            "starting without checking these unreachable placements for data of modules that are not \
+             selected (AUTOXIDE_UNCHECKED_PLACEMENTS); run `autoxide doctor` once they are back"
+        );
+    }
+    let (on_purpose, silent) = split_dormant(modules, dormant);
+    if !on_purpose.is_empty() {
+        let (message, hint) = dormant_notice(modules, &on_purpose);
+        tracing::info!(hint, "{message}");
+    }
+    if silent.is_empty() {
+        return Ok(());
+    }
+    let (message, hint) = silent_dormant_error(modules, &silent);
+    Err(format!("modules: {message} {hint}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::database::Database;
+    use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::config::ConfigSource;
+    use autoxide_testkit::{
+        TestDatabase, schema_ownership_violations, schema_snapshot, schema_tenancy_violations,
+    };
+
+    /// Mô tả do module khai (cài đặt theo khách, cài đặt theo nút, permission) hiện nguyên văn ở
+    /// API: không được có chuỗi dấu cách liền nhau giữa câu — dấu vết của chuỗi xuống dòng mà thiếu
+    /// `\` trong mã nguồn.
+    #[test]
+    fn mo_ta_cua_module_khong_co_dau_cach_thua() {
+        let mut bad = Vec::new();
+        for module in super::all() {
+            let manifest = module.manifest();
+            let texts = manifest
+                .declared_tenant_settings()
+                .iter()
+                .map(|setting| (setting.name().to_owned(), setting.description()))
+                .chain(
+                    manifest
+                        .declared_org_settings()
+                        .iter()
+                        .map(|setting| (setting.key().to_owned(), setting.description())),
+                )
+                .chain(
+                    manifest
+                        .declared_permissions()
+                        .iter()
+                        .map(|permission| (permission.name().to_owned(), permission.description())),
+                )
+                .collect::<Vec<_>>();
+            for (name, text) in texts {
+                if text.contains("  ") || text.contains('\n') {
+                    bad.push(format!("{}: {name}", module.manifest().name()));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "descriptions with repeated spaces: {bad:?}");
+    }
+
+    /// Số thứ tự migration (`m0038_…`) là danh sách viết tay: hai nhánh song song dễ chọn trùng số. Tên trùng đã bị
+    /// `Migrator::new` chặn; ở đây chặn thêm trùng SỐ khác tên và số đứng sai thứ tự trong cùng một module (số cách
+    /// quãng thì được: nhánh đã bỏ số đó). Thông báo nói rõ số nào, ở module nào.
+    #[test]
+    fn so_thu_tu_migration_khong_trung_va_tang_dan() {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", "sqlite://data/autoxide.sqlite")]);
+        let settings = crate::settings::read(&source).unwrap();
+        let names = settings.modules.migrator().unwrap().names();
+        let problems = migration_number_problems(&names);
+        assert!(
+            problems.is_empty(),
+            "migration numbers must be unique and increasing within a module (rename the newer migration to the \
+             next free number — a migration already committed is never renamed):\n{}",
+            problems.join("\n")
+        );
+    }
+
+    /// `names`: `<module>/<name>` theo thứ tự chạy. Chỉ xét tên dạng `m` + bốn chữ số + `_…` (migration schema).
+    fn migration_number_problems(names: &[String]) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut last: Option<(&str, u32, &str)> = None;
+        for full in names {
+            let Some((module, name)) = full.split_once('/') else { continue };
+            let number = name
+                .strip_prefix('m')
+                .and_then(|rest| rest.get(..4))
+                .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
+                .and_then(|digits| digits.parse::<u32>().ok());
+            let Some(number) = number else { continue };
+            if let Some((last_module, last_number, last_name)) = last
+                && last_module == module
+            {
+                if number == last_number {
+                    problems.push(format!(
+                        "module `{module}`: number m{number:04} is used by both `{last_name}` and `{name}`"
+                    ));
+                } else if number < last_number {
+                    problems.push(format!(
+                        "module `{module}`: `{name}` (m{number:04}) is declared after `{last_name}` (m{last_number:04})"
+                    ));
+                }
+            }
+            last = Some((module, number, name));
+        }
+        problems
+    }
+
+    #[test]
+    fn bat_so_migration_trung_va_sai_thu_tu() {
+        let names: Vec<String> = [
+            "kernel/m0001_a",
+            "kernel/m0002_b",
+            "kernel/m0002_c",
+            "kernel/m0001_d",
+            "kernel/m0009_gap",
+            "notes/m0001_x",
+            "notes/u0001_upgrade",
+            "notes/m0002_y",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let problems = migration_number_problems(&names);
+        assert_eq!(problems.len(), 2, "{problems:#?}");
+        assert!(problems[0].contains("m0002") && problems[0].contains("`m0002_b` and `m0002_c`"));
+        assert!(problems[1].contains("`m0001_d`") && problems[1].contains("after `m0002_c`"));
+    }
+
+    /// Chạy mọi migration của chương trình trên một database trống rồi hỏi chính
+    /// database: mỗi bảng có thuộc đúng một module không, có foreign key nào xuyên
+    /// module không, bảng cấp khách hàng có `tenant_id` đúng luật không. Gate chạy bài này
+    /// trên cả SQLite và Postgres.
+    #[tokio::test]
+    async fn moi_bang_thuoc_mot_module_va_khong_foreign_key_xuyen_module() {
+        TestDatabase::run(async |database| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+            let settings = crate::settings::read(&source).unwrap();
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            let names = settings.modules.names();
+            let migrator = settings.modules.migrator().unwrap();
+
+            migrator.up(&db).await.unwrap();
+
+            let violations = schema_ownership_violations(&db, &names).await.unwrap();
+            assert_eq!(violations, Vec::<String>::new());
+            // Bảng cấp khách hàng có `tenant_id`, khoá và index bắt đầu bằng nó.
+            let snapshot = schema_snapshot(&db).await.unwrap();
+            let control_plane = settings.modules.control_plane_tables();
+            let violations = schema_tenancy_violations(&snapshot, &control_plane);
+            assert_eq!(violations, Vec::<String>::new());
+
+            // Migration nào cũng phải gỡ được: xuống hết rồi lên lại.
+            for name in names.iter().rev() {
+                migrator.down(&db, name, u32::MAX).await.unwrap();
+            }
+            migrator.up(&db).await.unwrap();
+            assert!(migrator.pending(&db).await.unwrap().is_empty());
+            db.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Module có bảng mang cột đơn vị (`org_id`, `seller_org_id`…: dữ liệu theo đơn vị) phải nói rõ từng event của
+    /// nó về một đơn vị (`about_unit`: payload nêu `org_id`, kernel từ chối ghi khi thiếu) hay về cả khách
+    /// (`about_tenant`). Quên thì luật tự động hoá của nút con im lặng không chạy với event đó. Bật mọi module
+    /// (`AUTOXIDE_MODULES=all`), kể cả module thử nghiệm.
+    #[tokio::test]
+    async fn event_cua_module_co_du_lieu_theo_don_vi_deu_duoc_phan_loai() {
+        TestDatabase::run(async |database| {
+            let source = ConfigSource::from_pairs([
+                ("DATABASE_URL", database.url()),
+                ("AUTOXIDE_MODULES", "all"),
+            ]);
+            let settings = crate::settings::read(&source).unwrap();
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            let names = settings.modules.names();
+            for module in super::all() {
+                assert!(
+                    names.contains(&module.manifest().name()),
+                    "{} is enabled",
+                    module.manifest().name()
+                );
+            }
+            settings.modules.migrator().unwrap().up(&db).await.unwrap();
+            let snapshot = schema_snapshot(&db).await.unwrap();
+            assert_eq!(unclassified_events(&snapshot, &names), Vec::<String>::new());
+            db.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Event chưa khai `about_unit` / `about_tenant` của các module có ít nhất một bảng mang cột đơn vị.
+    fn unclassified_events(
+        snapshot: &autoxide_testkit::SchemaSnapshot,
+        names: &[&'static str],
+    ) -> Vec<String> {
+        // Bảng `x_…` thuộc module `x`; tên dài nhất khớp thắng (vd `einvoice_sepay` trước `einvoice`).
+        let owner = |table: &str| {
+            names
+                .iter()
+                .filter(|name| table.starts_with(&format!("{name}_")))
+                .max_by_key(|name| name.len())
+                .copied()
+        };
+        let with_units: std::collections::BTreeSet<&str> = snapshot
+            .tables
+            .iter()
+            .filter(|table| table.columns.iter().any(|column| column.name.ends_with("org_id")))
+            .filter_map(|table| owner(&table.name))
+            .collect();
+        let mut missing = Vec::new();
+        for module in super::all() {
+            let manifest = module.manifest();
+            if !with_units.contains(manifest.name()) {
+                continue;
+            }
+            for event in manifest.declared_events() {
+                if event.scope().is_none() {
+                    missing.push(format!(
+                        "{}: declare `about_unit()` or `about_tenant()`",
+                        event.name()
+                    ));
+                }
+            }
+        }
+        missing
+    }
+
+    /// Xuyên module: `auth` ghi event cùng transaction, bộ phát giao, `audit` ghi
+    /// đúng một dòng — trên database gate đang chọn.
+    #[tokio::test]
+    async fn thay_doi_cua_auth_vao_audit_log() {
+        use autoxide_auth::api::{Accounts, NewAccount};
+        use sea_orm::ConnectionTrait;
+
+        TestDatabase::run(async |database| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+            let mut settings = crate::settings::read(&source).unwrap();
+            autoxide_testkit::prepare_from_template(
+                &settings.config.database,
+                &settings.modules.migrator().unwrap(),
+            )
+            .await;
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            settings.modules.migrator().unwrap().up(&db).await.unwrap();
+            settings.modules.start(&db).unwrap();
+            let accounts = settings.modules.api::<dyn Accounts>().unwrap();
+            let dispatcher = settings.modules.dispatcher().unwrap();
+
+            let account =
+                NewAccount::new("ada@example.com".to_owned(), "Ada".to_owned()).admin(true);
+            let ada =
+                accounts.create(&TenantContext::default_on(db.clone()), account).await.unwrap();
+            assert_eq!(dispatcher.run_once().await.unwrap(), 1);
+            assert_eq!(dispatcher.run_once().await.unwrap(), 0);
+
+            let backend = db.read().get_database_backend();
+            let sql = "SELECT action, subject, actor_user_id, after FROM audit_entry";
+            let rows = db
+                .read()
+                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            let action: String = rows[0].try_get("", "action").unwrap();
+            let subject: Option<String> = rows[0].try_get("", "subject").unwrap();
+            let actor: Option<uuid::Uuid> = rows[0].try_get("", "actor_user_id").unwrap();
+            let after: Option<String> = rows[0].try_get("", "after").unwrap();
+            assert_eq!(action, "auth.user_created");
+            assert_eq!(subject, Some(format!("auth.user:{}", ada.id)));
+            assert_eq!(actor, None, "created from the command line, by the system");
+            assert!(after.unwrap().contains(r#""admin":true"#));
+            db.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Lịch định kỳ của `auth` được worker đưa vào hàng đợi và chạy — đúng một lần dù
+    /// hai worker cùng chạy.
+    #[tokio::test]
+    async fn worker_chay_lich_dinh_ky_cua_module() {
+        TestDatabase::run(async |database| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+            let mut settings = crate::settings::read(&source).unwrap();
+            autoxide_testkit::prepare_from_template(
+                &settings.config.database,
+                &settings.modules.migrator().unwrap(),
+            )
+            .await;
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            settings.modules.migrator().unwrap().up(&db).await.unwrap();
+            settings.modules.start(&db).unwrap();
+            // Số lịch đếm từ chính các module đã đăng ký (không viết tay: hai PR cùng thêm lịch sẽ
+            // cùng sửa một con số và git gộp im lặng sai). Mỗi worker nhận tối đa `concurrency` job
+            // của một module mỗi lượt: lấy bằng số lịch của module nhiều lịch nhất để một lượt đủ chỗ.
+            let counts = settings.modules.schedule_counts();
+            let total: usize = counts.iter().map(|(_, count)| count).sum();
+            let most = counts.iter().map(|(_, count)| *count).max().unwrap_or(1);
+            assert!(total > 0, "{counts:?}");
+            let concurrency = u64::try_from(most).unwrap();
+            let first = settings.modules.worker(concurrency).unwrap();
+            let second = settings.modules.worker(concurrency).unwrap();
+
+            let (a, b) = tokio::join!(first.run_once(), second.run_once());
+
+            // Mỗi lịch của mọi module tới hạn ở lượt đầu: hai worker cùng chạy mà mỗi lịch đúng một
+            // job.
+            assert_eq!(a.unwrap() + b.unwrap(), total, "{counts:?}");
+            let done =
+                first.list("auth", autoxide_kernel::job::JobStatus::Completed, 10).await.unwrap();
+            // `auth` có nhiều lịch (dọn, hết hạn kích hoạt role…): mỗi lịch đúng một job đã xong.
+            let auth = counts
+                .iter()
+                .find(|(module, _)| *module == "auth")
+                .map(|(_, count)| *count)
+                .unwrap();
+            assert_eq!(done.len(), auth, "{done:?}");
+            assert!(done.iter().any(|job| job.kind == "auth.cleanup"), "{done:?}");
+            db.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Đầu-cuối: chương trình thật, database thật (gate chạy cả hai), client MCP (đặc tả 2026-07-28).
+    /// Quản trị viên đăng nhập, gọi tool ghi qua MCP; thay đổi vào audit log, ghi đúng
+    /// người làm.
+    #[tokio::test]
+    async fn client_mcp_goi_tool_ghi_va_vao_audit_log() {
+        use autoxide_auth::api::{Accounts, NewAccount};
+        use autoxide_testkit::mcp::{CallToolRequestParams, McpClient};
+        use sea_orm::ConnectionTrait;
+        use serde_json::json;
+        use tower::ServiceExt as _;
+
+        TestDatabase::run(async |database| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+            let settings = crate::settings::read(&source).unwrap();
+            autoxide_testkit::prepare_from_template(
+                &settings.config.database,
+                &settings.modules.migrator().unwrap(),
+            )
+            .await;
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            settings.modules.migrator().unwrap().up(&db).await.unwrap();
+            db.close().await.unwrap();
+            let runtime =
+                crate::runtime::start(settings, crate::runtime::Migrations::RequireApplied)
+                    .await
+                    .unwrap();
+            let accounts = runtime.modules.api::<dyn Accounts>().unwrap();
+            let password = "correct horse battery staple";
+            let account = |email: &str, admin: bool| {
+                NewAccount::new(email.to_owned(), "Someone".to_owned())
+                    .password(Some(password.to_owned()))
+                    .admin(admin)
+            };
+            let root = accounts
+                .create(
+                    &TenantContext::default_on(runtime.database.clone()),
+                    account("root@example.com", true),
+                )
+                .await
+                .unwrap();
+            let bob = accounts
+                .create(
+                    &TenantContext::default_on(runtime.database.clone()),
+                    account("bob@example.com", false),
+                )
+                .await
+                .unwrap();
+            runtime.dispatcher.run_once().await.unwrap();
+
+            // Đăng nhập qua REST để lấy access token.
+            let login = json!({"email": "root@example.com", "password": password});
+            let request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/login")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(login.to_string()))
+                .unwrap();
+            let response = runtime.api.router.clone().into_axum().oneshot(request).await.unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let token = body["data"]["access_token"].as_str().unwrap().to_owned();
+
+            // Client MCP của testkit gửi thẳng vào router của chương trình (đủ mọi lớp HTTP: xác thực,
+            // Problem, nhật ký…), không cần mở cổng TCP.
+            let client = McpClient::new(runtime.api.router.clone(), "/mcp", Some(&token));
+
+            let tools = client.list_all_tools().await.unwrap();
+            let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+            for expected in ["auth.whoami", "auth.list_permissions", "auth.update_user"] {
+                assert!(names.contains(&expected), "{names:?}");
+            }
+            let whoami = client.call_tool(CallToolRequestParams::new("auth.whoami")).await;
+            let whoami = whoami.unwrap().structured_content.unwrap();
+            assert_eq!(whoami["data"]["email"], "root@example.com");
+            assert_eq!(whoami["data"]["all_permissions"], true);
+
+            let arguments = json!({"id": bob.id, "name": "Robert"});
+            let call = CallToolRequestParams::new("auth.update_user")
+                .with_arguments(arguments.as_object().unwrap().clone());
+            let updated = client.call_tool(call).await.unwrap();
+            assert_eq!(updated.is_error, Some(false), "{updated:?}");
+            assert_eq!(updated.structured_content.unwrap()["data"]["name"], "Robert");
+            client.cancel().await.unwrap();
+
+            assert!(runtime.dispatcher.run_once().await.unwrap() >= 1);
+            let backend = runtime.database.read().get_database_backend();
+            let sql = "SELECT actor_user_id FROM audit_entry WHERE action = 'auth.user_updated'";
+            let rows = runtime
+                .database
+                .read()
+                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            let actor: Option<uuid::Uuid> = rows[0].try_get("", "actor_user_id").unwrap();
+            assert_eq!(actor, Some(root.id));
+            runtime.database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+}

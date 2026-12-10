@@ -1,0 +1,168 @@
+//! Role `admin` dựng sẵn: gán, đếm quản trị viên còn hoạt động, chặn bỏ quản trị viên cuối cùng.
+
+use super::*;
+
+/// Gán role `admin` (role có mọi permission) cho người dùng `user_id`, trong
+/// transaction của bên gọi.
+pub(crate) async fn grant_admin(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    let admin = transaction
+        .find::<RoleRow>()
+        .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+        .one()
+        .await?
+        .ok_or_else(|| {
+            Error::internal(
+                "the built-in `admin` role of this tenant is missing; run the migrations, or \
+                 provision the tenant again",
+            )
+        })?;
+    let root = root_of(tenant.id()).as_uuid();
+    let conditions = crate::role::conditions::unit_conditions(transaction, user_id, root).await?;
+    transaction
+        .insert(UserRoleRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            user_id,
+            role_id: admin.id,
+            org_id: Some(root),
+            created_at: now(),
+            conditions,
+            eligible: false,
+        })
+        .exec()
+        .await?;
+    Ok(())
+}
+
+/// Người dùng CÒN HOẠT ĐỘNG giữ một role mang mọi permission và không giữ role nào có permission cấm
+/// (người giữ role cấm không còn đủ mọi permission nên không tính là quản trị viên).
+fn active_admins<'h, H: Handle<Access = InTenant>>(
+    handle: &'h H,
+) -> autoxide_kernel::db::Find<'h, H, UserRoleRow> {
+    let full = handle.sub(RoleRow::ID).filter(RoleRow::ALL_PERMISSIONS.eq(true));
+    let active = handle.sub(UserRow::ID).filter(UserRow::DISABLED_AT.is_null());
+    let denying = handle
+        .sub(RolePermissionRow::ROLE_ID)
+        .filter(RolePermissionRow::EFFECT.eq(DENY.to_owned()));
+    let holders_of_denies =
+        handle.sub(UserRoleRow::USER_ID).filter(UserRoleRow::ROLE_ID.in_sub(denying));
+    handle
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::ROLE_ID.in_sub(full))
+        // Admin chỉ đủ điều kiện không tính: có thể không ai còn quyền để duyệt lần kích hoạt.
+        .filter(UserRoleRow::ELIGIBLE.eq(false))
+        .filter(UserRoleRow::USER_ID.in_sub(active))
+        .filter(!UserRoleRow::USER_ID.in_sub(holders_of_denies))
+}
+
+/// Số người dùng CÒN HOẠT ĐỘNG (chưa bị khoá) đang có một role mang mọi permission và không giữ
+/// role nào có permission cấm.
+pub(crate) async fn count_active_admins(transaction: &TenantTx) -> Result<u64, Error> {
+    lock_admin_roles(transaction).await?;
+    count_active_admins_unlocked(transaction).await
+}
+
+/// Khoá các role toàn quyền tới hết `transaction` (câu `UPDATE` không đổi gì vẫn giữ khoá dòng): mọi thay đổi có thể
+/// làm mất admin, và mọi lần sửa / xoá role, nối đuôi nhau. Thiếu khoá này, trên Postgres hai admin cuối cùng xoá nhau
+/// cùng lúc thì mỗi bên vẫn đếm thấy người kia còn và cả hai cùng thành công. SQLite chỉ có một bên ghi nên vốn đã nối
+/// đuôi.
+///
+/// Thứ tự khoá chung của module (tránh deadlock trên Postgres): nhóm SCIM → dòng người dùng → role toàn quyền (hàm
+/// này) → dòng role cụ thể → membership, permission của role → lần kích hoạt role. Token một lần của một người (link
+/// đăng nhập, xác minh email, đặt lại mật khẩu) khoá SAU dòng người dùng đó: bên tiêu token khoá người dùng trước
+/// (xem token bằng `peek`, không khoá, để biết là ai). Việc nào cần nhiều thứ thì khoá theo đúng thứ tự đó; không khoá
+/// ngược.
+pub(crate) async fn lock_admin_roles(transaction: &TenantTx) -> Result<(), Error> {
+    transaction
+        .update::<RoleRow>()
+        .set_expr(RoleRow::ALL_PERMISSIONS, RoleRow::ALL_PERMISSIONS.expr())
+        .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+        .exec()
+        .await?;
+    Ok(())
+}
+
+/// Như [`count_active_admins`] nhưng không khoá: chỉ đọc, dùng được trên kết nối đọc (vd lệnh
+/// `autoxide doctor`). Không dùng để quyết một thay đổi về quyền — đếm này có thể cũ ngay sau đó.
+pub(crate) async fn count_active_admins_unlocked<H: Handle<Access = InTenant>>(
+    handle: &H,
+) -> Result<u64, Error> {
+    Ok(u64::try_from(active_admins(handle).count().await?).unwrap_or(0))
+}
+
+/// ID của người dùng còn hoạt động có role mang mọi permission, theo thứ tự ID (chỉ đọc).
+pub(crate) async fn active_admin_ids<H: Handle<Access = InTenant>>(
+    handle: &H,
+) -> Result<Vec<Uuid>, Error> {
+    let rows = active_admins(handle).all().await?;
+    let mut ids: Vec<Uuid> = rows.into_iter().map(|row| row.user_id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+/// Lỗi khi một thay đổi sẽ để hệ thống không còn admin nào hoạt động.
+pub(crate) fn last_admin() -> Error {
+    Error::conflict(
+        "auth.last_admin",
+        "This change would leave no active user with the `admin` role, and nobody could manage \
+         the system any more. Give the `admin` role to another user first.",
+    )
+}
+
+/// Gieo role `admin` (mọi permission) cho khách mới (`contribute::<dyn TenantSeed>`). Chạy lại
+/// được: khách đã có role toàn quyền thì thôi; hai lần gieo cùng lúc thì index unique
+/// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
+pub(crate) struct AdminRoleSeed;
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
+    async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<RoleRow>()
+            .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+            .exists()
+            .await?;
+        if existing {
+            transaction.rollback().await?;
+            return Ok(());
+        }
+        let now = now();
+        let row = RoleRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            name: "admin".to_owned(),
+            description: ADMIN_DESCRIPTION.to_owned(),
+            all_permissions: true,
+            requires_mfa: false,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([RoleRow::TENANT_ID.key(), RoleRow::NAME.key()])
+            .exec()
+            .await?;
+        transaction.commit().await
+    }
+}
+
+/// ID của role tên `name` của khách `tenant` (lệnh CLI nêu role bằng tên).
+pub(crate) async fn role_by_name(
+    tenant: &TenantContext,
+    name: &str,
+) -> Result<Option<Uuid>, Error> {
+    Ok(tenant
+        .db()
+        .read()
+        .find::<RoleRow>()
+        .filter(RoleRow::NAME.eq(name.trim().to_owned()))
+        .one()
+        .await?
+        .map(|row| row.id))
+}

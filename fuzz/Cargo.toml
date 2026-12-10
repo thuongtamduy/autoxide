@@ -1,0 +1,55 @@
+# Fuzz targets (cargo-fuzz / libFuzzer) for the code that reads untrusted input: pagination cursors, search queries,
+# money, timestamps, tenant headers. A separate Cargo workspace (like examples/external-module) because
+# libFuzzer needs a nightly compiler and sanitizer flags that must not touch the normal build.
+# Run: see fuzz/README.md. CI: .github/workflows/fuzz.yml.
+[package]
+name = "autoxide-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+autoxide-kernel = { path = "../crates/kernel", features = ["unstable"] }
+libfuzzer-sys = "0.4"
+http = "1"
+
+[workspace]
+
+[[bin]]
+name = "page_query"
+path = "fuzz_targets/page_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tenant_hint"
+path = "fuzz_targets/tenant_hint.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "search_query"
+path = "fuzz_targets/search_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "money"
+path = "fuzz_targets/money.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "timestamp"
+path = "fuzz_targets/timestamp.rs"
+test = false
+doc = false
+bench = false

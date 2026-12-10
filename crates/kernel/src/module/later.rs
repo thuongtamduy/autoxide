@@ -1,0 +1,191 @@
+//! Late binding: fetches a trait published by a module registered LATER.
+//!
+//! [`StartContext::require`](super::StartContext::require) only sees modules registered earlier. When two
+//! modules need each other against the registration order (e.g. `auth` is registered first but needs a
+//! trait published by `orders`), the earlier module holds a [`Later<T>`]: the kernel fills it after EVERY
+//! module has started, before serving requests or running jobs. Read it only while serving, not during
+//! `start`.
+
+use std::sync::{Arc, OnceLock, Weak};
+
+use crate::error::Error;
+
+/// A handle to the trait `T` (a `dyn Trait` type) that some module publishes with `provide`, including a
+/// module registered after the holder. If nobody publishes it (module disabled, not installed),
+/// [`get`](Self::get) returns `Ok(None)`: the holder treats that as "feature not available". Once the program that
+/// published it has been dropped it returns the error `shutting_down` instead: work that runs that late (a job, a
+/// rebuild) must stop, not go on as if the feature were missing.
+//
+// `Arc<OnceLock<…>>`: kernel (bên điền) và module (bên đọc) giữ cùng một ô; `OnceLock` cho điền đúng
+// một lần mà không cần khoá khi đọc. `T: ?Sized` cho phép `T = dyn Trait`.
+pub struct Later<T: ?Sized> {
+    slot: Arc<OnceLock<Option<Held<T>>>>,
+}
+
+/// What a filled [`Later`] points to. The kernel fills it with a `Weak`: the module registry owns the published
+/// trait, and the two modules late-binding each other would otherwise hold each other (and the database registry
+/// with every pool) alive after the program is dropped. [`Later::ready`] (tests) keeps an `Arc`: nothing else owns
+/// it there.
+enum Held<T: ?Sized> {
+    Owned(Arc<T>),
+    Published(Weak<T>),
+}
+
+// Viết tay thay vì `#[derive(Clone)]`: derive đòi `T: Clone`, mà `dyn Trait` không có kích thước
+// nên không Clone được; nhân bản tay cầm chỉ cần nhân bản `Arc`.
+impl<T: ?Sized> Clone for Later<T> {
+    fn clone(&self) -> Self {
+        Later { slot: Arc::clone(&self.slot) }
+    }
+}
+
+impl<T: ?Sized> std::fmt::Debug for Later<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Later")
+            .field("contract", &std::any::type_name::<T>())
+            .field("filled", &self.slot.get().map(Option::is_some))
+            .finish()
+    }
+}
+
+impl<T: ?Sized> Later<T> {
+    /// An empty handle, not yet filled. The kernel creates it through `StartContext::later`; tests that
+    /// build a service themselves use [`ready`](Self::ready).
+    pub(crate) fn empty() -> Self {
+        Later { slot: Arc::new(OnceLock::new()) }
+    }
+
+    /// A handle that is already filled (for tests or binaries that assemble services themselves).
+    pub fn ready(api: Option<Arc<T>>) -> Self {
+        let slot = OnceLock::new();
+        let _ = slot.set(api.map(Held::Owned));
+        Later { slot: Arc::new(slot) }
+    }
+
+    /// The published trait: `Ok(None)` when nobody publishes it, and always before every module has finished
+    /// starting. The error `shutting_down` (503) when it was published but the program that owned it has been
+    /// dropped: do not treat that as "not available".
+    pub fn get(&self) -> Result<Option<Arc<T>>, Error> {
+        match self.slot.get() {
+            None | Some(None) => Ok(None),
+            Some(Some(Held::Owned(api))) => Ok(Some(Arc::clone(api))),
+            Some(Some(Held::Published(api))) => api.upgrade().map(Some).ok_or_else(stopped),
+        }
+    }
+
+    /// Fills the slot (the kernel calls this exactly once after every module has started). Keeps only a `Weak`:
+    /// the module registry owns `api`.
+    pub(crate) fn fill(&self, api: Option<Arc<T>>) {
+        let _ = self.slot.set(api.map(|api| Held::Published(Arc::downgrade(&api))));
+    }
+}
+
+/// A kernel slot filled once after every module has started, pointing at a trait a module published WITHOUT
+/// owning it: the module registry (`Modules`) owns every published trait. A service that publishes `T` often also
+/// holds the slot for `T` (e.g. `plans` publishes `dyn Entitlements` and keeps an `EntitlementsHandle`); a slot
+/// holding an `Arc` would form a reference cycle that keeps every service, the database registry and its pools
+/// alive after the program is dropped.
+//
+// `Weak`: con trỏ không tính vào số chủ sở hữu của `Arc`. Chủ thật là sổ module (`Modules`); bỏ sổ thì service được
+// giải phóng dù ô vẫn còn. Đọc thì `upgrade()` (một phép nguyên tử, rẻ) lấy lại `Arc` nếu service còn sống.
+pub(crate) struct WeakSlot<T: ?Sized>(OnceLock<Weak<T>>);
+
+impl<T: ?Sized> Default for WeakSlot<T> {
+    fn default() -> Self {
+        WeakSlot(OnceLock::new())
+    }
+}
+
+impl<T: ?Sized> WeakSlot<T> {
+    /// Points the slot at `api` (the first call wins; later calls are ignored).
+    pub(crate) fn fill(&self, api: &Arc<T>) {
+        let _ = self.0.set(Arc::downgrade(api));
+    }
+
+    /// Whether a module published `T` (even if the program has since been dropped).
+    pub(crate) fn is_filled(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    /// `Ok(None)`: nobody published `T`. An error when it was published but the program that owned it has been
+    /// dropped: a caller must not treat that as "no provider" (e.g. "unlimited").
+    pub(crate) fn get(&self) -> Result<Option<Arc<T>>, Error> {
+        match self.0.get() {
+            None => Ok(None),
+            Some(weak) => weak.upgrade().map(Some).ok_or_else(stopped),
+        }
+    }
+}
+
+/// The program that owned the published services has been dropped (only a handle kept past it sees this).
+pub(crate) fn stopped() -> Error {
+    Error::unavailable(
+        "shutting_down",
+        "The service is shutting down: send requests to another instance.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    trait Greeter: Send + Sync {
+        fn hello(&self) -> &'static str;
+    }
+
+    struct English;
+
+    impl Greeter for English {
+        fn hello(&self) -> &'static str {
+            "hello"
+        }
+    }
+
+    #[test]
+    fn chua_dien_thi_none_dien_mot_lan() {
+        let later: Later<dyn Greeter> = Later::empty();
+        let copy = later.clone();
+        assert!(matches!(later.get(), Ok(None)));
+        let english: Arc<dyn Greeter> = Arc::new(English);
+        later.fill(Some(english.clone()));
+        assert_eq!(copy.get().ok().flatten().map(|api| api.hello()), Some("hello"));
+        // Điền lần hai không đổi gì.
+        later.fill(None);
+        assert!(matches!(copy.get(), Ok(Some(_))));
+        assert!(format!("{later:?}").contains("filled"));
+        // Ô không giữ trait sống: chủ (sổ module) bỏ thì ô báo `shutting_down` — không lẫn với "không ai công bố" —
+        // và không giữ vòng tham chiếu.
+        drop(english);
+        assert_eq!(
+            copy.get().err().map(|error| error.code().to_owned()).as_deref(),
+            Some("shutting_down")
+        );
+        // Không ai công bố: `None`, không phải lỗi.
+        let nobody: Later<dyn Greeter> = Later::empty();
+        nobody.fill(None);
+        assert!(matches!(nobody.get(), Ok(None)));
+    }
+
+    #[test]
+    fn o_yeu_bao_loi_khi_chu_da_bo() {
+        let slot: WeakSlot<dyn Greeter> = WeakSlot::default();
+        assert!(matches!(slot.get(), Ok(None)));
+        let english: Arc<dyn Greeter> = Arc::new(English);
+        slot.fill(&english);
+        assert!(slot.is_filled());
+        assert_eq!(slot.get().ok().flatten().map(|api| api.hello()), Some("hello"));
+        drop(english);
+        assert!(slot.is_filled());
+        assert_eq!(
+            slot.get().err().map(|error| error.code().to_owned()).as_deref(),
+            Some("shutting_down")
+        );
+    }
+
+    #[test]
+    fn ready_dung_ngay() {
+        let later: Later<dyn Greeter> = Later::ready(None);
+        assert!(matches!(later.get(), Ok(None)));
+    }
+}

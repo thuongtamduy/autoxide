@@ -1,0 +1,34 @@
+# Cấu hình gitleaks (quét secret trong gate — `./gate.sh`): bộ luật mặc định, cộng vài ngoại lệ hẹp.
+title = "Autoxide"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Chủ thể event dạng `<module>.<loại>:<UUID>` trong ví dụ là ID, không phải secret"
+regexTarget = "match"
+regexes = [
+  '''[a-z_]+\.[a-z_]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''',
+]
+
+[[allowlists]]
+description = "Khoá ví dụ CÔNG KHAI trong bộ test chính thức của Standard Webhooks (modules/webhooks, test khớp chữ ký) — không phải secret của ai"
+regexTarget = "match"
+regexes = [
+  '''whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
+]
+
+[[allowlists]]
+description = "Vector thử của ALTCHA v2 sinh bằng thư viện chính thức (đề, lời giải và khoá dẫn ra đều công khai) — không phải secret"
+paths = ['''^crates/kernel/src/security/antispam/fixtures/altcha_v2\.json$''']
+
+[[allowlists]]
+description = "UUID mẫu của header `Idempotency-Key` trong hướng dẫn (`docs/guides/retries*.md`, cũng là ví dụ trong `docs/openapi.json`) là ID dùng một lần, không phải secret"
+regexTarget = "match"
+regexes = [
+  '''Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11''',
+]
+
+[[allowlists]]
+description = "Bảng AAGUID → tên loại authenticator của passkey: chỉ UUID công khai do hãng công bố và tên sản phẩm, không phải secret"
+paths = ['''^modules/auth/data/passkey-authenticators\.json$''']

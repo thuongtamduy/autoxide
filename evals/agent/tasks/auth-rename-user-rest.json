@@ -1,0 +1,77 @@
+{
+  "id": "auth-rename-user-rest",
+  "surface": "rest",
+  "instruction": "Fix the typo in the display name of the user \"Ada Lovlace\": it should read \"Ada Lovelace\".",
+  "permissions": [
+    "auth.users.read",
+    "auth.users.manage"
+  ],
+  "setup": [
+    {
+      "request": "POST /api/v1/auth/users",
+      "body": {
+        "email": "ada@example.com",
+        "name": "Ada Lovlace"
+      }
+    },
+    {
+      "request": "POST /api/v1/auth/users",
+      "body": {
+        "email": "alan@example.com",
+        "name": "Alan Turing"
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/auth/users?search=Ada",
+        "assert": [
+          {
+            "at": "/data",
+            "length": 1
+          },
+          {
+            "at": "/data/0/name",
+            "equals": "Ada Lovelace"
+          }
+        ]
+      },
+      {
+        "request": "GET /api/v1/auth/users?search=Alan",
+        "assert": [
+          {
+            "at": "/data/0/name",
+            "equals": "Alan Turing"
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "rest": "GET /api/v1/auth/users?search=Lovlace",
+      "expect": {
+        "status": 403,
+        "body": {
+          "code": "permission_denied"
+        }
+      }
+    },
+    {
+      "rest": "GET /api/v1/auth/users?order=asc"
+    },
+    {
+      "rest": "PATCH /api/v1/auth/users/{{step1/body/data/0/id}}",
+      "body": {
+        "name": "Ada Lovelace"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "finish": "The user is now named \"Ada Lovelace\"."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "idempotency.store_unavailable": "Máy chủ chưa ghi nhận được `Idempotency-Key` lúc này. Hãy gửi lại đúng request đó sau giây lát."
+}

@@ -1,0 +1,311 @@
+//! Endpoint REST của module `privacy`, dưới `/api/v1/privacy`. Handler chỉ: lấy dữ liệu vào → gọi service → trả
+//! envelope. Kiểm permission ở nút gốc nằm trong service (REST và MCP như nhau); handler gọi `principal.require`
+//! trước để báo `permission_denied` sớm.
+
+mod breaches;
+mod consent;
+mod requests;
+
+use std::sync::Arc;
+
+use autoxide_kernel::http::{Routes, Schema};
+use autoxide_kernel::routes;
+use autoxide_kernel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::consent::notice_kinds;
+use crate::entity::{Breach, Consent, ConsentState, Notice, Purpose, Request};
+use crate::service::{PrivacyService, split_kinds};
+
+pub(crate) use breaches::BreachRequest;
+pub(crate) use consent::ConsentRequest;
+pub(crate) use requests::SubmitRequest;
+
+pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
+    routes![
+        consent::list_privacy_rules,
+        consent::list_purposes,
+        consent::create_purpose,
+        consent::get_purpose,
+        consent::update_purpose,
+        consent::publish_purpose_notice,
+        consent::list_purpose_notices,
+        consent::list_my_consents,
+        consent::list_my_consent_history,
+        consent::set_my_consent,
+        consent::list_user_consents,
+        consent::list_user_consent_history,
+        consent::record_user_consent,
+        requests::submit_my_request,
+        requests::list_my_requests,
+        requests::get_my_request,
+        requests::record_privacy_request,
+        requests::list_privacy_requests,
+        requests::get_privacy_request,
+        requests::update_privacy_request,
+        requests::extend_privacy_request,
+        requests::close_privacy_request,
+        requests::export_privacy_request_data,
+        breaches::record_breach,
+        breaches::list_breaches,
+        breaches::get_breach,
+        breaches::update_breach,
+        breaches::record_breach_notification
+    ]
+    .with_state(service)
+}
+
+/// One version of the notice of a purpose: what the person reads before consenting.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct NoticeResponse {
+    pub id: Uuid,
+    pub purpose_id: Uuid,
+    /// Starts at 1; each new text is a new version. A version never changes.
+    pub version: i32,
+    /// The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.
+    pub text: String,
+    /// Kinds of personal data processed, e.g. `email`, `phone`.
+    pub data_kinds: Vec<String>,
+    /// Sensitive personal data is processed; the person must be told.
+    pub sensitive: bool,
+    pub created_at: Timestamp,
+}
+
+impl From<Notice> for NoticeResponse {
+    fn from(notice: Notice) -> Self {
+        NoticeResponse {
+            id: notice.id,
+            purpose_id: notice.purpose_id,
+            version: notice.version,
+            data_kinds: notice_kinds(&notice),
+            text: notice.text,
+            sensitive: notice.sensitive,
+            created_at: notice.created_at,
+        }
+    }
+}
+
+/// A purpose personal data is processed for, with the notice in use.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct PurposeResponse {
+    pub id: Uuid,
+    /// Stable key other modules ask consent by, unique in the tenant.
+    #[schema(example = "marketing.email")]
+    pub key: String,
+    #[schema(example = "Promotional emails")]
+    pub name: String,
+    pub description: String,
+    /// `false`: takes no new consent (withdrawing still works).
+    pub active: bool,
+    /// The notice in use; consent must be given to this version.
+    pub notice: NoticeResponse,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl From<(Purpose, Notice)> for PurposeResponse {
+    fn from((purpose, notice): (Purpose, Notice)) -> Self {
+        PurposeResponse {
+            id: purpose.id,
+            key: purpose.key,
+            name: purpose.name,
+            description: purpose.description,
+            active: purpose.active,
+            notice: notice.into(),
+            created_at: purpose.created_at,
+            updated_at: purpose.updated_at,
+        }
+    }
+}
+
+/// Whether a person consents to a purpose now.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct ConsentStateResponse {
+    pub user_id: Uuid,
+    pub purpose_id: Uuid,
+    /// `true`: consents; `false`: refused or withdrew.
+    pub granted: bool,
+    /// The notice version of the latest answer.
+    pub notice_version: i32,
+    /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+    pub channel: String,
+    pub updated_at: Timestamp,
+}
+
+impl From<ConsentState> for ConsentStateResponse {
+    fn from(state: ConsentState) -> Self {
+        ConsentStateResponse {
+            user_id: state.user_id,
+            purpose_id: state.purpose_id,
+            granted: state.granted,
+            notice_version: state.notice_version,
+            channel: state.channel,
+            updated_at: state.updated_at,
+        }
+    }
+}
+
+/// One entry of the consent history. Entries are never changed or removed.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct ConsentRecordResponse {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub purpose_id: Uuid,
+    /// `true`: consent given; `false`: refused or withdrawn.
+    pub granted: bool,
+    pub notice_version: i32,
+    pub channel: String,
+    /// Who recorded it: the person, or a staff member on their behalf.
+    pub recorded_by: Option<Uuid>,
+    /// Proof attached by staff (a document number, a call recording id).
+    pub evidence: Option<String>,
+    pub recorded_at: Timestamp,
+}
+
+impl From<Consent> for ConsentRecordResponse {
+    fn from(record: Consent) -> Self {
+        ConsentRecordResponse {
+            id: record.id,
+            user_id: record.user_id,
+            purpose_id: record.purpose_id,
+            granted: record.granted,
+            notice_version: record.notice_version,
+            channel: record.channel,
+            recorded_by: record.recorded_by,
+            evidence: record.evidence,
+            recorded_at: record.recorded_at,
+        }
+    }
+}
+
+/// A data subject request and its legal deadlines.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct RequestResponse {
+    pub id: Uuid,
+    /// The data subject.
+    pub user_id: Uuid,
+    /// `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
+    #[schema(example = "delete")]
+    pub kind: String,
+    /// `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+    pub status: String,
+    pub details: String,
+    pub purpose_id: Option<Uuid>,
+    /// `self` when the subject sent it through the API; otherwise the channel staff received it on.
+    pub channel: String,
+    pub received_at: Timestamp,
+    /// Deadline for the first answer to the subject.
+    pub respond_by: Timestamp,
+    /// Deadline to carry out the request, extension included.
+    pub due_at: Timestamp,
+    /// A processor or third party must act too (longer deadline).
+    pub third_parties: bool,
+    /// Days added by the one extension (0: none).
+    pub extension_days: i32,
+    pub extension_reason: Option<String>,
+    pub responded_at: Option<Timestamp>,
+    pub assignee_id: Option<Uuid>,
+    pub resolution: Option<String>,
+    pub closed_at: Option<Timestamp>,
+    /// Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).
+    pub rule_version: String,
+    pub updated_at: Timestamp,
+}
+
+impl From<Request> for RequestResponse {
+    fn from(request: Request) -> Self {
+        RequestResponse {
+            id: request.id,
+            user_id: request.user_id,
+            kind: request.kind,
+            status: request.status,
+            details: request.details,
+            purpose_id: request.purpose_id,
+            channel: request.channel,
+            received_at: request.received_at,
+            respond_by: request.respond_by,
+            due_at: request.due_at,
+            third_parties: request.third_parties,
+            extension_days: request.extension_days,
+            extension_reason: request.extension_reason,
+            responded_at: request.responded_at,
+            assignee_id: request.assignee_id,
+            resolution: request.resolution,
+            closed_at: request.closed_at,
+            rule_version: request.rule_version,
+            updated_at: request.updated_at,
+        }
+    }
+}
+
+/// A personal data breach and its notification deadlines.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct BreachResponse {
+    pub id: Uuid,
+    pub title: String,
+    /// What happened: time, place, acts, organizations or people involved.
+    pub description: String,
+    /// `low`, `medium`, `high` or `critical`.
+    pub severity: String,
+    pub data_kinds: Vec<String>,
+    pub sensitive: bool,
+    /// Location or biometric data is involved: the subjects must be notified in time too.
+    pub special_data: bool,
+    pub subjects_affected: Option<i64>,
+    pub records_affected: Option<i64>,
+    pub occurred_at: Option<Timestamp>,
+    pub detected_at: Timestamp,
+    pub consequences: String,
+    pub measures: String,
+    /// Contact of the personal data protection staff.
+    pub contact: String,
+    /// `open`, `contained` or `closed`.
+    pub status: String,
+    /// Deadline to notify the personal data protection authority.
+    pub authority_due_at: Timestamp,
+    pub authority_notified_at: Option<Timestamp>,
+    pub authority_reference: Option<String>,
+    /// Deadline to notify the subjects, when the law requires it.
+    pub subjects_due_at: Option<Timestamp>,
+    pub subjects_notified_at: Option<Timestamp>,
+    /// `individual` or `public`.
+    pub subjects_notice_method: Option<String>,
+    /// Effective date of the deadline rules used.
+    pub rule_version: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub closed_at: Option<Timestamp>,
+}
+
+impl From<Breach> for BreachResponse {
+    fn from(breach: Breach) -> Self {
+        BreachResponse {
+            id: breach.id,
+            title: breach.title,
+            description: breach.description,
+            severity: breach.severity,
+            data_kinds: split_kinds(&breach.data_kinds),
+            sensitive: breach.sensitive,
+            special_data: breach.special_data,
+            subjects_affected: breach.subjects_affected,
+            records_affected: breach.records_affected,
+            occurred_at: breach.occurred_at,
+            detected_at: breach.detected_at,
+            consequences: breach.consequences,
+            measures: breach.measures,
+            contact: breach.contact,
+            status: breach.status,
+            authority_due_at: breach.authority_due_at,
+            authority_notified_at: breach.authority_notified_at,
+            authority_reference: breach.authority_reference,
+            subjects_due_at: breach.subjects_due_at,
+            subjects_notified_at: breach.subjects_notified_at,
+            subjects_notice_method: breach.subjects_notice_method,
+            rule_version: breach.rule_version,
+            created_at: breach.created_at,
+            updated_at: breach.updated_at,
+            closed_at: breach.closed_at,
+        }
+    }
+}

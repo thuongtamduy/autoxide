@@ -1,0 +1,398 @@
+//! Membership theo nút của cây tổ chức: người làm ở nút nào với role nào.
+//! `PUT /users/{id}/roles` cũ vẫn chạy: nó là membership ở nút gốc.
+
+use autoxide_kernel::time::Timestamp;
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
+use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::TenantContext;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::HttpState;
+use super::roles::RoleResponse;
+use crate::permissions::{ROLES_MANAGE, USERS_READ};
+use crate::role::conditions::Conditions;
+use crate::role::{Membership, MembershipFilter, MembershipRow};
+
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        get_user_memberships,
+        replace_user_memberships,
+        list_memberships,
+        count_memberships,
+        get_my_memberships
+    ]
+}
+
+/// The roles a user has in one organization unit.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct MembershipResponse {
+    /// The unit; the root unit has the id of the tenant.
+    org_id: Uuid,
+    /// Name of the unit, so a user who cannot read the organization tree still sees where they
+    /// work; `null` when the unit no longer exists (or no organization module is installed).
+    #[schema(example = "Store 1")]
+    org_name: Option<String>,
+    /// Type of the unit (see `GET /api/v1/organizations/unit-types`); `tenant` for the root, `null`
+    /// like `org_name`.
+    #[schema(example = "store")]
+    org_unit_type: Option<String>,
+    /// The roles there, sorted by name. A role grants each permission at its scope from this
+    /// unit (`unit`: this unit, `subtree`: this unit and the units below it).
+    roles: Vec<RoleResponse>,
+    /// When the roles here take effect (IP ranges, working hours); `null`: always.
+    conditions: Option<Conditions>,
+    /// Roles here the user is only eligible for: in effect only while activated.
+    eligible_role_ids: Vec<Uuid>,
+}
+
+impl From<Membership> for MembershipResponse {
+    fn from(membership: Membership) -> Self {
+        MembershipResponse {
+            org_id: membership.org_id,
+            org_name: None,
+            org_unit_type: None,
+            roles: membership.roles.into_iter().map(RoleResponse::from).collect(),
+            conditions: membership.conditions,
+            eligible_role_ids: membership.eligible_role_ids,
+        }
+    }
+}
+
+/// One role a user has in one unit.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct MembershipRowResponse {
+    id: Uuid,
+    user_id: Uuid,
+    /// The unit of the membership.
+    org_id: Uuid,
+    role_id: Uuid,
+    #[schema(example = "store_manager")]
+    role_name: String,
+    /// `true` when the membership is on a unit above the one asked for with `org_id`: the user
+    /// works there through it.
+    inherited: bool,
+    created_at: Timestamp,
+}
+
+impl From<MembershipRow> for MembershipRowResponse {
+    fn from(row: MembershipRow) -> Self {
+        MembershipRowResponse {
+            id: row.id,
+            user_id: row.user_id,
+            org_id: row.org_id,
+            role_id: row.role_id,
+            role_name: row.role_name,
+            inherited: row.inherited,
+            created_at: row.created_at,
+        }
+    }
+}
+
+/// The roles to give in one unit.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MembershipRequest {
+    /// The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
+    org_id: Uuid,
+    /// Ids of the roles in this unit.
+    role_ids: Vec<Uuid>,
+    /// When the roles here take effect: only from some IP ranges and / or during working hours,
+    /// checked on every request. Leave out (or `null`) for always. Banned permissions of the roles
+    /// always apply.
+    #[serde(default)]
+    conditions: Option<Conditions>,
+    /// Roles of `role_ids` the user is only eligible for: they take effect only while the user
+    /// activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
+    /// and, when the role says so, after another person approves. Each must have an activation
+    /// rule (`PUT /api/v1/auth/roles/{id}/activation`).
+    #[serde(default)]
+    eligible_role_ids: Vec<Uuid>,
+}
+
+/// Every unit a user should work in, with the roles there.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MembershipsRequest {
+    /// Replaces every membership the user had; `[]` removes all.
+    memberships: Vec<MembershipRequest>,
+}
+
+/// Which memberships to list.
+#[derive(Debug, Default, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct MembershipsQuery {
+    /// Only memberships on this unit (with `inherited=true`: also on the units above it).
+    org_id: Option<Uuid>,
+    /// Only memberships with this role.
+    role_id: Option<Uuid>,
+    /// Only the memberships of this user.
+    user_id: Option<Uuid>,
+    /// With `org_id`: also list memberships on the units above it, which reach it through
+    /// `subtree` or `tenant` scopes. Default `false`.
+    #[serde(default)]
+    inherited: bool,
+}
+
+/// Một trang membership kèm tên nút (như [`memberships`]).
+async fn membership_page(
+    state: &HttpState,
+    tenant: &TenantContext,
+    page: Page<Membership>,
+) -> Result<Page<MembershipResponse>, Error> {
+    let data = memberships(state, tenant, page.data).await?.data;
+    Ok(Page { data, pagination: page.pagination })
+}
+
+/// Câu trả lời kèm tên nút: tra mọi nút của danh sách (một trang, hay các nút vừa ghi) MỘT lần qua `OrgDirectory`,
+/// không một câu mỗi nút.
+pub(crate) async fn memberships(
+    state: &HttpState,
+    tenant: &TenantContext,
+    list: Vec<Membership>,
+) -> Result<Data<Vec<MembershipResponse>>, Error> {
+    let mut data: Vec<MembershipResponse> =
+        list.into_iter().map(MembershipResponse::from).collect();
+    if let Some(orgs) = &state.orgs {
+        let ids: Vec<_> = data
+            .iter()
+            .map(|response| autoxide_kernel::tenancy::OrgId::from_uuid(response.org_id))
+            .collect();
+        let units = orgs.units(tenant, &ids).await?;
+        for response in &mut data {
+            if let Some(unit) = units.iter().find(|unit| unit.id.as_uuid() == response.org_id) {
+                response.org_name = Some(unit.name.clone());
+                response.org_unit_type = Some(unit.unit_type.clone());
+            }
+        }
+    }
+    Ok(Data { data })
+}
+
+/// List the organization units a user works in, with the roles there.
+///
+/// Requires `auth.users.read`. One entry per unit, by unit id (`order=desc` reverses it); paged
+/// with `limit` / `cursor`.
+#[endpoint(
+    get,
+    path = "/users/{id}/memberships",
+    permission = "auth.users.read",
+    operation_id = "get_user_memberships",
+    params(("id" = Uuid, Path, description = "Id of the user."), NaturalOrderPageQuery),
+    responses(
+        (status = 200, description = "One page of units, by unit id.", body = Page<MembershipResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+async fn get_user_memberships(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    Query(page): Query<NaturalOrderPageQuery>,
+) -> Result<Page<MembershipResponse>, Error> {
+    principal.require(&USERS_READ)?;
+    let page = PageRequest::try_from(page)?;
+    let list = state.roles.memberships_page(&tenant, id, &page).await?;
+    membership_page(&state, &tenant, list).await
+}
+
+/// Replace every organization unit a user works in, and the roles there.
+///
+/// Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have
+/// yourself (and, to take one away, every permission it bans), in units you work in; the
+/// built-in `admin` role only at the root unit. Takes effect on the
+/// user's next request. The last user with the `admin` role cannot lose it.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[endpoint(
+    put,
+    path = "/users/{id}/memberships",
+    permission = "auth.roles.manage", approval = "agent",
+    operation_id = "replace_user_memberships",
+    params(("id" = Uuid, Path, description = "Id of the user.")),
+    request_body = MembershipsRequest,
+    responses(
+        (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`).", body = Problem),
+        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "The change would leave no active admin; code `auth.last_admin`.", body = Problem),
+        (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
+    )
+)]
+async fn replace_user_memberships(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<MembershipsRequest>,
+) -> Result<Data<Vec<MembershipResponse>>, Error> {
+    principal.require(&ROLES_MANAGE)?;
+    let wanted = input
+        .memberships
+        .into_iter()
+        .map(|entry| crate::role::MembershipWrite {
+            org_id: entry.org_id,
+            role_ids: entry.role_ids,
+            conditions: entry.conditions.unwrap_or_default(),
+            eligible: entry.eligible_role_ids,
+        })
+        .collect();
+    let list = state.roles.set_conditional_memberships(&tenant, &principal, id, wanted).await?;
+    memberships(&state, &tenant, list).await
+}
+
+/// List who works in which organization unit, with which role.
+///
+/// Requires `auth.users.read`. Filter by unit, role or user; with `org_id` and `inherited=true`,
+/// memberships on the units above also count (marked `inherited`). Newest first unless
+/// `order=asc`.
+#[endpoint(
+    get,
+    path = "/memberships",
+    permission = "auth.users.read",
+    operation_id = "list_memberships",
+    params(MembershipsQuery, PageQuery),
+    responses(
+        (status = 200, description = "One page of memberships.", body = Page<MembershipRowResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 422, description = "A filter or paging parameter is invalid, e.g. `org_id` is not a UUID; code `validation_failed`, every problem in `errors`.", body = Problem),
+    )
+)]
+async fn list_memberships(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(filter): Query<MembershipsQuery>,
+    Query(page): Query<PageQuery>,
+) -> Result<Page<MembershipRowResponse>, Error> {
+    principal.require(&USERS_READ)?;
+    let filter = MembershipFilter {
+        org_id: filter.org_id,
+        role_id: filter.role_id,
+        user_id: filter.user_id,
+        inherited: filter.inherited,
+    };
+    let page =
+        state.roles.list_memberships(&tenant, &filter, &PageRequest::try_from(page)?).await?;
+    Ok(page.map(MembershipRowResponse::from))
+}
+
+/// How many people work in one organization unit.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct MemberCountResponse {
+    org_id: Uuid,
+    /// People with a membership on this unit itself (each person once, whatever their roles).
+    direct: u64,
+    /// People with a membership on this unit or on a unit above it — the people
+    /// `GET /api/v1/auth/memberships?org_id=…&inherited=true` lists.
+    total: u64,
+}
+
+/// Count the people of every organization unit.
+///
+/// Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
+/// (`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
+/// for showing a number next to each unit without reading every membership.
+#[endpoint(
+    get,
+    path = "/memberships/counts",
+    permission = "auth.users.read",
+    operation_id = "count_memberships",
+    params(NaturalOrderPageQuery),
+    responses(
+        (status = 200, description = "One page of counts, one entry per unit, the root first.", body = Page<MemberCountResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+async fn count_memberships(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(page): Query<NaturalOrderPageQuery>,
+) -> Result<Page<MemberCountResponse>, Error> {
+    principal.require(&USERS_READ)?;
+    let page = PageRequest::try_from(page)?;
+    member_count_page(&state, &tenant, &page).await
+}
+
+/// One page of the per-unit counts, the root first then by unit id.
+// Số người của mỗi nút tính trên cả cây trong một lượt (`total` của một nút cần người của mọi nút trên nó),
+// như giá trị tồn của `inventory`: phân trang trên kết quả trong bộ nhớ. Khoá:
+// `0` cho nút gốc, `1` + id cho nút khác — mỗi nút một dòng.
+pub(crate) async fn member_count_page(
+    state: &HttpState,
+    tenant: &TenantContext,
+    page: &PageRequest,
+) -> Result<Page<MemberCountResponse>, Error> {
+    let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
+    let counts = state.roles.member_counts(tenant).await?;
+    let counts: Vec<MemberCountResponse> =
+        counts.into_iter().map(MemberCountResponse::from).collect();
+    page_of(
+        counts,
+        |count| if count.org_id == root { "0".to_owned() } else { format!("1{}", count.org_id) },
+        page,
+    )
+}
+
+impl From<crate::role::MemberCount> for MemberCountResponse {
+    fn from(count: crate::role::MemberCount) -> Self {
+        let to_u64 = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+        MemberCountResponse {
+            org_id: count.org_id,
+            direct: to_u64(count.direct),
+            total: to_u64(count.total),
+        }
+    }
+}
+
+/// List the organization units you work in, with your roles there.
+///
+/// Any signed-in user. One entry per unit, by unit id (`order=desc` reverses it); paged with
+/// `limit` / `cursor`.
+#[endpoint(
+    get,
+    path = "/me/memberships",
+    signed_in,
+    operation_id = "get_my_memberships",
+    params(NaturalOrderPageQuery),
+    responses(
+        (status = 200, description = "One page of units, by unit id. Empty in a tenant entered through a delegation or a support grant: what you may do there is in `GET /api/v1/auth/me`.", body = Page<MembershipResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+async fn get_my_memberships(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(page): Query<NaturalOrderPageQuery>,
+) -> Result<Page<MembershipResponse>, Error> {
+    let page = PageRequest::try_from(page)?;
+    // Đang vào khách khác (uỷ quyền, hỗ trợ): không có membership ở khách đó — quyền đến từ lần
+    // uỷ quyền / cấp hỗ trợ (`GET /me` cho permission và `access`).
+    if principal.operator_from().is_some() {
+        let total = page.wants_total().then_some(0);
+        let pagination =
+            autoxide_kernel::pagination::Pagination::new(page.limit(), None).with_total(total);
+        return Ok(Page { data: Vec::new(), pagination });
+    }
+    let list = state.roles.memberships_page(&tenant, principal.user_id(), &page).await?;
+    membership_page(&state, &tenant, list).await
+}

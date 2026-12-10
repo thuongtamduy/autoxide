@@ -1,0 +1,7 @@
+# Chỗ cũ của luật `stable-signatures` (kiểu thư viện) và `stable-signatures-unstable` (kiểu thử nghiệm), đếm riêng
+# (`cargo xtask stable-signatures`): item ổn
+# định của kernel / testkit có chữ ký nhắc kiểu của thư viện kernel bọc (xtask/wrapped-libraries.txt) hay kiểu thử
+# nghiệm (`unstable::`). Chỉ giảm: kiểu thư viện ra khỏi chữ ký khi chuyển module;
+# kiểu thử nghiệm ở hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` đi cùng đường cũ
+# hay được đặt sau `#[cfg(feature = "unstable")]`. Không thêm dòng cho code mới.
+# Định dạng như xtask/security-baseline.txt: `<luật> <số chỗ tối đa> <file>  # ghi chú`.

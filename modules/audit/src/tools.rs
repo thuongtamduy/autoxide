@@ -1,0 +1,172 @@
+//! Tool MCP của module `audit`: cùng service và permission với `/api/v1/audit`.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::mcp::{PageInput, Tool};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::http::{AUDIT_READ, AUDIT_VERIFY, AuditEntryResponse, respond};
+use crate::service::{AuditService, Filter};
+
+/// Which entries to list; every filter is optional. Paging as for every list.
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListEntriesInput {
+    /// Only changes made by this user.
+    actor_user_id: Option<Uuid>,
+    /// Only changes to this record, e.g. `auth.user:<id>`.
+    subject: Option<String>,
+    /// Only this action (event name), e.g. `auth.user_updated`.
+    action: Option<String>,
+    /// Only changes from this module, e.g. `auth`.
+    module: Option<String>,
+    /// Only changes made by these kinds of actor, comma-separated: `user`, `agent`, `service`,
+    /// `support`, `app`, `scim`, `system` or `public`.
+    actor_kind: Option<String>,
+    /// Only changes that happened at or after this time (RFC 3339).
+    from: Option<Timestamp>,
+    /// Only changes that happened before this time (RFC 3339); must be later than `from`.
+    to: Option<Timestamp>,
+    /// `true` to add `actor_name`, the display name of who made each change.
+    include_actor: Option<bool>,
+    /// Maximum number of entries to return, 1 to 200. Defaults to 50.
+    #[schema(minimum = 1, maximum = 200)]
+    limit: Option<u32>,
+    /// Where to continue: the `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    order: Option<String>,
+}
+
+/// Nothing to give.
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NoInput {}
+
+/// An entry to get.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EntryId {
+    /// Id of the entry.
+    id: Uuid,
+}
+
+pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
+    let (list, get, verify) = (service.clone(), service.clone(), service.clone());
+    vec![
+        Tool::new(
+            "list_entries",
+            "List audit log entries — who changed what, when, before and after — newest first; \
+             filter by user, record, action, module, kind of actor or time (`from` / `to`). Only \
+             entries about records at the units where you hold `audit.read`. Follow \
+             `pagination.next_cursor` for more.",
+            move |tenant: TenantContext, principal: Principal, input: ListEntriesInput| {
+                let service = list.clone();
+                async move {
+                    let page = PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false));
+                    let filter = Filter {
+                        actor_user_id: input.actor_user_id,
+                        subject: input.subject,
+                        action: input.action,
+                        module: input.module,
+                        actor_kind: input.actor_kind,
+                        from: input.from,
+                        to: input.to,
+                    };
+                    let page = service.list(&tenant, &principal, filter, &page.page()?).await?;
+                    let with_actor = input.include_actor.unwrap_or(false);
+                    respond(&service, &tenant, page, with_actor).await
+                }
+            },
+        )
+        .requires(AUDIT_READ)
+        .read_only(),
+        Tool::new(
+            "get_entry",
+            "Get one audit log entry.",
+            move |tenant: TenantContext, principal: Principal, input: EntryId| {
+                let service = get.clone();
+                async move {
+                    Ok::<_, Error>(AuditEntryResponse::from(
+                        service.get(&tenant, &principal, input.id).await?,
+                    ))
+                }
+            },
+        )
+        .requires(AUDIT_READ)
+        .read_only(),
+        Tool::new(
+            "verify_chain",
+            "Check that the tenant's audit log was not changed, removed or inserted into after it \
+             was written: recomputes the hash chain and compares it with the latest outside \
+             checkpoint. `status` is `intact` or `broken` (with the first broken entry). Slow on a \
+             large log; changes nothing.",
+            move |tenant: TenantContext, principal: Principal, _: NoInput| {
+                let service = verify.clone();
+                async move { service.verify(&tenant, &principal).await }
+            },
+        )
+        .requires(AUDIT_VERIFY)
+        .read_only(),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::event::{Delivered, EventHandler};
+    use autoxide_testkit::TestDatabase;
+    use serde_json::json;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn tool_doc_audit_log_nhu_rest() {
+        TestDatabase::run(async |test| {
+            let database = crate::chain::tests::database(test).await;
+            let recorder = crate::chain::tests::recorder(&database);
+            for (module, name) in [("auth", "auth.user_updated"), ("files", "files.file_deleted")] {
+                let event = Delivered::new(
+                    autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                        .default_tenant(),
+                    module,
+                    name.to_owned(),
+                    json!({"after": {"x": 1}}),
+                );
+                recorder.handle(&event).await.unwrap();
+            }
+            let tenant =
+                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                    .default_tenant();
+            let tools = all(&Arc::new(AuditService::new(Default::default())));
+            let auditor = Principal::new(Uuid::now_v7(), ["audit.read".to_owned()]);
+            let nobody = Principal::new(Uuid::now_v7(), []);
+            assert!(tools.iter().all(|tool| !tool.allows(&nobody)));
+
+            let list = tools.iter().find(|tool| tool.name() == "list_entries").unwrap();
+            let page = list
+                .call(tenant.clone(), auditor.clone(), json!({"module": "files"}))
+                .await
+                .unwrap();
+            assert_eq!(page["data"].as_array().unwrap().len(), 1);
+            assert_eq!(page["data"][0]["after"], json!({"x": 1}));
+            let id = page["data"][0]["id"].clone();
+            let get = tools.iter().find(|tool| tool.name() == "get_entry").unwrap();
+            let entry = get.call(tenant.clone(), auditor.clone(), json!({"id": id})).await.unwrap();
+            assert_eq!(entry["action"], "files.file_deleted");
+            let missing =
+                get.call(tenant.clone(), auditor, json!({"id": Uuid::now_v7()})).await.unwrap_err();
+            assert_eq!(missing.code(), "audit.entry_not_found");
+        })
+        .await
+        .unwrap();
+    }
+}

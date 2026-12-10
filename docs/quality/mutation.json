@@ -1,0 +1,39 @@
+{
+  "note": "Phạm vi và ngưỡng của mutation testing hằng tuần (.github/workflows/mutants.yml, scripts/mutants-report.py). `units`: mỗi mục là một nhóm file của một crate, chia `shards` phần cho các job chạy song song. `baseline`: số mutant sống (missed) TỐI ĐA cho phép của từng nhóm; null = chưa đo, lần chạy đầu in ra số để điền. Chỉ được hạ số này xuống, không nâng lên (tệ đi thì job đỏ). Hạ ngày 06/12/2026: `kernel-values` 78 → 52 theo run 47594603970 (main 9848f33). `kernel-access` giữ 114 tới khi CI đo lại sau đợt test mới (đường bảo mật: ensure_may_write, read_only, admits, without/within, rào bản ghi của key, check/check_on/require_on, bounded_by…). `notifications-delivery` (thêm 09/12/2026 khi thu gọn core: bỏ nhóm của tax, ledger, promotions, orders đã xoá) chưa đo: lần chạy đầu điền số. Mutant tương đương đã biết trong kernel: mặc định `Authenticator::enter` / `principal_of` và `PostingVerifier::required_everywhere` (thân đã là `Ok(None)` / `Ok(false)`), `Sealer::open` `<` → `<=` (bản mã dài đúng bằng nonce cũng không mở được, cùng lỗi).",
+  "units": [
+    {
+      "name": "kernel-values",
+      "package": "autoxide-kernel",
+      "files": [
+        "crates/kernel/src/values/money.rs",
+        "crates/kernel/src/values/decimal.rs",
+        "crates/kernel/src/data/pagination.rs",
+        "crates/kernel/src/security/seal.rs",
+        "crates/kernel/src/security/tokens.rs"
+      ],
+      "shards": 8
+    },
+    {
+      "name": "kernel-access",
+      "package": "autoxide-kernel",
+      "files": [
+        "crates/kernel/src/security/access/**"
+      ],
+      "shards": 6
+    },
+    {
+      "name": "notifications-delivery",
+      "package": "autoxide-notifications",
+      "files": [
+        "modules/notifications/src/delivery.rs",
+        "modules/notifications/src/service.rs"
+      ],
+      "shards": 2
+    }
+  ],
+  "baseline": {
+    "kernel-values": 52,
+    "kernel-access": 114,
+    "notifications-delivery": null
+  }
+}

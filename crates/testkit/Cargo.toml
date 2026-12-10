@@ -1,0 +1,41 @@
+[package]
+name = "autoxide-testkit"
+description = "Test support for Autoxide: an isolated database per test (SQLite or Postgres) and the app built around it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[features]
+# The experimental tier: fakes of the kernel's `unstable::` contracts (SMS, push, payment,
+# e-invoice, voice, app stores) and the helpers that return `unstable::` types. Off by default.
+unstable = []
+
+[dependencies]
+async-trait.workspace = true
+# `unstable`: TestApp dựng cả phần thử nghiệm của kernel (tên miền riêng, khối trang…) nên testkit luôn cần nó bên
+# trong; testkit chỉ là dev-dependency nên không đổi gì ở bản build của ứng dụng. Phần CÔNG KHAI của testkit lộ kiểu
+# thử nghiệm thì nằm sau feature `unstable` của chính testkit (dưới).
+autoxide-kernel = { workspace = true, features = ["permission-audit", "testing", "unstable"] }
+axum.workspace = true
+# Client MCP cho test (`mcp.rs`): mã hoá header `Mcp-Name`, đọc thân response.
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+sea-orm.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower.workspace = true
+# `thread_subscriber`: bắt log / span của một test trên thread của nó.
+tracing.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

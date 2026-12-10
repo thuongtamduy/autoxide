@@ -1,0 +1,33 @@
+# Hai container cho Codespaces / VS Code dev container: `app` (nơi bạn làm việc) và `db` (PostgreSQL cho bài test).
+# Mật khẩu `postgres` chỉ để dùng trong mạng riêng của dev container này; đừng dùng lại ở nơi khác.
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/rust:1-trixie
+    # Giữ container sống để VS Code gắn vào; việc thật chạy bằng terminal.
+    command: sleep infinity
+    volumes:
+      - ..:/workspaces/autoxide:cached
+    # `app` dùng chung mạng của `db`: trong terminal, PostgreSQL ở 127.0.0.1:5432.
+    network_mode: service:db
+    environment:
+      # Cache của cargo không incremental, như `./gate.sh` và CI (đỡ ~11 GB đĩa).
+      CARGO_INCREMENTAL: "0"
+      # Dùng cho `./gate.sh` đầy đủ (không cần Docker) và `cargo xtask doctor`.
+      GATE_POSTGRES_URL: postgres://postgres:autoxide@127.0.0.1:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    # Bản thấp nhất được hỗ trợ (STACK.md); CI chạy thêm bản mới nhất.
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: autoxide
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

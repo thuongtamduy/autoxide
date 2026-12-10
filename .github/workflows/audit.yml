@@ -1,0 +1,90 @@
+# Kiểm lỗ hổng thư viện mỗi ngày, kể cả khi không ai commit: lỗ hổng mới được công bố
+# cho thư viện đang dùng thì job đỏ. Chỉ chạy khi repo công khai.
+name: Security audit
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-deny@0.22.0
+      # Chỉ phần lỗ hổng: license và nguồn không đổi khi không có commit.
+      - run: cargo deny check advisories
+
+  # npm audit cho hai chỗ có package-lock: SDK TypeScript và script kiểm MCP OAuth. `--audit-level=high`: chỉ
+  # HIGH / CRITICAL làm đỏ (mức tương đương job image bên dưới). npm không có cờ "đã có bản sửa", nên lỗ hổng
+  # chưa có bản sửa cũng đỏ — gặp thì ghi nhận bằng `overrides` hay bỏ phụ thuộc đó.
+  npm:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [sdk/typescript, scripts/mcp-oauth]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+          package-manager-cache: false
+      - run: npm audit --audit-level=high
+        working-directory: ${{ matrix.directory }}
+
+  # Quét image Docker của dự án bằng Trivy (chọn Trivy: cài được bằng `taiki-e/install-action` đã ghim SHA sẵn
+  # trong repo nên không thêm action bên thứ ba mới; đọc được đoạn `.dep-v0` do cargo-auditable nhúng nên thấy
+  # crate Rust trong binary; một công cụ quét cả gói Debian lẫn crate). Đỏ khi có lỗ hổng HIGH / CRITICAL ĐÃ có
+  # bản sửa (`--ignore-unfixed` bỏ lỗ hổng chưa có bản sửa: không có việc gì làm được).
+  image:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: trivy@0.76.2
+      - run: docker build --tag autoxide:audit .
+      - run: >-
+          trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
+          --scanners vuln autoxide:audit
+
+  # Đỏ thì mở (hay cập nhật) một issue, xanh lại thì đóng: lần chạy đêm đỏ không ai
+  # thấy nếu không mở trang Actions. Quyền `issues: write` chỉ ở job này.
+  report:
+    if: ${{ always() && github.event_name == 'schedule' && !github.event.repository.private }}
+    needs: [advisories, npm, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/nightly-issue.sh "$TITLE" "$RESULT" "$RUN_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Nightly security audit is failing"
+          RESULT: ${{ (needs.advisories.result == 'success' && needs.npm.result == 'success' && needs.image.result == 'success') && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

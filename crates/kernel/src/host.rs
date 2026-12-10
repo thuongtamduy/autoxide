@@ -1,0 +1,142 @@
+//! The internal tier of the kernel: parts only the `autoxide` binary drives, which the kernel itself also runs
+//! (the scheduled backup, moving / splitting / exporting tenants, managing placements and their migrations), so their
+//! code stays here. Reachable from outside
+//! the kernel only with the cargo feature `host`, which only `autoxide-host` turns on; the binary reaches them through
+//! `autoxide_host::{backup, config, http, module, transfer, migration, tenancy}`.
+//!
+//! Some items of other paths are public only with this feature too (`#[unstable_pub(feature = "host")]`): opening a
+//! database and its raw connections (`database::Database::connect`, `read`, `write`, `begin_write`, `begin_snapshot`,
+//! `database::statement`) and reading the database configuration (`unstable::config::DatabaseConfig::read`,
+//! `DatabaseUrl::expose`, `ConfigSource::load` / `get`, `Config::read`).
+//!
+//! Nothing here is a contract: it may change in any release, and modules must not use it (`cargo xtask check`, rule
+//! `host-tier`). It is not covered by `cargo semver-checks`, which runs with the default features.
+
+// Như `unstable.rs`: mô-đun gốc ở nhóm riêng (`data/`), ở đây chỉ mở đường. Trong kernel vẫn viết `crate::backup::…`.
+pub use crate::data::{backup, transfer};
+
+/// The binary's own configuration: where logs and traces go, and the generated `.env.example` / configuration manifest.
+pub mod config {
+    pub use crate::config::env_example::render_env_example;
+    pub use crate::config::log::{LogConfig, LogFormat, LogLevel};
+    pub use crate::config::manifest::render_config_manifest;
+    pub use crate::config::trace::TraceConfig;
+}
+
+/// Choosing the modules of a process (`AUTOXIDE_MODULES`): the list of every module the binary knows and the
+/// selection read from the configuration.
+pub mod module {
+    pub use crate::module::selection::{DormantModule, MODULES, Selection, SelectionError};
+}
+
+/// Serving the HTTP application: listening, the health endpoints, graceful shutdown. The binary builds the app with
+/// `autoxide_kernel::unstable::http::build` and serves it with these.
+pub mod http {
+    pub use crate::http::health::{Draining, health_routes};
+    pub use crate::http::server::{Shutdown, serve, serve_with_limit, shutdown_signal};
+}
+
+/// Running migrations from the command line: the migration lock, rolling a database back to an earlier release, the
+/// "migrations pending" error of the CLI commands.
+pub mod migration {
+    pub use crate::data::migration::lock::MigrationLock;
+    pub use crate::data::migration::pending::pending_error;
+    pub use crate::data::migration::rollback::{
+        DryRunLimits, LostData, RollbackPlan, RollbackStep, rollback, rollback_plan,
+    };
+}
+
+/// Operating the databases of a multi-tenant installation: building the registry from the configuration, adding
+/// placements and running their migrations and upgrades, closing the placement pools. Modules reach tenants and
+/// placements through [`DatabaseRegistry`] (`unstable::tenancy`).
+pub mod tenancy {
+    use std::sync::Arc;
+
+    use crate::data::tenancy::{DatabaseRegistry, PlacementId};
+    use crate::error::Error;
+    use crate::migration::MigrationError;
+    use crate::module::Modules;
+    use crate::storage::Storage;
+
+    pub use crate::data::tenancy::migration_runs::PlacementMigrationQueue;
+    pub use crate::data::tenancy::placements::{
+        EarlierUpgrade, MigrationReport, NewPlacement, PlacementCheck, PlacementFailure,
+        PlacementMigrations, Placements, SchemaState, UpgradeRun,
+    };
+    pub use crate::data::tenancy::registry::{
+        RegistryWatch, close_placements, open_databases, registry, watch,
+    };
+
+    /// Manages the placements of `registry` with the migrations of every module of `modules` (the `autoxide
+    /// placement` command, `migrate --all`, the periodic check of `serve`): puts the program's root key into the
+    /// registry (to open encrypted placement URLs).
+    pub fn placements(
+        modules: &Modules,
+        registry: &DatabaseRegistry,
+    ) -> Result<Placements, MigrationError> {
+        modules.placements(registry)
+    }
+
+    /// The own file storage of placement `id` (re-reads the table); `None`: the placement uses the shared storage.
+    pub async fn placement_storage(
+        registry: &DatabaseRegistry,
+        id: PlacementId,
+    ) -> Result<Option<Arc<dyn Storage>>, Error> {
+        registry.placement_storage(id).await
+    }
+}
+
+/// Claiming jobs from the queue by hand and the default attempt limit (the worker does both itself).
+pub mod job {
+    pub use crate::job::claim::{Claim, ClaimRequest, claim_for};
+    pub use crate::job::worker::DEFAULT_MAX_ATTEMPTS;
+}
+
+/// For the test kit only (feature `testing`, which `autoxide-testkit` turns on; never in an application): handles
+/// that skip the tenant filter and the registration of tables without building modules. Tests reach them through
+/// `autoxide_testkit`.
+#[cfg(feature = "testing")]
+pub mod testing {
+    use crate::database::Database;
+    use crate::db::{AllTenants, ControlPlane};
+
+    /// Handles across every tenant of `database`, to look at tables directly.
+    pub fn all_tenants(database: &Database) -> AllTenants<'_> {
+        AllTenants { database }
+    }
+
+    /// The door to other tenants module `manifest` gets at start (`context.kernel::<TenantDirectory>()`), over
+    /// `registry`, for a test that builds a service by hand: it accepts only the cross-tenant reasons the manifest
+    /// declares, as in production.
+    pub fn tenant_directory(
+        registry: crate::tenancy::DatabaseRegistry,
+        manifest: &crate::module::Manifest,
+    ) -> crate::tenancy::TenantDirectory {
+        crate::tenancy::TenantDirectory::declared_by(registry, manifest)
+    }
+
+    /// The control-plane handle module `module` gets at start, for a test that builds a service by hand.
+    pub fn control_plane(database: &Database, module: &'static str) -> ControlPlane {
+        ControlPlane::new(database.clone(), module)
+    }
+
+    /// Registers tenant tables without building modules.
+    pub fn register_tenant_tables(tables: &[&'static str]) {
+        crate::db::register_tenant_tables(tables.iter().copied());
+    }
+
+    /// Registers control-plane tables without building modules (a test table of a global record).
+    pub fn register_control_plane(tables: &[&'static str]) {
+        crate::db::register_control_plane(tables.iter().copied());
+    }
+
+    /// From now on the reads of `database` (`read()`, every read handle) go to the database at `url` — a still copy
+    /// the test kit made — while writes, `read_latest()` and the kernel's reads of the latest commit stay on the main
+    /// database: a read replica that stopped replicating. Applies to every clone of `database`. Once per database.
+    pub async fn serve_reads_from(
+        database: &Database,
+        url: &str,
+    ) -> Result<(), crate::database::DatabaseError> {
+        database.serve_reads_from(url).await
+    }
+}

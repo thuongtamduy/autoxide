@@ -1,0 +1,281 @@
+# Workspace Autoxide. Mỗi crate con chỉ khai `<tên>.workspace = true`; phiên bản
+# và feature flag của thư viện ghim ở MỘT chỗ là file này.
+#
+# Bố cục (luật ranh giới do `cargo xtask check` kiểm, xem docs/DECISIONS.md):
+#   crates/kernel   nền mà mọi module dựa vào; không phụ thuộc module nào
+#   crates/testkit  đồ dùng cho test; chỉ được là dev-dependency
+#   crates/app      binary `autoxide`: nơi duy nhất đăng ký module
+#   modules/<tên>   mỗi module một crate
+#   xtask           công cụ cho người phát triển, không nằm trong binary
+[workspace]
+resolver = "3"
+members = ["crates/*", "modules/*", "xtask"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/thuongtamduy/autoxide"
+readme = "README.md"
+keywords = ["backend", "rest", "openapi", "mcp", "multi-tenant"]
+categories = ["web-programming::http-server"]
+# Đăng lên crates.io từ `release.yml` (job `crates-io`, chủ dự án chốt 03/12). Crate không đăng tự khai
+# `publish = false` (`xtask`, module mẫu `notes`; luật `publish-ready` của `cargo xtask check` kiểm). Quy trình:
+# docs/RELEASING.md mục "Đăng gói". `cargo xtask publish-check` đóng gói và build thử từng crate.
+publish = true
+
+# Luật code trong CLAUDE.md, do trình biên dịch và clippy thực thi.
+# Mỗi crate phải có `[lints] workspace = true` (xtask kiểm).
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Ngoài test thì trả lỗi, không làm sập tiến trình. Phần "ngoài test" cấu hình
+# ở clippy.toml (allow-*-in-tests).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[workspace.dependencies]
+# --- Crate nội bộ ---
+# `version` ghim đúng phiên bản của workspace: cả bộ phát hành cùng nhau, và crates.io đòi phụ thuộc có
+# phiên bản. Đổi `version` của workspace thì đổi cả các dòng này —
+# `cargo xtask check` (luật `publish-ready`) chặn chỗ lệch. Module mẫu `notes` không đăng nên không có.
+autoxide-kernel = { path = "crates/kernel", version = "=0.0.1" }
+autoxide-macros = { path = "crates/macros", version = "=0.0.1" }
+autoxide-host = { path = "crates/host", version = "=0.0.1" }
+autoxide-testkit = { path = "crates/testkit", version = "=0.0.1" }
+autoxide-cli = { path = "crates/cli", version = "=0.0.1" }
+autoxide-audit = { path = "modules/audit", version = "=0.0.1" }
+autoxide-auth = { path = "modules/auth", version = "=0.0.1" }
+autoxide-idempotency = { path = "modules/idempotency", version = "=0.0.1" }
+autoxide-mail = { path = "modules/mail", version = "=0.0.1" }
+autoxide-files = { path = "modules/files", version = "=0.0.1" }
+autoxide-notes = { path = "modules/notes" }
+autoxide-webhooks = { path = "modules/webhooks", version = "=0.0.1" }
+autoxide-address = { path = "modules/address", version = "=0.0.1" }
+autoxide-organizations = { path = "modules/organizations", version = "=0.0.1" }
+autoxide-notifications = { path = "modules/notifications", version = "=0.0.1" }
+autoxide-privacy = { path = "modules/privacy", version = "=0.0.1" }
+
+# --- Thư viện nền (STACK.md, bảng "Nền") ---
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+axum = { version = "0.8", features = ["ws"] }
+# Bộ khớp route của axum, cùng bản lớn với bản axum dùng (cargo gộp về một bản): kernel hỏi nó trước khi ghép router
+# để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
+# Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.
+matchit = "0.8"
+# Hằng `O_NONBLOCK` đúng cho từng hệ điều hành (restore mở file backup không chặn, để FIFO bị tráo vào không treo).
+libc = "0.2"
+# Bộ cấp phát bộ nhớ của binary `autoxide` (không của kernel hay module): jemalloc ít tranh lock giữa các thread
+# hơn bộ cấp phát của glibc khi tải cao. Không có cho Windows MSVC — binary đó dùng bộ cấp phát của hệ điều hành.
+# `background_threads`: một luồng nền trả trang nhớ đã giải phóng về hệ điều hành; không có thì máy chủ rảnh giữ mãi
+# phần đã dùng lúc khởi động (đo RSS lúc rảnh 246 → 171 MB trên SQLite).
+tikv-jemallocator = { version = "0.8", features = ["background_threads"] }
+tower-http = { version = "0.7", features = [
+  "catch-panic",
+  "compression-br",
+  "compression-gzip",
+  "cors",
+  "limit",
+  "request-id",
+] }
+# Khai rõ từng feature đang dựa vào thay vì nhận bộ mặc định. Không bật
+# `with-chrono`, `with-rust_decimal` và `with-time`: tiền là số nguyên, thời gian dùng `autoxide_kernel::time`
+# (CLAUDE.md, "Luật dữ liệu"). Migration do kernel tự chạy, không qua
+# `sea-orm-migration` — thư viện đó bật lại bộ feature mặc định của sea-orm (kéo `chrono`, `time`,
+# `rust_decimal`). TLS dùng rustls để binary không phụ thuộc OpenSSL của hệ điều hành.
+sea-orm = { version = "2.0", default-features = false, features = [
+  "macros",
+  "runtime-tokio-rustls",
+  "sqlite-use-returning-for-3_35",
+  "sqlx-postgres",
+  "sqlx-sqlite",
+  "stream",
+  "with-json",
+  "with-uuid",
+] }
+# Cầu giá trị sea-query → sqlx mà SeaORM dùng bên trong (cùng bản): kernel chạy thẳng trên sqlx các câu đọc một
+# câu — `read_latest()` trong `BEGIN READ ONLY` (SeaORM gửi thêm `SET TRANSACTION` riêng), đọc có trần thời gian.
+# Feature khai đủ kiểu giá trị kernel gắn (uuid, JSON), không dựa vào feature SeaORM bật hộ.
+sea-query-sqlx = { version = "0.9", default-features = false, features = [
+  "sqlx-postgres",
+  "sqlx-sqlite",
+  "with-json",
+  "with-uuid",
+] }
+# `jiff_0_2`: `utoipa` nhận kiểu theo TÊN lúc biên dịch (`Timestamp` → `date-time`, `Date` → `date`), không kéo crate
+# `jiff` 0.2 nào — để kiểu của `autoxide_kernel::time` cho cùng OpenAPI như `chrono`.
+utoipa = { version = "6.0", features = ["axum_extras", "jiff_0_2", "uuid"] }
+utoipa-axum = "0.3"
+utoipa-scalar = { version = "0.4", features = ["axum"] }
+# GraphQL: chỉ API `dynamic` — schema chiếu từ OpenAPI lúc chạy, không macro, không GraphiQL.
+async-graphql = { version = "7.2", default-features = false, features = ["dynamic-schema"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+validator = { version = "0.21", features = ["derive"] }
+# Tên miền Unicode → ASCII (UTS 46) khi kiểm email ở `email::is_valid` của kernel; đã có trong cây phụ
+# thuộc qua `url`.
+idna = "1.1"
+uuid = { version = "1.29", features = ["serde", "v7"] }
+# Bộ dựng mẫu cho mẫu do khách tự soạn (mẫu in, mail, thông báo): cú pháp Jinja, hộp cát,
+# giới hạn bước chạy (`fuel`). Bỏ feature mặc định: không `multi_template` (không include / extends /
+# loader → không đọc file), không `macros`; `debug` chỉ để lỗi cú pháp có cột (hàm `debug()` bị gỡ).
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "debug", "serde", "fuel"] }
+# Khung mail HTML của mẫu thông báo do khách soạn: MJML viết bằng Rust, chạy đúng trên
+# Outlook, Gmail, điện thoại. Chỉ `parse` + `render`: không loader (không `mj-include` đọc file hay mạng),
+# không `json` / `print`.
+mrml = { version = "7.0.0", default-features = false, features = ["parse", "render"] }
+# Thời gian thay `chrono` / `chrono-tz` (đã ngừng bảo trì, đã gỡ): lớp `autoxide_kernel::time`
+# dựng trên `jiff`. Bỏ `tz-system` / `tzdb-zoneinfo` (đọc `/usr/share/zoneinfo` của máy): cơ sở dữ liệu múi giờ
+# luôn nhúng vào binary (`tzdb-bundle-always`) như `chrono-tz`, để mọi máy (kể cả image không có zoneinfo) tính
+# giờ địa phương giống nhau.
+jiff = { version = "1.0.1", default-features = false, features = ["std", "tz-fat", "tzdb-bundle-always", "perf-inline"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+# Trait có hàm `async` dùng được qua `dyn` (hợp đồng giữa các module). Rust chưa
+# hỗ trợ trực tiếp; SeaORM vốn đã kéo thư viện này vào cây phụ thuộc.
+async-trait = "0.1"
+# Luồng byte (tải file lên / xuống mà không giữ cả file trong bộ nhớ). Đều đã có sẵn
+# trong cây phụ thuộc (qua axum, hyper): khai ra để dùng thẳng.
+bytes = "1.12"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http-body-util = "0.1"
+# Slug (kernel): chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
+# Bỏ dấu khi tìm theo chữ ("da lat" ra "Đà Lạt"): tách chữ và dấu (NFD) rồi bỏ dấu
+# (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
+unicode-normalization = "0.1"
+# S3 / dịch vụ tương thích S3 của module `files`: chỉ dựng và ký request (AWS SigV4),
+# gửi bằng `reqwest` sẵn có. `rustcrypto`: ký bằng `hmac` / `sha2` đã có (không kéo aws-lc-rs); `full`: đọc
+# XML trả về (danh sách, multipart) và credential của IAM role (IMDS).
+rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "full"] }
+# Địa chỉ cho `rusty-s3` (đã có trong cây phụ thuộc qua `reqwest`).
+url = "2"
+# HTTP client (S3 của `files`, OIDC, AI…). rustls không kèm provider: dùng provider `ring` sẵn có trong
+# chương trình (feature `rustls` của reqwest kéo aws-lc-rs). `stream`: đọc thân response thành luồng (tải
+# file lớn từ S3 không giữ cả file trong bộ nhớ).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
+# Để kernel cài provider `ring` cho rustls (reqwest không tự chọn khi không kèm provider).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# Gửi mail qua SMTP. Bỏ bộ feature mặc định (native-tls kéo OpenSSL); TLS dùng rustls với
+# `ring` — cùng thư viện mật mã sqlx đang dùng, tránh xung đột.
+lettre = { version = "0.11", default-features = false, features = [
+  "builder",
+  "hostname",
+  "pool",
+  "smtp-transport",
+  "tokio1-rustls-tls",
+] }
+# Đọc file `.env` (chỉ đọc thành cặp tên/giá trị, không sửa môi trường tiến trình).
+dotenvy = "0.15"
+# Tra bản ghi TXT khi xác minh tên miền riêng của khách. Chỉ bật `tokio` (chạy trên
+# runtime sẵn có) và `system-config` (đọc `/etc/resolv.conf` / cấu hình DNS của hệ điều hành); không
+# bật DNS-over-TLS / HTTPS / QUIC hay DNSSEC (kéo thêm rustls provider và quinn).
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
+
+# --- Bảo mật (STACK.md, bảng "Bảo mật") ---
+# Bộ feature mặc định: `alloc`, `getrandom` (salt ngẫu nhiên), `password-hash` (chuỗi PHC).
+argon2 = "0.6"
+# Access token: JWT HS256 tự viết theo RFC 7519 bằng các khối RustCrypto dưới đây.
+# Cả bốn đã có sẵn trong cây phụ thuộc (qua sqlx, uuid, argon2).
+hmac = "0.13"
+sha2 = "0.11"
+# Macro thủ tục của kernel (`autoxide-macros`): đọc cú pháp Rust và sinh mã.
+proc-macro2 = "1.0.107"
+quote = "1.0.47"
+syn = { version = "3.0.10", features = ["full"] }
+base64 = "0.23"
+getrandom = "0.4"
+# Mã hoá secret khi lưu (AES-256-GCM). Cả hai đã có trong cây phụ thuộc (`ring` qua
+# rustls, `zeroize` qua RustCrypto): không thêm crate nào để biên dịch.
+ring = "0.17"
+zeroize = "1"
+# TOTP (RFC 6238). Chỉ bật `std` và `otpauth` (đường dẫn `otpauth://` cho ứng dụng
+# authenticator); không bật `qr` (kéo thư viện ảnh) và `gen_secret` (secret tự sinh
+# bằng `getrandom` như mọi chỗ khác).
+# Passkey (WebAuthn, phía máy chủ): thuần Rust trên RustCrypto, không OpenSSL.
+webauthn_rp = { version = "0.3", default-features = false, features = [
+  "serde_relaxed",
+  "serializable_server_state",
+] }
+# Chỉ cho test: authenticator phần mềm ký câu trả lời passkey bằng P-256.
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+totp-rs = { version = "6.0", default-features = false, features = ["std", "otpauth"] }
+
+# --- Observability (STACK.md, bảng "Observability") ---
+tracing = "0.1"
+# Không bật `ansi` (màu) và `tracing-log`: log đi vào file hoặc máy thu gom.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "registry", "std"] }
+
+metrics = "0.25"
+# Không bật máy chủ HTTP riêng và push gateway của thư viện: `/metrics` do máy chủ
+# của Autoxide phục vụ.
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
+
+# Trace, metrics và log xuất theo OTLP qua HTTP (metrics và log chỉ khi bật cấu hình); TLS dùng rustls.
+opentelemetry = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = [
+  "http-proto",
+  "logs",
+  "metrics",
+  "reqwest-blocking-client",
+  "trace",
+] }
+tracing-opentelemetry = { version = "0.34", default-features = false }
+# Cầu nối chính thức: mỗi sự kiện `tracing` thành một bản ghi log OTLP, kèm trace id của span đang chạy.
+opentelemetry-appender-tracing = { version = "0.33", default-features = false }
+
+# --- Chỉ dùng trong test ---
+# `ServiceExt::oneshot`: gửi một request thẳng vào router, không cần mở port — trong test, và ở lô
+# ghi đồng bộ của kernel (chạy từng lệnh qua router con).
+tower = { version = "0.5", features = ["util"] }
+# Phục vụ kết nối HTTP với timer: `axum::serve` không gắn timer nên
+# hyper bỏ qua timeout đọc header (slowloris). Cả hai đã có trong cây phụ thuộc qua axum.
+hyper = { version = "1.12", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1.21", features = ["server-auto", "tokio"] }
+# Client WebSocket cho test của `GET /api/v1/kernel/events/ws` (cùng bản axum dùng).
+tokio-tungstenite = "0.29"
+# Property test cho bộ kiểm đầu vào: sinh đầu vào ngẫu nhiên, thu gọn ca hỏng.
+# Bỏ `fork` / `timeout` (chạy mỗi ca trong tiến trình con): không cần.
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+divan = { version = "0.1.21", default-features = false }
+
+# Bản build để dev và test chỉ giữ thông tin dòng code (đủ để backtrace và panic chỉ đúng file,
+# dòng), bỏ thông tin biến cho debugger: `target/` nhỏ đi và biên dịch, link nhanh hơn.
+# `test` kế thừa `dev` nên không cần khai riêng. Cần debugger xem biến thì tạm đổi thành
+# `debug = true` trên máy mình, không commit.
+[profile.dev]
+debug = "line-tables-only"
+
+# Thư viện ngoài (`"*"` không gồm crate của workspace) được tối ưu nhẹ trong bản dev và test: test chạy
+# nhanh gần gấp đôi, còn sửa code của mình thì build lại nhanh như cũ vì crate của workspace vẫn không tối ưu.
+# Hàm băm mật khẩu cố tình chậm nên tối ưu hết cỡ.
+[profile.dev.package."*"]
+opt-level = 1
+# Không giữ thông tin debug của thư viện ngoài: mỗi chương trình test link toàn bộ thư viện, nên phần
+# này nhân lên theo số chương trình và chiếm phần lớn `target/`. Stack trace trong code của mình vẫn có
+# số dòng; trong thư viện ngoài chỉ còn tên hàm.
+debug = false
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Bản release vẫn kiểm tràn số nguyên: mặc định của Rust chỉ kiểm ở bản dev, bản release
+# cộng tràn `i64` sẽ âm thầm quay vòng (số dư dương lớn thành âm). Kiểm tràn biến lỗi đó thành
+# panic có log thay vì dữ liệu sai; tiền đi qua `Money` còn trả lỗi trước cả khi tràn.
+[profile.release]
+overflow-checks = true
+# Cỡ và tốc độ bản release, đo trên cùng máy, build sạch: gốc 377 MB / 25.9
+# phút; chỉ strip 290 MB; strip + LTO thin + 1 codegen unit 198 MB / 21.2 phút, đường nóng nhanh hơn 1–21%;
+# LTO fat 181 MB nhưng 40.3 phút và không nhanh hơn thin. Bỏ bảng symbol: thông báo panic vẫn có file và
+# dòng, chỉ backtrace (`RUST_BACKTRACE`) mất tên hàm.
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

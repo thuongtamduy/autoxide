@@ -1,0 +1,204 @@
+//! Event module `privacy` phát, ghi CÙNG transaction với thay đổi. Payload chỉ có ID, loại, trạng thái, mốc thời gian:
+//! không có nội dung tự do (chi tiết yêu cầu, kết quả) — nội dung đó có thể mang dữ liệu cá nhân, nên chỉ đọc qua
+//! API có permission.
+
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::time::Timestamp;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::entity::{Breach, Purpose, Request};
+
+/// What a purpose looked like.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct PurposeSnapshot {
+    pub id: Uuid,
+    pub key: String,
+    pub name: String,
+    /// Version of the notice in use.
+    pub version: i32,
+    pub active: bool,
+}
+
+impl From<&Purpose> for PurposeSnapshot {
+    fn from(purpose: &Purpose) -> Self {
+        PurposeSnapshot {
+            id: purpose.id,
+            key: purpose.key.clone(),
+            name: purpose.name.clone(),
+            version: purpose.version,
+            active: purpose.active,
+        }
+    }
+}
+
+/// One consent or withdrawal.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct ConsentSnapshot {
+    /// Id of the record in the consent history.
+    pub id: Uuid,
+    /// The data subject.
+    pub user_id: Uuid,
+    pub purpose_id: Uuid,
+    pub purpose_key: String,
+    /// `true`: consent given; `false`: withdrawn.
+    pub granted: bool,
+    pub notice_version: i32,
+    pub channel: String,
+}
+
+/// What a data subject request looked like (without its free text).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct RequestSnapshot {
+    pub id: Uuid,
+    /// The data subject.
+    pub user_id: Uuid,
+    pub kind: String,
+    pub status: String,
+    pub purpose_id: Option<Uuid>,
+    pub received_at: Timestamp,
+    pub respond_by: Timestamp,
+    pub due_at: Timestamp,
+    pub third_parties: bool,
+    pub extension_days: i32,
+    pub assignee_id: Option<Uuid>,
+    pub responded_at: Option<Timestamp>,
+    pub closed_at: Option<Timestamp>,
+}
+
+impl From<&Request> for RequestSnapshot {
+    fn from(request: &Request) -> Self {
+        RequestSnapshot {
+            id: request.id,
+            user_id: request.user_id,
+            kind: request.kind.clone(),
+            status: request.status.clone(),
+            purpose_id: request.purpose_id,
+            received_at: request.received_at,
+            respond_by: request.respond_by,
+            due_at: request.due_at,
+            third_parties: request.third_parties,
+            extension_days: request.extension_days,
+            assignee_id: request.assignee_id,
+            responded_at: request.responded_at,
+            closed_at: request.closed_at,
+        }
+    }
+}
+
+/// What a breach record looked like (without its free text).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct BreachSnapshot {
+    pub id: Uuid,
+    pub severity: String,
+    pub status: String,
+    pub special_data: bool,
+    pub detected_at: Timestamp,
+    pub authority_due_at: Timestamp,
+    pub authority_notified_at: Option<Timestamp>,
+    pub subjects_due_at: Option<Timestamp>,
+    pub subjects_notified_at: Option<Timestamp>,
+    pub closed_at: Option<Timestamp>,
+}
+
+impl From<&Breach> for BreachSnapshot {
+    fn from(breach: &Breach) -> Self {
+        BreachSnapshot {
+            id: breach.id,
+            severity: breach.severity.clone(),
+            status: breach.status.clone(),
+            special_data: breach.special_data,
+            detected_at: breach.detected_at,
+            authority_due_at: breach.authority_due_at,
+            authority_notified_at: breach.authority_notified_at,
+            subjects_due_at: breach.subjects_due_at,
+            subjects_notified_at: breach.subjects_notified_at,
+            closed_at: breach.closed_at,
+        }
+    }
+}
+
+/// A deadline is near or passed.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct Deadline {
+    /// Id of the request or breach.
+    pub id: Uuid,
+    /// The nearest deadline not yet met.
+    pub due_at: Timestamp,
+    /// `true`: the deadline has passed.
+    pub overdue: bool,
+}
+
+/// Một loại event: tên + payload.
+macro_rules! event {
+    ($kind:ident, $payload:ty, $name:literal) => {
+        #[derive(Debug, Serialize, Schema)]
+        #[serde(transparent)]
+        pub(crate) struct $kind(pub $payload);
+
+        impl Event for $kind {
+            const NAME: &'static str = $name;
+        }
+    };
+}
+
+event!(PurposeCreated, Change<PurposeSnapshot>, "privacy.purpose_created");
+event!(PurposeUpdated, Change<PurposeSnapshot>, "privacy.purpose_updated");
+event!(ConsentRecorded, Change<ConsentSnapshot>, "privacy.consent_recorded");
+event!(RequestSubmitted, Change<RequestSnapshot>, "privacy.request_submitted");
+event!(RequestUpdated, Change<RequestSnapshot>, "privacy.request_updated");
+event!(RequestDataExported, Change<RequestSnapshot>, "privacy.request_data_exported");
+event!(RequestDeadline, Deadline, "privacy.request_deadline");
+event!(BreachRecorded, Change<BreachSnapshot>, "privacy.breach_recorded");
+event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
+event!(BreachDeadline, Deadline, "privacy.breach_deadline");
+
+pub(crate) fn all() -> Vec<EventInfo> {
+    vec![
+        EventInfo::of::<PurposeCreated>("A processing purpose was declared.").about_tenant(),
+        EventInfo::of::<PurposeUpdated>(
+            "A processing purpose changed, or a new version of its notice was published.",
+        )
+        .about_tenant(),
+        EventInfo::of::<ConsentRecorded>(
+            "A person gave or withdrew consent to a purpose (`after.granted`). Stop processing for that purpose \
+             when it is `false`.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),
+        EventInfo::of::<RequestUpdated>(
+            "A data subject request changed: answered, assigned, extended or closed.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestDataExported>(
+            "The data of a request's subject was exported for them by a staff member.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestDeadline>(
+            "A data subject request is close to its legal deadline, or past it (`overdue`).",
+        )
+        .about_tenant(),
+        EventInfo::of::<BreachRecorded>("A personal data breach was recorded.").about_tenant(),
+        EventInfo::of::<BreachUpdated>(
+            "A personal data breach record changed, or a notification was recorded.",
+        )
+        .about_tenant(),
+        EventInfo::of::<BreachDeadline>(
+            "A notification about a personal data breach is close to its legal deadline, or past it (`overdue`).",
+        )
+        .about_tenant(),
+    ]
+}
+
+pub(crate) fn purpose_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.purpose:{id}"))
+}
+
+pub(crate) fn request_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.request:{id}"))
+}
+
+pub(crate) fn breach_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.breach:{id}"))
+}

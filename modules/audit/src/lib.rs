@@ -1,0 +1,181 @@
+//! Module `audit`: audit log chỉ thêm — ai làm gì, với bản ghi nào, lúc nào, trước và
+//! sau ra sao.
+//!
+//! Không module nào gọi audit trực tiếp: mọi module phát event về thay đổi của mình
+//! (`autoxide_kernel::event`), audit đăng ký nhận MỌI event và ghi mỗi event thành
+//! một dòng. Thêm module mới không phải sửa audit. Các dòng nối thành chuỗi băm;
+//! `autoxide doctor` báo dòng đầu tiên bị sửa.
+
+#[cfg(test)]
+mod activity_tests;
+mod anchor;
+pub mod api;
+mod chain;
+mod cross_tenant;
+mod entity;
+mod export;
+mod http;
+#[cfg(test)]
+mod http_tests;
+mod migration;
+#[cfg(test)]
+mod query_tests;
+mod recorder;
+mod relocation;
+mod service;
+mod tools;
+
+use std::sync::Arc;
+
+use autoxide_kernel::db::{RecordInfo, TenantKey};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Subscription;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+use autoxide_kernel::tenancy::TenantSeed;
+use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+use autoxide_kernel::unstable::resource::RecordHistory;
+use autoxide_kernel::unstable::security::DataKeys;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
+
+use crate::recorder::Recorder;
+use crate::service::AuditService;
+
+/// Module `audit`, để binary đăng ký trong `crates/app/src/modules.rs`.
+pub fn module() -> impl Module {
+    AuditModule { keys: relocation::KeySlot::default(), anchor_dir: None }
+}
+
+struct AuditModule {
+    /// Khoá chuỗi của mọi khách: điền ở `start`, chính sách tách / gộp (khai trong manifest) dùng sau đó.
+    keys: relocation::KeySlot,
+    /// `AUTOXIDE_AUDIT_ANCHOR_DIR`: thư mục checkpoint; điền ở `configure`.
+    anchor_dir: Option<std::path::PathBuf>,
+}
+
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+impl Module for AuditModule {
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "audit",
+            "Append-only audit log: who changed what, on which record, when, before and after.",
+        )
+        // Module nền: không gói nào tắt được.
+        .always_enabled()
+        .migrations(migration::all)
+        .upgrades(migration::upgrades)
+        .records([
+            RecordInfo::of::<entity::AuditEntry>(),
+            RecordInfo::of::<entity::ChainedEntry>(),
+            RecordInfo::of::<entity::ChainHead>(),
+        ])
+        // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
+        .relocation(relocation::relocation(self.keys.clone()))
+        // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì).
+        .schedules([anchor::schedule()])
+        .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY])
+        // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
+        .cross_tenant(cross_tenant::all())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .navigation(
+            Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
+                NavItem::new("settings.audit", "settings", "Audit log", 40)
+                    .permissions(&[crate::http::AUDIT_READ.permission()]),
+            ),
+        )
+        // Audit log nối chuỗi băm nên không cắt bớt từng dòng theo tuổi: giữ tới khi xoá hẳn
+        // khách. Phần dữ liệu cá nhân (`before` / `after` / `details`) bị xoá khi tài khoản bị xoá.
+        .retention([RetentionPolicy::new(
+            "audit.entries",
+            "Who did what and when. The personal details of an entry (before / after values) are \
+             erased when the account they describe is deleted; the entry itself stays until the \
+             tenant is deleted.",
+            DataCategory::Security,
+            Keep::UntilDeleted,
+        )])
+    }
+
+    fn configure(
+        &mut self,
+        reader: &mut autoxide_kernel::config::ConfigReader<'_>,
+    ) -> Result<(), autoxide_kernel::config::Invalid> {
+        self.anchor_dir = anchor::read_dir(reader)?;
+        Ok(())
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        // Khoá chuỗi băm của mọi khách.
+        let keys = (*context.require::<DataKeys>()?).clone();
+        // Nơi lưu checkpoint: của module bộ nối (đăng ký sau) nếu có, không thì thư mục đã cấu hình.
+        let anchors = anchor::Anchors {
+            connector: context.later::<dyn autoxide_kernel::unstable::security::AuditAnchor>(),
+            directory: self.anchor_dir.clone().map(|dir| Arc::new(anchor::DirectoryAnchor { dir })),
+        };
+        let service = Arc::new(
+            AuditService::new(context.kernel()?)
+                .with_events(context.events().clone(), context.translations().clone())
+                .with_chain(service::ChainAccess { keys: keys.clone(), anchors: anchors.clone() }),
+        );
+        // Lịch sử theo bản ghi cho dòng hoạt động của kernel.
+        context.provide::<dyn RecordHistory>(service.clone())?;
+        // Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
+        context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed { keys: keys.clone() }))?;
+        self.keys.fill(keys.clone());
+        let tenants: TenantDirectory = context.kernel()?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            anchor::ANCHOR_JOB,
+            Arc::new(anchor::AnchorJob {
+                anchors: anchors.clone(),
+                keys: keys.clone(),
+                tenants: tenants.clone(),
+            }),
+        ))?;
+        context.task(autoxide_kernel::unstable::task::Task::new(
+            "verify_anchors",
+            "Check every tenant's audit chain against every checkpoint kept outside the database. \
+             Changes nothing.",
+            Arc::new(chain::VerifyAnchors {
+                probe: chain::ChainProbe {
+                    tenants: tenants.clone(),
+                    keys: keys.clone(),
+                    anchors: anchors.clone(),
+                    late: anchor::LATE,
+                },
+            }),
+        ))?;
+        context.check(
+            autoxide_kernel::unstable::doctor::Check::new(
+                "chain",
+                "No audit log entry was changed, removed or inserted after it was written \
+                 (hash chain).",
+                Arc::new(chain::ChainProbe {
+                    tenants,
+                    keys: keys.clone(),
+                    anchors: anchors.clone(),
+                    late: anchor::LATE,
+                }),
+            )
+            // Đọc cả audit log: lâu hơn bước kiểm thường.
+            .with_timeout(chain::VERIFY_TIMEOUT),
+        )?;
+        context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder { keys })))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))
+    }
+}
+
+/// Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
+struct HeadSeed {
+    keys: DataKeys,
+}
+
+#[autoxide_kernel::async_trait]
+impl TenantSeed for HeadSeed {
+    async fn seed(&self, tenant: &autoxide_kernel::tenancy::TenantContext) -> Result<(), Error> {
+        let id = TenantKey::new(tenant.id());
+        let key = chain::active_key(&self.keys.for_tenant(tenant)).await?;
+        let transaction = tenant.db().begin_write().await?;
+        chain::seed_head(&transaction, id, &key).await?;
+        transaction.commit().await
+    }
+}

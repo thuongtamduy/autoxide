@@ -1,0 +1,24 @@
+# REUSE (https://reuse.software): cho mỗi file trong repo, một dòng SPDX nói ai giữ bản quyền và theo giấy phép nào —
+# khai ở đây cho cả repo, nên không phải thêm đầu SPDX vào từng file. Kiểm: `reuse lint`
+# (job `reuse` của ci.yml). File có đầu SPDX riêng thì thắng dòng ở đây (`precedence = "closest"`).
+# Văn bản giấy phép nằm ở LICENSES/ (tên theo mã SPDX); LICENSE-MIT và LICENSE-APACHE ở gốc là bản cho người đọc và cho Cargo.
+version = 1
+SPDX-PackageName = "Autoxide"
+SPDX-PackageSupplier = "thuongtamduy"
+SPDX-PackageDownloadLocation = "https://github.com/thuongtamduy/autoxide"
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 thuongtamduy"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Danh sách mật khẩu phổ biến / đã lộ nhúng trong module `auth`: lấy từ
+# `Passwords/Common-Credentials/xato-net-10-million-passwords.txt` của SecLists (giấy phép MIT), chỉ lọc,
+# đổi chữ thường và sắp lại; ghi công trong bản phân phối ở mục "Bundled data" của about.hbs. Bảng sau cùng khớp file
+# thì thắng bảng `**` ở trên (REUSE 3.2).
+[[annotations]]
+path = "modules/auth/data/common-passwords.txt"
+precedence = "override"
+SPDX-FileCopyrightText = ["2018 Daniel Miessler", "2015 Mark Burnett (xato.net)"]
+SPDX-License-Identifier = "MIT"

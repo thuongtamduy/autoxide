@@ -1,0 +1,98 @@
+//! The [`Authenticator`] trait: how the kernel asks a module who is calling.
+
+use uuid::Uuid;
+
+use super::Principal;
+use crate::error::Error;
+use crate::tenancy::{TenantContext, TenantHint};
+
+/// Authenticates a request: reads the value of the `Authorization` header and returns the calling party. A
+/// module publishes this trait at startup (`context.provide::<dyn Authenticator>(…)`); the kernel attaches it
+/// to every request.
+//
+// `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait Authenticator: Send + Sync {
+    /// `authorization` is the whole header value (`None` when absent); `hint` is the tenant the request
+    /// targets (domain, `Autoxide-Tenant` header) — credentials issued before tenancy existed do not carry a tenant,
+    /// and the authenticator uses it to know which database to look in. The returned error is usually 401
+    /// (missing, wrong, expired) or 403 (account locked).
+    async fn authenticate(
+        &self,
+        authorization: Option<&str>,
+        hint: &TenantHint,
+    ) -> Result<Principal, Error>;
+
+    /// A user authenticated in the home tenant (`principal.tenant_id()`) asks to enter tenant `target` (header
+    /// `Autoxide-Tenant`): delegation from the parent tenant, or time-limited support access. Returns
+    /// a new `Principal` in tenant `target` (permissions by route of entry, [`Principal::with_access`]) or
+    /// `None` when there is no route in. Recomputed on every request: revocation and expiry take effect
+    /// on the next request. `hint` is the request's own hint (its caller address decides conditions on the
+    /// route in). Default: no route in.
+    async fn enter(
+        &self,
+        principal: &Principal,
+        target: &TenantContext,
+        hint: &TenantHint,
+    ) -> Result<Option<Principal>, Error> {
+        let _ = (principal, target, hint);
+        Ok(None)
+    }
+
+    /// `true`: only [`enter`](Self::enter) decides who enters another tenant — platform staff with
+    /// `kernel.tenants.operate` must also have a support access grant. Default
+    /// `false`: the kernel's platform staff rule still applies.
+    fn decides_entry(&self) -> bool {
+        false
+    }
+
+    /// Current permissions of the user `user_id` in tenant `tenant`, without a request: to
+    /// check that the person assigned a task has the source's permission, and to list people who can be
+    /// granted a permission. `None`: there is no such active user (or the authenticator does not know).
+    /// Default: `None`.
+    async fn principal_of(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        let _ = (tenant, user_id);
+        Ok(None)
+    }
+
+    /// Permissions the user `user_id` of tenant `tenant` ACTS with now, without a request: something they set up that
+    /// runs as them later (an automation rule). Unlike [`principal_of`](Self::principal_of) (their standing
+    /// permissions, to check someone assigned or mentioned), limits on WHEN they may act — a membership's working
+    /// hours — apply at the time of the run; limits on WHERE from (IP ranges) do not, as a run has no client address.
+    /// Default: [`principal_of`](Self::principal_of).
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.principal_of(tenant, user_id).await
+    }
+
+    /// Whether credential `credential` of tenant `tenant` (an API key or an OAuth grant, the value of
+    /// [`Principal::credential_id`]) has not been revoked. Something that later acts with the rights of the caller
+    /// who set it up (an automation rule, a branch webhook) asks before each run, so a revocation takes effect even
+    /// if its event never reached the module. A credential that merely expired still counts as not revoked: what it
+    /// set up keeps the rights it was given (bounded by the snapshot taken then). Default: `true` (the authenticator
+    /// issues no credential that can be revoked).
+    async fn credential_active(
+        &self,
+        tenant: &TenantContext,
+        credential: Uuid,
+    ) -> Result<bool, Error> {
+        let _ = (tenant, credential);
+        Ok(true)
+    }
+
+    /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before
+    /// something names a role to grant access with, such as a new sandbox's `role_id`, so a wrong id is refused
+    /// with a clear error instead of granting nothing in silence. `None`: the authenticator does not keep roles,
+    /// and the caller accepts the id as before. Default: `None`.
+    async fn role_exists(&self, tenant: &TenantContext, role: Uuid) -> Result<Option<bool>, Error> {
+        let _ = (tenant, role);
+        Ok(None)
+    }
+}

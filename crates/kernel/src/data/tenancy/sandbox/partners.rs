@@ -1,0 +1,288 @@
+//! Partners forced onto fake implementations in a sandbox.
+//!
+//! The kernel wraps EVERY implementation of a partner contract as soon as a module publishes it
+//! (`StartContext::provide` / `contribute`): SMS, push notifications and mail. A call for a sandbox
+//! tenant does not reach the partner: the wrapper returns a deterministic fake result (receipt code
+//! `SANDBOX-…`) and records it in the fake mailbox ([`super::mailbox`]); a real tenant goes straight to the
+//! original implementation. Business modules do not branch.
+//!
+//! Mail is a conditional exception: mail to the verified email of a staff member who may enter the sandbox
+//! ([`SandboxRecipients`], published by the `auth` module) is still really sent; other recipients go to the
+//! fake mailbox.
+//!
+//! Whether a tenant is a sandbox is looked up in the tenant registry by ID ([`DatabaseRegistry::tenant`],
+//! with a TTL cache); single-tenant mode never has a sandbox so it does no lookup. In multi-tenant mode a
+//! tenant missing from the registry (e.g. a leftover job of a deleted sandbox) is refused with
+//! `tenant_not_found` and never reaches the real partner.
+//!
+//! Not wrapped: `Storage` (files stay inside the tenant's own storage).
+
+use std::any::Any;
+use std::sync::{Arc, OnceLock};
+
+use serde_json::json;
+
+use super::mailbox::{HeldChannel, HeldMessage, HeldReason, hold_back};
+use crate::error::Error;
+use crate::mail::{Mail, Mailer};
+use crate::push::{
+    DeviceToken, MobilePushSender, PushContent, PushDelivery, WebPushSender, WebPushSubscription,
+};
+use crate::sms::{SmsMessage, SmsReceipt, SmsSender};
+use crate::tenancy::{DatabaseRegistry, TenancyMode, TenantContext, TenantId};
+
+/// Prefix of every code issued by the fake implementations: never a legal basis at a real tenant.
+pub const SANDBOX_PREFIX: &str = "SANDBOX-";
+
+/// Who receives real mail from a sandbox: the verified email of staff of the source tenant who may enter the
+/// sandbox. The `auth` module publishes it with `context.provide::<dyn SandboxRecipients>(…)`; if nobody
+/// publishes it, all sandbox mail goes to the fake mailbox.
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait SandboxRecipients: Send + Sync {
+    /// `email` (normalized to lowercase, no display name) receives mail from sandbox `sandbox`.
+    async fn allowed(&self, sandbox: &TenantContext, email: &str) -> Result<bool, Error>;
+}
+
+/// Decides "is this tenant a sandbox" for the wrappers. Cheap to clone.
+#[derive(Clone)]
+pub(crate) struct PartnerGuard(Arc<GuardInner>);
+
+struct GuardInner {
+    registry: DatabaseRegistry,
+    recipients: OnceLock<Option<Arc<dyn SandboxRecipients>>>,
+}
+
+impl PartnerGuard {
+    pub(crate) fn new(registry: DatabaseRegistry) -> Self {
+        PartnerGuard(Arc::new(GuardInner { registry, recipients: OnceLock::new() }))
+    }
+
+    /// Fills in the publisher of [`SandboxRecipients`] after every module has started.
+    pub(crate) fn fill(&self, recipients: Option<Arc<dyn SandboxRecipients>>) {
+        let _ = self.0.recipients.set(recipients);
+    }
+
+    /// The context of tenant `tenant` if it is a sandbox. A tenant missing from the registry (multi-tenant
+    /// mode) is refused with `tenant_not_found`: the call never reaches the real partner.
+    //
+    // Khách không có trong sổ: TỪ CHỐI, không coi là khách thật. Trước đây lỗi `tenant_not_found` được hiểu
+    // "không phải sandbox" nên job còn sót của một sandbox đã xoá hẳn khỏi sổ gọi đối tác THẬT (thanh toán, SMS,
+    // eKYC…). Không chọn "coi như sandbox": nhánh giả cần ngữ cảnh khách để ghi hộp thư giả, mà khách đã không
+    // còn; trả kết quả giả (vd thanh toán thành công) cho một khách không tồn tại cũng sai. Lỗi để job thử lại
+    // rồi bỏ cuộc — không ai nhận kết quả, không đối tác nào bị gọi.
+    async fn sandbox(&self, tenant: TenantId) -> Result<Option<TenantContext>, Error> {
+        if self.0.registry.mode() == TenancyMode::Single {
+            return Ok(None);
+        }
+        match self.0.registry.tenant(tenant).await {
+            Ok(context) => Ok(context.is_sandbox().then_some(context)),
+            Err(error) => {
+                if error.code() == "tenant_not_found" {
+                    tracing::warn!(tenant = %tenant, "partner call refused: the tenant is not in the registry");
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn mail_allowed(&self, sandbox: &TenantContext, to: &str) -> Result<bool, Error> {
+        let Some(Some(recipients)) = self.0.recipients.get() else { return Ok(false) };
+        let Some(email) = address_of(to) else { return Ok(false) };
+        recipients.allowed(sandbox, &email).await
+    }
+
+    /// Wraps `api` if `T` is a partner contract; returns `api` unchanged for every other trait.
+    //
+    // `T` chỉ biết lúc biên dịch là "một kiểu nào đó": so `TypeId` (qua `dyn Any`) với từng hợp
+    // đồng để lấy ra `Arc<dyn Hợp đồng>`, bọc, rồi ép ngược về `Arc<T>` — cả hai lần ép đều có
+    // kiểm tra, sai kiểu thì trả `None` chứ không hỏng bộ nhớ.
+    pub(crate) fn wrap<T>(&self, api: Arc<T>) -> Arc<T>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        macro_rules! guard {
+            ($contract:path, $wrapper:ident) => {
+                if let Some(inner) = (&api as &dyn Any).downcast_ref::<Arc<dyn $contract>>() {
+                    let wrapped: Arc<dyn $contract> =
+                        Arc::new($wrapper { inner: inner.clone(), guard: self.clone() });
+                    let boxed: Box<dyn Any> = Box::new(wrapped);
+                    if let Ok(back) = boxed.downcast::<Arc<T>>() {
+                        return *back;
+                    }
+                }
+            };
+        }
+        guard!(SmsSender, GuardedSms);
+        guard!(WebPushSender, GuardedWebPush);
+        guard!(MobilePushSender, GuardedMobilePush);
+        guard!(Mailer, GuardedMailer);
+        api
+    }
+}
+
+/// The email in `Ada <ada@example.com>` or `ada@example.com`, lowercase.
+fn address_of(to: &str) -> Option<String> {
+    let raw = match (to.rfind('<'), to.rfind('>')) {
+        (Some(start), Some(end)) if start < end => &to[start + 1..end],
+        _ => to,
+    };
+    let email = raw.trim().to_lowercase();
+    email.contains('@').then_some(email)
+}
+
+/// Records a simulated partner call in the fake mailbox.
+async fn simulated(
+    sandbox: &TenantContext,
+    channel: HeldChannel,
+    provider: &str,
+    recipient: Option<&str>,
+    subject: &str,
+    body: serde_json::Value,
+) -> Result<(), Error> {
+    let mut message =
+        HeldMessage::new(channel, provider, HeldReason::Simulated).subject(subject).body(body);
+    if let Some(recipient) = recipient {
+        message = message.recipient(recipient);
+    }
+    hold_back(sandbox, message).await
+}
+
+// ---- Tin nhắn --------------------------------------------------------------------------------
+
+struct GuardedSms {
+    inner: Arc<dyn SmsSender>,
+    guard: PartnerGuard,
+}
+
+#[async_trait::async_trait]
+impl SmsSender for GuardedSms {
+    fn provider(&self) -> &'static str {
+        self.inner.provider()
+    }
+
+    async fn send(&self, message: SmsMessage) -> Result<SmsReceipt, Error> {
+        let Some(sandbox) = self.guard.sandbox(message.tenant).await? else {
+            return self.inner.send(message).await;
+        };
+        let body = json!({"text": message.text, "reference": message.reference});
+        let to = message.to.as_str().to_owned();
+        simulated(&sandbox, HeldChannel::Sms, self.inner.provider(), Some(&to), "sms", body)
+            .await?;
+        Ok(SmsReceipt::new(format!("{SANDBOX_PREFIX}SMS-{}", message.reference)))
+    }
+}
+
+fn push_body(content: &PushContent) -> serde_json::Value {
+    json!({"body": content.body, "link": content.link, "reference": content.reference})
+}
+
+struct GuardedWebPush {
+    inner: Arc<dyn WebPushSender>,
+    guard: PartnerGuard,
+}
+
+#[async_trait::async_trait]
+impl WebPushSender for GuardedWebPush {
+    fn provider(&self) -> &'static str {
+        self.inner.provider()
+    }
+
+    fn public_key(&self) -> String {
+        self.inner.public_key()
+    }
+
+    async fn send(
+        &self,
+        tenant: TenantId,
+        subscription: &WebPushSubscription,
+        content: &PushContent,
+    ) -> Result<PushDelivery, Error> {
+        let Some(sandbox) = self.guard.sandbox(tenant).await? else {
+            return self.inner.send(tenant, subscription, content).await;
+        };
+        // Endpoint của trình duyệt là định danh thiết bị: không ghi.
+        simulated(
+            &sandbox,
+            HeldChannel::Push,
+            self.inner.provider(),
+            Some("web"),
+            &content.title,
+            push_body(content),
+        )
+        .await?;
+        let provider_reference = format!("{SANDBOX_PREFIX}PUSH-{}", content.reference);
+        Ok(PushDelivery::Sent { provider_reference })
+    }
+}
+
+struct GuardedMobilePush {
+    inner: Arc<dyn MobilePushSender>,
+    guard: PartnerGuard,
+}
+
+#[async_trait::async_trait]
+impl MobilePushSender for GuardedMobilePush {
+    fn provider(&self) -> &'static str {
+        self.inner.provider()
+    }
+
+    async fn send(
+        &self,
+        tenant: TenantId,
+        device: &DeviceToken,
+        content: &PushContent,
+    ) -> Result<PushDelivery, Error> {
+        let Some(sandbox) = self.guard.sandbox(tenant).await? else {
+            return self.inner.send(tenant, device, content).await;
+        };
+        simulated(
+            &sandbox,
+            HeldChannel::Push,
+            self.inner.provider(),
+            Some(&device.platform),
+            &content.title,
+            push_body(content),
+        )
+        .await?;
+        let provider_reference = format!("{SANDBOX_PREFIX}PUSH-{}", content.reference);
+        Ok(PushDelivery::Sent { provider_reference })
+    }
+}
+
+// ---- Mail ------------------------------------------------------------------------------------
+
+struct GuardedMailer {
+    inner: Arc<dyn Mailer>,
+    guard: PartnerGuard,
+}
+
+#[async_trait::async_trait]
+impl Mailer for GuardedMailer {
+    async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+        // Như các đối tác khác, tra sổ khách: ngữ cảnh dựng tay cho khách không có trong sổ bị từ chối
+        // (`tenant_not_found`), không gửi thật.
+        let sandbox = tenant.is_sandbox() || self.guard.sandbox(tenant.id()).await?.is_some();
+        if !sandbox || self.guard.mail_allowed(tenant, &mail.to).await? {
+            return self.inner.send(tenant, mail).await;
+        }
+        let message = HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)
+            .recipient(mail.to.clone())
+            .subject(mail.subject.clone())
+            .body(json!({"text": mail.text, "html": mail.html.is_some()}));
+        hold_back(tenant, message).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lay_dia_chi_mail_tu_ten_hien_thi() {
+        assert_eq!(address_of("Ada <Ada@Example.com>").as_deref(), Some("ada@example.com"));
+        assert_eq!(address_of(" bob@example.com ").as_deref(), Some("bob@example.com"));
+        assert_eq!(address_of("not an address"), None);
+    }
+}

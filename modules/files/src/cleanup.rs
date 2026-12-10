@@ -1,0 +1,268 @@
+//! Job dọn hằng ngày: nội dung dưới `files/` mà không còn dòng nào trong `files_file` trỏ tới
+//! — request bị huỷ giữa lúc ghi nội dung và lúc lưu dòng, xoá nội dung hỏng sau khi
+//! dòng đã xoá, upload kết thúc sau khi tài khoản đã bị xoá; và nội dung phần dưới `files-parts/<phiên>/` mà
+//! phiên không còn sống (`pending` / `completing`) — sót lại khi xoá nội dung lỗi giữa chừng. `files/<id>` của
+//! một phiên đang nối (`completing`, cùng ID) chưa có dòng file nhưng không bị đụng tới.
+//!
+//! Theo khách: nội dung của khách mặc định ở `files/<id>`, của khách khác ở
+//! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
+//! (tra qua sổ database): một khoá không bao giờ bị coi là mồ côi chỉ vì job đang chạy trên database
+//! khác. Khoá của khách không còn trong sổ thì để nguyên.
+//!
+//! Job quét mọi nơi lưu: nơi lưu chung và nơi lưu riêng của từng placement
+//! ([`DatabaseRegistry::file_stores`]); ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót
+//! sau khi dời khách không phải việc của job này — `autoxide tenant purge-copy`). Chạy một lần mỗi
+//! ngày trên database điều khiển.
+
+use autoxide_kernel::time::{Duration, Timestamp};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::job::{JobContext, JobHandler};
+use uuid::Uuid;
+
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, FileStore};
+
+use crate::entity::{FileRow, SESSION_COMPLETING, SESSION_PENDING, SessionRow};
+use crate::service::FileService;
+
+pub(crate) const CLEAN_ORPHANS: &str = "files.clean_orphans";
+/// Nội dung mới hơn chừng này không bị đụng tới: có thể đang được tải lên, chưa kịp lưu dòng.
+const GRACE_HOURS: i64 = 24;
+/// Số khoá kiểm mỗi câu truy vấn.
+const BATCH: usize = 200;
+const PREFIX: &str = "files/";
+/// Nội dung phần của upload session (`sessions.rs`).
+const PARTS_PREFIX: &str = "files-parts/";
+
+/// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<phiên>/<id phần>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Candidate {
+    File(Uuid),
+    Part { session: Uuid, part: Uuid },
+}
+
+impl Candidate {
+    /// ID mang thời điểm tạo của nội dung.
+    fn created_id(self) -> Uuid {
+        match self {
+            Candidate::File(id) | Candidate::Part { part: id, .. } => id,
+        }
+    }
+}
+
+pub(crate) struct CleanOrphans {
+    pub service: Arc<FileService>,
+    pub databases: DatabaseRegistry,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for CleanOrphans {
+    async fn run(&self, _job: &JobContext) -> Result<(), Error> {
+        self.service.clean_orphans(&self.databases, Timestamp::now()).await.map(|_| ())
+    }
+}
+
+/// Khách và nội dung của khoá `key` ở nơi lưu chung; `None` khi không phải khoá nội dung file hay phần.
+fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
+    let (tenant, own) = match key.strip_prefix("tenants/") {
+        Some(rest) => {
+            let (tenant, own) = rest.split_once('/')?;
+            (TenantId::from_uuid(Uuid::parse_str(tenant).ok()?), own)
+        }
+        None => (autoxide_kernel::unstable::tenancy::DEFAULT_TENANT, key),
+    };
+    if let Some(id) = own.strip_prefix(PREFIX) {
+        return Some((tenant, Candidate::File(Uuid::parse_str(id).ok()?)));
+    }
+    let (session, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;
+    let (session, part) = (Uuid::parse_str(session).ok()?, Uuid::parse_str(part).ok()?);
+    Some((tenant, Candidate::Part { session, part }))
+}
+
+impl FileService {
+    /// Xoá nội dung mồ côi (của mọi khách) cũ hơn `now - GRACE_HOURS`. Trả số khoá đã xoá.
+    pub(crate) async fn clean_orphans(
+        &self,
+        databases: &DatabaseRegistry,
+        now: Timestamp,
+    ) -> Result<u64, Error> {
+        let mut removed = 0;
+        for store in databases.file_stores(self.storage().clone()).await? {
+            removed += self.clean_store(databases, &store, now).await?;
+        }
+        if removed > 0 {
+            tracing::info!(keys = removed, "orphaned file content removed");
+        }
+        Ok(removed)
+    }
+
+    /// Như [`clean_orphans`](Self::clean_orphans), ở một nơi lưu.
+    async fn clean_store(
+        &self,
+        databases: &DatabaseRegistry,
+        store: &FileStore,
+        now: Timestamp,
+    ) -> Result<u64, Error> {
+        let storage = &store.storage;
+        let cutoff = now - Duration::from_hours(GRACE_HOURS);
+        let mut keys = storage.keys_with_prefix(PREFIX).await?;
+        keys.extend(
+            storage
+                .keys_with_prefix("tenants/")
+                .await?
+                .into_iter()
+                .filter(|key| key.contains("/files/") || key.contains("/files-parts/")),
+        );
+        keys.extend(storage.keys_with_prefix(PARTS_PREFIX).await?);
+        // Theo khách: (khoá, nội dung) đủ cũ.
+        let mut by_tenant: std::collections::BTreeMap<TenantId, Vec<(String, Candidate)>> =
+            std::collections::BTreeMap::new();
+        for key in keys {
+            match parse_key(&key) {
+                Some((tenant, candidate))
+                    if created_at(candidate.created_id()).is_some_and(|time| time < cutoff) =>
+                {
+                    by_tenant.entry(tenant).or_default().push((key, candidate));
+                }
+                Some(_) => {}
+                None => tracing::warn!(key, "unexpected key under files/; left alone"),
+            }
+        }
+        let mut removed = 0;
+        for (tenant_id, candidates) in by_tenant {
+            let Ok(tenant) = databases.tenant(tenant_id).await else {
+                // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
+                continue;
+            };
+            if !store.serves(&tenant) {
+                continue;
+            }
+            for chunk in candidates.chunks(BATCH) {
+                let ids: Vec<Uuid> = chunk
+                    .iter()
+                    .map(|(_, candidate)| match candidate {
+                        Candidate::File(id) | Candidate::Part { session: id, .. } => *id,
+                    })
+                    .collect();
+                // Thứ tự đọc là bắt buộc: phiên còn sống TRƯỚC, dòng file SAU. Một phiên chỉ đi một chiều, từ sống
+                // (`pending` / `completing`) sang có file (`completed`, cùng transaction tạo dòng file cùng ID) hay sang
+                // chết; nên nếu lúc đọc phiên nó đã không còn sống mà vẫn sẽ có file, thì dòng file đã commit trước lúc
+                // đó và lần đọc file sau thấy nó. Đọc ngược lại thì lệnh hoàn tất commit xen giữa hai lần đọc làm ta xoá
+                // nội dung của một file vừa có. `read_latest()`: dòng vừa lưu chưa tới read replica thì vẫn thấy, không
+                // chiếm khoá ghi.
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<SessionRow>()
+                    .filter(SessionRow::ID.is_in(ids.clone()))
+                    .filter(
+                        SessionRow::STATUS
+                            .is_in([SESSION_PENDING.to_owned(), SESSION_COMPLETING.to_owned()]),
+                    )
+                    .select((SessionRow::ID,))
+                    .all()
+                    .await?;
+                // Phiên còn sống: phần của nó, và file nó đang nối (cùng ID), chưa phải mồ côi.
+                let live: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                // File trong thùng rác vẫn giữ nội dung (khôi phục được): không phải mồ côi.
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<FileRow>()
+                    .with_deleted()
+                    .filter(FileRow::ID.is_in(ids))
+                    .select((FileRow::ID,))
+                    .all()
+                    .await?;
+                let files: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                for (key, candidate) in chunk {
+                    let kept = match candidate {
+                        Candidate::File(id) => files.contains(id) || live.contains(id),
+                        Candidate::Part { session, .. } => live.contains(session),
+                    };
+                    if kept {
+                        continue;
+                    }
+                    storage.delete(key).await?;
+                    removed += 1;
+                }
+            }
+        }
+        Ok(removed)
+    }
+}
+
+/// Thời điểm tạo ghi trong UUIDv7 (ID của file cũng là tên nội dung của nó).
+fn created_at(id: Uuid) -> Option<Timestamp> {
+    let (seconds, nanos) = id.get_timestamp()?.to_unix();
+    Timestamp::from_unix(i64::try_from(seconds).ok()?, nanos)
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::time::{Duration, Timestamp};
+    use autoxide_testkit::TestDatabase;
+    use bytes::Bytes;
+    use futures_util::StreamExt as _;
+
+    use crate::testing::{no_limits, service};
+
+    fn content(text: &'static str) -> autoxide_kernel::unstable::storage::ByteStream {
+        futures_util::stream::iter([Ok(Bytes::from_static(text.as_bytes()))]).boxed()
+    }
+
+    /// Chỉ nội dung cũ hơn 24 giờ mà không có dòng nào trỏ tới mới bị xoá.
+    #[tokio::test]
+    async fn chi_xoa_noi_dung_mo_coi_da_cu() {
+        TestDatabase::run(async |test| {
+            let (files, database) = service(test, no_limits()).await;
+            let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+            let ada = Principal::with_all_permissions(uuid::Uuid::now_v7());
+            let kept = files
+                .upload(&tenant, &ada, "a.txt", Some("text/plain"), content("kept"))
+                .await
+                .unwrap();
+            let storage = files.storage().clone();
+            let orphan = format!("files/{}", uuid::Uuid::now_v7());
+            storage.put(&orphan, content("orphan")).await.unwrap();
+            storage.put("files/not-an-id", content("odd")).await.unwrap();
+
+            // Mới: chưa đụng tới. Một ngày sau: chỉ nội dung mồ côi bị xoá.
+            assert_eq!(
+                files
+                    .clean_orphans(
+                        &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
+                            database.clone()
+                        ),
+                        Timestamp::now()
+                    )
+                    .await
+                    .unwrap(),
+                0
+            );
+            let later = Timestamp::now() + Duration::from_hours(25);
+            assert_eq!(
+                files
+                    .clean_orphans(
+                        &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
+                            database.clone()
+                        ),
+                        later
+                    )
+                    .await
+                    .unwrap(),
+                1
+            );
+            assert!(storage.get(&orphan).await.unwrap().is_none());
+            assert!(storage.get(&kept.storage_key()).await.unwrap().is_some());
+            assert!(storage.get("files/not-an-id").await.unwrap().is_some());
+        })
+        .await
+        .unwrap();
+    }
+}

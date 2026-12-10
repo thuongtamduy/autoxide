@@ -1,0 +1,93 @@
+//! Lịch dọn mỗi ngày (`webhooks.cleanup`): xoá lần gửi cũ hơn [`KEEP_DELIVERIES_DAYS`] ngày, lịch sử lần thử quá hạn
+//! giữ (`AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS`) và secret cũ đã hết thời gian chồng.
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::time::Duration;
+use uuid::Uuid;
+
+use crate::delivery::{KEEP_DELIVERIES_DAYS, STATUS_PENDING};
+use crate::entity::{AttemptRow, DeliveryRow, EndpointRow};
+use crate::service::now;
+
+/// Số dòng xoá mỗi transaction của lịch dọn.
+const CLEANUP_BATCH: u64 = 500;
+
+/// Xoá lần gửi và lần thử cũ của mọi khách trên database job đang quét (index `_sweep_idx`).
+pub(crate) struct Cleanup {
+    /// Lần thử giữ ngần này ngày (tối đa [`KEEP_DELIVERIES_DAYS`]: lần gửi bị xoá thì lần thử của nó đi theo).
+    pub keep_attempts_days: i64,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for Cleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let all = job.all_tenants("webhook deliveries past retention, every tenant");
+        // Lần thử trước: theo index `attempted_at`, không để việc xoá lần gửi phải kéo theo nhiều dòng.
+        let before = now() - Duration::from_hours(24 * self.keep_attempts_days);
+        let mut attempts = 0;
+        loop {
+            // `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá, vòng lặp không dừng.
+            let ids: Vec<(Uuid,)> = all
+                .read_latest()
+                .find::<AttemptRow>()
+                .filter(AttemptRow::ATTEMPTED_AT.lt(before))
+                .select((AttemptRow::ID,))
+                .limit(CLEANUP_BATCH)
+                .all()
+                .await?;
+            if ids.is_empty() {
+                break;
+            }
+            let transaction = all.begin_write().await?;
+            attempts += transaction
+                .delete::<AttemptRow>()
+                .filter(AttemptRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+        }
+        tracing::info!(deleted = attempts, "old webhook delivery attempts removed");
+
+        let before = now() - Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
+        // Lần gửi `pending` (job còn chờ, vd module đang tắt) giữ lại; job bỏ cuộc thì `gave_up` đã đặt nó `failed`.
+        // Xoá theo lô, mỗi lô một transaction ngắn: một câu xoá hàng triệu dòng giữ khoá ghi (SQLite: của cả
+        // database) suốt lúc chạy. Lần thử còn lại của lần gửi bị xoá theo (khoá ngoại `ON DELETE CASCADE`).
+        let mut deleted = 0;
+        loop {
+            let ids: Vec<(Uuid,)> = all
+                .read_latest()
+                .find::<DeliveryRow>()
+                .filter(DeliveryRow::CREATED_AT.lt(before))
+                .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+                .select((DeliveryRow::ID,))
+                .limit(CLEANUP_BATCH)
+                .all()
+                .await?;
+            if ids.is_empty() {
+                break;
+            }
+            let transaction = all.begin_write().await?;
+            deleted += transaction
+                .delete::<DeliveryRow>()
+                .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+        }
+        tracing::info!(deleted, "old webhook deliveries removed");
+        // Secret cũ đã hết thời gian chồng: không ký nữa (bộ gửi tự bỏ qua), xoá khỏi database. Vài dòng mỗi ngày.
+        let transaction = all.begin_write().await?;
+        let expired = transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::PREVIOUS_SECRET, None)
+            .set(EndpointRow::PREVIOUS_SECRET_EXPIRES_AT, None)
+            .filter(EndpointRow::PREVIOUS_SECRET_EXPIRES_AT.lt(Some(now())))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(expired, "expired previous webhook secrets removed");
+        Ok(())
+    }
+}

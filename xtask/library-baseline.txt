@@ -1,0 +1,9 @@
+# Chỗ cũ chờ chuyển sang lớp của kernel (`cargo xtask check`). Mỗi dòng:
+# `<luật> <số chỗ tối đa> <đường dẫn>` như `security-baseline.txt`. Chỉ được giảm: chuyển xong một module thì
+# xoá dòng của nó (gate chỉ cảnh báo khi số thật nhỏ hơn). Không thêm dòng cho code mới.
+#
+# - `wrapped-libraries`: module còn khai thư viện trong `wrapped-libraries.txt` ở `[dependencies]` (đếm theo số thư viện).
+# - `wrapped-libraries-dev`: như trên, ở `[dev-dependencies]` (test, bench); test dùng `autoxide_testkit::http` thay kiểu `http`.
+# - `raw-sql`: số chỗ gọi `.sql(` trong mã không phải test của file.
+# - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
+

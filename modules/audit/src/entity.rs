@@ -1,0 +1,80 @@
+//! Record của bảng `audit_entry` và `audit_chain` (lớp `db` của kernel).
+
+use autoxide_kernel::db::{Record, TenantKey};
+use autoxide_kernel::time::Timestamp;
+use uuid::Uuid;
+
+/// Một dòng audit log.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct AuditEntry {
+    #[record(primary_key)]
+    pub id: Uuid,
+    /// Khách của event: mỗi khách một chuỗi băm.
+    pub tenant_id: TenantKey,
+    pub module: String,
+    pub action: String,
+    pub actor_user_id: Option<Uuid>,
+    pub actor_api_key_id: Option<Uuid>,
+    pub actor_kind: Option<String>,
+    pub subject: Option<String>,
+    /// Nút tổ chức của bản ghi event nói tới (`org_id` của payload; không có: nút gốc của khách). "Hoạt động gần đây"
+    /// lọc theo cột này bằng quy tắc phạm vi của permission đọc. Trống thì chỉ người có quyền toàn khách thấy dòng.
+    pub org_id: Option<Uuid>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub details: Option<String>,
+    pub occurred_at: Timestamp,
+    pub recorded_at: Timestamp,
+    /// Vị trí trong chuỗi băm. Có ở mọi dòng sau migration `m0004`.
+    pub sequence: Option<i64>,
+    pub payload_hash: Option<String>,
+    pub chain_hash: Option<String>,
+    /// Khoá chuỗi đã ký dòng (`audit-v2`); trống ở dòng `v1`.
+    pub chain_key_id: Option<Uuid>,
+}
+
+/// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema của `m0001_create_audit`.
+/// Kiểm chuỗi và data upgrade `u0001_sign_chain_heads` đọc qua Record này: upgrade chạy (cả `down`) ở đúng schema đó,
+/// nên Record đầy đủ ([`AuditEntry`]) có cột thêm về sau sẽ hỏng. Không thêm cột vào đây; chỉ đọc và cập nhật cột
+/// chuỗi, không insert qua nó (dòng mới thiếu `org_id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct ChainedEntry {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub module: String,
+    pub action: String,
+    pub actor_user_id: Option<Uuid>,
+    pub actor_api_key_id: Option<Uuid>,
+    pub actor_kind: Option<String>,
+    pub subject: Option<String>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub details: Option<String>,
+    pub occurred_at: Timestamp,
+    pub recorded_at: Timestamp,
+    pub sequence: Option<i64>,
+    pub payload_hash: Option<String>,
+    pub chain_hash: Option<String>,
+    pub chain_key_id: Option<Uuid>,
+}
+
+/// Bảng `audit_chain`: mỗi khách một dòng (`name` = [`HEAD`](crate::chain::HEAD)) giữ số thứ tự và mã băm của dòng
+/// cuối trong chuỗi của khách. Khoá chính là (`tenant_id`, `name`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_chain", scope = tenant)]
+pub(crate) struct ChainHead {
+    pub tenant_id: TenantKey,
+    pub name: String,
+    pub sequence: i64,
+    pub hash: String,
+    /// Số thứ tự đầu tiên của đoạn `audit-v2` (dòng trước đó băm `v1`); có ở mọi đầu chuỗi sau
+    /// `u0001_sign_chain_heads`.
+    pub v2_from: Option<i64>,
+    /// Khoá đã ký đầu chuỗi.
+    pub key_id: Option<Uuid>,
+    /// Chữ ký của đầu chuỗi: khách, số thứ tự, mã băm, điểm chuyển.
+    pub mac: Option<String>,
+}

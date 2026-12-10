@@ -1,0 +1,136 @@
+//! Dữ liệu cá nhân module giữ (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 — cần đối chiếu): xuất cho
+//! chủ tài khoản, xoá khi tài khoản bị xoá (event `auth.user_deleted`, nhận lại vô hại).
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Delivered, EventHandler};
+use autoxide_kernel::privacy::{PersonalData, deleted_user};
+use autoxide_kernel::tenancy::TenantContext;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::entity::{DeliverySetting, DeviceToken, Inbox, Message, Preference, PushSubscription};
+use crate::service::NotificationsService;
+
+/// Số dòng tối đa mỗi phần trong bản xuất (mới nhất trước).
+const EXPORT_LIMIT: u64 = 1000;
+
+pub(crate) struct NotificationsPersonalData;
+
+#[autoxide_kernel::async_trait]
+impl PersonalData for NotificationsPersonalData {
+    async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+        let db = tenant.db();
+        let read = db.read();
+        let inbox = read
+            .find::<Inbox>()
+            .filter(Inbox::USER_ID.eq(user_id))
+            .order_desc(Inbox::ID)
+            .limit(EXPORT_LIMIT)
+            .all()
+            .await?;
+        let preferences =
+            read.find::<Preference>().filter(Preference::USER_ID.eq(user_id)).all().await?;
+        let browsers = read
+            .find::<PushSubscription>()
+            .filter(PushSubscription::USER_ID.eq(user_id))
+            .all()
+            .await?;
+        let devices =
+            read.find::<DeviceToken>().filter(DeviceToken::USER_ID.eq(user_id)).all().await?;
+        let schedule = read
+            .find::<DeliverySetting>()
+            .filter(DeliverySetting::USER_ID.eq(user_id))
+            .one()
+            .await?;
+        let messages = read
+            .find::<Message>()
+            .filter(Message::USER_ID.eq(Some(user_id)))
+            .order_desc(Message::ID)
+            .limit(EXPORT_LIMIT)
+            .all()
+            .await?;
+        // Không xuất secret: khoá `auth` của trình duyệt và token thiết bị.
+        Ok(json!({
+            "inbox": inbox.iter().map(|row| json!({
+                "id": row.id, "kind": row.kind, "reason": row.reason, "title": row.title,
+                "body": row.body, "link": row.link, "read_at": row.read_at, "done": row.done,
+                "done_at": row.done_at, "saved": row.saved, "created_at": row.created_at,
+            })).collect::<Vec<_>>(),
+            "preferences": preferences.iter().map(|row| json!({
+                "target": row.target, "channel": row.channel, "enabled": row.enabled,
+            })).collect::<Vec<_>>(),
+            "push_subscriptions": browsers.iter().map(|row| json!({
+                "id": row.id, "endpoint": row.endpoint, "user_agent": row.user_agent, "created_at": row.created_at,
+            })).collect::<Vec<_>>(),
+            "devices": devices.iter().map(|row| json!({
+                "id": row.id, "platform": row.platform, "app_id": row.app_id, "created_at": row.created_at,
+            })).collect::<Vec<_>>(),
+            "delivery_settings": schedule.map(|row| json!({
+                "quiet_start": row.quiet_start, "quiet_end": row.quiet_end,
+                "time_zone": row.time_zone, "digest": row.digest,
+            })),
+            "messages": messages.iter().map(|row| json!({
+                "id": row.id, "kind": row.kind, "channel": row.channel, "status": row.status,
+                "address": row.address, "created_at": row.created_at, "sent_at": row.sent_at,
+            })).collect::<Vec<_>>(),
+        }))
+    }
+}
+
+impl NotificationsService {
+    /// Xoá dữ liệu của người dùng `user` đã bị xoá: hộp thư, tuỳ chọn, đăng ký đẩy; nhật ký gửi giữ
+    /// dòng (thống kê) nhưng bỏ địa chỉ và giá trị. Gọi lại vô hại.
+    // Không dùng `self`: module đang tắt (chế độ "nghỉ") gọi được mà không có service.
+    pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction.delete::<Inbox>().filter(Inbox::USER_ID.eq(user)).exec().await?;
+        transaction.delete::<Preference>().filter(Preference::USER_ID.eq(user)).exec().await?;
+        transaction
+            .delete::<PushSubscription>()
+            .filter(PushSubscription::USER_ID.eq(user))
+            .exec()
+            .await?;
+        transaction.delete::<DeviceToken>().filter(DeviceToken::USER_ID.eq(user)).exec().await?;
+        transaction
+            .delete::<DeliverySetting>()
+            .filter(DeliverySetting::USER_ID.eq(user))
+            .exec()
+            .await?;
+        transaction
+            .update::<Message>()
+            .set(Message::ADDRESS, None)
+            .set(Message::PARAMS, "{}".to_owned())
+            .set(Message::STATUS, "canceled".to_owned())
+            .filter(Message::USER_ID.eq(Some(user)))
+            .filter(Message::STATUS.is_in([
+                "queued".to_owned(),
+                "batched".to_owned(),
+                "failed".to_owned(),
+            ]))
+            .exec()
+            .await?;
+        transaction
+            .update::<Message>()
+            .set(Message::ADDRESS, None)
+            .set(Message::PARAMS, "{}".to_owned())
+            .filter(Message::USER_ID.eq(Some(user)))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+}
+
+/// Nghe `auth.user_deleted` — cả khi module đang tắt.
+pub(crate) struct UserDeletedListener;
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for UserDeletedListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        match deleted_user(event) {
+            Some(user) => NotificationsService::erase_user(&event.tenant, user).await,
+            None => Ok(()),
+        }
+    }
+}

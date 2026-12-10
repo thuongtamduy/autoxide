@@ -1,0 +1,184 @@
+//! Liên kết tài khoản với danh tính ở nhà cung cấp ngoài (bảng `auth_identity`): một
+//! dòng cho mỗi `(nhà cung cấp, subject)`. Email và cờ xác minh là bản chụp lúc đăng nhập gần
+//! nhất — dữ liệu cá nhân: có trong bản xuất, xoá cùng tài khoản.
+
+use autoxide_kernel::db::{
+    Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, is_unique_violation,
+};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use uuid::Uuid;
+
+/// Một liên kết (`auth_identity`). Khoá chính (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_identity", scope = tenant)]
+pub(crate) struct IdentityRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub provider_id: Uuid,
+    pub subject: String,
+    pub email: Option<String>,
+    pub email_verified: bool,
+    pub created_at: Timestamp,
+    pub last_login_at: Option<Timestamp>,
+}
+
+pub(crate) type Identity = IdentityRow;
+
+fn now() -> Timestamp {
+    Timestamp::now()
+}
+
+/// Danh tính `subject` ở nhà cung cấp `provider_id`.
+pub(crate) async fn find(
+    tenant: &TenantContext,
+    provider_id: Uuid,
+    subject: &str,
+) -> Result<Option<Identity>, Error> {
+    tenant
+        .db()
+        .read()
+        .find::<IdentityRow>()
+        .filter(IdentityRow::PROVIDER_ID.eq(provider_id))
+        .filter(IdentityRow::SUBJECT.eq(subject.to_owned()))
+        .one()
+        .await
+}
+
+/// Mọi liên kết của người dùng `user_id`, cũ trước.
+pub(crate) async fn for_user(
+    tenant: &TenantContext,
+    user_id: Uuid,
+) -> Result<Vec<Identity>, Error> {
+    for_user_in(&tenant.db().read(), user_id).await
+}
+
+/// Một trang liên kết của người dùng `user_id`, mới nhất trước trừ `order=asc` (keyset trên index
+/// (tenant_id, user_id, id)).
+pub(crate) async fn page_for_user(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    page: &autoxide_kernel::pagination::PageRequest,
+) -> Result<autoxide_kernel::pagination::Page<Identity>, Error> {
+    tenant
+        .db()
+        .read()
+        .find::<IdentityRow>()
+        .filter(IdentityRow::USER_ID.eq(user_id))
+        .page_keyed(IdentityRow::ID, |row| row.id, page)
+        .await
+}
+
+/// Như [`for_user`], đọc qua `handle` của bên gọi (vd transaction đã khoá dòng người dùng).
+pub(crate) async fn for_user_in<H: Handle<Access = InTenant>>(
+    handle: &H,
+    user_id: Uuid,
+) -> Result<Vec<Identity>, Error> {
+    handle
+        .find::<IdentityRow>()
+        .filter(IdentityRow::USER_ID.eq(user_id))
+        .order_asc(IdentityRow::ID)
+        .all()
+        .await
+}
+
+/// Danh tính mới nhận được từ nhà cung cấp (đã kiểm).
+pub(crate) struct External {
+    pub subject: String,
+    pub email: Option<String>,
+    pub email_verified: bool,
+    pub name: Option<String>,
+}
+
+/// Thêm liên kết trong transaction của bên gọi. Danh tính đã thuộc người khác (hai request đồng
+/// thời): `auth.identity_taken`.
+pub(crate) async fn insert(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    user_id: Uuid,
+    provider_id: Uuid,
+    external: &External,
+) -> Result<Identity, Error> {
+    let now = now();
+    let row = IdentityRow {
+        tenant_id: TenantKey::new(tenant.id()),
+        id: Uuid::now_v7(),
+        user_id,
+        provider_id,
+        subject: external.subject.clone(),
+        email: external.email.clone(),
+        email_verified: external.email_verified,
+        created_at: now,
+        last_login_at: Some(now),
+    };
+    match transaction.insert(row.clone()).exec().await {
+        Ok(_) => Ok(row),
+        Err(error) if is_unique_violation(&error) => Err(taken()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Ghi lần đăng nhập và email mới nhất của danh tính `id`.
+pub(crate) async fn touch(
+    tenant: &TenantContext,
+    id: Uuid,
+    external: &External,
+) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .update::<IdentityRow>()
+        .set(IdentityRow::LAST_LOGIN_AT, Some(now()))
+        .set(IdentityRow::EMAIL, external.email.clone())
+        .set(IdentityRow::EMAIL_VERIFIED, external.email_verified)
+        .filter(IdentityRow::ID.eq(id))
+        .exec()
+        .await?;
+    transaction.commit().await
+}
+
+/// Gỡ liên kết `id` của người dùng `user_id`; `false` khi không có.
+pub(crate) async fn delete_one(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<bool, Error> {
+    let deleted = transaction
+        .delete::<IdentityRow>()
+        .filter(IdentityRow::ID.eq(id))
+        .filter(IdentityRow::USER_ID.eq(user_id))
+        .exec()
+        .await?;
+    Ok(deleted > 0)
+}
+
+/// Xoá mọi liên kết của người dùng `user_id` (xoá tài khoản).
+pub(crate) async fn delete_for_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction.delete::<IdentityRow>().filter(IdentityRow::USER_ID.eq(user_id)).exec().await?;
+    Ok(())
+}
+
+/// Xoá mọi liên kết tới nhà cung cấp `provider_id` (xoá nhà cung cấp).
+pub(crate) async fn delete_for_provider(
+    transaction: &TenantTx,
+    provider_id: Uuid,
+) -> Result<(), Error> {
+    transaction
+        .delete::<IdentityRow>()
+        .filter(IdentityRow::PROVIDER_ID.eq(provider_id))
+        .exec()
+        .await?;
+    Ok(())
+}
+pub(crate) fn taken() -> Error {
+    Error::conflict(
+        "auth.identity_taken",
+        "This sign-in is already linked to another account. Remove it there first.",
+    )
+}
+
+pub(crate) fn not_found(id: Uuid) -> Error {
+    Error::not_found("auth.identity_not_found", "You have no sign-in link with id `{id}`.")
+        .with_param("id", id)
+}

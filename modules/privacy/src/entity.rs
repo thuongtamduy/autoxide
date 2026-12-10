@@ -1,0 +1,168 @@
+//! Bảng của module `privacy` (lớp `db` của kernel). Chỉ dùng trong module này. Mọi bảng cấp khách: handle
+//! `tenant.db()` tự lọc theo `tenant_id`, `INSERT` dòng của khách khác bị từ chối.
+
+use autoxide_kernel::db::{Record, TenantKey};
+use autoxide_kernel::time::Timestamp;
+use uuid::Uuid;
+
+/// Một mục đích xử lý dữ liệu cá nhân do khách khai (vd "gửi tin khuyến mãi qua email"). Nội dung thông báo cho chủ
+/// thể nằm ở [`Notice`], theo phiên bản; `version` là phiên bản đang dùng.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_purpose", scope = tenant)]
+pub(crate) struct Purpose {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// Khoá máy đọc, duy nhất trong khách (`marketing.email`): module khác hỏi đồng ý theo khoá này.
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    /// Phiên bản thông báo hiện hành (từ 1).
+    pub version: i32,
+    /// Tắt: không nhận đồng ý mới (rút đồng ý vẫn được).
+    pub active: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Một phiên bản nội dung thông báo của một mục đích: KHÔNG BAO GIỜ sửa (bằng chứng chủ thể đã đồng ý với nội dung
+/// nào — Nghị định 356/2025/NĐ-CP Điều 6 khoản 1, 2).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_notice", scope = tenant)]
+pub(crate) struct Notice {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub purpose_id: Uuid,
+    pub version: i32,
+    /// Nội dung cho chủ thể đọc: loại dữ liệu, mục đích, bên kiểm soát, quyền của họ (Luật 91/2025 Điều 9 khoản 2).
+    pub text: String,
+    /// Loại dữ liệu cá nhân xử lý, ngăn bằng dấu phẩy (`email,phone`).
+    pub data_kinds: String,
+    /// Có dữ liệu cá nhân nhạy cảm: chủ thể phải được báo (Nghị định 356/2025 Điều 6 khoản 4).
+    pub sensitive: bool,
+    pub created_at: Timestamp,
+    pub created_by: Option<Uuid>,
+}
+
+/// Một lần đồng ý hay rút đồng ý: sổ chỉ THÊM, không sửa, không xoá (lịch sử là bằng chứng).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_consent", scope = tenant)]
+pub(crate) struct Consent {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// Chủ thể dữ liệu (người dùng). Chỉ giữ ID, không foreign key sang `auth`.
+    pub user_id: Uuid,
+    pub purpose_id: Uuid,
+    /// Phiên bản thông báo chủ thể đã đọc.
+    pub notice_version: i32,
+    /// `true`: đồng ý; `false`: rút đồng ý.
+    pub granted: bool,
+    /// Kênh: `web`, `app`, `email`, `sms`, `call`, `paper`, `api`, `request`.
+    pub channel: String,
+    /// Người ghi: chính chủ thể, hay nhân sự ghi thay (giấy, cuộc gọi).
+    pub recorded_by: Option<Uuid>,
+    /// Bằng chứng kèm theo (số văn bản, mã cuộc gọi ghi âm…).
+    pub evidence: Option<String>,
+    pub recorded_at: Timestamp,
+}
+
+/// Trạng thái đồng ý HIỆN TẠI của một người với một mục đích: bản tóm của sổ [`Consent`], cập nhật cùng transaction,
+/// để hỏi "còn đồng ý không" bằng một lần đọc theo index.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_consent_state", scope = tenant)]
+pub(crate) struct ConsentState {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub user_id: Uuid,
+    pub purpose_id: Uuid,
+    pub granted: bool,
+    pub notice_version: i32,
+    pub channel: String,
+    pub updated_at: Timestamp,
+}
+
+/// Một yêu cầu của chủ thể dữ liệu (Luật 91/2025 Điều 4 khoản 1, Nghị định 356/2025 Điều 5).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_request", scope = tenant)]
+pub(crate) struct Request {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// Chủ thể dữ liệu.
+    pub user_id: Uuid,
+    /// Một trong `rules::KINDS`.
+    pub kind: String,
+    /// `received`, `in_progress`, `completed`, `rejected`.
+    pub status: String,
+    pub details: String,
+    /// Mục đích liên quan (rút đồng ý, phản đối, hạn chế).
+    pub purpose_id: Option<Uuid>,
+    /// Kênh nhận: `self` (chủ thể tự gửi qua API) hay kênh nhân sự ghi (`email`, `paper`…).
+    pub channel: String,
+    pub submitted_by: Option<Uuid>,
+    pub received_at: Timestamp,
+    /// Hạn phản hồi đầu tiên.
+    pub respond_by: Timestamp,
+    /// Hạn thực hiện (đã cộng gia hạn, nếu có).
+    pub due_at: Timestamp,
+    /// Cần bên xử lý / bên thứ ba cùng làm: hạn dài hơn.
+    pub third_parties: bool,
+    /// Số ngày đã gia hạn (0: chưa); luật cho gia hạn một lần.
+    pub extension_days: i32,
+    pub extension_reason: Option<String>,
+    pub responded_at: Option<Timestamp>,
+    pub assignee_id: Option<Uuid>,
+    pub resolution: Option<String>,
+    pub closed_at: Option<Timestamp>,
+    pub closed_by: Option<Uuid>,
+    /// Lúc job nhắc tiếp theo chạy cho yêu cầu này; `None`: không còn gì để nhắc.
+    pub remind_at: Option<Timestamp>,
+    /// Ngày hiệu lực của bảng thời hạn đã dùng (`rules/vn.json`).
+    pub rule_version: String,
+    pub updated_at: Timestamp,
+}
+
+/// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_breach", scope = tenant)]
+pub(crate) struct Breach {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub title: String,
+    /// Tính chất: thời gian, địa điểm, hành vi, tổ chức / cá nhân liên quan.
+    pub description: String,
+    /// `low`, `medium`, `high`, `critical`.
+    pub severity: String,
+    pub data_kinds: String,
+    pub sensitive: bool,
+    /// Có dữ liệu vị trí hay sinh trắc học: phải báo chủ thể trong hạn (Nghị định 356/2025 Điều 29).
+    pub special_data: bool,
+    pub subjects_affected: Option<i64>,
+    pub records_affected: Option<i64>,
+    pub occurred_at: Option<Timestamp>,
+    pub detected_at: Timestamp,
+    pub consequences: String,
+    pub measures: String,
+    /// Liên lạc của bộ phận / nhân sự bảo vệ dữ liệu cá nhân.
+    pub contact: String,
+    /// `open`, `contained`, `closed`.
+    pub status: String,
+    pub authority_due_at: Timestamp,
+    pub authority_notified_at: Option<Timestamp>,
+    pub authority_reference: Option<String>,
+    /// Hạn báo chủ thể (chỉ khi luật đòi).
+    pub subjects_due_at: Option<Timestamp>,
+    pub subjects_notified_at: Option<Timestamp>,
+    /// `individual` (gửi từng người) hay `public` (thông báo công khai khi không gửi kịp).
+    pub subjects_notice_method: Option<String>,
+    pub remind_at: Option<Timestamp>,
+    pub rule_version: String,
+    pub created_by: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub closed_at: Option<Timestamp>,
+}

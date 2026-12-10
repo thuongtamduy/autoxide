@@ -1,0 +1,48 @@
+# Gate đầy đủ mỗi đêm trên mọi bản PostgreSQL CI kiểm (16, 18, 19), kể cả khi không ai push `main`:
+# docs/COMPATIBILITY.md hứa hỗ trợ các bản này, còn pull request chỉ chạy 16 để CI nhanh. Bản Postgres mới
+# (image `postgres:<major>-alpine` được cập nhật bản vá) làm hỏng gì thì lộ ra trong một ngày. Chỉ chạy khi repo công khai.
+name: PostgreSQL nightly
+
+on:
+  schedule:
+    - cron: "43 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Không chạy chồng lên nhau: lần mới chờ lần đang chạy.
+concurrency:
+  group: postgres-nightly
+  cancel-in-progress: false
+
+jobs:
+  # Cùng bộ gate với CI (gate.yml): lint, build, test SQLite và Postgres 16, 18, 19.
+  gate:
+    name: gate
+    if: ${{ !github.event.repository.private }}
+    uses: ./.github/workflows/gate.yml
+    with:
+      postgres-newer: true
+
+  # Đỏ thì mở (hay cập nhật) một issue, xanh lại thì đóng: lần chạy đêm đỏ không ai thấy nếu không mở trang Actions.
+  # Quyền `issues: write` chỉ ở job này.
+  report:
+    if: ${{ always() && github.event_name == 'schedule' && !github.event.repository.private }}
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/nightly-issue.sh "$TITLE" "$RESULT" "$RUN_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Nightly PostgreSQL 16/18/19 gate is failing"
+          RESULT: ${{ needs.gate.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

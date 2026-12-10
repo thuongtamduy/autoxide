@@ -1,0 +1,298 @@
+//! Migration theo module phải chạy giống nhau trên SQLite và Postgres. Gate chạy
+//! file này trên cả hai.
+
+// File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
+// Clippy chỉ tự miễn cho hàm `#[test]`, không miễn cho hàm phụ, nên khai ở đây.
+// Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use autoxide_kernel::config::ConfigReader;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::MigrationDb;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::ModuleMigrations;
+use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::migration::{MigrationState, Migrator};
+use autoxide_testkit::{TestDatabase, schema_snapshot_where};
+
+/// Migration tạo một bảng chỉ có cột `id`; `down` xoá bảng đó.
+struct CreateTable {
+    name: &'static str,
+    table: &'static str,
+}
+
+impl Migration for CreateTable {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new(self.table).column(schema::pk_uuid("id")));
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(self.table);
+    }
+}
+
+/// Migration tạo được một bảng rồi hỏng.
+struct FailsHalfway;
+
+impl Migration for FailsHalfway {
+    fn name(&self) -> &'static str {
+        "m0001_fails_halfway"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("broken_partial").column(schema::pk_uuid("id")));
+        plan.data(Fail);
+    }
+
+    fn down(&self, _plan: &mut Plan) {}
+}
+
+/// Bước dữ liệu luôn hỏng.
+struct Fail;
+
+#[async_trait::async_trait]
+impl DataStep for Fail {
+    async fn run(&self, _db: &MigrationDb<'_>) -> Result<(), Error> {
+        Err(Error::internal("deliberate failure"))
+    }
+}
+
+fn notes() -> Vec<Box<dyn Migration>> {
+    vec![
+        Box::new(CreateTable { name: "m0001_create_note", table: "notes_note" }),
+        Box::new(CreateTable { name: "m0002_create_draft", table: "notes_draft" }),
+    ]
+}
+
+fn notes_first_only() -> Vec<Box<dyn Migration>> {
+    vec![Box::new(CreateTable { name: "m0001_create_note", table: "notes_note" })]
+}
+
+fn tags() -> Vec<Box<dyn Migration>> {
+    vec![Box::new(CreateTable { name: "m0001_create_tag", table: "tags_tag" })]
+}
+
+fn broken() -> Vec<Box<dyn Migration>> {
+    vec![Box::new(FailsHalfway)]
+}
+
+fn migrator() -> Migrator {
+    Migrator::new(vec![
+        ModuleMigrations::new("notes", notes()),
+        ModuleMigrations::new("tags", tags()),
+    ])
+    .unwrap()
+}
+
+async fn connect(database: &TestDatabase) -> Database {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
+}
+
+async fn has_table(database: &Database, table: &str) -> bool {
+    !schema_snapshot_where(database, |name| name == table).await.unwrap().tables.is_empty()
+}
+
+/// Rút gọn danh sách trạng thái thành `["module/tên", …]` để so sánh cho gọn.
+fn names(states: &[MigrationState]) -> Vec<String> {
+    states.iter().map(|state| format!("{}/{}", state.module, state.name)).collect()
+}
+
+const ALL: [&str; 3] =
+    ["notes/m0001_create_note", "notes/m0002_create_draft", "tags/m0001_create_tag"];
+
+#[tokio::test]
+async fn status_tren_database_trong_khong_tao_gi() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+
+        let status = migrator().status(&db).await.unwrap();
+
+        assert_eq!(names(&status), ALL);
+        assert!(status.iter().all(|state| !state.applied));
+        // Xem trạng thái là việc chỉ đọc: không được tạo cả bảng lịch sử.
+        assert!(!has_table(&db, "notes_migrations").await);
+        assert!(!has_table(&db, "tags_migrations").await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn up_ap_dung_moi_migration_con_thieu_cua_moi_module() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator = migrator();
+
+        let applied = migrator.up(&db).await.unwrap();
+
+        assert_eq!(names(&applied), ALL);
+        assert!(migrator.status(&db).await.unwrap().iter().all(|state| state.applied));
+        assert!(migrator.pending(&db).await.unwrap().is_empty());
+        for table in
+            ["notes_note", "notes_draft", "tags_tag", "notes_migrations", "tags_migrations"]
+        {
+            assert!(has_table(&db, table).await, "{table}");
+        }
+
+        // Chạy lại không làm gì và không lỗi.
+        assert!(migrator.up(&db).await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn down_chi_go_migration_cua_mot_module() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator = migrator();
+        migrator.up(&db).await.unwrap();
+
+        let reverted = migrator.down(&db, "notes", 1).await.unwrap();
+
+        assert_eq!(names(&reverted), ["notes/m0002_create_draft"]);
+        assert!(!has_table(&db, "notes_draft").await);
+        assert!(has_table(&db, "notes_note").await);
+        assert!(has_table(&db, "tags_tag").await);
+        assert_eq!(names(&migrator.pending(&db).await.unwrap()), ["notes/m0002_create_draft"]);
+
+        // Xin gỡ nhiều hơn số đang có thì gỡ hết phần còn lại, mới nhất trước.
+        let reverted = migrator.down(&db, "notes", 5).await.unwrap();
+        assert_eq!(names(&reverted), ["notes/m0001_create_note"]);
+        assert!(!has_table(&db, "notes_note").await);
+        assert!(migrator.down(&db, "notes", 1).await.unwrap().is_empty());
+        // Module khác không bị đụng.
+        assert!(has_table(&db, "tags_tag").await);
+
+        // Lên lại được sau khi đã xuống.
+        let applied = migrator.up(&db).await.unwrap();
+        assert_eq!(names(&applied), ["notes/m0001_create_note", "notes/m0002_create_draft"]);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn migration_hong_giua_chung_khong_de_lai_gi() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator = Migrator::new(vec![
+            ModuleMigrations::new("tags", tags()),
+            ModuleMigrations::new("broken", broken()),
+        ])
+        .unwrap();
+
+        let error = migrator.up(&db).await.unwrap_err();
+        assert!(!error.is_from_newer_program(), "migration hỏng không phải database mới hơn");
+        let error = error.to_string();
+
+        assert!(error.contains("module `broken`: cannot apply migrations"), "{error}");
+        assert!(error.contains("deliberate failure"), "{error}");
+        // Bảng tạo dở trong migration hỏng đã bị rollback — trên cả hai database.
+        assert!(!has_table(&db, "broken_partial").await);
+        // Migration hỏng vẫn ở trạng thái chưa áp dụng; module đứng trước đã xong.
+        assert_eq!(names(&migrator.pending(&db).await.unwrap()), ["broken/m0001_fails_halfway"]);
+        assert!(has_table(&db, "tags_tag").await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn down_module_khong_ton_tai_thi_bao_ro() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+
+        let error = migrator().down(&db, "nope", 1).await.unwrap_err().to_string();
+
+        assert_eq!(error, "migration: unknown module `nope`; modules with migrations (turned-off modules included): notes, tags");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn migration_da_ap_dung_ma_mat_khoi_code_la_loi() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        migrator().up(&db).await.unwrap();
+
+        // Bản code "cũ hơn database": thiếu migration thứ hai đã được áp dụng.
+        let older =
+            Migrator::new(vec![ModuleMigrations::new("notes", notes_first_only())]).unwrap();
+        let error = older.status(&db).await.unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("module `notes`"), "{text}");
+        assert!(text.contains("m0002_create_draft"), "{text}");
+        assert!(text.contains("rollback --to"), "nêu cách sửa: {text}");
+
+        // Kiểu lỗi riêng (bước 71 G3): người gọi phân biệt được với migration hỏng.
+        let newer = error.database_newer().expect("database mới hơn chương trình");
+        assert_eq!(newer.module(), "notes");
+        assert_eq!(newer.migrations(), ["m0002_create_draft"]);
+        assert_eq!(newer.error().code(), "kernel.database_newer");
+        for older_call in [older.pending(&db).await.unwrap_err(), older.up(&db).await.unwrap_err()]
+        {
+            assert!(older_call.is_from_newer_program(), "{older_call}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `helper_tables` cho module mới: bảng event và job tạo được, đúng luật đa khách (`tenant_id`
+/// đứng đầu mọi khoá và index), ghi được event, và gỡ xuống được — trên cả hai database.
+#[tokio::test]
+async fn helper_tables_tao_bang_event_va_job_dung_luat() {
+    use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
+    const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator = Migrator::new(vec![ModuleMigrations::new(
+            "demo",
+            vec![autoxide_testkit::migration(
+                "m0001_create_demo",
+                |plan| helper_tables(plan, "demo", HELPERS),
+                |plan| drop_helper_tables(plan, "demo", HELPERS),
+            )],
+        )])
+        .unwrap();
+
+        let applied = migrator.up(&db).await.unwrap();
+        assert_eq!(applied.len(), 1);
+        assert!(has_table(&db, "demo_events").await);
+        assert!(has_table(&db, "demo_jobs").await);
+        let snapshot = autoxide_testkit::schema_snapshot(&db).await.unwrap();
+        assert_eq!(
+            autoxide_testkit::schema_tenancy_violations(&snapshot, &[]),
+            Vec::<String>::new()
+        );
+
+        migrator.down(&db, "demo", 1).await.unwrap();
+        assert!(!has_table(&db, "demo_events").await);
+        assert!(!has_table(&db, "demo_jobs").await);
+    })
+    .await
+    .unwrap();
+}
+
+/// `where_installed_modules`: đúng các module chỉ áp nơi đã cài (module tắt), theo thứ tự đăng ký — dành cho khoá bộ
+/// nhớ đệm database mẫu của test kit.
+#[test]
+fn liet_ke_module_chi_ap_noi_da_cai() {
+    let migrator = Migrator::new(vec![
+        ModuleMigrations::new("notes", notes()),
+        ModuleMigrations::new("tags", tags()).where_installed(),
+    ])
+    .unwrap();
+    assert_eq!(migrator.where_installed_modules(), ["tags"]);
+    assert!(self::migrator().where_installed_modules().is_empty());
+}

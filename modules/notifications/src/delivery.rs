@@ -1,0 +1,475 @@
+//! Gửi tin (job `notifications.deliver`) trên từng kênh.
+
+use std::sync::Arc;
+
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mail;
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::push::{
+    DeviceToken, PushContent, PushDelivery, WebPushSubscription,
+};
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::api::{Channel, NotificationKind, SkipReason};
+use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
+use crate::service::{DEFAULT_COUNTRY_CODE, NotificationsService, now};
+use crate::templates::Rendered;
+
+/// Mục đích mã hoá secret `auth` của đăng ký web push.
+pub(crate) const PUSH_AUTH_PURPOSE: &str = "notifications.push_auth";
+/// `error_code` của tin mà job gửi đã hết lượt thử (lỗi tạm thời ở lần cuối, quá giờ, worker dừng).
+const ATTEMPTS_EXHAUSTED: &str = "attempts_exhausted";
+
+/// Mục đích mã hoá token thiết bị.
+pub(crate) const DEVICE_TOKEN_PURPOSE: &str = "notifications.device_token";
+
+/// Số lần gửi lỗi tạm thời liên tiếp tới một thiết bị trước khi xoá token.
+const MAX_DEVICE_FAILURES: i32 = 10;
+
+/// Lỗi vĩnh viễn của nhà cung cấp (địa chỉ / token sai, bị chặn): không thử lại.
+/// Mã lỗi của bộ nối khi khách chưa nhập tài khoản nhà cung cấp (`autoxide_kernel::unstable::provider`).
+const NOT_CONFIGURED: &str = "provider.not_configured";
+
+fn is_permanent(error: &Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::Validation | ErrorKind::BadRequest | ErrorKind::NotFound | ErrorKind::Forbidden
+    )
+}
+
+/// Kết quả gửi một tin.
+enum Sent {
+    Done(Option<String>),
+    Skipped(SkipReason),
+    Failed(String),
+}
+
+impl NotificationsService {
+    /// Ghi kết quả cuối của tin (chỉ khi tin còn đang chờ: chạy lại không ghi đè).
+    async fn finish(&self, tenant: &TenantContext, row: &Message, sent: Sent) -> Result<(), Error> {
+        let at = now();
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<Message>()
+            .set(Message::ATTEMPTS, row.attempts + 1)
+            .filter(Message::ID.eq(row.id))
+            .filter(Message::STATUS.eq("queued".to_owned()));
+        update = match sent {
+            Sent::Done(reference) => update
+                .set(Message::STATUS, "sent".to_owned())
+                .set(Message::SENT_AT, Some(at))
+                .set(Message::PROVIDER_REFERENCE, reference),
+            Sent::Skipped(reason) => update
+                .set(Message::STATUS, "skipped".to_owned())
+                .set(Message::SKIP_REASON, reason.as_str().to_owned()),
+            Sent::Failed(code) => {
+                tracing::warn!(message_id = %row.id, channel = row.channel.as_str(), error_code = code.as_str(), "notification failed");
+                update
+                    .set(Message::STATUS, "failed".to_owned())
+                    .set(Message::ERROR_CODE, Some(code))
+            }
+        };
+        update.exec().await?;
+        transaction.commit().await
+    }
+
+    /// Hết lượt thử: tin còn `queued` thành `failed` với mã lỗi cuối.
+    pub(crate) async fn give_up(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        code: &str,
+    ) -> Result<(), Error> {
+        tracing::warn!(message_id = %id, error_code = code, "notification failed after its last attempt");
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Message>()
+            .set(Message::STATUS, "failed".to_owned())
+            .set(Message::ERROR_CODE, Some(code.chars().take(64).collect::<String>()))
+            .filter(Message::ID.eq(id))
+            .filter(Message::STATUS.eq("queued".to_owned()))
+            .exec()
+            .await?;
+        transaction.commit().await
+    }
+
+    /// Gửi tin `id` của khách `tenant`. Tin đã xong (gửi, bỏ, huỷ) thì không làm gì.
+    pub(crate) async fn deliver(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+        // Đọc trên kết nối ghi (transaction ngắn): tin vừa ghi luôn thấy, kể cả khi có bản sao chỉ đọc.
+        let row = {
+            let transaction = tenant.db().begin_write().await?;
+            let row = transaction.find::<Message>().filter(Message::ID.eq(id)).one().await?;
+            transaction.commit().await?;
+            row
+        };
+        let Some(row) = row else {
+            return Ok(());
+        };
+        if row.status != "queued" {
+            return Ok(());
+        }
+        let (Some(kind), Some(channel)) = (self.kinds.get(&row.kind), Channel::parse(&row.channel))
+        else {
+            return self.finish(tenant, &row, Sent::Failed("kind_unknown".to_owned())).await;
+        };
+        let rendered = self.render(tenant, &kind, &row).await?;
+        if rendered.fallback {
+            self.mark_fallback(tenant, row.id).await?;
+        }
+        let result = match channel {
+            Channel::Email => self.send_email(tenant, &row, &rendered).await,
+            Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
+            Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
+            Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
+            Channel::InApp => self.send_in_app(tenant, &kind, &row, &rendered).await,
+        };
+        match result {
+            Ok(sent) => self.finish(tenant, &row, sent).await,
+            // Khách chưa cấu hình tài khoản nhà cung cấp của kênh: như kênh chưa bật,
+            // không phải lỗi và không thử lại.
+            Err(error) if error.code() == NOT_CONFIGURED => {
+                self.finish(tenant, &row, Sent::Skipped(SkipReason::ChannelDisabled)).await
+            }
+            // Lỗi vĩnh viễn (địa chỉ sai, bị chặn, mẫu chưa duyệt): không thử lại.
+            Err(error) if is_permanent(&error) => {
+                self.finish(tenant, &row, Sent::Failed(error.code().to_owned())).await
+            }
+            // Lỗi tạm thời: job queue thử lại với backoff.
+            Err(error) => {
+                let transaction = tenant.db().begin_write().await?;
+                transaction
+                    .update::<Message>()
+                    .set(Message::ATTEMPTS, row.attempts + 1)
+                    .filter(Message::ID.eq(row.id))
+                    .exec()
+                    .await?;
+                transaction.commit().await?;
+                Err(error)
+            }
+        }
+    }
+
+    async fn send_email(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+        rendered: &Rendered,
+    ) -> Result<Sent, Error> {
+        let Some(mailer) = &self.mailer else {
+            return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
+        };
+        let Some(address) = &row.address else {
+            return Ok(Sent::Skipped(SkipReason::NoAddress));
+        };
+        let subject = rendered.title.clone();
+        let mut text = rendered.body.clone();
+        // Phần HTML: của khách, hay sinh từ chữ thuần; link mở thành nút bấm.
+        let mut body_html =
+            rendered.html.clone().unwrap_or_else(|| crate::layout::text_to_html(&rendered.body));
+        if let Some(link) = &row.link {
+            text = format!("{text}\n\n{link}");
+            if rendered.html.is_none() {
+                let link = crate::layout::escape(link);
+                body_html.push_str(&format!("\n<p><a href=\"{link}\">{link}</a></p>"));
+            }
+        }
+        let brand = self.brand(tenant).await?;
+        let html = crate::layout::mail_html(&brand, &subject, &body_html)?;
+        let mail = Mail::new(address.clone(), subject, text)
+            .html(html)
+            .dedupe_key(format!("notifications:{}", row.id));
+        mailer.send(tenant, mail).await?;
+        Ok(Sent::Done(None))
+    }
+
+    async fn send_sms(
+        &self,
+        row: &Message,
+        rendered: &Rendered,
+        tenant: &TenantContext,
+    ) -> Result<Sent, Error> {
+        let Some(sender) = &self.sms else {
+            return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
+        };
+        let Some(phone) =
+            row.address.as_deref().and_then(|raw| PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE))
+        else {
+            return Ok(Sent::Skipped(SkipReason::NoAddress));
+        };
+        let receipt = sender
+            .send(SmsMessage::new(
+                tenant.id(),
+                phone,
+                rendered.short.clone(),
+                SmsPurpose::Transactional,
+                row.id.to_string(),
+            ))
+            .await?;
+        Ok(Sent::Done(Some(receipt.provider_reference)))
+    }
+
+    fn push_content(row: &Message, rendered: &Rendered) -> PushContent {
+        PushContent::new(
+            rendered.title.clone(),
+            rendered.short.clone(),
+            row.link.clone(),
+            row.id.to_string(),
+        )
+    }
+
+    async fn send_web_push(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+        rendered: &Rendered,
+    ) -> Result<Sent, Error> {
+        let (Some(sender), Some(secret)) = (&self.web_push, &self.secret) else {
+            return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
+        };
+        let Some(user) = row.user_id else {
+            return Ok(Sent::Skipped(SkipReason::NoAddress));
+        };
+        let subscriptions = tenant
+            .db()
+            .read()
+            .find::<PushSubscription>()
+            .filter(PushSubscription::USER_ID.eq(user))
+            .limit(20)
+            .all()
+            .await?;
+        let content = Self::push_content(row, rendered);
+        let sealer = secret.sealer().await?;
+        let mut reference = None;
+        for item in subscriptions {
+            // Một dòng không mở được (sửa tay, chép từ khách khác) chỉ bỏ qua thiết bị đó, không chặn cả lượt gửi.
+            let auth = match sealer.open(
+                tenant.id(),
+                PUSH_AUTH_PURPOSE,
+                &item.id.to_string(),
+                &item.auth_secret,
+            ) {
+                Ok(auth) => auth,
+                Err(error) => {
+                    tracing::warn!(subscription_id = %item.id, %error, "push subscription secret cannot be opened; skipped");
+                    continue;
+                }
+            };
+            let auth = String::from_utf8_lossy(&auth).into_owned();
+            let target = WebPushSubscription::new(item.endpoint.clone(), item.p256dh.clone(), auth);
+            match sender.send(tenant.id(), &target, &content).await? {
+                PushDelivery::Sent { provider_reference } => {
+                    reference.get_or_insert(provider_reference);
+                    let transaction = tenant.db().begin_write().await?;
+                    transaction
+                        .update::<PushSubscription>()
+                        .set(PushSubscription::LAST_USED_AT, Some(now()))
+                        .filter(PushSubscription::ID.eq(item.id))
+                        .exec()
+                        .await?;
+                    transaction.commit().await?;
+                }
+                PushDelivery::Gone => {
+                    self.remove_push_subscription(
+                        tenant,
+                        Actor::system(),
+                        item.id,
+                        item.user_id,
+                        "gone",
+                    )
+                    .await?;
+                }
+            }
+        }
+        Ok(match reference {
+            Some(reference) => Sent::Done(Some(reference)),
+            None => Sent::Skipped(SkipReason::NoAddress),
+        })
+    }
+
+    async fn send_mobile_push(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+        rendered: &Rendered,
+    ) -> Result<Sent, Error> {
+        let (Some(sender), Some(secret)) = (&self.mobile_push, &self.secret) else {
+            return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
+        };
+        let Some(user) = row.user_id else {
+            return Ok(Sent::Skipped(SkipReason::NoAddress));
+        };
+        let devices = tenant
+            .db()
+            .read()
+            .find::<DeviceRow>()
+            .filter(DeviceRow::USER_ID.eq(user))
+            .limit(20)
+            .all()
+            .await?;
+        let content = Self::push_content(row, rendered);
+        let sealer = secret.sealer().await?;
+        let mut reference = None;
+        let mut transient = None;
+        for item in devices {
+            let token = match sealer.open(
+                tenant.id(),
+                DEVICE_TOKEN_PURPOSE,
+                &item.id.to_string(),
+                &item.token,
+            ) {
+                Ok(token) => token,
+                Err(error) => {
+                    tracing::warn!(device_id = %item.id, %error, "device token cannot be opened; skipped");
+                    continue;
+                }
+            };
+            let token = String::from_utf8_lossy(&token).into_owned();
+            let device = DeviceToken::new(item.platform.clone(), token, item.app_id.clone());
+            match sender.send(tenant.id(), &device, &content).await {
+                Ok(PushDelivery::Sent { provider_reference }) => {
+                    reference.get_or_insert(provider_reference);
+                    let transaction = tenant.db().begin_write().await?;
+                    transaction
+                        .update::<DeviceRow>()
+                        .set(DeviceRow::LAST_USED_AT, Some(now()))
+                        .set(DeviceRow::FAILURES, 0)
+                        .filter(DeviceRow::ID.eq(item.id))
+                        .exec()
+                        .await?;
+                    transaction.commit().await?;
+                }
+                // Nhà cung cấp báo token hết hiệu lực (gỡ app, token đổi): xoá.
+                Ok(PushDelivery::Gone) => {
+                    self.remove_device_token(
+                        tenant,
+                        Actor::system(),
+                        item.id,
+                        item.user_id,
+                        "gone",
+                    )
+                    .await?;
+                }
+                // Token bị nhà cung cấp từ chối (sai dạng, sai app): xoá, không thử lại.
+                Err(error) if is_permanent(&error) => {
+                    tracing::info!(device_id = %item.id, error_code = error.code(), "mobile push token rejected; removed");
+                    self.remove_device_token(
+                        tenant,
+                        Actor::system(),
+                        item.id,
+                        item.user_id,
+                        "invalid",
+                    )
+                    .await?;
+                }
+                // Lỗi tạm thời: đếm; quá giới hạn liên tiếp thì coi token là hỏng và xoá.
+                Err(error) => {
+                    if item.failures + 1 >= MAX_DEVICE_FAILURES {
+                        self.remove_device_token(
+                            tenant,
+                            Actor::system(),
+                            item.id,
+                            item.user_id,
+                            "failing",
+                        )
+                        .await?;
+                    } else {
+                        let transaction = tenant.db().begin_write().await?;
+                        transaction
+                            .update::<DeviceRow>()
+                            .set(DeviceRow::FAILURES, item.failures + 1)
+                            .filter(DeviceRow::ID.eq(item.id))
+                            .exec()
+                            .await?;
+                        transaction.commit().await?;
+                    }
+                    transient.get_or_insert(error);
+                }
+            }
+        }
+        match (reference, transient) {
+            (Some(reference), _) => Ok(Sent::Done(Some(reference))),
+            // Không thiết bị nào nhận và có lỗi tạm thời: để job queue thử lại.
+            (None, Some(error)) => Err(error),
+            (None, None) => Ok(Sent::Skipped(SkipReason::NoAddress)),
+        }
+    }
+
+    async fn send_in_app(
+        &self,
+        tenant: &TenantContext,
+        kind: &NotificationKind,
+        row: &Message,
+        rendered: &Rendered,
+    ) -> Result<Sent, Error> {
+        let Some(user) = row.user_id else {
+            return Ok(Sent::Skipped(SkipReason::NoAddress));
+        };
+        // ID của dòng hộp thư = ID của tin: chạy lại không tạo dòng thứ hai.
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(Inbox {
+                id: row.id,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id: user,
+                kind: row.kind.clone(),
+                category: kind.category.as_str().to_owned(),
+                reason: row.reason.clone(),
+                title: rendered.title.chars().take(300).collect(),
+                body: rendered.body.clone(),
+                link: row.link.clone(),
+                read_at: None,
+                done: false,
+                done_at: None,
+                saved: false,
+                created_at: row.created_at,
+            })
+            .on_conflict_do_nothing([Inbox::ID.key()])
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(Sent::Done(None))
+    }
+}
+
+/// Bộ chạy job `notifications.deliver`.
+pub(crate) struct DeliverJob(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DeliverJob {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let Some(tenant) = &job.tenant else {
+            return Ok(());
+        };
+        let Some(id) =
+            job.payload.get("message_id").and_then(Value::as_str).and_then(|raw| raw.parse().ok())
+        else {
+            return Ok(());
+        };
+        self.0.deliver(tenant, id).await
+    }
+
+    // Job vào dead-letter queue (hết lượt thử, quá giờ, worker dừng giữa chừng): tin thành `failed`, không nằm
+    // `queued` mãi. Hook không được lỗi: chỉ ghi log.
+    async fn gave_up(&self, job: &JobContext, _error: &str) {
+        let Some(tenant) = &job.tenant else {
+            return;
+        };
+        let Some(id) = job
+            .payload
+            .get("message_id")
+            .and_then(Value::as_str)
+            .and_then(|raw| raw.parse::<Uuid>().ok())
+        else {
+            return;
+        };
+        if let Err(error) = self.0.give_up(tenant, id, ATTEMPTS_EXHAUSTED).await {
+            tracing::error!(message_id = %id, %error, "could not mark an undelivered notification failed");
+        }
+    }
+}

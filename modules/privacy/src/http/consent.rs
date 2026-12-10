@@ -1,0 +1,456 @@
+//! Mục đích, thông báo, đồng ý; bảng thời hạn luật định.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, page_of};
+use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::tenancy::TenantContext;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use super::{ConsentRecordResponse, ConsentStateResponse, NoticeResponse, PurposeResponse};
+use crate::consent::{ConsentInput, NewNotice, NewPurpose, PurposeChanges};
+use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, PURPOSES_MANAGE};
+use crate::rules::RuleVersion;
+use crate::service::PrivacyService;
+
+/// A new processing purpose and the first version of its notice.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PurposeRequest {
+    /// Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.
+    #[schema(example = "marketing.email")]
+    pub key: String,
+    /// 1 to 200 characters.
+    #[schema(example = "Promotional emails")]
+    pub name: String,
+    /// Up to 5000 characters.
+    #[serde(default)]
+    pub description: String,
+    /// The notice shown before consent (version 1), 1 to 20000 characters: the data processed, the purpose, who
+    /// controls the data, the person's rights.
+    pub notice: String,
+    /// Kinds of personal data processed (up to 30), e.g. `email`.
+    #[serde(default)]
+    pub data_kinds: Vec<String>,
+    /// Sensitive personal data is processed.
+    #[serde(default)]
+    pub sensitive: bool,
+}
+
+/// Changes to a purpose; omitted fields stay as they are. A new notice text is a new version:
+/// `POST /api/v1/privacy/purposes/{id}/notices`.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdatePurposeRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// `false`: take no new consent.
+    pub active: Option<bool>,
+}
+
+/// A new version of the notice of a purpose.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NoticeRequest {
+    /// 1 to 20000 characters.
+    pub text: String,
+    #[serde(default)]
+    pub data_kinds: Vec<String>,
+    #[serde(default)]
+    pub sensitive: bool,
+}
+
+/// A consent or a withdrawal.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConsentRequest {
+    /// `true`: consent; `false`: refuse or withdraw.
+    pub granted: bool,
+    /// The notice version the person read. Consent must be given to the version in use
+    /// (`notice.version` of the purpose), otherwise `privacy.notice_outdated`.
+    pub notice_version: i32,
+    /// Your own answer: `web`, `app` or `api` (default `api`). Recorded by staff: `paper`, `call`, `sms`, `email`
+    /// or `other` (required).
+    pub channel: Option<String>,
+    /// Recorded by staff only: proof of the answer (a document number, a call recording id), up to 500 characters.
+    pub evidence: Option<String>,
+}
+
+impl ConsentRequest {
+    pub(crate) fn input(self, purpose_id: Uuid, default_channel: &str) -> ConsentInput {
+        ConsentInput {
+            purpose_id,
+            granted: self.granted,
+            notice_version: self.notice_version,
+            channel: self.channel.unwrap_or_else(|| default_channel.to_owned()),
+            evidence: self.evidence,
+        }
+    }
+}
+
+/// List the legal deadlines this server applies.
+///
+/// The deadlines of data subject requests and breach notifications, by version: each version applies from its
+/// `effective_from` day (Vietnam time) and names the legal texts it follows. A request or breach keeps the version
+/// of the day it was received or detected (`rule_version`). Any signed-in user.
+#[endpoint(
+    get,
+    path = "/rules",
+    signed_in,
+    params(PageQuery),
+    responses(
+        (status = 200, description = "The rule versions, newest first unless `order=asc`.", body = Page<RuleVersion>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_privacy_rules(
+    State(service): State<Arc<PrivacyService>>,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<RuleVersion>, Error> {
+    let versions = service.rules.all();
+    page_of(versions, |version| version.effective_from.clone(), &PageRequest::try_from(query)?)
+}
+
+/// List the purposes personal data is processed for.
+///
+/// Each with the notice in use, which a person reads before consenting. Any signed-in user. Newest first unless
+/// `order=asc`.
+#[endpoint(
+    get,
+    path = "/purposes",
+    signed_in,
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of purposes.", body = Page<PurposeResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_purposes(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<PurposeResponse>, Error> {
+    let page = service.list_purposes(&tenant, &PageRequest::try_from(query)?).await?;
+    Ok(page.map(PurposeResponse::from))
+}
+
+/// Declare a processing purpose.
+///
+/// Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+#[endpoint(
+    post,
+    path = "/purposes",
+    permission = "privacy.purposes.manage",
+    request_body = PurposeRequest,
+    responses(
+        (status = 201, description = "Created.", body = Data<PurposeResponse>),
+        (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 409, description = "A purpose has this key; code `privacy.purpose_key_taken`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn create_purpose(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<PurposeRequest>,
+) -> Result<Created<PurposeResponse>, Error> {
+    principal.require(&PURPOSES_MANAGE)?;
+    let purpose = NewPurpose {
+        key: input.key,
+        name: input.name,
+        description: input.description,
+        notice: NewNotice {
+            text: input.notice,
+            data_kinds: input.data_kinds,
+            sensitive: input.sensitive,
+        },
+    };
+    let created = service.create_purpose(&tenant, &principal, purpose).await?;
+    let location = format!("/privacy/purposes/{}", created.0.id);
+    Ok(Created::new(location, created.into()))
+}
+
+/// Get a purpose and its notice in use.
+///
+/// Any signed-in user.
+#[endpoint(
+    get,
+    path = "/purposes/{id}",
+    signed_in,
+    params(("id" = Uuid, Path, description = "Id of the purpose.")),
+    responses(
+        (status = 200, description = "The purpose.", body = Data<PurposeResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+    )
+)]
+pub(super) async fn get_purpose(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    Path(id): Path<Uuid>,
+) -> Result<Data<PurposeResponse>, Error> {
+    let purpose = service.get_purpose(&tenant, id).await?;
+    Ok(Data { data: purpose.into() })
+}
+
+/// Rename, describe, or turn a purpose on or off.
+///
+/// Requires `privacy.purposes.manage` for the whole tenant. A purpose turned off takes no new consent; withdrawing
+/// still works.
+#[endpoint(
+    patch,
+    path = "/purposes/{id}",
+    permission = "privacy.purposes.manage",
+    params(("id" = Uuid, Path, description = "Id of the purpose.")),
+    request_body = UpdatePurposeRequest,
+    responses(
+        (status = 200, description = "The purpose after the change.", body = Data<PurposeResponse>),
+        (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn update_purpose(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<UpdatePurposeRequest>,
+) -> Result<Data<PurposeResponse>, Error> {
+    principal.require(&PURPOSES_MANAGE)?;
+    let changes =
+        PurposeChanges { name: input.name, description: input.description, active: input.active };
+    let purpose = service.update_purpose(&tenant, &principal, id, changes).await?;
+    Ok(Data { data: purpose.into() })
+}
+
+/// Publish a new version of the notice of a purpose.
+///
+/// Requires `privacy.purposes.manage` for the whole tenant. Earlier consents keep the version the person read; new
+/// consents must be given to the new version.
+#[endpoint(
+    post,
+    path = "/purposes/{id}/notices",
+    permission = "privacy.purposes.manage",
+    params(("id" = Uuid, Path, description = "Id of the purpose.")),
+    request_body = NoticeRequest,
+    responses(
+        (status = 201, description = "Published; the purpose with its new notice.", body = Data<PurposeResponse>),
+        (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn publish_purpose_notice(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<NoticeRequest>,
+) -> Result<Created<PurposeResponse>, Error> {
+    principal.require(&PURPOSES_MANAGE)?;
+    let notice =
+        NewNotice { text: input.text, data_kinds: input.data_kinds, sensitive: input.sensitive };
+    let purpose = service.publish_notice(&tenant, &principal, id, notice).await?;
+    Ok(Created::new(format!("/privacy/purposes/{id}/notices"), purpose.into()))
+}
+
+/// List every version of the notice of a purpose.
+///
+/// What each version said, as proof of what a person consented to. Any signed-in user. Newest first unless
+/// `order=asc`.
+#[endpoint(
+    get,
+    path = "/purposes/{id}/notices",
+    signed_in,
+    params(("id" = Uuid, Path, description = "Id of the purpose."), PageQuery),
+    responses(
+        (status = 200, description = "One page of notice versions.", body = Page<NoticeResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_purpose_notices(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    Path(id): Path<Uuid>,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<NoticeResponse>, Error> {
+    let page = service.list_notices(&tenant, id, &PageRequest::try_from(query)?).await?;
+    Ok(page.map(NoticeResponse::from))
+}
+
+/// List your answers to each purpose.
+///
+/// One item per purpose you answered: whether you consent now. Any signed-in user, for themselves.
+#[endpoint(
+    get,
+    path = "/me/consents",
+    signed_in,
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of your consents.", body = Page<ConsentStateResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_my_consents(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<ConsentStateResponse>, Error> {
+    let request = PageRequest::try_from(query)?;
+    let page = service.list_consents(&tenant, &principal, principal.user_id(), &request).await?;
+    Ok(page.map(ConsentStateResponse::from))
+}
+
+/// List the history of your consents and withdrawals.
+///
+/// Every answer you gave, with the notice version and channel; entries never change. Newest first unless
+/// `order=asc`.
+#[endpoint(
+    get,
+    path = "/me/consents/history",
+    signed_in,
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of your consent history.", body = Page<ConsentRecordResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_my_consent_history(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<ConsentRecordResponse>, Error> {
+    let request = PageRequest::try_from(query)?;
+    let page = service.consent_history(&tenant, &principal, principal.user_id(), &request).await?;
+    Ok(page.map(ConsentRecordResponse::from))
+}
+
+/// Give or withdraw your consent to a purpose.
+///
+/// `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
+/// refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
+/// before. Any signed-in user, for themselves.
+#[endpoint(
+    put,
+    path = "/me/consents/{purpose_id}",
+    signed_in,
+    params(("purpose_id" = Uuid, Path, description = "Id of the purpose.")),
+    request_body = ConsentRequest,
+    responses(
+        (status = 200, description = "Your consent to the purpose now.", body = Data<ConsentStateResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), or the purpose is turned off (`privacy.purpose_inactive`).", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn set_my_consent(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(purpose_id): Path<Uuid>,
+    ValidJson(input): ValidJson<ConsentRequest>,
+) -> Result<Data<ConsentStateResponse>, Error> {
+    let state =
+        service.record_own_consent(&tenant, &principal, input.input(purpose_id, "api")).await?;
+    Ok(Data { data: state.into() })
+}
+
+/// List a person's answers to each purpose.
+///
+/// Requires `privacy.consents.read` for the whole tenant.
+#[endpoint(
+    get,
+    path = "/users/{user_id}/consents",
+    permission = "privacy.consents.read",
+    params(("user_id" = Uuid, Path, description = "Id of the person."), PageQuery),
+    responses(
+        (status = 200, description = "One page of the person's consents.", body = Page<ConsentStateResponse>),
+        (status = 403, description = "Missing permission `privacy.consents.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_user_consents(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(user_id): Path<Uuid>,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<ConsentStateResponse>, Error> {
+    principal.require(&CONSENTS_READ)?;
+    let request = PageRequest::try_from(query)?;
+    let page = service.list_consents(&tenant, &principal, user_id, &request).await?;
+    Ok(page.map(ConsentStateResponse::from))
+}
+
+/// List the history of a person's consents and withdrawals.
+///
+/// Requires `privacy.consents.read` for the whole tenant. Newest first unless `order=asc`.
+#[endpoint(
+    get,
+    path = "/users/{user_id}/consents/history",
+    permission = "privacy.consents.read",
+    params(("user_id" = Uuid, Path, description = "Id of the person."), PageQuery),
+    responses(
+        (status = 200, description = "One page of the person's consent history.", body = Page<ConsentRecordResponse>),
+        (status = 403, description = "Missing permission `privacy.consents.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn list_user_consent_history(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(user_id): Path<Uuid>,
+    Query(query): Query<PageQuery>,
+) -> Result<Page<ConsentRecordResponse>, Error> {
+    principal.require(&CONSENTS_READ)?;
+    let request = PageRequest::try_from(query)?;
+    let page = service.consent_history(&tenant, &principal, user_id, &request).await?;
+    Ok(page.map(ConsentRecordResponse::from))
+}
+
+/// Record a consent or withdrawal a person gave on another channel.
+///
+/// For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+/// Requires `privacy.consents.record` for the whole tenant.
+#[endpoint(
+    put,
+    path = "/users/{user_id}/consents/{purpose_id}",
+    permission = "privacy.consents.record",
+    params(("user_id" = Uuid, Path, description = "Id of the person."), ("purpose_id" = Uuid, Path, description = "Id of the purpose.")),
+    request_body = ConsentRequest,
+    responses(
+        (status = 200, description = "The person's consent to the purpose now.", body = Data<ConsentStateResponse>),
+        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 409, description = "The notice changed (`privacy.notice_outdated`), or the purpose is turned off (`privacy.purpose_inactive`).", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn record_user_consent(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path((user_id, purpose_id)): Path<(Uuid, Uuid)>,
+    ValidJson(input): ValidJson<ConsentRequest>,
+) -> Result<Data<ConsentStateResponse>, Error> {
+    principal.require(&CONSENTS_RECORD)?;
+    let input = input.input(purpose_id, "");
+    let state = service.record_consent_for(&tenant, &principal, user_id, input).await?;
+    Ok(Data { data: state.into() })
+}

@@ -1,0 +1,511 @@
+//! Nhật ký từng thư: mỗi thư gửi đi một dòng — người nhận (đã che bớt, kèm mã băm để tra), mẫu, trạng thái, thời
+//! điểm, mã nhà cung cấp. KHÔNG lưu tiêu đề hay thân thư.
+//!
+//! - **Trạng thái:** `queued` (vào hàng đợi) → `waiting` (chờ hạn mức gửi của khách) → `sent`; `failed` (hết lần thử),
+//!   `bounced` (máy chủ nhận từ chối hẳn, hay nhà cung cấp báo dội sau đó), `complained` (người nhận báo spam),
+//!   `skipped` (địa chỉ đang bị chặn: thư không đi).
+//! - **Dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP, nguyên tắc tối thiểu hoá):** người nhận lưu dạng che bớt
+//!   (`a***@example.com`, đủ để người quản trị nhận ra) và mã HMAC-SHA256 của địa chỉ đã chuẩn hoá, khoá dẫn xuất
+//!   riêng cho từng khách từ khoá gốc của máy chủ (`AUTOXIDE_SECRET_KEY`): tra được "thư gửi tới ada@example.com"
+//!   (`?email=`) mà bảng không chứa địa chỉ, và bản chép bảng không có khoá thì không thử ngược được. Mẫu thư là phần
+//!   đầu khoá chống trùng của bên gửi (`auth.password_reset`), không phải tiêu đề.
+//! - **Hạn giữ:** `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (mặc định 90 ngày) tính từ lúc thư vào hàng; lịch dọn hằng
+//!   ngày xoá theo lô (index `created_at`), mỗi lô một transaction ngắn.
+//! - **ID của dòng là ID của job gửi thư** (UUIDv7, sinh lúc xếp hàng): job cập nhật đúng dòng của nó, và lọc theo thời
+//!   gian là lọc theo khoảng ID (index khớp với thứ tự trang).
+
+pub(crate) mod http;
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::{Permission, Principal, Risk};
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+use uuid::Uuid;
+
+pub(crate) mod entity {
+    //! Bảng `mail_messages` (lớp `db` của kernel).
+    use autoxide_kernel::db::{Record, TenantKey};
+    use autoxide_kernel::time::Timestamp;
+    use uuid::Uuid;
+
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "mail_messages", scope = tenant)]
+    pub(crate) struct MailMessage {
+        #[record(primary_key)]
+        pub id: Uuid,
+        pub tenant_id: TenantKey,
+        /// Người nhận đã che bớt, vd `a***@example.com`.
+        pub recipient: String,
+        /// HMAC-SHA256 (hex) của địa chỉ đã chuẩn hoá, khoá riêng của khách.
+        pub recipient_hash: String,
+        pub template: Option<String>,
+        pub status: String,
+        pub provider_code: Option<String>,
+        pub created_at: Timestamp,
+        pub updated_at: Timestamp,
+        pub sent_at: Option<Timestamp>,
+    }
+}
+
+use entity::MailMessage as Row;
+
+/// Xem nhật ký thư của khách.
+pub(crate) const MESSAGES_READ: Permission = Permission::new(
+    "mail.messages.read",
+    "See the log of this tenant's outgoing mail: masked recipient, template, status and provider code of each mail \
+     (never its subject or body).",
+)
+.with_risk(Risk::SensitiveData);
+
+/// Trạng thái của một thư.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Status {
+    Queued,
+    Waiting,
+    Sent,
+    Failed,
+    Bounced,
+    Complained,
+    Skipped,
+}
+
+impl Status {
+    pub(crate) const ALL: [Status; 7] = [
+        Status::Queued,
+        Status::Waiting,
+        Status::Sent,
+        Status::Failed,
+        Status::Bounced,
+        Status::Complained,
+        Status::Skipped,
+    ];
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Status::Queued => "queued",
+            Status::Waiting => "waiting",
+            Status::Sent => "sent",
+            Status::Failed => "failed",
+            Status::Bounced => "bounced",
+            Status::Complained => "complained",
+            Status::Skipped => "skipped",
+        }
+    }
+
+    pub(crate) fn parse(raw: &str) -> Option<Status> {
+        Status::ALL.into_iter().find(|status| status.as_str() == raw)
+    }
+
+    /// Trạng thái job còn đổi được: thư chưa xong, và thư `failed` (người vận hành chạy lại job từ dead-letter queue).
+    const OPEN: [Status; 3] = [Status::Queued, Status::Waiting, Status::Failed];
+}
+
+/// Lọc danh sách.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MessageFilter {
+    pub status: Option<String>,
+    /// Thư vào hàng từ lúc này (gồm cả lúc này).
+    pub since: Option<Timestamp>,
+    /// Thư vào hàng trước lúc này.
+    pub until: Option<Timestamp>,
+    pub email: Option<String>,
+}
+
+/// Một dòng nhật ký đã tính xong, chờ ghi ([`MessageLog::entry`]).
+pub(crate) struct Entry {
+    recipient: String,
+    recipient_hash: String,
+    template: Option<String>,
+    status: Status,
+}
+
+/// Mục đích của khoá băm người nhận (dẫn xuất từ khoá gốc, riêng từng khách).
+const RECIPIENT_KEY: &str = "autoxide/mail/recipient/v1";
+
+/// Mỗi lô xoá của lịch dọn.
+const CLEANUP_BATCH: u64 = 500;
+
+pub(crate) struct MessageLog {
+    secrets: Arc<SecretKey>,
+}
+
+fn now() -> Timestamp {
+    Timestamp::now()
+}
+
+fn not_found(id: Uuid) -> Error {
+    Error::not_found("mail.message_not_found", "There is no mail `{id}` in the log.")
+        .with_param("id", id.to_string())
+}
+
+/// `ada.lovelace@example.com` → `a***@example.com`: ký tự đầu của phần trước `@`, tên miền giữ nguyên (đủ để nhận ra
+/// thư tới đâu, không đủ để biết là ai).
+pub(crate) fn mask(address: &str) -> String {
+    match address.rsplit_once('@') {
+        Some((local, domain)) => {
+            let first: String = local.chars().take(1).collect();
+            format!("{first}***@{domain}")
+        }
+        None => "***".to_owned(),
+    }
+}
+
+/// Mã nhà cung cấp giữ lại: chỉ ký tự của mã SMTP (`550 5.1.1`), tối đa 20 ký tự. Lời chẩn đoán tự do của nhà cung cấp
+/// hay có địa chỉ người nhận (`550 5.1.1 <ada@example.com>…`): giá trị có `@` hay `<` bị bỏ hẳn, để nhật ký không chứa
+/// địa chỉ (tối thiểu hoá dữ liệu cá nhân).
+pub(crate) fn clean_code(raw: &str) -> Option<String> {
+    if raw.contains('@') || raw.contains('<') {
+        return None;
+    }
+    let kept: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-'))
+        .take(20)
+        .collect();
+    let kept = kept.trim();
+    (!kept.is_empty()).then(|| kept.to_owned())
+}
+
+/// Mẫu của thư: phần đầu khoá chống trùng của bên gửi (`auth.password_reset:…` → `auth.password_reset`).
+pub(crate) fn template_of(dedupe_key: Option<&str>) -> Option<String> {
+    crate::bounces::source_of(dedupe_key)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+/// Cận dưới / trên của UUIDv7 sinh lúc `at`: 48 bit đầu là mili giây Unix, phần còn lại nhỏ nhất (`0`) hay lớn nhất
+/// (`f`). Lọc "thư vào hàng từ / trước lúc này" bằng khoảng ID — index khoá chính khớp luôn thứ tự trang.
+fn v7_bound(at: Timestamp, upper: bool) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis().max(0)).unwrap_or(0);
+    let head = u128::from(millis & 0xFFFF_FFFF_FFFF) << 80;
+    let tail = if upper { (1u128 << 80) - 1 } else { 0 };
+    Uuid::from_u128(head | tail)
+}
+
+impl MessageLog {
+    pub(crate) fn new(secrets: Arc<SecretKey>) -> Self {
+        MessageLog { secrets }
+    }
+
+    /// Mã băm của `address` (đã chuẩn hoá) ở khách `tenant`.
+    pub(crate) async fn recipient_hash(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<String, Error> {
+        let key = self.secrets.derive_for(tenant.id(), RECIPIENT_KEY).await?;
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
+            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+        mac.update(address.as_bytes());
+        Ok(hex(&mac.finalize().into_bytes()))
+    }
+
+    /// Dòng mới cho thư tới `to` (chưa chuẩn hoá), trạng thái `status`, chưa ghi. Tính TRƯỚC khi mở transaction ghi:
+    /// mã băm cần khoá của khách, đọc từ database (SQLite chỉ một bên ghi — đọc trong transaction ghi thì tự khoá).
+    pub(crate) async fn entry(
+        &self,
+        tenant: &TenantContext,
+        to: &str,
+        dedupe_key: Option<&str>,
+        status: Status,
+    ) -> Result<Entry, Error> {
+        let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
+        Ok(Entry {
+            recipient: mask(&address),
+            recipient_hash: self.recipient_hash(tenant, &address).await?,
+            template: template_of(dedupe_key),
+            status,
+        })
+    }
+
+    /// Ghi dòng `entry` cho thư `id` trong `transaction`.
+    pub(crate) async fn record(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        id: Uuid,
+        entry: Entry,
+    ) -> Result<(), Error> {
+        let at = now();
+        let row = Row {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            recipient: entry.recipient,
+            recipient_hash: entry.recipient_hash,
+            template: entry.template,
+            status: entry.status.as_str().to_owned(),
+            provider_code: None,
+            created_at: at,
+            updated_at: at,
+            sent_at: None,
+        };
+        transaction.insert(row).on_conflict_do_nothing([Row::ID.key()]).exec().await?;
+        Ok(())
+    }
+
+    /// Thư bị bỏ vì địa chỉ đang chặn: một dòng `skipped` (transaction riêng — thư không vào hàng).
+    pub(crate) async fn skipped(
+        &self,
+        tenant: &TenantContext,
+        to: &str,
+        dedupe_key: Option<&str>,
+    ) -> Result<(), Error> {
+        let entry = self.entry(tenant, to, dedupe_key, Status::Skipped).await?;
+        let transaction = tenant.db().begin_write().await?;
+        self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;
+        transaction.commit().await
+    }
+
+    /// Đổi trạng thái thư `id` (khi nó còn chưa xong) trong `transaction`.
+    pub(crate) async fn mark_in(
+        &self,
+        transaction: &TenantTx,
+        id: Uuid,
+        status: Status,
+        code: Option<&str>,
+    ) -> Result<(), Error> {
+        let at = now();
+        let mut update = transaction
+            .update::<Row>()
+            .set(Row::STATUS, status.as_str().to_owned())
+            .set(Row::UPDATED_AT, at)
+            .filter(Row::ID.eq(id))
+            .filter(Row::STATUS.is_in(Status::OPEN.map(|open| open.as_str().to_owned())));
+        if let Some(code) = code.and_then(clean_code) {
+            update = update.set(Row::PROVIDER_CODE, Some(code));
+        }
+        if status == Status::Sent {
+            update = update.set(Row::SENT_AT, Some(at));
+        }
+        update.exec().await?;
+        Ok(())
+    }
+
+    /// Như [`mark_in`](Self::mark_in), trong transaction riêng.
+    pub(crate) async fn mark(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        status: Status,
+        code: Option<&str>,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        self.mark_in(&transaction, id, status, code).await?;
+        transaction.commit().await
+    }
+
+    /// Nhà cung cấp báo về sau (dội, khiếu nại) cho địa chỉ có mã băm `hash` ([`recipient_hash`](Self::recipient_hash),
+    /// tính trước khi mở transaction): thư đã gửi gần nhất tới địa chỉ đó đổi sang `status`, trong `transaction` của
+    /// sổ dội.
+    pub(crate) async fn reported(
+        &self,
+        transaction: &TenantTx,
+        hash: String,
+        status: Status,
+        code: Option<&str>,
+    ) -> Result<(), Error> {
+        // Thư ĐÃ RỜI máy chủ gần nhất tới địa chỉ này (kể cả thư đã bị dội / khiếu nại): nhà cung cấp gửi lại cùng một
+        // phản hồi thì nó trúng lại đúng thư đó (đã đổi, không đổi nữa) — không lan sang thư cũ hơn.
+        let delivered = [Status::Sent, Status::Bounced, Status::Complained];
+        let latest = transaction
+            .find::<Row>()
+            .filter(Row::RECIPIENT_HASH.eq(hash))
+            .filter(Row::STATUS.is_in(delivered.map(|status| status.as_str().to_owned())))
+            .order_desc(Row::ID)
+            .limit(1)
+            .all()
+            .await?;
+        let Some(message) = latest.into_iter().next() else { return Ok(()) };
+        let mut update = transaction
+            .update::<Row>()
+            .set(Row::STATUS, status.as_str().to_owned())
+            .set(Row::UPDATED_AT, now())
+            .filter(Row::ID.eq(message.id))
+            .filter(Row::STATUS.eq(Status::Sent.as_str().to_owned()));
+        if let Some(code) = code.and_then(clean_code) {
+            update = update.set(Row::PROVIDER_CODE, Some(code));
+        }
+        update.exec().await?;
+        Ok(())
+    }
+
+    /// Một trang nhật ký của khách, mới nhất trước trừ khi `order=asc`.
+    pub(crate) async fn list(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        filter: &MessageFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Row>, Error> {
+        principal.require(&MESSAGES_READ)?;
+        let mut problems = Vec::new();
+        let status = match filter.status.as_deref().map(str::trim) {
+            None => None,
+            Some(raw) => match Status::parse(raw) {
+                Some(status) => Some(status),
+                None => {
+                    problems.push(FieldError::new(
+                        "status",
+                        "invalid",
+                        "must be one of `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`",
+                    ));
+                    None
+                }
+            },
+        };
+        let address = match filter.email.as_deref() {
+            None => None,
+            Some(raw) => {
+                let address = crate::bounces::address_of(raw);
+                if address.is_none() {
+                    problems.push(FieldError::new(
+                        "email",
+                        "email",
+                        "must be a mail address, like `ada@example.com`",
+                    ));
+                }
+                address
+            }
+        };
+        if let (Some(since), Some(until)) = (filter.since, filter.until)
+            && since >= until
+        {
+            problems.push(FieldError::new("until", "order", "must be later than `since`"));
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
+        let read = tenant.db().read();
+        let mut query = read.find::<Row>();
+        if let Some(status) = status {
+            query = query.filter(Row::STATUS.eq(status.as_str().to_owned()));
+        }
+        if let Some(address) = address {
+            query =
+                query.filter(Row::RECIPIENT_HASH.eq(self.recipient_hash(tenant, &address).await?));
+        }
+        if let Some(since) = filter.since {
+            query = query.filter(Row::ID.gte(v7_bound(since, false)));
+        }
+        if let Some(until) = filter.until {
+            // Mili giây của `until` không tính (thư vào hàng TRƯỚC lúc này).
+            query = query.filter(Row::ID.lt(v7_bound(until, false)));
+        }
+        query.page(Row::ID, page).await
+    }
+
+    pub(crate) async fn get(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Row, Error> {
+        principal.require(&MESSAGES_READ)?;
+        tenant
+            .db()
+            .read()
+            .find::<Row>()
+            .filter(Row::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| not_found(id))
+    }
+}
+
+/// Xoá dòng vào hàng quá `retention_days` ngày của mọi khách trên database của `sweep`, theo lô.
+async fn cleanup(retention_days: u32, sweep: AllTenants<'_>, at: Timestamp) -> Result<u64, Error> {
+    let cutoff = at - Duration::from_hours(24 * i64::from(retention_days));
+    let mut deleted = 0;
+    loop {
+        // `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá, vòng lặp không dừng.
+        let ids: Vec<(Uuid,)> = sweep
+            .read_latest()
+            .find::<Row>()
+            .filter(Row::CREATED_AT.lt(cutoff))
+            .select((Row::ID,))
+            .limit(CLEANUP_BATCH)
+            .all()
+            .await?;
+        if ids.is_empty() {
+            break;
+        }
+        let transaction = sweep.begin_write().await?;
+        deleted += transaction
+            .delete::<Row>()
+            .filter(Row::ID.is_in(ids.into_iter().map(|(id,)| id)))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+    }
+    Ok(deleted)
+}
+
+/// Loại job dọn hằng ngày.
+pub(crate) const CLEANUP: &str = "mail.messages_cleanup";
+
+/// Lịch dọn chạy theo database (không có khách): xoá dòng quá hạn của mọi khách trên database đó.
+pub(crate) const SWEEP_RETENTION: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "mail.messages_retention",
+        "Delete the mail log rows (masked recipients) of every tenant past the retention period.",
+    );
+
+/// Job dọn nhật ký thư theo hạn giữ — lúc module bật, và lúc tắt (chỉ cần số ngày giữ).
+pub(crate) struct Cleanup(pub u32);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for Cleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
+        let deleted = cleanup(self.0, sweep, now()).await?;
+        tracing::info!(deleted, "mail log rows past their retention deleted");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn che_nguoi_nhan_va_mau() {
+        assert_eq!(mask("ada.lovelace@example.com"), "a***@example.com");
+        assert_eq!(mask("x@example.com"), "x***@example.com");
+        assert_eq!(mask("nope"), "***");
+        assert_eq!(
+            template_of(Some("auth.password_reset:123")).as_deref(),
+            Some("auth.password_reset")
+        );
+        assert_eq!(template_of(None), None);
+        assert_eq!(clean_code("550 5.1.1").as_deref(), Some("550 5.1.1"));
+        assert_eq!(clean_code("550 5.1.1 <ada@example.com>: no such user"), None);
+        assert_eq!(clean_code("abuse;\n DROP").as_deref(), Some("abuse DROP"));
+        assert_eq!(clean_code("x".repeat(50).as_str()).map(|code| code.len()), Some(20));
+        assert_eq!(clean_code("  "), None);
+    }
+
+    #[test]
+    fn can_uuid_v7_theo_thoi_gian() {
+        let at = Timestamp::now();
+        let id = Uuid::now_v7();
+        assert!(v7_bound(at - Duration::from_secs(1), false) <= id);
+        assert!(id <= v7_bound(Timestamp::now() + Duration::from_secs(1), true));
+        assert!(v7_bound(at, false) < v7_bound(at, true));
+        assert_eq!(Status::parse("waiting"), Some(Status::Waiting));
+        assert_eq!(Status::parse("nope"), None);
+    }
+}

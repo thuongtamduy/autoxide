@@ -1,0 +1,404 @@
+//! Lần gửi: xem (danh sách, chi tiết), gửi lại một lần gửi, gửi lại hàng loạt lần hỏng của một endpoint, gửi thử.
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Actor, Change, Delivered};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{
+    Delivery, WebhookService, delivery_not_found, endpoint_disabled, endpoint_not_found, in_scope,
+    now, visible,
+};
+use crate::delivery::{STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SUCCEEDED};
+use crate::entity::{DeliveryRow, EndpointRow};
+use crate::events::{self, DeliverySnapshot, Recovery, TestDelivery};
+use crate::permissions::WEBHOOKS_MANAGE;
+use crate::scope;
+
+/// Tên event của lần gửi thử (không phải event của hệ thống: chỉ endpoint được gửi thử nhận).
+pub(crate) const TEST_EVENT: &str = "webhooks.test";
+
+/// Số lần gửi hỏng tối đa một lời gọi `recover` xếp lại: transaction ghi ngắn; còn nữa thì gọi lại.
+pub(crate) const RECOVER_BATCH: usize = 100;
+
+/// Gửi thử: tối đa ngần này lần mỗi phút cho một endpoint — mỗi lần là một request thật tới địa chỉ của người khác.
+pub(crate) const TESTS_PER_MINUTE: u32 = 10;
+
+/// Gửi lại hàng loạt: tối đa ngần này lời gọi mỗi giờ cho một endpoint (mỗi lời gọi tối đa [`RECOVER_BATCH`] lần gửi):
+/// đủ đưa lại 6000 lần gửi mỗi giờ sau một lần sự cố, không đủ để dùng máy chủ dội một địa chỉ.
+pub(crate) const RECOVERS_PER_HOUR: u32 = 60;
+
+/// Đếm một lời gọi `action` cho endpoint `id` (bảng `webhooks_throttle`, chung mọi máy chủ); quá `limit` lần trong
+/// `window` thì 429 kèm `Retry-After`. Gọi ngoài transaction ghi (bộ đếm tự ghi).
+async fn throttle(
+    tenant: &TenantContext,
+    action: &'static str,
+    id: Uuid,
+    limit: u32,
+    window: std::time::Duration,
+) -> Result<(), Error> {
+    let throttle = Throttle::new("webhooks", limit, window)?;
+    if let Outcome::Limited { retry_after } =
+        throttle.hit(tenant, &format!("{action}:{id}")).await?
+    {
+        return Err(Error::too_many_requests(
+            "webhooks.rate_limited",
+            "Too many `{action}` calls for webhook `{id}`. Wait {seconds} seconds, then try again.",
+        )
+        .with_param("action", action)
+        .with_param("id", id)
+        .with_param("seconds", retry_after)
+        .with_retry_after(retry_after));
+    }
+    Ok(())
+}
+
+/// Kết quả của `recover`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Recovered {
+    /// Số lần gửi được xếp gửi lại.
+    pub queued: u32,
+    /// Còn lần gửi hỏng chưa xếp (gọi lại với cùng `since`).
+    pub more: bool,
+}
+
+impl WebhookService {
+    /// Người gọi quản lý endpoint `id` (404 khi không). `read_latest`: dẫn tới một lần ghi, không đọc bản sao trễ —
+    /// endpoint vừa tạo gửi thử được ngay.
+    async fn check_manages(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let read = tenant.db().read_latest();
+        let org: Option<(Option<Uuid>,)> = read
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(id))
+            .select((EndpointRow::ORG_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .next();
+        let (org,) = org.ok_or_else(|| endpoint_not_found(id))?;
+        // Quyền theo cây tổ chức: bản đọc thường đủ (cây ít đổi; transaction ghi kiểm lại).
+        visible(&tenant.db().read(), tenant, principal, org, || endpoint_not_found(id)).await
+    }
+
+    /// Một trang lần gửi của endpoint `id`, mới trước (mặc định).
+    pub(crate) async fn deliveries(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<Delivery>, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
+        self.get(tenant, principal, id).await?;
+        tenant
+            .db()
+            .read()
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ENDPOINT_ID.eq(id))
+            .page(DeliveryRow::ID, page)
+            .await
+    }
+
+    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật), lọc theo trạng thái và
+    /// endpoint. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
+    pub(crate) async fn all_deliveries(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        status: Option<&str>,
+        endpoint_id: Option<Uuid>,
+        page: &PageRequest,
+    ) -> Result<Page<Delivery>, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
+        let read = tenant.db().read();
+        // Bảng endpoint nhỏ: lấy ID trong phạm vi rồi lọc lần gửi theo đó (lần gửi không mang nút).
+        let endpoints: Vec<(Uuid,)> = read
+            .find::<EndpointRow>()
+            .filter(in_scope(principal)?)
+            .select((EndpointRow::ID,))
+            .all()
+            .await?;
+        let endpoints = endpoints.into_iter().map(|(id,)| id);
+        let mut select =
+            read.find::<DeliveryRow>().filter(DeliveryRow::ENDPOINT_ID.is_in(endpoints));
+        if let Some(status) = status {
+            if ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED]
+                .contains(&status)
+            {
+                return Err(Error::validation(vec![FieldError::new(
+                    "status",
+                    "invalid",
+                    "must be `pending`, `succeeded`, `failed` or `sandboxed`",
+                )]));
+            }
+            select = select.filter(DeliveryRow::STATUS.eq(status.to_owned()));
+        }
+        if let Some(endpoint_id) = endpoint_id {
+            select = select.filter(DeliveryRow::ENDPOINT_ID.eq(endpoint_id));
+        }
+        select.page(DeliveryRow::ID, page).await
+    }
+
+    /// Lần gửi `id` (kèm thân đã gửi và phần đầu thân phản hồi); lần gửi tới endpoint ngoài phạm vi thì 404 như không
+    /// có.
+    pub(crate) async fn delivery(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Delivery, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
+        let read = tenant.db().read();
+        let row = read
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| delivery_not_found(id))?;
+        let endpoint = read
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(row.endpoint_id))
+            .one()
+            .await?
+            .ok_or_else(|| delivery_not_found(id))?;
+        visible(&read, tenant, principal, endpoint.org_id, || delivery_not_found(id)).await?;
+        Ok(row)
+    }
+
+    /// Gửi lại lần gửi `id` (đã xong hay đã hỏng hẳn): mở lại thành `pending` và xếp job gửi,
+    /// cùng transaction với event. Thân và `webhook-id` giữ nguyên, nên bên nhận lọc trùng được.
+    /// Lần gửi đang chờ thì từ chối: job của nó vẫn đang thử.
+    pub(crate) async fn redeliver(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Delivery, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| delivery_not_found(id))?;
+        let endpoint = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(row.endpoint_id))
+            .one()
+            .await?
+            .ok_or_else(|| delivery_not_found(id))?;
+        visible(&transaction, tenant, principal, endpoint.org_id, || delivery_not_found(id))
+            .await?;
+        // Gửi lại là một lần ghi ở nút của endpoint: nút bị đóng băng thì không.
+        principal
+            .require_write_at(
+                &transaction,
+                &WEBHOOKS_MANAGE,
+                scope::target(tenant, endpoint.org_id),
+            )
+            .await?;
+        // Cập nhật có điều kiện: hai lần bấm cùng lúc chỉ một lần mở lại được.
+        let reopened = transaction
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            .filter(DeliveryRow::ID.eq(id))
+            .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+            .exec()
+            .await?;
+        if reopened == 0 {
+            transaction.rollback().await?;
+            return Err(Error::conflict(
+                "webhooks.delivery_in_progress",
+                "Delivery `{id}` is still being sent or retried; wait until it succeeds or fails.",
+            )
+            .with_param("id", id));
+        }
+        crate::delivery::enqueue(&transaction, tenant, id).await?;
+        let event = events::DeliveryRedelivered(Change::updated(
+            DeliverySnapshot {
+                delivery_id: id,
+                status: row.status.clone(),
+                event_name: None,
+                org_id: endpoint.org_id,
+            },
+            DeliverySnapshot {
+                delivery_id: id,
+                status: STATUS_PENDING.to_owned(),
+                event_name: Some(row.event_name.clone()),
+                org_id: endpoint.org_id,
+            },
+        ));
+        let actor = Actor::from(principal);
+        self.outbox
+            .record(&transaction, tenant, actor, events::endpoint_subject(row.endpoint_id), &event)
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(delivery_id = %id, "webhook delivery sent again by hand");
+        Ok(Delivery { status: STATUS_PENDING.to_owned(), ..row })
+    }
+
+    /// Xếp gửi lại mọi lần gửi hỏng hẳn (`failed`) của endpoint `id` tạo từ `since`, cũ trước, tối đa
+    /// [`RECOVER_BATCH`] mỗi lời gọi (`more`: gọi lại). Dùng sau khi bên nhận chết một thời gian (endpoint bị tạm
+    /// dừng vì hỏng): bật lại endpoint rồi gửi lại những gì đã lỡ. Endpoint đang tắt thì từ chối.
+    pub(crate) async fn recover(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        since: Timestamp,
+    ) -> Result<Recovered, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
+        if since > now() {
+            return Err(Error::validation(vec![FieldError::new(
+                "since",
+                "range",
+                "must not be in the future",
+            )]));
+        }
+        // Người không quản lý endpoint này không làm cạn lượt của người khác: kiểm phạm vi trước khi đếm (kiểm lại
+        // trong transaction).
+        self.check_manages(tenant, principal, id).await?;
+        throttle(tenant, "recover", id, RECOVERS_PER_HOUR, std::time::Duration::from_secs(3600))
+            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let endpoint = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| endpoint_not_found(id))?;
+        visible(&transaction, tenant, principal, endpoint.org_id, || endpoint_not_found(id))
+            .await?;
+        principal
+            .require_write_at(
+                &transaction,
+                &WEBHOOKS_MANAGE,
+                scope::target(tenant, endpoint.org_id),
+            )
+            .await?;
+        if endpoint.disabled_at.is_some() {
+            transaction.rollback().await?;
+            return Err(endpoint_disabled(id));
+        }
+        let limit = u64::try_from(RECOVER_BATCH).unwrap_or(u64::MAX).saturating_add(1);
+        let mut ids: Vec<(Uuid,)> = transaction
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ENDPOINT_ID.eq(id))
+            .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
+            .filter(DeliveryRow::CREATED_AT.gte(since))
+            .order_asc(DeliveryRow::ID)
+            .select((DeliveryRow::ID,))
+            .limit(limit)
+            .all()
+            .await?;
+        let more = ids.len() > RECOVER_BATCH;
+        ids.truncate(RECOVER_BATCH);
+        if ids.is_empty() {
+            transaction.rollback().await?;
+            return Ok(Recovered { queued: 0, more: false });
+        }
+        // `RETURNING`: chỉ xếp job cho lần gửi thật sự được mở lại (lần gửi vừa được gửi lại tay thì đã `pending`).
+        let reopened = transaction
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
+            .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
+            .returning()
+            .await?;
+        for row in &reopened {
+            crate::delivery::enqueue(&transaction, tenant, row.id).await?;
+        }
+        let queued = u32::try_from(reopened.len()).unwrap_or(u32::MAX);
+        let event = events::DeliveriesRecovered(Change::created(Recovery {
+            endpoint_id: id,
+            since,
+            queued,
+            org_id: endpoint.org_id,
+        }));
+        self.outbox
+            .record(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                events::endpoint_subject(id),
+                &event,
+            )
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(endpoint_id = %id, queued, more, "failed webhook deliveries queued again");
+        Ok(Recovered { queued, more })
+    }
+
+    /// Gửi một event thử `webhooks.test` tới endpoint `id` (chỉ endpoint này), qua đúng đường gửi thật: chữ ký, thử
+    /// lại, lịch sử gửi. Thân không mang dữ liệu nào của khách. Endpoint đang tắt thì từ chối. Ghi event
+    /// `webhooks.test_sent` (audit) cùng transaction; tối đa [`TESTS_PER_MINUTE`] lần mỗi phút cho một endpoint.
+    pub(crate) async fn send_test(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Delivery, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
+        self.check_manages(tenant, principal, id).await?;
+        throttle(tenant, "test", id, TESTS_PER_MINUTE, std::time::Duration::from_secs(60)).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let endpoint = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| endpoint_not_found(id))?;
+        visible(&transaction, tenant, principal, endpoint.org_id, || endpoint_not_found(id))
+            .await?;
+        principal
+            .require_write_at(
+                &transaction,
+                &WEBHOOKS_MANAGE,
+                scope::target(tenant, endpoint.org_id),
+            )
+            .await?;
+        if endpoint.disabled_at.is_some() {
+            transaction.rollback().await?;
+            return Err(endpoint_disabled(id));
+        }
+        let payload = json!({
+            "endpoint_id": id,
+            "message": "A test event sent by hand; it carries no data.",
+        });
+        // `Actor::system()` (mặc định): thân thử không mang định danh của người bấm.
+        let event = Delivered::new(tenant.clone(), "webhooks", TEST_EVENT, payload)
+            .subject(events::endpoint_subject(id));
+        let body = crate::delivery::body(&event)?;
+        let row =
+            crate::delivery::queue(&transaction, tenant, id, event.id, TEST_EVENT, &body).await?;
+        let sent = events::TestSent(Change::created(TestDelivery {
+            endpoint_id: id,
+            delivery_id: row.id,
+            org_id: endpoint.org_id,
+        }));
+        self.outbox
+            .record(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                events::endpoint_subject(id),
+                &sent,
+            )
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(endpoint_id = %id, delivery_id = %row.id, "webhook test event queued");
+        Ok(row)
+    }
+}

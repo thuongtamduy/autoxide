@@ -1,0 +1,218 @@
+//! Service của module: MỌI logic nằm ở đây (và ba file con theo việc: đồng ý, yêu cầu, sự cố). Handler REST và tool
+//! MCP chỉ lấy dữ liệu vào rồi gọi service — nên hai đường cho cùng kết quả, cùng kiểm quyền.
+//!
+//! Quyền: việc của nhân sự (khai mục đích, xem sổ đồng ý, xử lý yêu cầu, sổ sự cố) đòi permission `privacy.*` ở NÚT
+//! GỐC của khách (`require_at_root`) — dữ liệu này là của cả khách, không thuộc nút nào. Việc của chính chủ (xem / rút
+//! đồng ý, gửi yêu cầu) luôn theo `principal.user_id()`: không có tham số nào cho chọn người khác.
+//!
+//! Mỗi lệnh ghi đi cùng một event trong CÙNG transaction (luật kiến trúc 3).
+
+use std::collections::BTreeMap;
+
+use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
+use autoxide_kernel::privacy::{PersonalData, PersonalDataExport, deleted_user};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::rules::Rules;
+
+pub(crate) struct PrivacyService {
+    pub(crate) outbox: Outbox,
+    pub(crate) rules: Rules,
+    /// Bản xuất dữ liệu cá nhân của mọi module (đường có sẵn của `GET /auth/me/export`), cho yêu cầu "xem" /
+    /// "cung cấp".
+    pub(crate) export: PersonalDataExport,
+}
+
+impl PrivacyService {
+    pub(crate) fn new(outbox: Outbox, rules: Rules, export: PersonalDataExport) -> Self {
+        PrivacyService { outbox, rules, export }
+    }
+}
+
+/// Việc của nhân sự: `permission` ở nút gốc của khách.
+pub(crate) fn staff(principal: &Principal, permission: &Permission) -> Result<(), Error> {
+    principal.require_at_root(permission)
+}
+
+/// Bây giờ (cắt tới micro giây như database lưu).
+pub(crate) fn now() -> Timestamp {
+    Timestamp::now()
+}
+
+/// Kiểm độ dài văn bản (bỏ khoảng trắng hai đầu): `min` tới `max` ký tự; lỗi thêm vào `problems`. Trả bản đã cắt.
+pub(crate) fn text(
+    problems: &mut Vec<FieldError>,
+    field: &'static str,
+    value: &str,
+    min: usize,
+    max: usize,
+) -> String {
+    let trimmed = value.trim();
+    if !(min..=max).contains(&trimmed.chars().count()) {
+        problems.push(
+            FieldError::new(field, "length", "must be {min} to {max} characters long")
+                .with_param("min", min)
+                .with_param("max", max),
+        );
+    }
+    trimmed.to_owned()
+}
+
+/// Một giá trị phải thuộc `allowed`.
+pub(crate) fn one_of(
+    problems: &mut Vec<FieldError>,
+    field: &'static str,
+    value: &str,
+    allowed: &[&str],
+) {
+    if !allowed.contains(&value) {
+        problems.push(
+            FieldError::new(field, "one_of", "must be one of: {allowed}")
+                .with_param("allowed", allowed.join(", ")),
+        );
+    }
+}
+
+/// Loại dữ liệu cá nhân: 0 tới 30 mục, mỗi mục chữ thường / số / `_` / `.`, 1 tới 40 ký tự. Trả chuỗi ngăn bằng dấu
+/// phẩy để lưu.
+pub(crate) fn data_kinds(problems: &mut Vec<FieldError>, kinds: &[String]) -> String {
+    let valid = |kind: &String| {
+        (1..=40).contains(&kind.len())
+            && kind
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+    };
+    if kinds.len() > 30 || !kinds.iter().all(valid) {
+        problems.push(FieldError::new(
+            "data_kinds",
+            "format",
+            "must be at most 30 names of lowercase letters, digits, `_` or `.`, 1 to 40 characters each",
+        ));
+    }
+    kinds.join(",")
+}
+
+/// Chuỗi đã lưu thành danh sách loại dữ liệu.
+pub(crate) fn split_kinds(stored: &str) -> Vec<String> {
+    stored.split(',').filter(|kind| !kind.is_empty()).map(str::to_owned).collect()
+}
+
+/// Lỗi kiểm dữ liệu: báo mọi lỗi một lần.
+pub(crate) fn invalid(problems: Vec<FieldError>) -> Result<(), Error> {
+    if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
+}
+
+/// Mốc thời gian do người gọi nêu (lúc nhận yêu cầu, lúc phát hiện sự cố): không ở tương lai (cho lệch đồng hồ 5
+/// phút), không quá một năm trước.
+pub(crate) fn past_moment(
+    problems: &mut Vec<FieldError>,
+    field: &'static str,
+    value: Option<Timestamp>,
+    now: Timestamp,
+) -> Timestamp {
+    let Some(value) = value else {
+        return now;
+    };
+    if value > now + Duration::from_mins(5) || value < now - Duration::from_days(366) {
+        problems.push(FieldError::new(
+            field,
+            "range",
+            "must not be in the future, nor more than a year ago",
+        ));
+    }
+    value.min(now)
+}
+
+/// Điểm nhắc kế tiếp sau `now`: với mỗi hạn chưa xong, một lần `lead` trước hạn và một lần đúng hạn (quá hạn).
+pub(crate) fn next_reminder(
+    deadlines: &[Timestamp],
+    lead: Duration,
+    now: Timestamp,
+) -> Option<Timestamp> {
+    deadlines.iter().flat_map(|due| [*due - lead, *due]).filter(|point| *point > now).min()
+}
+
+/// Tính lại lần nhắc khi dòng đổi: một mốc đã tới mà job chưa xử lý (`current <= now`) được giữ, để thay đổi (giao
+/// người, sửa nội dung) không làm mất lời nhắc đang chờ gửi.
+pub(crate) fn keep_due(
+    current: Option<Timestamp>,
+    next: Option<Timestamp>,
+    now: Timestamp,
+) -> Option<Timestamp> {
+    match (current.filter(|due| *due <= now), next) {
+        (Some(due), Some(next)) => Some(due.min(next)),
+        (due, next) => due.or(next),
+    }
+}
+
+/// Lần nhắc đầu tiên của một dòng mới: ghi trễ (nhận / phát hiện từ trước) mà đã tới mốc nhắc hay quá hạn thì nhắc
+/// ngay ở lượt job kế; không thì như [`next_reminder`].
+pub(crate) fn first_reminder(
+    deadlines: &[Timestamp],
+    lead: Duration,
+    now: Timestamp,
+) -> Option<Timestamp> {
+    if deadlines.iter().any(|due| *due - lead <= now) {
+        Some(now)
+    } else {
+        next_reminder(deadlines, lead, now)
+    }
+}
+
+/// Dữ liệu của người dùng mà module giữ: sổ đồng ý và yêu cầu của họ (bản xuất `GET /auth/me/export`).
+#[autoxide_kernel::async_trait]
+impl PersonalData for PrivacyService {
+    async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+        export_part(tenant, user_id).await
+    }
+}
+
+/// Phần dữ liệu cá nhân của module khi nó đang tắt (chế độ "nghỉ"): cùng bản xuất, cùng việc xử lý khi xoá tài khoản
+/// (không ghi event: module tắt không có outbox).
+pub(crate) struct DormantPrivacy;
+
+#[autoxide_kernel::async_trait]
+impl PersonalData for DormantPrivacy {
+    async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+        export_part(tenant, user_id).await
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for DormantPrivacy {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(user_id) = deleted_user(event) else {
+            return Ok(());
+        };
+        crate::requests::forget_user(None, &event.tenant, user_id).await
+    }
+}
+
+/// Phần của module trong bản xuất dữ liệu cá nhân.
+async fn export_part(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+    let consents = crate::consent::export(tenant, user_id).await?;
+    let requests = crate::requests::export(tenant, user_id).await?;
+    let mut part = BTreeMap::new();
+    part.insert("consents", consents);
+    part.insert("requests", requests);
+    serde_json::to_value(part).map_err(Error::internal)
+}
+
+/// Tài khoản bị xoá (`auth.user_deleted`): đóng các yêu cầu còn mở của người đó (yêu cầu xoá đã được thực hiện qua
+/// đúng đường xoá tài khoản), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ (chỉ ID):
+/// bằng chứng bên kiểm soát phải giữ (Nghị định 356/2025 Điều 6 khoản 2). Nhận lại event không sao: lần sau không còn
+/// gì để đổi.
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyService {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(user_id) = deleted_user(event) else {
+            return Ok(());
+        };
+        self.forget_user(&event.tenant, user_id).await
+    }
+}

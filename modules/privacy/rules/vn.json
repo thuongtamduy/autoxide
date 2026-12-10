@@ -1,0 +1,29 @@
+{
+  "country": "VN",
+  "versions": [
+    {
+      "effective_from": "2026-01-01",
+      "sources": [
+        "Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (Công báo số 971+972 ngày 24/7/2025), hiệu lực 01/01/2026: Điều 4, 9, 10, 13, 14, 15, 23",
+        "Nghị định 356/2025/NĐ-CP ngày 31/12/2025 (Công báo số 18 ngày 18/01/2026), hiệu lực 01/01/2026, thay Nghị định 13/2023/NĐ-CP: Điều 5, 6, 28, 29"
+      ],
+      "requests": {
+        "withdraw_consent": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 20, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2" },
+        "restrict": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 20, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2" },
+        "object": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 20, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2" },
+        "access": { "respond_working_days": 2, "complete_days": 10, "third_party_days": 10, "max_extension_days": 10, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3" },
+        "rectify": { "respond_working_days": 2, "complete_days": 10, "third_party_days": 15, "max_extension_days": 10, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3" },
+        "provide": { "respond_working_days": 2, "complete_days": 10, "third_party_days": 10, "max_extension_days": 10, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3 (khoản 3 chỉ cho thêm thời hạn khi cần bên thứ ba chỉnh sửa; khoản 4 nêu 30 ngày cho cung cấp qua bên thứ ba — chọn hạn chặt hơn)" },
+        "delete": { "respond_working_days": 2, "complete_days": 20, "third_party_days": 30, "max_extension_days": 20, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 4" },
+        "protect": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 15, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 5" }
+      },
+      "breach": {
+        "authority_hours": 72,
+        "special_data_subjects_hours": 72,
+        "keep_years_after_closed": 5,
+        "basis": "Luật 91/2025/QH15 Điều 23 khoản 1 (báo cơ quan chuyên trách chậm nhất 72 giờ); Nghị định 356/2025/NĐ-CP Điều 28 (nội dung thông báo, Mẫu số 08), Điều 29 (dữ liệu vị trí, sinh trắc học: báo chủ thể trong 72 giờ, giữ hồ sơ 5 năm)"
+      },
+      "reminders": { "request_hours_before": 48, "breach_hours_before": 24 }
+    }
+  ]
+}

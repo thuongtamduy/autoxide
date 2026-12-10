@@ -1,0 +1,121 @@
+# CodeQL: phân tích tĩnh mã Rust, TypeScript của SDK và chính các workflow. Kết quả vào
+# tab Security → Code scanning. Chạy khi push main, trên pull request, và mỗi tuần (lỗ hổng mới trong bộ truy vấn).
+# Pull request không chạm Rust (`scripts/rust-changed.sh`, cùng danh sách `scripts/rust-free-paths.txt` với gate) thì bỏ
+# phần quét của `analyze (rust)` — phần mất hơn 20 phút — và chỉ tải lên một kết quả rỗng cho cấu hình `/language:rust`
+# để check "Code scanning results" không báo thiếu cấu hình; push main, lịch hằng tuần và chạy tay luôn quét đủ ba ngôn
+# ngữ.
+# Phần `rust` không tải kết quả thẳng: `paths-ignore` chỉ lọc theo đường dẫn nên không bỏ được module test viết ngay trong
+# file code (`#[cfg(test)] mod tests { … }`). `analyze (rust)` ghi SARIF ra thư mục (`upload: never`),
+# `scripts/codeql-drop-test-results.py` bỏ kết quả nằm chắc chắn trong khối test (không chắc thì giữ), rồi `upload-sarif`
+# tải bản đã lọc với đúng `category` cũ nên khoá cấu hình Code scanning không đổi. Hai ngôn ngữ còn lại tải thẳng.
+# Chỉ chạy khi repo công khai: repo riêng tư cần GitHub Advanced Security có phí.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 2"
+  workflow_dispatch:
+
+# Mỗi job tự xin quyền; mức workflow không cấp gì.
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Pull request có chạm Rust không. Chỉ chạy trên pull request; sự kiện khác thì job bị bỏ qua, output rỗng và
+  # `analyze` quét đủ. Không lỗi mở theo hướng bỏ quét: job này đỏ, bị huỷ hay không xác định được mốc so sánh thì output
+  # khác `false` và Rust vẫn được quét.
+  plan:
+    name: plan
+    if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.rust.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Does the pull request touch Rust
+        id: rust
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: echo "rust=$(scripts/rust-changed.sh "$BASE_SHA")" >> "$GITHUB_OUTPUT"
+
+  analyze:
+    name: analyze (${{ matrix.language }})
+    needs: plan
+    # `!cancelled()`: vẫn chạy khi `plan` bị bỏ qua (không phải pull request) hay đỏ (khi đó quét đủ).
+    if: ${{ !cancelled() && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write # đẩy kết quả lên Code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        # `rust` và `actions` không cần build (build-mode none); JS/TS cũng vậy. Matrix luôn đủ ba ngôn ngữ: Code scanning
+        # so cấu hình (workflow + job + matrix + category) của PR với nhánh gốc, thiếu `rust` thì check "Code scanning
+        # results" đỏ "1 configuration not found". Khi `plan` nói chắc chắn PR không chạm Rust (đúng chuỗi `false`), phần
+        # `rust` không quét mà tải lên kết quả rỗng cho đúng cấu hình đó.
+        language: ["rust", "javascript-typescript", "actions"]
+    env:
+      # `true` chỉ khi đây là phần `rust` và `plan` in đúng `false`; mọi trường hợp khác quét thật (không lỗi mở theo
+      # hướng bỏ quét).
+      PLACEHOLDER: ${{ matrix.language == 'rust' && needs.plan.outputs.rust == 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ env.PLACEHOLDER != 'true' }}
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # Bỏ qua code chỉ dùng cho test.
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ env.PLACEHOLDER != 'true' }}
+        with:
+          category: /language:${{ matrix.language }}
+          # `rust`: chỉ ghi SARIF ra `output`, bước lọc bên dưới mới tải lên. Ngôn ngữ khác tải thẳng như trước.
+          upload: ${{ matrix.language == 'rust' && 'never' || 'always' }}
+          output: ${{ runner.temp }}/codeql-sarif
+      # Script lọc tự kiểm trước khi dùng; test đỏ thì không tải gì lên (fail-closed).
+      - name: The filter script itself behaves (scripts/test-codeql-drop-test-results.py)
+        if: ${{ env.PLACEHOLDER != 'true' && matrix.language == 'rust' }}
+        run: python3 scripts/test-codeql-drop-test-results.py
+      - name: Drop results inside #[cfg(test)] blocks
+        if: ${{ env.PLACEHOLDER != 'true' && matrix.language == 'rust' }}
+        env:
+          SARIF_DIR: ${{ runner.temp }}/codeql-sarif
+          FILTERED_DIR: ${{ runner.temp }}/codeql-sarif-filtered
+        run: python3 scripts/codeql-drop-test-results.py "$SARIF_DIR" "$FILTERED_DIR" --root "$GITHUB_WORKSPACE"
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ env.PLACEHOLDER != 'true' && matrix.language == 'rust' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-sarif-filtered
+          category: /language:rust
+      # PR không chạm Rust: kết quả Rust giống hệt nhánh gốc (đã quét khi vào `main`), nên tải lên một run CodeQL rỗng.
+      # `upload-sarif` lấy matrix của job này làm khoá cấu hình, nên khớp đúng cấu hình `analyze (rust)` của `main`.
+      - name: Write empty Rust result (pull request does not touch Rust)
+        if: ${{ env.PLACEHOLDER == 'true' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/codeql-placeholder"
+          cat > "$RUNNER_TEMP/codeql-placeholder/rust.sarif" <<'SARIF'
+          {"version":"2.1.0","$schema":"https://json.schemastore.org/sarif-2.1.0.json","runs":[{"tool":{"driver":{"name":"CodeQL","informationUri":"https://codeql.github.com","rules":[]}},"results":[]}]}
+          SARIF
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ env.PLACEHOLDER == 'true' }}
+        with:
+          sarif_file: ${{ runner.temp }}/codeql-placeholder/rust.sarif
+          category: /language:rust

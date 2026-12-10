@@ -1,0 +1,18 @@
+{
+  "releases": [
+    "0.0.1"
+  ],
+  "introduced": {
+    "address/m0001_create_address": "0.0.1",
+    "audit/m0001_create_audit": "0.0.1",
+    "audit/u0001_sign_chain_heads": "0.0.1",
+    "auth/m0001_create_auth": "0.0.1",
+    "files/m0001_create_files": "0.0.1",
+    "idempotency/m0001_create_idempotency": "0.0.1",
+    "kernel/m0001_create_kernel": "0.0.1",
+    "mail/m0001_create_mail": "0.0.1",
+    "notifications/m0001_create_notifications": "0.0.1",
+    "organizations/m0001_create_organizations": "0.0.1",
+    "webhooks/m0001_create_webhooks": "0.0.1"
+  }
+}

@@ -1,0 +1,67 @@
+[package]
+name = "autoxide"
+description = "The Autoxide server binary and command-line interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[features]
+# Lệnh `autoxide task <module>.bench_seed` sinh dữ liệu đo cỡ thật (`scripts/bench-seed.sh`).
+# Bản phát hành không bật: dữ liệu giả không bao giờ được ghi vào database thật.
+bench-seed = ["autoxide-auth/bench-seed"]
+
+[dependencies]
+autoxide-audit.workspace = true
+autoxide-auth.workspace = true
+autoxide-idempotency.workspace = true
+autoxide-mail.workspace = true
+autoxide-files.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
+autoxide-host.workspace = true
+autoxide-webhooks.workspace = true
+autoxide-address.workspace = true
+autoxide-organizations.workspace = true
+autoxide-notifications.workspace = true
+autoxide-privacy.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+getrandom.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+
+# jemalloc chỉ ở binary chính thức (`main.rs`); không có bản cho Windows MSVC.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator.workspace = true
+
+[dev-dependencies]
+# Danh mục hành chính giả dùng chung (`autoxide_address::api::testing`).
+autoxide-address = { workspace = true, features = ["testing"] }
+async-trait.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
+# Module mẫu, không đăng ký trong binary: test migration chạy cả migration của nó.
+autoxide-notes.workspace = true
+# Client HTTP thật cho test nâng cấp (gọi máy chủ chạy trong container).
+reqwest.workspace = true
+sea-orm.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true
