@@ -70,8 +70,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 
 ## Xong một việc
 
-- Xong một việc: commit, gộp theo mục trên, báo phiên điều phối (danh sách việc còn lại do điều phối giữ ở nhánh
-  `claude/lo-trinh`, không nằm trên `main`).
+- Xong một việc: commit, gộp theo mục trên, báo phiên điều phối (không ghi danh sách việc hay báo cáo rà lên repo, ở
+  nhánh nào cũng vậy: repo công khai).
 - Gộp vào `main` **không** có nghĩa là phát hành.
 - Phát hành khi chủ dự án bảo, theo `docs/RELEASING.md`: merge PR phát hành là đủ,
   tag và Release tự chạy, dùng lại CI xanh của đúng commit trên `main`.

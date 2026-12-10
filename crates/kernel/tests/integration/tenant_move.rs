@@ -741,6 +741,10 @@ async fn giua_doi_placement_va_don_nguon() {
         assert_eq!(rows(&spare, "shop_items", a.id()).await, 4);
         assert_eq!(rows(&main, "shop_items", a.id()).await, 3);
         assert_eq!(rows(&main, "shop_jobs", a.id()).await, 1);
+        // Gieo lại khách (`autoxide tenant provision`) khi lượt dời chưa dọn xong: bị từ chối, không ghi vào nơi nào.
+        let admin = world.app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        let refused = admin.provision(Actor::system(), "a").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_moving");
 
         // Job và event có hai bản (nguồn chưa dọn, đích): chỉ bản ở đích chạy, một lần.
         let worker = world.app.modules().worker(4).unwrap();

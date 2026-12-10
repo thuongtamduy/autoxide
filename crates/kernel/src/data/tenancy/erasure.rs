@@ -25,6 +25,7 @@
 //! continues.
 
 mod copies;
+pub(crate) use copies::{UnfinishedRun, unfinished_run};
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
@@ -206,8 +207,8 @@ impl TenantAdmin {
         }
         // Lượt dời / tách / gộp còn dở: dữ liệu có thể nằm ở hai placement và lượt đó còn ghi tiếp — xoá lúc này để
         // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được.
-        if let Some(run) = self.unfinished_run(row.id).await? {
-            return Err(copies::tenant_erase_moving(run));
+        if let Some(run) = unfinished_run(self.registry().control().write(), row.id).await? {
+            return Err(copies::tenant_erase_moving(run.id()));
         }
         // Khách chưa dựng xong: lượt dựng có thể đang gieo dữ liệu. Sandbox: job sao của nó còn dở thì chờ (job thấy
         // sandbox bị bỏ dở thì dừng). Khách khác: lượt dựng đóng dấu `updated_at` lúc bắt đầu, định kỳ trong lúc gieo và
