@@ -158,6 +158,8 @@ pub struct StartContext<'a> {
     entitlements: &'a crate::entitlement::EntitlementsHandle,
     /// Feature flags of every module (`Manifest::flags`); the kernel module attaches the service at its start.
     flags: &'a crate::ops::flags::FeatureFlags,
+    /// Importers of every module (`Manifest::importers`) and the handlers registered at start.
+    imports: &'a crate::ops::imports::ImportRegistry,
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
     sync_keep: SignedDuration,
@@ -212,6 +214,22 @@ impl StartContext<'_> {
     /// Feature flags: ask whether a declared flag is on for a caller (`context.kernel::<FeatureFlags>()`).
     pub(crate) fn flags(&self) -> crate::ops::flags::FeatureFlags {
         self.flags.clone()
+    }
+
+    /// The importers of every module and their handlers, for the kernel's import service.
+    pub(crate) fn imports(&self) -> crate::ops::imports::ImportRegistry {
+        self.imports.clone()
+    }
+
+    /// Registers what checks and writes the rows of `importer`, an importer this module declares in
+    /// `Manifest::importers` (bulk import of CSV / Excel files, `POST /api/v1/kernel/imports`).
+    #[autoxide_macros::unstable_pub]
+    pub fn import_handler<H: crate::ops::imports::ImportHandler>(
+        &mut self,
+        importer: &crate::ops::imports::Importer,
+        handler: Arc<H>,
+    ) -> Result<(), Error> {
+        self.imports.register(self.module, importer, crate::ops::imports::erase(handler))
     }
 
     /// Registers a real counter for the quota `limit` of this module (the reconciliation job fixes any

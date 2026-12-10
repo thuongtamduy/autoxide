@@ -43,6 +43,32 @@ pub(crate) struct NewNote {
     pub org_id: Option<Uuid>,
 }
 
+/// Ghi chú đã kiểm, sẵn để ghi: tên đã chuẩn hoá, nút và người sở hữu đã chọn.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedNote {
+    pub id: Uuid,
+    pub title: String,
+    pub body: String,
+    pub org: OrgId,
+    pub owner: Uuid,
+}
+
+/// Kiểm `input` của `principal` (độ dài, nút mặc định) — không đọc database.
+fn prepare(
+    tenant: &TenantContext,
+    principal: &Principal,
+    input: NewNote,
+    id: Uuid,
+) -> Result<PreparedNote, Error> {
+    let owner = owner(Actor::from(principal))?;
+    let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
+    let org = match input.org_id {
+        Some(org) => OrgId::from_uuid(org),
+        None => default_org(tenant, principal)?,
+    };
+    Ok(PreparedNote { id, title, body: input.body, org, owner })
+}
+
 /// Thay đổi cho một ghi chú; trường `None` giữ nguyên.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NoteChanges {
@@ -161,24 +187,34 @@ impl NoteService {
         input: NewNote,
         id: Uuid,
     ) -> Result<Note, Error> {
-        let actor = Actor::from(principal);
-        let owner = owner(actor)?;
-        let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
-        let org = match input.org_id {
-            Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal)?,
-        };
-        let now = now();
+        let prepared = prepare(tenant, principal, input, id)?;
         let transaction = tenant.db().begin_write().await?;
+        let note = self.insert_in(&transaction, tenant, principal, prepared).await?;
+        transaction.commit().await?;
+        tracing::info!(note_id = %note.id, "note created");
+        Ok(note)
+    }
+
+    /// Ghi ghi chú đã kiểm `note` trong `transaction` (không commit): kiểm quyền ghi ở nút (nút đang khoá →
+    /// `org_frozen`), thêm dòng, event, luồng thay đổi. Tạo qua REST / MCP và nhập hàng loạt dùng chung hàm này.
+    pub(crate) async fn insert_in(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        note: PreparedNote,
+    ) -> Result<Note, Error> {
+        let PreparedNote { id, title, body, org, owner } = note;
         // Nút do người gọi nêu: ngoài phạm vi → 403 `org_out_of_scope`; nút đang khoá → `org_frozen`.
-        principal.require_write_at(&transaction, &NOTES_WRITE, at(org, owner)).await?;
+        principal.require_write_at(transaction, &NOTES_WRITE, at(org, owner)).await?;
+        let now = now();
         let note = Note {
             id,
             tenant_id: TenantKey::new(tenant.id()),
             org_id: Some(org.as_uuid()),
             owner_id: owner,
             title: title.clone(),
-            body: input.body,
+            body,
             created_at: now,
             updated_at: now,
             deleted_at: None,
@@ -191,14 +227,45 @@ impl NoteService {
             .map_err(|error| title_conflict(error, &title))?;
         let event = events::NoteCreated(Change { before: None, after: Some(snapshot(&note)) });
         self.outbox
-            .record(&transaction, tenant, actor, events::note_subject(note.id), &event)
+            .record(transaction, tenant, Actor::from(principal), events::note_subject(note.id), &event)
             .await?;
-        self.sync
-            .changed(&transaction, tenant, &NOTES_SYNC, note.id, target(tenant, &note))
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(note_id = %note.id, "note created");
+        self.sync.changed(transaction, tenant, &NOTES_SYNC, note.id, target(tenant, &note)).await?;
         Ok(note)
+    }
+
+    /// Kiểm một ghi chú sẽ nhập (không ghi): độ dài, nút, quyền ghi ở nút (chưa khoá nút), tên chưa trùng với ghi
+    /// chú đã có của người nhập. Trùng trong cùng file thì lúc ghi mới thấy (`notes.title_taken`).
+    pub(crate) async fn check_import(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        input: NewNote,
+    ) -> Result<PreparedNote, Error> {
+        let prepared = prepare(tenant, principal, input, Uuid::now_v7())?;
+        // Kiểm sớm, không khoá: lúc ghi `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng.
+        let read = tenant.db().read();
+        principal
+            .require_write_at_unlocked(&read, &NOTES_WRITE, at(prepared.org, prepared.owner))
+            .await?;
+        let taken = read
+            .find::<Note>()
+            .filter(Note::OWNER_ID.eq(prepared.owner))
+            .filter(Note::TITLE.eq(prepared.title.clone()))
+            .exists()
+            .await?;
+        if taken {
+            return Err(Error::conflict(
+                "notes.title_taken",
+                "You already have a note titled `{title}`. Choose another title.",
+            )
+            .with_param("title", prepared.title.clone()));
+        }
+        Ok(prepared)
+    }
+
+    /// Quyền dùng theo gói (giữ chỗ hạn mức cho một lô nhập).
+    pub(crate) fn entitlements(&self) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
+        &self.entitlements
     }
 
     /// Một trang ghi chú trong phạm vi `notes.read` của người gọi, mới tạo trước (mặc định).

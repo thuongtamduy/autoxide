@@ -76,6 +76,8 @@ pub(crate) struct KernelModule {
     sandboxes: crate::tenancy::sandbox::Wiring,
     /// Plans kept as data: the default entitlements provider, its routes, tools and upkeep job.
     plans: crate::entitlement::plans::Wiring,
+    /// Bulk import of CSV / Excel files: settings, service, routes, tools, jobs.
+    imports: crate::ops::imports::Wiring,
     /// Tenant data export; available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
     /// Placement migration through the API; available after `start`.
@@ -138,6 +140,7 @@ impl KernelModule {
             relocations: Default::default(),
             sandboxes: Default::default(),
             plans: Default::default(),
+            imports: Default::default(),
             exports: None,
             migration_runs: None,
             export_days: 30,
@@ -232,6 +235,9 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRecordRow>(),
             crate::db::RecordInfo::of::<crate::ops::flags::rows::SystemFlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::flags::rows::TenantFlagRow>(),
+            crate::db::RecordInfo::of::<crate::ops::imports::rows::ImportRunRow>(),
+            crate::db::RecordInfo::of::<crate::ops::imports::rows::ChunkRow>(),
+            crate::db::RecordInfo::of::<crate::ops::imports::rows::ErrorRow>(),
         ])
         .control_plane_tables(
             // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
@@ -280,6 +286,7 @@ impl Module for KernelModule {
             crate::ops::flags::FLAGS_READ,
             crate::ops::flags::FLAGS_MANAGE,
             crate::ops::flags::FLAGS_ROLLOUT,
+            crate::ops::imports::IMPORTS_MANAGE,
         ])
         .events([
             crate::tenancy::settings::SETTING_CHANGED,
@@ -312,6 +319,9 @@ impl Module for KernelModule {
             crate::entitlement::plans::TENANT_PLAN_CHANGED,
             crate::ops::flags::FLAG_CHANGED,
             crate::ops::flags::TENANT_FLAG_CHANGED,
+            crate::ops::imports::IMPORT_CREATED,
+            crate::ops::imports::IMPORT_FINISHED,
+            crate::ops::imports::IMPORT_CANCELLED,
         ])
         .limits([
             crate::entitlement::API_REQUESTS,
@@ -320,6 +330,11 @@ impl Module for KernelModule {
         ])
         .tenant_settings([crate::tenancy::PUBLIC_URL, crate::tenancy::sandbox::WEBHOOK_URLS])
         .navigation(navigation())
+        // Nhập hàng loạt: file nhận thẳng trong thân request tới `AUTOXIDE_IMPORT_MAX_BYTES`; lượt và lỗi dòng giữ
+        // `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày; job dọn hằng ngày quét mọi khách của một database.
+        .body_limits(self.imports.body_limits())
+        .retention(self.imports.retention_policies())
+        .cross_tenant([crate::ops::imports::CLEAN_REASON])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
     }
@@ -356,6 +371,7 @@ impl Module for KernelModule {
         let graphql = crate::graphql::read_settings(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
+        let imports = crate::ops::imports::ImportSettings::read(reader);
         let source_timeout = crate::ops::work::read_source_timeout(reader);
         let backup_config = crate::backup::scheduled::BackupConfig::read(reader);
         let provider_bytes = crate::contracts::provider::read_setting(reader);
@@ -376,6 +392,7 @@ impl Module for KernelModule {
         self.graphql = graphql?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
+        self.imports.set(imports?);
         Ok(())
     }
 
@@ -456,6 +473,7 @@ impl Module for KernelModule {
         self.admin = Some(admin.clone());
         self.sandboxes.start(context, admin.clone())?;
         self.plans.start(context)?;
+        self.imports.start(context)?;
         context.provide::<crate::tenancy::TenantAdmin>(admin)?;
         let platform_host =
             self.public_url.base().ok().and_then(crate::tenancy::domains::host_of_url);

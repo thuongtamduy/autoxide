@@ -74,6 +74,7 @@ impl Modules {
                 org_settings: &self.org_settings,
                 entitlements: &self.entitlements,
                 flags: &self.flags,
+                imports: &self.imports,
                 counters: &mut counters,
                 sync_keep: self.sync_keep,
                 trash_keep: self.trash_keep,

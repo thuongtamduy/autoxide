@@ -144,6 +144,9 @@ async-trait = "0.1"
 bytes = "1.12"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
+# Đọc file Excel (.xlsx, sheet đầu) khi nhập dữ liệu hàng loạt (`ops::imports` của kernel): thuần Rust, đọc ô theo
+# luồng (`worksheet_cells_reader`), không giữ cả bảng. Bỏ mọi feature (không `chrono`, không ảnh).
+calamine = { version = "0.40", default-features = false }
 # Slug (kernel): chuyển chữ Unicode sang ASCII ("Đà Lạt" → "da-lat").
 # Bỏ dấu khi tìm theo chữ ("da lat" ra "Đà Lạt"): tách chữ và dấu (NFD) rồi bỏ dấu
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
