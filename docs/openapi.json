@@ -2260,7 +2260,7 @@
             "x-autoxide-untrusted": true
           },
           "second": {
-            "example": "payments.approve",
+            "example": "notes.write",
             "type": "string",
             "x-autoxide-untrusted": true
           }
