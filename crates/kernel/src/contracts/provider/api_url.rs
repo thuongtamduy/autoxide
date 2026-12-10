@@ -1,9 +1,9 @@
-//! Checking the API address of a provider (a setting such as `AUTOXIDE_MOMO_API_URL`): requests to it carry signed
-//! payment, invoice or message data, so it must be `https://`. Plain `http://` is accepted only for a loopback host
+//! Checking the API address of a provider (a setting such as `AUTOXIDE_SMS_API_URL`): requests to it carry signed
+//! account, message or personal data, so it must be `https://`. Plain `http://` is accepted only for a loopback host
 //! (`localhost`, `127.0.0.0/8`, `::1`), where a local mock provider runs in tests and development.
 
 /// Checks `raw` as a provider's API base address and returns its normalized form without a trailing `/`. `example`
-/// is a valid address shown in the error (e.g. `https://payment.momo.vn`). Refused: any scheme but `https`
+/// is a valid address shown in the error (e.g. `https://api.example.com`). Refused: any scheme but `https`
 /// (`http` only on a loopback host), a user name or password, a query or a fragment.
 pub fn api_base_url(raw: &str, example: &str) -> Result<String, String> {
     // Lỗi không bao giờ chép lại `raw`: địa chỉ có thể chứa mật khẩu (`https://user:pw@host`).

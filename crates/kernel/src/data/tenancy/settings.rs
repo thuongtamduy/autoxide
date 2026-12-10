@@ -1,10 +1,10 @@
 //! Per-tenant configuration and secrets.
 //!
 //! - A module declares the per-tenant configuration it accepts through `Manifest::tenant_settings`
-//!   ([`TenantSetting`], name `<module>.<key>`, e.g. `comments.max_links`); the kernel declares
+//!   ([`TenantSetting`], name `<module>.<key>`, e.g. `mail.connection.smtp.url`); the kernel declares
 //!   `kernel.public_url`.
 //! - A setting can be placed in a group ([`TenantSetting::group`]). The [`CONNECTION_GROUP`] group is
-//!   connections to partners (SMTP server, AI provider, payment gateway…): the name must have the form
+//!   connections to partners (SMTP server, SMS gateway, storage service…): the name must have the form
 //!   `<module>.connection.<kind>.<field>` (e.g. `mail.connection.smtp.url`), and a secret field is declared
 //!   with `.secret()`. `GET /api/v1/kernel/settings?group=connection` is the source of the "Partner
 //!   connections" screen.
@@ -20,7 +20,7 @@
 //!   Modules read with [`parsed_setting`]: a stored value that is no longer valid (a stricter checker in a new
 //!   version) logs a warning and uses the shared configuration, without breaking the request.
 //! - Reads go through a per-tenant cache (one query fetches every setting of the tenant, kept for
-//!   `AUTOXIDE_TENANCY_CACHE_SECONDS`): a module that reads on a hot path (the `content` language on every
+//!   `AUTOXIDE_TENANCY_CACHE_SECONDS`): a module that reads on a hot path (a language setting on every
 //!   request) adds no query. A set / remove on this server clears the cache at once; other servers see it
 //!   within the TTL.
 
@@ -50,7 +50,7 @@ use uuid::Uuid;
 /// Reads / writes the per-tenant configuration of the caller's own tenant.
 pub const SETTINGS_MANAGE: Permission = Permission::new(
     "kernel.settings.manage",
-    "Read and change the settings of this tenant (mail server, AI provider keys…); secret values \
+    "Read and change the settings of this tenant (mail server, partner API keys…); secret values \
      can be replaced but never read back.",
 )
 .with_risk(Risk::SensitiveData);
@@ -58,9 +58,9 @@ pub const SETTINGS_MANAGE: Permission = Permission::new(
 /// Public URL of the tenant (links in emails…); when unset, `AUTOXIDE_HTTP_PUBLIC_URL`.
 pub const PUBLIC_URL: TenantSetting = TenantSetting::new(
     "kernel.public_url",
-    "Public address of this tenant's site, e.g. `https://shop.example` (scheme and host only). \
+    "Public address of this tenant's site, e.g. `https://app.example.com` (scheme and host only). \
      Links in mails sent for this tenant (sign-in links, invitations, password resets, email \
-     checks, newsletter and comment confirmations) open on it: the server's link addresses keep \
+     checks, unsubscribe links) open on it: the server's link addresses keep \
      their path, only the start changes. When unset, the server's addresses are used as set. \
      With several tenants it must be `https`, on the default port, on a domain this tenant has \
      verified (or the platform's own host); a value stored before that no longer meets this is \
@@ -309,7 +309,7 @@ pub(crate) struct SettingState {
     name: String,
     description: String,
     /// Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a
-    /// partner service (mail server, AI provider, payment gateway…). `null`: no group.
+    /// partner service (mail server, SMS gateway, storage service…). `null`: no group.
     #[schema(example = "connection")]
     group: Option<String>,
     /// Secret settings are stored encrypted and never returned: `value` is always `null`.

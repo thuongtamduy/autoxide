@@ -340,7 +340,7 @@ fn check_table(table: &LitStr) -> syn::Result<bool> {
 }
 
 /// The module of the crate being compiled: `autoxide-<name>` gives `<name>` (`-` becomes `_`, so
-/// `autoxide-einvoice-sepay` is `einvoice_sepay`); any other crate declares it in its `Cargo.toml`:
+/// `autoxide-notes-extra` is `notes_extra`); any other crate declares it in its `Cargo.toml`:
 /// `[package.metadata.autoxide] module = "<name>"`.
 fn module_name() -> Result<(String, bool), String> {
     // Cargo đặt các biến này cho mỗi lần biên dịch một crate; macro chạy trong tiến trình đó nên đọc được.

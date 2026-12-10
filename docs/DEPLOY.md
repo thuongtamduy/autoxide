@@ -1039,7 +1039,7 @@ the tenant's id):
 
 ```sh
 autoxide tenant stray-units acme
-autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note --table content_entries
+autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note
 ```
 
 The list covers every table whose rows name a unit (the same tables a split moves by unit), except tables

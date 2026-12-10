@@ -515,26 +515,26 @@ mod tests {
         }
     };
 }
-pub(crate) mod order {
-    #[sea_orm(table_name = \"shop_orders\")]
+pub(crate) mod note {
+    #[sea_orm(table_name = \"notes_note\")]
     pub struct Model { pub tenant_id: Uuid }
     tenant_scoped!();
 }
 pub(crate) mod status {
-    #[sea_orm(table_name = \"shop_statuses\")]
+    #[sea_orm(table_name = \"notes_status\")]
     pub struct Model {}
 }
 ";
-        let service = "use crate::entity::{order, status};
+        let service = "use crate::entity::{note, status};
 fn a(t: &TenantContext) {
-    order::Entity::delete_by_id(id).exec(db).await?;
+    note::Entity::delete_by_id(id).exec(db).await?;
     status::Entity::find_by_id(id).one(db).await?;
 }
 ";
-        let files = [file("shop/src/entity.rs", entity), file("shop/src/service.rs", service)];
+        let files = [file("notes/src/entity.rs", entity), file("notes/src/service.rs", service)];
         let violations = check_crate(&files);
         assert_eq!(violations.len(), 1, "{violations:?}");
-        assert!(violations[0].message.contains("`order`"), "{}", violations[0].message);
+        assert!(violations[0].message.contains("`note`"), "{}", violations[0].message);
     }
 
     #[test]

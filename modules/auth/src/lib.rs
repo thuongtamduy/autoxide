@@ -54,6 +54,8 @@ mod list_pages_tests;
 mod login_link;
 #[cfg(test)]
 mod login_policy_tests;
+#[cfg(test)]
+mod me_statements_tests;
 mod mfa;
 mod migration;
 mod oauth;

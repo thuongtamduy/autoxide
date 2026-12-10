@@ -33,6 +33,7 @@ mod advanced;
 mod api;
 mod contract;
 mod extras;
+mod latest_plan;
 mod scope;
 
 const DEMO_EVENT: &str = "demo.thing_happened";

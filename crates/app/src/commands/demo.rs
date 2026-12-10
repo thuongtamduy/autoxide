@@ -50,8 +50,8 @@ pub struct Arguments {
     #[arg(long, value_name = "URL")]
     database_url: Option<String>,
 
-    /// Keep the outside services from your environment and `.env` (SMTP mail, S3 file storage, OpenTelemetry,
-    /// AI providers). By default the demo turns them off: mail is written to files and uploads stay in the demo
+    /// Keep the outside services from your environment and `.env` (SMTP mail, S3 file storage,
+    /// OpenTelemetry). By default the demo turns them off: mail is written to files and uploads stay in the demo
     /// directory, so a try-out never sends a real email or writes to a real bucket.
     #[arg(long)]
     keep_external_services: bool,
@@ -165,10 +165,9 @@ fn demo_source(
         None => source.with_value("DATABASE_URL", DEMO_DATABASE_URL).without("DATABASE_READ_URL"),
     };
     if !keep_external_services {
-        // Dịch vụ ngoài: thư gửi đi, kho file, telemetry, nhà cung cấp AI. Bỏ chúng thì mail ghi ra file `data/mail`
-        // và file nằm ở `data/files` (mặc định của các module đó). Module bộ nối nhà cung cấp là module thử nghiệm,
-        // tắt trừ khi `AUTOXIDE_MODULES` nêu tên: ép về bộ module mẫu (chính thức + thuế, sổ, chứng từ, thương mại;
-        // không bộ nối nào).
+        // Dịch vụ ngoài: thư gửi đi, kho file, telemetry. Bỏ chúng thì mail ghi ra file `data/mail` và file nằm ở
+        // `data/files` (mặc định của các module đó). Bộ module ép về bộ mẫu (mọi module chính thức), bỏ qua
+        // `AUTOXIDE_MODULES` của môi trường.
         for name in EXTERNAL_SERVICE_SETTINGS {
             source = source.without(name);
         }
@@ -193,8 +192,7 @@ fn demo_source(
         .with_default("AUTOXIDE_HTTP_API_DOCS", "true")
 }
 
-/// Biến cấu hình trỏ ra dịch vụ bên ngoài: thư (SMTP), kho file (S3 và thông tin đăng nhập AWS), OpenTelemetry, nhà
-/// cung cấp AI và embedding.
+/// Biến cấu hình trỏ ra dịch vụ bên ngoài: thư (SMTP), kho file (S3 và thông tin đăng nhập AWS), OpenTelemetry.
 const EXTERNAL_SERVICE_SETTINGS: &[&str] = &[
     "AUTOXIDE_MAIL_SMTP_URL",
     "AUTOXIDE_FILES_S3_BUCKET",

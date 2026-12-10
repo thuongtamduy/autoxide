@@ -36,23 +36,23 @@ from autoxide_sdk import AutoxideError, Client
 api = Client("https://api.example.com", token="axk_…", language="en")
 
 # Parameters, bodies and results are typed from the API contract (`TypedDict`s: plain dicts at run time).
-menu = api.menus_get_public_menu("main", locale="en")
-print([item["label"] for item in menu["items"]])
+unit = api.organizations_get_unit(unit_id)
+print(unit["name"], unit["status"])
 
 # Writes can be retried safely with an idempotency key.
-api.menus_create_menu(
-    body={"key": "footer", "items": [{"label": "Contact", "url": "mailto:hello@example.com"}]},
+api.organizations_create_unit(
+    body={"parent_id": unit_id, "unit_type": "branch", "name": "Hanoi"},
     idempotency_key=str(uuid.uuid4()),
 )
 
 # Every item of a list, page after page.
-for summary in api.paginate(api.menus_list_menus, limit=50):
-    print(summary["key"])
+for summary in api.paginate(api.organizations_list_units, limit=50):
+    print(summary["name"])
 
 try:
-    api.menus_delete_menu("…")
+    api.organizations_delete_unit_group("…")
 except AutoxideError as error:
-    if error.code == "menus.menu_not_found":
+    if error.code == "organizations.group_not_found":
         ...  # Branch on `code`; show `detail`; `errors` lists invalid fields; `retry_after` for 429 / 503.
 ```
 
@@ -60,7 +60,7 @@ except AutoxideError as error:
 - Text answers (CSV, calendars) give `str`; files give `bytes`. A `bytes` body is sent as it is.
 - `token` may be a function, to read a fresh access token for each request.
 - A client is safe to share between threads. It is synchronous; from `asyncio`, call it with
-  `await asyncio.to_thread(api.menus_get_menu, menu_id)`.
+  `await asyncio.to_thread(api.organizations_get_unit, unit_id)`.
 - `transport=` replaces how requests are sent (the default is `urllib`, `timeout=30` seconds): add retries or a
   proxy, or answer from a fake in tests.
 
@@ -69,14 +69,14 @@ except AutoxideError as error:
 `request` calls any operation by method and path, and gives the status and the headers as well:
 
 ```python
-answer = api.request("get", "/api/v1/content/entries/{id}", path_params={"id": entry_id})
-entry, etag = answer.data, answer.etag  # also answer.status, answer.headers.get("X-Request-Id")
+answer = api.request("get", "/api/v1/organizations/units/{id}", path_params={"id": unit_id})
+unit, etag = answer.data, answer.etag  # also answer.status, answer.headers.get("X-Request-Id")
 
 # Change it only if nobody changed it since: `If-Match`. Otherwise 412 `precondition_failed`.
-api.content_update_content_entry(entry_id, body={"title": "New title"}, if_match=etag)
+api.organizations_update_unit(unit_id, body={"name": "New name"}, if_match=etag)
 
 # Read it again only if it changed: `If-None-Match` answers `{"not_modified": True}` (status 304).
-again = api.request("get", "/api/v1/content/entries/{id}", path_params={"id": entry_id}, if_none_match=etag)
+again = api.request("get", "/api/v1/organizations/units/{id}", path_params={"id": unit_id}, if_none_match=etag)
 ```
 
 ### Refreshing the access token by itself: `refresh`

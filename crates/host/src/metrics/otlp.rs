@@ -319,9 +319,9 @@ mod tests {
         let fanout = Fanout::new(prometheus, provider.meter("test"), &[0.1, 1.0]);
 
         metrics::with_local_recorder(&fanout, || {
-            metrics::describe_counter!("orders_created_total", "Orders created.");
-            metrics::counter!("orders_created_total", "channel" => "web").increment(2);
-            metrics::counter!("orders_created_total", "channel" => "web").increment(3);
+            metrics::describe_counter!("notes_created_total", "Notes created.");
+            metrics::counter!("notes_created_total", "channel" => "web").increment(2);
+            metrics::counter!("notes_created_total", "channel" => "web").increment(3);
             // `absolute` chỉ cộng phần tăng: 10 rồi 12 là thêm 12 so với 0, không phải 22.
             metrics::counter!("rows_seen_total").absolute(10);
             metrics::counter!("rows_seen_total").absolute(12);
@@ -334,13 +334,13 @@ mod tests {
         });
         provider.force_flush().unwrap();
 
-        assert_eq!(value(&exporter, "orders_created_total"), 5.0);
+        assert_eq!(value(&exporter, "notes_created_total"), 5.0);
         assert_eq!(value(&exporter, "rows_seen_total"), 12.0);
         assert_eq!(value(&exporter, "queue_depth"), 3.0);
         assert_eq!(value(&exporter, "job_duration_seconds"), 2.0);
         // Prometheus vẫn nhận đủ như trước.
         let text = handle.render();
-        assert!(text.contains(r#"orders_created_total{channel="web"} 5"#), "{text}");
+        assert!(text.contains(r#"notes_created_total{channel="web"} 5"#), "{text}");
         assert!(text.contains("queue_depth 3"), "{text}");
     }
 }

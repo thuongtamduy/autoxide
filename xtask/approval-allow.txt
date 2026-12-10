@@ -52,4 +52,4 @@ mcp-approval TOOL files.cancel_upload # như DELETE /api/v1/files/uploads/{id}
 api-approval DELETE /api/v1/files/{id} # chỉ đưa file vào thùng rác: khôi phục được, không mất dữ liệu
 api-approval DELETE /api/v1/webhooks/{id} # chờ 3B/3C chuyển module webhooks
 api-approval POST /api/v1/auth/support-requests/{id}/cancel # người xin tự huỷ yêu cầu của chính mình, chỉ thu hẹp quyền
-api-approval DELETE /api/v1/auth/me/view-as-consent # người mua tự rút phép cho chính tài khoản mình, chỉ thu hẹp
+api-approval DELETE /api/v1/auth/me/view-as-consent # người dùng tự rút phép cho chính tài khoản mình, chỉ thu hẹp

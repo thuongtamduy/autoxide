@@ -229,11 +229,11 @@ mod tests {
 
     const SERVICE: &str = "impl Service {
     fn list(&self, principal: &Principal) {
-        let scope = principal.scope_condition(&PRODUCTS_READ, Column::OrgId, None)?;
+        let scope = principal.scope_condition(&NOTES_READ, Column::OrgId, None)?;
         principal
             .require_at(
                 db,
-                &crate::PRODUCTS_WRITE,
+                &crate::NOTES_WRITE,
                 target,
             )
             .await?;
@@ -246,8 +246,8 @@ mod tests {
             "fn tools() -> Vec<Tool> {{
     vec![
         Tool::new(
-            \"list_products\",
-            \"List products.\",
+            \"list_notes\",
+            \"List notes.\",
             {closure},
         )
         .requires({permission})
@@ -260,8 +260,8 @@ mod tests {
 
     fn check(tools_rs: &str) -> Vec<Violation> {
         let files = [
-            ("shop/src/service.rs".to_owned(), Source::new(SERVICE)),
-            ("shop/src/tools.rs".to_owned(), Source::new(tools_rs)),
+            ("notes/src/service.rs".to_owned(), Source::new(SERVICE)),
+            ("notes/src/tools.rs".to_owned(), Source::new(tools_rs)),
         ];
         check_crate(&files)
     }
@@ -272,16 +272,16 @@ mod tests {
                 async move { service.list_all(&tenant).await }
             }";
         for call in [
-            "principal.scope_on(&PRODUCTS_READ, Row::ORG_ID, shares)",
-            "principal.require_on(&db, &PRODUCTS_READ, target)",
-            "principal.require_write_on(&db, &PRODUCTS_READ, target)",
-            "principal.require_write_at(&db, &PRODUCTS_READ, target)",
-            "principal.check_on(&db, &PRODUCTS_READ, target)",
+            "principal.scope_on(&NOTES_READ, Row::ORG_ID, shares)",
+            "principal.require_on(&db, &NOTES_READ, target)",
+            "principal.require_write_on(&db, &NOTES_READ, target)",
+            "principal.require_write_at(&db, &NOTES_READ, target)",
+            "principal.check_on(&db, &NOTES_READ, target)",
         ] {
             let service = format!("impl Service {{ fn f(&self) {{ let _ = {call}; }} }}");
             let files = [
-                ("shop/src/service.rs".to_owned(), Source::new(&service)),
-                ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
+                ("notes/src/service.rs".to_owned(), Source::new(&service)),
+                ("notes/src/tools.rs".to_owned(), Source::new(&tool(ignored, "NOTES_READ"))),
             ];
             assert_eq!(check_crate(&files).len(), 1, "{call}");
         }
@@ -292,7 +292,7 @@ mod tests {
         // Dịch vụ chỉ dùng `.scope(&P, …)` (cách hiện hành), không có `scope_condition(` / `require_at(`.
         let service = "impl Service {
     fn list(&self, principal: &Principal) {
-        let scope = principal.scope(&PRODUCTS_READ, Row::ORG_ID, None::<Col<Row, Uuid>>)?;
+        let scope = principal.scope(&NOTES_READ, Row::ORG_ID, None::<Col<Row, Uuid>>)?;
     }
 }
 ";
@@ -300,17 +300,17 @@ mod tests {
                 async move { service.list_all(&tenant).await }
             }";
         let files = [
-            ("shop/src/service.rs".to_owned(), Source::new(service)),
-            ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
+            ("notes/src/service.rs".to_owned(), Source::new(service)),
+            ("notes/src/tools.rs".to_owned(), Source::new(&tool(ignored, "NOTES_READ"))),
         ];
         let found = check_crate(&files);
         assert_eq!(found.len(), 1, "{found:?}");
         // Hàm tên `scope(` không có dấu chấm trước (khai báo) không làm permission thành "theo phạm vi".
         let declared =
-            "fn scope(&self, permission: &Permission) {}\nconst X: u8 = scope(&PRODUCTS_READ);";
+            "fn scope(&self, permission: &Permission) {}\nconst X: u8 = scope(&NOTES_READ);";
         let files = [
-            ("shop/src/service.rs".to_owned(), Source::new(declared)),
-            ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
+            ("notes/src/service.rs".to_owned(), Source::new(declared)),
+            ("notes/src/tools.rs".to_owned(), Source::new(&tool(ignored, "NOTES_READ"))),
         ];
         assert!(check_crate(&files).is_empty());
     }
@@ -321,7 +321,7 @@ mod tests {
                 let service = service.clone();
                 async move { service.list(&tenant, &principal).await }
             }";
-        assert!(check(&tool(used, "PRODUCTS_READ")).is_empty());
+        assert!(check(&tool(used, "NOTES_READ")).is_empty());
         // Permission không theo phạm vi ở đâu trong crate: bỏ qua principal không sao.
         let ignored = "move |tenant: TenantContext, _principal: Principal, _input: EmptyInput| {
                 async move { service.count(&tenant).await }
@@ -334,17 +334,17 @@ mod tests {
         let ignored = "move |tenant: TenantContext, _principal: Principal, _input: EmptyInput| {
                 async move { service.list_all(&tenant).await }
             }";
-        let found = check(&tool(ignored, "PRODUCTS_READ"));
+        let found = check(&tool(ignored, "NOTES_READ"));
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].location, "shop/src/tools.rs:3");
-        assert!(found[0].message.contains("`list_products`"), "{}", found[0].message);
+        assert_eq!(found[0].location, "notes/src/tools.rs:3");
+        assert!(found[0].message.contains("`list_notes`"), "{}", found[0].message);
         assert!(found[0].message.contains("pass `&principal`"), "{}", found[0].message);
         assert!(found[0].message.contains("// mcp-principal: <why>"), "{}", found[0].message);
         // Đặt tên không gạch dưới mà không dùng cũng bị bắt; permission ghi kèm đường dẫn.
         let unused = "move |tenant: TenantContext, principal: Principal, _input: EmptyInput| {
                 async move { service.list_all(&tenant).await }
             }";
-        assert_eq!(check(&tool(unused, "crate::PRODUCTS_WRITE")).len(), 1);
+        assert_eq!(check(&tool(unused, "crate::NOTES_WRITE")).len(), 1);
     }
 
     #[test]
@@ -352,7 +352,7 @@ mod tests {
         let ignored = "move |tenant: TenantContext, _principal: Principal, _input: EmptyInput| {
                 async move { service.list_all(&tenant).await }
             }";
-        let text = tool(ignored, "PRODUCTS_READ").replace(
+        let text = tool(ignored, "NOTES_READ").replace(
             "        Tool::new(",
             "        // mcp-principal: danh mục chung của khách, không gắn nút tổ chức.\n        Tool::new(",
         );
@@ -363,6 +363,6 @@ mod tests {
     fn doc_permission_theo_pham_vi() {
         let mut found = scoped_permissions(SERVICE);
         found.sort();
-        assert_eq!(found, ["PRODUCTS_READ", "PRODUCTS_WRITE"]);
+        assert_eq!(found, ["NOTES_READ", "NOTES_WRITE"]);
     }
 }

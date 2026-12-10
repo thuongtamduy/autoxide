@@ -171,7 +171,7 @@ pub(crate) struct RecordType {
     has_children: bool,
 }
 
-/// List the types of record that menus and embeds can point to.
+/// List the types of record that links and embeds can point to.
 ///
 /// Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
 /// tenant (the types whose activity you can open). To find records of

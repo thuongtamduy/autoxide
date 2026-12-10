@@ -1568,7 +1568,7 @@ export type Data_CeremonyResponse = {
 /** Envelope of a single result. */
 export type Data_ClientConfigResponse = {
   /**
-   * Settings of the server an interface needs, by module (`kernel`, `content`, `media`…): only
+   * Settings of the server an interface needs, by module (`kernel`, `auth`, `files`…): only
    * values safe to show anyone. A module without such settings is absent.
    */
   data: {
@@ -3478,7 +3478,7 @@ export type Data_TenantSettingState = {
     description: string;
     /**
      * Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a
-     * partner service (mail server, AI provider, payment gateway…). `null`: no group.
+     * partner service (mail server, SMS gateway, storage service…). `null`: no group.
      */
     group?: string | null;
     /** Whether this tenant has set it; otherwise the server-wide configuration applies. */
@@ -5162,7 +5162,7 @@ export type MyTenantResponse = {
 export type NavGroupView = {
   /** Neutral icon name (`home`, `cart`, `file`…); interfaces map it to their own icons. */
   icon: string;
-  /** Stable key, e.g. `content`. */
+  /** Stable key, e.g. `settings`. */
   id: string;
   items: NavItemView[];
   /** Label in the language of `Accept-Language`. */
@@ -7831,7 +7831,7 @@ export type Page_TenantSettingState = {
     description: string;
     /**
      * Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a
-     * partner service (mail server, AI provider, payment gateway…). `null`: no group.
+     * partner service (mail server, SMS gateway, storage service…). `null`: no group.
      */
     group?: string | null;
     /** Whether this tenant has set it; otherwise the server-wide configuration applies. */
@@ -9877,7 +9877,7 @@ export type TenantSettingState = {
   description: string;
   /**
    * Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a
-   * partner service (mail server, AI provider, payment gateway…). `null`: no group.
+   * partner service (mail server, SMS gateway, storage service…). `null`: no group.
    */
   group?: string | null;
   /** Whether this tenant has set it; otherwise the server-wide configuration applies. */
@@ -10381,7 +10381,7 @@ export type WebhookActor = {
 export type WebhookEvent = {
   data: WebhookEventData;
   /**
-   * `true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.
+   * `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
    * Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
    */
   sandbox: boolean;
@@ -10435,7 +10435,7 @@ export type WorkItemView = {
 /** Where a piece of work is done. */
 export type WorkTarget = {
   record_id: string;
-  /** Screen id of the navigation, e.g. `marketing.comments`. */
+  /** Screen id of the navigation, e.g. `settings.audit`. */
   screen: string;
 };
 
@@ -13927,7 +13927,7 @@ export interface paths {
     };
   };
   "/api/v1/kernel/records/types": {
-    /** List the types of record that menus and embeds can point to. */
+    /** List the types of record that links and embeds can point to. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {

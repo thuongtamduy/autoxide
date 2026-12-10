@@ -72,7 +72,7 @@ impl fmt::Debug for PhoneNumber {
 pub enum SmsPurpose {
     /// One-time code.
     Otp,
-    /// Transactional message (orders, delivery, ...).
+    /// Transactional message (account notices, reminders, ...).
     Transactional,
     /// Advertising message: sent only with prior consent, within the allowed hours (Decree 91/2020; needs verification).
     Marketing,

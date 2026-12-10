@@ -709,6 +709,7 @@ mod groups;
 mod moves;
 mod pages;
 mod settings;
+mod statements;
 
 #[tokio::test]
 async fn so_doi_tuong_tra_ten_nut_theo_lo() {
