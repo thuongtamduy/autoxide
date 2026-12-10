@@ -74,10 +74,12 @@ async fn nguoi_chi_co_quyen_mot_nhanh_khong_doc_duoc_hoat_dong_cua_ban_ghi() {
             assert_eq!(answer.json()["code"], "kernel.record_not_found");
         }
 
-        // Quyền cả khách (độ sâu `tenant`, hay `subtree` ở nút gốc): đọc được.
+        // Quyền cả khách (độ sâu `tenant`, hay `subtree` ở nút gốc): qua bước kiểm quyền đọc. Chương trình thử không có
+        // module `audit` (nơi duy nhất giữ lịch sử bản ghi) nên lỗi nói rõ điều đó, không phải "không có bản ghi".
         for token in ["tenant", "root_subtree"] {
-            let answer = app.get(activity).token(token).send().await.unwrap();
-            assert_eq!(answer.status_code(), StatusCode::OK, "{token}: {}", answer.text());
+            let answer = app.get(activity).token(token).unchecked().send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{token}: {}", answer.text());
+            assert_eq!(answer.json()["code"], "kernel.record_history_unavailable", "{token}");
         }
     })
     .await

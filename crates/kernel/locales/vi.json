@@ -165,6 +165,7 @@
   "kernel.migration_run_not_found": "Không có lượt chạy migration `{run}`.",
   "kernel.module_not_found": "Không có module nào tên `{name}` được cài. `GET /api/v1/kernel/modules` liệt kê các module đã cài.",
   "kernel.record_not_found": "Không có bản ghi `{kind}` `{id}` nào bạn được xem.",
+  "kernel.record_history_unavailable": "Chương trình không ghi audit log nên bản ghi không có dòng hoạt động; hãy thêm module `audit`.",
   "kernel.stream_disabled": "Máy chủ này chưa bật stream event (`AUTOXIDE_EVENTS_STREAM`).",
   "kernel.stream_too_many": "Đang mở quá nhiều stream event ({limit}). Hãy đóng bớt rồi mở lại.",
   "kernel.stream_unknown_event": "Event `{name}` không có hoặc không stream được. Sổ module (`GET /api/v1/kernel/modules`) ghi `stream_permission` của từng event.",

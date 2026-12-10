@@ -70,7 +70,7 @@ pub(crate) struct AuditEntryResponse {
     /// Unit of the organization tree the record belonged to when it changed (the tenant's root unit
     /// for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
     /// unit and the units below it.
-    org_id: Option<Uuid>,
+    org_id: Uuid,
     /// State before the change, when it applies. `null` for an event whose payload carries personal data
     /// (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
     before: Option<Value>,
