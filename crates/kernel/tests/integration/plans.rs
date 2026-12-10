@@ -609,3 +609,56 @@ async fn khach_da_di_hay_bo_do_khong_nhan_goi_ke_ca_khi_ban_doc_tre() {
     .await
     .unwrap();
 }
+
+/// Gán gói chạy cùng lúc với xoá hẳn khách (Postgres: hai transaction song song thật): xoá hẳn luôn xong, lần gán hoặc
+/// xong trước (dòng gói bị xoá theo) hoặc thấy khách đã xoá (404) — khách đã xoá không còn dòng gán gói. Bài này giữ
+/// bất biến; khe deadlock cũ (xoá hẳn khoá dòng gói trước dòng khách) quá hẹp để nó bắt chắc chắn — thứ tự khoá được
+/// giữ bằng comment ở `erasure.rs`.
+#[tokio::test]
+async fn gan_goi_cung_luc_xoa_han_khong_deadlock_khong_sot_dong_goi() {
+    TestDatabase::run(async |test| {
+        let app = app(test, Arc::new(AtomicI64::new(0))).await;
+        for code in ["one", "two"] {
+            let plan = json!({"code": code, "name": code, "limits": {"shop.products": 3}});
+            send(&app, "POST", "/api/v1/kernel/plans", Some(plan)).await;
+        }
+        let slugs = ["acme", "b1", "b2", "b3"];
+        for slug in slugs {
+            let path = format!("/api/v1/kernel/tenants/{slug}/plan");
+            send(&app, "PUT", &path, Some(json!({"plan": "one"}))).await;
+        }
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_tenants SET status = 'suspended' WHERE slug <> 'platform'")
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let admin = app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        for slug in slugs {
+            let assign = app
+                .request(
+                    autoxide_testkit::http::Method::PUT,
+                    &format!("/api/v1/kernel/tenants/{slug}/plan"),
+                )
+                .token(PLATFORM)
+                .json(json!({"plan": "two"}))
+                .send();
+            let erase = admin.erase(autoxide_kernel::event::Actor::system(), slug, "Closing");
+            let (assigned, erased) = tokio::join!(assign, erase);
+            erased.unwrap();
+            let assigned = assigned.unwrap();
+            let code = assigned.status_code().as_u16();
+            assert!(matches!(code, 200 | 404 | 412), "{slug}: {code} {}", assigned.text());
+        }
+        let left: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT COUNT(*) FROM kernel_tenant_plans")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(left, [(0,)], "no plan row is left for an erased tenant");
+    })
+    .await
+    .unwrap();
+}
