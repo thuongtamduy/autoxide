@@ -7921,7 +7921,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A tenant was created and is ready to use.",
+      "description": "A tenant was created and is ready to use (recorded at the platform tenant).",
       "module": "kernel",
       "name": "kernel.tenant_created",
       "payload": {

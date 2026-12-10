@@ -4,7 +4,10 @@
 // testkit nhắc `autoxide_kernel::host` ở file khác, và chặn `pub` không kèm `(crate)` ở file này.
 
 pub(crate) use autoxide_kernel::host::module::Selection;
-pub(crate) use autoxide_kernel::host::tenancy::{NewPlacement, Placements, placements, registry};
+pub(crate) use autoxide_kernel::host::tenancy::{NewPlacement, placements, registry};
+// Kiểu chỉ hàm sau feature `unstable` của testkit (`TestApp::set_placement_storage`) dùng: cùng cfg, không thừa khi tắt.
+#[cfg(feature = "unstable")]
+pub(crate) use autoxide_kernel::host::tenancy::Placements;
 // Đường health (`/health`, `/ready`) của app thật, để `TestApp` trả lời như binary.
 pub(crate) use autoxide_kernel::host::http::{Draining, health_routes};
 // Handle bỏ lọc khách và đăng ký bảng không cần dựng module: chỉ cho test (`crate::all_tenants`, `crate::control_plane`…).

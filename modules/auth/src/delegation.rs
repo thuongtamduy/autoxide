@@ -152,6 +152,8 @@ impl DelegationService {
             created_at: now,
         };
         let transaction = parent.db().begin_write().await?;
+        // Thứ tự khoá chung của module: role toàn quyền trước dòng role.
+        crate::role::lock_admin_roles(&transaction).await?;
         // Luật của role đọc lại dưới khoá dòng role (thứ tự khoá chung: role rồi membership): lần sửa role chạy song song
         // nối đuôi, nên không uỷ quyền được role vừa được nới rộng hơn người cấp ngay sau lần kiểm.
         let granted = crate::role::locked_role_grants(&transaction, input.role_id).await?;

@@ -19,7 +19,9 @@ use crate::antispam::FormProof;
 use crate::session::LoginOutcome;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![request_link, confirm_link]
+    // Khách chỉ đọc: đăng nhập vào tài khoản đã có như `/login`, dù request nêu khách hay không; việc nhận tài khoản
+    // chưa xác minh (đổi dữ liệu của khách) tự kiểm `tenant_read_only`.
+    routes![request_link, confirm_link].allowed_while_read_only()
 }
 
 /// Ask for a sign-in link.

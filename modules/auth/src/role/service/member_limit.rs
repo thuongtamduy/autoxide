@@ -49,7 +49,7 @@ impl RoleService {
     /// được một lần đọc sau nó xác nhận, nên hai lần đổi đồng thời (một gỡ hết, một gán) không còn để chỗ lệch với
     /// role thật. Còn lệch sau [`SETTLE_ROUNDS`] lượt (đổi liên tục) thì job
     /// đối soát của `plans` (`MemberCounter`) sửa số đếm.
-    pub(super) async fn settle_member(
+    pub(crate) async fn settle_member(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,

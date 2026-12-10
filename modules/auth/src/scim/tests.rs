@@ -664,3 +664,42 @@ async fn token_scim_khong_vuot_quyen_nguoi_tao() {
     .await
     .unwrap();
 }
+
+/// SCIM tắt rồi bật lại tài khoản: lượt chờ mã MFA mở trước lúc tắt không dùng được nữa (như quản trị viên khoá).
+#[tokio::test]
+async fn active_false_xoa_luot_cho_ma_dang_mo() {
+    TestDatabase::run(async |test| {
+        let (app, services, _, token) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let (status, body) =
+            scim(&app, "POST", "/Users", &token, Some(user_body("ada@example.com", "ada"))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let id = body["id"].as_str().unwrap().to_owned();
+        let ada = uuid::Uuid::parse_str(&id).unwrap();
+        let now =
+            || u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap();
+        let totp = services.mfa.start_totp(&tenant, ada, "ada@example.com").await.unwrap();
+        let code = |at: u64| crate::mfa::service::tests::code_at(&totp.secret, at);
+        services.mfa.confirm_totp(&tenant, ada, &code(now()), None).await.unwrap();
+        let outcome = services.sessions.login(&tenant, "ada@example.com", PASSWORD, None).await;
+        let crate::session::LoginOutcome::MfaRequired { mfa_token, .. } = outcome.unwrap() else {
+            panic!("expected an MFA challenge")
+        };
+        for active in ["False", "True"] {
+            let patch = json!({
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [{"op": "Replace", "path": "active", "value": active}],
+            });
+            let (status, body) =
+                scim(&app, "PATCH", &format!("/Users/{id}"), &token, Some(patch)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        let refused = services
+            .sessions
+            .complete_mfa(Some(&tenant), &mfa_token, &code(now() + 30), None)
+            .await;
+        assert_eq!(refused.err().unwrap().code(), "auth.invalid_mfa_token");
+    })
+    .await
+    .unwrap();
+}

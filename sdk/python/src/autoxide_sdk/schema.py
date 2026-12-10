@@ -359,8 +359,7 @@ class ApiKeyResponse(TypedDict):
     permissions: list[str]
 
     #: A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-    #: key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-    #: their first 12 characters.
+    #: key's random part (after the tenant part).
     prefix: str
 
     #: `true`: the key reaches only the records chosen when it was created (on every kind of record
@@ -1353,8 +1352,7 @@ class CreatedApiKeyResponse(TypedDict):
     permissions: list[str]
 
     #: A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-    #: key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-    #: their first 12 characters.
+    #: key's random part (after the tenant part).
     prefix: str
 
     #: `true`: the key reaches only the records chosen when it was created (on every kind of record
@@ -1371,8 +1369,7 @@ class CreatedApiKeyResponse(TypedDict):
 
     #: The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key
     #: names its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID
-    #: (32 lowercase hex digits), `_`, then a random part. Keys created in older versions start
-    #: with `axk_` and keep working.
+    #: (32 lowercase hex digits), `_`, then a random part.
     key: str
 
 
@@ -3472,8 +3469,7 @@ class ManagedApiKeyResponse(TypedDict):
     permissions: list[str]
 
     #: A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-    #: key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-    #: their first 12 characters.
+    #: key's random part (after the tenant part).
     prefix: str
 
     #: `true`: the key reaches only the records chosen when it was created (on every kind of record

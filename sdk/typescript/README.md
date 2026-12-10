@@ -18,7 +18,7 @@ If your version is not on npm, either:
 
 - copy the `sdk/typescript/src` folder into your project, or
 - install the package attached to each release, e.g.
-  `npm install https://github.com/<owner>/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
+  `npm install https://github.com/thuongtamduy/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
   (the same file that is published to npm).
 
 It is TypeScript source (`.ts`), for projects that compile TypeScript (Vite, Next.js, `tsc`, Bun, Deno).
@@ -29,7 +29,7 @@ Use the SDK of the same version as your server.
 ```ts
 import { AutoxideError, createClient } from "./autoxide/src/index"; // the folder you copied; with the release package: "@autoxide/sdk"
 
-const api = createClient({ baseUrl: "https://api.example.com", token: "axk_…", language: "en" });
+const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…", language: "en" });
 
 // Path and query parameters, bodies and results are typed from the API contract.
 const unit = await api.get("/api/v1/organizations/units/{id}", { path: { id: unitId } });
@@ -59,7 +59,7 @@ try {
 ```ts
 const api = createClient({
   baseUrl: "https://api.example.com",
-  token: "axk_…",
+  token: "axk1_…",
   fetch: (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set("Autoxide-Tenant", "acme");

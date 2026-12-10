@@ -68,6 +68,7 @@ pub(crate) struct DownloadLink {
 impl FileService {
     /// Nội dung file `id` (hay ảnh thu nhỏ cỡ `variant`) cho người gọi. `unchanged(etag)` trả `true` (client đã có
     /// đúng bản này, `If-None-Match`) thì trả `None` mà KHÔNG mở nội dung — với S3, mở là một lần GET tính tiền.
+    /// `range.head` (request `HEAD`): kiểm và chọn phần gửi như `GET` nhưng không mở nội dung (chỉ header).
     pub(crate) async fn download(
         &self,
         tenant: &TenantContext,
@@ -94,7 +95,8 @@ impl FileService {
         crate::service::visible(principal, file, id)
     }
 
-    /// Phần chung của mọi cửa tải xuống: [`prepare`](Self::prepare) rồi [`open`](Self::open).
+    /// Phần chung của mọi cửa tải xuống: [`prepare`](Self::prepare) rồi [`open`](Self::open) — trừ `HEAD` (`range.head`):
+    /// chỉ header, không mở nội dung.
     pub(crate) async fn serve(
         &self,
         tenant: &TenantContext,
@@ -104,6 +106,7 @@ impl FileService {
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Download>, Error> {
         match self.prepare(tenant, file, variant, range, unchanged).await? {
+            Some(prepared) if range.head => Ok(Some(prepared)),
             Some(prepared) => self.open(tenant, prepared).await.map(Some),
             None => Ok(None),
         }

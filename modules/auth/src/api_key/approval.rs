@@ -82,9 +82,22 @@ impl ApiKeyService {
             ));
         }
         caller.require_fresh(&crate::permissions::API_KEYS_APPROVE)?;
+        // Tính năng theo gói, như lúc tạo: gói đã bỏ `auth.api_keys` thì key đang chờ không được mở.
+        self.roles.entitlements().require_feature(tenant.id(), &super::API_KEYS_FEATURE).await?;
         let now = Timestamp::now();
         let db = tenant.db();
         let transaction = db.begin_write().await?;
+        // Duyệt là trao quyền bền (như tạo key, duyệt client OAuth): dưới khoá dòng người duyệt, tài khoản còn hoạt động
+        // và phiên còn sống — đặt lại mật khẩu, khoá tài khoản, đăng xuất chen giữa lúc xác thực và lúc ghi thì không
+        // duyệt. Nhân sự nền tảng vào khách khác (`operator_from`) mang phiên ở khách nhà, không có ở database này.
+        if caller.operator_from().is_none()
+            && caller.session_id().is_some()
+            && (!crate::session::lock_grant(&transaction, caller.user_id(), None).await?
+                || !crate::session::session_live_in(&transaction, caller).await?)
+        {
+            transaction.rollback().await?;
+            return Err(crate::token::session_ended());
+        }
         let row = transaction
             .find::<KeyRow>()
             .filter(KeyRow::ID.eq(id))

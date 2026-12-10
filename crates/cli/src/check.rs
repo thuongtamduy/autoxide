@@ -140,7 +140,8 @@ pub fn compile_alone(dir: &Path) -> Result<Vec<Violation>, String> {
         .arg(dir.join("Cargo.toml"));
     // Có `Cargo.lock` thì không để lệnh kiểm sửa nó. Chỉ nhìn gốc workspace của module: `Cargo.lock` của workspace
     // khác ở thư mục cha (ví dụ gốc repo Autoxide, bên ngoài `examples/external-module`) không phải lock của module.
-    if workspace_root.join("Cargo.lock").is_file() {
+    let locked = workspace_root.join("Cargo.lock").is_file();
+    if locked {
         command.arg("--locked");
     }
     let output =
@@ -149,6 +150,19 @@ pub fn compile_alone(dir: &Path) -> Result<Vec<Violation>, String> {
         return Ok(Vec::new());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
+    // Cargo từ chối sửa `Cargo.lock` vì `--locked`: lock không khớp các `Cargo.toml` (hay gặp nhất: lock chép từ repo
+    // core). Code của module không sai gì — báo đúng lỗi lock, không báo "không build được một mình".
+    if locked && stderr.contains("--locked") {
+        return Ok(vec![Violation {
+            rule: "cargo-lock",
+            location: "Cargo.lock".to_owned(),
+            message: format!(
+                "Cargo.lock does not match the Cargo.toml files of this workspace, and the check does not change it \
+                 (`cargo check --locked` refused to): {}",
+                stderr.lines().find(|line| line.contains("--locked")).unwrap_or("").trim()
+            ),
+        }]);
+    }
     let errors: Vec<&str> = stderr.lines().filter(|line| line.contains("error")).take(10).collect();
     Ok(vec![Violation {
         rule: "compile-alone",
@@ -366,6 +380,23 @@ mod tests {
         assert_eq!(broken[0].rule, "compile-alone");
         assert!(broken[0].message.contains("acme-bookmarks"), "{}", broken[0].message);
         assert!(broken[0].message.contains("error"), "{}", broken[0].message);
+    }
+
+    // Lock chép từ chỗ khác (không khớp `Cargo.toml`): báo `cargo-lock` kèm cách sửa, không báo `compile-alone`.
+    #[test]
+    fn lock_khong_khop_thi_bao_cargo_lock() {
+        let manifest = format!("{MANIFEST}\n[workspace]\n");
+        let lock = "version = 4\n\n[[package]]\nname = \"someone-else\"\nversion = \"0.1.0\"\n";
+        let dir = crate_with(&[
+            ("Cargo.toml", &manifest),
+            ("Cargo.lock", lock),
+            ("src/lib.rs", "pub fn f() -> u8 { 1 }\n"),
+        ]);
+        let found = compile_alone(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, "cargo-lock", "{found:?}");
+        assert!(crate::hints::fix("cargo-lock").unwrap().contains("cargo update --workspace"));
     }
 
     #[test]

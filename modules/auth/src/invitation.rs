@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::{OrgTarget, Principal, Realm};
-use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
+use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
@@ -485,8 +485,6 @@ impl Invitations {
                 Some(self.users.prepare_new(&tenant, input, Realm::Staff).await?)
             }
         };
-        self.inviter_still_covers(&tenant, &invitation, existing.as_ref().map(|user| user.id))
-            .await?;
         let user_id = match (&new_account, &existing) {
             (Some(prepared), _) => prepared.id(),
             (None, Some(user)) => user.id,
@@ -508,17 +506,22 @@ impl Invitations {
         let account = Accepting { raw, new_account, user_id, pass };
         let accepted =
             self.accept_roles(tenant, account, &invitation, &roles, principal, user_agent).await;
-        if joining {
-            match &accepted {
-                Ok(done) => {
-                    let limit = &crate::role::MEMBERS_LIMIT;
-                    self.entitlements.confirm(done.tenant.id(), limit, &reference).await?;
-                }
-                Err(_) => {
-                    let limit = &crate::role::MEMBERS_LIMIT;
-                    self.entitlements.release(tenant_id, limit, &reference).await?;
+        match &accepted {
+            // Đối chiếu chỗ với role THẬT sau khi nhận (như mọi lần đổi role): lần gỡ role đồng thời có thể đã trả chỗ
+            // giữa lúc quyết "người mới" và lúc ghi, hay người vốn có role vừa bị gỡ hết. Lời mời đã nhận (đã commit,
+            // token đã tiêu): lỗi ở bước này không được thay câu trả lời mang phiên của người mới — ghi log, job đối soát
+            // của gói sửa số đếm.
+            Ok(done) if !roles.is_empty() => {
+                if let Err(error) = self.roles.settle_member(&done.tenant, user_id).await {
+                    tracing::warn!(%user_id, error = %error, "staff seat not settled after accepting an invitation");
                 }
             }
+            Ok(_) => {}
+            Err(_) if joining => {
+                let limit = &crate::role::MEMBERS_LIMIT;
+                self.entitlements.release(tenant_id, limit, &reference).await?;
+            }
+            Err(_) => {}
         }
         accepted
     }
@@ -526,9 +529,11 @@ impl Invitations {
     /// Người mời VẪN được cấp các role của lời mời ở nút của nó (kiểm lại lúc chấp nhận, như lúc
     /// mời): từ lúc mời tới lúc nhận, người mời có thể đã mất quyền, bị khoá, hay role đã được sửa
     /// rộng hơn. Lời mời do lệnh CLI của người vận hành tạo (`invited_by` rỗng) không kiểm. `accepter`: tài khoản
-    /// đang nhận (đã có).
+    /// đang nhận (đã có). Đọc trong `read` — transaction ghi của lần nhận, sau khi đã khoá role toàn quyền: lần sửa role
+    /// hay gỡ quyền người mời chạy song song nối đuôi, không đổi giữa lúc kiểm và lúc ghi.
     async fn inviter_still_covers(
         &self,
+        read: &TenantTx,
         tenant: &TenantContext,
         invitation: &Invitation,
         accepter: Option<Uuid>,
@@ -537,17 +542,18 @@ impl Invitations {
         let refused = || invalid().with_reason("inviter_not_allowed");
         // Tự mời mình mà đang có membership có điều kiện: như tự cấp role — đường vòng qua điều kiện.
         if accepter == Some(inviter)
-            && crate::role::conditions::holds_conditions(&tenant.db().read(), inviter).await?
+            && crate::role::conditions::holds_conditions(read, inviter).await?
         {
             return Err(refused());
         }
-        let Some((user, actor)) = self.roles.user_principal(tenant, inviter).await? else {
+        let Some((user, actor)) =
+            self.roles.user_principal_on_handle(read, tenant, inviter).await?
+        else {
             return Err(refused());
         };
         if user.disabled_at.is_some() || user.realm != Realm::Staff {
             return Err(refused());
         }
-        let read = &tenant.db().read();
         let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
@@ -580,6 +586,22 @@ impl Invitations {
         if !pass.claim_in(&transaction, &tenant).await? {
             transaction.rollback().await?;
             return Err(crate::antispam::token_used(Form::Invitation));
+        }
+        // Thứ tự khoá chung của module: dòng người dùng (tài khoản đã có), role toàn quyền, rồi mới tới lời mời, token và
+        // membership. Lần sửa / xoá role hay đổi membership của người này chạy song song nối đuôi lần nhận: luật role,
+        // quyền lâu dài và điều kiện theo nút đọc bên dưới không đổi giữa lúc kiểm và lúc ghi.
+        if new_account.is_none() {
+            crate::user::lock_row_in(&transaction, user_id).await?;
+        }
+        if !roles.is_empty() {
+            crate::role::lock_admin_roles(&transaction).await?;
+        }
+        let accepter = new_account.is_none().then_some(user_id);
+        if let Err(error) =
+            self.inviter_still_covers(&transaction, &tenant, invitation, accepter).await
+        {
+            transaction.rollback().await?;
+            return Err(error);
         }
         // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
         // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè
@@ -622,12 +644,6 @@ impl Invitations {
         if let Some(caller) = principal
             && invitation.invited_by == Some(user_id)
         {
-            transaction
-                .update::<crate::user::entity::UserRow>()
-                .set(crate::user::entity::UserRow::UPDATED_AT, now())
-                .filter(crate::user::entity::UserRow::ID.eq(user_id))
-                .exec()
-                .await?;
             let give: Vec<(Uuid, Uuid)> =
                 roles.iter().map(|role| (invitation.org_id, *role)).collect();
             if let Err(error) = self

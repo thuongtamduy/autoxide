@@ -1,7 +1,7 @@
 # Bắt đầu
 
-Ba cách thử Autoxide, từ ít việc nhất đến nhiều việc nhất. Cả ba cho cùng một máy chủ: REST API, tài liệu
-OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị.
+Bốn cách bắt đầu với Autoxide, từ ít việc nhất đến nhiều việc nhất. Ba cách đầu cho cùng một máy chủ: REST API, tài
+liệu OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị. Cách thứ tư dành cho việc phát triển chính Autoxide.
 
 ## 1. Demo (khoảng hai phút)
 
@@ -54,7 +54,7 @@ curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotenc
 curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 ```
 
-Role mới hiện trong danh sách, cạnh các role có sẵn; gán nó cho người dùng bằng `PUT /api/v1/auth/users/{id}/roles`.
+Role mới hiện trong danh sách, cạnh role `admin` có sẵn; gán nó cho người dùng bằng `PUT /api/v1/auth/users/{id}/roles`.
 Mọi endpoint, kèm trường và permission cần có, nằm ở trang tra cứu API `/api/docs`. Máy chủ không có module nghiệp vụ
 nào: module của sản phẩm bạn do bạn viết (mục 3). Module mẫu `notes` (ví dụ dạy cho người viết module) không có trong
 file phát hành hay image Docker.
@@ -111,7 +111,7 @@ không cần bản sao Autoxide. Cài lệnh `cargo autoxide` một lần
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, máy chủ `acme` chạy nó, test, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất khoảng 10–25 phút trên máy 4 core: module ngoài biên dịch lại cả core)
+cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất khoảng 5–25 phút trên máy 4 core: module ngoài biên dịch lại cả core)
 cargo autoxide check             # luật của core, kèm cách sửa từng lỗi
 ```
 

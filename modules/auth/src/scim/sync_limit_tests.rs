@@ -33,6 +33,8 @@ struct Members {
     drop_before_confirm: Mutex<bool>,
     /// Lần `confirm` kế tiếp hỏng vì lý do khác (database…): lỗi đó không được nuốt.
     fail_confirm: Mutex<bool>,
+    /// Gói đã bỏ tính năng `auth.scim`.
+    no_scim: Mutex<bool>,
 }
 
 impl Members {
@@ -48,11 +50,10 @@ impl Members {
 #[autoxide_kernel::async_trait]
 impl Entitlements for Members {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(
-            TenantEntitlements::default()
-                .enable_feature("auth.scim")
-                .set_limit("auth.members", None),
-        ))
+        let plan = TenantEntitlements::default().set_limit("auth.members", None);
+        let plan =
+            if *self.no_scim.lock().unwrap() { plan } else { plan.enable_feature("auth.scim") };
+        Ok(Arc::new(plan))
     }
 
     async fn reserve(
@@ -129,6 +130,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         used: Mutex::new(BTreeSet::new()),
         drop_before_confirm: Mutex::new(false),
         fail_confirm: Mutex::new(false),
+        no_scim: Mutex::new(false),
     });
     let provider: Arc<dyn Entitlements> = plan.clone();
     let app = TestApp::builder(test)
@@ -538,6 +540,40 @@ async fn xac_nhan_loi_khac_khong_bi_nuot() {
         let error =
             roles.set_user_roles(tenant, Actor::system(), who, vec![role]).await.unwrap_err();
         assert_eq!(error.code(), "internal_error", "{error:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gói bỏ `auth.scim`: đặt luật ánh xạ và duyệt thành viên (hai đường cấp role qua SCIM) bị từ chối như token SCIM;
+/// gỡ luật (chỉ bớt quyền) vẫn được.
+#[tokio::test]
+async fn goi_bo_scim_thi_khong_dat_luat_khong_duyet_duoc() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let first = user(&setup, &setup.admin_token, "a@alpha.example").await;
+        let group_id = group(&setup, "Ops", &[&first]).await;
+        let (status, mapped) = map(&setup, &group_id, "admin").await;
+        assert_eq!(status, StatusCode::CREATED, "{mapped}");
+        let mapping = mapped["data"]["id"].as_str().unwrap().to_owned();
+
+        *setup.plan.no_scim.lock().unwrap() = true;
+        // Role khác luật đã có: lỗi chỉ có thể vì gói, không vì luật trùng.
+        let (status, refused) = map(&setup, &group_id, "sync").await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("feature_not_enabled"))
+        );
+        let approve = format!("/scim/groups/{group_id}/members/{first}/approve");
+        let body = json!({"email": "a@alpha.example"});
+        let (status, refused) = admin_call(&setup, "POST", &approve, Some(body)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("feature_not_enabled"))
+        );
+        let path = format!("/scim/group-mappings/{mapping}");
+        let (status, body) = admin_call(&setup, "DELETE", &path, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     })
     .await
     .unwrap();

@@ -191,3 +191,59 @@ async fn link_het_han_va_link_cua_noi_luu() {
     .await
     .unwrap();
 }
+
+/// Xoá mọi file thường dưới `dir` (nội dung đã lưu), giữ thư mục.
+fn wipe_contents(dir: &std::path::Path) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            wipe_contents(&path);
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+}
+
+/// `HEAD` trên `/content` và trên link tải chỉ trả header (cỡ, loại, ETag), không mở nội dung ở nơi lưu (với S3, mở là
+/// một lần GET tính tiền): nội dung biến mất khỏi nơi lưu thì `HEAD` vẫn trả header, còn `GET` mới lỗi.
+#[tokio::test]
+async fn head_chi_tra_header_khong_mo_noi_dung() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+            .tenant("a")
+            .user_in("a", "ada", 0xada, &["files.upload"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let id = uploaded(&app, "ada", b"0123456789").await;
+        let content = format!("/api/v1/files/{id}/content");
+        let answer = app.get(&format!("/api/v1/files/{id}/download-url")).token("ada").send();
+        let link = answer.await.unwrap().json()["data"]["url"].as_str().unwrap().to_owned();
+        wipe_contents(&dir);
+
+        let head = |path: String| {
+            let app = &app;
+            async move {
+                app.request(autoxide_testkit::http::Method::HEAD, &path)
+                    .token("ada")
+                    .send()
+                    .await
+                    .unwrap()
+            }
+        };
+        for path in [content.clone(), link.clone()] {
+            let answer = head(path.clone()).await;
+            assert_eq!(answer.status_code(), StatusCode::OK, "{path}: {}", answer.text());
+            assert!(answer.body().is_empty(), "{path}");
+            assert_eq!(answer.header("content-length"), "10", "{path}");
+            assert!(!answer.header("etag").is_empty(), "{path}");
+        }
+        let whole = app.get(&content).token("ada").send().await.unwrap();
+        assert_eq!(whole.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+    })
+    .await
+    .unwrap();
+}

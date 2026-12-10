@@ -128,6 +128,9 @@ impl RoleService {
             transaction.rollback().await?;
             return Ok(false);
         };
+        // Rồi role toàn quyền TRƯỚC khi đọc role (thứ tự khoá chung): lần sửa / xoá role chạy song song nối đuôi lần đồng
+        // bộ này, nên luật role và quyền lâu dài đọc bên dưới không đổi giữa lúc kiểm và lúc ghi.
+        lock_admin_roles(&transaction).await?;
         if let Some(expected) = link {
             let current =
                 transaction.find::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).one().await?;

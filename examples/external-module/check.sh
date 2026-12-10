@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the example the way the gate of Autoxide checks the core: format, lints, then every test
+# Checks this workspace the way the gate of Autoxide checks the core: format, lints, then every test
 # on SQLite and — when a PostgreSQL server is given — on PostgreSQL.
 #
 #   ./check.sh                                         SQLite only
@@ -11,11 +11,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Inside the Autoxide repository only: resolve the same library versions as the core, so that this
-# example is tested against exactly what the core is tested with. (In your own repository, commit
-# your `Cargo.lock`; to start from the versions a release was tested with, copy the `Cargo.lock`
-# of its tag and let cargo trim it.)
-if [ -f ../../Cargo.lock ]; then
+# Inside a checkout of the Autoxide repository only (`examples/external-module`, next to the core's
+# `crates/kernel`): resolve the same library versions as the core, so that this example is tested
+# against exactly what the core is tested with. Anywhere else your own `Cargo.lock` is left alone:
+# commit it. To start from the versions a release was tested with, copy the `Cargo.lock` of its tag
+# once, then run `cargo update --workspace`.
+if [ -f ../../Cargo.lock ] && [ -f ../../crates/kernel/Cargo.toml ] && [ -f ../../examples/external-module/check.sh ]; then
   cp ../../Cargo.lock Cargo.lock
 fi
 
@@ -46,4 +47,4 @@ if [ -n "${POSTGRES_URL:-}" ]; then
 else
   echo "== tests on PostgreSQL: skipped (set POSTGRES_URL to run them)"
 fi
-echo "example: all checks passed"
+echo "all checks passed"

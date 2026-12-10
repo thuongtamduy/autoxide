@@ -69,7 +69,7 @@ and at least 4 GB of memory for Docker. Behind a company proxy, give Docker the 
 Or skip building and use a released image (see the project's GitHub releases):
 
 ```bash
-echo 'AUTOXIDE_IMAGE=ghcr.io/<owner>/autoxide:<version>' >> .env
+echo 'AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version>' >> .env
 docker compose up -d --no-build
 ```
 
@@ -81,7 +81,7 @@ check that it was built from this repository with the
 [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner>
+gh attestation verify oci://ghcr.io/thuongtamduy/autoxide:<version> --owner thuongtamduy
 ```
 
 It prints the workflow, commit and tag the image was built from, and fails if the image
@@ -89,7 +89,7 @@ was not built by this repository. The SBOM (SPDX) is attached to each GitHub rel
 `sbom.spdx.json`; check that it belongs to the image and read it with:
 
 ```bash
-gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner> \
+gh attestation verify oci://ghcr.io/thuongtamduy/autoxide:<version> --owner thuongtamduy \
   --predicate-type https://spdx.dev/Document/v2.3 --format json \
   | jq '.[0].verificationResult.statement.predicate.packages[].name'
 ```
@@ -346,8 +346,8 @@ sudo -u autoxide autoxide user create --tenant acme --email owner@acme.example -
 ### 3b. Try it by hand
 
 Before setting up a service, run it in the foreground and read something back. Order matters: `migrate up`
-(step 3) creates the tables, and `serve` refuses to start while migrations are pending (a first start applies
-about four hundred of them, which took 2–7 seconds when measured).
+(step 3) creates the tables, and `serve` refuses to start while migrations are pending (the foundation modules
+have twelve of them; applying them took well under a second when measured).
 
 ```bash
 cd /var/lib/autoxide

@@ -18,6 +18,8 @@ mod antispam_tests;
 pub mod api;
 mod api_key;
 #[cfg(test)]
+mod api_key_approval_tests;
+#[cfg(test)]
 mod api_key_scope_tests;
 #[cfg(test)]
 mod background_principal_tests;
@@ -56,6 +58,8 @@ mod login_link;
 mod login_policy_tests;
 #[cfg(test)]
 mod me_statements_tests;
+#[cfg(test)]
+mod member_seat_tests;
 mod mfa;
 mod migration;
 mod oauth;
@@ -72,6 +76,8 @@ mod personal_fields_tests;
 mod policy;
 mod privacy;
 #[cfg(test)]
+mod read_only_status_tests;
+#[cfg(test)]
 mod read_only_tests;
 mod reauth;
 mod recovery;
@@ -85,6 +91,8 @@ mod sandbox;
 mod scim;
 #[cfg(test)]
 mod self_change_tests;
+#[cfg(test)]
+mod self_grant_race_tests;
 #[cfg(test)]
 mod self_service_tests;
 mod session;

@@ -7,6 +7,15 @@ background, checking every row, writing in batches, the progress, cancelling, an
 
 Vietnamese: [`bulk-import.vi.md`](bulk-import.vi.md).
 
+> **Before you start: you need a module with an importer.** The core reads the files, but the importers come from
+> modules. None of the official modules of the release binary and image declares one yet, so on a standard server
+> `GET /api/v1/kernel/imports/importers` answers `"data": []`. The examples below use the importer `notes.notes` of
+> the sample module `notes`, which is not registered by default. To try them, build from source
+> ([`BUILD-FROM-SOURCE.md`](../BUILD-FROM-SOURCE.md)) with `notes` registered: add
+> `Box::new(autoxide_notes::module())` at the end of `all()` in `crates/app/src/modules.rs`, and move
+> `autoxide-notes.workspace = true` in `crates/app/Cargo.toml` from `[dev-dependencies]` to `[dependencies]`. Your own
+> module offers an importer the same way: see [Offer an importer in a module](#offer-an-importer-in-a-module-for-developers).
+
 ## How an import runs
 
 1. You send the file with the importer's key. Nothing is written yet: the server keeps the file and answers `201`
@@ -54,6 +63,12 @@ one), `timestamp` (RFC 3339, `2026-12-10T08:30:00Z`) and `uuid`. Download a CSV 
 
 ```bash
 curl -sS "$API/api/v1/kernel/imports/importers/notes.notes/template" -H "Authorization: Bearer $TOKEN" -o notes.csv
+```
+
+Or write a small file by hand to try with (`org_id` left empty: your only organization unit):
+
+```bash
+printf 'title,body,org_id\nFirst note,Imported from a file,\nSecond note,,\n' > notes.csv
 ```
 
 ## Start an import

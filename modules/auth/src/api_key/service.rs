@@ -1,4 +1,4 @@
-//! Service của API key: tạo, liệt kê, thu hồi, và xác thực request mang API key.
+//! Service của API key: tạo, thu hồi (xác thực request mang key: `authenticate.rs`).
 //!
 //! Quyền thật của một key = permission ghi trên key ∩ permission HIỆN TẠI của chủ
 //! key. Chủ key mất một quyền (đổi role) thì key mất theo ngay; chủ key bị khoá thì
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Cond, Handle, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{Handle, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::unstable::access::Credential;
 use uuid::Uuid;
@@ -21,7 +21,6 @@ use crate::role::RoleService;
 use crate::token;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
-use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::fmt::Simple;
 
 /// Mọi API key bắt đầu bằng chuỗi này: nhìn là biết đây là API key (không phải access
@@ -29,11 +28,8 @@ use uuid::fmt::Simple;
 ///
 /// Dạng key: `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
 /// được theo độ dài cố định để chọn database TRƯỚC khi tra bản băm (phần ngẫu nhiên là base64url,
-/// có thể chứa `_`, nên không tách theo `_`). Key cấp trước khi có đa khách có dạng `axk_<phần ngẫu nhiên>`
-/// ([`LEGACY_API_KEY_PREFIX`]) và thuộc khách mặc định.
+/// có thể chứa `_`, nên không tách theo `_`).
 pub(crate) const API_KEY_PREFIX: &str = "axk1_";
-/// Tiền tố của key cấp trước khi có đa khách (không mang khách).
-pub(crate) const LEGACY_API_KEY_PREFIX: &str = "axk_";
 
 /// Số byte ngẫu nhiên của một key: 256 bit.
 const KEY_BYTES: usize = 32;
@@ -45,10 +41,6 @@ const MAX_PERMISSIONS: usize = 200;
 const MAX_RECORDS: usize = 100;
 /// Số key tối đa của một người dùng.
 const MAX_KEYS_PER_USER: i64 = 100;
-/// Ghi `last_used_at` nhiều nhất một lần mỗi chừng này giây cho mỗi key: biết key còn
-/// được dùng mà không biến mỗi request thành một lần ghi.
-const LAST_USED_RESOLUTION_SECONDS: i64 = 60;
-
 /// Một API key (không có phần bí mật).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ApiKey {
@@ -121,7 +113,7 @@ pub(crate) enum Reauth {
 }
 
 pub(crate) struct ApiKeyService {
-    roles: Arc<RoleService>,
+    pub(super) roles: Arc<RoleService>,
     sessions: Arc<crate::session::SessionService>,
     pub(super) outbox: Outbox,
     mfa: Arc<crate::mfa::MfaService>,
@@ -310,6 +302,15 @@ impl ApiKeyService {
         if !crate::session::lock_grant(&transaction, user_id, verified).await? {
             transaction.rollback().await?;
             return Err(crate::user::invalid_credentials());
+        }
+        // Xác nhận bằng mã / passkey / token xác nhận lại không chốt mật khẩu: phiên tạo key phải còn sống dưới khoá dòng
+        // người dùng — đặt lại mật khẩu hay khoá tài khoản chen giữa đã kết thúc phiên (và thu hồi mọi key) thì không tạo.
+        // Request đăng nhập luôn mang phiên (`crate::access`); quyền dựng trong tiến trình không mang thì không có gì để kiểm.
+        if creator.session_id().is_some()
+            && !crate::session::session_live_in(&transaction, creator).await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::token::session_ended());
         }
         let tenant_key = TenantKey::new(tenant.id());
         transaction
@@ -538,105 +539,6 @@ impl ApiKeyService {
         }
     }
 
-    /// Bên gọi của một request mang API key `secret`, tra ở khách `tenant` — khách ghi trong key
-    /// ([`tenant_of`]). Bản băm là của cả key, nên ghép ID khách khác vào phần ngẫu nhiên của key
-    /// này thì không khớp dòng nào.
-    pub(crate) async fn authenticate(
-        &self,
-        tenant: &TenantContext,
-        secret: &str,
-        facts: &crate::role::conditions::RequestFacts,
-    ) -> Result<Principal, Error> {
-        let now = now();
-        let read = tenant.db().read();
-        // Key và permission của nó trong MỘT câu (đường nóng của mọi request bằng API key): mỗi dòng là dòng key kèm
-        // một permission (LEFT JOIN: key không có permission nào vẫn ra một dòng, cột permission NULL). Trước đây là
-        // hai câu — trên Postgres mỗi câu thêm một vòng mạng. Số dòng ≤ số permission tối đa của một key.
-        let rows = read
-            .find::<KeyRow>()
-            .filter(KeyRow::KEY_HASH.eq(token::sha256(secret)))
-            .left_join(KeyRow::ID.eq_col(KeyPermissionRow::API_KEY_ID))
-            .with((KeyPermissionRow::PERMISSION.left_joined(),))
-            .all()
-            .await?;
-        let Some((row, _)) = rows.first() else {
-            return Err(invalid_api_key());
-        };
-        let row = row.clone();
-        // `key_hash` duy nhất trong một khách (index `auth_api_key_hash_unique`, `(tenant_id, key_hash)`) và câu đã
-        // lọc theo khách: mọi dòng là của cùng một key.
-        let granted: Vec<String> =
-            rows.into_iter().filter_map(|(_, (permission,))| permission).collect();
-        if row.status == super::approval::PENDING {
-            return Err(super::approval::pending());
-        }
-        if row.expires_at.is_some_and(|expires_at| expires_at <= now) {
-            return Err(Error::unauthenticated(
-                "auth.api_key_expired",
-                "This API key has expired. Create a new one.",
-            ));
-        }
-        let (user, owner) =
-            // Điều kiện membership của chủ key cũng áp cho key: không là đường vòng.
-            self.roles
-                .user_principal_at(tenant, row.user_id, facts)
-                .await?
-                .ok_or_else(invalid_api_key)?;
-        if !user.is_active() {
-            return Err(crate::user::user_disabled());
-        }
-        // Quyền của key = permission của key ∩ quyền hiện tại của chủ key, giữ nguyên nút và độ
-        // sâu của chủ key; key gắn nút thì thêm hàng rào ở nút đó.
-        let mut principal = owner
-            .only(granted.iter().map(String::as_str))
-            .via_api_key(row.id)
-            .with_actor_kind(ActorKind::of_key(&row.kind));
-        if let Some(org) = row.org_id {
-            principal = principal.with_fence(OrgId::from_uuid(org));
-        }
-        // Key chỉ bản ghi đã chọn: mọi loại bản ghi chia sẻ được chỉ còn bản ghi chia cho key.
-        if row.records_only {
-            // Không có dịch vụ chia sẻ thì từ chối key, không bao giờ mở rào.
-            let shares = self.shares.as_ref().ok_or_else(|| {
-                Error::internal("an API key for selected records needs the kernel's share service")
-            })?;
-            principal = principal.with_record_fence(shares.shared_permissions());
-        }
-        // Kernel kiểm địa chỉ của request với các dải này cho mọi endpoint.
-        principal = principal.with_networks(super::rules::parse_stored(row.allowed_ips.as_deref()));
-        self.touch(tenant, &row, now).await;
-        Ok(principal)
-    }
-
-    /// Ghi lần dùng gần nhất, nhiều nhất một lần mỗi phút. Hỏng thì chỉ ghi log: không
-    /// từ chối một request hợp lệ vì một dòng thống kê.
-    async fn touch(&self, tenant: &TenantContext, row: &KeyRow, now: Timestamp) {
-        let stale = now - Duration::from_secs(LAST_USED_RESOLUTION_SECONDS);
-        if row.last_used_at.is_some_and(|last| last > stale) {
-            return;
-        }
-        // Điều kiện lặp lại trong câu UPDATE: nhiều request đồng thời chỉ một bên ghi.
-        let result = async {
-            let transaction = tenant.db().begin_write().await?;
-            transaction
-                .update::<KeyRow>()
-                .set(KeyRow::LAST_USED_AT, Some(now))
-                .filter(KeyRow::ID.eq(row.id))
-                .filter(
-                    Cond::any()
-                        .with(KeyRow::LAST_USED_AT.is_null())
-                        .with(KeyRow::LAST_USED_AT.lte(Some(stale))),
-                )
-                .exec()
-                .await?;
-            transaction.commit().await
-        }
-        .await;
-        if let Err(error) = result {
-            tracing::warn!(api_key_id = %row.id, error = %error, "cannot record API key use");
-        }
-    }
-
     /// Kiểm dữ liệu vào; báo mọi trường sai cùng lúc.
     fn check(
         &self,
@@ -775,37 +677,11 @@ fn key_subject(id: Uuid) -> Option<String> {
 }
 
 /// ID khách dạng 32 chữ hex thường, như trong key.
-fn tenant_hex(tenant: TenantId) -> Simple {
+pub(super) fn tenant_hex(tenant: TenantId) -> Simple {
     tenant.as_uuid().simple()
 }
 
-/// Khách ghi trong chuỗi `token` nếu nó là API key: `Ok(None)` khi không phải API key (vd access
-/// token); key cũ `axk_…` thuộc khách mặc định; key `axk1_…` sai dạng → `auth.invalid_api_key`.
-pub(crate) fn tenant_of(token: &str) -> Result<Option<TenantId>, Error> {
-    if let Some(rest) = token.strip_prefix(API_KEY_PREFIX) {
-        // Độ dài cố định: 32 chữ hex, `_`, rồi phần ngẫu nhiên (không rỗng).
-        let hex = rest.get(..32).ok_or_else(invalid_api_key)?;
-        let random = rest.get(32..).and_then(|rest| rest.strip_prefix('_'));
-        if random.is_none_or(str::is_empty)
-            || !hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        {
-            return Err(invalid_api_key());
-        }
-        let id = Uuid::try_parse(hex).map_err(|_| invalid_api_key())?;
-        return Ok(Some(TenantId::from_uuid(id)));
-    }
-    Ok(token.starts_with(LEGACY_API_KEY_PREFIX).then_some(DEFAULT_TENANT))
-}
-
-pub(crate) fn invalid_api_key() -> Error {
-    Error::unauthenticated(
-        "auth.invalid_api_key",
-        "The API key is unknown or was revoked. Check that the whole key was sent, or create \
-         a new one.",
-    )
-}
-
-fn now() -> Timestamp {
+pub(super) fn now() -> Timestamp {
     Timestamp::now()
 }
 
@@ -874,31 +750,3 @@ async fn fence_problem(
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
-
-/// Thử phá cách đọc khách từ API key: chuỗi do bất kỳ ai gửi tới.
-#[cfg(test)]
-mod properties {
-    use super::*;
-    use proptest::prelude::*;
-
-    proptest! {
-        #[test]
-        fn key_dung_dang_doc_lai_dung_khach(id in any::<u128>(), random in "[A-Za-z0-9_-]{1,60}") {
-            let tenant = TenantId::from_uuid(Uuid::from_u128(id));
-            let key = format!("{API_KEY_PREFIX}{}_{random}", tenant_hex(tenant));
-            prop_assert_eq!(tenant_of(&key).unwrap(), Some(tenant));
-        }
-
-        #[test]
-        fn chuoi_bat_ky_khong_panic_va_sai_dang_bi_tu_choi(raw in "\\PC{0,100}", rest in "\\PC{0,60}") {
-            let _ = tenant_of(&raw);
-            let key = format!("{API_KEY_PREFIX}{rest}");
-            if let Ok(found) = tenant_of(&key) {
-                // Nhận thì phải đúng dạng: 32 chữ hex thường, `_`, phần ngẫu nhiên không rỗng.
-                let tenant = found.unwrap();
-                let expected = format!("{}_", tenant_hex(tenant));
-                prop_assert!(rest.starts_with(&expected) && rest.len() > expected.len());
-            }
-        }
-    }
-}

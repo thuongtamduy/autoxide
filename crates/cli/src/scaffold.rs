@@ -123,6 +123,15 @@ pub fn generate_external(
                 if path == "check.sh" {
                     text = text.replace(&format!(" -p acme-{MINIMAL_MODULE}"), "");
                 }
+                // Ví dụ trong repo core bỏ qua `Cargo.lock` (`check.sh` chép lock của core vào); repo của người dùng
+                // phải commit lock của mình, nên bỏ các dòng đó.
+                if path == ".gitignore" {
+                    text = text
+                        .lines()
+                        .filter(|line| !line.contains("Cargo.lock"))
+                        .map(|line| format!("{line}\n"))
+                        .collect();
+                }
                 fs::write(&destination, text)
                     .map_err(|error| format!("cannot write {}: {error}", destination.display()))?;
                 // `check.sh` chạy được ngay.
@@ -390,6 +399,8 @@ mod tests {
         assert!(!manifest.contains("path = \"../../crates"), "{manifest}");
         let check = fs::read_to_string(target.join("check.sh")).unwrap();
         assert!(!check.contains("acme-hello"), "{check}");
+        let ignored = fs::read_to_string(target.join(".gitignore")).unwrap();
+        assert!(!ignored.contains("Cargo.lock") && ignored.contains("/target/"), "{ignored}");
         let readme = fs::read_to_string(target.join("README.md")).unwrap();
         assert!(
             readme.contains("--tag v1.2.3 autoxide-cli") && !readme.contains("vX.Y.Z"),

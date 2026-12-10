@@ -44,8 +44,11 @@ use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 
 mod devices;
+mod proof;
 mod refresh;
 use devices::*;
+use proof::{Proof, lock_active_user, lock_user};
+pub(crate) use proof::{lock_grant, session_live_in};
 
 /// Mã lỗi khi sai email hoặc mật khẩu (tạo ở `user::service`).
 const INVALID_CREDENTIALS: &str = "auth.invalid_credentials";
@@ -209,11 +212,7 @@ impl SessionService {
             // Mật khẩu đúng: trả lại lượt vừa xin, nhưng chưa xoá các lần sai trước — đúng
             // mật khẩu mới là nửa đường.
             self.throttle.refund_login(tenant, email, ip).await?;
-            let raw = challenge::open(tenant, user.id, now()).await?;
-            return Ok(LoginOutcome::MfaRequired {
-                mfa_token: link_token(tenant, &raw),
-                expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
-            });
+            return self.open_challenge(tenant, user.id, &Proof::Password(hash)).await;
         }
         if crate::role::passkey_required(tenant, user.id).await? {
             // Mật khẩu đúng nhưng chưa đủ: như MFA, trả lại lượt vừa xin.
@@ -282,40 +281,83 @@ impl SessionService {
 
     /// Người dùng `user_id` vừa chứng minh bằng link qua email: bật MFA thì vẫn cần mã
     /// (như `/login`), không thì mở phiên. Tài khoản bị khoá thì từ chối.
+    ///
+    /// `password_hash`: hash mật khẩu (hay "không có") đọc dưới khoá dòng người dùng trong CÙNG transaction đã tiêu
+    /// link. Phiên chỉ được mở khi mật khẩu vẫn y như lúc đó (kiểm lại dưới khoá trong transaction cấp phiên): đổi /
+    /// đặt lại mật khẩu chen giữa hai transaction thu hồi mọi phiên và link đang chờ, nên link vừa tiêu không được mở
+    /// phiên sống sót sau lần đổi đó — trả `auth.invalid_credentials`.
     pub(crate) async fn login_with_link(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
+        password_hash: Option<String>,
         user_agent: Option<&str>,
     ) -> Result<LoginOutcome, Error> {
-        self.login_verified(tenant, user_id, "email_link", user_agent).await
+        let proof = Proof::Unchanged(password_hash);
+        self.login_proven(tenant, user_id, "email_link", user_agent, proof).await
     }
 
-    /// Người dùng `user_id` vừa chứng minh qua kênh `method` (`email_link`, `oidc`): bật MFA thì
-    /// vẫn cần mã như `/login`, không thì mở phiên. Tài khoản bị khoá thì từ chối.
-    pub(crate) async fn login_verified(
+    /// Người dùng `user_id` vừa đăng nhập bằng nhà cung cấp ngoài: danh tính `subject` ở nhà cung cấp `provider_id` đã
+    /// liên kết với tài khoản. Như [`login_with_link`](Self::login_with_link), và liên kết phải còn lúc cấp (lượt chờ mã
+    /// hay phiên): đặt lại mật khẩu chen giữa (gỡ mọi liên kết) hay khoá tài khoản chen giữa thì không cấp.
+    pub(crate) async fn login_with_identity(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        provider_id: Uuid,
+        subject: &str,
+        user_agent: Option<&str>,
+    ) -> Result<LoginOutcome, Error> {
+        let proof = Proof::Identity(provider_id, subject.to_owned());
+        self.login_proven(tenant, user_id, "oidc", user_agent, proof).await
+    }
+
+    /// Người dùng `user_id` vừa chứng minh qua kênh `method` (`email_link`, `oidc`): bật MFA thì vẫn cần mã như
+    /// `/login`, không thì mở phiên; tài khoản bị khoá thì từ chối. Điều đã chứng minh `proof` kiểm lại khi cấp.
+    async fn login_proven(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         method: &str,
         user_agent: Option<&str>,
+        proof: Proof,
     ) -> Result<LoginOutcome, Error> {
-        let user = self.users.get(tenant, user_id).await?.ok_or_else(token::invalid_token)?;
+        // Bản mới nhất: tài khoản vừa tạo (đăng nhập lần đầu bằng nhà cung cấp ngoài) có thể chưa tới bản sao đọc.
+        let user =
+            self.users.get_latest(tenant, user_id).await?.ok_or_else(token::invalid_token)?;
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
-            let raw = challenge::open(tenant, user.id, now()).await?;
-            return Ok(LoginOutcome::MfaRequired {
-                mfa_token: link_token(tenant, &raw),
-                expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
-            });
+            return self.open_challenge(tenant, user.id, &proof).await;
         }
         if crate::role::passkey_required(tenant, user.id).await? {
             return Err(crate::role::passkey_required_error());
         }
-        let tokens = self.start_session(tenant, user.id, method, user_agent, Proof::Active).await?;
+        let tokens = self.start_session(tenant, user.id, method, user_agent, proof).await?;
         Ok(LoginOutcome::Tokens(tokens))
+    }
+
+    /// Mở lượt chờ mã MFA cho `user_id` — chỉ khi điều vừa chứng minh `proof` còn đúng (cùng transaction, dưới khoá dòng
+    /// người dùng). Bước nhập mã sau đó chỉ còn kiểm lượt chờ, mà đổi mật khẩu / khoá tài khoản xoá mọi lượt chờ đã mở:
+    /// lượt mở sau lần đổi đó (bằng mật khẩu cũ đã kiểm trước) không được sống sót.
+    async fn open_challenge(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        proof: &Proof,
+    ) -> Result<LoginOutcome, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        if !proof.holds(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(proof.refused());
+        }
+        let raw = challenge::open_in(&transaction, tenant, user_id, now()).await?;
+        transaction.commit().await?;
+        Ok(LoginOutcome::MfaRequired {
+            mfa_token: link_token(tenant, &raw),
+            expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
+        })
     }
 
     /// Mở phiên cho người dùng `user_id` vừa chứng minh bằng passkey (đã kiểm ở
@@ -484,27 +526,9 @@ impl SessionService {
         let (refresh_token, row) =
             new_refresh_token(tenant, user_id, family_id, now, expires_at, session)?;
         let transaction = tenant.db().begin_write().await?;
-        let still_valid = match &proof {
-            Proof::Password(hash) => lock_grant(&transaction, user_id, Some(hash)).await?,
-            Proof::Active => lock_grant(&transaction, user_id, None).await?,
-            // Khoá dòng người dùng TRƯỚC dòng con (lượt chờ mã, passkey), cùng thứ tự với khoá tài khoản / link
-            // đăng nhập nhận tài khoản: khoá ngược thứ tự thì hai bên chờ nhau (deadlock) trên Postgres.
-            Proof::Challenge(id) => {
-                let granted = lock_grant(&transaction, user_id, None).await?;
-                challenge::consume(&transaction, *id).await? && granted
-            }
-            Proof::Passkey(id) => {
-                lock_grant(&transaction, user_id, None).await?
-                    && crate::passkey::still_registered_in(&transaction, *id, user_id).await?
-            }
-        };
-        if !still_valid {
+        if !proof.holds(&transaction, user_id).await? {
             transaction.rollback().await?;
-            return Err(match proof {
-                Proof::Challenge(_) => challenge::invalid_mfa_token(),
-                Proof::Password(_) => crate::user::invalid_credentials(),
-                Proof::Active | Proof::Passkey(_) => crate::user::user_disabled(),
-            });
+            return Err(proof.refused());
         }
         transaction.insert(row).exec().await?;
         // Lúc mở phiên gần nhất, cho danh sách người dùng (đề bài giao diện B1).
@@ -605,86 +629,6 @@ impl SessionService {
     }
 }
 
-/// Khoá dòng người dùng `user_id` tới hết transaction (`for_update`): refresh, thu hồi phiên, khoá tài khoản
-/// hay đổi mật khẩu của cùng người dùng nối đuôi nhau thay vì chen nhau — Postgres bằng `FOR UPDATE`, SQLite
-/// vốn chỉ có một bên ghi. `true` nếu có dòng (và, với `only_active`, tài khoản chưa bị khoá).
-async fn lock_user_row(
-    transaction: &TenantTx,
-    user_id: Uuid,
-    only_active: bool,
-) -> Result<bool, Error> {
-    use crate::user::entity::UserRow;
-    let mut find = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id));
-    if only_active {
-        find = find.filter(UserRow::DISABLED_AT.is_null());
-    }
-    Ok(find.for_update().one().await?.is_some())
-}
-
-/// Điều chứng minh người dùng khi mở phiên (xem `SessionService::start_session`).
-enum Proof {
-    /// Mật khẩu vừa kiểm khớp hash này.
-    Password(String),
-    /// Mật khẩu đúng và mã MFA đúng: lượt chờ `id` (dùng hết ngay trong transaction).
-    Challenge(Uuid),
-    /// Passkey `id` vừa xác minh.
-    Passkey(Uuid),
-    /// Người dùng vừa chứng minh xong ở bước trước trong cùng request (vd vừa đổi mật khẩu).
-    Active,
-}
-
-/// Khoá dòng người dùng `user_id` trong `connection` trước khi cấp quyền mới (phiên, API key):
-/// `true` nếu tài khoản còn hoạt động và — khi có `password_hash` — mật khẩu vẫn là mật khẩu
-/// vừa kiểm. Khoá dòng có điều kiện (`rows::lock_one`): chạy như nhau trên SQLite và Postgres,
-/// và chờ transaction đang đổi mật khẩu / khoá tài khoản xong rồi mới xét.
-pub(crate) async fn lock_grant(
-    transaction: &TenantTx,
-    user_id: Uuid,
-    password_hash: Option<&str>,
-) -> Result<bool, Error> {
-    use crate::user::entity::UserRow;
-    let mut find = transaction
-        .find::<UserRow>()
-        .filter(UserRow::ID.eq(user_id))
-        .filter(UserRow::DISABLED_AT.is_null());
-    if let Some(hash) = password_hash {
-        find = find.filter(UserRow::PASSWORD_HASH.eq(Some(hash.to_owned())));
-    }
-    Ok(find.for_update().one().await?.is_some())
-}
-
-/// Phiên mà `principal` mang (access token của phiên) còn sống trong `transaction`: còn refresh token chưa dùng, chưa
-/// thu hồi (như cờ "phiên còn sống" lúc xác thực). Gọi SAU [`lock_grant`] (dòng người dùng đã khoá): đổi mật khẩu,
-/// khoá tài khoản thu hồi phiên sau khi khoá cùng dòng đó, nên ở đây thấy kết quả đã commit của chúng. Không mang
-/// phiên (API key, client OAuth, job): `false`.
-pub(crate) async fn session_live_in(
-    transaction: &TenantTx,
-    principal: &autoxide_kernel::access::Principal,
-) -> Result<bool, Error> {
-    let Some(session) = principal.session_id() else {
-        return Ok(false);
-    };
-    transaction
-        .find::<RefreshTokenRow>()
-        .filter(RefreshTokenRow::FAMILY_ID.eq(session))
-        .filter(RefreshTokenRow::USER_ID.eq(principal.user_id()))
-        .filter(RefreshTokenRow::USED_AT.is_null())
-        .filter(RefreshTokenRow::REVOKED_AT.is_null())
-        .exists()
-        .await
-}
-
-/// Khoá dòng người dùng `user_id` (xem [`lock_user_row`]).
-async fn lock_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
-    lock_user_row(transaction, user_id, false).await.map(|_| ())
-}
-
-/// Khoá dòng người dùng `user_id` nếu tài khoản còn hoạt động; `false` nếu đã bị khoá
-/// (hoặc không còn).
-async fn lock_active_user(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
-    lock_user_row(transaction, user_id, true).await
-}
-
 /// Refresh token còn dùng được của người dùng `user_id`: mỗi phiên đúng một dòng.
 fn live_tokens(user_id: Uuid, now: Timestamp) -> autoxide_kernel::db::Cond<RefreshTokenRow> {
     autoxide_kernel::db::Cond::all()
@@ -779,6 +723,8 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) mod mfa_login_tests;
+#[cfg(test)]
+mod mfa_proof_tests;
 
 #[cfg(test)]
 mod change_password_tests;

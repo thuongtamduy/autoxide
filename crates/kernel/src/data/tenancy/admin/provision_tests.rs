@@ -116,6 +116,58 @@ async fn stamp(registry: &DatabaseRegistry, id: Uuid) -> (String, Timestamp) {
     (row.status, row.updated_at)
 }
 
+// Event `kernel.tenant_created` về khách `id` ở database điều khiển: khách ghi nhận của từng event.
+async fn created_events(registry: &DatabaseRegistry, id: Uuid) -> Vec<Uuid> {
+    use sea_orm::ConnectionTrait as _;
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+    let select = Query::select()
+        .column(Alias::new("tenant_id"))
+        .from(Alias::new("kernel_events"))
+        .and_where(Expr::col(Alias::new("name")).eq("kernel.tenant_created"))
+        .and_where(Expr::col(Alias::new("subject")).eq(format!("kernel.tenant:{id}")))
+        .to_owned();
+    let rows = registry.control().write().query_all(&select).await.unwrap();
+    rows.iter().map(|row| row.try_get::<Uuid>("", "tenant_id").unwrap()).collect()
+}
+
+// Một lượt tách / gộp dở nhận khách `target` (chỉ dòng của lượt, đủ để lượt dựng thấy).
+async fn unfinished_relocation_into(registry: &DatabaseRegistry, target: Uuid) -> Uuid {
+    use sea_orm::ConnectionTrait as _;
+    use sea_orm::sea_query::{Alias, Query};
+    let id = Uuid::now_v7();
+    let at = Timestamp::now();
+    let insert = Query::insert()
+        .into_table(Alias::new("kernel_relocations"))
+        .columns(
+            [
+                "id",
+                "kind",
+                "state",
+                "source_tenant_id",
+                "target_tenant_id",
+                "options",
+                "tables",
+                "created_at",
+                "updated_at",
+            ]
+            .map(Alias::new),
+        )
+        .values_panic([
+            id.into(),
+            "split".into(),
+            "copied".into(),
+            Uuid::now_v7().into(),
+            target.into(),
+            "{}".into(),
+            "[]".into(),
+            at.into(),
+            at.into(),
+        ])
+        .to_owned();
+    registry.control().write().execute(&insert).await.unwrap();
+    id
+}
+
 // Chờ `work` có trần (lỗi hồi quy làm test đỏ thay vì treo).
 async fn within<T>(work: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(60), work).await.unwrap()
@@ -198,6 +250,8 @@ async fn hai_luot_dung_chong_nhau_deu_xong() {
         assert_eq!(within(first).await.unwrap().unwrap().status, "active");
         assert_eq!(within(second).await.unwrap().unwrap().status, "active");
         assert_eq!(stamp(&registry, id).await.0, "active");
+        // Chỉ lượt đổi được `provisioning` → `active` ghi event, cùng transaction đó.
+        assert_eq!(created_events(&registry, id).await, [crate::tenancy::DEFAULT_TENANT.as_uuid()]);
     })
     .await
     .unwrap();
@@ -281,6 +335,56 @@ async fn gieo_lai_khach_active_bi_tam_khoa_thi_dung() {
         let refused = within(run).await.unwrap().unwrap_err();
         assert_eq!(refused.code(), "tenant_status_locked");
         assert_eq!(stamp(&registry, id).await.0, "suspended");
+    })
+    .await
+    .unwrap();
+}
+
+// `kernel.tenant_created` ghi cùng transaction kích hoạt, ở outbox của khách nền tảng (database điều khiển): đúng một
+// event khi khách thành `active`, không event nào khi lượt dựng bị từ chối, gieo lại khách đã `active` không ghi thêm.
+#[tokio::test]
+async fn event_tao_khach_ghi_mot_lan_cung_lan_kich_hoat() {
+    TestDatabase::run(async |test| {
+        let seed = Arc::new(Slow::new());
+        let (admin, registry) = admin(test, &seed).await;
+        let id = provisioning(&registry).await;
+        seed.release.add_permits(2);
+        let tenant = within(admin.provision(Actor::system(), &id.to_string())).await.unwrap();
+        assert_eq!(tenant.status, "active");
+        let platform = crate::tenancy::DEFAULT_TENANT.as_uuid();
+        assert_eq!(created_events(&registry, id).await, [platform]);
+        within(admin.provision(Actor::system(), &id.to_string())).await.unwrap();
+        assert_eq!(created_events(&registry, id).await, [platform], "a rerun records nothing");
+    })
+    .await
+    .unwrap();
+}
+
+// Khách đang dựng trở thành đích của một lượt tách / gộp còn dở giữa lúc gieo (sau lần đọc trạng thái đầu tiên): lần
+// kiểm trong transaction ghi (làm mới dấu, kích hoạt) thấy lượt đó, lượt dựng dừng, không kích hoạt, không ghi event.
+#[tokio::test]
+async fn dich_cua_luot_tach_do_khong_bi_kich_hoat() {
+    TestDatabase::run(async |test| {
+        let seed = Arc::new(Slow::new());
+        let (admin, registry) = admin(test, &seed).await;
+        let id = provisioning(&registry).await;
+        let run = tokio::spawn({
+            let admin = admin.clone();
+            async move { admin.provision(Actor::system(), &id.to_string()).await }
+        });
+        within(seed.started.notified()).await;
+        let relocation = unfinished_relocation_into(&registry, id).await;
+        // Gieo xong ngay: lần kiểm trước khi kích hoạt (hay lần làm mới dấu chạy trước) phải thấy lượt tách.
+        seed.release.add_permits(1);
+        let refused = within(run).await.unwrap().unwrap_err();
+        assert_eq!(refused.code(), "tenancy.relocation_in_progress");
+        assert!(refused.message().contains(&relocation.to_string()), "{refused}");
+        assert_eq!(stamp(&registry, id).await.0, "provisioning");
+        assert!(created_events(&registry, id).await.is_empty());
+        // Gọi lại khi lượt vẫn dở: từ chối trước khi gieo.
+        let again = within(admin.provision(Actor::system(), &id.to_string())).await.unwrap_err();
+        assert_eq!(again.code(), "tenancy.relocation_in_progress");
+        assert_eq!(stamp(&registry, id).await.0, "provisioning");
     })
     .await
     .unwrap();

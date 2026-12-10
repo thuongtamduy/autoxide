@@ -41,6 +41,10 @@ const FIXES: &[(&str, &str)] = &[
         "Make every step of docs/arazzo.json name an `operationId` that exists in docs/openapi.json (rename it with the operation, or remove the step), with unique `workflowId` and `stepId`.",
     ),
     (
+        "cargo-lock",
+        "Bring Cargo.lock up to date with `cargo update --workspace` (it re-resolves only your own crates; a plain `cargo update` would also move every library to its newest version), commit it, then run the check again. A Cargo.lock copied from the Autoxide repository does not fit your workspace: let cargo write yours.",
+    ),
+    (
         "changelog-fragment",
         "Write the fragment as changelog.d/<name>.<section>.md with one non-empty bullet; do not edit CHANGELOG.md.",
     ),

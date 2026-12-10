@@ -209,14 +209,13 @@ impl FileService {
         Ok(())
     }
 
-    /// Tải bằng link chia sẻ: `raw` là phần thô của token (đã bỏ tiền tố khách) ở khách `tenant`. `head`: request
-    /// `HEAD` — chỉ header, không tính lượt, không mở nội dung.
+    /// Tải bằng link chia sẻ: `raw` là phần thô của token (đã bỏ tiền tố khách) ở khách `tenant`. `range.head`:
+    /// request `HEAD` — chỉ header, không tính lượt, không mở nội dung.
     pub(crate) async fn download_shared(
         &self,
         tenant: &TenantContext,
         raw: &str,
         range: &RangeRequest,
-        head: bool,
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<SharedDownload, Error> {
         let hash = sha256(raw);
@@ -242,7 +241,8 @@ impl FileService {
         crate::scan::ensure_downloadable(&file)?;
         // Link giới hạn lượt: mỗi request là một lượt cả file (không để tải hết file bằng nhiều đoạn mà chỉ tính một).
         let ranges = link.max_downloads.is_none();
-        let whole = RangeRequest::default();
+        let head = range.head;
+        let whole = RangeRequest { head, ..RangeRequest::default() };
         let range = if ranges { range } else { &whole };
         let Some(prepared) = self.prepare(tenant, file, None, range, unchanged).await? else {
             // 304: không gửi nội dung, không tính lượt.

@@ -18,6 +18,7 @@ mod client;
 mod configurer;
 #[cfg(test)]
 mod configurer_tests;
+mod exchange;
 pub(crate) mod identity;
 mod jwt;
 pub(crate) mod provider;
@@ -63,7 +64,6 @@ const STATE_PURPOSE: &str = "auth.oidc_state";
 pub(crate) const STATE_TTL_SECONDS: u64 = 600;
 
 const GITHUB_WEB: &str = "https://github.com";
-const GITHUB_API: &str = "https://api.github.com";
 
 fn tokens() -> OneTimeTokens {
     OneTimeTokens::new("auth")
@@ -226,15 +226,18 @@ impl OidcService {
         }
         let external = self.identify(&tenant, &provider, code, &data).await?;
         let user_id = self.resolve_user(&tenant, &provider, &external).await?;
-        let outcome = self.sessions.login_verified(&tenant, user_id, "oidc", user_agent).await?;
+        let outcome = self
+            .sessions
+            .login_with_identity(&tenant, user_id, provider.id, &external.subject, user_agent)
+            .await?;
         Ok((tenant, outcome))
     }
 
-    /// Kết thúc lượt liên kết của người đang đăng nhập `user_id` ở khách `tenant`.
+    /// Kết thúc lượt liên kết của người đang đăng nhập (`principal`, phiên của họ) ở khách `tenant`.
     pub(crate) async fn link_callback(
         &self,
         tenant: &TenantContext,
-        user_id: Uuid,
+        principal: &autoxide_kernel::access::Principal,
         slug: &str,
         code: &str,
         state: &str,
@@ -243,6 +246,7 @@ impl OidcService {
         self.require_enabled()?;
         let (tenant, provider, data) =
             self.take_state(Some(tenant), slug, code, state, browser_secret).await?;
+        let user_id = principal.user_id();
         if data.link_user_id != Some(user_id) {
             return Err(state_invalid());
         }
@@ -251,7 +255,9 @@ impl OidcService {
         let identity = match identity::find(&tenant, provider.id, &external.subject).await? {
             Some(found) if found.user_id == user_id => found,
             Some(_) => return Err(identity::taken()),
-            None => self.link(&tenant, user_id, &provider, &external, "user").await?,
+            None => {
+                self.link(&tenant, user_id, &provider, &external, "user", Some(principal)).await?
+            }
         };
         Ok(LinkedIdentity {
             identity,
@@ -383,143 +389,6 @@ impl OidcService {
         Ok((tenant, provider, data))
     }
 
-    /// Đổi `code` lấy danh tính đã kiểm.
-    async fn identify(
-        &self,
-        tenant: &TenantContext,
-        provider: &Provider,
-        code: &str,
-        data: &StateData,
-    ) -> Result<External, Error> {
-        let secret = self.providers.secret(tenant, provider).await?;
-        match provider.kind() {
-            Kind::Github => self.github(provider, &secret, code, data).await,
-            _ => self.openid(provider, &secret, code, data).await,
-        }
-    }
-
-    async fn openid(
-        &self,
-        provider: &Provider,
-        secret: &str,
-        code: &str,
-        data: &StateData,
-    ) -> Result<External, Error> {
-        let issuer = provider
-            .issuer
-            .as_deref()
-            .ok_or_else(|| Error::internal("an OIDC provider has no issuer"))?;
-        let discovery = self.client.discovery(issuer).await?;
-        let template =
-            provider.kind() == Kind::Microsoft && discovery.issuer.contains("{tenantid}");
-        if discovery.issuer.trim_end_matches('/') != issuer && !template {
-            // OIDC Discovery §4.3: tài liệu phải nói đúng issuer đã hỏi.
-            tracing::warn!(
-                issuer,
-                found = discovery.issuer.as_str(),
-                "OIDC discovery names another issuer"
-            );
-            return Err(client::unavailable());
-        }
-        let basic = !secret.is_empty()
-            && !discovery
-                .token_endpoint_auth_methods_supported
-                .iter()
-                .any(|m| m == "client_secret_post");
-        let mut form = vec![
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", data.redirect_uri.as_str()),
-            ("code_verifier", data.verifier.as_str()),
-        ];
-        if !basic {
-            form.push(("client_id", provider.client_id.as_str()));
-            if !secret.is_empty() {
-                form.push(("client_secret", secret));
-            }
-        }
-        let credentials = basic.then_some((provider.client_id.as_str(), secret));
-        let answer = self.client.exchange(&discovery.token_endpoint, &form, credentials).await?;
-        let raw = answer
-            .get("id_token")
-            .and_then(Value::as_str)
-            .ok_or_else(|| token_invalid("missing_id_token"))?;
-        let token = jwt::parse(raw).map_err(reject)?;
-        let key = self
-            .client
-            .key_for(issuer, &discovery.jwks_uri, &token)
-            .await?
-            .ok_or_else(|| reject(jwt::Rejection::UnknownKey))?;
-        token.verify(&key).map_err(reject)?;
-        let expected_issuer = if template { discovery.issuer.as_str() } else { issuer };
-        let expected = jwt::Expected {
-            issuer: expected_issuer,
-            alternative_issuer: (provider.kind() == Kind::Google).then_some("accounts.google.com"),
-            client_id: &provider.client_id,
-            nonce: &data.nonce,
-            now: Timestamp::now().as_unix_seconds(),
-        };
-        let claims = jwt::check_claims(&token.claims, &expected).map_err(reject)?;
-        // Entra: claim `email` đổi được và không được xác minh — chỉ tin khi `xms_edov = true`.
-        let email_verified = match provider.kind() {
-            Kind::Microsoft => claims.email_domain_verified,
-            _ => claims.email_verified,
-        };
-        Ok(External {
-            subject: claims.subject,
-            email: claims.email.map(|email| autoxide_kernel::unstable::email::normalize(&email)),
-            email_verified,
-            name: claims.name,
-        })
-    }
-
-    /// GitHub (OAuth 2.0 thuần, không `id_token`): `GET /user` lấy `id` số, `GET /user/emails` lấy
-    /// email `primary && verified`.
-    async fn github(
-        &self,
-        provider: &Provider,
-        secret: &str,
-        code: &str,
-        data: &StateData,
-    ) -> Result<External, Error> {
-        let base = provider.issuer.as_deref();
-        let token_url = format!("{}/login/oauth/access_token", github_web(base));
-        let form = [
-            ("client_id", provider.client_id.as_str()),
-            ("client_secret", secret),
-            ("code", code),
-            ("redirect_uri", data.redirect_uri.as_str()),
-            ("code_verifier", data.verifier.as_str()),
-        ];
-        let answer = self.client.exchange(&token_url, &form, None).await?;
-        let Some(access_token) = answer.get("access_token").and_then(Value::as_str) else {
-            // GitHub trả 200 kèm `error` khi `code` sai.
-            return Err(token_invalid("provider_refused"));
-        };
-        let api = github_api(base);
-        let user = self.client.get_with_token(&format!("{api}/user"), access_token).await?;
-        let id =
-            user.get("id").and_then(Value::as_u64).ok_or_else(|| token_invalid("malformed"))?;
-        let emails =
-            self.client.get_with_token(&format!("{api}/user/emails"), access_token).await?;
-        let list = emails.as_array().cloned().unwrap_or_default();
-        let field =
-            |entry: &Value, name: &str| entry.get(name).and_then(Value::as_bool) == Some(true);
-        let primary = list.iter().find(|entry| field(entry, "primary"));
-        let email = primary.and_then(|entry| entry.get("email")).and_then(Value::as_str);
-        let name = user
-            .get("name")
-            .and_then(Value::as_str)
-            .or_else(|| user.get("login").and_then(Value::as_str))
-            .map(str::to_owned);
-        Ok(External {
-            subject: id.to_string(),
-            email: email.map(autoxide_kernel::unstable::email::normalize),
-            email_verified: primary.is_some_and(|entry| field(entry, "verified")),
-            name,
-        })
-    }
-
     fn check_domain(&self, provider: &Provider, external: &External) -> Result<(), Error> {
         let Some(allowed) = provider.allowed_email_domains() else {
             return Ok(());
@@ -585,7 +454,7 @@ impl OidcService {
                     &self.entitlements,
                 )
                 .await?;
-                self.link(tenant, user.id, provider, external, "verified_email").await?;
+                self.link(tenant, user.id, provider, external, "verified_email", None).await?;
                 Ok(user.id)
             }
             None => {
@@ -606,7 +475,9 @@ impl OidcService {
         }
     }
 
-    /// Thêm liên kết cho người dùng `user_id` và ghi event.
+    /// Thêm liên kết cho người dùng `user_id` và ghi event. `session`: người đang đăng nhập tự liên kết — liên kết là
+    /// một cửa vào bền, nên dưới khoá dòng người dùng phiên của họ phải còn sống (đặt lại mật khẩu, khoá tài khoản chen
+    /// giữa lúc xác thực và lúc ghi đã kết thúc phiên và gỡ mọi liên kết: không thêm liên kết mới sau đó).
     async fn link(
         &self,
         tenant: &TenantContext,
@@ -614,8 +485,22 @@ impl OidcService {
         provider: &Provider,
         external: &External,
         reason: &str,
+        session: Option<&autoxide_kernel::access::Principal>,
     ) -> Result<Identity, Error> {
         let transaction = tenant.db().begin_write().await?;
+        if let Some(principal) = session {
+            let refused = if !crate::session::lock_grant(&transaction, user_id, None).await? {
+                Some(crate::user::user_disabled())
+            } else if !crate::session::session_live_in(&transaction, principal).await? {
+                Some(crate::token::session_ended())
+            } else {
+                None
+            };
+            if let Some(error) = refused {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        }
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         self.record_link(&transaction, tenant, user_id, provider, &row, reason).await?;
         transaction.commit().await?;
@@ -763,14 +648,6 @@ fn github_web(base: Option<&str>) -> String {
     base.map_or_else(|| GITHUB_WEB.to_owned(), |base| base.trim_end_matches('/').to_owned())
 }
 
-// GitHub Enterprise Server: API ở `<máy chủ>/api/v3`.
-fn github_api(base: Option<&str>) -> String {
-    base.map_or_else(
-        || GITHUB_API.to_owned(),
-        |base| format!("{}/api/v3", base.trim_end_matches('/')),
-    )
-}
-
 fn state_invalid() -> Error {
     Error::bad_request(
         "auth.oidc_state_invalid",
@@ -785,10 +662,6 @@ pub(crate) fn token_invalid(reason: &'static str) -> Error {
     )
     .with_param("reason", reason)
     .with_reason(reason)
-}
-
-fn reject(rejection: jwt::Rejection) -> Error {
-    token_invalid(rejection.as_str())
 }
 
 fn email_unverified() -> Error {

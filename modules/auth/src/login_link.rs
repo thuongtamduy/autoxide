@@ -288,8 +288,16 @@ impl LoginLinks {
                 &event,
             )
             .await?;
+        // Mật khẩu lúc link được tiêu (dòng người dùng đang khoá, sau cả lần nhận tài khoản): phiên chỉ mở khi nó chưa đổi.
+        let password_hash = password_hash_in(&transaction, user_id).await?;
         transaction.commit().await?;
-        let outcome = self.sessions.login_with_link(&tenant, user_id, user_agent).await?;
+        let outcome =
+            self.sessions
+                .login_with_link(&tenant, user_id, password_hash, user_agent)
+                .await
+                .map_err(|error| {
+                    if error.code() == "auth.invalid_credentials" { invalid() } else { error }
+                })?;
         Ok((tenant, outcome))
     }
 }
@@ -313,12 +321,12 @@ impl LoginLinks {
     /// Tài khoản đã xác minh: không đổi gì.
     ///
     /// Tài khoản đã có yếu tố thứ hai: KHÔNG nhận, không đổi gì — giữ hộp thư không đủ để gỡ yếu tố
-    /// thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ TOTP rồi `login_verified` mở phiên
+    /// thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ TOTP rồi `login_with_link` mở phiên
     /// không hỏi mã). Bật TOTP: link đăng nhập như tài khoản đã xác minh (hỏi mã). Passkey là yếu tố
     /// thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`, cùng điều kiện đặt lại mật
-    /// khẩu qua mail giữ passkey): [`Claim::PasskeyOnly`], bên gọi từ chối như `login_verified`.
+    /// khẩu qua mail giữ passkey): [`Claim::PasskeyOnly`], bên gọi từ chối như `login_with_link`.
     /// Passkey của tài khoản không giữ role đó không phải yếu tố thứ hai (đặt lại mật khẩu cũng gỡ
-    /// nó): nhận như thường. Tài khoản bị khoá: không đổi gì (`login_verified` từ chối). `read_only`: lỗi khách
+    /// nó): nhận như thường. Tài khoản bị khoá: không đổi gì (`login_with_link` từ chối). `read_only`: lỗi khách
     /// không ghi được, bên gọi kiểm trước transaction.
     async fn claim_unverified(
         &self,
@@ -374,6 +382,17 @@ impl LoginLinks {
 
 fn now() -> Timestamp {
     Timestamp::now()
+}
+
+/// Hash mật khẩu của người dùng `user_id` đọc trong `transaction` (`None`: không có mật khẩu hay không có tài khoản).
+async fn password_hash_in(transaction: &TenantTx, user_id: Uuid) -> Result<Option<String>, Error> {
+    use crate::user::entity::UserRow;
+    Ok(transaction
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .one()
+        .await?
+        .and_then(|row| row.password_hash))
 }
 
 fn passkey_only() -> Error {
