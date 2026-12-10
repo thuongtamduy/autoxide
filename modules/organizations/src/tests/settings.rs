@@ -38,11 +38,7 @@ async fn cai_dat_ke_thua_theo_cay() {
             .collect();
         assert_eq!(
             keys,
-            [
-                "organizations.currency",
-                "organizations.language",
-                "organizations.timezone"
-            ]
+            ["organizations.currency", "organizations.language", "organizations.timezone"]
         );
         // Mỗi cài đặt nói dạng giá trị (JSON Schema) để giao diện dựng ô nhập đúng loại.
         let types: Vec<&str> = catalog["data"]
