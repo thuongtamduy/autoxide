@@ -647,7 +647,8 @@ mod tests {
 
     #[test]
     fn event_chi_toi_nguoi_nhan_khong_kem_cach_nhan_khac() {
-        const READ: crate::access::Permission = crate::access::Permission::new("notes.read", "Read.");
+        const READ: crate::access::Permission =
+            crate::access::Permission::new("notes.read", "Read.");
         let mine = EventInfo::new("notes.for_you", "Mine.").to_recipient();
         assert!(mine.is_for_recipient());
         let catalog = EventCatalog::new(vec![("notes", vec![mine])]).unwrap();
