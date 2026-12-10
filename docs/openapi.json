@@ -60701,7 +60701,7 @@
                 }
               }
             },
-            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted or merged into another tenant, a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
+            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
           },
           "412": {
             "content": {
@@ -60711,7 +60711,7 @@
                 }
               }
             },
-            "description": "`If-Match` does not match: the record changed since you read it; code `precondition_failed`."
+            "description": "`If-Match` does not match, or another change of the tenant was saved while this one was being made; code `precondition_failed`. Read the tenant again and retry."
           },
           "422": {
             "content": {
@@ -62107,7 +62107,7 @@
         ]
       },
       "put": {
-        "description": "Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own\nlevels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes\neffect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant\ncannot be put on a plan.",
+        "description": "Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own\nlevels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes\neffect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant\ncannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.",
         "operationId": "kernel_set_tenant_plan",
         "parameters": [
           {
@@ -62204,7 +62204,17 @@
                 }
               }
             },
-            "description": "The tenant is the platform tenant; code `plan_platform_tenant`."
+            "description": "The tenant is the platform tenant (`plan_platform_tenant`), or it was set aside to be deleted (`tenant_status_final`: a tenant whose provisioning never finished)."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's status changed while it was being put on the plan; code `precondition_failed`. Call again."
           },
           "422": {
             "content": {

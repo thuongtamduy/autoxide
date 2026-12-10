@@ -742,6 +742,11 @@ impl TenantAdmin {
             .await?;
         tx.commit().await?;
         if updated == 0 {
+            // Thua cuộc đua: khách vừa thành trạng thái cuối (gộp, xoá hẳn, bỏ dở) thì nói rõ, không chỉ "đã đổi".
+            let now = self.latest(id).await?;
+            if TenantStatus::parse(&now.status).is_some_and(TenantStatus::is_final) {
+                return Err(errors::tenant_status_final(&now.status));
+            }
             return Err(crate::version::changed());
         }
         let tenant_id = TenantId::from_uuid(id);

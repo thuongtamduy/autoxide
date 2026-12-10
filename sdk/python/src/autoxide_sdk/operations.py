@@ -4911,7 +4911,7 @@ class Operations:
         Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
         levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
         effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-        cannot be put on a plan.
+        cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
         """
         return cast(
             'TenantPlanStatus',

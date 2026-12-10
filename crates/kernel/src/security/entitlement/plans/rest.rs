@@ -244,6 +244,7 @@ async fn get_tenant_plan(
         (status = 403, description = "Missing permission `kernel.plans.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant or plan; code `tenant_not_found` or `plan_not_found`.", body = Problem),
         (status = 409, description = "The tenant is the platform tenant (`plan_platform_tenant`), or it was set aside to be deleted (`tenant_status_final`: a tenant whose provisioning never finished).", body = Problem),
+        (status = 412, description = "The tenant's status changed while it was being put on the plan; code `precondition_failed`. Call again.", body = Problem),
         (status = 422, description = "A level is invalid (unknown limit key, negative); every problem is listed in `errors`.", body = Problem),
     )
 )]
