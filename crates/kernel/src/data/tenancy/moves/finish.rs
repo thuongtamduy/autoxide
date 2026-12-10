@@ -41,8 +41,12 @@ impl TenantMoves {
             Ok::<_, Error>(())
         }
         .await;
-        if let Err(error) = &cleaned {
-            tracing::warn!(move_id = %moving.id, error = %error, "cannot delete the copied rows at the target; purge them later");
+        match &cleaned {
+            // Đích sạch: lượt huỷ trước tới cùng đích không còn để lại gì ở đó.
+            Ok(()) => self.copy_gone(moving.tenant_id, to.id).await?,
+            Err(error) => {
+                tracing::warn!(move_id = %moving.id, error = %error, "cannot delete the copied rows at the target; purge them later")
+            }
         }
         let at = now();
         let control = self.begin_control().await?;
@@ -121,21 +125,7 @@ impl TenantMoves {
     /// saying a copy is kept there (`keep_source` of a finished move from it, `error` of an aborted move to it), so
     /// erasing the tenant no longer needs that placement.
     pub(super) async fn copy_gone(&self, tenant: Uuid, placement: Uuid) -> Result<(), Error> {
-        Entity::update_many()
-            .col_expr(Column::KeepSource, Expr::value(false))
-            .filter(Column::TenantId.eq(tenant))
-            .filter(Column::FromPlacementId.eq(placement))
-            .filter(Column::State.eq(DONE))
-            .exec(self.control().write())
-            .await?;
-        Entity::update_many()
-            .col_expr(Column::Error, Expr::value(Option::<String>::None))
-            .filter(Column::TenantId.eq(tenant))
-            .filter(Column::ToPlacementId.eq(placement))
-            .filter(Column::State.eq(ABORTED))
-            .exec(self.control().write())
-            .await?;
-        Ok(())
+        copy_gone(self.control(), tenant, placement).await
     }
 
     /// Move `id` of tenant `tenant` (ID or slug).
@@ -175,4 +165,28 @@ impl TenantMoves {
             finished_at: moving.finished_at,
         })
     }
+}
+
+/// The copy of `tenant` at `placement` is gone (see [`TenantMoves::copy_gone`]); also called by a tenant erasure once
+/// it deleted that copy.
+pub(crate) async fn copy_gone(
+    control: &Database,
+    tenant: Uuid,
+    placement: Uuid,
+) -> Result<(), Error> {
+    Entity::update_many()
+        .col_expr(Column::KeepSource, Expr::value(false))
+        .filter(Column::TenantId.eq(tenant))
+        .filter(Column::FromPlacementId.eq(placement))
+        .filter(Column::State.eq(DONE))
+        .exec(control.write())
+        .await?;
+    Entity::update_many()
+        .col_expr(Column::Error, Expr::value(Option::<String>::None))
+        .filter(Column::TenantId.eq(tenant))
+        .filter(Column::ToPlacementId.eq(placement))
+        .filter(Column::State.eq(ABORTED))
+        .exec(control.write())
+        .await?;
+    Ok(())
 }

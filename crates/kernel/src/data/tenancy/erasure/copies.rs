@@ -14,7 +14,8 @@ use uuid::Uuid;
 use super::delete_files;
 use crate::database::Database;
 use crate::error::{Error, ErrorKind};
-use crate::tenancy::admin::TenantAdmin;
+use crate::tenancy::TenantStatus;
+use crate::tenancy::admin::{TenantAdmin, TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantId};
 use crate::transfer::{TenantTables, same_database};
 
@@ -43,6 +44,17 @@ pub(crate) fn tenant_erase_moving(run: Uuid) -> Error {
     .with_param("run", run.to_string())
 }
 
+/// The sandbox is still being set up by job `job` (seeding, copying configuration): wait until it ends.
+pub(crate) fn tenant_erase_provisioning(job: Uuid) -> Error {
+    Error::new(
+        ErrorKind::Conflict,
+        "tenant_erase_provisioning",
+        "The tenant is still being set up by job `{job}`; it stops once it sees the tenant was set \
+         aside. Delete the tenant again in a moment.",
+    )
+    .with_param("job", job.to_string())
+}
+
 /// A placement that keeps a copy of the tenant's data cannot be reached: nothing is deleted.
 pub(crate) fn tenant_erase_copy_unreachable(placement: &str, error: &str) -> Error {
     Error::unavailable(
@@ -56,6 +68,7 @@ pub(crate) fn tenant_erase_copy_unreachable(placement: &str, error: &str) -> Err
 
 /// A placement holding a copy, opened: its database, the tenant-level tables there, its own file storage.
 pub(super) struct CopyAt {
+    id: Uuid,
     name: String,
     database: Database,
     tables: TenantTables,
@@ -89,6 +102,60 @@ impl TenantAdmin {
             )
             .to_owned();
         match control.query_one(&relocations).await? {
+            Some(row) => Ok(Some(row.try_get::<Uuid>("", "id")?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Tenant `row` (still `provisioning`) becomes `suspended`, only if nobody changed its status meanwhile; returns
+    /// the row as it is now. Provisioning activates a tenant only from `provisioning`, so it can never activate it again.
+    pub(super) async fn set_aside(&self, row: &TenantRow) -> Result<TenantRow, Error> {
+        let tx = plane(self.registry().control()).begin_write().await?;
+        let changed = tx
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, TenantStatus::Suspended.as_str().to_owned())
+            .set(TenantRow::UPDATED_AT, crate::time::Timestamp::now())
+            .filter(TenantRow::ID.eq(row.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
+            .exec()
+            .await?;
+        tx.commit().await?;
+        self.registry().invalidate(TenantId::from_uuid(row.id));
+        if changed == 0 {
+            return Err(super::tenant_not_suspended());
+        }
+        self.row(&row.id.to_string()).await
+    }
+
+    /// The `kernel.sandbox_copy` job of sandbox `tenant` not finished yet (queued at its source tenant), if any.
+    pub(super) async fn sandbox_copy_unfinished(
+        &self,
+        tenant: Uuid,
+    ) -> Result<Option<Uuid>, Error> {
+        let control = self.registry().control().write();
+        let select = Query::select()
+            .column(Alias::new("sandbox_of"))
+            .from(Alias::new("kernel_tenants"))
+            .and_where(Expr::col(Alias::new("id")).eq(tenant))
+            .to_owned();
+        let source = match control.query_one(&select).await? {
+            Some(row) => row.try_get::<Option<Uuid>>("", "sandbox_of")?,
+            None => None,
+        };
+        let Some(source) = source else { return Ok(None) };
+        // Job nằm ở hàng đợi `kernel` của khách gốc, ở database (placement) của khách gốc.
+        let origin = self.row(&source.to_string()).await?;
+        let database =
+            self.registry().placement_database(PlacementId::from_uuid(origin.placement_id)).await?;
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new(crate::job::table_name("kernel")))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(source))
+            .and_where(Expr::col(Alias::new("unique_key")).eq(format!("sandbox_copy:{tenant}")))
+            .and_where(Expr::col(Alias::new("completed_at")).is_null())
+            .and_where(Expr::col(Alias::new("failed_at")).is_null())
+            .to_owned();
+        match database.write().query_one(&select).await? {
             Some(row) => Ok(Some(row.try_get::<Uuid>("", "id")?)),
             None => Ok(None),
         }
@@ -156,7 +223,7 @@ impl TenantAdmin {
                 .placement_storage(PlacementId::from_uuid(id))
                 .await
                 .map_err(|error| unreachable(error.message()))?;
-            copies.push(CopyAt { name, database, tables, store });
+            copies.push(CopyAt { id, name, database, tables, store });
         }
         Ok(copies)
     }
@@ -195,6 +262,9 @@ impl TenantAdmin {
                 .await
                 .map_err(|error| unreachable(error.message()))?;
         }
+        // Bản sao đã mất: lượt dời cũ thôi đánh dấu nơi đó — xoá hẳn hỏng ở bước sau thì gọi lại không đòi nơi đó nữa.
+        crate::tenancy::moves::copy_gone(self.registry().control(), tenant.as_uuid(), copy.id)
+            .await?;
         tracing::warn!(tenant_id = %tenant, placement = %copy.name, rows, files, "copy of an erased tenant's data deleted");
         Ok(TenantErasedCopy { placement: copy.name.clone(), rows, files })
     }

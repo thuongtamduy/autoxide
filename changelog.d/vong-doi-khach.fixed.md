@@ -13,7 +13,7 @@
   refused.
 - Merging a tenant now deletes every row the merged tenant still had in its database (temporary
   tables, settings already present at the receiving tenant, queues), except the tables kept by law
-  and its keys.
+  and its queues and keys.
 - A split / merge checks the tenant's queues again after waiting for every server to see the freeze,
   and drains again when work arrived meanwhile, instead of copying with work still queued.
 - A sandbox follows a plan change of its source tenant at once instead of keeping the old

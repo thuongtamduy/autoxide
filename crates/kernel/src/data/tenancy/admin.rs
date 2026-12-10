@@ -316,6 +316,30 @@ impl TenantAdmin {
         Ok(describe(row, &placements))
     }
 
+    /// Tenant `id` from the latest committed rows (state that decides a write).
+    async fn latest(&self, id: Uuid) -> Result<TenantRow, Error> {
+        plane(self.control())
+            .read_latest()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| errors::tenant_not_found(&id.to_string()))
+    }
+
+    /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
+    /// status is refused (deleted / merged: final; suspended, maintenance…: set aside, never activated by provisioning).
+    async fn provisioned(&self, row: TenantRow) -> Result<Option<Tenant>, Error> {
+        match TenantStatus::parse(&row.status) {
+            Some(TenantStatus::Provisioning) => Ok(None),
+            Some(TenantStatus::Active) => Ok(Some(self.describe(row).await?)),
+            Some(TenantStatus::Deleted | TenantStatus::Merged) => {
+                Err(errors::tenant_status_final(&row.status))
+            }
+            _ => Err(errors::tenant_status_locked(&row.status, TenantStatus::Active.as_str())),
+        }
+    }
+
     async fn find(&self, id: Uuid) -> Result<TenantRow, Error> {
         plane(self.control())
             .read()
@@ -421,7 +445,8 @@ impl TenantAdmin {
         self.provision_id(actor, id).await
     }
 
-    /// Reprovisions tenant `id_or_slug` that is `provisioning` (safe to rerun).
+    /// Reprovisions tenant `id_or_slug` that is `provisioning` (safe to rerun; an `active` tenant is seeded again
+    /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged) or `tenant_status_locked`.
     pub async fn provision(&self, actor: Actor, id_or_slug: &str) -> Result<Tenant, Error> {
         let row = match id_or_slug.parse::<Uuid>() {
             Ok(id) => self.find(id).await?,
@@ -433,20 +458,17 @@ impl TenantAdmin {
     async fn provision_id(&self, actor: Actor, id: Uuid) -> Result<Tenant, Error> {
         let tenant_id = TenantId::from_uuid(id);
         self.registry.invalidate(tenant_id);
-        // Khách đã xoá / đã gộp: không gieo lại dữ liệu (dòng mới của khách không còn ai xoá).
-        let before = self.find(id).await?;
-        if matches!(
-            TenantStatus::parse(&before.status),
-            Some(TenantStatus::Deleted | TenantStatus::Merged)
-        ) {
-            return Err(errors::tenant_status_final(&before.status));
-        }
+        // Chỉ khách đang dựng hay đã dựng xong mới gieo dữ liệu: khách đã xoá / đã gộp / bị
+        // bỏ dở (tạm khoá để xoá hẳn) thì dòng mới của nó không còn ai xoá. Đọc bản vừa commit (quyết định một lần ghi).
+        // Khách đã dựng xong (`active`) thì gieo lại được (seed chạy lại an toàn), như trước.
+        self.provisioned(self.latest(id).await?).await?;
         let context = self.registry.tenant(tenant_id).await?;
         self.seeds.seed_tenant(&self.registry, &context, |_, error| error).await?;
-        let row = self.find(id).await?;
-        if row.status != TenantStatus::Provisioning.as_str() {
-            return self.describe(row).await;
-        }
+        let row = self.latest(id).await?;
+        let row = match self.provisioned(row.clone()).await? {
+            Some(done) => return Ok(done),
+            None => row,
+        };
         // Có kho khoá thì khách mới có tenant key ngay (không phải chạy lại `autoxide keys init`), trước khi phục vụ.
         // Gọi ngoài transaction ghi; chạy lại `provision` an toàn (không bao giờ thay khoá đã ghi nhận).
         if let Some(keys) = self.data_keys()
@@ -472,7 +494,12 @@ impl TenantAdmin {
         tx.commit().await?;
         self.registry.invalidate(tenant_id);
         if activated == 0 {
-            return self.describe(self.find(id).await?).await;
+            // Trạng thái đổi giữa chừng (khách bị bỏ dở để xoá hẳn): báo lỗi, không coi là đã dựng xong.
+            let now = self.latest(id).await?;
+            return match self.provisioned(now).await? {
+                Some(done) => Ok(done),
+                None => Err(Error::internal("tenant still provisioning after activation")),
+            };
         }
         let tenant = self.describe(row).await?;
         let context = self.registry.tenant(tenant_id).await?;

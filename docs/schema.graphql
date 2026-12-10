@@ -6466,7 +6466,7 @@ type Mutation {
 	answers every request with `403 tenant_suspended` (other servers see the change within
 	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
 	tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
-	hand (a provisioning tenant can only be suspended).
+	hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
 	
 	REST: `PATCH /api/v1/kernel/tenants/{id}`. Permission: `kernel.tenants.manage`.
 	"""

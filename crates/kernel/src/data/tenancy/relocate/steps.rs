@@ -443,8 +443,11 @@ impl TenantRelocations {
         // (cả ở nhà cung cấp khoá) là việc của xoá hẳn khách.
         if prepared.kind == RelocationKind::Merge {
             let retained = self.setup.retained()?;
+            // Hàng đợi (job, event) cũng giữ: việc chưa tới hạn, event `kernel.relocation_started`, dòng dead-letter
+            // không bị xoá im lặng — xoá hẳn khách đã gộp mới xoá chúng.
             let keep = |table: &str| {
                 retained.contains(&table)
+                    || tables.kind(table) != crate::transfer::TableKind::Data
                     || [
                         crate::security::keys::schema::TENANT_KEYS,
                         crate::security::keys::schema::DATA_KEYS,

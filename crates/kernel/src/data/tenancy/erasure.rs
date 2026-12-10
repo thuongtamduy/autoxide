@@ -172,6 +172,17 @@ impl TenantAdmin {
         if let Some(run) = self.unfinished_run(row.id).await? {
             return Err(copies::tenant_erase_moving(run));
         }
+        // Khách chưa dựng xong: đổi sang `suspended` TRƯỚC (so-và-đổi) — lượt dựng đang chạy không bao giờ kích hoạt
+        // nó nữa (chỉ đổi từ `provisioning`); job sao sandbox còn dở (đang gieo / sao vào khách) thì chờ nó xong:
+        // job thấy khách bị bỏ dở thì dừng, gọi xoá lần nữa.
+        let row = if row.status == TenantStatus::Provisioning.as_str() {
+            self.set_aside(&row).await?
+        } else {
+            row
+        };
+        if let Some(job) = self.sandbox_copy_unfinished(row.id).await? {
+            return Err(copies::tenant_erase_provisioning(job));
+        }
         let setup = self.setup()?;
         let (modules, control_plane) = setup.tenant_tables()?;
         let retained = setup.retained()?;
@@ -179,6 +190,10 @@ impl TenantAdmin {
         // giữ placement cũ của khách vừa dời — xoá ở đó thì sót toàn bộ dữ liệu ở placement mới).
         self.registry().invalidate(tenant_id);
         let context = self.registry().tenant(tenant_id).await?;
+        // Hook nhận context theo placement đang dùng: bản đọc của sổ khách còn trễ (placement vừa đổi) thì thử lại sau.
+        if context.placement().as_uuid() != row.placement_id {
+            return Err(errors::tenant_moving());
+        }
         let database =
             self.registry().placement_database(PlacementId::from_uuid(row.placement_id)).await?;
         // Bản sao ở placement khác (lượt dời `keep_source`, lượt dời huỷ chưa dọn được đích): mở hết TRƯỚC khi xoá gì,
@@ -398,7 +413,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), or a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or a sandbox is still being set up (`tenant_erase_provisioning`: delete again in a moment).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
         (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )

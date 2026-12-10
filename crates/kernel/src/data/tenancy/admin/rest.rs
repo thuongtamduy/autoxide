@@ -123,7 +123,7 @@ async fn get_tenant(
 /// answers every request with `403 tenant_suspended` (other servers see the change within
 /// `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
 /// tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
-/// hand (a provisioning tenant can only be suspended).
+/// hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
 #[utoipa::path(
     patch,
     path = "/tenants/{id}",

@@ -409,12 +409,24 @@ impl TenantSandboxes {
         let Some(row) = found else {
             return Ok(());
         };
-        if row.status == TenantStatus::Deleted.as_str() {
+        // Sandbox bị bỏ dở (tạm khoá / xoá hẳn trong lúc chờ job): không dựng, không sao gì vào nó nữa.
+        let alive = [TenantStatus::Provisioning, TenantStatus::Active];
+        if !alive.iter().any(|status| row.status == status.as_str()) {
             return Ok(());
         }
         let source_id = row.sandbox_of.ok_or_else(|| Error::internal("a sandbox has no source"))?;
         let source = self.registry.tenant(TenantId::from_uuid(source_id)).await?;
-        self.admin.provision(Actor::system(), &sandbox_id.to_string()).await?;
+        match self.admin.provision(Actor::system(), &sandbox_id.to_string()).await {
+            Ok(_) => {}
+            // Bị bỏ dở giữa chừng: job xong (không thử lại), xoá hẳn làm nốt.
+            Err(error)
+                if matches!(error.code(), "tenant_status_final" | "tenant_status_locked") =>
+            {
+                tracing::info!(sandbox_id = %sandbox_id, code = error.code(), "sandbox set aside while it was being set up; not copied");
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
         // Sao cấu hình trước khi ghi `kernel.sandbox_created`: nhân viên chỉ vào được (uỷ quyền tạo
         // khi nghe event) khi bản sao đã đủ. Chạy lại được: bản đã sao bị bỏ qua.
         self.registry.invalidate(TenantId::from_uuid(sandbox_id));

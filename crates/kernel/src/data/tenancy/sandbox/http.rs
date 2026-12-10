@@ -142,6 +142,7 @@ async fn extend_sandbox(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `kernel.sandboxes.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such sandbox of your tenant; code `tenancy.sandbox_not_found`.", body = Problem),
+        (status = 409, description = "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), or it is being moved, split or merged (`tenant_erase_moving`).", body = Problem),
     )
 )]
 async fn delete_sandbox(

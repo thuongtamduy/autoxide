@@ -134,3 +134,45 @@ async fn khach_goc_tro_toi_khach_khac_thi_khong_tao_sandbox() {
     .await
     .unwrap();
 }
+
+/// Xoá hẳn sandbox còn đang dựng (job `kernel.sandbox_copy` chưa chạy): sandbox bị bỏ dở (`suspended`) ngay, xoá bị từ
+/// chối 409 `tenant_erase_provisioning` tới khi job xong; job thấy sandbox bị bỏ dở thì dừng (không dựng, không sao gì
+/// vào nó); xoá lần nữa thì xong. Lượt dựng không kích hoạt khách đã bị bỏ dở.
+#[tokio::test]
+async fn xoa_sandbox_dang_dung_cho_job_dung_roi_xoa() {
+    use autoxide_kernel::event::Actor;
+    use autoxide_kernel::unstable::tenancy::TenantAdmin;
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .build()
+            .await
+            .unwrap();
+        let acme = app.tenant("acme").await.unwrap();
+        let (status, created) = create(&app, &acme, "owner", Uuid::now_v7()).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["data"]["status"], "provisioning", "{created}");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let admin = app.api::<TenantAdmin>().unwrap();
+
+        let refused = admin.erase(Actor::system(), &id, "Not needed").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_erase_provisioning");
+        assert_eq!(admin.get(&id).await.unwrap().status, "suspended");
+        let locked = admin.provision(Actor::system(), &id).await.unwrap_err();
+        assert_eq!(locked.code(), "tenant_status_locked");
+
+        // Job chạy: thấy sandbox bị bỏ dở, xong mà không dựng.
+        let worker = app.modules().worker(2).unwrap();
+        for _ in 0..5 {
+            if worker.run_once().await.unwrap() == 0 {
+                break;
+            }
+        }
+        assert_eq!(admin.get(&id).await.unwrap().status, "suspended");
+        admin.erase(Actor::system(), &id, "Not needed").await.unwrap();
+        assert_eq!(admin.get(&id).await.unwrap().status, "deleted");
+    })
+    .await
+    .unwrap();
+}

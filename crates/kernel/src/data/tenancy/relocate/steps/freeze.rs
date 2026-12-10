@@ -35,6 +35,12 @@ impl TenantRelocations {
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
         let waited = || std::time::Duration::try_from(now() - started).unwrap_or_default();
         loop {
+            // Rút hàng đợi khi khách `maintenance` (worker, bộ phát vẫn chạy việc của nó): vòng sau lần kiểm cuối còn việc,
+            // hay chạy lại sau khi tiến trình chết lúc khách đã `moving`.
+            let control = self.begin_control().await?;
+            self.set_status(&control, &ids, &[TenantStatus::Moving], TenantStatus::Maintenance)
+                .await?;
+            control.commit().await?;
             loop {
                 let waiting = pending_work(&tables, &source, &policies, source_tenant).await?;
                 if waiting == 0 {
@@ -87,10 +93,6 @@ impl TenantRelocations {
             if waited() > self.drain {
                 return self.fail(row, runner, &spec.kind, errors::drain_timeout(late)).await;
             }
-            let control = self.begin_control().await?;
-            self.set_status(&control, &ids, &[TenantStatus::Moving], TenantStatus::Maintenance)
-                .await?;
-            control.commit().await?;
         }
         // Ghi SAU khi hàng đợi đã rỗng lần cuối (event này không phải chờ chính nó): giao khi khách mở lại.
         let event = Started(RelocationEvent::of(row, spec.kind, &options));

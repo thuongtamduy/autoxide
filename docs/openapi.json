@@ -55491,6 +55491,16 @@
             },
             "description": "No such sandbox of your tenant; code `tenancy.sandbox_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), or it is being moved, split or merged (`tenant_erase_moving`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -57516,7 +57526,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged\ntenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by\nhand (a provisioning tenant can only be suspended).",
+        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged\ntenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by\nhand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).",
         "operationId": "kernel_update_tenant",
         "parameters": [
           {
@@ -57788,7 +57798,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended (`tenant_not_suspended`), or a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first)."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or a sandbox is still being set up (`tenant_erase_provisioning`: delete again in a moment)."
           },
           "422": {
             "content": {
