@@ -108,13 +108,14 @@ impl TenantAdmin {
         }
     }
 
-    /// Tenant `row` (still `provisioning`) becomes `suspended`, only if nobody changed its status meanwhile; returns
-    /// the row as it is now. Provisioning activates a tenant only from `provisioning`, so it can never activate it again.
+    /// Tenant `row` (still `provisioning`) becomes `abandoned`, only if nobody changed its status meanwhile; returns
+    /// the row as it is now. Provisioning activates a tenant only from `provisioning`, so it can never activate it
+    /// again; `abandoned` cannot be reopened by hand either (an erasure that stops midway leaves it erasable only).
     pub(super) async fn set_aside(&self, row: &TenantRow) -> Result<TenantRow, Error> {
         let tx = plane(self.registry().control()).begin_write().await?;
         let changed = tx
             .update::<TenantRow>()
-            .set(TenantRow::STATUS, TenantStatus::Suspended.as_str().to_owned())
+            .set(TenantRow::STATUS, TenantStatus::Abandoned.as_str().to_owned())
             .set(TenantRow::UPDATED_AT, crate::time::Timestamp::now())
             .filter(TenantRow::ID.eq(row.id))
             .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))

@@ -13,7 +13,8 @@ pub struct Tenant {
     pub slug: String,
     pub name: String,
     /// `provisioning`, `active`, `suspended` (every request is refused with
-    /// `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+    /// `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+    /// is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
     /// request answers `404 tenant_not_found`).
     #[schema(example = "active")]
     pub status: String,
@@ -274,8 +275,8 @@ impl TenantChanges {
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub struct TenantFilter {
-    /// Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance` or
-    /// `moving`.
+    /// Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`,
+    /// `abandoned`, `merged` or `deleted`.
     pub status: Option<String>,
     /// Only children of this tenant.
     pub parent_id: Option<Uuid>,

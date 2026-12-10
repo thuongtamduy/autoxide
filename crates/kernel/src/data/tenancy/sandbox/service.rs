@@ -499,10 +499,14 @@ impl TenantSandboxes {
     async fn remove(&self, row: SandboxRow, actor: Actor, reason: &str) -> Result<(), Error> {
         let id = row.id;
         // Khách đã gộp hay chưa dựng xong xoá hẳn được ngay (không đổi trạng thái tay được); khách khác tạm khoá trước.
-        let erasable_now =
-            [TenantStatus::Suspended, TenantStatus::Merged, TenantStatus::Provisioning]
-                .iter()
-                .any(|status| row.status == status.as_str());
+        let erasable_now = [
+            TenantStatus::Suspended,
+            TenantStatus::Merged,
+            TenantStatus::Provisioning,
+            TenantStatus::Abandoned,
+        ]
+        .iter()
+        .any(|status| row.status == status.as_str());
         if !erasable_now {
             let changes = TenantChanges {
                 status: Some(TenantStatus::Suspended.as_str().to_owned()),
@@ -674,7 +678,7 @@ impl Wiring {
 
 /// A sandbox in status `status` was set aside (suspended to be erased, erased, merged): its setup job stops.
 fn set_aside(status: &str) -> bool {
-    [TenantStatus::Suspended, TenantStatus::Deleted, TenantStatus::Merged]
+    [TenantStatus::Suspended, TenantStatus::Deleted, TenantStatus::Merged, TenantStatus::Abandoned]
         .iter()
         .any(|aside| status == aside.as_str())
 }

@@ -33,7 +33,11 @@ async fn app(test: &TestDatabase) -> TestApp {
 }
 
 async fn app_with(test: &TestDatabase, shop: Shop) -> TestApp {
-    let app = TestApp::builder(test)
+    app_built(TestApp::builder(test), shop).await
+}
+
+async fn app_built(builder: autoxide_testkit::TestAppBuilder<'_>, shop: Shop) -> TestApp {
+    let app = builder
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
         .module(shop)
@@ -41,6 +45,11 @@ async fn app_with(test: &TestDatabase, shop: Shop) -> TestApp {
         .tenant("b")
         .placement("spare")
         .user("platform", 1, &PLATFORM)
+        .user(
+            "operator",
+            4,
+            &["kernel.tenants.read", "kernel.tenants.manage", "kernel.tenants.delete"],
+        )
         .user_in("a", "token-a", 2, &["kernel.relocations.request"])
         .user_in("b", "token-b", 3, &["kernel.relocations.request"])
         .build()
@@ -521,6 +530,87 @@ async fn split_resume_after_failure_in_each_state() {
         assert_eq!(count(north.database(), "shop_items", north.id()).await, 2);
         // Lượt đã xong: chạy lại không làm gì.
         assert_eq!(service.run(started.id, "again").await.unwrap().state, "done");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tách: giữa bước `switched` và `cleaned` khách nguồn vẫn `moving` (phần đã đi chưa xoá ở nguồn): request của nó trả
+/// 503, không đổi trạng thái tay được (`tenant_moving`), không xoá hẳn được (`tenant_erase_moving`); xong bước dọn thì
+/// phục vụ lại.
+#[tokio::test]
+async fn khach_nguon_tach_con_moving_giua_switch_va_clean() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let started =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
+        let mut state = String::new();
+        while state != "switched" {
+            state = service.step(started.id, "runner").await.unwrap().state;
+            assert_ne!(state, "done");
+        }
+        let a = tenant(&app, "a").await;
+        assert_eq!(a.status().as_str(), "moving");
+        let answer = app.get("/api/v1/kernel/tenant").token("token-a").send().await.unwrap();
+        assert_eq!(answer.status_code(), 503);
+        assert_eq!(answer.json()["code"], json!("tenant_maintenance"));
+        let path = format!("/api/v1/kernel/tenants/{}", a.id().as_uuid());
+        for body in [json!({"status": "active"}), json!({"status": "suspended"})] {
+            let answer =
+                app.patch(&path).token("operator").json(body.clone()).send().await.unwrap();
+            assert_eq!(answer.status_code(), 409, "{body}: {}", answer.text());
+            assert_eq!(answer.json()["code"], json!("tenant_moving"), "{body}");
+        }
+        let erase = json!({"confirm": "a", "reason": "Closing"});
+        let answer =
+            app.post(&format!("{path}/erase")).token("operator").json(erase).send().await.unwrap();
+        assert_eq!(answer.status_code(), 409, "{}", answer.text());
+        assert_eq!(answer.json()["code"], json!("tenant_not_suspended"));
+
+        assert_eq!(service.step(started.id, "runner").await.unwrap().state, "cleaned");
+        assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
+        let answer = app.get("/api/v1/kernel/tenant").token("token-a").send().await.unwrap();
+        assert_eq!(answer.status_code(), 200, "{}", answer.text());
+        assert_eq!(service.run(started.id, "runner").await.unwrap().state, "done");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gộp xong (bước `cleaned`), khách nguồn `merged` không còn file nào dưới `tenants/<id>/`: file của dòng đã đi sang
+/// khách nhận, file còn lại (bản xuất, file của bảng không đi theo) bị dọn như khi xoá hẳn khách.
+#[tokio::test]
+async fn gop_xong_don_file_con_lai_cua_khach_nguon() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::unstable::storage::Storage;
+        let shared = std::sync::Arc::new(autoxide_testkit::MemoryStorage::new());
+        let api: std::sync::Arc<dyn Storage> = shared.clone();
+        let app =
+            app_built(TestApp::builder(test).provide::<dyn Storage>(api), Shop::default()).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let started =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
+        assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
+        let dispatcher = app.modules().dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let north = tenant(&app, "a-north").await;
+        let item = Uuid::now_v7();
+        let body = |text: &'static str| -> autoxide_kernel::unstable::storage::ByteStream {
+            Box::pin(futures_util::stream::iter([Ok(bytes::Bytes::from_static(text.as_bytes()))]))
+        };
+        let prefix = format!("tenants/{}/", north.id());
+        shared.put(&format!("{prefix}shop/{item}/photo.jpg"), body("photo")).await.unwrap();
+        shared.put(&format!("{prefix}exports/old.zip"), body("export")).await.unwrap();
+        assert_eq!(shared.keys_with_prefix(&prefix).await.unwrap().len(), 2);
+
+        let root = OrgId::from_uuid(tenant(&app, "a").await.id().as_uuid());
+        let started = service.start(Actor::system(), &merge(root), None, false).await.unwrap();
+        assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
+        assert_eq!(tenant(&app, "a-north").await.status().as_str(), "merged");
+        assert_eq!(shared.keys_with_prefix(&prefix).await.unwrap(), Vec::<String>::new());
     })
     .await
     .unwrap();

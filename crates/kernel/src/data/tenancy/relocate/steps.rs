@@ -528,6 +528,16 @@ impl TenantRelocations {
                 prepared_target_placement(&prepared),
             )
             .await?;
+        // Gộp: file còn lại của khách nguồn (bản xuất, file của dòng không đi theo) không ai dùng nữa — dọn như xoá
+        // hẳn khách. Sau `clean_blobs`: file của dòng đã đi chỉ bị xoá khi khách nhận đã có bản của nó.
+        if prepared.kind == RelocationKind::Merge {
+            deleted += crate::tenancy::erasure::delete_tenant_files(
+                &self.registry,
+                context.source_tenant().as_uuid(),
+                prepared.source.placement_id,
+            )
+            .await?;
+        }
         let options = Options::parse(&row.options)?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let event = Finished(RelocationEvent::of(row, prepared.kind, &options));

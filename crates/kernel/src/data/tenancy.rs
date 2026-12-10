@@ -491,6 +491,9 @@ mod tests {
             TenantStatus::Suspended,
             TenantStatus::Maintenance,
             TenantStatus::Moving,
+            TenantStatus::Deleted,
+            TenantStatus::Merged,
+            TenantStatus::Abandoned,
         ] {
             assert_eq!(TenantStatus::parse(status.as_str()), Some(status));
         }
