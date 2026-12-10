@@ -20,7 +20,7 @@ pub(crate) struct SettingInput {
 #[into_params(parameter_in = Query)]
 pub(crate) struct SettingFilter {
     /// Only settings of this group, e.g. `connection` (connections to partner services: mail
-    /// server, AI provider…). Omit for every setting; a group no setting is in gives an empty
+    /// server, SMS gateway…). Omit for every setting; a group no setting is in gives an empty
     /// list.
     #[param(example = "connection")]
     group: Option<String>,

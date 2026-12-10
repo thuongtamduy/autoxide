@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(part["tags"], json!([{"name": "notes"}]));
         assert_eq!(part["info"]["title"], "Autoxide API — notes");
         assert!(part["info"]["description"].as_str().unwrap().ends_with("Conventions."));
-        assert!(module_document(&document, "orders").is_none());
-        assert_eq!(split(&document, &["notes", "orders"]).len(), 1);
+        assert!(module_document(&document, "ghost").is_none());
+        assert_eq!(split(&document, &["notes", "ghost"]).len(), 1);
     }
 }

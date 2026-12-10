@@ -26,7 +26,7 @@ fn currency_parse() -> Currency {
 fn permission_require(bencher: divan::Bencher) {
     let principal = Principal::new(
         Uuid::now_v7(),
-        ["notes.read", "notes.write", "orders.read", "orders.write"].map(str::to_owned),
+        ["notes.read", "notes.write", "organizations.read", "organizations.write"].map(str::to_owned),
     );
     bencher.bench_local(|| black_box(&principal).require(&READ).unwrap());
 }

@@ -289,7 +289,7 @@ fn khai_cau_hinh_sai_bi_tu_choi() {
                 TenantSetting::new("wrong.plain", "Not named so.").group(CONNECTION_GROUP),
                 TenantSetting::new("wrong.connection.sms.key", "No group."),
                 // Hợp lệ: nhiều đoạn, đúng quy ước.
-                TenantSetting::new("wrong.connection.pay.vnpay.key", "Fine.")
+                TenantSetting::new("wrong.connection.sms.acme.key", "Fine.")
                     .secret()
                     .group(CONNECTION_GROUP),
                 TenantSetting::new("wrong.a.b", "Fine."),
@@ -310,7 +310,7 @@ fn khai_cau_hinh_sai_bi_tu_choi() {
     ] {
         assert!(error.contains(part), "{part}: {error}");
     }
-    for fine in ["`wrong.connection.pay.vnpay.key`", "`wrong.a.b`"] {
+    for fine in ["`wrong.connection.sms.acme.key`", "`wrong.a.b`"] {
         assert!(!error.contains(fine), "{fine}: {error}");
     }
 }

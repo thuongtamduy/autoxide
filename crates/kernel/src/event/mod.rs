@@ -255,7 +255,7 @@ impl EventInfo {
     /// the same or another module. A deprecated event keeps being published, with the same payload, until the
     /// next major release; it is marked in `docs/events.json` and in `GET /api/v1/webhooks/events`, so receivers
     /// move to the successor. Changing the name or the payload of an event is done this way: publish the new shape
-    /// under a new name (e.g. `orders.order_placed_v2`) and deprecate the old one.
+    /// under a new name (e.g. `notes.note_created_v2`) and deprecate the old one.
     pub const fn deprecated(mut self, since: &'static str, successor: &'static str) -> Self {
         self.deprecated = Some((since, successor));
         self
@@ -587,7 +587,7 @@ impl Subscription {
     /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed:
     /// when no module declares `event` the registry only logs at `info`
     /// level instead of failing startup. Used when a module registered earlier listens to a module registered
-    /// later (e.g. `catalog` listens to `inventory.cost_changed`).
+    /// later (e.g. `notifications` listens to `notes.note_created`).
     pub fn optional(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {
         Subscription { event, handler, optional: true }
     }

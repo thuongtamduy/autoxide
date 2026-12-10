@@ -203,7 +203,7 @@ pub(crate) struct WorkItemView {
 /// Where a piece of work is done.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct WorkTarget {
-    /// Screen id of the navigation, e.g. `marketing.comments`.
+    /// Screen id of the navigation, e.g. `settings.audit`.
     pub screen: String,
     pub record_id: String,
 }

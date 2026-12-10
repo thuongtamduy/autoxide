@@ -258,13 +258,13 @@ test("POST không đưa key thì tự gửi Idempotency-Key, giữ nguyên khi g
       token = "new";
     },
   });
-  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "main" } });
+  await api.requestWithHeaders("post", "/api/v1/notes", { body: { title: "main" } });
   const [first, retry] = sent;
   assert.match(first?.headers["Idempotency-Key"] ?? "", /^[0-9a-f-]{36}$/);
   assert.equal(retry?.headers["Idempotency-Key"], first?.headers["Idempotency-Key"]);
-  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "other" } });
+  await api.requestWithHeaders("post", "/api/v1/notes", { body: { title: "other" } });
   assert.notEqual(sent[2]?.headers["Idempotency-Key"], first?.headers["Idempotency-Key"], "mỗi lời gọi một key mới");
-  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "mine" }, idempotencyKey: "k1" });
+  await api.requestWithHeaders("post", "/api/v1/notes", { body: { title: "mine" }, idempotencyKey: "k1" });
   assert.equal(sent[3]?.headers["Idempotency-Key"], "k1");
   await api.requestWithHeaders("get", "/api/v1/auth/me");
   assert.equal(sent[4]?.headers["Idempotency-Key"], undefined);
@@ -273,7 +273,7 @@ test("POST không đưa key thì tự gửi Idempotency-Key, giữ nguyên khi g
 test("key người gọi đưa qua headers (chữ thường) được giữ, không sinh thêm", async () => {
   const { fetch, sent } = fakeFetch(() => json(201, { data: { id: "m1" } }));
   const api = createClient({ baseUrl: "https://api.test", fetch });
-  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "a" }, headers: { "idempotency-key": "mine" } });
+  await api.requestWithHeaders("post", "/api/v1/notes", { body: { title: "a" }, headers: { "idempotency-key": "mine" } });
   assert.equal(sent[0]?.headers["idempotency-key"], "mine");
   assert.equal(sent[0]?.headers["Idempotency-Key"], undefined);
 });
