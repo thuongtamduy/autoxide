@@ -137,7 +137,7 @@ async fn get_tenant(
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted or merged into another tenant, a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`).", body = Problem),
+        (status = 409, description = "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; every problem is listed in `errors` (code `validation_failed`). Making the platform tenant read-only or suspending it is refused this way, on the field `read_only` or `status`.", body = Problem),
     )

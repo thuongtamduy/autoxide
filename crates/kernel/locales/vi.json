@@ -293,7 +293,7 @@
   "tenant_setting_unknown": "Không module nào nhận cấu hình `{name}`. Xem danh sách bằng `GET /api/v1/kernel/settings`.",
   "tenant_single_mode": "Bản cài đang chạy chế độ một khách hàng; đặt AUTOXIDE_TENANCY_MODE=multi để thêm khách.",
   "tenant_slug_taken": "Tên rút gọn `{slug}` đã có khách hàng khác dùng.",
-  "tenant_status_final": "Khách đang ở trạng thái `{status}`: đây là trạng thái cuối (dữ liệu đã bị xoá hoặc đã thuộc về khách khác), nên không sửa hay mở lại khách được nữa. Hãy tạo khách mới.",
+  "tenant_status_final": "Khách đang ở trạng thái `{status}`: đây là trạng thái cuối (dữ liệu đã bị xoá, đã thuộc về khách khác, hoặc khách đã bị bỏ dở để xoá hẳn), nên không sửa, mở lại hay gán gói cho khách được nữa. Hãy tạo khách mới.",
   "tenant_status_locked": "Khách đang ở trạng thái `{status}`, không đổi tay sang `{wanted}` được: khách đang dựng chỉ thành `active` khi dựng xong (`autoxide tenant provision <tenant>`), hoặc xoá hẳn được ngay; khách đang bảo trì trở lại `active` khi lượt tách / gộp xong hoặc thất bại.",
   "tenant_suspended": "Khách hàng này đang bị tạm khoá. Liên hệ nhà cung cấp dịch vụ.",
   "text:A background job someone asked for finished or failed for good.": "Một việc chạy nền do người dùng yêu cầu đã xong hay đã hỏng hẳn.",

@@ -544,3 +544,68 @@ async fn sandbox_theo_goi_goc_ngay_va_vong_sandbox_khong_treo() {
     .await
     .unwrap();
 }
+
+/// Khách đã xoá, đã gộp hay dựng dở bị bỏ (`abandoned`, chỉ còn chờ xoá hẳn) không nhận gói — kể cả khi bản đọc còn
+/// trễ và vẫn thấy khách đang sống: lần gán kiểm lại trạng thái trong transaction ghi. Khách bỏ dở đang giữ gói thì gói
+/// vẫn xoá được (dòng gán gói của nó được gỡ, như khách đã gộp).
+#[tokio::test]
+async fn khach_da_di_hay_bo_do_khong_nhan_goi_ke_ca_khi_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let app = app(test, Arc::new(AtomicI64::new(0))).await;
+        let plan = json!({"code": "one", "name": "One", "limits": {"shop.products": 3}});
+        send(&app, "POST", "/api/v1/kernel/plans", Some(plan)).await;
+        send(&app, "PUT", "/api/v1/kernel/tenants/acme/plan", Some(json!({"plan": "one"}))).await;
+        // Bản đọc dừng ở đây: mọi khách còn `active` với `read()`.
+        test.freeze_reads(app.database()).await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        for (slug, status) in
+            [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted"), ("b3", "merged")]
+        {
+            write
+                .sql("UPDATE kernel_tenants SET status = :status WHERE slug = :slug")
+                .bind("status", status.to_owned())
+                .bind("slug", slug.to_owned())
+                .execute()
+                .await
+                .unwrap();
+        }
+        write.commit().await.unwrap();
+
+        for (slug, code, expected) in [
+            ("b1", 409, "tenant_status_final"),
+            ("b2", 404, "tenant_not_found"),
+            ("b3", 404, "tenant_not_found"),
+        ] {
+            let answer = app
+                .request(
+                    autoxide_testkit::http::Method::PUT,
+                    &format!("/api/v1/kernel/tenants/{slug}/plan"),
+                )
+                .token(PLATFORM)
+                .json(json!({"plan": "one"}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code().as_u16(), code, "{slug}: {}", answer.text());
+            assert_eq!(answer.json()["code"], expected, "{slug}");
+        }
+        let assigned: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT COUNT(*) FROM kernel_tenant_plans")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(assigned, [(1,)], "chỉ còn dòng gán gói của acme (gán trước khi bỏ dở)");
+        // Gói của khách bỏ dở không còn "đang dùng": xoá được, dòng gán gói của nó đi theo.
+        send(&app, "DELETE", "/api/v1/kernel/plans/one", None).await;
+        let assigned: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT COUNT(*) FROM kernel_tenant_plans")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(assigned, [(0,)]);
+    })
+    .await
+    .unwrap();
+}

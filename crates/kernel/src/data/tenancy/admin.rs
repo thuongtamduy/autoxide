@@ -442,14 +442,13 @@ impl TenantAdmin {
     }
 
     /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
-    /// status is refused (deleted / merged: final; suspended, maintenance…: set aside, never activated by provisioning).
+    /// status is refused (deleted / merged / abandoned: final; suspended, maintenance…: never activated by
+    /// provisioning).
     async fn provisioned(&self, row: TenantRow) -> Result<Option<Tenant>, Error> {
         match TenantStatus::parse(&row.status) {
             Some(TenantStatus::Provisioning) => Ok(None),
             Some(TenantStatus::Active) => Ok(Some(self.describe(row).await?)),
-            Some(TenantStatus::Deleted | TenantStatus::Merged) => {
-                Err(errors::tenant_status_final(&row.status))
-            }
+            Some(status) if status.is_final() => Err(errors::tenant_status_final(&row.status)),
             _ => Err(errors::tenant_status_locked(&row.status, TenantStatus::Active.as_str())),
         }
     }
@@ -560,7 +559,8 @@ impl TenantAdmin {
     }
 
     /// Reprovisions tenant `id_or_slug` that is `provisioning` (safe to rerun; an `active` tenant is seeded again
-    /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged) or `tenant_status_locked`.
+    /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged, abandoned) or
+    /// `tenant_status_locked`.
     pub async fn provision(&self, actor: Actor, id_or_slug: &str) -> Result<Tenant, Error> {
         let row = match id_or_slug.parse::<Uuid>() {
             Ok(id) => self.latest(id).await?,
@@ -657,11 +657,13 @@ impl TenantAdmin {
         changes: TenantChanges,
         expected: Option<Timestamp>,
     ) -> Result<Tenant, Error> {
-        let row = self.find(id).await?;
-        // Trạng thái cuối: dữ liệu đã xoá hay đã sang khách nhận khi gộp — mở lại thì khách "sống" mà không có dữ
-        // liệu (hay hai khách cùng giữ một dữ liệu); đổi tên, chỉ đọc cũng không còn nghĩa.
+        // Bản vừa commit (không phải bản sao có thể trễ): trạng thái đọc ở đây quyết định có được ghi không.
+        let row = self.latest(id).await?;
+        // Trạng thái cuối: dữ liệu đã xoá, đã sang khách nhận khi gộp, hay khách dựng dở đã bị bỏ để xoá hẳn — mở lại
+        // thì khách "sống" mà không có dữ liệu (hay hai khách cùng giữ một dữ liệu); đổi tên, chỉ đọc cũng không còn
+        // nghĩa.
         let current = TenantStatus::parse(&row.status);
-        if matches!(current, Some(TenantStatus::Deleted | TenantStatus::Merged)) {
+        if current.is_some_and(TenantStatus::is_final) {
             return Err(errors::tenant_status_final(&row.status));
         }
         if expected.is_some_and(|expected| expected != row.updated_at) {
@@ -730,10 +732,12 @@ impl TenantAdmin {
         if let Some(read_only) = changes.read_only {
             update = update.set(TenantRow::READ_ONLY, read_only);
         }
-        // Đúng phiên bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau.
+        // Đúng phiên bản và trạng thái đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau, và
+        // khách vừa bị gộp / xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại.
         let updated = update
             .filter(TenantRow::ID.eq(id))
             .filter(TenantRow::UPDATED_AT.eq(before.updated_at))
+            .filter(TenantRow::STATUS.eq(row.status.clone()))
             .exec()
             .await?;
         tx.commit().await?;

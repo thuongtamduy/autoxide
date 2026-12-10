@@ -161,7 +161,7 @@ async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
             .unwrap();
         tx.commit().await.unwrap();
         let refused = tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap();
-        assert_eq!(refused.unwrap_err().code(), "tenant_status_locked");
+        assert_eq!(refused.unwrap_err().code(), "tenant_status_final");
         assert_eq!(stamp(&registry, id).await.0, "abandoned");
     })
     .await

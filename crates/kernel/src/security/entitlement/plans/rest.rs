@@ -229,7 +229,7 @@ async fn get_tenant_plan(
 /// Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
 /// levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
 /// effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-/// cannot be put on a plan.
+/// cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
 #[utoipa::path(
     put,
     path = "/tenants/{id}/plan",
@@ -243,7 +243,7 @@ async fn get_tenant_plan(
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.plans.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant or plan; code `tenant_not_found` or `plan_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is the platform tenant; code `plan_platform_tenant`.", body = Problem),
+        (status = 409, description = "The tenant is the platform tenant (`plan_platform_tenant`), or it was set aside to be deleted (`tenant_status_final`: a tenant whose provisioning never finished).", body = Problem),
         (status = 422, description = "A level is invalid (unknown limit key, negative); every problem is listed in `errors`.", body = Problem),
     )
 )]

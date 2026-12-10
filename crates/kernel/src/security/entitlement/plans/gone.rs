@@ -1,7 +1,8 @@
-//! Tenants that are gone (`deleted`, or `merged` into another tenant): their assignment and usage ledger are taken
-//! away, as erasing a tenant does in its own transaction. A merge leaves the rows behind (the tenant row stays as a
-//! tombstone); without this, the merged tenant would keep a plan "in use" forever (the plan could not be deleted),
-//! and the upkeep would keep reconciling and listing a tenant that no longer serves.
+//! Tenants that are gone (`deleted`, `merged` into another tenant, or `abandoned`: set aside to be deleted, never
+//! serving again): their assignment and usage ledger are taken away, as erasing a tenant does in its own
+//! transaction. A merge leaves the rows behind (the tenant row stays as a tombstone); without this, the merged tenant
+//! would keep a plan "in use" forever (the plan could not be deleted), and the upkeep would keep reconciling and
+//! listing a tenant that no longer serves.
 //!
 //! Run by the upkeep job (every gone tenant still holding rows) and before a plan is deleted (gone tenants on that
 //! plan), so a merge never blocks deleting the plan it was on.
@@ -23,8 +24,10 @@ use crate::tenancy::admin::TenantRow;
 use crate::tenancy::sandbox::entity::SandboxRow;
 use crate::tenancy::{TenantId, TenantStatus};
 
-/// Statuses of a tenant that no longer serves and whose plan rows go away.
-const GONE: [TenantStatus; 2] = [TenantStatus::Deleted, TenantStatus::Merged];
+/// Statuses of a tenant that no longer serves and whose plan rows go away (the final statuses,
+/// [`TenantStatus::is_final`]).
+const GONE: [TenantStatus; 3] =
+    [TenantStatus::Deleted, TenantStatus::Merged, TenantStatus::Abandoned];
 
 /// Statuses of a sandbox that still exists (it may serve again).
 const LIVE: [TenantStatus; 5] = [

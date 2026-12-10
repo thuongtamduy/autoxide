@@ -294,3 +294,59 @@ async fn xoa_han_doc_placement_moi_nhat_khi_cache_con_ban_cu() {
     .await
     .unwrap();
 }
+
+/// Khách dựng dở bị bỏ để xoá hẳn (`abandoned`) là trạng thái cuối như `deleted` / `merged`: không mở lại, không sửa
+/// gì. `PATCH` đọc trạng thái mới nhất, không đọc bản sao trễ: khách vừa bị gộp (bản đọc còn thấy `suspended`, dấu
+/// `updated_at` không đổi) không bị mở lại.
+#[tokio::test]
+async fn khach_bo_do_la_trang_thai_cuoi_va_patch_doc_ban_moi_nhat() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let a = world.tenant("a").await.id();
+        let b = world.tenant("b").await.id();
+        let code_of =
+            |answer: &(u16, Value)| (answer.0, answer.1["code"].as_str().map(str::to_owned));
+        let fin = (409, Some("tenant_status_final".to_owned()));
+
+        set_status(&world, "a", "abandoned").await;
+        for body in [
+            json!({"status": "active"}),
+            json!({"status": "suspended"}),
+            json!({"name": "Back"}),
+            json!({"read_only": true}),
+        ] {
+            let answer = patch(&world, a, body.clone()).await;
+            assert_eq!(code_of(&answer), fin, "{body}: {}", answer.1);
+        }
+        let admin = world.app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        assert_eq!(
+            admin.provision(Actor::system(), "a").await.unwrap_err().code(),
+            "tenant_status_final"
+        );
+        assert_eq!(admin.get("a").await.unwrap().status, "abandoned");
+
+        // Bản đọc dừng lúc `b` còn `suspended`; rồi `b` bị gộp (không đổi `updated_at`).
+        let (code, body) = patch(&world, b, json!({"status": "suspended"})).await;
+        assert_eq!(code, 200, "{body}");
+        test.freeze_reads(world.app.database()).await.unwrap();
+        let write =
+            autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_tenants SET status = 'merged' WHERE slug = 'b'")
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let answer = patch(&world, b, json!({"status": "active"})).await;
+        assert_eq!(code_of(&answer), fin, "{}", answer.1);
+        let status: Vec<(String,)> = autoxide_testkit::all_tenants(world.app.database())
+            .read_latest()
+            .sql("SELECT status FROM kernel_tenants WHERE slug = 'b'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(status, [("merged".to_owned(),)]);
+    })
+    .await
+    .unwrap();
+}

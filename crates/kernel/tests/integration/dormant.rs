@@ -637,10 +637,10 @@ async fn khach_bo_do_xoa_dung_giua_chung_khong_mo_lai_duoc() {
                 .await
                 .unwrap();
             assert_eq!(answer.status_code(), 409, "{change}: {}", answer.json());
-            assert_eq!(answer.json()["code"], "tenant_status_locked", "{change}");
+            assert_eq!(answer.json()["code"], "tenant_status_final", "{change}");
         }
         let refused = admin.provision(Actor::system(), "b").await.unwrap_err();
-        assert_eq!(refused.code(), "tenant_status_locked");
+        assert_eq!(refused.code(), "tenant_status_final");
         assert_eq!(admin.get("b").await.unwrap().status, "abandoned");
 
         // Thứ ở ngoài đã dọn: xoá tiếp được.

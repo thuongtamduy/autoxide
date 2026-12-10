@@ -160,7 +160,7 @@ async fn xoa_sandbox_dang_dung_cho_job_dung_roi_xoa() {
         assert_eq!(refused.code(), "tenant_erase_provisioning");
         assert_eq!(admin.get(&id).await.unwrap().status, "abandoned");
         let locked = admin.provision(Actor::system(), &id).await.unwrap_err();
-        assert_eq!(locked.code(), "tenant_status_locked");
+        assert_eq!(locked.code(), "tenant_status_final");
 
         // Job chạy: thấy sandbox bị bỏ dở, xong mà không dựng.
         let worker = app.modules().worker(2).unwrap();
