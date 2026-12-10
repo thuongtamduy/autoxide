@@ -342,8 +342,7 @@ async fn link_chia_se_qua_mcp() {
     .unwrap();
 }
 
-/// Câu trả lời tạo link mang token thô: `no-store`, lớp idempotency không lưu (gửi lại cùng khoá không trả token lần
-/// nữa). `HEAD` vào link không tính lượt, không ghi event; link giới hạn lượt không mời tải từng đoạn.
+/// Câu trả lời tạo link mang token thô: `no-store` (lớp idempotency không lưu nó, cache không giữ). `HEAD` vào link không tính lượt, không ghi event; link giới hạn lượt không mời tải từng đoạn.
 #[tokio::test]
 async fn token_khong_luu_lai_va_head_khong_tinh_luot() {
     TestDatabase::run(async |test| {
@@ -362,12 +361,8 @@ async fn token_khong_luu_lai_va_head_khong_tinh_luot() {
         assert_eq!(first.status_code(), StatusCode::CREATED, "{}", first.text());
         assert_eq!(first.header("cache-control"), "no-store");
         let url = first.json()["data"]["url"].as_str().unwrap().to_owned();
-        let again = send().await.unwrap();
-        assert_eq!(
-            code(&again),
-            (StatusCode::CONFLICT, Some("idempotency_result_not_kept".to_owned()))
-        );
-        assert!(!again.text().contains(url.rsplit_once('.').unwrap().1));
+        // `no-store` là điều lớp idempotency (module `idempotency`, không có trong app test này) đọc để không lưu thân
+        // câu trả lời; kernel kiểm hành vi đó.
 
         let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
         assert_eq!(head.status_code(), StatusCode::OK);
